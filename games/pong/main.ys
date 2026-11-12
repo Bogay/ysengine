@@ -1,0 +1,155 @@
+!ys-0
+
+# YS Pong: a complete game written only in YAMLScript.
+# The engine calls config(), init(env), update(state input) and view(state).
+
+W =: 800
+H =: 600
+PW =: 14          # paddle width
+PH =: 90          # paddle height
+BS =: 14          # ball size
+P-SPEED =: 420    # player speed (px/s)
+AI-SPEED =: 300   # AI speed (px/s)
+WIN =: 5
+
+defn config()::
+  title: YS Pong
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#0f1420'
+
+defn init(env)::
+  seed:: env.seed
+  mode: serve
+  winner: null
+  p1:: (H - PH) / 2
+  p2:: (H - PH) / 2
+  ball:: center-ball()
+  score: [0, 0]
+
+defn center-ball()::
+  x:: (W - BS) / 2
+  y:: (H - BS) / 2
+  vx: 0
+  vy: 0
+
+#--------------------------------------------------------------------- update
+
+defn update(s in):
+  cond:
+    s.mode == 'over':
+      if in.pressed.space: init(s) s
+    s.mode == 'serve':
+      s =: move-paddles(s in)
+      if in.pressed.space: serve(s) s
+    else:
+      step-ball(move-paddles(s in) in)
+
+defn move-paddles(s in):
+  dir =:
+    cond:
+      in.keys.up || in.keys.w: -1
+      in.keys.down || in.keys.s: 1
+      else: 0
+  p1 =: clamp((s.p1 + (dir * P-SPEED * in.dt)) 0 (H - PH))
+  # AI follows the ball's centre, at a limited speed.
+  target =: (s.ball.y + (BS / 2)) - (PH / 2)
+  step =: clamp((target - s.p2) (- (AI-SPEED * in.dt)) (AI-SPEED * in.dt))
+  p2 =: clamp((s.p2 + step) 0 (H - PH))
+  merge s::
+    p1:: p1
+    p2:: p2
+
+defn serve(s):
+  r1 s =: roll(s)
+  r2 s =: roll(s)
+  angle =: (r1 - 0.5) * 1.2           # -0.6 .. 0.6 radians
+  dir =: if((r2 < 0.5) -1 1)
+  speed =: 380
+  ball =:
+    merge s.ball::
+      vx:: dir * speed * Math/cos(angle)
+      vy:: speed * Math/sin(angle)
+  s2 =:
+    merge s::
+      mode: play
+      ball:: ball
+  fx: s2 hash-map("sound" "serve")
+
+defn step-ball(s in):
+  b =: s.ball
+  x =: b.x + (b.vx * in.dt)
+  y =: b.y + (b.vy * in.dt)
+  wall =: (y < 0) || (y > (H - BS))
+  vy =: if(wall (- b.vy) b.vy)
+  y =: clamp(y 0 (H - BS))
+  box =: hash-map("x" x "y" y "w" BS "h" BS)
+  left =: hash-map("x" 30 "y" s.p1 "w" PW "h" PH)
+  right =: hash-map("x" (W - 30 - PW) "y" s.p2 "w" PW "h" PH)
+  cond:
+    hit?(box left) && (b.vx < 0):
+      fx: bounce(s x y b.vx vy s.p1 (30 + PW)) hash-map("sound" "hit")
+    hit?(box right) && (b.vx > 0):
+      fx: bounce(s x y b.vx vy s.p2 (W - 30 - PW - BS)) hash-map("sound" "hit")
+    x < (- BS): point(s 1)
+    x > W: point(s 0)
+    else:
+      s2 =: assoc(s "ball" hash-map("x" x "y" y "vx" b.vx "vy" vy))
+      if wall: fx(s2 hash-map("sound" "wall")) s2
+
+# Reflect off a paddle; where it hits changes the angle, and it speeds up.
+defn bounce(s x y vx vy paddle-y new-x):
+  offset =: ((y + (BS / 2)) - (paddle-y + (PH / 2))) / (PH / 2)
+  speed =: Math/sqrt((vx * vx) + (vy * vy)) * 1.05
+  angle =: offset * 0.9
+  dir =: if((vx < 0) 1 -1)
+  assoc s "ball"::
+    x:: new-x
+    y:: y
+    vx:: dir * speed * Math/cos(angle)
+    vy:: speed * Math/sin(angle)
+
+defn point(s who):
+  score =: assoc(s.score who (s.score.nth(who) + 1))
+  won =: score.nth(who) >= WIN
+  s2 =:
+    merge s::
+      score:: score
+      ball:: center-ball()
+      mode:: if(won 'over' 'serve')
+      winner:: if(won who nil)
+  fx: s2 hash-map("sound" "score") hash-map("log" "score $(score.0) - $(score.1)")
+
+#----------------------------------------------------------------------- view
+
+defn view(s):
+  concat:
+    net()
+    paddles(s)
+    hud(s)
+
+defn net():
+  for i range(0 H 30)::
+    rect:: vector(((W / 2) - 2) (i + 5) 4 18)
+    color: '#2a3550'
+
+defn paddles(s)::
+  - rect:: vector(30 s.p1 PW PH)
+    color: '#7fdbff'
+  - rect:: vector((W - 30 - PW) s.p2 PW PH)
+    color: '#ff7f9f'
+  - circle:: vector((s.ball.x + (BS / 2)) (s.ball.y + (BS / 2)) (BS / 2))
+    color: '#ffffff'
+
+defn hud(s):
+  msg =:
+    cond:
+      s.mode == 'serve': 'PRESS SPACE TO SERVE'
+      s.mode == 'over':
+        str: if((s.winner == 0) 'YOU WIN' 'CPU WINS') ' - SPACE TO RESTART'
+      else: ''
+  vector:
+    hash-map("text" str(s.score.0) "x" ((W / 2) - 80) "y" 30 "size" 4 "color" "#7fdbff")
+    hash-map("text" str(s.score.1) "x" ((W / 2) + 50) "y" 30 "size" 4 "color" "#ff7f9f")
+    hash-map("text" msg "x" ((W / 2) - (count(msg) * 8)) "y" (H - 60) "size" 2 "color" "#c8d0e0")

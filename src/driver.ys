@@ -1,0 +1,4 @@
+defn engine-step(r)::
+  state:: engine-split(r).0
+  fx:: engine-split(r).1
+  view:: view(engine-split(r).0)

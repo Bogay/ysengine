@@ -1,0 +1,349 @@
+!ys-0
+
+# DELVE: a small turn-based dungeon crawl written only in YAMLScript.
+#
+# Move with the arrow keys or WASD; walk into a monster to attack it.
+# Space waits a turn. Collect gold ($), drink potions (!), and take the
+# stairs (>) down. Reach the bottom of level 3 to win. R restarts.
+#
+# config() sets tick-rate to 0, so the engine calls update only on
+# key presses: one key press is one turn.
+
+T =: 40              # tile size (px)
+COLS =: 16
+ROWS =: 11
+HUD =: 150
+
+# Levels are plain text. # wall, @ start, > stairs, $ gold, ! potion,
+# g goblin, O ogre. Anything else is floor.
+LEVELS =::
+- |
+  ################
+  #@.....#.......#
+  #..$...#...g...#
+  #......+.......#
+  #####.##.......#
+  #.....######+###
+  #.g............#
+  #.....#....!...#
+  #..$..#.g......#
+  #.....#.......>#
+  ################
+- |
+  ################
+  #>.....#.....$.#
+  #......#.g.....#
+  #..g...+.......#
+  ###+####...O...#
+  #......#.......#
+  #.$....####+####
+  #......!.......#
+  #.g....#...g..$#
+  #......#......@#
+  ################
+- |
+  ################
+  #@....#....$...#
+  #.....+..g.....#
+  #.!...#........#
+  ###+#######+####
+  #..O....#..g..$#
+  #.......+......#
+  #.g..$..#####+##
+  #.......#..!...#
+  #...g...#..O..>#
+  ################
+
+KINDS =::
+  g: {name: goblin, hp: 3, lo: 1, hi: 2, color: '#e0604f'}
+  O: {name: ogre, hp: 7, lo: 2, hi: 4, color: '#b77cff'}
+
+defn config()::
+  title: Delve (YAMLScript)
+  width:: COLS * T
+  height:: (ROWS * T) + HUD
+  tick-rate: 0
+  background: '#0b0c12'
+
+#----------------------------------------------------------------------- setup
+
+defn init(env):
+  s =::
+    seed:: env.seed
+    hp: 12
+    max-hp: 12
+    gold: 0
+    turn: 0
+    kills: 0
+    mode: play
+    log: [You descend into the dungeon.]
+    sfx: []
+  load-level: s 0
+
+defn cells(lines):
+  (for [y (range (count lines)) x (range (count (nth lines y)))] {"x" x "y" y "ch" (subs (nth lines y) x (inc x))})
+
+defn load-level(s n):
+  lines =: LEVELS.nth(n).trim().split("\n")
+  cs =: cells(lines)
+  start =: cs.filter(\(_.ch == "@")).first()
+  enemies =:
+    for c cs.filter(\(KINDS.get(_.ch)))::
+      x:: c.x
+      y:: c.y
+      kind:: c.ch
+      hp:: KINDS.get(c.ch).hp
+  items =:
+    for c cs.filter(\((_.ch == "$") || (_.ch == "!")))::
+      x:: c.x
+      y:: c.y
+      kind:: if((c.ch == "$") "gold" "potion")
+  merge s::
+    level:: n
+    map:: lines
+    px:: start.x
+    py:: start.y
+    enemies:: vec(enemies)
+    items:: vec(items)
+
+#---------------------------------------------------------------------- update
+
+defn update(s in):
+  s =: assoc(s "sfx" [])
+  s =:
+    cond:
+      s.mode == "play": play-turn(s in)
+      in.pressed.r: init(s)
+      else: s
+  apply fx: dissoc(s "sfx") s.sfx.map(\(hash-map("sound" _)))
+
+defn play-turn(s in):
+  p =: in.pressed
+  dir =:
+    cond:
+      p.left || p.a: vector(-1 0)
+      p.right || p.d: vector(1 0)
+      p.up || p.w: vector(0 -1)
+      p.down || p.s: vector(0 1)
+      p.space: vector(0 0)
+      else: nil
+  if dir: take-turn(s dir) s
+
+defn take-turn(s dir):
+  x =: s.px + dir.0
+  y =: s.py + dir.1
+  foe =: enemy-at(s x y)
+  cond:
+    (dir.0 == 0) && (dir.1 == 0): enemies-act(tick(s))
+    foe: enemies-act(tick(attack(s foe)))
+    wall?(s x y): s      # bumping a wall costs no turn
+    else: enemies-act(tick(arrive(merge(s {"px" x "py" y}))))
+
+defn tick(s): assoc(s "turn" (s.turn + 1))
+
+#------------------------------------------------------------------- the world
+
+defn tile(s x y): s.map.nth(y).subs(x (x + 1))
+defn wall?(s x y): tile(s x y) == "#"
+
+defn index-where(xs pred):
+  first: filter(\(pred(xs.nth(_))) range(count(xs)))
+
+defn enemy-at(s x y):
+  index-where s.enemies: \((_.x == x) && (_.y == y))
+
+defn item-at(s x y):
+  index-where s.items: \((_.x == x) && (_.y == y))
+
+defn free?(s x y):
+  not: wall?(s x y) || enemy-at(s x y) || ((x == s.px) && (y == s.py))
+
+defn without(v i): vec(keep-indexed(\(when (_1 != i) _2) v))
+
+defn say(s msg): assoc(s "log" vec(take-last(4 conj(s.log msg))))
+defn sfx(s name): assoc(s "sfx" conj(s.sfx name))
+
+defn sign(n): (if (pos? n) 1 (if (neg? n) -1 0))
+
+# Roll an integer in lo..hi using the seed in the state.
+defn dice(s lo hi):
+  r s =: roll(s)
+  vector: (lo + int(r * ((hi - lo) + 1))) s
+
+#----------------------------------------------------------------- the player
+
+defn attack(s i):
+  dmg s =: dice(s 1 (2 + s.level))
+  e =: s.enemies.nth(i)
+  name =: KINDS.get(e.kind).name
+  hp =: e.hp - dmg
+  if hp > 0:
+    then: sfx(say(assoc-in(s ["enemies" i "hp"] hp) "You hit the $name for $dmg.") "hit")
+    else:
+      s2 =::
+        enemies:: without(s.enemies i)
+        kills:: s.kills + 1
+      sfx: say(merge(s s2) "You slay the $name!") "kill"
+
+defn arrive(s):
+  i =: item-at(s s.px s.py)
+  s =:
+    if i: pick-up(s i) s
+  if tile(s s.px s.py) == ">": descend(s) s
+
+defn pick-up(s i):
+  item =: s.items.nth(i)
+  s =: assoc(s "items" without(s.items i))
+  if item.kind == "gold":
+    then:
+      amount s =: dice(s 5 15)
+      sfx: say(assoc(s "gold" (s.gold + amount)) "You find $amount gold.") "coin"
+    else:
+      sfx: say(assoc(s "hp" min(s.max-hp (s.hp + 5))) "You drink a potion. You feel better.") "potion"
+
+defn descend(s):
+  next =: s.level + 1
+  if next >= LEVELS.count():
+    then: sfx(say(assoc(s "mode" "won") "You escape with $(s.gold) gold!") "win")
+    else:
+      s2 =: assoc(load-level(s next) "fresh" true)
+      sfx: say(s2 "You go down to level $(next + 1).") "stairs"
+
+#----------------------------------------------------------------- the enemies
+
+defn enemies-act(s):
+  # Monsters on a new level wait one turn.
+  if s.fresh:
+    then: dissoc(s "fresh")
+    else: reduce(enemy-act s range(count(s.enemies)))
+
+defn enemy-act(s i):
+  e =: s.enemies.nth(i)
+  dx =: s.px - e.x
+  dy =: s.py - e.y
+  dist =: abs(dx) + abs(dy)
+  cond:
+    s.mode != "play": s
+    dist == 1: enemy-attack(s e)
+    dist <= 6: enemy-move(s i e dx dy)
+    else: s
+
+defn enemy-attack(s e):
+  k =: KINDS.get(e.kind)
+  r s =: roll(s)
+  if r < 0.7:
+    then:
+      dmg s =: dice(s k.lo k.hi)
+      hp =: s.hp - dmg
+      if hp > 0:
+        then: sfx(say(assoc(s "hp" hp) "The $(k.name) hits you for $dmg.") "hurt")
+        else: sfx(say(merge(s {"hp" 0 "mode" "dead"}) "The $(k.name) kills you...") "die")
+    else: say(s "The $(k.name) misses.")
+
+defn enemy-move(s i e dx dy):
+  h =: vector(sign(dx) 0)
+  v =: vector(0 sign(dy))
+  steps =: if((abs(dx) >= abs(dy)) vector(h v) vector(v h))
+  ok =: first(filter(\(free?(s (e.x + _.0) (e.y + _.1))) steps))
+  if ok: assoc-in(s ["enemies" i] merge(e {"x" (e.x + ok.0) "y" (e.y + ok.1)})) s
+
+#------------------------------------------------------------------------ view
+
+defn view(s):
+  concat:
+    tiles(s)
+    items-view(s)
+    enemies-view(s)
+    player-view(s)
+    hud(s)
+    banner(s)
+
+defn tiles(s):
+  mapcat _ cells(s.map):
+    fn(c):
+      x =: c.x * T
+      y =: c.y * T
+      cond:
+        c.ch == "#":
+          vector:
+            hash-map("rect" vector(x y T T) "color" "#3a3f5c")
+            hash-map("rect" vector(x y T 4) "color" "#4f567a")
+        c.ch == ">":
+          vector:
+            hash-map("rect" vector(x y T T) "color" "#1a1c28")
+            hash-map("text" ">" "x" (x + 8) "y" (y + 8) "size" 3 "color" "#ffd75e")
+        c.ch == "+":
+          vector:
+            hash-map("rect" vector(x y T T) "color" "#1a1c28")
+            hash-map("rect" vector((x + 4) (y + 4) (T - 8) (T - 8)) "color" "#6b4a2b" "fill" false "line" 3)
+        else:
+          vector:
+            hash-map("rect" vector(x y T T) "color" "#1a1c28")
+            hash-map("rect" vector((x + 19) (y + 19) 2 2) "color" "#2c3044")
+
+defn glyph(ch x y color):
+  hash-map("text" ch "x" ((x * T) + 8) "y" ((y * T) + 8) "size" 3 "color" color)
+
+defn items-view(s):
+  for i s.items:
+    if i.kind == "gold":
+      then: glyph("$" i.x i.y "#ffd75e")
+      else: glyph("!" i.x i.y "#ff7fbf")
+
+defn enemies-view(s):
+  mapcat _ s.enemies:
+    fn(e):
+      k =: KINDS.get(e.kind)
+      vector:
+        hash-map("circle" vector(((e.x * T) + 20) ((e.y * T) + 20) 17) "color" "#00000066")
+        glyph(e.kind e.x e.y k.color)
+        hash-map("rect" vector(((e.x * T) + 4) ((e.y * T) + 35) (32 * (e.hp / k.hp)) 3) "color" k.color)
+
+defn player-view(s):
+  vector:
+    hash-map("circle" vector(((s.px * T) + 20) ((s.py * T) + 20) 18) "color" "#5fd3ff33")
+    glyph("@" s.px s.py if((s.mode == "dead") "#666666" "#5fd3ff"))
+
+defn hud(s):
+  top =: ROWS * T
+  bar =: 200 * (s.hp / s.max-hp)
+  concat:
+    vector:
+      hash-map("rect" vector(0 top (COLS * T) HUD) "color" "#11131c")
+      hash-map("text" "HP" "x" 16 "y" (top + 14) "size" 2 "color" "#c8d0e0")
+      hash-map("rect" vector(56 (top + 12) 200 20) "color" "#3a1f28")
+      hash-map("rect" vector(56 (top + 12) bar 20) "color" "#e0604f")
+      hash-map("text" "$(s.hp)/$(s.max-hp)" "x" 64 "y" (top + 14) "size" 2 "color" "#ffffff")
+      hash-map("text" "GOLD $(s.gold)" "x" 290 "y" (top + 14) "size" 2 "color" "#ffd75e")
+      hash-map("text" "DEPTH $(s.level + 1)" "x" 470 "y" (top + 14) "size" 2 "color" "#9fb4ff")
+    map-indexed _ s.log:
+      fn(i line):
+        shade =: if((i == (count(s.log) - 1)) "#e8ecf4" "#7d859c")
+        =>: hash-map("text" line "x" 16 "y" (top + 50 + (i * 22)) "size" 2 "color" shade)
+
+defn banner(s):
+  if s.mode == "play":
+    then: vector()
+    else: banner-box(s)
+
+defn banner-box(s)::
+  - rect:: vector(0 150 (COLS * T) 140)
+    color: '#000000e0'
+  - text:: if((s.mode == "won") "YOU ESCAPED!" "YOU DIED")
+    x:: (COLS * T) / 2
+    y: 180
+    size: 5
+    align: center
+    color:: if((s.mode == "won") "#ffd75e" "#e0604f")
+  - text:: "$(s.gold) gold - $(s.kills) kills - $(s.turn) turns"
+    x:: (COLS * T) / 2
+    y: 240
+    size: 2
+    align: center
+    color: '#c8d0e0'
+  - text: Press R to play again
+    x:: (COLS * T) / 2
+    y: 264
+    size: 2
+    align: center
+    color: '#7d859c'

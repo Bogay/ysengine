@@ -1,0 +1,252 @@
+//! The Elm-style contract between the engine and a YS game.
+//!
+//! A game folder contains `main.ys` defining:
+//!   config()            -> map  (optional: title, width, height, tick-rate, background)
+//!   init(env)           -> state           (env has "seed", "width", "height")
+//!   update(state input) -> state | fx(state effect...)
+//!   view(state)         -> list of draw commands
+//!
+//! All data crosses the boundary as JSON. The engine owns time, input,
+//! randomness seeds, rendering and effects; the game is pure functions.
+
+use crate::ys::{Ys, YsError};
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+const PRELUDE: &str = include_str!("prelude.ys");
+const DRIVER: &str = include_str!("driver.ys");
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub title: String,
+    pub width: u32,
+    pub height: u32,
+    /// Logic ticks per second. 0 = turn-based: update runs only on input.
+    pub tick_rate: u32,
+    pub background: [f32; 4],
+}
+
+impl Config {
+    fn from_json(v: &Value) -> Config {
+        let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
+        Config {
+            title: v.get("title").and_then(Value::as_str).unwrap_or("ysengine").to_string(),
+            width: num("width", 800) as u32,
+            height: num("height", 600) as u32,
+            tick_rate: num("tick-rate", 60) as u32,
+            background: v
+                .get("background")
+                .and_then(crate::draw::parse_color)
+                .unwrap_or([0.05, 0.05, 0.08, 1.0]),
+        }
+    }
+}
+
+pub struct Game {
+    ys: Ys,
+    pub dir: PathBuf,
+    main_path: PathBuf,
+    mtime: Option<SystemTime>,
+    pub config: Config,
+    pub state: Value,
+    pub view: Vec<Value>,
+    /// A YS error that has paused the game until the source is fixed.
+    pub error: Option<String>,
+    pub tick: u64,
+    pub seed: u64,
+}
+
+impl Game {
+    pub fn open(dir: &Path, seed: u64) -> Result<Game> {
+        let ys = Ys::open()?;
+        let main_path = dir.join("main.ys");
+        let mut game = Game {
+            ys,
+            dir: dir.to_path_buf(),
+            main_path,
+            mtime: None,
+            config: Config::from_json(&Value::Null),
+            state: Value::Null,
+            view: Vec::new(),
+            error: None,
+            tick: 0,
+            seed,
+        };
+        game.load_source().context("loading game")?;
+        if game.error.is_none() {
+            game.start();
+        }
+        Ok(game)
+    }
+
+    /// (Re)compile main.ys into the persistent YS runtime.
+    fn load_source(&mut self) -> Result<()> {
+        let text = std::fs::read_to_string(&self.main_path)
+            .with_context(|| format!("reading {}", self.main_path.display()))?;
+        self.mtime = mtime(&self.main_path);
+        let body = strip_header(&text);
+        // The YS header line + prelude come first; report game line numbers.
+        let offset = 1 + PRELUDE.lines().count() as i64;
+        let src = format!("!ys-0\n{PRELUDE}{body}\n{DRIVER}\n=>: nil\n");
+        match self.ys.eval(&src) {
+            Ok(_) => {
+                self.error = None;
+                let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
+                match cfg {
+                    Ok(v) => self.config = Config::from_json(&v),
+                    Err(e) => self.error = Some(format!("config(): {e}")),
+                }
+            }
+            Err(e) => self.error = Some(fix_lines(&e.0, offset)),
+        }
+        Ok(())
+    }
+
+    /// Call init(env) with a fresh state.
+    pub fn start(&mut self) {
+        self.tick = 0;
+        let env = json!({
+            "seed": self.seed % 2147483648,
+            "width": self.config.width,
+            "height": self.config.height,
+        });
+        let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-step(init(engine-env))\n");
+        if let Err(e) = self.run_step(&src, "init") {
+            self.error = Some(e.0);
+        }
+    }
+
+    /// Run one update. Returns the effects the game asked for.
+    pub fn update(&mut self, input: &Value) -> Vec<Value> {
+        if self.error.is_some() {
+            return Vec::new();
+        }
+        let src = format!(
+            "!ys-0\nengine-state =:: {}\nengine-input =:: {}\n=>: engine-step(update(engine-state engine-input))\n",
+            self.state, input
+        );
+        match self.run_step(&src, "update") {
+            Ok(fx) => {
+                self.tick += 1;
+                fx
+            }
+            Err(e) => {
+                self.error = Some(e.0);
+                Vec::new()
+            }
+        }
+    }
+
+    fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
+        let mut r = self.ys.eval(src).map_err(|e| YsError(format!("{what}(): {e}")))?;
+        self.state = r.get_mut("state").map(Value::take).unwrap_or(Value::Null);
+        self.view = match r.get_mut("view").map(Value::take) {
+            Some(Value::Array(a)) => a,
+            Some(Value::Null) | None => Vec::new(),
+            Some(other) => vec![other],
+        };
+        Ok(match r.get_mut("fx").map(Value::take) {
+            Some(Value::Array(a)) => a,
+            _ => Vec::new(),
+        })
+    }
+
+    /// Hot reload: if main.ys changed, recompile it and keep the current
+    /// state. Returns true when a reload happened.
+    pub fn poll_reload(&mut self) -> bool {
+        if mtime(&self.main_path) == self.mtime {
+            return false;
+        }
+        let had_state = !self.state.is_null();
+        if let Err(e) = self.load_source() {
+            self.error = Some(e.to_string());
+            return true;
+        }
+        if self.error.is_none() {
+            if had_state {
+                // Re-render the kept state with the new view().
+                let src = format!("!ys-0\nengine-s =:: {}\n=>: engine-step(engine-s)\n", self.state);
+                if let Err(e) = self.run_step(&src, "view") {
+                    self.error = Some(e.0);
+                }
+            } else {
+                self.start();
+            }
+        }
+        true
+    }
+
+    pub fn libys_path(&self) -> &Path {
+        &self.ys.path
+    }
+}
+
+fn strip_header(text: &str) -> &str {
+    let t = text.trim_start_matches('\u{feff}');
+    match t.split_once('\n') {
+        Some((first, rest)) if first.trim_start().starts_with("!ys") => rest,
+        _ if t.trim_start().starts_with("!ys") => "",
+        _ => t,
+    }
+}
+
+/// Shift "L<n>" positions in YAML parse errors back to main.ys line numbers.
+fn fix_lines(msg: &str, offset: i64) -> String {
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(i) = rest.find('L') {
+        out.push_str(&rest[..i + 1]);
+        rest = &rest[i + 1..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() && out.len() >= 1 {
+            let n: i64 = digits.parse().unwrap_or(0);
+            out.push_str(&(n - offset + 1).max(1).to_string());
+            rest = &rest[digits.len()..];
+        }
+    }
+    out.push_str(rest);
+    format!("main.ys: {out}")
+}
+
+fn mtime(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_and_lines() {
+        assert_eq!(strip_header("!ys-0\na: 1\n"), "a: 1\n");
+        assert_eq!(strip_header("a: 1\n"), "a: 1\n");
+        let off = 10;
+        assert_eq!(fix_lines("error at L15.C3-L17.C1", off), "main.ys: error at L6.C3-L8.C1");
+        assert_eq!(fix_lines("GLJ Stack", off), "main.ys: GLJ Stack");
+    }
+
+    /// Replays the Delve demo through libys (skipped when libys is absent).
+    #[test]
+    fn delve_demo_replays_deterministically() {
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/delve");
+        let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
+        let mut lines = rec.lines();
+        let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        let mut game = Game::open(&dir, head["seed"].as_u64().unwrap()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        for l in lines {
+            game.update(&serde_json::from_str(l).unwrap());
+        }
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state["mode"], "dead");
+        assert_eq!(game.state["level"], 2);
+        assert_eq!(game.state["gold"], 53);
+        assert_eq!(game.state["kills"], 8);
+    }
+}

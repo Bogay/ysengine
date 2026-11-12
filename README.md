@@ -1,0 +1,172 @@
+# ysengine
+
+Write 2D games entirely in [YAMLScript](https://github.com/yaml/yamlscript).
+The engine is a generic Rust program (winit + wgpu) that owns the window,
+input, time, rendering and side effects. A game is a folder holding
+`main.ys` (plus optional `assets/`), written as pure functions in the Elm style:
+
+```
+config()             -> settings          (optional)
+init(env)            -> state
+update(state input)  -> state   or   fx(state effect...)
+view(state)          -> [draw commands]
+```
+
+Everything crosses the boundary as JSON, through the stock `libys` shared library.
+
+```
+┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
+│ winit window + keyboard/mouse        │ ────────► │ init / update    │
+│ fixed-step or turn-based loop        │           │ (pure functions) │
+│ wgpu 2D renderer, bitmap font        │ ◄──────── │ view → draw cmds │
+│ effects, hot reload, record/replay   │           └──────────────────┘
+└──────────────────────────────────────┘
+```
+
+## Quick start
+
+```bash
+scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel)
+cargo run --release -- run games/delve
+cargo run --release -- run games/pong
+```
+
+On Linux you need the usual desktop libraries (X11 or Wayland, `libxkbcommon-x11`) and a
+Vulkan or GL driver.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ysengine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
+| `ysengine replay <dir> <FILE>` | Play back a recording in a window. |
+| `ysengine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json]` | Headless: run the game on recorded input and save PNG frames and the final state. |
+
+While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
+A YS error pauses the game and shows an error overlay until the file is fixed.
+
+## Sample games
+
+- **`games/delve`**: a turn-based dungeon crawl. Levels are written as YAML text blocks.
+  `config()` sets `tick-rate: 0`, so `update` runs once per key press.
+  `games/delve/demo.jsonl` is a recorded playthrough:
+  `ysengine replay games/delve games/delve/demo.jsonl`.
+- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
+
+## The game API
+
+### `config()` (optional)
+
+```yaml
+defn config()::
+  title: My Game
+  width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
+  height: 480
+  tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse press)
+  background: '#101018'
+```
+
+### `init(env)`
+
+`env` holds `seed` (an integer), `width` and `height`. It returns the initial state:
+any JSON-able data (maps, vectors, strings, numbers, booleans, nil).
+
+### `update(state input)`
+
+```json
+{"dt": 0.0167, "tick": 42,
+ "keys":     {"left": true},        // keys held now
+ "pressed":  {"space": true},       // pressed since the last update
+ "released": {},
+ "mouse": {"x": 120, "y": 80, "down": false, "pressed": false}}
+```
+
+Key names: `left right up down space enter escape tab backspace shift ctrl alt`,
+`a`–`z` and `0`–`9`. Mouse coordinates are in logical canvas pixels.
+
+`update` returns the next state. To ask the engine to do something, return
+`fx(state effect...)` instead:
+
+| Effect | Meaning |
+|---|---|
+| `{"sound" "hit"}` | play a sound (currently only logged; see the roadmap) |
+| `{"log" "text"}` | print to the console |
+| `{"title" "text"}` | set the window title |
+| `{"quit" true}` | exit |
+
+### `view(state)`
+
+This returns a list of draw commands. Coordinates are logical pixels with the origin
+at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few names
+(`white`, `red`, ...), or `[r g b a]` in 0..1.
+
+| Command | Fields |
+|---|---|
+| `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
+| `circle: [cx cy r]` | `color`, `fill`, `line` |
+| `line: [x1 y1 x2 y2]` | `color`, `width` |
+| `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
+| `text: "..."` | `x`, `y`, `size` (multiples of the 8px font), `color`, `align` (`left`/`center`/`right`) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint) |
+
+### Prelude helpers
+
+Every game gets these (see `src/prelude.ys`):
+
+- `fx(state effect...)`: return effects with the new state.
+- `roll(state)` returns `[r state']`, a deterministic random float in [0, 1).
+  It uses and advances `state.seed`, so put the seed into the state in `init`.
+- `clamp(x lo hi)`, and `hit?(a b)` for overlap of maps that have `x y w h`.
+
+## Purity and determinism
+
+Games never read the clock or an outside random source. Time comes in as
+`input.dt`/`input.tick`, and randomness comes from the seed in the state. So the
+same seed plus the same inputs always gives the same game. That is what makes
+`--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
+work. Save games and time-travel debugging can be built the same way later.
+
+## How it talks to libys
+
+`libys` exposes one function: `load_ys_to_json(source) -> json`. Definitions
+persist between calls in the same process. So the engine compiles
+`prelude + main.ys + driver` once (and again on hot reload). Each tick it then sends only
+a small program:
+
+```yaml
+!ys-0
+engine-state =:: {"hp": 12, ...}      # JSON is valid YAML, so state goes in as data
+engine-input =:: {"pressed": {...}}
+=>: engine-step(update(engine-state engine-input))
+```
+
+Measured costs with Linux x86_64 and libys 0.3.7: Pong uses about 8–10 ms per tick
+(fine at 60 Hz), and a Delve turn takes about 15 ms. The cost is mostly JSON/YAML
+encoding of the state, so it grows with the size of the state.
+
+## YAMLScript tips (things that bit me while writing the samples)
+
+- Use `==` / `!=` / `&&` / `||` infix. Inside `( )` paren forms, `=` and `not=`
+  are not valid (`(not= 1 1)` misbehaves).
+- There is no operator precedence. Parenthesize mixed operators: `(a * 2) + 1`.
+  Negate with `(- x)`.
+- In code mode use `vector(...)` instead of `[ ]`. Flow maps such as `{"x" 1}` work inside
+  call parentheses: `merge(s {"x" 1})`.
+- Data mode (`::`) is the most readable way to build maps and lists:
+  `merge s::` with `x:: s.x + 1` lines, or `defn view(s)::` returning a `- rect:: ...` list.
+- A function body can't end with a bare expression line. Write `=>: expr` or
+  use the `name: args` call form.
+- Multi-line `if` branches need `then:` / `else:`.
+- Don't use `update` (Clojure's) inside a game: the game's `update` shadows it.
+  Use `assoc`, `assoc-in` or `update-in`.
+- Use the JVM-style `Math/sin`, `Math/sqrt` and so on. Keys that come from JSON or data mode
+  are strings, and `s.x` works on them.
+
+## Roadmap
+
+- Audio for `sound` effects (rodio).
+- A `test` command that runs pure YS tests of `update` without a window.
+- Time-travel debugging (keep a history of states, scrub with a key).
+- A browser build: libys 0.3.7 is built with Go/Glojure, and YAMLScript now publishes a
+  WASI build, so YS on wasm plus wgpu's WebGPU backend is a realistic path.
+- Faster boundary: a persistent `call(fn, json)` entry point instead of re-parsing state.
