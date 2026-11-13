@@ -1,0 +1,33 @@
+# ---- save: save slots and data files (docs/prelude/save.md) ----
+#
+# The engine passes saved slots in env.saves and the files in data/*.json in
+# env.data to init. A game saves by returning the "save" effect from update.
+
+# The effect that writes data to a save slot ("main" unless named).
+# Saving nil deletes the slot.   fx(s save-effect(s.best) {"sound" "yay"})
+defn save-effect(data slot='main'):
+  =>: hash-map("save" data "slot" slot)
+
+# Return the state and save data in one go:   save-game(s {"best" 12})
+defn save-game(state data slot='main'):
+  fx: state save-effect(data slot)
+
+# What a slot held when the game started, or nil.
+defn saved-data(env slot='main'):
+  get-in: env vector("saves" slot)
+
+# Merge b over a; nested maps merge, and a nil b keeps a.
+defn save-deep-merge(a b):
+  cond:
+    (map?(a) && map?(b)): merge-with(save-deep-merge a b)
+    nil?(b): a
+    else: b
+
+# A saved slot merged over defaults, so keys added since the save was made
+# still get a value. Nested maps merge too; the saved value wins.
+defn load-save(env defaults slot='main'):
+  save-deep-merge: defaults saved-data(env slot)
+
+# A data file: game-data(env "levels") is data/levels.json, or nil.
+defn game-data(env name):
+  get-in: env vector("data" name)

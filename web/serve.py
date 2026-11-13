@@ -9,7 +9,14 @@ cross-origin isolated pages, which requires COOP/COEP headers.
 Browsers with WebAssembly JSPI (Chrome/Edge 137+) don't need the headers;
 --plain leaves them out, to test that path.
 """
-import http.server, os, sys
+import http.server, json, os, re, sys
+
+def game_data(game_dir):
+    d = os.path.join(game_dir, 'data')
+    if not os.path.isdir(d):
+        return {}
+    return {f[:-5]: json.load(open(os.path.join(d, f)))
+            for f in sorted(os.listdir(d)) if f.endswith('.json')}
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -25,6 +32,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                            for f in sorted(os.listdir(d)) if f.endswith('.ys')).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # data/*.json of a game, joined into {name: data} the way
+        # src/save.rs reads them (the browser can't list a folder).
+        m = re.fullmatch(r'/games/([^/]+)/data\.json', self.path.split('?')[0])
+        if m and os.path.isdir(os.path.join('games', m.group(1))):
+            body = json.dumps(game_data(os.path.join('games', m.group(1)))).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)

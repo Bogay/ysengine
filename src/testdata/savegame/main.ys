@@ -1,0 +1,14 @@
+!ys-0
+
+# Test game for save slots and data files (see game.rs tests).
+
+defn init(env)::
+  seed:: env.seed
+  n:: load-save(env {"n" 0}).n
+  items:: game-data(env "items")
+
+defn update(s in):
+  s2 =: assoc(s "n" (s.n + 1))
+  save-game: s2 {"n" s2.n}
+
+defn view(s):: []

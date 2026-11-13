@@ -2,16 +2,17 @@
 //!
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background)
-//!   init(env)           -> state           (env has "seed", "width", "height")
+//!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data")
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
 //! All data crosses the boundary as JSON. The engine owns time, input,
 //! randomness seeds, rendering and effects; the game is pure functions.
 
+use crate::save::{self, Saves};
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -59,10 +60,14 @@ pub struct Game {
     pub error: Option<String>,
     pub tick: u64,
     pub seed: u64,
+    /// Save slots, passed to init as env.saves and changed by `save` effects.
+    pub saves: Saves,
+    /// `data/*.json`, passed to init as env.data.
+    pub data: Map<String, Value>,
 }
 
 impl Game {
-    pub fn open(dir: &Path, seed: u64) -> Result<Game> {
+    pub fn open(dir: &Path, seed: u64, saves: Saves) -> Result<Game> {
         let ys = Ys::open()?;
         let main_path = dir.join("main.ys");
         let mut game = Game {
@@ -77,6 +82,8 @@ impl Game {
             error: None,
             tick: 0,
             seed,
+            saves,
+            data: Map::new(),
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -91,6 +98,15 @@ impl Game {
             .with_context(|| format!("reading {}", self.main_path.display()))?;
         self.mtime = mtime(&self.main_path);
         let body = strip_header(&text);
+        // Data files are read with the source, so editing one and then
+        // restarting (or hot reloading before init) picks up the change.
+        match save::read_data(&self.dir) {
+            Ok(d) => self.data = d,
+            Err(e) => {
+                self.error = Some(format!("{e:#}"));
+                return Ok(());
+            }
+        }
         // The YS header line + prelude come first; report game line numbers.
         let offset = 1 + PRELUDE.lines().count() as i64;
         let src = format!("!ys-0\n{PRELUDE}{body}\n{DRIVER}\n=>: nil\n");
@@ -128,6 +144,8 @@ impl Game {
             "seed": self.seed % 2147483648,
             "width": self.config.width,
             "height": self.config.height,
+            "saves": self.saves.slots,
+            "data": self.data,
         });
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-step(init(engine-env))\n");
         if let Err(e) = self.run_step(&src, "init") {
@@ -147,7 +165,14 @@ impl Game {
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
-                fx
+                // Save effects are handled here, so restarts see the new slots.
+                let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some());
+                for e in &saves {
+                    if let Err(err) = self.saves.apply(e) {
+                        eprintln!("{err:#}");
+                    }
+                }
+                rest
             }
             Err(e) => {
                 self.error = Some(e.0);
@@ -299,6 +324,27 @@ defn check(& results): vec(remove(nil? results))
         assert!(failures.is_empty(), "prelude test failures:\n{}", failures.join("\n"));
     }
 
+    /// Save effects update the slots, and init sees slots and data files.
+    #[test]
+    fn saves_and_data_reach_init() {
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let saves = Saves::memory(json!({"main": {"n": 2}}).as_object().unwrap().clone());
+        let mut game = Game::open(&dir, 1, saves).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state["n"], 2);
+        assert_eq!(game.state["items"]["sword"]["dmg"], 3);
+        let fx = game.update(&json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}}));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert!(fx.is_empty(), "save effects are handled by Game: {fx:?}");
+        assert_eq!(game.saves.slots["main"], json!({"n": 3}));
+        game.start();
+        assert_eq!(game.state["n"], 3);
+    }
+
     /// Replays the Delve demo through libys (skipped when libys is absent).
     #[test]
     fn delve_demo_replays_deterministically() {
@@ -311,7 +357,7 @@ defn check(& results): vec(remove(nil? results))
         let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
         let mut lines = rec.lines();
         let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
-        let mut game = Game::open(&dir, head["seed"].as_u64().unwrap()).unwrap();
+        let mut game = Game::open(&dir, head["seed"].as_u64().unwrap(), Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         for l in lines {
             game.update(&serde_json::from_str(l).unwrap());

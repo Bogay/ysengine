@@ -605,7 +605,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
-        let game = crate::game::Game::open(&dir, 1).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
         assert_eq!(game.error, None);
         let (ok, problems) = compile_shaders(&game.shaders);
         let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();

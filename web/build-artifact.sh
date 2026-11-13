@@ -19,6 +19,10 @@ for g in games/*/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
   [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
+  # data/*.json joined into one data.json, as serve.py does.
+  python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")
+print(json.dumps({f[:-5]: json.load(open(os.path.join(d, f)))
+                  for f in sorted(os.listdir(d)) if f.endswith(".json")} if os.path.isdir(d) else {}))' "$g" > "$out/$g/data.json"
 done
 python3 - "$out/index.html" <<'PY'
 import re, sys
