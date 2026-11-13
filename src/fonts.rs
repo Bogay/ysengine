@@ -14,11 +14,6 @@ use std::path::{Path, PathBuf};
 /// rest measure as the font's missing-glyph advance.
 const MAX_METRIC_CHARS: usize = 1024;
 
-/// `assets/<name>.ttf`, or `.otf`, if either exists.
-pub fn font_path(assets: &Path, name: &str) -> Option<PathBuf> {
-    ["ttf", "otf"].iter().map(|e| assets.join(format!("{name}.{e}"))).find(|p| p.is_file())
-}
-
 pub fn load(path: &Path) -> Result<FontArc, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     FontArc::try_from_vec(bytes).map_err(|e| format!("{}: {e}", path.display()))
@@ -166,6 +161,5 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets");
         let names: Vec<String> = find(&dir).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["outfit"]);
-        assert!(font_path(&dir, "outfit").is_some() && font_path(&dir, "nope").is_none());
     }
 }

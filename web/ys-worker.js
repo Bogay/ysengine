@@ -81,15 +81,7 @@ onmessage = async ({ data }) => {
 
   try {
     const t0 = performance.now();
-    const res = await fetch(data.wasmUrl);
-    if (!res.ok) throw new Error(`could not load ${data.wasmUrl} (${res.status})`);
-    // ys.wasm.gz may arrive still gzipped or already decoded by the server.
-    let bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      const plain = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      bytes = new Uint8Array(await new Response(plain).arrayBuffer());
-    }
-    const module = await WebAssembly.compile(bytes);
+    const module = await compileWasm(data.wasmUrl);
     const instance = await WebAssembly.instantiate(module, wasi.imports);
     postMessage({ type: 'ready', mode: data.mode, compileMs: performance.now() - t0 });
     const code = await wasi.start(instance);
@@ -98,3 +90,32 @@ onmessage = async ({ data }) => {
     postMessage({ type: 'exit', code: -1, error: String(e && e.stack || e) });
   }
 };
+
+// Download, gunzip and compile ys.wasm as one stream, so compiling starts
+// with the first bytes instead of after all 9 MB have arrived (and the 51 MB
+// of plain wasm never sit in memory as one buffer). The server may already
+// have decoded the gzip (Content-Encoding: gzip, as serve.py sends it); the
+// first two bytes tell. Progress goes to the page as {type: 'progress'}.
+async function compileWasm(url) {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(`could not load ${url} (${res.status})`);
+  // Content-Length is the compressed size either way; count what arrives.
+  const total = Number(res.headers.get('content-length')) || 0;
+  const encoded = /gzip/i.test(res.headers.get('content-encoding') || '');
+  let got = 0, last = 0;
+  const counted = res.body.pipeThrough(new TransformStream({
+    transform(chunk, ctl) {
+      got += chunk.length;
+      const now = performance.now();
+      if (now - last > 100) { last = now; postMessage({ type: 'progress', got, total: encoded ? 0 : total }); }
+      ctl.enqueue(chunk);
+    },
+  }));
+  const [head, body] = counted.tee();
+  const reader = head.getReader();
+  const first = (await reader.read()).value || new Uint8Array();
+  reader.cancel().catch(() => {});
+  const gz = first[0] === 0x1f && first[1] === 0x8b;
+  const plain = gz ? body.pipeThrough(new DecompressionStream('gzip')) : body;
+  return WebAssembly.compileStreaming(new Response(plain, { headers: { 'Content-Type': 'application/wasm' } }));
+}

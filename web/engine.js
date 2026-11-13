@@ -2,6 +2,8 @@
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
 // the driver's engine-start/engine-tick), with a Canvas 2D renderer instead
 // of wgpu. The state stays in the runtime between ticks, as in src/game.rs.
+// Drawing goes to the engine's own wgpu renderer when the page has one (see
+// gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
 import { GameAudio } from './audio.js';
 
@@ -76,10 +78,12 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game' }) {
-    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name });
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer });
     this.data = {};
-    this.ctx = canvas.getContext('2d');
+    this.ctx = renderer ? null : canvas.getContext('2d');
+    this.fetching = new Set();   // asset files on their way to the renderer
+    renderer?.clearAssets();
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
     this.hasState = false;   // the state itself lives in YS: see getState()
     this.view = [];
@@ -177,8 +181,11 @@ export class Game {
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else this.config = { ...this.config, ...cfg.data };
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
-    if (sh.data && Object.keys(sh.data).length) {
-      this.log(`note: shaders (${Object.keys(sh.data).join(', ')}) are not supported in the browser POC; drawing without them`);
+    const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
+    if (this.renderer) {
+      for (const p of this.renderer.setShaders(JSON.stringify(sh.data ?? {}))) this.log(p);
+    } else if (shaders) {
+      this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
     this.canvas.width = this.config.resizable && this.screen ? this.screen.width : this.config.width;
@@ -486,7 +493,14 @@ export class Game {
     if (r.error) this.error = `font metrics: ${r.error}`;
   }
 
+  /** Game time in seconds for shaders, from the tick count as in src/game.rs. */
+  time() {
+    const rate = this.config['tick-rate'];
+    return rate ? this.tick / rate : 0;
+  }
+
   render() {
+    if (this.renderer) return this.renderGpu();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
@@ -495,6 +509,34 @@ export class Game {
       try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
     }
     if (this.error) this.overlay(this.error);
+  }
+
+  renderGpu() {
+    const { renderer, canvas } = this;
+    let problems = [];
+    try {
+      problems = renderer.render(JSON.stringify(this.view), canvas.width, canvas.height,
+        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? undefined);
+    } catch (e) {
+      problems = [String(e?.message ?? e)];
+    }
+    // Report each problem once, not every frame.
+    this.reported ??= new Set();
+    for (const p of problems) {
+      if (this.reported.has(p)) continue;
+      this.reported.add(p);
+      this.log(`draw: ${p}`);
+    }
+    // The renderer asks for assets/<file> as it meets them; fetch each once
+    // and draw again when it arrives.
+    for (const file of renderer.takeWanted()) {
+      if (this.fetching.has(file)) continue;
+      this.fetching.add(file);
+      fetch(new URL(`assets/${file}`, this.gameUrl))
+        .then(async (r) => (r.ok ? renderer.addFile(file, new Uint8Array(await r.arrayBuffer())) : renderer.addMissing(file)))
+        .catch(() => renderer.addMissing(file))
+        .finally(() => { this.fetching.delete(file); this.render(); });
+    }
   }
 
   // save/restore around every command, even one that throws: inside a

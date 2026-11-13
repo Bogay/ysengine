@@ -464,5 +464,5 @@ The engine reads the state back only when it needs it (`shot --state`).
 ## Roadmap
 
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
-  in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
-  (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.
+  in a Web Worker, with an editor, hot reload, a REPL and the engine's wgpu renderer
+  on WebGPU or WebGL2 (see `web/README.md`). ys.wasm is still a 9 MB download.

@@ -32,6 +32,7 @@ export class Ys {
         if (m.type === 'ready') resolve(m);
         else if (m.type === 'line') this.queue.shift()?.(JSON.parse(m.text));
         else if (m.type === 'stderr') this.onStderr(m.text);
+        else if (m.type === 'progress') this.onProgress?.(m.got, m.total);
         else if (m.type === 'exit') {
           const err = { err: `ys runtime exited (${m.code}) ${m.error || ''}` };
           reject(new Error(err.err));

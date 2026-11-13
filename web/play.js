@@ -2,10 +2,11 @@
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
 import { Ys } from './ys.js';
 import { Game, attachInput } from './engine.js';
+import { makeRenderer } from './gpu.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
-const canvas = $('screen'), status = $('status');
+const status = $('status');
 const say = (text, err = false) => { status.textContent = text; status.classList.toggle('err', err); };
 
 // Where src/ (prelude and driver) and the game live, relative to this file.
@@ -22,9 +23,18 @@ try {
   throw e;
 }
 ys.onStderr = (t) => console.error(t);
+ys.onProgress = (got, total) => {
+  const mb = (n) => (n / 1e6).toFixed(1);
+  say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
+};
+
+// The engine's wgpu renderer (shaders and all) when there is one; ys.wasm
+// keeps downloading meanwhile.
+const { renderer, canvas, note } = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+console.log(`[gay-engine] drawing with ${note}`);
 
 const game = new Game({
-  ys, canvas, gameUrl, name, srcUrl: new URL('src/', root),
+  ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root),
   log: (t) => console.log(`[${name}] ${t}`),
 });
 window.game = game;
@@ -44,7 +54,6 @@ fit();
 attachInput(canvas, () => game);
 
 try {
-  say('loading the YAMLScript runtime (9 MB)…');
   const src = fetch(new URL('main.ys', gameUrl)).then((r) => {
     if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);
     return r.text();
