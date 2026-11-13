@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAY Engine</title>
+<style>
+:root { color-scheme: dark; --bg: #0b0c10; --fg: #d8dce6; --dim: #8a91a3; --err: #ff8a8a; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 16px; box-sizing: border-box; }
+canvas { image-rendering: pixelated; background: #000; outline: none; }
+#status { color: var(--dim); min-height: 1.4em; text-align: center; }
+#status.err { color: var(--err); white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" width="640" height="480"></canvas>
+<div id="status">loading…</div>
+<script type="module" src="play.js"></script>
+</body>
+</html>
