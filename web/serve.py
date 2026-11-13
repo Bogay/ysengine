@@ -52,6 +52,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # ys.wasm.gz goes out as gzip-encoded wasm: the browser gunzips it
+        # natively while it downloads (the worker handles either form).
+        if self.path.split('?')[0] == '/web/ys.wasm.gz' and os.path.isfile('web/ys.wasm.gz'):
+            body = open('web/ys.wasm.gz', 'rb').read()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/wasm')
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         super().do_GET()
 
     def end_headers(self):

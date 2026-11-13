@@ -22,6 +22,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("play.js", include_str!("../web/play.js")),
     ("engine.js", include_str!("../web/engine.js")),
     ("audio.js", include_str!("../web/audio.js")),
+    ("gpu.js", include_str!("../web/gpu.js")),
     ("ys.js", include_str!("../web/ys.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
@@ -137,6 +138,17 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // Under a .wasm name so hosts that only serve web types still serve it;
     // the worker gunzips it when it starts with the gzip header.
     sink.file("ys-gz.wasm", &bytes, false)?;
+    // The wgpu renderer (scripts/build-web-render.sh), when it is built;
+    // without it the page draws with Canvas 2D and no shaders.
+    match find_render_pkg() {
+        Some(pkg) => {
+            for f in ["gay_render_web.js", "gay_render_web_bg.wasm"] {
+                let p = pkg.join(f);
+                sink.file(&format!("render/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
+            }
+        }
+        None => eprintln!("note: web/render/pkg is not built (scripts/build-web-render.sh), so the export draws without shaders"),
+    }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
     let metas = format!(
@@ -187,13 +199,23 @@ fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// web/ys.wasm.gz in the current folder or above the binary (target/release/..).
-fn find_wasm() -> Option<PathBuf> {
+/// The current folder and the folders above the binary (target/release/..).
+fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![PathBuf::from(".")];
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         dirs.extend(d.ancestors().take(4).map(Path::to_path_buf));
     }
-    dirs.into_iter().map(|d| d.join("web/ys.wasm.gz")).find(|p| p.is_file())
+    dirs
+}
+
+/// web/ys.wasm.gz in one of the [`search_dirs`].
+fn find_wasm() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/ys.wasm.gz")).find(|p| p.is_file())
+}
+
+/// web/render/pkg (the built wgpu renderer) in one of the [`search_dirs`].
+fn find_render_pkg() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/render/pkg")).find(|p| p.join("gay_render_web_bg.wasm").is_file())
 }
 
 //--------------------------------------------------------------------- files
@@ -336,7 +358,7 @@ mod tests {
         let out = tmp("web");
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
             .unwrap();
-        for f in ["index.html", "play.js", "engine.js", "audio.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
+        for f in ["index.html", "play.js", "engine.js", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }

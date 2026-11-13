@@ -8,6 +8,22 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use wgpu::util::DeviceExt;
 
+/// Where the renderer reads `assets/<file>` from: the game folder natively,
+/// files the page fetched in the browser (web/render).
+pub trait Assets {
+    /// The bytes of `assets/<file>`, `Err` when it does not exist, or
+    /// `Ok(None)` while it is still loading (nothing is cached then, so the
+    /// renderer asks again on a later frame).
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String>;
+}
+
+impl Assets for PathBuf {
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
+        let path = self.join(file);
+        std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = r#"
 struct U { size: vec2<f32>, time: f32, _pad: f32 };
@@ -37,9 +53,11 @@ const DEFAULT_FS: &str = r#"
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
 /// `ys_params.<field>`; user names are prefixed, so they cannot clash.
 fn shader_module_source(body: &str, fields: &[String]) -> String {
+    // Always draw::MAX_PARAMS floats: the binding is that big, and WebGL2
+    // needs uniform structs padded to a multiple of 16 bytes.
     let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
-    if fields.is_empty() {
-        decl = "unused: f32, ".into();
+    for i in fields.len()..draw::MAX_PARAMS {
+        decl.push_str(&format!("ys_pad{i}: f32, "));
     }
     format!(
         "{COMMON}struct YsParams {{ {decl}}};\n@group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
@@ -99,6 +117,8 @@ struct Tex {
     bind: wgpu::BindGroup,
     w: f32,
     h: f32,
+    /// Kept only for render targets (post-processing frames).
+    texture: Option<wgpu::Texture>,
 }
 
 pub struct Gpu {
@@ -122,12 +142,20 @@ pub struct Gpu {
     by_name: HashMap<String, Option<u32>>,
     /// Parsed `assets/<sheet>.atlas.json` files, or why one could not be read.
     atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
-    assets: PathBuf,
+    assets: Box<dyn Assets>,
     fonts: HashMap<String, Option<FontArc>>,
     glyphs: GlyphAtlas,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
     pub hud: Vec<serde_json::Value>,
+    /// How the logical canvas is placed in the render target.
+    pub scaling: Scaling,
+    /// Offscreen frames for `post` passes (ping-pong), with their size.
+    post_targets: Vec<Tex>,
+    post_size: (u32, u32),
 }
+
+/// Texture ids from here on name `post_targets`, not `textures`.
+const POST_TEXTURE: u32 = 0xFFFF_0000;
 
 /// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
 const GLYPH_TEXTURE: u32 = 2;
@@ -171,11 +199,61 @@ impl GlyphAtlas {
     }
 }
 
-/// Where in the target the logical canvas is drawn (letterboxed, aspect kept).
-pub fn viewport(target: (u32, u32), logical: (u32, u32)) -> [f32; 4] {
-    let s = (target.0 as f32 / logical.0 as f32).min(target.1 as f32 / logical.1 as f32);
-    let (w, h) = (logical.0 as f32 * s, logical.1 as f32 * s);
-    [(target.0 as f32 - w) / 2.0, (target.1 as f32 - h) / 2.0, w, h]
+/// How the logical canvas fills the window (`scale` in config).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scaling {
+    /// As large as fits, aspect kept, letterboxed.
+    #[default]
+    Fit,
+    /// The largest whole multiple that fits (pixel-perfect), letterboxed.
+    /// Falls back to `Fit` when the window is smaller than the canvas.
+    Integer,
+    /// Fills the window, aspect not kept.
+    Stretch,
+}
+
+impl Scaling {
+    pub fn parse(s: &str) -> Option<Scaling> {
+        match s {
+            "fit" => Some(Scaling::Fit),
+            "integer" | "pixel" | "pixel-perfect" => Some(Scaling::Integer),
+            "stretch" => Some(Scaling::Stretch),
+            _ => None,
+        }
+    }
+}
+
+/// Where in the target the logical canvas is drawn: [x y w h] in target pixels.
+pub fn viewport(target: (u32, u32), logical: (u32, u32), mode: Scaling) -> [f32; 4] {
+    let (tw, th) = (target.0 as f32, target.1 as f32);
+    let (lw, lh) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
+    let fit = (tw / lw).min(th / lh);
+    let s = match mode {
+        Scaling::Stretch => return [0.0, 0.0, tw, th],
+        Scaling::Integer if fit >= 1.0 => fit.floor(),
+        _ => fit,
+    };
+    let (w, h) = (lw * s, lh * s);
+    let (x, y) = ((tw - w) / 2.0, (th - h) / 2.0);
+    if mode == Scaling::Integer {
+        // Whole-pixel offsets keep every canvas pixel the same size on screen.
+        return [x.floor(), y.floor(), w, h];
+    }
+    [x, y, w, h]
+}
+
+/// The logical canvas for a resizable game: the window divided by a whole
+/// zoom in integer mode (the configured size is then the least it shows),
+/// else by the display's scale factor.
+pub fn resized_logical(window: (u32, u32), config: (u32, u32), mode: Scaling, scale_factor: f64) -> (u32, u32) {
+    let k = match mode {
+        Scaling::Integer => {
+            let fit = (window.0 as f64 / config.0.max(1) as f64).min(window.1 as f64 / config.1.max(1) as f64);
+            fit.floor().max(1.0)
+        }
+        _ => scale_factor.max(0.01),
+    };
+    (((window.0 as f64 / k).floor() as u32).max(1), ((window.1 as f64 / k).floor() as u32).max(1))
 }
 
 impl Gpu {
@@ -183,7 +261,7 @@ impl Gpu {
         instance: &wgpu::Instance,
         surface: Option<&wgpu::Surface<'static>>,
         format: Option<wgpu::TextureFormat>,
-        assets: PathBuf,
+        assets: impl Assets + 'static,
     ) -> Result<(Gpu, wgpu::Adapter)> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -296,10 +374,13 @@ impl Gpu {
             textures: Vec::new(),
             by_name: HashMap::new(),
             atlases: HashMap::new(),
-            assets,
+            assets: Box::new(assets),
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             hud: Vec::new(),
+            scaling: Scaling::Fit,
+            post_targets: Vec::new(),
+            post_size: (0, 0),
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
@@ -333,16 +414,8 @@ impl Gpu {
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
         );
-        let view = texture.create_view(&Default::default());
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.tex_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
-        self.textures.push(Tex { bind, w: w as f32, h: h as f32 });
+        let bind = self.bind_texture(&texture.create_view(&Default::default()));
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -378,7 +451,19 @@ impl Gpu {
         if let Some(f) = self.fonts.get(name) {
             return f.clone();
         }
-        let f = match fonts::font_path(&self.assets, name).map(|p| fonts::load(&p)) {
+        // assets/<name>.ttf, else .otf; neither is no font (and no message).
+        let mut found = None;
+        for file in [format!("{name}.ttf"), format!("{name}.otf")] {
+            match self.assets.read(&file) {
+                Ok(None) => return None,
+                Ok(Some(bytes)) => {
+                    found = Some(FontArc::try_from_vec(bytes).map_err(|e| format!("{file}: {e}")));
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        let f = match found {
             Some(Ok(f)) => Some(f),
             Some(Err(e)) => {
                 eprintln!("font {e}");
@@ -402,16 +487,23 @@ impl Gpu {
         overlay: Option<&str>,
     ) -> Vec<String> {
         let mut problems = Vec::new();
-        let hud = std::mem::take(&mut self.hud);
-        let batches = {
-            let [_, _, vw, _] = viewport(target_size, logical);
+        let [_, _, vw, vh] = viewport(target_size, logical, self.scaling);
+        let scale = vw / logical.0.max(1) as f32;
+        let (scene, posts) = {
             let mut b = draw::Builder::new(self);
-            b.scale = vw / logical.0 as f32;
+            b.scale = scale;
             for cmd in view {
                 if let Err(e) = b.command(cmd) {
                     problems.push(e);
                 }
             }
+            (b.batches, b.posts)
+        };
+        // The dev HUD and the error overlay are drawn after post-processing.
+        let hud = std::mem::take(&mut self.hud);
+        let over = {
+            let mut b = draw::Builder::new(self);
+            b.scale = scale;
             for cmd in &hud {
                 let _ = b.command(cmd);
             }
@@ -421,8 +513,81 @@ impl Gpu {
             b.batches
         };
         self.hud = hud;
-        self.draw_batches(target, target_size, logical, background, &batches);
+        if posts.is_empty() {
+            let mut all = scene;
+            all.extend(over);
+            self.draw_batches(target, target_size, logical, background, &all);
+            return problems;
+        }
+        // Render to texture: draw the scene offscreen at the size the canvas
+        // has on screen, then run each post shader over the previous frame.
+        let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);
+        self.ensure_post_targets(px);
+        let (lw, lh) = (logical.0 as f32, logical.1 as f32);
+        let quad: Vec<Vertex> = [([0.0, 0.0], [0.0, 0.0]), ([lw, 0.0], [1.0, 0.0]), ([lw, lh], [1.0, 1.0])]
+            .into_iter()
+            .chain([([0.0, 0.0], [0.0, 0.0]), ([lw, lh], [1.0, 1.0]), ([0.0, lh], [0.0, 1.0])])
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
+            .collect();
+        let views: Vec<wgpu::TextureView> =
+            self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
+        let saved = self.scaling;
+        self.scaling = Scaling::Stretch;
+        self.draw_batches(&views[0], px, logical, background, &scene);
+        for (i, &(shader, params)) in posts.iter().enumerate() {
+            let batch = Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone() };
+            if i + 1 == posts.len() {
+                self.scaling = saved;
+                let mut all = vec![batch];
+                all.extend(over);
+                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all);
+                break;
+            }
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch]);
+        }
+        self.scaling = saved;
         problems
+    }
+
+    /// Two offscreen frames of `size` pixels for post passes.
+    fn ensure_post_targets(&mut self, size: (u32, u32)) {
+        if self.post_size == size && !self.post_targets.is_empty() {
+            return;
+        }
+        self.post_targets.clear();
+        for _ in 0..2 {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("post"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let bind = self.bind_texture(&texture.create_view(&Default::default()));
+            self.post_targets.push(Tex { bind, w: size.0 as f32, h: size.1 as f32, texture: Some(texture) });
+        }
+        self.post_size = size;
+    }
+
+    fn bind_texture(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.tex_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        })
+    }
+
+    fn tex_bind(&self, id: u32) -> &wgpu::BindGroup {
+        match id.checked_sub(POST_TEXTURE) {
+            Some(i) => &self.post_targets[i as usize].bind,
+            None => &self.textures[id as usize].bind,
+        }
     }
 
     fn draw_batches(
@@ -480,7 +645,7 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
-            let [vx, vy, vw, vh] = viewport(target_size, logical);
+            let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
             pass.set_pipeline(&self.pipelines[0]);
             pass.set_bind_group(0, &self.uniform_bind, &[]);
@@ -505,7 +670,7 @@ impl Gpu {
                     let n = b.verts.len() as u32;
                     pass.set_pipeline(&self.pipelines[b.shader as usize]);
                     pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
-                    pass.set_bind_group(1, &self.textures[b.texture as usize].bind, &[]);
+                    pass.set_bind_group(1, self.tex_bind(b.texture), &[]);
                     pass.draw(start..start + n, 0..1);
                     start += n;
                 }
@@ -616,14 +781,19 @@ fn make_pipeline(
 
 impl Textures for Gpu {
     fn region(&mut self, sheet: &str, region: &str) -> Result<draw::Region, String> {
-        let assets = &self.assets;
-        let atlas = self.atlases.entry(sheet.to_string()).or_insert_with(|| {
-            let path = assets.join(format!("{sheet}.atlas.json"));
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            draw::parse_atlas(&v).map_err(|e| format!("{}: {e}", path.display()))
-        });
-        match atlas {
+        if !self.atlases.contains_key(sheet) {
+            let file = format!("{sheet}.atlas.json");
+            let parsed = match self.assets.read(&file) {
+                Ok(None) => return Err(format!("{file} is still loading")),
+                Ok(Some(bytes)) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .map_err(|e| e.to_string())
+                    .and_then(|v| draw::parse_atlas(&v))
+                    .map_err(|e| format!("assets/{file}: {e}")),
+                Err(e) => Err(e),
+            };
+            self.atlases.insert(sheet.to_string(), parsed);
+        }
+        match &self.atlases[sheet] {
             Ok(a) => a.get(region).copied().ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
             Err(e) => Err(e.clone()),
         }
@@ -675,14 +845,21 @@ impl Textures for Gpu {
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
         }
-        let path = self.assets.join(format!("{name}.png"));
-        let id = match image::open(&path) {
-            Ok(img) => {
-                let img = img.to_rgba8();
-                Some(self.add_texture(img.width(), img.height(), &img))
-            }
+        let file = format!("{name}.png");
+        let id = match self.assets.read(&file) {
+            Ok(None) => return None,
+            Ok(Some(bytes)) => match image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    Some(self.add_texture(img.width(), img.height(), &img))
+                }
+                Err(e) => {
+                    eprintln!("sprite assets/{file}: {e}");
+                    None
+                }
+            },
             Err(e) => {
-                eprintln!("sprite {}: {e}", path.display());
+                eprintln!("sprite {e}");
                 None
             }
         };
@@ -751,6 +928,66 @@ mod tests {
         }
         let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
         assert_eq!(hp.params, ["glow-amt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn viewport_modes() {
+        // 1100x650 holding 160x90: fit scales by 6.875, integer by 6.
+        let [x, y, w, h] = viewport((1100, 650), (160, 90), Scaling::Fit);
+        assert_eq!((x, w, h), (0.0, 1100.0, 618.75));
+        assert!((y - 15.625).abs() < 1e-3);
+        assert_eq!(viewport((1100, 650), (160, 90), Scaling::Integer), [70.0, 55.0, 960.0, 540.0]);
+        assert_eq!(viewport((1100, 650), (160, 90), Scaling::Stretch), [0.0, 0.0, 1100.0, 650.0]);
+        // Odd leftovers round down to whole pixels.
+        assert_eq!(viewport((161, 91), (160, 90), Scaling::Integer), [0.0, 0.0, 160.0, 90.0]);
+        // Smaller than the canvas: integer falls back to fit.
+        assert_eq!(viewport((80, 45), (160, 90), Scaling::Integer), [0.0, 0.0, 80.0, 45.0]);
+        assert_eq!(Scaling::parse("pixel-perfect"), Some(Scaling::Integer));
+        assert_eq!(Scaling::parse("zoom"), None);
+    }
+
+    #[test]
+    fn resizable_sizes() {
+        // Integer: the biggest whole zoom that still shows 160x90, the rest is extra world.
+        assert_eq!(resized_logical((1100, 650), (160, 90), Scaling::Integer, 1.0), (183, 108));
+        assert_eq!(resized_logical((1280, 720), (160, 90), Scaling::Integer, 2.0), (160, 90));
+        assert_eq!(resized_logical((100, 50), (160, 90), Scaling::Integer, 1.0), (100, 50));
+        // Otherwise one logical pixel per display point.
+        assert_eq!(resized_logical((1600, 900), (800, 600), Scaling::Fit, 2.0), (800, 450));
+        assert_eq!(resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0), (1, 1));
+    }
+
+    /// `post` runs a shader over the finished frame; two chain in order.
+    #[test]
+    fn post_passes() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-post-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((1 - c.rgb) 1)\n\
+                   defshader left(uv color):\n  c =: sample(uv)\n  =>: if((uv.x < 0.5) c vec4(0 0 1 1))\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        let red = serde_json::json!({"rect": [0, 0, 8, 4], "color": [1, 0, 0, 1]});
+        let px = |gpu: &mut Gpu, view: serde_json::Value| {
+            let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (img.get_pixel(1, 1).0, img.get_pixel(6, 1).0)
+        };
+        assert_eq!(px(&mut gpu, serde_json::json!([red])), ([255, 0, 0, 255], [255, 0, 0, 255]));
+        let inv = serde_json::json!({"post": "invert"});
+        assert_eq!(px(&mut gpu, serde_json::json!([red, inv])), ([0, 255, 255, 255], [0, 255, 255, 255]));
+        // invert, then keep the left half: order matters, and passes ping-pong.
+        let left = serde_json::json!({"post": "left"});
+        assert_eq!(px(&mut gpu, serde_json::json!([red, inv, left])), ([0, 255, 255, 255], [0, 0, 255, 255]));
+        assert_eq!(px(&mut gpu, serde_json::json!([red, left, inv, inv])), ([255, 0, 0, 255], [0, 0, 255, 255]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

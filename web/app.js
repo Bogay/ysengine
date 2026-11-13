@@ -1,11 +1,13 @@
 import { Ys } from './ys.js';
 import { Game, attachInput } from './engine.js';
+import { makeRenderer } from './gpu.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
 // from web/, the page's own folder when published as one bundle.
 const ROOT = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
-const out = $('out'), src = $('src'), input = $('in'), canvas = $('screen');
+const out = $('out'), src = $('src'), input = $('in');
+let canvas = $('screen');
 
 function print(text, cls = '') {
   const div = document.createElement('div');
@@ -28,13 +30,21 @@ try {
   throw e;
 }
 ys.onStderr = (t) => print(t, 'err');
+ys.onProgress = (got, total) => {
+  if (ys.readyMs != null) return;
+  const mb = (n) => (n / 1e6).toFixed(1);
+  $('status').textContent = total ? `loading ys.wasm: ${mb(got)} of ${mb(total)} MB…` : `loading ys.wasm: ${mb(got)} MB…`;
+};
+// The renderer loads while ys.wasm does; games wait for it.
+const rendering = makeRenderer(canvas, new URLSearchParams(location.search).get('renderer') || 'auto')
+  .then((r) => { canvas = r.canvas; print(`drawing with ${r.note}`, 'log'); return r.renderer; });
 let game = null;
 let loading = Promise.resolve();
 let muted = new URLSearchParams(location.search).has('mute');
 
 function status() {
   if (!game) return;
-  if (ys.readyMs == null) { $('status').textContent = 'loading ys.wasm (9 MB)…'; return; }
+  if (ys.readyMs == null) return;   // onProgress shows the download
   if (!game.hasState && !game.error) { $('status').textContent = 'compiling main.ys…'; return; }
   const s = game.stats;
   const rate = game.config['tick-rate'];
@@ -58,8 +68,8 @@ const ABOUT = {
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
+  glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
   widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
-  glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
 };
 
 async function openGame(name) {
@@ -68,7 +78,8 @@ async function openGame(name) {
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
-  game = new Game({ ys, canvas, gameUrl, name, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
+  const renderer = await rendering;
+  game = new Game({ ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
   game.audio.setMuted(muted);
   window.game = game;
   await game.init();
@@ -161,7 +172,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---- game input ----
-attachInput(canvas, () => game);
+// After gpu.js has settled which canvas the page draws on (it may swap it).
+rendering.then(() => attachInput(canvas, () => game));
 
 $('reload').onclick = reload;
 $('restart').onclick = () => game?.start();

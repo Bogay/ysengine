@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
+# scripts, the wgpu renderer (web/render/pkg), ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 set -euo pipefail
@@ -8,7 +8,13 @@ cd "$(dirname "$0")/.."
 [ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,audio.js,engine.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,audio.js,engine.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+# The wgpu renderer, when it is built (else the page draws with Canvas 2D).
+if [ -d web/render/pkg ] || scripts/build-web-render.sh; then
+  mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
+else
+  echo "note: web/render not built; the bundle draws with Canvas 2D (no shaders)" >&2
+fi
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.
 cp web/ys.wasm.gz "$out/ys-gz.wasm"

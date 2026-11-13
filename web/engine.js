@@ -2,6 +2,8 @@
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
 // the driver's engine-start/engine-tick), with a Canvas 2D renderer instead
 // of wgpu. The state stays in the runtime between ticks, as in src/game.rs.
+// Drawing goes to the engine's own wgpu renderer when the page has one (see
+// gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
 import { GameAudio } from './audio.js';
 
@@ -76,10 +78,12 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game' }) {
-    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name });
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer });
     this.data = {};
-    this.ctx = canvas.getContext('2d');
+    this.ctx = renderer ? null : canvas.getContext('2d');
+    this.fetching = new Set();   // asset files on their way to the renderer
+    renderer?.clearAssets();
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
     this.hasState = false;   // the state itself lives in YS: see getState()
     this.view = [];
@@ -96,6 +100,8 @@ export class Game {
     this.running = false;
     this.lock = Promise.resolve();
     this.stats = { lastMs: 0 };
+    this.screen = null;       // logical size for resizable games (see layout)
+    this.resized = false;
   }
 
   async init() {
@@ -171,16 +177,20 @@ export class Game {
       return false;
     }
     this.error = null;
+    this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else this.config = { ...this.config, ...cfg.data };
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
-    if (sh.data && Object.keys(sh.data).length) {
-      this.log(`note: shaders (${Object.keys(sh.data).join(', ')}) are not supported in the browser POC; drawing without them`);
+    const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
+    if (this.renderer) {
+      for (const p of this.renderer.setShaders(JSON.stringify(sh.data ?? {}))) this.log(p);
+    } else if (shaders) {
+      this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
-    this.canvas.width = this.config.width;
-    this.canvas.height = this.config.height;
+    this.canvas.width = this.config.resizable && this.screen ? this.screen.width : this.config.width;
+    this.canvas.height = this.config.resizable && this.screen ? this.screen.height : this.config.height;
     if (keepState && this.hasState && !this.error) {
       await this.step('engine-redraw', [], 'view');
     } else if (!this.error) {
@@ -233,6 +243,47 @@ export class Game {
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
+  }
+
+  /** Fullscreen the page (true, false, or anything else to toggle). Browsers
+   *  only allow entering it right after a key press or click. */
+  setFullscreen(on) {
+    const active = !!document.fullscreenElement;
+    const want = typeof on === 'boolean' ? on : !active;
+    if (want && !active) {
+      document.documentElement.requestFullscreen?.().catch((e) => this.log(`fullscreen: ${e.message}`));
+    } else if (!want && active) {
+      document.exitFullscreen?.();
+    }
+  }
+
+  /** Size the canvas for `aw` x `ah` CSS pixels of room, following config
+   *  `scale` (fit, integer or stretch) and `resizable`. */
+  layout(aw, ah) {
+    const cfg = this.config;
+    const mode = cfg.scale === 'pixel' || cfg.scale === 'pixel-perfect' ? 'integer' : cfg.scale;
+    aw = Math.max(1, Math.floor(aw)); ah = Math.max(1, Math.floor(ah));
+    if (cfg.resizable) {
+      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : 1;
+      const w = Math.max(1, Math.floor(aw / k)), h = Math.max(1, Math.floor(ah / k));
+      if (!this.screen || this.screen.width !== w || this.screen.height !== h) {
+        this.screen = { width: w, height: h };
+        this.resized = true;
+      }
+      if (this.canvas.width !== w || this.canvas.height !== h) {
+        this.canvas.width = w; this.canvas.height = h;
+        this.render();
+      }
+    }
+    const { width: lw, height: lh } = this.canvas;
+    let sw = aw / lw, sh = ah / lh;
+    if (mode !== 'stretch') {
+      sw = sh = Math.min(sw, sh);
+      if (mode === 'integer' && sw >= 1) sw = sh = Math.floor(sw);
+    }
+    this.canvas.style.width = `${Math.max(1, Math.floor(lw * sw))}px`;
+    this.canvas.style.height = `${Math.max(1, Math.floor(lh * sh))}px`;
   }
 
   /** Read the gamepads (the browser has no gamepad events for buttons). */
@@ -262,7 +313,7 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || [...this.pads.values()].some((p) => p.pressed.size);
+      this.typed !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
   }
 
   /** The input map for update(); the same shape as src/input.rs. */
@@ -289,9 +340,11 @@ export class Game {
       },
       text: this.typed, pads,
     };
+    if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
+    this.resized = false;
     return input;
   }
 
@@ -325,6 +378,10 @@ export class Game {
   }
 
   keyDown(e) {
+    if (e.key === 'Enter' && e.altKey) {  // Alt+Enter toggles fullscreen, as on desktop
+      if (!e.repeat) this.setFullscreen('toggle');
+      return true;
+    }
     // Typed text: one character, not a shortcut.
     const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
     if (typed) this.typed += e.key;
@@ -437,7 +494,14 @@ export class Game {
     if (r.error) this.error = `font metrics: ${r.error}`;
   }
 
+  /** Game time in seconds for shaders, from the tick count as in src/game.rs. */
+  time() {
+    const rate = this.config['tick-rate'];
+    return rate ? this.tick / rate : 0;
+  }
+
   render() {
+    if (this.renderer) return this.renderGpu();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
@@ -446,6 +510,34 @@ export class Game {
       try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
     }
     if (this.error) this.overlay(this.error);
+  }
+
+  renderGpu() {
+    const { renderer, canvas } = this;
+    let problems = [];
+    try {
+      problems = renderer.render(JSON.stringify(this.view), canvas.width, canvas.height,
+        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? undefined);
+    } catch (e) {
+      problems = [String(e?.message ?? e)];
+    }
+    // Report each problem once, not every frame.
+    this.reported ??= new Set();
+    for (const p of problems) {
+      if (this.reported.has(p)) continue;
+      this.reported.add(p);
+      this.log(`draw: ${p}`);
+    }
+    // The renderer asks for assets/<file> as it meets them; fetch each once
+    // and draw again when it arrives.
+    for (const file of renderer.takeWanted()) {
+      if (this.fetching.has(file)) continue;
+      this.fetching.add(file);
+      fetch(new URL(`assets/${file}`, this.gameUrl))
+        .then(async (r) => (r.ok ? renderer.addFile(file, new Uint8Array(await r.arrayBuffer())) : renderer.addMissing(file)))
+        .catch(() => renderer.addMissing(file))
+        .finally(() => { this.fetching.delete(file); this.render(); });
+    }
   }
 
   // save/restore around every command, even one that throws: inside a

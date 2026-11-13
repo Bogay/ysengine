@@ -1,7 +1,8 @@
 //! The Elm-style contract between the engine and a YS game.
 //!
 //! A game folder contains `main.ys` defining:
-//!   config()            -> map  (optional: title, width, height, tick-rate, background)
+//!   config()            -> map  (optional: title, width, height, tick-rate, background,
+//!                                fullscreen, scale, resizable, zoom)
 //!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data")
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
@@ -33,6 +34,15 @@ pub struct Config {
     /// Logic ticks per second. 0 = turn-based: update runs only on input.
     pub tick_rate: u32,
     pub background: [f32; 4],
+    /// Start in (borderless) fullscreen.
+    pub fullscreen: bool,
+    /// How the canvas fills the window: fit, integer or stretch.
+    pub scale: crate::gpu::Scaling,
+    /// The logical size follows the window; width and height set the
+    /// starting window (and, with integer scale, the least the game shows).
+    pub resizable: bool,
+    /// The window starts at width x height times this.
+    pub zoom: f64,
 }
 
 impl Config {
@@ -47,6 +57,16 @@ impl Config {
                 .get("background")
                 .and_then(crate::draw::parse_color)
                 .unwrap_or([0.05, 0.05, 0.08, 1.0]),
+            fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
+            scale: match v.get("scale").and_then(Value::as_str) {
+                None => crate::gpu::Scaling::Fit,
+                Some(s) => crate::gpu::Scaling::parse(s).unwrap_or_else(|| {
+                    eprintln!("config: unknown scale {s:?} (use fit, integer or stretch)");
+                    crate::gpu::Scaling::Fit
+                }),
+            },
+            resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
+            zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
         }
     }
 }

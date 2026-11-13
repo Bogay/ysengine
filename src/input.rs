@@ -101,6 +101,10 @@ pub struct Input {
     pub text: String,
     /// Connected gamepads by id.
     pub pads: BTreeMap<usize, Pad>,
+    /// Logical canvas size from the window (resizable games only).
+    pub screen: Option<(u32, u32)>,
+    /// The screen size changed since the last update.
+    pub resized: bool,
 }
 
 impl Input {
@@ -114,7 +118,7 @@ impl Input {
             released.extend(p.released.iter().map(|b| format!("pad-{b}")));
         }
         let set = |s: &BTreeSet<String>| Value::Object(s.iter().map(|k| (k.clone(), Value::Bool(true))).collect());
-        json!({
+        let mut v = json!({
             "dt": dt,
             "tick": tick,
             "keys": set(&keys),
@@ -132,7 +136,11 @@ impl Input {
             },
             "text": self.text,
             "pads": self.pads.iter().map(|(id, p)| p.to_json(*id)).collect::<Vec<_>>(),
-        })
+        });
+        if let Some((w, h)) = self.screen {
+            v["screen"] = json!({"width": w, "height": h});
+        }
+        v
     }
 
     /// Something happened that a turn-based game (tick-rate 0) updates on.
@@ -141,6 +149,7 @@ impl Input {
             || !self.repeated.is_empty()
             || !self.text.is_empty()
             || self.pads.values().any(|p| !p.pressed.is_empty())
+            || self.resized
     }
 
     pub fn clear_edges(&mut self) {
@@ -149,6 +158,7 @@ impl Input {
         self.repeated.clear();
         self.wheel = (0.0, 0.0);
         self.text.clear();
+        self.resized = false;
         for p in self.pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
@@ -200,15 +210,15 @@ impl Input {
     }
 
     /// After a dev-tools pause: forget keys and edges from the pause, but
-    /// keep the mouse position and what the gamepads hold, since the OS will
-    /// not report those again.
+    /// keep the mouse position, what the gamepads hold and the window size,
+    /// since the OS will not report those again.
     pub fn reset_after_pause(&mut self) {
         let mut pads = std::mem::take(&mut self.pads);
         for p in pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
         }
-        *self = Input { mouse: self.mouse, pads, ..Input::default() };
+        *self = Input { mouse: self.mouse, pads, screen: self.screen, resized: self.resized, ..Input::default() };
     }
 }
 

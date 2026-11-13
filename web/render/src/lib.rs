@@ -1,0 +1,203 @@
+//! The engine's wgpu renderer in the browser. It compiles src/draw.rs,
+//! src/gpu.rs and src/fonts.rs unchanged and draws the same view commands,
+//! shaders included, on WebGPU or (failing that) WebGL2.
+//!
+//! The page owns asset loading: the renderer asks for `assets/<file>` with
+//! `take_wanted()`, the page fetches it and hands it over with `add_file()`
+//! (or `add_missing()`), then draws again.
+
+#[path = "../../../src/draw.rs"]
+mod draw;
+#[path = "../../../src/fonts.rs"]
+#[allow(dead_code)]
+mod fonts;
+#[path = "../../../src/gpu.rs"]
+#[allow(dead_code)]
+mod gpu;
+
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+use wasm_bindgen::prelude::*;
+
+/// Files the page has fetched (None: it does not exist) and files the
+/// renderer asked for that the page has not delivered yet.
+#[derive(Default)]
+struct Files {
+    have: HashMap<String, Option<Vec<u8>>>,
+    wanted: BTreeSet<String>,
+}
+
+#[derive(Clone, Default)]
+struct WebAssets(Rc<RefCell<Files>>);
+
+impl gpu::Assets for WebAssets {
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
+        let mut f = self.0.borrow_mut();
+        match f.have.get(file) {
+            Some(Some(bytes)) => Ok(Some(bytes.clone())),
+            Some(None) => Err(format!("assets/{file}: not found")),
+            None => {
+                f.wanted.insert(file.to_string());
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[wasm_bindgen]
+pub struct Renderer {
+    gpu: gpu::Gpu,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    files: WebAssets,
+    backend: String,
+}
+
+/// Create a renderer on `canvas`, preferring WebGPU and falling back to
+/// WebGL2. Rejects when neither works (the page then uses Canvas 2D).
+#[wasm_bindgen(js_name = createRenderer)]
+pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: bool) -> Result<Renderer, JsValue> {
+    // Panics (wgpu validation errors among them) go to the console, not just "unreachable".
+    std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
+    let err = |e: &dyn std::fmt::Display| JsValue::from_str(&e.to_string());
+    let (w, h) = (canvas.width().max(1), canvas.height().max(1));
+    // A canvas keeps the first kind of context it gets, so WebGPU and WebGL2
+    // can't both be tried on it: check for WebGPU support up front.
+    let backends = if allow_webgpu && wgpu::util::is_browser_webgpu_supported().await {
+        wgpu::Backends::BROWSER_WEBGPU
+    } else {
+        wgpu::Backends::GL
+    };
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    let instance = wgpu::Instance::new(desc);
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+        .map_err(|e| err(&e))?;
+    // Shaders write linear colour, so draw through an sRGB view of the
+    // canvas (WebGPU canvases only come in non-sRGB formats).
+    let probe = instance
+        .request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })
+        .await
+        .map_err(|e| err(&e))?;
+    let caps = surface.get_capabilities(&probe);
+    drop(probe);
+    let base = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| matches!(f.remove_srgb_suffix(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm))
+        .ok_or_else(|| err(&format!("the canvas offers no 8-bit format: {:?}", caps.formats)))?;
+    let view_format = base.add_srgb_suffix();
+    let files = WebAssets::default();
+    let (gpu, adapter) = gpu::Gpu::new(&instance, Some(&surface), Some(view_format), files.clone())
+        .await
+        .map_err(|e| err(&format!("{e:#}")))?;
+    let mut config = surface
+        .get_default_config(&adapter, w, h)
+        .ok_or_else(|| err(&"the canvas can't be drawn on by this adapter"))?;
+    config.format = base;
+    config.view_formats = if base == view_format { vec![] } else { vec![view_format] };
+    let r = Renderer {
+        gpu,
+        surface,
+        config,
+        files,
+        backend: format!("{:?}", adapter.get_info().backend),
+    };
+    r.surface.configure(&r.gpu.device, &r.config);
+    Ok(r)
+}
+
+#[wasm_bindgen]
+impl Renderer {
+    /// "BrowserWebGpu" or "Gl".
+    #[wasm_bindgen(getter)]
+    pub fn backend(&self) -> String {
+        self.backend.clone()
+    }
+
+    /// Build pipelines for the game's `defshader` table (JSON). Returns one
+    /// message per shader that failed; those draw with the plain shader.
+    #[wasm_bindgen(js_name = setShaders)]
+    pub fn set_shaders(&mut self, json: &str) -> Vec<String> {
+        let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+        self.gpu.set_shaders(&v)
+    }
+
+    /// Files the renderer needs from `assets/` and has not been given yet.
+    #[wasm_bindgen(js_name = takeWanted)]
+    pub fn take_wanted(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.files.0.borrow_mut().wanted).into_iter().collect()
+    }
+
+    #[wasm_bindgen(js_name = addFile)]
+    pub fn add_file(&mut self, file: &str, bytes: Vec<u8>) {
+        self.files.0.borrow_mut().have.insert(file.to_string(), Some(bytes));
+    }
+
+    #[wasm_bindgen(js_name = addMissing)]
+    pub fn add_missing(&mut self, file: &str) {
+        self.files.0.borrow_mut().have.insert(file.to_string(), None);
+    }
+
+    /// Forget every asset (another game, or a reload).
+    #[wasm_bindgen(js_name = clearAssets)]
+    pub fn clear_assets(&mut self) {
+        *self.files.0.borrow_mut() = Files::default();
+        self.gpu.reload_assets();
+    }
+
+    /// Draw a view (a JSON list of draw commands) at the logical size
+    /// `width` x `height`, with `background` (a JSON colour), shader time
+    /// `time`, and an error message drawn on top when `overlay` is set.
+    /// Returns messages for commands that could not be drawn.
+    pub fn render(
+        &mut self,
+        view: &str,
+        width: u32,
+        height: u32,
+        background: &str,
+        time: f32,
+        overlay: Option<String>,
+    ) -> Result<Vec<String>, JsValue> {
+        let view: Vec<Value> = match serde_json::from_str(view) {
+            Ok(Value::Array(a)) => a,
+            Ok(Value::Null) => Vec::new(),
+            Ok(v) => vec![v],
+            Err(e) => return Err(JsValue::from_str(&format!("view: {e}"))),
+        };
+        let bg = serde_json::from_str::<Value>(background)
+            .ok()
+            .and_then(|v| draw::parse_color(&v))
+            .unwrap_or([0.05, 0.05, 0.08, 1.0]);
+        let (w, h) = (width.max(1), height.max(1));
+        if (self.config.width, self.config.height) != (w, h) {
+            self.config.width = w;
+            self.config.height = h;
+            self.surface.configure(&self.gpu.device, &self.config);
+        }
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            other => {
+                self.surface.configure(&self.gpu.device, &self.config);
+                return Err(JsValue::from_str(&format!("no frame to draw into: {other:?}")));
+            }
+        };
+        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.gpu.format),
+            ..Default::default()
+        });
+        self.gpu.time = time;
+        let mut problems = self.gpu.render(&target, (w, h), (w, h), bg, &view, overlay.as_deref());
+        self.gpu.queue.present(frame);
+        // Not problems yet: the page is fetching those files and draws again.
+        let files = self.files.0.borrow();
+        problems.retain(|p| {
+            !files.wanted.iter().any(|f| p.contains(f.as_str()) || p.contains(f.rsplit_once('.').map_or(f.as_str(), |x| x.0)))
+        });
+        Ok(problems)
+    }
+}

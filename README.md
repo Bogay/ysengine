@@ -89,7 +89,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   with, and the game, with `data/*.json` joined into one `data.json`. Any static host
   works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
   headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  The web player has the same limits as the REPL (no shaders yet).
+  It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
+  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders.
 
 ## Sample games
 
@@ -105,6 +106,9 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
+- **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
+  (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
+  `post` shader over the whole frame. C toggles the CRT, F fullscreen.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
@@ -123,7 +127,31 @@ defn config()::
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   background: '#101018'
   fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
+  # Window options, all optional:
+  scale: fit         # fit (default) | integer | stretch, see below
+  resizable: false   # true: the logical size follows the window (see input.screen)
+  fullscreen: false  # start in borderless fullscreen
+  zoom: 1            # the window starts at width x height times this
 ```
+
+How the canvas fills the window:
+
+- `fit` scales it as large as fits, keeping the aspect ratio (black bars on the sides).
+- `integer` (also `pixel-perfect`) scales by the largest whole number that fits, so every
+  canvas pixel is the same size on screen. Good for pixel art. A window smaller than the
+  canvas falls back to `fit`.
+- `stretch` fills the window and ignores the aspect ratio.
+
+With `resizable: true` the canvas has no fixed size: the game draws to whatever the window
+holds, and `update` gets the current size as `input.screen` (`{"width" w "height" h}`, in
+logical pixels). With `scale: integer`, `width`/`height` are the least the game shows: the
+window is divided by the largest whole zoom that still fits them, and the remainder becomes
+extra canvas. Otherwise one logical pixel is one display point. `init` sees the configured
+size, and the first `update` brings the real one. Turn-based resizable games also get an
+update when the size changes. The size is part of the recorded input, so `replay` and `shot`
+draw at the recorded sizes, whatever the replay window is.
+
+F11 or Alt+Enter toggles fullscreen in any game; the game does not see those keys.
 
 ### `init(env)`
 
@@ -187,6 +215,7 @@ repeat, typed text or wheel turn.
 | `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
+| `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
 | `{"quit" true}` | exit |
 
@@ -305,7 +334,7 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   [text helpers](docs/prelude/text.md): `text-width`, `text-height`, `text-line-height`
   and `text-wrap`. They know each font's metrics because the engine hands them to the
   prelude when `main.ys` loads.
-- In the browser the canvas draws the glyphs itself, at the same positions. A page can't list a folder, so the
+- In the browser the wgpu renderer draws TTF text as natively; the Canvas 2D fallback draws the glyphs itself, at the same positions. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
 
@@ -348,6 +377,22 @@ defn view(s)::
   - Loops, helper functions and strings are not supported.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+
+#### Post-processing
+
+A `post` command runs a shader over the whole finished frame:
+
+```yaml
+- post: crt
+  params: {bend: 0.15}
+```
+
+The engine draws the view into an offscreen texture at the canvas's on-screen size, then
+draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame and `uv`
+runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
+everything else is drawn, in view order, each one reading the previous one's output. The F1
+overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
+browser the wgpu renderer runs `post` too; the Canvas 2D fallback skips it.
 
 ### Prelude helpers
 
@@ -423,5 +468,5 @@ The engine reads the state back only when it needs it (`shot --state`).
 ## Roadmap
 
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
-  in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
-  (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.
+  in a Web Worker, with an editor, hot reload, a REPL and the engine's wgpu renderer
+  on WebGPU or WebGL2 (see `web/README.md`). ys.wasm is still a 9 MB download.
