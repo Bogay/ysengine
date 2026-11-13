@@ -15,6 +15,9 @@ tm-c1 =: cooldown-try(tm-s0 "shoot" 0.5)
 tm-c2 =: cooldown-try(tm-c1.1 "shoot" 0.5)
 tm-c3 =: cooldown-try(timers-tick(tm-c2.1 0.5) "shoot" 0.5)
 
+tm-f10 =: reduce(fn([s _] timers-tick(s 0.1)) timer-start(tm-s0 "fuse" 1) range(10))
+tm-e10 =: reduce(fn([s _] timers-tick(s 0.1)) timer-every(tm-s0 "beat" 1) range(10))
+
 tm-turns =: timers-tick(timers-tick(timer-start(tm-s0 "poison" 2) 1) 1)
 
 =>: check(
@@ -34,6 +37,9 @@ tm-turns =: timers-tick(timers-tick(timer-start(tm-s0 "poison" 2) 1) 1)
   near("repeat carries remainder" timer-left(tm-r2 "spawn") 0.75)
   expect("repeat fires on big dt" timer-fired?(tm-r3 "spawn") true)
   near("repeat big dt left" timer-left(tm-r3 "spawn") 0.25)
+  expect("float dt fires on time" timer-fired?(tm-f10 "fuse") true)
+  expect("float dt repeat fires on time" timer-fired?(tm-e10 "beat") true)
+  near("float dt repeat restarts full" timer-left(tm-e10 "beat") 1)
   expect("stop" timer-on?(timer-stop(tm-r "spawn") "spawn") false)
   expect("cooldown ready first" tm-c1.0 true)
   expect("cooldown blocks" tm-c2.0 false)

@@ -26,13 +26,15 @@ defn timer-stop(state name):
     dissoc: timer-impl-table(state) name
 
 # Advance one timer by dt. Returns [fired? timer-or-nil].
+# A timer goes off once left is within 0.000000001 of 0, so float dt sums such as
+# ten ticks of 0.1 against 1 fire on time instead of one tick late.
 defn timer-impl-advance(t dt):
   left =: get(t "left") - dt
   len =: get(t "len")
   cond:
-    (left > 0): vector(false assoc(t "left" left))
+    (left > 0.000000001): vector(false assoc(t "left" left))
     (get(t "every") && (len > 0)):
-      vector: true assoc(t "left" (len - mod((- left) len)))
+      vector: true assoc(t "left" (len - mod(max((- left) 0) len)))
     else: vector(true nil)
 
 defn timer-impl-step(dt acc kv):

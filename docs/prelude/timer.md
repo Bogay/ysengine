@@ -23,7 +23,7 @@ defn try-shoot(s):
 | `timer-start(s name secs)` | Start, or restart, a one-shot timer. |
 | `timer-every(s name secs)` | Start a repeating timer. A big `dt` that passes several periods fires it once and keeps the remainder. |
 | `timer-stop(s name)` | Remove a timer. |
-| `timers-tick(s dt)` | Count every timer down. Names that went off are in `s["timers-fired"]` (sorted) until the next tick. One-shot timers are removed when they go off. |
+| `timers-tick(s dt)` | Count every timer down. A timer goes off when its time left reaches 0 (a tiny float remainder counts as 0, so ten ticks of 0.1 fire a 1 second timer on the tenth). Names that went off are in `s["timers-fired"]` (sorted) until the next tick. One-shot timers are removed when they go off. |
 | `timer-fired?(s name)` | Did this timer go off in the latest tick? |
 | `timer-on?(s name)` | Is the timer running? |
 | `timer-left(s name)` | Time left, or 0 when it isn't running. |
