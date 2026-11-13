@@ -6,11 +6,13 @@
 //!   {line: [x1 y1 x2 y2], color, width: 2}
 //!   {poly: [[x y] ...], color, fill: true, line: 2}     (convex when filled)
 //!   {text: "hi", x, y, size: 2, color, align: left|center|right}
-//!   {sprite: "name", x, y, w, h, rot, color}           (assets/name.png)
+//!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
+//!    region: "run-1", flip-x, flip-y, pivot: [px py]}  (assets/name.atlas.json)
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
+use std::collections::HashMap;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -119,9 +121,44 @@ fn num(cmd: &Value, k: &str, d: f32) -> f32 {
     cmd.get(k).and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d)
 }
 
+/// A named part of a sprite sheet, from `assets/<sheet>.atlas.json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    /// x y w h in pixels of the sheet.
+    pub rect: [f32; 4],
+    /// The point (0..1 of the region's size) that lands on the command's x y.
+    pub pivot: Option<[f32; 2]>,
+}
+
+/// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py]}}}`.
+pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
+    let regions = v.get("regions").and_then(Value::as_object).ok_or("needs a \"regions\" map")?;
+    let mut out = HashMap::new();
+    for (name, r) in regions {
+        let (rect, pivot) = match r {
+            Value::Object(m) => (m.get("rect"), m.get("pivot")),
+            _ => (Some(r), None),
+        };
+        let [x, y, w, h] = nums(rect)[..] else { return Err(format!("region {name:?} needs [x y w h]")) };
+        let pivot = match pivot {
+            None => None,
+            Some(p) => match nums(Some(p))[..] {
+                [px, py] => Some([px, py]),
+                _ => return Err(format!("region {name:?}: pivot needs [px py]")),
+            },
+        };
+        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot });
+    }
+    Ok(out)
+}
+
 /// Looks up (texture id, width, height) for a sprite name.
 pub trait Textures {
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
+    /// Looks up a named region of a sheet's atlas.
+    fn region(&mut self, sheet: &str, _region: &str) -> Result<Region, String> {
+        Err(format!("no atlas assets/{sheet}.atlas.json"))
+    }
     /// Looks up (pipeline index, parameter names) for a shader name.
     fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
         None
@@ -333,9 +370,42 @@ impl<'a> Builder<'a> {
             let Some((tex, tw, th)) = self.textures.sprite(name) else {
                 return Err(format!("no sprite assets/{name}.png"));
             };
-            let (w, h) = (num(cmd, "w", tw), num(cmd, "h", th));
-            let pts = rotated([num(cmd, "x", 0.0), num(cmd, "y", 0.0), w, h], rot);
-            self.quad(tex, pts, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], color);
+            let region = match cmd.get("region").and_then(Value::as_str) {
+                Some(r) => Some(self.textures.region(name, r).map_err(|e| format!("sprite {name}: {e}"))?),
+                None => None,
+            };
+            let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
+            let (w, h) = (num(cmd, "w", rw), num(cmd, "h", rh));
+            let flip = |k: &str| cmd.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let (fx, fy) = (flip("flip-x"), flip("flip-y"));
+            let pivot = match cmd.get("pivot") {
+                Some(p) => match nums(Some(p))[..] {
+                    [px, py] => Some([px, py]),
+                    _ => return Err("sprite pivot needs [px py]".into()),
+                },
+                None => region.and_then(|r| r.pivot),
+            };
+            let (x, y) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
+            let pts = match pivot {
+                // Flipping mirrors the image around its pivot, so the pivot
+                // stays on the same pixel of the art.
+                Some([px, py]) => {
+                    let px = if fx { 1.0 - px } else { px };
+                    let py = if fy { 1.0 - py } else { py };
+                    pivoted([x, y], [w, h], [px, py], rot)
+                }
+                // No pivot: x y is the top-left corner and rot turns around the centre.
+                None => rotated([x, y, w, h], rot),
+            };
+            let (mut u0, mut v0) = (rx / tw, ry / th);
+            let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
+            if fx {
+                (u0, u1) = (u1, u0);
+            }
+            if fy {
+                (v0, v1) = (v1, v0);
+            }
+            self.quad(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color);
         } else {
             return Err(format!("unknown draw command: {cmd}"));
         }
@@ -349,12 +419,15 @@ fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
 
 /// Corners of a rect rotated by `rot` radians around its centre.
 fn rotated([x, y, w, h]: [f32; 4], rot: f32) -> [[f32; 2]; 4] {
-    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    pivoted([x + w / 2.0, y + h / 2.0], [w, h], [0.5, 0.5], rot)
+}
+
+/// Corners of a w x h quad whose pivot point (0..1 of its size) sits on
+/// `at`, rotated by `rot` radians around that point.
+fn pivoted(at: [f32; 2], [w, h]: [f32; 2], [px, py]: [f32; 2], rot: f32) -> [[f32; 2]; 4] {
     let (s, c) = rot.sin_cos();
-    [[-w, -h], [w, -h], [w, h], [-w, h]].map(|[dx, dy]| {
-        let (dx, dy) = (dx / 2.0, dy / 2.0);
-        [cx + dx * c - dy * s, cy + dx * s + dy * c]
-    })
+    let (l, t) = (-px * w, -py * h);
+    [[l, t], [l + w, t], [l + w, t + h], [l, t + h]].map(|[dx, dy]| [at[0] + dx * c - dy * s, at[1] + dx * s + dy * c])
 }
 
 #[cfg(test)]
@@ -391,6 +464,69 @@ mod tests {
         assert!(b.command(&json!({"bogus": 1})).is_err());
         assert_eq!(b.batches.len(), 1);
         assert_eq!(b.batches[0].verts.len(), 6 + 12 + 12 * 6);
+    }
+
+    struct Sheet;
+    impl Textures for Sheet {
+        fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+            (name == "hero").then_some((2, 64.0, 32.0))
+        }
+        fn region(&mut self, _: &str, region: &str) -> Result<Region, String> {
+            let atlas = parse_atlas(&json!({"regions": {
+                "idle": [0, 0, 16, 32],
+                "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]}}}))?;
+            atlas.get(region).copied().ok_or_else(|| format!("no region {region:?}"))
+        }
+    }
+
+    fn quad_of(cmd: Value) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&cmd).unwrap();
+        let v = &b.batches[0].verts;
+        // quad() emits corners 0 1 2 0 2 3: tl tr br _ _ bl
+        let idx = [0, 1, 2, 5];
+        (idx.iter().map(|&i| v[i].pos).collect(), idx.iter().map(|&i| v[i].uv).collect())
+    }
+
+    #[test]
+    fn atlas_regions_flip_and_pivot() {
+        assert!(parse_atlas(&json!({"regions": {"a": [1, 2, 3]}})).is_err());
+        assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "pivot": [1]}}})).is_err());
+        assert!(parse_atlas(&json!({})).is_err());
+
+        // Whole sheet, unchanged behaviour.
+        let (p, uv) = quad_of(json!({"sprite": "hero", "x": 10, "y": 20}));
+        assert_eq!(p, vec![[10.0, 20.0], [74.0, 20.0], [74.0, 52.0], [10.0, 52.0]]);
+        assert_eq!(uv, vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+
+        // A region: its size by default, its part of the texture.
+        let (p, uv) = quad_of(json!({"sprite": "hero", "region": "idle", "x": 10, "y": 20}));
+        assert_eq!(p, vec![[10.0, 20.0], [26.0, 20.0], [26.0, 52.0], [10.0, 52.0]]);
+        assert_eq!(uv, vec![[0.0, 0.0], [0.25, 0.0], [0.25, 1.0], [0.0, 1.0]]);
+
+        // flip-x swaps u, flip-y swaps v.
+        let (_, uv) = quad_of(json!({"sprite": "hero", "region": "idle", "flip-x": true, "flip-y": true}));
+        assert_eq!(uv, vec![[0.25, 1.0], [0.0, 1.0], [0.0, 0.0], [0.25, 0.0]]);
+
+        // The region's pivot puts its bottom, a quarter in, on x y ...
+        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100}));
+        assert_eq!(p[0], [96.0, 68.0]);
+        // ... mirrored when flipped, so the same pixel of the art stays on x y.
+        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "flip-x": true}));
+        assert_eq!(p[0], [88.0, 68.0]);
+        // A command's pivot overrides the region's, and rot turns around it.
+        let (p, _) = quad_of(json!({"sprite": "hero", "region": "idle", "x": 0, "y": 0, "pivot": [0, 0],
+                                    "rot": std::f32::consts::FRAC_PI_2}));
+        assert_eq!(p[0], [0.0, 0.0]);
+        assert!((p[1][0]).abs() < 1e-4 && (p[1][1] - 16.0).abs() < 1e-4, "{:?}", p[1]);
+
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        let e = b.command(&json!({"sprite": "hero", "region": "jump"})).unwrap_err();
+        assert!(e.contains("no region \"jump\""), "{e}");
+        assert!(b.command(&json!({"sprite": "hero", "pivot": [1, 2, 3]})).is_err());
+        assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
     }
 
     struct OneShader;

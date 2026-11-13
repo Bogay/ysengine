@@ -1,0 +1,81 @@
+!ys-0
+
+# SPRITES: named atlas regions, frame animation, flip and pivot.
+# assets/sheet.png holds the art; assets/sheet.atlas.json names its regions.
+# Left/right run, space jumps. The hero flips to face where it runs, and its
+# pivot (bottom centre, set in the atlas) keeps its feet on the ground.
+
+W =: 480
+H =: 270
+SPEED =: 160
+SCALE =: 4
+FLOOR =: 220
+
+ANIMS =::
+  idle: {frames: [idle], fps: 1}
+  run:  {frames: [run-1, run-2, run-3, run-4], fps: 10}
+  jump: {frames: [jump], fps: 1}
+  coin: {frames: [coin-1, coin-2, coin-3, coin-4, coin-3, coin-2], fps: 8}
+
+defn config()::
+  title: Sprites
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1b2030'
+
+defn init(env)::
+  x: 240
+  y:: FLOOR
+  vy: 0
+  facing: 1
+  anim: {name: idle, t: 0}
+  coin: {name: coin, t: 0}
+
+defn update(s in):
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  on-ground =: s.y >= FLOOR
+  vy =:
+    if (on-ground && in.pressed.space): -320
+      if(on-ground 0 (s.vy + (900 * in.dt)))
+  y =: min(FLOOR (s.y + (vy * in.dt)))
+  name =:
+    cond:
+      y < FLOOR: 'jump'
+      dx != 0: 'run'
+      else: 'idle'
+  merge s::
+    x:: clamp((s.x + (dx * SPEED * in.dt)) 16 (W - 16))
+    y:: y
+    vy:: vy
+    facing:: if((dx == 0) s.facing dx)
+    anim:: anim-step(anim-play(s.anim name) in.dt)
+    coin:: anim-step(s.coin in.dt)
+
+defn view(s)::
+- rect:: vector(0 FLOOR W (H - FLOOR))
+  color: '#2c3550'
+- sprite: sheet
+  region:: anim-region(ANIMS s.coin)
+  x: 120
+  y: 120
+  w:: 16 * SCALE
+  h:: 16 * SCALE
+- sprite: sheet
+  region:: anim-region(ANIMS anim-step(s.coin 0.25))  # a quarter second ahead
+  x: 360
+  y: 120
+  w:: 16 * SCALE
+  h:: 16 * SCALE
+- sprite: sheet
+  region:: anim-region(ANIMS s.anim)
+  x:: s.x
+  y:: s.y
+  w:: 16 * SCALE
+  h:: 16 * SCALE
+  flip-x:: s.facing < 0
+- text: arrows run, space jumps
+  x:: W / 2
+  y: 16
+  size: 1
+  align: center

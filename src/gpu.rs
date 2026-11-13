@@ -118,6 +118,8 @@ pub struct Gpu {
     sampler: wgpu::Sampler,
     textures: Vec<Tex>,
     by_name: HashMap<String, Option<u32>>,
+    /// Parsed `assets/<sheet>.atlas.json` files, or why one could not be read.
+    atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
     assets: PathBuf,
 }
 
@@ -245,6 +247,7 @@ impl Gpu {
             sampler,
             textures: Vec::new(),
             by_name: HashMap::new(),
+            atlases: HashMap::new(),
             assets,
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
@@ -306,6 +309,7 @@ impl Gpu {
     pub fn reload_assets(&mut self) {
         self.textures.truncate(2);
         self.by_name.clear();
+        self.atlases.clear();
     }
 
     /// Build geometry for a view and draw it into `target`.
@@ -526,6 +530,20 @@ fn make_pipeline(
 }
 
 impl Textures for Gpu {
+    fn region(&mut self, sheet: &str, region: &str) -> Result<draw::Region, String> {
+        let assets = &self.assets;
+        let atlas = self.atlases.entry(sheet.to_string()).or_insert_with(|| {
+            let path = assets.join(format!("{sheet}.atlas.json"));
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            draw::parse_atlas(&v).map_err(|e| format!("{}: {e}", path.display()))
+        });
+        match atlas {
+            Ok(a) => a.get(region).copied().ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
     fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
         self.shader_names.get(name).cloned()
     }
