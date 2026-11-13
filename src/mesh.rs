@@ -697,6 +697,11 @@ impl Gltf {
             let positions = self.floats(pi as usize)?;
             let normals = attr("NORMAL").map(|i| self.floats(i as usize)).transpose()?;
             let colors = attr("COLOR_0").map(|i| self.floats(i as usize)).transpose()?;
+            // Rows must be wide enough, and normals/colours cover every position.
+            let fits = |rows: &Vec<Vec<f32>>| rows.len() >= positions.len() && rows.iter().all(|r| r.len() >= 3);
+            if !fits(&positions) || !normals.as_ref().is_none_or(fits) || !colors.as_ref().is_none_or(fits) {
+                return Err("POSITION/NORMAL/COLOR_0 accessors have the wrong type or count".into());
+            }
             let base = p
                 .get("material")
                 .and_then(Value::as_u64)
@@ -987,5 +992,18 @@ mod tests {
         glb.extend(&b);
         check_triangle(&parse_gltf(&glb, "", &mut no_files).unwrap());
         assert!(matches!(load("x.fbx", &mut |_: &str| Ok(Some(vec![]))), Err(LoadError::Bad(_))));
+    }
+
+    #[test]
+    fn gltf_bad_accessors_are_errors_not_panics() {
+        let (mut json, bin) = triangle_gltf();
+        json["buffers"][0]["uri"] = json!("tri.bin");
+        let mut read = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(bin.clone())) };
+        // NORMAL pointing at a SCALAR accessor: rows too narrow.
+        json["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = json!(1);
+        assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+        // POSITION as SCALAR.
+        json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
+        assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
     }
 }
