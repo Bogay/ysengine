@@ -103,6 +103,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
+- **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
+  ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
 
 ## The game API
 
@@ -178,6 +180,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
+| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color` (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
 
 A `group` is how cameras and screen shake work: a child point `p` lands at
@@ -223,6 +226,27 @@ optional `pivot`. Draw one with `region:`:
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
   over regions. `games/sprites` shows all of this.
+
+### Tilemaps
+
+A `tilemap` command draws a whole grid of tiles from one sheet in a single
+batch, which is much cheaper than a sprite per cell:
+
+```yaml
+- tilemap: [[1, 1, 1], [1, 0, 2]]
+  sheet: tiles       # assets/tiles.png
+  tile: 16           # tiles in the sheet are 16x16 (or [w h])
+  size: 32           # each cell is drawn 32x32 (default: the tile size)
+  x: 0
+  y: 0
+```
+
+- A cell is an index into the sheet, counting `tile`-sized tiles left to right,
+  then top to bottom; or the name of a region in `assets/<sheet>.atlas.json`
+  (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
+- The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
+  rows, builds this command with `tilemap-view`, and does tile collision and A*
+  pathfinding.
 
 ### Text and fonts
 
@@ -308,6 +332,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
+- [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 
 `defshader` is described above.

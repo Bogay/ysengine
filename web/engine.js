@@ -375,6 +375,8 @@ export class Game {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
       if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align);
       else this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
+    } else if (cmd.tilemap) {
+      this.tilemap(cmd);
     } else if (cmd.sprite) {
       const img = this.sprite(cmd.sprite);
       let region = { rect: [0, 0, img?.naturalWidth, img?.naturalHeight], pivot: null };
@@ -399,6 +401,33 @@ export class Game {
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
     }
+  }
+
+  // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
+  // of tile-sized cells), an atlas region name, or nil / negative / "" for none.
+  tilemap(cmd) {
+    const { ctx } = this;
+    const img = this.sprite(cmd.sheet);
+    if (!img || !Array.isArray(cmd.tilemap)) return;
+    const pair = (v) => (Array.isArray(v) ? v : v == null ? null : [v, v]);
+    const tile = pair(cmd.tile);
+    const [cw, ch] = pair(cmd.size) ?? tile;
+    const cols = tile ? Math.max(1, Math.floor(img.naturalWidth / tile[0])) : 1;
+    const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some((c) => typeof c === 'string' && c))
+      ? this.atlas(cmd.sheet) : null;
+    const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
+    ctx.imageSmoothingEnabled = false;
+    cmd.tilemap.forEach((row, r) => {
+      if (!Array.isArray(row)) return;
+      row.forEach((cell, c) => {
+        let src = null;
+        if (typeof cell === 'number' && cell >= 0 && tile) {
+          const i = Math.trunc(cell);
+          src = [(i % cols) * tile[0], Math.floor(i / cols) * tile[1], tile[0], tile[1]];
+        } else if (typeof cell === 'string' && cell) src = atlas?.get(cell)?.rect;
+        if (src) ctx.drawImage(img, ...src, x0 + c * cw, y0 + r * ch, cw, ch);
+      });
+    });
   }
 
   // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).

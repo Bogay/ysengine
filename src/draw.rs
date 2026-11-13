@@ -9,6 +9,8 @@
 //!   {text: "hi", font: "name", size: 24, ...}          (assets/name.ttf, size in px)
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
 //!    region: "run-1", flip-x, flip-y, pivot: [px py]}  (assets/name.atlas.json)
+//!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
+//!    size: [w h], x, y, color}     cells: sheet index, region name, or nil
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
 //!     draws its commands moved by (x, y), scaled by `scale` (a number or
 //!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
@@ -409,6 +411,76 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// A grid of tiles from one sheet, drawn as quads into a single batch.
+    /// A cell is an index into the sheet (read in rows of `tile`-sized
+    /// cells, left to right, top to bottom), the name of an atlas region,
+    /// or nil / a negative number / "" for an empty cell.
+    fn tilemap(&mut self, cmd: &Value, grid: &Value, color: [f32; 4]) -> Result<(), String> {
+        let Value::Array(rows) = grid else { return Err("tilemap needs a list of rows".into()) };
+        let Some(name) = cmd.get("sheet").and_then(Value::as_str) else {
+            return Err("tilemap needs a sheet".into());
+        };
+        let Some((tex, sw, sh)) = self.textures.sprite(name) else {
+            return Err(format!("no sprite assets/{name}.png"));
+        };
+        let pair = |k: &str| match cmd.get(k) {
+            Some(Value::Array(_)) => match nums(cmd.get(k))[..] {
+                [w, h] => Ok(Some([w, h])),
+                _ => Err(format!("tilemap {k} needs a number or [w h]")),
+            },
+            Some(v) => v.as_f64().map(|n| Some([n as f32; 2])).ok_or(format!("tilemap {k} needs a number or [w h]")),
+            None => Ok(None),
+        };
+        let tile = pair("tile")?;
+        let [cw, ch] = pair("size")?.or(tile).ok_or("tilemap needs tile: [w h] or size: [w h]")?;
+        let cols = tile.map(|[tw, _]| (sw / tw).floor().max(1.0) as i64);
+        let (x0, y0) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
+        let mut problem = Ok(());
+        for (r, row) in rows.iter().enumerate() {
+            let Value::Array(row) = row else {
+                problem = problem.and(Err(format!("tilemap row {r} is not a list")));
+                continue;
+            };
+            for (c, cell) in row.iter().enumerate() {
+                let src = match cell {
+                    Value::Null => None,
+                    Value::String(s) if s.is_empty() => None,
+                    Value::String(s) => match self.textures.region(name, s) {
+                        Ok(reg) => Some(reg.rect),
+                        Err(e) => {
+                            problem = problem.and(Err(format!("tilemap {name}: {e}")));
+                            None
+                        }
+                    },
+                    Value::Number(n) => match (n.as_f64().map(|f| f as i64), tile, cols) {
+                        (Some(i), _, _) if i < 0 => None,
+                        (Some(i), Some([tw, th]), Some(cols)) => {
+                            Some([(i % cols) as f32 * tw, (i / cols) as f32 * th, tw, th])
+                        }
+                        _ => {
+                            problem = problem.and(Err("tilemap: index cells need tile: [w h]".into()));
+                            None
+                        }
+                    },
+                    other => {
+                        problem = problem.and(Err(format!("tilemap: bad cell {other}")));
+                        None
+                    }
+                };
+                let Some([rx, ry, rw, rh]) = src else { continue };
+                let (x, y) = (x0 + c as f32 * cw, y0 + r as f32 * ch);
+                let (u0, v0, u1, v1) = (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
+                self.quad(
+                    tex,
+                    [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]],
+                    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                    color,
+                );
+            }
+        }
+        problem
+    }
+
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
         if let Some(g) = cmd.get("group") {
@@ -517,6 +589,8 @@ impl<'a> Builder<'a> {
                 _ => {}
             }
             self.text(&s, x, num(cmd, "y", 0.0), size, color);
+        } else if let Some(grid) = cmd.get("tilemap") {
+            self.tilemap(cmd, grid, color)?;
         } else if let Some(name) = cmd.get("sprite").and_then(Value::as_str) {
             let Some((tex, tw, th)) = self.textures.sprite(name) else {
                 return Err(format!("no sprite assets/{name}.png"));
@@ -681,6 +755,25 @@ mod tests {
         let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}));
         assert_eq!(p[0], [96.0, 68.0]);
         assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
+    }
+
+    #[test]
+    fn tilemap_batches_indices_and_regions() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        // The sheet is 64x32, so 16x16 tiles make 4 columns: index 5 is (16, 16).
+        b.command(&json!({"tilemap": [[0, 5, null], [-1, "run-1", ""]], "sheet": "hero", "tile": 16, "size": [10, 20], "x": 100, "y": 50}))
+            .unwrap();
+        assert_eq!(b.batches.len(), 1);
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 3 * 6);
+        let at = |q: usize| (v[q * 6].pos, v[q * 6].uv, v[q * 6 + 2].pos);
+        assert_eq!(at(0), ([100.0, 50.0], [0.0, 0.0], [110.0, 70.0]));
+        assert_eq!(at(1), ([110.0, 50.0], [0.25, 0.5], [120.0, 70.0]));
+        assert_eq!(at(2).0, [110.0, 70.0]);
+        assert!(b.command(&json!({"tilemap": [[0]], "sheet": "hero"})).is_err());
+        assert!(b.command(&json!({"tilemap": [[0]], "sheet": "nope", "tile": 16})).is_err());
+        assert!(b.command(&json!({"tilemap": [["missing"]], "sheet": "hero", "tile": 16})).is_err());
     }
 
     #[test]
