@@ -78,10 +78,11 @@ defn tilemap-move(r dx dy grid size solid):
 
 # A* shortest path between cells `from` and `to` ([cx cy] each), through
 # cells whose tile is passable. Returns the cells from `from` to `to`, both
-# included (so the next step is second(path)), or nil when there is none.
+# included (so the next step is second(path)), or nil when there is none
+# (also when `to` is outside the grid or not passable).
 # Options: "diagonal" true allows diagonal steps (not across corners),
 # "blocked" is a list of cells to avoid (such as other monsters; `to` is
-# never blocked), and "max" caps the cells searched (default 10000).
+# never treated as blocked), and "max" caps the cells searched (default 10000).
 # Ties are broken the same way every time, so paths are deterministic.
 defn tilemap-path:
   (grid from to passable): tilemap-path(grid from to passable {})
@@ -91,8 +92,8 @@ defn tilemap-path:
     goal =: vec(to)
     open? =:
       fn(c):
-        (c == goal) ||
-          (tilemap-impl-inside?(grid c.0 c.1) && ok(tile-at(grid c.0 c.1)) && not(contains?(blocked c)))
+        tilemap-impl-inside?(grid c.0 c.1) && ok(tile-at(grid c.0 c.1)) &&
+          ((c == goal) || not(contains?(blocked c)))
     tilemap-impl-astar: vec(from) goal open? get(opts "diagonal" false) get(opts "max" 10000)
 
 # A draw command for a grid of sheet indices or region names. Options:

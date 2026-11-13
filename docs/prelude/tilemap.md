@@ -74,7 +74,7 @@ defn step-player(p dt grid):
 - `tilemap-path(grid from to passable)`: the shortest path between two cells
   with A*, moving up, down, left and right. Returns the list of cells from
   `from` to `to`, both included, so `second(path)` is the next step; or `nil`
-  when there is no path.
+  when there is no path (including when `to` is a wall or off the grid).
 - `tilemap-path(grid from to passable opts)`, with options:
   - `"diagonal" true`: allow diagonal steps (cost √2). A diagonal step never
     cuts across the corner of a cell that isn't passable.

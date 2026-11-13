@@ -411,7 +411,9 @@ export class Game {
     if (!img || !Array.isArray(cmd.tilemap)) return;
     const pair = (v) => (Array.isArray(v) ? v : v == null ? null : [v, v]);
     const tile = pair(cmd.tile);
-    const [cw, ch] = pair(cmd.size) ?? tile;
+    const cell = pair(cmd.size) ?? tile;
+    if (!cell) return;
+    const [cw, ch] = cell;
     const cols = tile ? Math.max(1, Math.floor(img.naturalWidth / tile[0])) : 1;
     const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some((c) => typeof c === 'string' && c))
       ? this.atlas(cmd.sheet) : null;
