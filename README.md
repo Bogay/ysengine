@@ -89,7 +89,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   with, and the game, with `data/*.json` joined into one `data.json`. Any static host
   works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
   headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  The web player has the same limits as the REPL (no shaders yet).
+  It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
+  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders.
 
 ## Sample games
 
@@ -331,7 +332,7 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   [text helpers](docs/prelude/text.md): `text-width`, `text-height`, `text-line-height`
   and `text-wrap`. They know each font's metrics because the engine hands them to the
   prelude when `main.ys` loads.
-- In the browser the canvas draws the glyphs itself, at the same positions. A page can't list a folder, so the
+- In the browser the wgpu renderer draws TTF text as natively; the Canvas 2D fallback draws the glyphs itself, at the same positions. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
 
@@ -388,8 +389,8 @@ The engine draws the view into an offscreen texture at the canvas's on-screen si
 draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame and `uv`
 runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
 everything else is drawn, in view order, each one reading the previous one's output. The F1
-overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. The
-browser player has no shaders yet, so it skips `post`.
+overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
+browser the wgpu renderer runs `post` too; the Canvas 2D fallback skips it.
 
 ### Prelude helpers
 

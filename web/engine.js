@@ -177,6 +177,7 @@ export class Game {
       return false;
     }
     this.error = null;
+    this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else this.config = { ...this.config, ...cfg.data };
