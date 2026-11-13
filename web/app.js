@@ -35,7 +35,7 @@ let muted = new URLSearchParams(location.search).has('mute');
 function status() {
   if (!game) return;
   if (ys.readyMs == null) { $('status').textContent = 'loading ys.wasm (9 MB)…'; return; }
-  if (game.state === null && !game.error) { $('status').textContent = 'compiling main.ys…'; return; }
+  if (!game.hasState && !game.error) { $('status').textContent = 'compiling main.ys…'; return; }
   const s = game.stats;
   const rate = game.config['tick-rate'];
   $('status').textContent = [
@@ -105,13 +105,14 @@ async function repl(text) {
   const set = cmd.startsWith(':set ');
   // A one-line input with no YAML "key: value" in it is an expression.
   const bare = !text.includes('\n') && !/(^|[^:]):(\s|$)/.test(text) && !/^\s*#/.test(text);
-  const code = set ? `=>: ${cmd.slice(5)}` : bare ? `=>: ${text}` : text;
+  const code = set ? `=>: engine-set-state(${cmd.slice(5)})` : bare ? `=>: ${text}` : text;
   await game.exclusive(async () => {
-    const bind = game.state === null ? '' : `S =:: ${JSON.stringify(game.state)}\n`;
+    // S is read straight from the runtime, where the state lives.
+    const bind = game.hasState ? 'S =: engine-get-state()\n' : '';
     const r = await ys.eval(`!ys-0\n${bind}${code}\n`);
     if (r.error) return print(r.error, 'err');
     if (set) {
-      await game.step('engine-step', [r.data], 'view');
+      game.take(r, 'view');
       game.render();
       if (game.error) return print(game.error, 'err');
       return print('state replaced', 'log');

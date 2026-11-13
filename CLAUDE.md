@@ -45,4 +45,4 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 `scripts/get-ys-wasm.sh` fetches `web/ys.wasm` (gitignored). Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
-Chromium, for example by waiting for `window.game.state` and reading `#status` and `#out`.
+Chromium, for example by waiting for `window.game.hasState` and reading `#status` and `#out`.

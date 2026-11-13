@@ -57,7 +57,9 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
 - A request is either YS source (compiled, then evaluated) or
   `{"call": name, "args": [...]}`, which calls a function directly. Compiling
   even `=>: 1` costs about 15 ms in ys.wasm, so the per-tick calls use the direct
-  path (`engine-tick` and `engine-start` are added after the driver).
+  path (`engine-start`, `engine-tick`, from `src/driver.ys`). The state stays in
+  the runtime between ticks, so only the input goes in and only the view and
+  effects come out (see `docs/performance.md`). `game.getState()` fetches it.
 
 ## Numbers (headless Chromium, software rendering, Linux x86_64)
 
@@ -65,7 +67,7 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
 |---|---|---|
 | Load `main.ys` the first time | 3–4.5 s | |
 | Hot reload | 1.5–2 s | |
-| Pong tick | ~4.5 ms (60 ticks/s) | 8–10 ms |
+| Pong tick | ~3–5 ms (60 ticks/s) | ~5 ms |
 | Delve turn | ~35 ms | ~15 ms |
 | Any eval that compiles YS | ≥ 15 ms | |
 

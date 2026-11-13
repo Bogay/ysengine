@@ -1,4 +1,42 @@
-defn engine-step(r)::
-  state:: engine-split(r).0
-  fx:: engine-split(r).1
-  view:: view(engine-split(r).0)
+# The engine's side of the game contract, loaded after main.ys (and again on
+# every hot reload). The game state stays here, in engine-current, between
+# ticks: sending it to the engine and back as JSON every tick costs far more
+# than the update itself once the state grows (see docs/performance.md).
+# defonce keeps it across reloads.
+defonce engine-current: atom(nil)
+
+# Take what init/update returned, keep the new state, and hand the engine
+# the view and the effects. The view is built before the state is kept, so
+# a failing view() leaves the old state in place.
+defn engine-step(r):
+  parts =: engine-split(r)
+  out =::
+    fx:: parts.1
+    view:: doall(view(parts.0))
+  reset!: engine-current parts.0
+  =>: out
+
+defn engine-start(env): engine-step(init(env))
+defn engine-tick(input): engine-step(update(deref(engine-current) input))
+defn engine-redraw(): engine-step(deref(engine-current))
+defn engine-get-state(): deref(engine-current)
+defn engine-set-state(s): engine-step(s)
+
+# States kept for time travel, by id. They share structure with each other,
+# so keeping hundreds costs little, and they never cross as JSON.
+defonce engine-kept: atom({})
+
+# Keep the current state as id and forget the one kept as old; returns out,
+# so it can wrap a step: engine-keep(7 nil engine-tick(input)).
+defn engine-keep(id old out):
+  swap! engine-kept: \(assoc(dissoc(_1 old) id deref(engine-current)))
+  =>: out
+
+defn engine-forget(ids):
+  swap! engine-kept: \(apply(dissoc _1 ids))
+
+defn engine-recall(id):
+  kept =: deref(engine-kept)
+  when-not contains?(kept id):
+    throw: ex-info("that state is no longer kept" {})
+  engine-step: get(kept id)
