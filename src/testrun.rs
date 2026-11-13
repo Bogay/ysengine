@@ -69,8 +69,14 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
                 // Runtime errors carry a stack of generated-source positions
                 // that do not help here; keep the message itself.
                 let msg = e.0.split("\n\nGLJ Stack").next().unwrap_or(&e.0);
-                let msg = fix_lines(msg, offset);
-                vec![msg.trim_start_matches("main.ys: ").to_string()]
+                let msg = fix_lines(msg.trim_end(), offset);
+                let msg = msg.trim_start_matches("main.ys: ");
+                if msg.starts_with("Cannot encode") {
+                    // The last value was a definition or a function, not check(...).
+                    vec![format!("{msg} (does the file end with =>: check(...)?)")]
+                } else {
+                    vec![msg.to_string()]
+                }
             }
         },
     })
@@ -80,7 +86,10 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
 pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
     let files = test_files(dir, filter)?;
     if files.is_empty() {
-        bail!("no tests/*.ys files in {}", dir.display());
+        match filter {
+            Some(f) => bail!("no tests/*.ys files in {} match {f:?}", dir.display()),
+            None => bail!("no tests/*.ys files in {}", dir.display()),
+        }
     }
     let mut failed = 0;
     for f in &files {
