@@ -11,6 +11,9 @@ mod draw;
 #[path = "../../../src/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
+#[path = "../../../src/mesh.rs"]
+#[allow(dead_code)]
+mod mesh;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;

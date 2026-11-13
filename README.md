@@ -246,6 +246,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color` (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
+| `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 
 A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The
@@ -393,6 +394,52 @@ runs 0..1 across it. `post` commands can appear anywhere in the view; they run a
 everything else is drawn, in view order, each one reading the previous one's output. The F1
 overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
 browser the wgpu renderer runs `post` too; the Canvas 2D fallback skips it.
+
+### 3D
+
+Views can draw 3D meshes with a depth buffer, a perspective camera and a sun. Meshes load
+once from `assets/` and stay on the GPU, so each frame the view only sends where things are:
+
+```yaml
+- rect: [0, 0, 480, 320]       # 2D before the first 3D command: behind the scene (a sky)
+  color: '#203048'
+- camera3d: [3, 3, 5]          # where the camera is
+  target: [0, 0, 0]            # what it looks at
+- light3d: [-1, -2, -1]        # the direction the sunlight travels
+  ambient: '#404050'
+- mesh: cube                   # built-in, or assets/<name>.glb / .gltf / .obj
+  pos: [0, 0.5, 0]
+  rot: 0.8                     # yaw; or [x y z] radians; or a quaternion [x y z w]
+  scale: 1                     # or [sx sy sz]
+  color: red                   # tint, multiplied into the mesh's own colours
+- text: 2D after it is a HUD   # drawn on top of the 3D scene
+  x: 10
+  y: 10
+```
+
+| Command | Fields |
+|---|---|
+| `camera3d: [x y z]` | `target` (default `[0 0 0]`), `up` (default `[0 1 0]`), `fov` (vertical, degrees, default 60), `near` (0.1), `far` (1000), `ortho` (orthographic, showing this many world units vertically). Default camera: at `[0 2 6]` looking at the origin. |
+| `light3d: [dx dy dz]` | the direction the sun shines in; `color` (default white), `ambient` (default `[0.25 0.25 0.25]`). |
+| `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. |
+
+- Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
+  applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`.
+- Built-in shapes, all one unit across and centred on the origin: `cube`, `sphere`, `plane`
+  (on XZ, facing +Y) and `cylinder` (along Y). These names win over files of the same name.
+- Files: glTF 2.0 (`.glb`, or `.gltf` with embedded data or `.bin` files beside it) draws
+  the default scene with its node transforms and each material's base colour and vertex
+  colours; textures, skins and animations are not drawn yet. Wavefront `.obj` uses `v`/`vn`/`f`
+  and the diffuse colour (`Kd`, `d`) from its `.mtl`. `mesh: ship` tries `ship.glb`,
+  `ship.gltf`, then `ship.obj`; `mesh: ship.obj` names one file. Faces without normals are
+  shaded flat. Both sides of every triangle are drawn.
+- Lighting is per pixel: `color * (ambient + sun * max(0, n . -dir))`, in linear colour.
+  Alpha in `color` blends, but transparent meshes are not sorted, so draw them last.
+- 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
+  the scene; everything after it draws on top. `post` shaders run over both. `group`
+  transforms do not move meshes.
+- In the browser the wgpu renderer draws 3D on WebGPU and WebGL2; the Canvas 2D fallback
+  skips 3D commands and says so once in the log.
 
 ### Prelude helpers
 

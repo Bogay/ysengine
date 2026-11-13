@@ -15,6 +15,7 @@ mod game;
 mod gamepad;
 mod gpu;
 mod input;
+mod mesh;
 mod save;
 mod testrun;
 mod ys;

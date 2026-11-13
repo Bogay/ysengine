@@ -17,6 +17,11 @@
 //!   {post: "shader", params: {...}}
 //!     after the frame is drawn, runs a `defshader` shader over all of it
 //!     (`sample(uv)` reads the frame). Several run in view order.
+//!   {camera3d: [x y z], target: [x y z], up, fov: 60, near, far, ortho: h}
+//!   {light3d: [dx dy dz], color, ambient}  (a sun shining along [dx dy dz])
+//!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
+//!     3D, see src/mesh.rs. 2D commands before the first 3D command draw
+//!     behind the 3D scene; the ones after it draw on top (a HUD).
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 
 use bytemuck::{Pod, Zeroable};
@@ -200,6 +205,32 @@ pub trait Textures {
     fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
         None
     }
+    /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
+    /// `assets/<name>.glb|.gltf|.obj`.
+    fn mesh(&mut self, _name: &str) -> Result<u32, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
+}
+
+/// One `mesh` command, ready to draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draw3d {
+    pub mesh: u32,
+    pub model: crate::mesh::Mat4,
+    /// Linear RGBA multiplied into the mesh's own colours.
+    pub tint: [f32; 4],
+    pub unlit: bool,
+}
+
+/// The 3D part of a view: drawn with a depth buffer, after the 2D commands
+/// that came before the first 3D command and before the rest.
+#[derive(Clone, Debug, Default)]
+pub struct Scene3d {
+    pub camera: crate::mesh::Camera,
+    pub light: crate::mesh::Light,
+    pub draws: Vec<Draw3d>,
+    /// How many 2D batches draw behind the 3D scene (None: no 3D command).
+    pub split: Option<usize>,
 }
 
 pub struct Builder<'a> {
@@ -219,6 +250,7 @@ pub struct Builder<'a> {
     /// `post` commands in view order: (pipeline, params) for each
     /// full-screen pass run over the finished frame.
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
+    pub scene: Scene3d,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -265,12 +297,14 @@ pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0, posts: Vec::new() }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0, posts: Vec::new(), scene: Scene3d::default() }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
         let key = (texture, self.shader, self.params);
-        if self.batches.last().map(|b| (b.texture, b.shader, b.params)) != Some(key) {
+        // 2D after the first 3D command starts a new batch: it draws on top.
+        if self.scene.split == Some(self.batches.len())
+            || self.batches.last().map(|b| (b.texture, b.shader, b.params)) != Some(key) {
             self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new() });
         }
         &mut self.batches.last_mut().unwrap().verts
@@ -504,6 +538,12 @@ impl<'a> Builder<'a> {
             self.xf = outer;
             return problem;
         }
+        if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(*k).is_some()) {
+            if self.scene.split.is_none() {
+                self.scene.split = Some(self.batches.len());
+            }
+            return self.command3d(cmd);
+        }
         if let Some(post) = cmd.get("post") {
             // A post-process pass over the whole frame: {post: name, params: {...}}.
             let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
@@ -523,6 +563,37 @@ impl<'a> Builder<'a> {
         let r = self.shape(cmd);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
+    }
+
+    fn command3d(&mut self, cmd: &Value) -> Result<(), String> {
+        use crate::mesh;
+        if cmd.get("camera3d").is_some() {
+            self.scene.camera = mesh::Camera::parse(cmd)?;
+        } else if let Some(dir) = cmd.get("light3d") {
+            let d = mesh::Light::default();
+            let lin3 = |v: Option<&Value>, d: [f32; 3]| match v {
+                None => Ok(d),
+                Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {v}")),
+            };
+            let dir = match nums(Some(dir))[..] {
+                [x, y, z] if x != 0.0 || y != 0.0 || z != 0.0 => mesh::normalize([x, y, z]),
+                _ if dir.is_null() || dir == &Value::Bool(true) => d.dir,
+                _ => return Err("light3d needs a direction [x y z]".into()),
+            };
+            self.scene.light = mesh::Light {
+                dir,
+                color: lin3(cmd.get("color"), d.color)?,
+                ambient: lin3(cmd.get("ambient"), d.ambient)?,
+            };
+        } else if let Some(name) = cmd.get("mesh") {
+            let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
+            let model = mesh::model_matrix(cmd)?;
+            let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+            let unlit = cmd.get("unlit").and_then(Value::as_bool).unwrap_or(false);
+            let id = self.textures.mesh(name)?;
+            self.scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
+        }
+        Ok(())
     }
 
     /// Select shader `name` for the next shape, with params from `cmd`.
