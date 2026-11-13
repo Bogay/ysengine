@@ -39,3 +39,9 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 ```
 
 `out/` is gitignored, so it is safe to put screenshots there.
+
+## Browser REPL (web/)
+
+`scripts/get-ys-wasm.sh` fetches `web/ys.wasm` (gitignored). Serve with `python3 web/serve.py`
+(it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
+Chromium, for example by waiting for `window.game.state` and reading `#status` and `#out`.

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ysengine REPL</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>ysengine</strong>
+  <label>game
+    <select id="game">
+      <option value="hello">hello</option>
+      <option value="snake">snake</option>
+      <option value="pong">pong</option>
+      <option value="delve">delve</option>
+      <option value="glow">glow</option>
+    </select>
+  </label>
+  <button id="reload" title="Ctrl+S">Reload</button>
+  <label><input type="checkbox" id="auto" checked> hot reload on edit</label>
+  <button id="restart">Restart</button>
+  <button id="pause">Pause</button>
+  <span id="status">loading ys.wasm…</span>
+</header>
+<p id="about"></p>
+<main>
+  <section class="editor">
+    <div class="pane-title">main.ys</div>
+    <textarea id="src" spellcheck="false" autocomplete="off"></textarea>
+  </section>
+  <section class="play">
+    <div class="canvas-wrap"><canvas id="screen" tabindex="0" width="640" height="480"></canvas></div>
+    <div class="pane-title">REPL <span class="hint">runs in the game's runtime. <code>S</code> is the current state. Enter evaluates, Shift+Enter adds a line. <code>:help</code></span></div>
+    <div id="out"></div>
+    <textarea id="in" rows="2" spellcheck="false" placeholder="S"></textarea>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

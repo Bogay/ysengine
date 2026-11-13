@@ -1,0 +1,117 @@
+!ys-0
+
+# SNAKE: eat the dots and don't bite yourself. The arrow keys (or WASD) steer,
+# and the edges wrap around. Space starts a new game after a crash.
+#
+# Things to try in the browser REPL:
+#   S.snake.count()                how long the snake is
+#   :set assoc(S "step" 0.05)      a much faster snake
+#   :set assoc(S "mode" "play")    undo a crash
+
+COLS =: 20
+ROWS =: 15
+CELL =: 24
+
+defn config()::
+  title: Snake
+  width:: COLS * CELL
+  height:: (ROWS * CELL) + 40
+  tick-rate: 60
+  background: '#0e1a14'
+
+defn init(env):
+  place-food::
+    seed:: env.seed
+    snake: [[10, 7], [9, 7], [8, 7]]
+    dir: [1, 0]
+    next: [1, 0]
+    food: [0, 0]
+    timer: 0
+    step: 0.12
+    score: 0
+    mode: play
+
+# Put the food on a random free cell. The seed in the state drives roll().
+defn place-food(s):
+  rx s =: roll(s)
+  ry s =: roll(s)
+  food =: vector(int(rx * COLS) int(ry * ROWS))
+  if contains?(set(s.snake) food):
+    place-food: s
+    assoc: s "food" food
+
+#----------------------------------------------------------------------- update
+
+defn update(s in):
+  cond:
+    s.mode == 'over':
+      if in.pressed.space: init(s) s
+    else: advance(steer(s in) in.dt)
+
+# Turning takes effect on the next step; reversing into yourself is ignored.
+defn steer(s in):
+  want =:
+    cond:
+      in.pressed.left || in.pressed.a: vector(-1 0)
+      in.pressed.right || in.pressed.d: vector(1 0)
+      in.pressed.up || in.pressed.w: vector(0 -1)
+      in.pressed.down || in.pressed.s: vector(0 1)
+      else: nil
+  back =: want && (want.0 == (- s.dir.0)) && (want.1 == (- s.dir.1))
+  if (want && not(back)): assoc(s "next" want) s
+
+defn advance(s dt):
+  t =: s.timer + dt
+  if t < s.step:
+    assoc: s "timer" t
+    move: assoc(s "timer" (t - s.step) "dir" s.next)
+
+defn move(s):
+  head =: s.snake.0
+  new =: vector(mod((head.0 + s.dir.0) COLS) mod((head.1 + s.dir.1) ROWS))
+  eat =: new == s.food
+  body =: if(eat s.snake butlast(s.snake))
+  cond:
+    contains?(set(body) new):
+      fx: assoc(s "mode" "over") hash-map("sound" "crash")
+    eat:
+      s2 =:
+        merge s::
+          snake:: vec(cons(new body))
+          score:: s.score + 1
+          step:: max(0.05 (s.step * 0.95))
+      fx: place-food(s2) hash-map("sound" "eat")
+    else:
+      assoc: s "snake" vec(cons(new body))
+
+#----------------------------------------------------------------------- view
+
+defn view(s):
+  concat:
+    vector(food(s))
+    snake(s)
+    hud(s)
+
+defn food(s)::
+  circle:: vector(((s.food.0 + 0.5) * CELL) ((s.food.1 + 0.5) * CELL) (CELL * 0.35))
+  color: '#ff6a5c'
+
+defn snake(s):
+  for c s.snake::
+    rect:: vector(((c.0 * CELL) + 2) ((c.1 * CELL) + 2) (CELL - 4) (CELL - 4))
+    color:: if((c == s.snake.0) '#c8f7a0' '#5fcf74')
+
+defn hud(s)::
+- rect:: vector(0 (ROWS * CELL) (COLS * CELL) 40)
+  color: '#0a120e'
+- text:: "SCORE $(s.score)"
+  x: 12
+  y:: (ROWS * CELL) + 12
+  size: 2
+  color: '#7be08a'
+- text:: if((s.mode == 'over') 'CRASH! SPACE TO RESTART' '')
+  x:: (COLS * CELL) - 12
+  y:: (ROWS * CELL) + 16
+  size: 1.5
+  align: right
+  color: '#ff6a5c'

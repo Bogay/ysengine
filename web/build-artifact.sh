@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Bundle the browser REPL into out/artifact/ as one folder: the page, its
+# scripts, ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
+# The page is written as a fragment (no <html>/<head>/<body>) for hosts that
+# wrap it in their own document skeleton.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
+out=out/artifact
+rm -rf "$out" && mkdir -p "$out/src"
+cp web/{app.js,engine.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+# Hosts that only serve web types get the gzipped bytes under a .wasm name;
+# the worker checks for the gzip header either way.
+cp web/ys.wasm.gz "$out/ys-gz.wasm"
+cp src/prelude.ys src/driver.ys "$out/src/"
+for g in games/*/; do
+  mkdir -p "$out/$g"
+  cp "$g/main.ys" "$out/$g"
+  [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
+done
+python3 - "$out/index.html" <<'PY'
+import re, sys
+html = open('web/index.html').read()
+head = re.search(r'<head>(.*)</head>', html, re.S).group(1)
+body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
+head = '\n'.join(l for l in head.strip().splitlines()
+                 if 'charset' not in l and 'name="viewport"' not in l)
+head += '\n<meta name="claude:viewport-fit-sides" content="cover">\n<meta name="ysweb-root" content="./">\n<meta name="ysweb-wasm" content="ys-gz.wasm">'
+open(sys.argv[1], 'w').write(head + '\n' + body.strip() + '\n')
+PY
+find "$out" -type f | sort

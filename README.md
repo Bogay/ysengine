@@ -45,6 +45,14 @@ Vulkan or GL driver.
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
 
+### In a browser (proof of concept)
+
+```bash
+scripts/get-ys-wasm.sh && python3 web/serve.py   # open http://localhost:8000/web/
+```
+
+An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
+
 ## Sample games
 
 - **`games/delve`**: a turn-based dungeon crawl. Levels are written as YAML text blocks.
@@ -209,6 +217,7 @@ encoding of the state, so it grows with the size of the state.
 - Audio for `sound` effects (rodio).
 - A `test` command that runs pure YS tests of `update` without a window.
 - Time-travel debugging (keep a history of states, scrub with a key).
-- A browser build: libys 0.3.7 is built with Go/Glojure, and YAMLScript now publishes a
-  WASI build, so YS on wasm plus wgpu's WebGPU backend is a realistic path.
+- A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
+  in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
+  (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.
 - Faster boundary: a persistent `call(fn, json)` entry point instead of re-parsing state.

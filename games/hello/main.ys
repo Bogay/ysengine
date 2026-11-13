@@ -1,0 +1,44 @@
+!ys-0
+
+# HELLO: the smallest ysengine game. The arrow keys move the square.
+#
+# Things to try in the browser REPL:
+#   S                              the whole state
+#   :set assoc(S "size" 120)       a bigger square, right now
+#   defn color-of(s): '#ff6a3d'    recolor it without touching this file
+# Or edit SPEED below: the change applies as you type and the square stays put.
+
+W =: 480
+H =: 320
+SPEED =: 220
+
+defn config()::
+  title: Hello
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+
+defn init(env)::
+  x: 210
+  y: 110
+  size: 60
+
+defn color-of(s): '#7cc4ff'
+
+defn update(s in):
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)
+  merge s::
+    x:: clamp((s.x + (dx * SPEED * in.dt)) 0 (W - s.size))
+    y:: clamp((s.y + (dy * SPEED * in.dt)) 0 (H - s.size))
+
+defn view(s)::
+- rect:: vector(s.x s.y s.size s.size)
+  color:: color-of(s)
+- text: arrow keys move me
+  x:: W / 2
+  y:: H - 28
+  size: 1.5
+  align: center
+  color: '#8a91a3'

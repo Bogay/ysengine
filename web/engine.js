@@ -1,0 +1,294 @@
+// The browser side of ysengine: the same protocol as src/game.rs (prelude +
+// main.ys + driver loaded into one persistent YS runtime, then small
+// init/update snippets), with a Canvas 2D renderer instead of wgpu.
+
+const KEY_NAMES = {
+  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+  ' ': 'space', Enter: 'enter', Escape: 'escape', Tab: 'tab', Backspace: 'backspace',
+  Shift: 'shift', Control: 'ctrl', Alt: 'alt',
+};
+export const keyName = (e) => KEY_NAMES[e.key] ??
+  (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
+
+const NAMED = {
+  white: [1, 1, 1, 1], black: [0, 0, 0, 1], red: [0.9, 0.2, 0.2, 1],
+  green: [0.2, 0.8, 0.3, 1], blue: [0.25, 0.45, 0.95, 1], yellow: [0.95, 0.85, 0.2, 1],
+  gray: [0.5, 0.5, 0.5, 1], grey: [0.5, 0.5, 0.5, 1], transparent: [0, 0, 0, 0],
+};
+export function cssColor(v, fallback = 'white') {
+  let c = null;
+  if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
+  else if (typeof v === 'string') {
+    c = NAMED[v];
+    const h = v.startsWith('#') ? v.slice(1) : null;
+    if (!c && h && /^[0-9a-f]+$/i.test(h)) {
+      const d = h.length <= 4 ? [...h].map((x) => x + x) : h.match(/../g);
+      if ([3, 4, 6, 8].includes(h.length)) {
+        c = d.map((x) => parseInt(x, 16) / 255);
+        if (c.length === 3) c.push(1);
+      }
+    }
+  }
+  if (!c) return fallback;
+  const [r, g, b, a] = c;
+  return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
+}
+
+// Added after src/driver.ys. The page calls these directly with JSON
+// arguments instead of compiling a YS snippet per tick like src/game.rs does.
+const WEB_DRIVER = `
+defn engine-start(env): engine-step(init(env))
+defn engine-tick(s input): engine-step(update(s input))
+`;
+
+export class Game {
+  constructor({ ys, canvas, gameUrl, srcUrl, log }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log });
+    this.ctx = canvas.getContext('2d');
+    this.config = { title: 'ysengine', width: 800, height: 600, 'tick-rate': 60 };
+    this.state = null;
+    this.view = [];
+    this.tick = 0;
+    this.error = null;
+    this.sprites = new Map();
+    this.held = {}; this.pressed = {}; this.released = {};
+    this.mouse = { x: 0, y: 0, down: false, pressed: false };
+    this.running = false;
+    this.lock = Promise.resolve();
+    this.stats = { lastMs: 0 };
+  }
+
+  async init() {
+    [this.prelude, this.driver] = await Promise.all(
+      ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
+  }
+
+  /** Run fn with nothing else touching the state. The update loop, reloads,
+   *  restarts and the REPL all go through this so they don't race. */
+  exclusive(fn) {
+    const p = this.lock.then(fn);
+    this.lock = p.catch(() => {});
+    return p;
+  }
+
+  /** (Re)load main.ys. Keeps the state when there is one: hot reload. */
+  load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
+
+  async loadNow(text, { keepState = true } = {}) {
+    const body = text.replace(/^﻿?\s*!ys[^\n]*\n/, '');
+    const offset = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
+    const t0 = performance.now();
+    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}\n${this.driver}\n${WEB_DRIVER}\n=>: nil\n`);
+    this.stats.loadMs = performance.now() - t0;
+    if (r.error) {
+      this.error = fixLines(r.error, offset);
+      this.render();
+      return false;
+    }
+    this.error = null;
+    const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
+    if (cfg.error) this.error = `config(): ${cfg.error}`;
+    else this.config = { ...this.config, ...cfg.data };
+    const sh = await this.ys.eval('=>: deref(engine-shaders)');
+    if (sh.data && Object.keys(sh.data).length) {
+      this.log(`note: shaders (${Object.keys(sh.data).join(', ')}) are not supported in the browser POC; drawing without them`);
+    }
+    this.canvas.width = this.config.width;
+    this.canvas.height = this.config.height;
+    if (keepState && this.state !== null && !this.error) {
+      await this.step('engine-step', [this.state], 'view');
+    } else if (!this.error) {
+      await this.startNow();
+    }
+    this.render();
+    return !this.error;
+  }
+
+  start(seed) { return this.exclusive(() => this.startNow(seed)); }
+
+  async startNow(seed = 1) {
+    this.tick = 0;
+    const env = { seed: seed % 2147483648, width: this.config.width, height: this.config.height };
+    await this.step('engine-start', [env], 'init');
+    this.render();
+  }
+
+  /** Call a driver function (see WEB_DRIVER) and take state, view and fx. */
+  async step(fn, args, what) {
+    const t0 = performance.now();
+    const r = await this.ys.call(fn, ...args);
+    this.stats.lastMs = performance.now() - t0;
+    if (r.error) { this.error = `${what}(): ${r.error}`; return; }
+    const d = r.data || {};
+    this.state = d.state ?? null;
+    this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
+    for (const fx of d.fx || []) this.effect(fx);
+  }
+
+  effect(fx) {
+    if ('log' in fx) this.log(String(fx.log));
+    if ('sound' in fx) this.log(`sound: ${fx.sound}`);
+    if ('title' in fx) document.title = fx.title;
+    if ('quit' in fx) { this.running = false; this.log('quit'); }
+  }
+
+  takeInput(dt) {
+    const input = {
+      dt, tick: this.tick, keys: { ...this.held }, pressed: this.pressed,
+      released: this.released, mouse: { ...this.mouse },
+    };
+    this.pressed = {}; this.released = {}; this.mouse.pressed = false;
+    return input;
+  }
+
+  async update(dt) {
+    if (this.error || this.state === null) return;
+    const input = this.takeInput(dt);
+    await this.step('engine-tick', [this.state, input], 'update');
+    if (!this.error) this.tick++;
+  }
+
+  /** Real-time loop for tick-rate > 0; turn-based games update on input. */
+  async run() {
+    this.running = true;
+    let last = performance.now();
+    while (this.running) {
+      const rate = this.config['tick-rate'];
+      const period = rate > 0 ? 1000 / rate : 50;
+      const now = performance.now();
+      if (rate > 0 && !this.paused) {
+        await this.exclusive(() => this.update(1 / rate));
+        this.render();
+      } else if (rate === 0 && (Object.keys(this.pressed).length || this.mouse.pressed)) {
+        await this.exclusive(() => this.update(0));
+        this.render();
+      }
+      const wait = Math.max(0, period - (performance.now() - now));
+      await new Promise((r) => setTimeout(r, wait));
+      this.stats.fps = 1000 / (performance.now() - last);
+      last = performance.now();
+    }
+  }
+
+  keyDown(e) {
+    const k = keyName(e);
+    if (!k) return false;
+    if (!this.held[k]) this.pressed[k] = true;
+    this.held[k] = true;
+    return true;
+  }
+  keyUp(e) {
+    const k = keyName(e);
+    if (!k) return false;
+    delete this.held[k];
+    this.released[k] = true;
+    return true;
+  }
+  mouseMove(e, down) {
+    const r = this.canvas.getBoundingClientRect();
+    this.mouse.x = (e.clientX - r.left) * this.canvas.width / r.width;
+    this.mouse.y = (e.clientY - r.top) * this.canvas.height / r.height;
+    if (down === true) { this.mouse.down = true; this.mouse.pressed = true; }
+    if (down === false) this.mouse.down = false;
+  }
+
+  sprite(name) {
+    let s = this.sprites.get(name);
+    if (!s) {
+      s = new Image();
+      s.onload = () => this.render();
+      s.src = new URL(`assets/${name}.png`, this.gameUrl).href;
+      this.sprites.set(name, s);
+    }
+    return s.complete && s.naturalWidth ? s : null;
+  }
+
+  render() {
+    const { ctx, canvas } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const cmd of this.view) {
+      try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
+    }
+    if (this.error) this.overlay(this.error);
+  }
+
+  draw(cmd) {
+    const { ctx } = this;
+    const color = cssColor(cmd.color);
+    const fill = cmd.fill ?? true;
+    const lw = cmd.line ?? 2;
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    const rotate = (x, y, w, h) => {
+      if (cmd.rot) {
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.rotate(cmd.rot);
+        ctx.translate(-(x + w / 2), -(y + h / 2));
+      }
+    };
+    if (cmd.rect) {
+      const [x, y, w, h] = cmd.rect;
+      rotate(x, y, w, h);
+      fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
+    } else if (cmd.circle) {
+      const [x, y, r] = cmd.circle;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      fill ? ctx.fill() : ctx.stroke();
+    } else if (cmd.line) {
+      const [x1, y1, x2, y2] = cmd.line;
+      ctx.lineWidth = cmd.width ?? 2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    } else if (cmd.poly) {
+      ctx.beginPath();
+      cmd.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      fill ? ctx.fill() : ctx.stroke();
+    } else if ('text' in cmd) {
+      const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
+      this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
+    } else if (cmd.sprite) {
+      const img = this.sprite(cmd.sprite);
+      if (img) {
+        const [x, y, w, h] = [cmd.x ?? 0, cmd.y ?? 0, cmd.w ?? img.naturalWidth, cmd.h ?? img.naturalHeight];
+        rotate(x, y, w, h);
+        ctx.drawImage(img, x, y, w, h);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Same metrics as the 8x8 bitmap font in src/draw.rs: 8*size px per glyph.
+  text(s, x, y, size, align) {
+    const { ctx } = this;
+    const g = 8 * size;
+    const lines = s.split('\n');
+    const width = Math.max(...lines.map((l) => l.length)) * g;
+    if (align === 'center') x -= width / 2;
+    else if (align === 'right') x -= width;
+    ctx.font = `bold ${g}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.textBaseline = 'top';
+    lines.forEach((line, row) => {
+      [...line].forEach((ch, i) => ctx.fillText(ch, x + i * g + g * 0.1, y + row * g * 1.25, g));
+    });
+  }
+
+  overlay(msg) {
+    const { ctx, canvas } = this;
+    ctx.fillStyle = 'rgba(20,0,0,0.85)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ff8080';
+    ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textBaseline = 'top';
+    const lines = msg.split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
+    lines.slice(0, 30).forEach((l, i) => ctx.fillText(l, 12, 12 + i * 16));
+  }
+}
+
+// Shift "L<n>" positions in YAML errors back to main.ys line numbers.
+function fixLines(msg, offset) {
+  return 'main.ys: ' + msg.replace(/L(\d+)/g, (_, n) => `L${Math.max(1, Number(n) - offset + 1)}`);
+}

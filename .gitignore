@@ -1,3 +1,4 @@
 /target
 /lib
 /out
+/web/ys.wasm*
