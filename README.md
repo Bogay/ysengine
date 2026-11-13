@@ -1,4 +1,4 @@
-# ysengine
+# GAY Engine (Great Autoload Yaml Engine)
 
 Write 2D games entirely in [YAMLScript](https://github.com/yaml/yamlscript).
 The engine is a generic Rust program (winit + wgpu) that owns the window,
@@ -38,9 +38,9 @@ Vulkan or GL driver.
 
 | Command | What it does |
 |---|---|
-| `ysengine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
-| `ysengine replay <dir> <FILE>` | Play back a recording in a window. |
-| `ysengine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json]` | Headless: run the game on recorded input and save PNG frames and the final state. |
+| `gay-engine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
+| `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json]` | Headless: run the game on recorded input and save PNG frames and the final state. |
 
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
@@ -58,7 +58,7 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
 - **`games/delve`**: a turn-based dungeon crawl. Levels are written as YAML text blocks.
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `games/delve/demo.jsonl` is a recorded playthrough:
-  `ysengine replay games/delve games/delve/demo.jsonl`.
+  `gay-engine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 

@@ -33,7 +33,7 @@ impl Config {
     fn from_json(v: &Value) -> Config {
         let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
         Config {
-            title: v.get("title").and_then(Value::as_str).unwrap_or("ysengine").to_string(),
+            title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
             tick_rate: num("tick-rate", 60) as u32,

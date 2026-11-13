@@ -1,4 +1,4 @@
-# ---- ysengine prelude (helpers available to every game) ----
+# ---- GAY Engine prelude (helpers available to every game) ----
 
 # Return a new state together with effects for the engine to perform.
 #   fx(state {"sound" "hit"} {"log" "scored"})

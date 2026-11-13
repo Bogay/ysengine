@@ -39,7 +39,7 @@ impl Ys {
     pub fn open() -> Result<Self> {
         let path = find_libys().ok_or_else(|| {
             anyhow!(
-                "could not find libys (libys.so). Put it next to the ysengine binary, \
+                "could not find libys (libys.so). Put it next to the gay-engine binary, \
                  in ./lib, or point YS_LIBYS at it."
             )
         })?;
@@ -88,7 +88,7 @@ fn find_libys() -> Option<PathBuf> {
         if let Some(d) = exe.parent() {
             dirs.push(d.to_path_buf());
             dirs.push(d.join("lib"));
-            // target/debug/ysengine -> project root lib/
+            // target/debug/gay-engine -> project root lib/
             for up in d.ancestors().skip(1).take(3) {
                 dirs.push(up.join("lib"));
             }
