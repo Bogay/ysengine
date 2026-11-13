@@ -49,12 +49,15 @@ defn place-food(s):
 defn update(s in):
   cond:
     s.mode == 'over':
-      if action-pressed?(in s.binds "confirm"): init(s) s
+      if action-pressed?(in snake-binds(s) "confirm"): init(s) s
     else: advance(steer(s in) in.dt)
+
+# A state from before binds existed (hot reload keeps the state) uses the defaults.
+defn snake-binds(s): s.binds || default-actions
 
 # Turning takes effect on the next step; reversing into yourself is ignored.
 defn steer(s in):
-  p =: input-actions(in s.binds).pressed
+  p =: input-actions(in snake-binds(s)).pressed
   want =:
     cond:
       p.left: vector(-1 0)
