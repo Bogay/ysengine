@@ -71,6 +71,8 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
 - Shaders. `defshader` still converts to WGSL, but the Canvas 2D renderer ignores
   it. The renderer is the piece to swap for wgpu on WebGPU or WebGL2 (the Rust
   renderer already asks for WebGL2-compatible limits).
-- Text uses a monospace web font on the 8 px grid, not the engine's bitmap font.
+- Bitmap text uses a monospace web font on the 8 px grid, not the engine's bitmap font.
+  TTF fonts (`font:` in a text command) are drawn by the canvas from the game's `assets/`,
+  but only the ones listed in `config()` under `fonts:` are loaded.
 - No sound, recording or replay.
 - Error positions are only remapped for YAML parse errors, as natively.

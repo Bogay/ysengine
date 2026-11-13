@@ -1,0 +1,44 @@
+# text (`src/prelude/75-text.ys`)
+
+Measure and wrap text the way the engine draws it, for the built-in 8px font
+and for TTF fonts (see [Text and fonts](../../README.md#text-and-fonts)).
+
+Each helper takes an optional `opts` map with the same `"font"` and `"size"`
+as the `text` draw command, so a draw command map works too:
+`text-width(cmd.text cmd)`. Without `"font"` it measures the bitmap font,
+where `size` is a multiple of 8px (default 2). With `"font"`, `size` is the
+font size in pixels (default 16).
+
+- `text-width(text opts?)`: width in pixels of the widest line.
+- `text-line-height(opts?)`: distance from one line's top to the next.
+  That is `10 * size` for the bitmap font and the font's line height for a TTF font.
+- `text-height(text opts?)`: height of the whole block. A trailing newline
+  counts as an empty last line.
+- `text-wrap(text max-w opts?)`: breaks text at spaces into lines no wider than
+  `max-w` pixels and joins them with newlines. Existing line breaks stay, runs
+  of spaces become one, and a word wider than `max-w` gets a line of its own.
+
+```yaml
+defn view(s):
+  opts =:: {font: outfit, size: 18}
+  body =: text-wrap(s.story 300 opts)
+  =>::
+  - rect:: vector(20 20 320 (text-height(body opts) + 20))
+    color: '#24212e'
+  - text:: body
+    x: 30
+    y: 30
+    font: outfit
+    size: 18
+```
+
+Naming a font the game doesn't have is an error, so a typo shows up.
+TTF widths come from the font's advances without kerning, which is also how
+the engine lays the text out. Fonts with up to 1024 characters measure every
+character; bigger ones (CJK, say) measure ASCII and Latin-1 exactly and
+everything else as the font's missing-glyph width. In the browser, advances
+are measured by the canvas and can differ from native runs by a fraction of
+a pixel.
+
+The engine sets `engine-fonts` (per-em metrics of every font) after
+`main.ys` loads. Don't define that name in a game.

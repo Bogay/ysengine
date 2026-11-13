@@ -1,0 +1,73 @@
+!ys-0
+
+# TYPESET: TTF text next to the built-in 8px font. Up/down change the body
+# size, left/right the box width; the paragraph re-wraps to fit.
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 640
+H =: 400
+
+STORY =: |-
+  A font is a file in assets/. Draw with font: outfit and any size in pixels.
+  text-wrap breaks lines to fit a width and text-height measures them, so this box always fits its words.
+
+defn config()::
+  title: Typeset
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#16141c'
+  fonts: [outfit]
+
+defn init(env)::
+  size: 18
+  box: 420
+
+defn update(s in):
+  merge s::
+    size:: clamp((s.size + (if(in.pressed.up 2 0) - if(in.pressed.down 2 0))) 10 40)
+    box:: clamp((s.box + ((if(in.keys.right 1 0) - if(in.keys.left 1 0)) * 240 * in.dt)) 160 600)
+
+defn body-font(s):: {font: outfit, size:: s.size}
+
+defn view(s):
+  title =: 'Typeset'
+  tfont =:: {font: outfit, size: 44}
+  body =: text-wrap(STORY (s.box - 32) body-font(s))
+  bh =: text-height(body body-font(s))
+  tag =: "$(s.size)px"
+  tw =: text-width(tag {"size" 2})
+  x0 =: (W - s.box) / 2
+  =>::
+  - text:: title
+    x:: W / 2
+    y: 24
+    align: center
+    color: '#ffd166'
+    font: outfit
+    size: 44
+  - rect:: vector(((W - text-width(title tfont)) / 2) (30 + text-line-height(tfont)) text-width(title tfont) 3)
+    color: '#ffd166'
+  - rect:: vector(x0 110 s.box (bh + 32))
+    color: '#24212e'
+  - rect:: vector(x0 110 s.box (bh + 32))
+    fill: false
+    color: '#4b4560'
+  - text:: body
+    x:: x0 + 16
+    y: 126
+    color: '#e8e4f0'
+    font: outfit
+    size:: s.size
+  - rect:: vector((W - tw - 24) (H - 36) (tw + 12) 24)
+    color: '#3d3550'
+  - text:: tag
+    x:: W - 18
+    y:: H - 32
+    align: right
+    color: '#c9c2da'
+  - text: up/down size, left/right width
+    x: 16
+    y:: H - 28
+    size: 1.5
+    color: '#8a8299'

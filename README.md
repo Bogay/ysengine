@@ -64,6 +64,7 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 
 ## The game API
 
@@ -76,6 +77,7 @@ defn config()::
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse press)
   background: '#101018'
+  fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
 ```
 
 ### `init(env)`
@@ -129,7 +131,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
-| `text: "..."` | `x`, `y`, `size` (multiples of the 8px font), `color`, `align` (`left`/`center`/`right`) |
+| `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
 
@@ -176,6 +178,32 @@ optional `pivot`. Draw one with `region:`:
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
   over regions. `games/sprites` shows all of this.
+
+### Text and fonts
+
+Text uses the built-in 8px bitmap font unless the command names a font:
+
+```yaml
+- text: Game over
+  font: outfit       # assets/outfit.ttf (or .otf)
+  size: 32           # the font size in pixels (em size, like CSS font-size); default 16
+  x: 320
+  y: 40              # the top of the first line
+  align: center
+```
+
+- Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
+  Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
+  when the window is scaled.
+- Lines are the font's line height apart. Kerning is not applied, so widths are the sum
+  of the glyph advances, which is what `text-width` adds up.
+- To measure, wrap or center text in `update` or `view`, use the prelude's
+  [text helpers](docs/prelude/text.md): `text-width`, `text-height`, `text-line-height`
+  and `text-wrap`. They know each font's metrics because the engine hands them to the
+  prelude when `main.ys` loads.
+- In the browser the canvas draws the font itself. A page can't list a folder, so the
+  browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
+  font in `assets/` either way.
 
 ### Shaders: `defshader`
 
@@ -233,6 +261,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
+- [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 
 `defshader` is described above.
 

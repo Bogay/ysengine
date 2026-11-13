@@ -59,6 +59,7 @@ export class Game {
     this.error = null;
     this.sprites = new Map();
     this.atlases = new Map();
+    this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
     this.held = {}; this.pressed = {}; this.released = {};
     this.mouse = { x: 0, y: 0, down: false, pressed: false };
     this.running = false;
@@ -146,6 +147,7 @@ export class Game {
     if (sh.data && Object.keys(sh.data).length) {
       this.log(`note: shaders (${Object.keys(sh.data).join(', ')}) are not supported in the browser POC; drawing without them`);
     }
+    if (!this.error) await this.loadFonts();
     this.canvas.width = this.config.width;
     this.canvas.height = this.config.height;
     if (keepState && this.state !== null && !this.error) {
@@ -284,6 +286,35 @@ export class Game {
     return a instanceof Map ? a : null;
   }
 
+  /** Load the fonts listed in config().fonts from assets/<name>.ttf (or
+   *  .otf) and hand their metrics to the prelude as engine-fonts, like
+   *  src/game.rs does for every font in assets/. A page can't list a folder,
+   *  so the browser needs the list. */
+  async loadFonts() {
+    const names = Array.isArray(this.config.fonts) ? this.config.fonts.map(String) : [];
+    for (const name of names) {
+      if (this.fonts.has(name)) continue;
+      try {
+        let bytes = null;
+        for (const ext of ['ttf', 'otf']) {
+          const r = await fetch(new URL(`assets/${name}.${ext}`, this.gameUrl));
+          if (r.ok) { bytes = await r.arrayBuffer(); break; }
+        }
+        if (!bytes) throw new Error(`no assets/${name}.ttf`);
+        const face = new FontFace(fontFamily(name), bytes);
+        await face.load();
+        document.fonts.add(face);
+        this.fonts.set(name, fontMetrics(name, bytes));
+      } catch (e) {
+        this.log(`font ${name}: ${e.message ?? e}`);
+      }
+    }
+    if (!this.fonts.size) return;
+    const metrics = JSON.stringify(Object.fromEntries(this.fonts));
+    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\n=>: nil\n`);
+    if (r.error) this.error = `font metrics: ${r.error}`;
+  }
+
   render() {
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -337,7 +368,8 @@ export class Game {
       fill ? ctx.fill() : ctx.stroke();
     } else if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
-      this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
+      if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align);
+      else this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
     } else if (cmd.sprite) {
       const img = this.sprite(cmd.sprite);
       let region = { rect: [0, 0, img?.naturalWidth, img?.naturalHeight], pivot: null };
@@ -396,6 +428,24 @@ export class Game {
     });
   }
 
+  // A TTF font: size is the em size in px, y the top of the first line.
+  // Same layout as Builder::font_text in src/draw.rs: no kerning, lines the
+  // font's line height apart, the block aligned by its widest line.
+  fontText(s, name, x, y, size, align) {
+    const { ctx } = this;
+    const m = this.fonts.get(name);
+    if (!m) return;
+    ctx.font = `${size}px "${fontFamily(name)}"`;
+    if ('fontKerning' in ctx) ctx.fontKerning = 'none';
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    const lines = s.split('\n');
+    const width = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    if (align === 'center') x -= width / 2;
+    else if (align === 'right') x -= width;
+    lines.forEach((line, row) => ctx.fillText(line, x, y + (m.ascent + row * m.line) * size));
+  }
+
   overlay(msg) {
     const { ctx, canvas } = this;
     ctx.fillStyle = 'rgba(20,0,0,0.85)';
@@ -406,6 +456,35 @@ export class Game {
     const lines = msg.split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
     lines.slice(0, 30).forEach((l, i) => ctx.fillText(l, 12, 12 + i * 16));
   }
+}
+
+const fontFamily = (name) => `gay-font-${name}`;
+
+// Per-em metrics in the shape src/fonts.rs gives the prelude. Vertical
+// metrics come from the font's hhea and head tables (as ab_glyph reads them),
+// advances from the canvas with kerning off.
+function fontMetrics(name, bytes) {
+  const v = new DataView(bytes);
+  const tables = {};
+  for (let i = 0, n = v.getUint16(4); i < n; i++) {
+    const at = 12 + i * 16;
+    const tag = String.fromCharCode(...new Uint8Array(bytes, at, 4));
+    tables[tag] = v.getUint32(at + 8);
+  }
+  const upem = tables.head != null ? v.getUint16(tables.head + 18) : 1000;
+  const hh = tables.hhea;
+  const [asc, desc, gap] = hh != null
+    ? [v.getInt16(hh + 4), v.getInt16(hh + 6), v.getInt16(hh + 8)].map((x) => x / upem)
+    : [0.8, -0.2, 0];
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+  ctx.font = `100px "${fontFamily(name)}"`;
+  if ('fontKerning' in ctx) ctx.fontKerning = 'none';
+  const adv = {};
+  for (let c = 32; c < 256; c++) {
+    if (c >= 127 && c < 160) continue;
+    adv[String.fromCharCode(c)] = ctx.measureText(String.fromCharCode(c)).width / 100;
+  }
+  return { ascent: asc, descent: desc, line: asc - desc + gap, missing: adv['?'], adv };
 }
 
 // Shift "L<n>" positions in YAML errors back to main.ys line numbers.

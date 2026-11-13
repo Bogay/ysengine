@@ -1,0 +1,82 @@
+# ---- text: measure and wrap text (see docs/prelude/text.md) ----
+
+# Metrics of the TTF/OTF fonts in the game's assets/, per 1px em, keyed by
+# font name. The engine sets this after main.ys loads; don't set it yourself.
+#   {"name" {"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}}
+engine-fonts =:: {}
+
+# The metrics for opts' "font", or nil for the built-in 8px bitmap font.
+defn text-impl-font(opts):
+  name =: get(opts "font")
+  when name:
+    or get(engine-fonts name):
+      die: "text: no font '$name' (put assets/$name.ttf in the game folder)"
+
+# Default sizes match the draw command: 2 (x8px) for the bitmap font, 16px
+# for a TTF font.
+defn text-impl-size(opts m):
+  get opts "size": if(m 16 2)
+
+# Lines as the engine splits them: "a\n" is two lines, the second empty.
+defn text-impl-split-lines(text):
+  split: str(text) "\n"
+
+defn text-impl-line-width(line size m):
+  if m:
+    then: size * reduce(fn([w c] (w + get(m.adv str(c) m.missing))) 0 line)
+    else: size * 8 * count(line)
+
+# Width in pixels of the widest line, as the engine draws it.
+#   text-width("Score" {"size" 3})               bitmap font, 3x8px
+#   text-width("Score" {"font" "outfit" "size" 24})
+# opts takes the same "font" and "size" as the text draw command, so a draw
+# command map works too: text-width(cmd.text cmd).
+defn text-width:
+  (text): text-width(text {})
+  (text opts):
+    m =: text-impl-font(opts)
+    size =: text-impl-size(opts m)
+    reduce max 0: map(\(text-impl-line-width(_1 size m)) text-impl-split-lines(text))
+
+# Distance in pixels from one line's top to the next.
+defn text-line-height:
+  (): text-line-height({})
+  (opts):
+    m =: text-impl-font(opts)
+    size =: text-impl-size(opts m)
+    if m:
+      then: m.line * size
+      else: size * 10
+
+# Height in pixels of the whole block. For the bitmap font that is the last
+# line's glyph bottom; for a TTF font, whole line heights.
+defn text-height:
+  (text): text-height(text {})
+  (text opts):
+    m =: text-impl-font(opts)
+    size =: text-impl-size(opts m)
+    n =: count(text-impl-split-lines(text))
+    if m:
+      then: n * m.line * size
+      else: (size * 8) + ((n - 1) * size * 10)
+
+defn text-impl-wrap-step(max-w opts acc word):
+  joined =: str(peek(acc) " " word)
+  if text-width(joined opts) <= max-w:
+    then: conj(pop(acc) joined)
+    else: conj(acc word)
+
+defn text-impl-wrap-line(line max-w opts):
+  ws =: words(line)
+  if empty?(ws):
+    then: vector("")
+    else: reduce(partial(text-impl-wrap-step max-w opts) vector(first(ws)) rest(ws))
+
+# Break text into lines no wider than max-w pixels, at spaces. Existing line
+# breaks stay; a single word wider than max-w gets a line of its own.
+#   text: text-wrap(story 300 {"font" "outfit" "size" 18})
+defn text-wrap:
+  (text max-w): text-wrap(text max-w {})
+  (text max-w opts):
+    join "\n":
+      mapcat: \(text-impl-wrap-line(_1 max-w opts)) text-impl-split-lines(text)
