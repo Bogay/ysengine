@@ -152,7 +152,64 @@ pub struct Gpu {
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
+    /// The 3D pipeline, made the first time a view draws a mesh.
+    three: Option<Three>,
+    /// Uploaded meshes, and the id (or why not) for each name asked for.
+    meshes: Vec<GpuMesh>,
+    mesh_names: HashMap<String, Result<u32, String>>,
 }
+
+struct Three {
+    pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    depth: Option<(wgpu::TextureView, (u32, u32))>,
+}
+
+struct GpuMesh {
+    /// None for a mesh without triangles.
+    buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    count: u32,
+}
+
+/// Per-mesh-draw data, read as instance attributes: the model matrix, the
+/// normal matrix (w of its first column: unlit), and the tint.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Instance {
+    model: [f32; 16],
+    normal: [[f32; 4]; 3],
+    tint: [f32; 4],
+}
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+
+const SHADER_3D: &str = r#"
+struct U3 { view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32> };
+@group(0) @binding(0) var<uniform> u: U3;
+
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32 };
+
+@vertex fn vs(
+    @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32>,
+    @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>, @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>,
+    @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>, @location(10) tint: vec4<f32>,
+) -> VOut {
+    var o: VOut;
+    o.pos = u.view_proj * mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
+    o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
+    o.color = color * tint;
+    o.unlit = n0.w;
+    return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
+    let n = normalize(i.normal);
+    let lit = u.ambient.rgb + u.sun_color.rgb * max(dot(n, -u.sun_dir.xyz), 0.0);
+    let light = mix(lit, vec3<f32>(1.0), i.unlit);
+    return vec4<f32>(i.color.rgb * light, i.color.a);
+}
+"#;
 
 /// Texture ids from here on name `post_targets`, not `textures`.
 const POST_TEXTURE: u32 = 0xFFFF_0000;
@@ -381,6 +438,9 @@ impl Gpu {
             scaling: Scaling::Fit,
             post_targets: Vec::new(),
             post_size: (0, 0),
+            three: None,
+            meshes: Vec::new(),
+            mesh_names: HashMap::new(),
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
@@ -445,6 +505,8 @@ impl Gpu {
         self.atlases.clear();
         self.fonts.clear();
         self.glyphs.clear();
+        self.meshes.clear();
+        self.mesh_names.clear();
     }
 
     fn load_font(&mut self, name: &str) -> Option<FontArc> {
@@ -489,7 +551,7 @@ impl Gpu {
         let mut problems = Vec::new();
         let [_, _, vw, vh] = viewport(target_size, logical, self.scaling);
         let scale = vw / logical.0.max(1) as f32;
-        let (scene, posts) = {
+        let (scene, posts, scene3d) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             for cmd in view {
@@ -497,7 +559,7 @@ impl Gpu {
                     problems.push(e);
                 }
             }
-            (b.batches, b.posts)
+            (b.batches, b.posts, b.scene)
         };
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -516,7 +578,7 @@ impl Gpu {
         if posts.is_empty() {
             let mut all = scene;
             all.extend(over);
-            self.draw_batches(target, target_size, logical, background, &all);
+            self.draw_batches(target, target_size, logical, background, &all, Some(&scene3d));
             return problems;
         }
         // Render to texture: draw the scene offscreen at the size the canvas
@@ -533,17 +595,17 @@ impl Gpu {
             self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
         let saved = self.scaling;
         self.scaling = Scaling::Stretch;
-        self.draw_batches(&views[0], px, logical, background, &scene);
+        self.draw_batches(&views[0], px, logical, background, &scene, Some(&scene3d));
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch = Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone() };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
                 all.extend(over);
-                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all);
+                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, None);
                 break;
             }
-            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch]);
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], None);
         }
         self.scaling = saved;
         problems
@@ -597,6 +659,7 @@ impl Gpu {
         logical: (u32, u32),
         bg: [f32; 4],
         batches: &[Batch],
+        scene3d: Option<&draw::Scene3d>,
     ) {
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
@@ -632,6 +695,32 @@ impl Gpu {
                 }),
             }],
         });
+        // 2D batches drawn behind the 3D scene, then the scene, then the rest.
+        let split = scene3d.filter(|s| !s.draws.is_empty()).and_then(|s| s.split).map(|k| k.min(batches.len()));
+        if split.is_some() {
+            self.prepare_3d(target_size);
+        }
+        let mut starts = Vec::with_capacity(batches.len() + 1);
+        starts.push(0u32);
+        for b in batches {
+            starts.push(starts.last().unwrap() + b.verts.len() as u32);
+        }
+        let draw_range = |pass: &mut wgpu::RenderPass, range: std::ops::Range<usize>| {
+            let Some(vbuf) = &vbuf else { return };
+            if range.is_empty() {
+                return;
+            }
+            pass.set_bind_group(0, &self.uniform_bind, &[]);
+            pass.set_vertex_buffer(0, vbuf.slice(..));
+            for i in range {
+                let b = &batches[i];
+                pass.set_pipeline(&self.pipelines[b.shader as usize]);
+                pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
+                pass.set_bind_group(1, self.tex_bind(b.texture), &[]);
+                pass.draw(starts[i]..starts[i + 1], 0..1);
+            }
+        };
+        let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             // Clear the whole target to black (letterbox), then the canvas to bg.
@@ -645,7 +734,6 @@ impl Gpu {
                 })],
                 ..Default::default()
             });
-            let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
             pass.set_pipeline(&self.pipelines[0]);
             pass.set_bind_group(0, &self.uniform_bind, &[]);
@@ -663,20 +751,193 @@ impl Gpu {
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
             pass.draw(0..6, 0..1);
-            if let Some(vbuf) = &vbuf {
-                pass.set_vertex_buffer(0, vbuf.slice(..));
-                let mut start = 0u32;
-                for (i, b) in batches.iter().enumerate() {
-                    let n = b.verts.len() as u32;
-                    pass.set_pipeline(&self.pipelines[b.shader as usize]);
-                    pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
-                    pass.set_bind_group(1, self.tex_bind(b.texture), &[]);
-                    pass.draw(start..start + n, 0..1);
-                    start += n;
-                }
-            }
+            draw_range(&mut pass, 0..split.unwrap_or(batches.len()));
+        }
+        if let (Some(split), Some(scene)) = (split, scene3d) {
+            self.draw_3d(&mut enc, target, [vx, vy, vw, vh], logical, scene);
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
+            draw_range(&mut pass, split..batches.len());
         }
         self.queue.submit([enc.finish()]);
+    }
+
+    /// The 3D pipeline, made on first use so 2D games never build it.
+    fn three(&mut self) -> &mut Three {
+        if self.three.is_none() {
+            let device = &self.device;
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("3d"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("3d"),
+                size: 112,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("3d"),
+                layout: &layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+            });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("3d"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("3d"),
+                source: wgpu::ShaderSource::Wgsl(SHADER_3D.into()),
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("3d"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<Instance>() as u64,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![
+                                3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
+                                7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+                            ],
+                        }),
+                    ],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                // No culling: open meshes and mirrored scales still show.
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.three = Some(Three { pipeline, uniform, bind, depth: None });
+        }
+        self.three.as_mut().unwrap()
+    }
+
+    /// The 3D pipeline and a depth buffer the size of the target.
+    fn prepare_3d(&mut self, target_size: (u32, u32)) {
+        let device = self.device.clone();
+        let three = self.three();
+        if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("depth"),
+                size: wgpu::Extent3d { width: target_size.0, height: target_size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            three.depth = Some((tex.create_view(&Default::default()), target_size));
+        }
+    }
+
+    /// Draw the view's meshes over `target` with a fresh depth buffer
+    /// (after `prepare_3d`).
+    fn draw_3d(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        [vx, vy, vw, vh]: [f32; 4],
+        logical: (u32, u32),
+        scene: &draw::Scene3d,
+    ) {
+        let aspect = logical.0.max(1) as f32 / logical.1.max(1) as f32;
+        let vp = scene.camera.view_proj(aspect);
+        let l = &scene.light;
+        let mut u = [0.0f32; 28];
+        u[..16].copy_from_slice(&vp);
+        u[16..19].copy_from_slice(&l.dir);
+        u[20..23].copy_from_slice(&l.color);
+        u[24..27].copy_from_slice(&l.ambient);
+        let instances: Vec<Instance> = scene
+            .draws
+            .iter()
+            .map(|d| {
+                let n = crate::mesh::normal_matrix(&d.model);
+                let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
+                Instance { model: d.model, normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, 0.0), col(2, 0.0)], tint: d.tint }
+            })
+            .collect();
+        let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d instances"),
+            contents: bytemuck::cast_slice(&instances),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.queue.write_buffer(&self.three.as_ref().unwrap().uniform, 0, bytemuck::cast_slice(&u));
+        let three = self.three.as_ref().unwrap();
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("3d"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &three.depth.as_ref().unwrap().0,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
+        pass.set_pipeline(&three.pipeline);
+        pass.set_bind_group(0, &three.bind, &[]);
+        pass.set_vertex_buffer(1, ibuf.slice(..));
+        for (i, d) in scene.draws.iter().enumerate() {
+            let m = &self.meshes[d.mesh as usize];
+            let Some((vb, ib)) = &m.buffers else { continue };
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..m.count, 0, i as u32..i as u32 + 1);
+        }
     }
 
     /// Render offscreen and return RGBA8 pixels (for screenshots / tests).
@@ -841,6 +1102,67 @@ impl Textures for Gpu {
         self.shader_names.get(name).cloned()
     }
 
+    fn mesh(&mut self, name: &str) -> Result<u32, String> {
+        use crate::mesh;
+        if let Some(r) = self.mesh_names.get(name) {
+            return r.clone();
+        }
+        let loaded = match mesh::builtin(name) {
+            Some(m) => Ok(m),
+            None => {
+                // A name with an extension is that file; else try .glb, .gltf, .obj.
+                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
+                let files: Vec<String> =
+                    if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
+                let assets = &mut self.assets;
+                let mut read = |f: &str| assets.read(f);
+                let mut result = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
+                for f in &files {
+                    match read(f) {
+                        // Not cached: the page is fetching it, so ask again next frame.
+                        Ok(None) => return Err(format!("assets/{f} is still loading")),
+                        Err(e) if has_ext => {
+                            result = Err(e);
+                            break;
+                        }
+                        Err(_) => continue,
+                        Ok(Some(_)) => {}
+                    }
+                    result = match mesh::load(f, &mut read) {
+                        Ok(m) => Ok(m),
+                        Err(mesh::LoadError::Pending(p)) => return Err(format!("assets/{p} is still loading")),
+                        Err(mesh::LoadError::Bad(e)) => Err(e),
+                    };
+                    break;
+                }
+                result
+            }
+        };
+        let r = loaded.map(|m| {
+            let buffers = (!m.indices.is_empty()).then(|| {
+                (
+                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh"),
+                        contents: bytemuck::cast_slice(&m.verts),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh"),
+                        contents: bytemuck::cast_slice(&m.indices),
+                        usage: wgpu::BufferUsages::INDEX,
+                    }),
+                )
+            });
+            self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32 });
+            (self.meshes.len() - 1) as u32
+        });
+        if let Err(e) = &r {
+            eprintln!("mesh {e}");
+        }
+        self.mesh_names.insert(name.to_string(), r.clone());
+        r
+    }
+
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
@@ -988,6 +1310,49 @@ mod tests {
         let left = serde_json::json!({"post": "left"});
         assert_eq!(px(&mut gpu, serde_json::json!([red, inv, left])), ([0, 255, 255, 255], [0, 0, 255, 255]));
         assert_eq!(px(&mut gpu, serde_json::json!([red, left, inv, inv])), ([255, 0, 0, 255], [0, 0, 255, 255]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn meshes_depth_and_layers() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-3d-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("quad.obj"), "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n").unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let view = serde_json::json!([
+            {"rect": [0, 0, 32, 32], "color": [1, 0, 0, 1]},
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0]},
+            // Near and small first, far and big second: depth, not order, decides.
+            {"mesh": "cube", "color": [0, 1, 0, 1], "unlit": true},
+            {"mesh": "cube", "pos": [0, 0, -3], "scale": 3, "color": [0, 0, 1, 1], "unlit": true},
+            {"mesh": "quad", "pos": [0, 0, -20], "scale": 100, "color": [1, 1, 0, 1], "unlit": true},
+            {"mesh": "nope"},
+            {"rect": [0, 0, 4, 4], "color": [1, 1, 1, 1]}
+        ]);
+        let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(16, 16).0, [0, 255, 0, 255], "near cube in front");
+        assert_eq!(img.get_pixel(21, 16).0, [0, 0, 255, 255], "far cube around it");
+        assert_eq!(img.get_pixel(28, 28).0, [255, 255, 0, 255], "OBJ quad behind both");
+        assert_eq!(img.get_pixel(1, 1).0, [255, 255, 255, 255], "2D after 3D is a HUD");
+        let mut b = draw::Builder::new(&mut gpu);
+        let e = b.command(&serde_json::json!({"mesh": "nope"})).unwrap_err();
+        assert!(e.contains("nope.glb"), "{e}");
+        // Without the quad, the 2D drawn before the scene shows behind it.
+        let view = serde_json::json!([
+            {"rect": [0, 0, 32, 32], "color": [1, 0, 0, 1]},
+            {"camera3d": [0, 0, 5]},
+            {"mesh": "cube", "pos": [0, 0, 0], "unlit": true, "color": [0, 1, 0, 1]},
+            {"light3d": [0, 0, -1], "ambient": "black"},
+            {"mesh": "plane", "pos": [0, 0, 1], "scale": 2, "rot": [1.5707964, 0, 0], "color": [1, 1, 1, 1]}
+        ]);
+        let img = gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(1, 1).0, [255, 0, 0, 255]);
+        // A plane turned to face the camera, lit head on by the sun: full white.
+        assert_eq!(img.get_pixel(16, 16).0, [255, 255, 255, 255]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

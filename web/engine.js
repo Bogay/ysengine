@@ -507,6 +507,12 @@ export class Game {
     ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const cmd of this.view) {
+      if (cmd && typeof cmd === 'object' && ('mesh' in cmd || 'camera3d' in cmd || 'light3d' in cmd)) {
+        // 3D needs the wgpu renderer (web/render); Canvas 2D draws only the 2D layers.
+        if (!this.warned3d) this.log('draw: 3D commands need the wgpu renderer (WebGPU or WebGL2); Canvas 2D skips them');
+        this.warned3d = true;
+        continue;
+      }
       try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
     }
     if (this.error) this.overlay(this.error);
