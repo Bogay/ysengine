@@ -9,9 +9,9 @@ defn scene-go(state name):
   assoc: state "scene" name "scene-prev" get(state "scene")
 
 defn scene-is?(state name):
-  get(state "scene") == name
+  (get(state "scene") == name)
 
-defn scene-pick(table state what):
+defn scene-impl-pick(table state what):
   name =: get(state "scene")
   f =: get(table name)
   when-not f:
@@ -21,10 +21,10 @@ defn scene-pick(table state what):
 
 # Call the update function for the current scene: f(state input).
 defn scene-update(state input table):
-  f =: scene-pick(table state "update")
+  f =: scene-impl-pick(table state "update")
   f: state input
 
 # Call the view function for the current scene: f(state).
 defn scene-view(state table):
-  f =: scene-pick(table state "view")
+  f =: scene-impl-pick(table state "view")
   f: state

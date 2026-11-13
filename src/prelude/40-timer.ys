@@ -6,27 +6,27 @@
 #   s =: timers-tick(s input.dt)
 #   s =: if(timer-fired?(s "spawn") spawn-enemy(s) s)
 
-defn timer-table(state):
+defn timer-impl-table(state):
   or: get(state "timers") hash-map()
 
-defn timer-put(state name t):
+defn timer-impl-put(state name t):
   assoc state "timers":
-    assoc: timer-table(state) name t
+    assoc: timer-impl-table(state) name t
 
 # Start (or restart) a one-shot timer that goes off after secs.
 defn timer-start(state name secs):
-  timer-put: state name {"left" secs "len" secs "every" false}
+  timer-impl-put: state name {"left" secs "len" secs "every" false}
 
 # Start (or restart) a timer that goes off every secs.
 defn timer-every(state name secs):
-  timer-put: state name {"left" secs "len" secs "every" true}
+  timer-impl-put: state name {"left" secs "len" secs "every" true}
 
 defn timer-stop(state name):
   assoc state "timers":
-    dissoc: timer-table(state) name
+    dissoc: timer-impl-table(state) name
 
 # Advance one timer by dt. Returns [fired? timer-or-nil].
-defn timer-advance(t dt):
+defn timer-impl-advance(t dt):
   left =: get(t "left") - dt
   len =: get(t "len")
   cond:
@@ -35,23 +35,23 @@ defn timer-advance(t dt):
       vector: true assoc(t "left" (len - mod((- left) len)))
     else: vector(true nil)
 
-defn timer-step(dt acc kv):
+defn timer-impl-step(dt acc kv):
   name =: first(kv)
-  r =: timer-advance(second(kv) dt)
+  r =: timer-impl-advance(second(kv) dt)
   fired =: if(r.0 conj(acc.1 name) acc.1)
   timers =: if(nil?(r.1) acc.0 assoc(acc.0 name r.1))
   =>: vector(timers fired)
 
 # Count every timer down by dt (seconds, or 1 per turn in turn-based games).
 defn timers-tick(state dt):
-  out =: reduce(partial(timer-step dt) vector(hash-map() vector()) timer-table(state))
+  out =: reduce(partial(timer-impl-step dt) vector(hash-map() vector()) timer-impl-table(state))
   =>: assoc(state "timers" out.0 "timers-fired" vec(sort(out.1)))
 
 defn timer-fired?(state name):
-  boolean: some(fn([n] n == name) get(state "timers-fired"))
+  boolean: some(fn([n] (n == name)) get(state "timers-fired"))
 
 defn timer-on?(state name):
-  contains?: timer-table(state) name
+  contains?: timer-impl-table(state) name
 
 # Time left before the timer goes off; 0 when it is not running.
 defn timer-left(state name):
@@ -59,7 +59,7 @@ defn timer-left(state name):
 
 # How far the timer has run, from 0 (just started) to 1 (done or not running).
 defn timer-progress(state name):
-  t =: get(timer-table(state) name)
+  t =: get(timer-impl-table(state) name)
   if (t && (get(t "len") > 0)):
     clamp((1 - (get(t "left") / get(t "len"))) 0 1)
     1
