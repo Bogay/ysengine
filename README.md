@@ -31,14 +31,15 @@ cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
 
-On Linux you need the usual desktop libraries (X11 or Wayland, `libxkbcommon-x11`) and a
-Vulkan or GL driver.
+On Linux you need the usual desktop libraries (X11 or Wayland, `libxkbcommon-x11`), a
+Vulkan or GL driver, and the ALSA headers for audio (`libasound2-dev`). To build
+without audio, use `cargo build --no-default-features`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `gay-engine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
@@ -91,11 +92,11 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 
 ## Sample games
 
-- **`games/delve`**: a turn-based dungeon crawl. Levels are written as YAML text blocks.
+- **`games/delve`**: a turn-based dungeon crawl with sound effects and looping music. Levels are written as YAML text blocks.
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `games/delve/demo.jsonl` is a recorded playthrough:
   `gay-engine replay games/delve games/delve/demo.jsonl`.
-- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
+- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent. Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
@@ -145,7 +146,8 @@ Key names: `left right up down space enter escape tab backspace shift ctrl alt`,
 
 | Effect | Meaning |
 |---|---|
-| `{"sound" "hit"}` | play a sound (currently only logged; see the roadmap) |
+| `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
+| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
@@ -155,6 +157,12 @@ Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` i
 the browser. `run --record` stores the slots the game started with in the
 recording, and `replay` and `shot` start from those and never write, so replays
 stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
+
+Sound is output only, so it never affects record/replay. `replay`, `shot` and
+`run --mute` stay silent and print `[sound] name` instead, and so does `run` when
+there is no audio device. The [sound](docs/prelude/sound.md) prelude module has
+helpers: `play-sound`, `play-music`, `stop-music`, `sound-pan`, `sound-falloff`
+and `roll-pitch`.
 
 ### `view(state)`
 
@@ -299,6 +307,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
+- [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 
 `defshader` is described above.
@@ -350,7 +359,6 @@ encoding of the state, so it grows with the size of the state.
 
 ## Roadmap
 
-- Audio for `sound` effects (rodio).
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
   (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.

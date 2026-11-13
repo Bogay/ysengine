@@ -1,11 +1,12 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--seed N] [--record FILE]
+//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
 
+mod audio;
 mod bundle;
 mod devtools;
 mod draw;
@@ -17,6 +18,7 @@ mod testrun;
 mod ys;
 
 use anyhow::{bail, Context, Result};
+use audio::Audio;
 use game::Game;
 use save::Saves;
 use serde_json::{json, Value};
@@ -97,12 +99,13 @@ fn key_name(code: KeyCode) -> Option<String> {
 //----------------------------------------------------------------- effects
 
 /// Perform effects returned by update. Returns false if the game asked to quit.
-fn apply_effects(fx: &[Value], window: Option<&Window>) -> bool {
+fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bool {
     let mut keep = true;
     for e in fx {
-        if let Some(s) = e.get("sound").and_then(Value::as_str) {
-            // Audio output is not wired up yet; effects are logged.
-            println!("[sound] {s}");
+        if e.get("sound").is_some_and(Value::is_string) {
+            audio.sound(e);
+        } else if e.get("music").is_some() {
+            audio.music(e);
         } else if let Some(m) = e.get("log") {
             println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {
@@ -141,6 +144,7 @@ struct App {
     replay: Option<VecDeque<Value>>,
     reported_error: Option<String>,
     dev: devtools::Devtools,
+    audio: Audio,
 }
 
 impl App {
@@ -156,7 +160,7 @@ impl App {
             self.dev_snapshot(Some(input));
         }
         let window = self.win.as_ref().map(|w| w.window.as_ref());
-        if !apply_effects(&fx, window) {
+        if !apply_effects(&fx, window, &mut self.audio) {
             std::process::exit(0);
         }
     }
@@ -170,6 +174,7 @@ impl App {
             self.last_reload_check = now;
             if self.game.poll_reload() {
                 println!("[reload] main.ys");
+                self.audio.reload();
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
                     w.window.set_title(&self.game.config.title);
@@ -384,15 +389,20 @@ struct Args {
     saves: Option<PathBuf>,
     /// `test`: only run test files whose name contains this.
     filter: Option<String>,
+    mute: bool,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false };
     while let Some(flag) = it.next() {
+        if flag == "--mute" {
+            a.mute = true;
+            continue;
+        }
         let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--seed" => a.seed = Some(val()?.parse()?),
@@ -423,7 +433,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None };
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false };
             return run_window(a);
         }
     }
@@ -471,6 +481,7 @@ fn run_window(args: Args) -> Result<()> {
         acc: 0.0,
         last_reload_check: Instant::now(),
         record,
+        audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },
         replay,
         reported_error: None,
         dev: Default::default(),
@@ -492,6 +503,7 @@ fn shot(args: Args) -> Result<()> {
     }
     let out = args.out.clone().context("shot needs --out FILE.png")?;
     let mut game = Game::open(&args.dir, seed, saves)?;
+    let mut audio = Audio::silent();
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
     let size = (game.config.width, game.config.height);
@@ -529,7 +541,7 @@ fn shot(args: Args) -> Result<()> {
             m.entry("mouse").or_insert(json!({"x": 0, "y": 0, "down": false, "pressed": false}));
         }
         let fx = game.update(&input);
-        apply_effects(&fx, None);
+        apply_effects(&fx, None, &mut audio);
         if args.at.contains(&t) {
             save(&mut gpu, &game, &numbered(t))?;
         }

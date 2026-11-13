@@ -21,6 +21,7 @@ const PLAY_HTML: &str = include_str!("../web/play.html");
 const WEB_FILES: &[(&str, &str)] = &[
     ("play.js", include_str!("../web/play.js")),
     ("engine.js", include_str!("../web/engine.js")),
+    ("audio.js", include_str!("../web/audio.js")),
     ("ys.js", include_str!("../web/ys.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
@@ -335,7 +336,7 @@ mod tests {
         let out = tmp("web");
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
             .unwrap();
-        for f in ["index.html", "play.js", "engine.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
+        for f in ["index.html", "play.js", "engine.js", "audio.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }

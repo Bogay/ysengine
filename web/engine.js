@@ -2,6 +2,8 @@
 // main.ys + driver loaded into one persistent YS runtime, then small
 // init/update snippets), with a Canvas 2D renderer instead of wgpu.
 
+import { GameAudio } from './audio.js';
+
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   ' ': 'space', Enter: 'enter', Escape: 'escape', Tab: 'tab', Backspace: 'backspace',
@@ -60,6 +62,7 @@ export class Game {
     this.sprites = new Map();
     this.atlases = new Map();
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
+    this.audio = new GameAudio({ gameUrl, log });
     this.held = {}; this.pressed = {}; this.released = {};
     this.mouse = { x: 0, y: 0, down: false, pressed: false };
     this.running = false;
@@ -185,7 +188,8 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx) this.log(`sound: ${fx.sound}`);
+    if ('sound' in fx) this.audio.sound(fx);
+    if ('music' in fx) this.audio.music(fx);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
@@ -232,6 +236,7 @@ export class Game {
   keyDown(e) {
     const k = keyName(e);
     if (!k) return false;
+    this.audio.unlock();
     if (!this.held[k]) this.pressed[k] = true;
     this.held[k] = true;
     return true;
@@ -247,7 +252,7 @@ export class Game {
     const r = this.canvas.getBoundingClientRect();
     this.mouse.x = (e.clientX - r.left) * this.canvas.width / r.width;
     this.mouse.y = (e.clientY - r.top) * this.canvas.height / r.height;
-    if (down === true) { this.mouse.down = true; this.mouse.pressed = true; }
+    if (down === true) { this.mouse.down = true; this.mouse.pressed = true; this.audio.unlock(); }
     if (down === false) this.mouse.down = false;
   }
 

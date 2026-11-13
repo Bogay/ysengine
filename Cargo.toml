@@ -13,10 +13,16 @@ font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 libloading = "0.9"
 pollster = "1"
+# Audio output (the `audio` feature). On Linux it needs ALSA headers: libasound2-dev.
+rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 serde_json = "1"
 wgpu = "30"
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+
+[features]
+default = ["audio"]
+audio = ["dep:rodio"]
 
 [profile.dev.package."*"]
 opt-level = 2

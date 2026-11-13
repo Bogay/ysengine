@@ -115,7 +115,8 @@ defn update(s in):
       s.mode == "play": play-turn(s in)
       in.pressed.r: init(s)
       else: s
-  apply fx: dissoc(s "sfx") s.sfx.map(\(hash-map("sound" _)))
+  # The music effect is sent every turn; the engine only starts it once.
+  apply fx: dissoc(s "sfx") play-music("ambient" 0.5) s.sfx.map(\(play-sound(_)))
 
 defn play-turn(s in):
   p =: in.pressed

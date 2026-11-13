@@ -1,0 +1,33 @@
+# ---- sound: sound and music effects (docs/prelude/sound.md) ----
+#
+# The engine plays assets/<name>.wav, .ogg or .mp3. These build the effects;
+# return them with fx like any other:   fx(s play-sound("hit") play-music("theme"))
+
+# Play a sound once. Options come as key-value pairs: "volume" (1 is as
+# recorded), "pitch" (2 is an octave up and twice as fast), "pan" (-1 left .. 1 right).
+#   play-sound("hit")   play-sound("hit" "volume" 0.5 "pan" -0.3)
+defn play-sound(name & opts):
+  merge: apply(hash-map opts) hash-map("sound" name)
+
+# Loop a music track. Returning it again with the same track only changes the
+# volume, so it is safe to return every update.
+defn play-music(name volume=1):
+  =>: hash-map("music" name "volume" volume)
+
+# Stop the music.
+defn stop-music():
+  =>: hash-map("music" nil)
+
+# A pan for a screen x: -1 at the left edge, 0 in the middle, 1 at the right.
+defn sound-pan(x width):
+  clamp: (((x / width) * 2) - 1) -1 1
+
+# A volume that fades from 1 at distance 0 to 0 at range and beyond.
+defn sound-falloff(dist range):
+  clamp: (1 - (dist / range)) 0 1
+
+# A pitch near 1 for variety, from 1 - spread to 1 + spread. Like the rng
+# helpers it takes the state and returns [pitch new-state]:
+#   p s =: roll-pitch(s 0.1)
+defn roll-pitch(state spread):
+  roll-range: state (1 - spread) (1 + spread)
