@@ -3,14 +3,25 @@
 
 const BUF = 16 << 20;
 
+/** How the worker can block on stdin: JSPI, else SharedArrayBuffer. */
+export function runtimeMode() {
+  if (typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function') return 'jspi';
+  if (globalThis.crossOriginIsolated) return 'sab';
+  return null;
+}
+
 export class Ys {
-  constructor(wasmUrl = new URL('ys.wasm', import.meta.url).href) {
-    if (!crossOriginIsolated) {
-      throw new Error('needs a cross-origin isolated page (COOP/COEP headers) for SharedArrayBuffer');
+  constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
+    this.mode = runtimeMode();
+    if (!this.mode) {
+      throw new Error('This browser can\'t run ys.wasm here: it needs WebAssembly JSPI ' +
+        '(Chrome or Edge 137+) or a cross-origin isolated page.');
     }
-    this.sab = new SharedArrayBuffer(8 + BUF);
-    this.ctl = new Int32Array(this.sab, 0, 2);
-    this.buf = new Uint8Array(this.sab, 8);
+    if (this.mode === 'sab') {
+      this.sab = new SharedArrayBuffer(8 + BUF);
+      this.ctl = new Int32Array(this.sab, 0, 2);
+      this.buf = new Uint8Array(this.sab, 8);
+    }
     this.enc = new TextEncoder();
     this.queue = [];      // resolvers waiting for a reply, in order
     this.chain = Promise.resolve();
@@ -28,12 +39,12 @@ export class Ys {
         }
       };
     });
-    this.worker.postMessage({ sab: this.sab, wasmUrl });
+    this.worker.postMessage({ type: 'start', mode: this.mode, sab: this.sab, wasmUrl });
   }
 
   /** Evaluate YS source in the shared runtime. Calls run one at a time. */
   eval(source) {
-    return this.send(source.replace(/^﻿?!ys[^\n]*\n/, ''));
+    return this.send(source.replace(/^\uFEFF?!ys[^\n]*\n/, ''));
   }
 
   /** Call a function defined in the runtime with JSON arguments, without
@@ -47,6 +58,10 @@ export class Ys {
       const line = this.enc.encode(JSON.stringify(request) + '\n');
       if (line.length > BUF) return resolve({ error: 'source too large' });
       this.queue.push((r) => resolve('err' in r ? { error: cleanError(r.err) } : { data: r.ok }));
+      if (this.mode === 'jspi') {
+        this.worker.postMessage({ type: 'req', bytes: line }, [line.buffer]);
+        return;
+      }
       this.buf.set(line);
       Atomics.store(this.ctl, 1, line.length);
       Atomics.store(this.ctl, 0, 1);

@@ -11,8 +11,10 @@
   <strong>ysengine</strong>
   <label>game
     <select id="game">
-      <option value="delve">delve</option>
+      <option value="hello">hello</option>
+      <option value="snake">snake</option>
       <option value="pong">pong</option>
+      <option value="delve">delve</option>
       <option value="glow">glow</option>
     </select>
   </label>
@@ -22,6 +24,7 @@
   <button id="pause">Pause</button>
   <span id="status">loading ys.wasm…</span>
 </header>
+<p id="about"></p>
 <main>
   <section class="editor">
     <div class="pane-title">main.ys</div>
@@ -31,7 +34,7 @@
     <div class="canvas-wrap"><canvas id="screen" tabindex="0" width="640" height="480"></canvas></div>
     <div class="pane-title">REPL <span class="hint">runs in the game's runtime. <code>S</code> is the current state. Enter evaluates, Shift+Enter adds a line. <code>:help</code></span></div>
     <div id="out"></div>
-    <textarea id="in" rows="2" spellcheck="false" placeholder="=>: S.hp"></textarea>
+    <textarea id="in" rows="2" spellcheck="false" placeholder="S"></textarea>
   </section>
 </main>
 <script type="module" src="app.js"></script>

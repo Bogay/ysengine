@@ -38,20 +38,37 @@ defn ysweb-serve():
 =>: ysweb-serve()
 `;
 
+// Requests arrive one of two ways (see wasi.js): over postMessage when JSPI
+// is available, or through a SharedArrayBuffer when the page is cross-origin
+// isolated.
+let inbox = [], waiting = null;
+
 onmessage = async ({ data }) => {
-  const ctl = new Int32Array(data.sab, 0, 2);     // [has-data, length]
-  const buf = new Uint8Array(data.sab, 8);
+  if (data.type === 'req') {
+    if (waiting) { waiting(data.bytes); waiting = null; } else inbox.push(data.bytes);
+    return;
+  }
   const dec = new TextDecoder();
   const partial = { 1: '', 2: '' };
-
-  const wasi = makeWasi({
-    args: ['ys', '-e', SERVER],
-    readStdin() {
+  let readStdin;
+  if (data.mode === 'jspi') {
+    readStdin = () => inbox.length ? Promise.resolve(inbox.shift())
+      : new Promise((r) => { waiting = r; });
+  } else {
+    const ctl = new Int32Array(data.sab, 0, 2);   // [has-data, length]
+    const buf = new Uint8Array(data.sab, 8);
+    readStdin = () => {
       Atomics.wait(ctl, 0, 0);                     // block until the page sends a line
       const out = buf.slice(0, ctl[1]);
       Atomics.store(ctl, 0, 0);
       return out;
-    },
+    };
+  }
+
+  const wasi = makeWasi({
+    args: ['ys', '-e', SERVER],
+    async: data.mode === 'jspi',
+    readStdin,
     write(fd, bytes) {
       partial[fd] += dec.decode(bytes, { stream: true });
       let i;
@@ -64,10 +81,18 @@ onmessage = async ({ data }) => {
 
   try {
     const t0 = performance.now();
-    const module = await WebAssembly.compileStreaming(fetch(data.wasmUrl));
+    const res = await fetch(data.wasmUrl);
+    if (!res.ok) throw new Error(`could not load ${data.wasmUrl} (${res.status})`);
+    // ys.wasm.gz may arrive still gzipped or already decoded by the server.
+    let bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const plain = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      bytes = new Uint8Array(await new Response(plain).arrayBuffer());
+    }
+    const module = await WebAssembly.compile(bytes);
     const instance = await WebAssembly.instantiate(module, wasi.imports);
-    postMessage({ type: 'ready', compileMs: performance.now() - t0 });
-    const code = wasi.start(instance);
+    postMessage({ type: 'ready', mode: data.mode, compileMs: performance.now() - t0 });
+    const code = await wasi.start(instance);
     postMessage({ type: 'exit', code });
   } catch (e) {
     postMessage({ type: 'exit', code: -1, error: String(e && e.stack || e) });

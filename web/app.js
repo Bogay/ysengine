@@ -2,6 +2,9 @@ import { Ys } from './ys.js';
 import { Game } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
+// Where games/ and src/ live, relative to this file: the repo root when served
+// from web/, the page's own folder when published as one bundle.
+const ROOT = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
 const out = $('out'), src = $('src'), input = $('in'), canvas = $('screen');
 
 function print(text, cls = '') {
@@ -15,13 +18,23 @@ const show = (v) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(
   .replace(/\n\s*/g, ' '));
 
 const t0 = performance.now();
-const ys = new Ys();
+let ys;
+try {
+  const wasm = document.querySelector('meta[name="ysweb-wasm"]')?.content;
+  ys = new Ys(wasm ? new URL(wasm, import.meta.url).href : undefined);
+} catch (e) {
+  $('status').textContent = String(e.message);
+  print(String(e.message), 'err');
+  throw e;
+}
 ys.onStderr = (t) => print(t, 'err');
 let game = null;
 let loading = Promise.resolve();
 
 function status() {
   if (!game) return;
+  if (ys.readyMs == null) { $('status').textContent = 'loading ys.wasm (9 MB)…'; return; }
+  if (game.state === null && !game.error) { $('status').textContent = 'compiling main.ys…'; return; }
   const s = game.stats;
   const rate = game.config['tick-rate'];
   $('status').textContent = [
@@ -34,11 +47,21 @@ function status() {
 }
 setInterval(status, 250);
 
+const ABOUT = {
+  hello: 'The smallest game: arrow keys move a square. Edit SPEED, or recolor it from the REPL.',
+  snake: 'Arrow keys steer, edges wrap, space restarts. Try :set assoc(S "step" 0.05) in the REPL.',
+  pong: 'Up/down (or W/S) move your paddle, space serves. First to 5 wins.',
+  delve: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.',
+  glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
+};
+
 async function openGame(name) {
   if (game) game.running = false;
-  const gameUrl = new URL(`../games/${name}/`, import.meta.url);
+  $('about').textContent = ABOUT[name] || '';
+  try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
+  const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
-  game = new Game({ ys, canvas, gameUrl, log: (t) => print(t, 'log') });
+  game = new Game({ ys, canvas, gameUrl, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
   window.game = game;
   await game.init();
   print(`loading ${name}…`, 'log');
@@ -142,6 +165,7 @@ ys.ready.then(() => {
   ys.readyMs = performance.now() - t0;
   print(`ys.wasm (YAMLScript 0.3.7, WASI) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
-const first = new URLSearchParams(location.search).get('game') || 'delve';
+const first = [location.hash.slice(1), new URLSearchParams(location.search).get('game')]
+  .find((g) => g && g in ABOUT) || 'hello';
 $('game').value = first;
 openGame(first);

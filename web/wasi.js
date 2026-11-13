@@ -2,9 +2,13 @@
 // Web Worker. Only what `ys` needs is implemented: args, clocks, random,
 // stdout/stderr and a *blocking* stdin. There is no filesystem.
 //
-// readStdin(max) must return a Uint8Array with at least one byte, blocking
-// until input arrives (the worker blocks on a SharedArrayBuffer for that),
-// or an empty array for end of input.
+// readStdin() returns a Uint8Array with at least one byte (or an empty one
+// for end of input). Stdin blocks one of two ways:
+//  - async: false  readStdin blocks for real (Atomics.wait on a
+//                  SharedArrayBuffer; needs a cross-origin isolated page).
+//  - async: true   readStdin returns a Promise and the wasm stack is
+//                  suspended with JSPI (WebAssembly.Suspending) until it
+//                  resolves. No special headers needed.
 
 const OK = 0, EBADF = 8, EINVAL = 28, ENOENT = 44, ENOSYS = 52, ESPIPE = 70;
 
@@ -12,7 +16,7 @@ export class WasiExit extends Error {
   constructor(code) { super(`exit ${code}`); this.code = code; }
 }
 
-export function makeWasi({ args = [], env = {}, readStdin, write }) {
+export function makeWasi({ args = [], env = {}, readStdin, write, async = false }) {
   let memory = null;
   const enc = new TextEncoder();
   const view = () => new DataView(memory.buffer);
@@ -20,8 +24,6 @@ export function makeWasi({ args = [], env = {}, readStdin, write }) {
   const argv = args.map((a) => enc.encode(a + '\0'));
   const envv = Object.entries(env).map(([k, v]) => enc.encode(`${k}=${v}\0`));
   let pending = new Uint8Array(0);
-  const sleeper = new Int32Array(new SharedArrayBuffer(4));
-
   const strings = (list) => ({
     sizes(countPtr, sizePtr) {
       const v = view();
@@ -50,8 +52,55 @@ export function makeWasi({ args = [], env = {}, readStdin, write }) {
     return out;
   };
 
-  const fillStdin = () => {
-    if (pending.length === 0) pending = readStdin(1 << 20);
+  const readPending = (iovPtr, iovLen, nPtr) => {
+    let n = 0;
+    for (const [p, l] of iovs(iovPtr, iovLen)) {
+      if (pending.length === 0) break;
+      const k = Math.min(l, pending.length);
+      bytes().set(pending.subarray(0, k), p);
+      pending = pending.subarray(k);
+      n += k;
+    }
+    view().setUint32(nPtr, n, true);
+    return OK;
+  };
+
+  // poll_oneoff in three steps, so the wait in the middle can be sync or async.
+  const pollParse = (inPtr, nsubs) => {
+    const v = view();
+    let sleepNs = null, wantsStdin = false;
+    const events = [];
+    for (let i = 0; i < nsubs; i++) {
+      const s = inPtr + i * 48;
+      const tag = v.getUint8(s + 8);
+      if (tag === 0) {
+        let t = v.getBigUint64(s + 24, true);
+        if (v.getUint16(s + 40, true) & 1) { // absolute time
+          const now = BigInt(Math.round((performance.timeOrigin + performance.now()) * 1e6));
+          t = t > now ? t - now : 0n;
+        }
+        if (sleepNs === null || t < sleepNs) sleepNs = t;
+        events.push([v.getBigUint64(s, true), 0]);
+      } else {
+        if (tag === 1 && v.getUint32(s + 16, true) === 0) wantsStdin = true;
+        events.push([v.getBigUint64(s, true), tag]);
+      }
+    }
+    const fdEvents = events.filter((e) => e[1] !== 0);
+    const sleepMs = fdEvents.length || sleepNs === null ? 0 : Number(sleepNs) / 1e6;
+    return { events: fdEvents.length ? fdEvents : events, sleepMs, wantsStdin };
+  };
+  const pollWrite = (events, outPtr, nPtr) => {
+    const v = view();
+    events.forEach(([ud, type], i) => {
+      const e = outPtr + i * 32;
+      for (let j = 0; j < 32; j++) v.setUint8(e + j, 0);
+      v.setBigUint64(e, ud, true);
+      v.setUint8(e + 10, type);
+      v.setBigUint64(e + 16, BigInt(type === 1 ? pending.length : 65536), true);
+    });
+    v.setUint32(nPtr, events.length, true);
+    return OK;
   };
 
   const imports = {
@@ -79,20 +128,6 @@ export function makeWasi({ args = [], env = {}, readStdin, write }) {
       for (const [p, l] of iovs(iovPtr, iovLen)) {
         write(fd, bytes().slice(p, p + l));
         n += l;
-      }
-      view().setUint32(nPtr, n, true);
-      return OK;
-    },
-    fd_read(fd, iovPtr, iovLen, nPtr) {
-      if (fd !== 0) return EBADF;
-      fillStdin();
-      let n = 0;
-      for (const [p, l] of iovs(iovPtr, iovLen)) {
-        if (pending.length === 0) break;
-        const k = Math.min(l, pending.length);
-        bytes().set(pending.subarray(0, k), p);
-        pending = pending.subarray(k);
-        n += k;
       }
       view().setUint32(nPtr, n, true);
       return OK;
@@ -134,51 +169,51 @@ export function makeWasi({ args = [], env = {}, readStdin, write }) {
     sock_shutdown: () => ENOSYS,
     sched_yield: () => OK,
     proc_exit(code) { throw new WasiExit(code); },
-    poll_oneoff(inPtr, outPtr, nsubs, nPtr) {
-      const v = view();
-      let sleepNs = null, events = [];
-      for (let i = 0; i < nsubs; i++) {
-        const s = inPtr + i * 48;
-        const tag = v.getUint8(s + 8);
-        if (tag === 0) {
-          let t = v.getBigUint64(s + 24, true);
-          if (v.getUint16(s + 40, true) & 1) { // absolute time
-            const now = BigInt(Math.round((performance.timeOrigin + performance.now()) * 1e6));
-            t = t > now ? t - now : 0n;
-          }
-          if (sleepNs === null || t < sleepNs) sleepNs = t;
-          events.push([v.getBigUint64(s, true), 0, 0]);
-        } else {
-          const fd = v.getUint32(s + 16, true);
-          if (tag === 1 && fd === 0) fillStdin();
-          events.push([v.getBigUint64(s, true), tag, tag === 1 ? pending.length : 65536]);
-        }
-      }
-      const fdEvents = events.filter((e) => e[1] !== 0);
-      if (fdEvents.length) events = fdEvents;
-      else if (sleepNs !== null && sleepNs > 0n) Atomics.wait(sleeper, 0, 0, Number(sleepNs) / 1e6);
-      events.forEach(([ud, type, nbytes], i) => {
-        const e = outPtr + i * 32;
-        for (let j = 0; j < 32; j++) v.setUint8(e + j, 0);
-        v.setBigUint64(e, ud, true);
-        v.setUint8(e + 10, type);
-        v.setBigUint64(e + 16, BigInt(nbytes), true);
-      });
-      v.setUint32(nPtr, events.length, true);
-      return OK;
-    },
   };
+
+  if (async) {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    imports.fd_read = new WebAssembly.Suspending(async (fd, iovPtr, iovLen, nPtr) => {
+      if (fd !== 0) return EBADF;
+      if (pending.length === 0) pending = await readStdin();
+      return readPending(iovPtr, iovLen, nPtr);
+    });
+    imports.poll_oneoff = new WebAssembly.Suspending(async (inPtr, outPtr, nsubs, nPtr) => {
+      const { events, sleepMs, wantsStdin } = pollParse(inPtr, nsubs);
+      if (wantsStdin && pending.length === 0) pending = await readStdin();
+      else if (sleepMs > 0) await sleep(sleepMs);
+      return pollWrite(events, outPtr, nPtr);
+    });
+  } else {
+    const sleeper = new Int32Array(new SharedArrayBuffer(4));
+    imports.fd_read = (fd, iovPtr, iovLen, nPtr) => {
+      if (fd !== 0) return EBADF;
+      if (pending.length === 0) pending = readStdin();
+      return readPending(iovPtr, iovLen, nPtr);
+    };
+    imports.poll_oneoff = (inPtr, outPtr, nsubs, nPtr) => {
+      const { events, sleepMs, wantsStdin } = pollParse(inPtr, nsubs);
+      if (wantsStdin && pending.length === 0) pending = readStdin();
+      else if (sleepMs > 0) Atomics.wait(sleeper, 0, 0, sleepMs);
+      return pollWrite(events, outPtr, nPtr);
+    };
+  }
 
   return {
     imports: { wasi_snapshot_preview1: imports },
+    /** Runs _start. Returns the exit code (a Promise in async mode). */
     start(instance) {
       memory = instance.exports.memory;
+      const done = (e) => {
+        if (e instanceof WasiExit) return e.code;
+        throw e;
+      };
+      if (async) return WebAssembly.promising(instance.exports._start)().then(() => 0, done);
       try {
         instance.exports._start();
         return 0;
       } catch (e) {
-        if (e instanceof WasiExit) return e.code;
-        throw e;
+        return done(e);
       }
     },
   };

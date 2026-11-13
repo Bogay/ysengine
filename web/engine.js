@@ -42,8 +42,8 @@ defn engine-tick(s input): engine-step(update(s input))
 `;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, log }) {
-    Object.assign(this, { ys, canvas, gameUrl, log });
+  constructor({ ys, canvas, gameUrl, srcUrl, log }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log });
     this.ctx = canvas.getContext('2d');
     this.config = { title: 'ysengine', width: 800, height: 600, 'tick-rate': 60 };
     this.state = null;
@@ -59,9 +59,8 @@ export class Game {
   }
 
   async init() {
-    const base = new URL('../src/', import.meta.url);
     [this.prelude, this.driver] = await Promise.all(
-      ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, base)).then((r) => r.text())));
+      ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
   }
 
   /** Run fn with nothing else touching the state. The update loop, reloads,
