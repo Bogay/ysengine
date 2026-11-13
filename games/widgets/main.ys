@@ -1,0 +1,112 @@
+!ys-0
+
+# WIDGETS: the ui prelude module (78-ui.ys) on a title menu and a settings page.
+#   Mouse          click, drag the sliders, scroll the wheel over a slider
+#   Up/down, tab   move the focus (a menu keeps up/down for its rows)
+#   Enter, space   press; left/right flip toggles and move sliders
+#   Gamepad        d-pad or left stick to move, A to press
+# The bottom line shows the last few ui events.
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 640
+H =: 400
+
+widget-font =:: {"font": "outfit", "size": 20}
+
+defn config()::
+  title: Widgets
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  fonts: [outfit]
+
+defn init(env)::
+  page: title
+  ui:: ui-new({"theme" widget-font "focus" "menu"})
+  volume: 0.8
+  speed: 3
+  music: true
+  shake: false
+  name: Player
+  log: []
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =:
+    cond:
+      (s.page == "title"): title-ui(s ui)
+      (s.page == "play"): play-ui(s ui)
+      else: settings-ui(s ui)
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui "log" vec(take-last(3 into(s.log map(event-line ui-events(ui))))))
+  cond:
+    (s.page == "title"): title-update(s ui)
+    (s.page == "play"): play-update(s ui)
+    else: settings-update(s ui)
+
+defn event-line(e):
+  str: e.id " " e.type if((e.type == "click") "" str(" " e.value))
+
+# ---- title ----
+
+title-items =:: [Play, Settings, Quit]
+
+defn title-ui(s ui):
+  ui =: ui-label(ui "Widgets" (W / 2) 70 {"size" 48 "align" "center" "color" "#ffd166"})
+  ui =: ui-label(ui str("Hello, " s.name) (W / 2) 130 {"align" "center" "color" "#7a8197"})
+  ui-menu: ui "menu" [220 180 200 120] title-items {"align" "center" "size" 24}
+
+defn title-update(s ui):
+  c =: ui-chosen(ui "menu")
+  cond:
+    (c == 0): assoc(s "page" "play" "ui" ui-focus(ui "done"))
+    (c == 1): assoc(s "page" "settings" "ui" ui-focus(ui "volume"))
+    (c == 2): fx(s {"quit" true})
+    else: s
+
+# ---- play: there is no game here, only the settings it would use ----
+
+defn play-ui(s ui):
+  ui =: ui-label(ui str("Playing as " s.name) (W / 2) 120 {"size" 32 "align" "center"})
+  ui =: ui-label(ui str("volume " int(Math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) (W / 2) 170 {"align" "center" "color" "#7a8197"})
+  =>: ui-button(ui "done" [250 230 140 40] "Done")
+
+defn play-update(s ui):
+  if ui-clicked?(ui "done"):
+    then: assoc(s "page" "title" "ui" ui-focus(ui "menu"))
+    else: s
+
+# ---- settings ----
+
+defn settings-ui(s ui):
+  ui =: ui-label(ui "Settings" 40 30 {"size" 32})
+  ui =: ui-label(ui "Volume" 40 92)
+  ui =: ui-slider(ui "volume" [200 90 260 24] s.volume)
+  ui =: ui-label(ui str(int(Math/round(double(s.volume * 100))) "%") 480 92)
+  ui =: ui-label(ui "Speed" 40 132)
+  ui =: ui-slider(ui "speed" [200 130 260 24] s.speed {"min" 1 "max" 5 "step" 1})
+  ui =: ui-label(ui str(s.speed) 480 132)
+  ui =: ui-toggle(ui "music" [40 170 200 32] "Music" s.music)
+  ui =: ui-toggle(ui "shake" [260 170 200 32] "Screen shake" s.shake)
+  ui =: ui-label(ui "Name" 40 226)
+  ui =: ui-text-field(ui "name" [200 220 260 34] s.name {"max" 16 "placeholder" "type a name"})
+  ui =: ui-button(ui "back" [40 290 140 40] "Back")
+  =>: ui-button(ui "reset" [200 290 140 40] "Reset" {"disabled" ((s.volume == 0.8) && (s.speed == 3))})
+
+defn settings-update(s ui):
+  s =:
+    merge s::
+      volume:: ui-value(ui "volume" s.volume)
+      speed:: ui-value(ui "speed" s.speed)
+      music:: ui-value(ui "music" s.music)
+      shake:: ui-value(ui "shake" s.shake)
+      name:: ui-value(ui "name" s.name)
+  cond:
+    ui-clicked?(ui "back"): assoc(s "page" "title" "ui" ui-focus(ui "menu"))
+    ui-clicked?(ui "reset"): assoc(s "volume" 0.8 "speed" 3)
+    else: s
+
+defn view(s):
+  log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 24) "size" 1 "color" "#5c6378")
+  =>: conj(vec(ui-view(s.ui)) log)

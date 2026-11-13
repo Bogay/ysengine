@@ -69,6 +69,7 @@ const ABOUT = {
   maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
+  widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
 };
 
 async function openGame(name) {

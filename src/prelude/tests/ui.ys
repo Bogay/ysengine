@@ -1,0 +1,123 @@
+# Tests for 78-ui.ys. ui-t-frame runs one frame of widgets (a fn of ui) on in.
+
+defn ui-t-frame(ui in widgets):
+  ui-end: widgets(ui-begin(ui in))
+
+defn ui-t-mouse(x y & flags):
+  =>: hash-map("mouse" merge(hash-map("x" x "y" y) zipmap(flags repeat(true))))
+
+defn ui-t-key(k): hash-map("pressed" hash-map(k true))
+
+ui-t-r =:: [20, 20, 100, 30]
+defn ui-t-btn(ui): ui-button(ui "go" ui-t-r "Go")
+
+# Click: press and release in one frame, then press and release over two.
+ui-t-click =: ui-t-frame(ui-new() ui-t-mouse(30 30 "pressed" "released") ui-t-btn)
+ui-t-down =: ui-t-frame(ui-new() ui-t-mouse(30 30 "pressed" "down") ui-t-btn)
+ui-t-up =: ui-t-frame(ui-t-down ui-t-mouse(31 30 "released") ui-t-btn)
+ui-t-away =: ui-t-frame(ui-t-down ui-t-mouse(300 30 "released") ui-t-btn)
+ui-t-miss =: ui-t-frame(ui-t-up ui-t-mouse(300 300 "pressed" "released") ui-t-btn)
+
+# Keyboard: down focuses the first widget, then enter presses it.
+defn ui-t-two(ui):
+  ui =: ui-button(ui "a" [0 0 50 20] "A")
+  ui-button: ui "b" [0 30 50 20] "B"
+ui-t-k0 =: ui-t-frame(ui-new() {} ui-t-two)
+ui-t-k1 =: ui-t-frame(ui-t-k0 ui-t-key("down") ui-t-two)
+ui-t-k2 =: ui-t-frame(ui-t-k1 ui-t-key("down") ui-t-two)
+ui-t-k3 =: ui-t-frame(ui-t-k2 ui-t-key("down") ui-t-two)
+ui-t-kup =: ui-t-frame(ui-t-k0 ui-t-key("up") ui-t-two)
+ui-t-ktab =: ui-t-frame(ui-t-k1 {"pressed" {"tab" true} "keys" {"shift" true}} ui-t-two)
+ui-t-kgo =: ui-t-frame(ui-t-k2 {"pressed" {"pad-a" true}} ui-t-two)
+defn ui-t-three(u): ui-t-two(ui-button(u "x" [0 60 50 20] "X" {"disabled" true}))
+ui-t-kdis =: ui-t-frame(ui-t-frame(ui-new() {} ui-t-three) ui-t-key("up") ui-t-three)
+
+# Toggle.
+defn ui-t-tog(v): fn([u] ui-toggle(u "t" ui-t-r "Sound" v))
+ui-t-tg =: ui-t-frame(ui-new() ui-t-mouse(30 30 "pressed" "released") ui-t-tog(false))
+ui-t-tg2 =: ui-t-frame(ui-new({"focus" "t"}) ui-t-key("right") ui-t-tog(true))
+ui-t-tg3 =: ui-t-frame(ui-new() {} ui-t-tog(true))
+
+# Slider over [20 20 100 30], 0..10 in steps of 1.
+defn ui-t-sl(v): fn([u] ui-slider(u "s" ui-t-r v {"min" 0 "max" 10 "step" 1}))
+ui-t-sdrag =: ui-t-frame(ui-new() ui-t-mouse(70 30 "pressed" "down") ui-t-sl(2))
+ui-t-sfar =: ui-t-frame(ui-t-sdrag ui-t-mouse(500 30 "down") ui-t-sl(5))
+ui-t-skey =: ui-t-frame(ui-new({"focus" "s"}) {"repeated" {"left" true}} ui-t-sl(5))
+ui-t-swheel =: ui-t-frame(ui-new() hash-map("mouse" {"x" 30 "y" 30 "wheel" -2}) ui-t-sl(5))
+ui-t-sfloat =: ui-t-frame(ui-new({"focus" "s"}) ui-t-key("right") fn([u] ui-slider(u "s" ui-t-r 0.5)))
+
+# Text field.
+defn ui-t-tf(v): fn([u] ui-text-field(u "name" ui-t-r v {"max" 5}))
+ui-t-tf0 =: ui-t-frame(ui-new() {"text" "hi"} ui-t-tf("ab"))
+ui-t-tf1 =: ui-t-frame(ui-new({"focus" "name"}) {"text" "c\td"} ui-t-tf("ab"))
+ui-t-tf2 =: ui-t-frame(ui-new({"focus" "name"}) {"text" "xyz" "pressed" {"enter" true}} ui-t-tf("abc"))
+ui-t-tf3 =: ui-t-frame(ui-new({"focus" "name"}) {"pressed" {"backspace" true}} ui-t-tf("abc"))
+
+# Menu: three rows of 20px at y 0..60.
+defn ui-t-mn(u): ui-menu(u "m" [0 0 100 60] ["Play" "Options" "Quit"])
+ui-t-m0 =: ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mn)
+ui-t-m1 =: ui-t-frame(ui-t-m0 ui-t-key("up") ui-t-mn)
+ui-t-m2 =: ui-t-frame(ui-t-m1 ui-t-key("down") ui-t-mn)
+ui-t-m3 =: ui-t-frame(ui-t-m2 ui-t-key("enter") ui-t-mn)
+ui-t-mclick =: ui-t-frame(ui-new() ui-t-mouse(10 45 "pressed" "released") ui-t-mn)
+ui-t-mhover =: ui-t-frame(ui-t-m2 ui-t-mouse(10 25) ui-t-mn)
+ui-t-mstill =: ui-t-frame(ui-t-frame(ui-t-mhover assoc(ui-t-mouse(10 25) "pressed" {"down" true}) ui-t-mn) ui-t-mouse(10 25) ui-t-mn)
+defn ui-t-mb(u): ui-button(ui-t-mn(u) "back" [0 70 50 20] "Back")
+ui-t-mtab =: ui-t-frame(ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mb) ui-t-key("tab") ui-t-mb)
+
+=>: check(
+  expect("click in one frame" ui-clicked?(ui-t-click "go") true)
+  expect("press alone is no click" ui-clicked?(ui-t-down "go") false)
+  expect("press holds the widget" ui-t-down.active "go")
+  expect("release over it clicks" ui-clicked?(ui-t-up "go") true)
+  expect("release lets go" ui-t-up.active nil)
+  expect("release elsewhere is no click" ui-clicked?(ui-t-away "go") false)
+  expect("click focuses" ui-t-up.focus "go")
+  expect("click outside drops focus" ui-t-miss.focus nil)
+  expect("events" ui-events(ui-t-click) [{"id" "go" "type" "click" "value" true}])
+  expect("draws" count(ui-view(ui-t-click)) 3)
+  expect("label centered" get(last(ui-view(ui-t-click)) "x") 70)
+  expect("no input is not focused" ui-t-k0.focus nil)
+  expect("down focuses the first" ui-t-k1.focus "a")
+  expect("down moves on" ui-t-k2.focus "b")
+  expect("down wraps" ui-t-k3.focus "a")
+  expect("up from none focuses the last" ui-t-kup.focus "b")
+  expect("shift-tab goes back" ui-t-ktab.focus "b")
+  expect("moving focus does not press" ui-clicked?(ui-t-k1 "a") false)
+  expect("confirm presses the focused" ui-clicked?(ui-t-kgo "b") true)
+  expect("confirm leaves the others" ui-clicked?(ui-t-kgo "a") false)
+  expect("disabled is skipped" ui-t-kdis.focus "b")
+  expect("ui-focus" ui-focused?(ui-focus(ui-t-k0 "b") "b") true)
+  expect("toggle click" ui-value(ui-t-tg "t") true)
+  expect("toggle change" ui-changed?(ui-t-tg "t") true)
+  expect("toggle key" ui-value(ui-t-tg2 "t") false)
+  expect("toggle untouched" ui-value(ui-t-tg3 "t") true)
+  expect("toggle untouched no change" ui-changed?(ui-t-tg3 "t") false)
+  expect("slider drag" ui-value(ui-t-sdrag "s") 5)
+  expect("slider drag change" ui-event(ui-t-sdrag "s" "change") {"id" "s" "type" "change" "value" 5})
+  expect("slider drag clamps" ui-value(ui-t-sfar "s") 10)
+  expect("slider key repeat" ui-value(ui-t-skey "s") 4)
+  expect("slider wheel" ui-value(ui-t-swheel "s") 7)
+  expect("slider default step" ui-value(ui-t-sfloat "s") 0.55)
+  expect("slider untouched" ui-value(ui-t-frame(ui-new() {} ui-t-sl(3)) "s") 3)
+  expect("text needs focus" ui-value(ui-t-tf0 "name") "ab")
+  expect("text types, no tab" ui-value(ui-t-tf1 "name") "abcd")
+  expect("text max" ui-value(ui-t-tf2 "name") "abcxy")
+  expect("text submit" ui-submitted?(ui-t-tf2 "name") true)
+  expect("text backspace" ui-value(ui-t-tf3 "name") "ab")
+  expect("text no submit" ui-submitted?(ui-t-tf1 "name") false)
+  expect("menu starts at 0" ui-value(ui-t-m0 "m") 0)
+  expect("menu up wraps" ui-value(ui-t-m1 "m") 2)
+  expect("menu keeps focus on up" ui-t-m1.focus "m")
+  expect("menu down wraps" ui-value(ui-t-m2 "m") 0)
+  expect("menu enter chooses" ui-chosen(ui-t-m3 "m") 0)
+  expect("menu no choice" ui-chosen(ui-t-m2 "m") nil)
+  expect("menu click" ui-chosen(ui-t-mclick "m") 2)
+  expect("menu hover" ui-value(ui-t-mhover "m") 1)
+  expect("menu still mouse keeps keys" ui-value(ui-t-mstill "m") 2)
+  expect("tab leaves the menu" ui-t-mtab.focus "back")
+  expect("menu selected opt" ui-value(ui-t-frame(ui-new() {} fn([u] ui-menu(u "m" [0 0 10 10] ["a" "b"] {"selected" 1}))) "m") 1)
+  expect("label" ui-view(ui-label(ui-new() "Hi" 5 6 {"size" 1})) [{"text" "Hi" "x" 5 "y" 6 "size" 1 "color" "#e8eaf0" "align" "left"}])
+  expect("font from theme" get(first(ui-view(ui-label(ui-new({"theme" {"font" "outfit"}}) "Hi" 0 0))) "font") "outfit")
+  expect("ui-draw" ui-view(ui-draw(ui-new() {"rect" [0 0 1 1]})) [{"rect" [0 0 1 1]}])
+  expect("end drops the input" contains?(ui-t-click "in") false))

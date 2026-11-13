@@ -94,7 +94,7 @@ export class Game {
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log });
     this.held = {}; this.pressed = {}; this.released = {};
-    this.repeated = {}; this.text = ''; this.wheelX = 0; this.wheelY = 0;
+    this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
     this.mouse = { x: 0, y: 0 };
     this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
     this.running = false;
@@ -313,7 +313,7 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.text !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
+      this.typed !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
   }
 
   /** The input map for update(); the same shape as src/input.rs. */
@@ -338,10 +338,10 @@ export class Game {
         down: !!this.held['mouse-left'], pressed: !!this.pressed['mouse-left'],
         released: !!this.released['mouse-left'], wheel: this.wheelY, 'wheel-x': this.wheelX,
       },
-      text: this.text, pads,
+      text: this.typed, pads,
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
-    this.pressed = {}; this.released = {}; this.repeated = {}; this.text = '';
+    this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     this.resized = false;
@@ -384,7 +384,7 @@ export class Game {
     }
     // Typed text: one character, not a shortcut.
     const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
-    if (typed) this.text += e.key;
+    if (typed) this.typed += e.key;
     const k = keyName(e);
     if (!k) return typed;
     this.audio.unlock();

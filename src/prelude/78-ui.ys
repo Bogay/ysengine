@@ -1,0 +1,398 @@
+# ---- ui: immediate-mode widgets (see docs/prelude/ui.md) ----
+# Keep one ui map in the state. Each update, open it with ui-begin, declare
+# the widgets in order (each call takes the ui and returns it), close it with
+# ui-end, then read the events and values back:
+#   ui =: -> s.ui ui-begin(in)
+#     ui-button("play" [20 20 120 32] "Play")
+#     ui-slider("vol" [20 70 200 16] s.vol)
+#     ui-end()
+#   ui-clicked?(ui "play")   ui-value(ui "vol" s.vol)
+# view draws it with ui-view(s.ui). Mouse, keyboard and gamepad all work:
+# up/down and tab move the focus, enter/space/pad-a press, left/right adjust.
+
+# Colors and text settings. "font" nil means the bitmap font, "size" is the
+# text draw command's size.
+ui-theme =::
+  font: null
+  size: 2
+  text: '#e8eaf0'
+  dim: '#7a8197'
+  bg: '#2a2f45'
+  hover: '#363c59'
+  press: '#1c2031'
+  accent: '#ffd166'
+  focus: '#7cc4ff'
+  field: '#12141c'
+
+# Actions the widgets read, as in default-actions (30-input.ys). Tab always
+# moves the focus forward and shift-tab back.
+ui-binds =::
+  next: [down, pad-down, pad-lstick-down]
+  prev: [up, pad-up, pad-lstick-up]
+  left: [left, pad-left, pad-lstick-left]
+  right: [right, pad-right, pad-lstick-right]
+  confirm: [enter, space, pad-a]
+
+# A new ui. opts may set "theme" (merged over ui-theme), "binds" (merged over
+# ui-binds) and "focus" (the id focused at the start, for keyboard menus).
+defn ui-new:
+  (): ui-new({})
+  (opts):
+    theme =: merge(ui-theme get(opts "theme"))
+    binds =: merge(ui-binds get(opts "binds"))
+    =>: hash-map("theme" theme "binds" binds "focus" get(opts "focus") "active" nil "order" vector() "mem" hash-map() "t" 0 "draw" vector() "events" vector() "values" hash-map())
+
+# Start a frame: take this update's input and move the focus.
+defn ui-begin(ui in):
+  ui =: merge(ui-impl-start(ui) {"in" in "t" (get(ui "t" 0) + get(in "dt" 0))})
+  ui-impl-navigate: ui
+
+defn ui-impl-start(ui):
+  merge: ui hash-map("draw" vector() "events" vector() "values" hash-map() "next-order" vector() "claimed" false "navved" false)
+
+# End a frame: remember the widget order for keyboard focus, drop the focus
+# when the mouse pressed outside every widget, and let go of a drag.
+defn ui-end(ui):
+  m =: ui-impl-mouse(ui)
+  ui =: if((get(m "pressed") && not(get(ui "claimed"))) assoc(ui "focus" nil) ui)
+  ui =: if(get(m "down") ui assoc(ui "active" nil))
+  ui =: assoc(ui "order" get(ui "next-order") "last-mouse" vector(get(m "x") get(m "y")))
+  dissoc: ui "in" "next-order" "claimed" "navved"
+
+# The draw commands of the last frame, to add to view.
+defn ui-view(ui): get(ui "draw") || vector()
+
+# ---- reading results ----
+
+# The events of this frame, as [{"id" "type" "value"}]. Types: "click"
+# (button), "change" (toggle, slider, text field, menu highlight), "choose"
+# (menu), "submit" (enter in a text field).
+defn ui-events(ui): get(ui "events") || vector()
+
+# The first event of the given type for id this frame, or nil.
+defn ui-event(ui id type):
+  first: filter(fn([e] ((get(e "id") == id) && (get(e "type") == type))) ui-events(ui))
+
+defn ui-clicked?(ui id): boolean(ui-event(ui id "click"))
+defn ui-changed?(ui id): boolean(ui-event(ui id "change"))
+defn ui-submitted?(ui id): boolean(ui-event(ui id "submit"))
+
+# The index a menu chose this frame, or nil.
+defn ui-chosen(ui id): get(ui-event(ui id "choose") "value")
+
+# A widget's value after this frame: the new value of a toggle, slider or
+# text field, or a menu's highlighted index; default when it gave none.
+defn ui-value:
+  (ui id): ui-value(ui id nil)
+  (ui id default): get(get(ui "values") id default)
+
+# True when id has the keyboard focus.
+defn ui-focused?(ui id): (get(ui "focus") == id)
+
+# Move the keyboard focus to id (nil for none).
+defn ui-focus(ui id): assoc(ui "focus" id)
+
+# ---- internals ----
+
+defn ui-impl-in(ui): get(ui "in") || hash-map()
+defn ui-impl-mouse(ui): get(ui-impl-in(ui) "mouse") || hash-map()
+
+# True when an action's key was pressed (or auto-repeated) this frame.
+defn ui-impl-hit?(ui action):
+  in =: ui-impl-in(ui)
+  boolean: some(fn([k] (get-in(in ["pressed" k]) || get-in(in ["repeated" k]))) get(get(ui "binds") action))
+
+defn ui-impl-key?(ui k):
+  in =: ui-impl-in(ui)
+  boolean: get-in(in ["pressed" k]) || get-in(in ["repeated" k])
+
+defn ui-impl-focus-kind(ui):
+  f =: get(ui "focus")
+  second: first(filter(fn([w] (first(w) == f)) get(ui "order")))
+
+# Move the focus with tab / shift-tab or the next / prev actions. A focused
+# menu keeps up and down for itself, so only tab leaves it.
+defn ui-impl-navigate(ui):
+  ids =: mapv(first get(ui "order"))
+  kind =: ui-impl-focus-kind(ui)
+  shift =: get-in(ui-impl-in(ui) ["keys" "shift"])
+  dir =:
+    cond:
+      ui-impl-key?(ui "tab"): if(shift -1 1)
+      (kind == "menu"): 0
+      ui-impl-hit?(ui "next"): 1
+      ui-impl-hit?(ui "prev"): -1
+      else: 0
+  n =: count(ids)
+  if (zero?(dir) || zero?(n)):
+    then: ui
+    else:
+      i =: first(keep-indexed(fn([i x] (when (x == get(ui "focus")) i)) ids))
+      j =:
+        if i:
+          then: mod((i + dir) n)
+          else: if((dir > 0) 0 (n - 1))
+      assoc: ui "focus" nth(ids j) "navved" true
+
+defn ui-impl-inside?(r x y):
+  (number?(x) && number?(y)) &&
+    ((r.0 <= x) && (x < (r.0 + r.2)) && (r.1 <= y) && (y < (r.1 + r.3)))
+
+# Shared mouse and focus handling. Returns [ui w] where w holds "over"
+# (mouse inside), "held" (pressed on it and still down), "click" (pressed and
+# released on it), "focused" and "keys" (focused and the keys are its own
+# this frame, not used to move the focus).
+defn ui-impl-widget(ui id kind r opts):
+  m =: ui-impl-mouse(ui)
+  off =: get(opts "disabled")
+  over =: not(off) && ui-impl-inside?(r get(m "x") get(m "y"))
+  press =: over && get(m "pressed")
+  ui =: if(off ui update-in(ui ["next-order"] conj vector(id kind)))
+  ui =: if(press assoc(ui "active" id "focus" id "claimed" true) ui)
+  active =: not(off) && (get(ui "active") == id)
+  release =: active && get(m "released")
+  ui =: if(release assoc(ui "active" nil) ui)
+  focused =: not(off) && (get(ui "focus") == id)
+  w =::
+    over:: boolean(over)
+    held:: boolean(active && get(m "down") && not(release))
+    click:: boolean(release && over)
+    focused:: focused
+    keys:: boolean(focused && not(get(ui "navved")))
+    off:: boolean(off)
+  =>: vector(ui w)
+
+defn ui-impl-emit(ui id type value):
+  update-in: ui ["events"] conj hash-map("id" id "type" type "value" value)
+
+defn ui-impl-set(ui id value):
+  assoc-in: ui ["values" id] value
+
+defn ui-impl-draw(ui & cmds):
+  update-in: ui ["draw"] into cmds
+
+defn ui-impl-color(ui k): get(get(ui "theme") k)
+
+# Text options from the theme with opts' "font" / "size" over them.
+defn ui-impl-text-opts(ui opts):
+  th =: get(ui "theme")
+  f =: get(opts "font" get(th "font"))
+  base =: hash-map("size" get(opts "size" get(th "size")))
+  =>: if(f assoc(base "font" f) base)
+
+defn ui-impl-text(ui text x y opts color align):
+  merge ui-impl-text-opts(ui opts):
+    hash-map("text" str(text) "x" x "y" y "color" color "align" align)
+
+# A text command centered vertically in rect r, at the left (with a margin),
+# center or right.
+defn ui-impl-text-in(ui text r opts color align):
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 8)
+  y =: r.1 + ((r.3 - text-height(str(text) to)) / 2)
+  x =:
+    cond:
+      (align == "center"): r.0 + (r.2 / 2)
+      (align == "right"): (r.0 + r.2) - pad
+      else: r.0 + pad
+  ui-impl-text: ui text x y opts color align
+
+defn ui-impl-rect(r color)::
+  rect:: r
+  color:: color
+
+defn ui-impl-outline(r color)::
+  rect:: r
+  color:: color
+  fill: false
+  line: 2
+
+defn ui-impl-fill-color(ui w):
+  k =:
+    cond:
+      w.off: "press"
+      w.held: "press"
+      w.over: "hover"
+      else: "bg"
+  ui-impl-color: ui k
+
+defn ui-impl-text-color(ui w):
+  ui-impl-color(ui if(w.off "dim" "text"))
+
+defn ui-impl-focus-ring(ui r w):
+  ring =: ui-impl-outline(vector((r.0 - 3) (r.1 - 3) (r.2 + 6) (r.3 + 6)) ui-impl-color(ui "focus"))
+  =>: if(w.focused ui-impl-draw(ui ring) ui)
+
+# ---- widgets ----
+# Each takes the ui, an id (any string, unique in the frame) and a rect
+# [x y w h], and returns the ui. opts may set "disabled", "font", "size" and
+# "color" (the fill), where they make sense.
+
+# A push button. Emits "click" when clicked or pressed with confirm.
+defn ui-button:
+  (ui id r label): ui-button(ui id r label {})
+  (ui id r label opts):
+    res =: ui-impl-widget(ui id "button" r opts)
+    ui =: res.0
+    w =: res.1
+    clicked =: w.click || (w.keys && ui-impl-hit?(ui "confirm"))
+    ui =: if(clicked ui-impl-emit(ui id "click" true) ui)
+    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-fill-color(ui w))))
+    ui =: ui-impl-focus-ring(ui r w)
+    ui-impl-draw: ui ui-impl-text-in(ui label r opts ui-impl-text-color(ui w) "center")
+
+# A checkbox with a label. value is true or false; clicking, confirm,
+# left or right flips it and emits "change".
+defn ui-toggle:
+  (ui id r label value): ui-toggle(ui id r label value {})
+  (ui id r label value opts):
+    res =: ui-impl-widget(ui id "toggle" r opts)
+    ui =: res.0
+    w =: res.1
+    flip =: w.click ||
+      (w.keys && (ui-impl-hit?(ui "confirm") || ui-impl-hit?(ui "left") || ui-impl-hit?(ui "right")))
+    v =: if(flip not(value) boolean(value))
+    ui =: ui-impl-set(ui id v)
+    ui =: if(flip ui-impl-emit(ui id "change" v) ui)
+    b =: r.3 - 8
+    box =: vector((r.0 + 4) (r.1 + 4) b b)
+    ui =: ui-impl-draw(ui ui-impl-rect(box get(opts "color" ui-impl-fill-color(ui w))))
+    check =: ui-impl-rect(vector((box.0 + 4) (box.1 + 4) (b - 8) (b - 8)) ui-impl-color(ui "accent"))
+    ui =: if(v ui-impl-draw(ui check) ui)
+    ui =: ui-impl-focus-ring(ui r w)
+    ui-impl-draw: ui ui-impl-text-in(ui label vector((r.0 + b) r.1 (r.2 - b) r.3) opts ui-impl-text-color(ui w) "left")
+
+# Snap v to min + k * step and keep it in [min max]. Fractions are rounded
+# to 9 decimals, so 0.05 steps give 0.85, not 0.8500000000000001.
+defn ui-impl-snap(v lo hi step):
+  s =: if((step > 0) (lo + (Math/round(double((v - lo) / step)) * step)) v)
+  s =: if(float?(s) (Math/round(s * 1000000000.0) / 1000000000.0) s)
+  clamp: s lo hi
+
+# A horizontal slider over value, from opts "min" (0) to "max" (1) in steps
+# of "step" ((max - min) / 20). Drag it, scroll the wheel over it, or press
+# left / right while it has the focus. Emits "change" with the new value.
+defn ui-slider:
+  (ui id r value): ui-slider(ui id r value {})
+  (ui id r value opts):
+    lo =: get(opts "min" 0)
+    hi =: get(opts "max" 1)
+    step =: get(opts "step" ((hi - lo) / 20))
+    res =: ui-impl-widget(ui id "slider" r opts)
+    ui =: res.0
+    w =: res.1
+    m =: ui-impl-mouse(ui)
+    wheel =: if(w.over get(m "wheel" 0) 0)
+    keys =:
+      if w.keys:
+        then: (if(ui-impl-hit?(ui "right") 1 0) - if(ui-impl-hit?(ui "left") 1 0))
+        else: 0
+    v =:
+      cond:
+        w.held: ui-impl-snap((lo + (clamp(((get(m "x") - r.0) / r.2) 0 1) * (hi - lo))) lo hi step)
+        (not(zero?(keys)) || not(zero?(wheel))): ui-impl-snap((value + ((keys - wheel) * step)) lo hi step)
+        else: value
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    k =: if((hi > lo) clamp(((v - lo) / (hi - lo)) 0 1) 0)
+    th =: max(4 (r.3 / 4))
+    ty =: r.1 + ((r.3 - th) / 2)
+    kw =: max(8 (r.3 / 2))
+    kx =: r.0 + (k * (r.2 - kw))
+    ui =: ui-impl-draw(ui
+      ui-impl-rect(vector(r.0 ty r.2 th) ui-impl-color(ui "press"))
+      ui-impl-rect(vector(r.0 ty (kx - r.0) th) ui-impl-color(ui if(w.off "dim" "accent")))
+      ui-impl-rect(vector(kx r.1 kw r.3) get(opts "color" ui-impl-color(ui if(w.off "dim" if((w.held || w.over) "text" "bg"))))))
+    ui-impl-focus-ring: ui r w
+
+# Typed text without control characters (tab, enter, escape).
+defn ui-impl-printable(t):
+  apply str: remove(fn([c] ((int(c) < 32) || (int(c) == 127))) str(t))
+
+# The end of text that fits in width px.
+defn ui-impl-tail(text width to):
+  if ((text-width(text to) <= width) || empty?(text)):
+    then: text
+    else: ui-impl-tail(subs(text 1) width to)
+
+# A one-line text box over value (a string). Click it, or move the focus to
+# it, and type; backspace deletes. opts: "max" (longest length),
+# "placeholder" (dim text shown while empty). Emits "change" with the new
+# text, and "submit" when enter is pressed while it has the focus.
+defn ui-text-field:
+  (ui id r value): ui-text-field(ui id r value {})
+  (ui id r value opts):
+    res =: ui-impl-widget(ui id "text" r opts)
+    ui =: res.0
+    w =: res.1
+    in =: ui-impl-in(ui)
+    old =: str(value)
+    typed =:
+      if w.focused:
+        then: type-into(old assoc(in "text" ui-impl-printable(typed-text(in))))
+        else: old
+    v =: if(get(opts "max") subs(typed 0 min(count(typed) get(opts "max"))) typed)
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != old) ui-impl-emit(ui id "change" v) ui)
+    ui =: if((w.keys && ui-impl-key?(ui "enter")) ui-impl-emit(ui id "submit" v) ui)
+    to =: ui-impl-text-opts(ui opts)
+    blink =: w.focused && even?(int(Math/floor(double(get(ui "t" 0) * 2))))
+    pad =: get(opts "pad" 8)
+    shown =: ui-impl-tail(str(v if(blink "_" " ")) (r.2 - (2 * pad)) to)
+    hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
+    ui =: ui-impl-draw(ui
+      ui-impl-rect(r get(opts "color" ui-impl-color(ui "field")))
+      ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
+    ui-impl-draw: ui ui-impl-text-in(ui if(hint hint shown) r opts ui-impl-color(ui if((hint || w.off) "dim" "text")) "left")
+
+# A vertical list of items (strings) in rect r, one row each. The highlight
+# follows the mouse and, while the menu has the focus, up / down (it wraps;
+# tab leaves the menu). A click or confirm emits "choose" with the index.
+# opts: "selected" (the starting highlight, 0), "align" ("left" or "center").
+defn ui-menu:
+  (ui id r items): ui-menu(ui id r items {})
+  (ui id r items opts):
+    n =: count(items)
+    rh =: if(pos?(n) (r.3 / n) r.3)
+    res =: ui-impl-widget(ui id "menu" r opts)
+    ui =: res.0
+    w =: res.1
+    m =: ui-impl-mouse(ui)
+    old =: get-in(ui ["mem" id "sel"] get(opts "selected" 0))
+    moved =: (get(ui "last-mouse") != vector(get(m "x") get(m "y")))
+    under =: when(w.over int(Math/floor(double((get(m "y") - r.1) / rh))))
+    dir =:
+      if w.keys:
+        then: (if(ui-impl-hit?(ui "next") 1 0) - if(ui-impl-hit?(ui "prev") 1 0))
+        else: 0
+    sel =:
+      cond:
+        zero?(n): 0
+        (under && (moved || get(m "pressed"))): clamp(under 0 (n - 1))
+        not(zero?(dir)): mod((old + dir) n)
+        else: clamp(old 0 (n - 1))
+    ui =: assoc-in(ui ["mem" id "sel"] sel)
+    ui =: ui-impl-set(ui id sel)
+    ui =: if((sel != old) ui-impl-emit(ui id "change" sel) ui)
+    chose =: pos?(n) && (w.click || (w.keys && ui-impl-hit?(ui "confirm")))
+    ui =: if(chose ui-impl-emit(ui id "choose" sel) ui)
+    ui =: ui-impl-focus-ring(ui r w)
+    reduce: partial(ui-impl-menu-row r rh items sel w opts) ui range(n)
+
+defn ui-impl-menu-row(r rh items sel w opts u i):
+  row =: vector(r.0 (r.1 + (i * rh)) r.2 rh)
+  on =: (i == sel)
+  hl =: ui-impl-rect(row ui-impl-color(u if((w.focused || w.over) "hover" "bg")))
+  u =: if(on ui-impl-draw(u hl) u)
+  ui-impl-draw: u ui-impl-text-in(u nth(items i) row opts ui-impl-color(u if(w.off "dim" if(on "accent" "text"))) get(opts "align" "left"))
+
+# Text at x, y (top left, or the anchor of opts "align"). opts: "color",
+# "font", "size", "align".
+defn ui-label:
+  (ui text x y): ui-label(ui text x y {})
+  (ui text x y opts):
+    ui-impl-draw: ui ui-impl-text(ui text x y opts get(opts "color" ui-impl-color(ui "text")) get(opts "align" "left"))
+
+# Add your own draw commands to the ui, in order with the widgets.
+defn ui-draw(ui & cmds):
+  update-in: ui ["draw"] into cmds
