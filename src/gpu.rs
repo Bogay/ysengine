@@ -146,7 +146,7 @@ impl Gpu {
             .context("no GPU adapter found")?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("ysengine"),
+                label: Some("gay-engine"),
                 required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
                 ..Default::default()
             })
@@ -583,7 +583,7 @@ mod tests {
     /// bad-* ones are reported without stopping the game from loading.
     #[test]
     fn defshader_cases() {
-        let dir = std::env::temp_dir().join(format!("ysengine-shaders-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
         let game = crate::game::Game::open(&dir, 1).unwrap();

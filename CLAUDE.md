@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-ysengine runs 2D games written in YAMLScript (`games/<name>/main.ys`) with a Rust engine (winit + wgpu).
+GAY Engine runs 2D games written in YAMLScript (`games/<name>/main.ys`) with a Rust engine (winit + wgpu).
 See README.md for the game API.
 
 ## Setup
@@ -24,14 +24,14 @@ The container has no GPU and no display:
 Headless rendering (no display needed) is the quickest way to check pixels:
 
 ```bash
-./target/release/ysengine shot games/pong --out out/pong.png --ticks 30
+./target/release/gay-engine shot games/pong --out out/pong.png --ticks 30
 ```
 
 To run a game in a window, start it under Xvfb. You can drive it with `xdotool` and capture it with ImageMagick's `import`:
 
 ```bash
 xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
-  timeout 10 ./target/release/ysengine run games/delve &
+  timeout 10 ./target/release/gay-engine run games/delve &
   sleep 5
   xdotool key Right; sleep 1
   import -window root out/delve.png

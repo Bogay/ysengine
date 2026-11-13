@@ -1,6 +1,6 @@
 # Browser REPL (proof of concept)
 
-Run ysengine games in a browser tab, edit `main.ys` with hot reload, and poke at
+Run GAY Engine games in a browser tab, edit `main.ys` with hot reload, and poke at
 the running game from a REPL.
 
 ```bash
@@ -15,7 +15,7 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
 ## What you get
 
 - **Editor.** Every edit reloads `main.ys` after a short pause, and the state is
-  kept, just like `ysengine run`. Ctrl+S reloads right away. A YS error shows as
+  kept, just like `gay-engine run`. Ctrl+S reloads right away. A YS error shows as
   an overlay until you fix it.
 - **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude
   functions are in scope. `S` is the current state. A `defn` you type there takes
