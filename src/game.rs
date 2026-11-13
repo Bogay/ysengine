@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
-const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
-const DRIVER: &str = include_str!("driver.ys");
+pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
+pub const DRIVER: &str = include_str!("driver.ys");
 
 #[derive(Debug, Clone)]
 pub struct Config {

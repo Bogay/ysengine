@@ -2,8 +2,10 @@
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE]
 //!   gay-engine replay <game-dir> <FILE>
+//!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 
+mod bundle;
 mod draw;
 mod fonts;
 mod game;
@@ -362,7 +364,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None };
@@ -390,6 +392,16 @@ fn time_seed() -> u64 {
 }
 
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("bundle") {
+        return bundle::run(std::env::args().skip(2));
+    }
+    // A bundle made by `gay-engine bundle` starts its game with no arguments.
+    if std::env::args().len() == 1 {
+        if let Some(dir) = bundle::bundled_game() {
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None };
+            return run_window(a);
+        }
+    }
     let args = parse_args()?;
     match args.cmd.as_str() {
         "run" | "replay" => run_window(args),

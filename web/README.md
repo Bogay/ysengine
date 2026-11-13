@@ -7,6 +7,7 @@ the running game from a REPL.
 scripts/get-ys-wasm.sh        # fetches ys.wasm (YAMLScript 0.3.7, WASI build) as web/ys.wasm.gz
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
+# http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
 ```
 
 Chrome and Edge 137+ need nothing special. Other browsers need the page served
