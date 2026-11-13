@@ -3,8 +3,8 @@
 Build, blend and convert colors. Every function accepts any color the engine
 draws: `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, or one of the engine's
 names (`white`, `black`, `red`, `green`, `blue`, `yellow`, `gray`/`grey`,
-`transparent`). They return a lowercase `"#rrggbb"` string, or `"#rrggbbaa"`
-when the color is not fully opaque, so the result goes straight into a draw
+`transparent`), or an `[r g b a]` list in 0–1 (alpha optional). They return a lowercase `"#rrggbb"` string, or `"#rrggbbaa"`
+when the alpha rounds to less than `ff`, so the result goes straight into a draw
 command's `color`. Anything else throws `not a color -- ...`.
 
 Building colors:

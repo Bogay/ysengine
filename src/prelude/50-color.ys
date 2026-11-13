@@ -1,6 +1,6 @@
 # ---- color: build, blend and convert "#rrggbb" colors ----
 # Every function takes any color the engine draws ("#rgb", "#rgba",
-# "#rrggbb", "#rrggbbaa", or a name like "red") and returns a lowercase
+# "#rrggbb", "#rrggbbaa", a name like "red", or [r g b a] in 0..1) and returns a lowercase
 # "#rrggbb" string, or "#rrggbbaa" when it is not fully opaque.
 
 color-impl-names =::
@@ -31,8 +31,10 @@ defn color-impl-byte(x):
 defn color-rgba(c):
   named =: get(color-impl-names c)
   hex? =: string?(c) && re-matches(color-impl-hex-re c)
+  vec? =: sequential?(c) && (count(c) >= 3) && every?(number? c)
   cond:
     named: vector((named.0 * 255) (named.1 * 255) (named.2 * 255) named.3)
+    vec?: vector((c.0 * 255) (c.1 * 255) (c.2 * 255) get(c 3 1))
     hex?:
       h =: subs(c 1)
       n =: if((count(h) <= 4) 1 2)
@@ -43,9 +45,10 @@ defn color-rgba(c):
 # Build a color from r g b in 0..255 (and a in 0..1).
 defn rgba(r g b a):
   base =: str("#" color-impl-byte(r) color-impl-byte(g) color-impl-byte(b))
-  if (a >= 1):
+  ab =: color-impl-byte(a * 255)
+  if (ab == "ff"):
     base
-    str(base color-impl-byte(a * 255))
+    str(base ab)
 
 defn rgb(r g b): rgba(r g b 1)
 
