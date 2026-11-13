@@ -17,31 +17,31 @@ default-actions =::
 
 # True when any key bound to the action is on in key-map (one of
 # input.keys / input.pressed / input.released).
-defn input-any-on?(key-map binds action):
+defn input-impl-on?(key-map binds action):
   boolean: some(fn([k] get(key-map k)) get(binds action))
 
 # The actions that are on in key-map, as {"action" true}.
-defn input-active-in(key-map binds):
+defn input-impl-active(key-map binds):
   into {}:
-    for [a ks] binds :when input-any-on?(key-map binds a):
+    for [a ks] binds :when input-impl-on?(key-map binds a):
       vector: a true
 
 # All three action maps at once. Each holds only the actions that are on,
 # so act.pressed.jump is nil (falsy) when jump was not pressed.
 defn input-actions(in binds)::
-  held:: input-active-in(get(in "keys") binds)
-  pressed:: input-active-in(get(in "pressed") binds)
-  released:: input-active-in(get(in "released") binds)
+  held:: input-impl-active(get(in "keys") binds)
+  pressed:: input-impl-active(get(in "pressed") binds)
+  released:: input-impl-active(get(in "released") binds)
 
 # One action at a time.
-defn action-held?(in binds action): input-any-on?(get(in "keys") binds action)
-defn action-pressed?(in binds action): input-any-on?(get(in "pressed") binds action)
-defn action-released?(in binds action): input-any-on?(get(in "released") binds action)
+defn action-held?(in binds action): input-impl-on?(get(in "keys") binds action)
+defn action-pressed?(in binds action): input-impl-on?(get(in "pressed") binds action)
+defn action-released?(in binds action): input-impl-on?(get(in "released") binds action)
 
 # -1, 0 or 1 from two opposite actions in an action map (act.held, act.pressed).
 # Both on cancel out.
 defn input-axis(m neg pos):
-  if(get(m pos) 1 0) - if(get(m neg) 1 0)
+  (if(get(m pos) 1 0) - if(get(m neg) 1 0))
 
 # [x y] from four direction actions in an action map.
 defn input-vec(m left right up down):
