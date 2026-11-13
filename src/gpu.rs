@@ -6,26 +6,92 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use wgpu::util::DeviceExt;
 
-const SHADER: &str = r#"
-struct U { size: vec2<f32> };
+/// Shared by every pipeline: uniforms, texture, and the vertex stage.
+const COMMON: &str = r#"
+struct U { size: vec2<f32>, time: f32, _pad: f32 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 
-struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32> };
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32>, @location(2) xy: vec2<f32> };
 
 @vertex fn vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VOut {
     var o: VOut;
     o.pos = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, 1.0 - pos.y / u.size.y * 2.0, 0.0, 1.0);
     o.uv = uv;
     o.color = color;
+    o.xy = pos;
     return o;
 }
+"#;
 
+const DEFAULT_FS: &str = r#"
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
     return textureSample(tex, samp, i.uv) * i.color;
 }
 "#;
+
+/// Wrap a `defshader` body (WGSL statements made by the prelude) into a
+/// module. The body reads inputs as `in.*`/`u.*` and parameters as
+/// `ys_params.<field>`; user names are prefixed, so they cannot clash.
+fn shader_module_source(body: &str, fields: &[String]) -> String {
+    let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
+    if fields.is_empty() {
+        decl = "unused: f32, ".into();
+    }
+    format!(
+        "{COMMON}struct YsParams {{ {decl}}};\n@group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n{body}}}\n"
+    )
+}
+
+/// A shader from the game's `defshader` table, checked and ready to build.
+pub struct ShaderSource {
+    pub name: String,
+    pub wgsl: String,
+    /// Parameter names as the game writes them in `params: {...}`.
+    pub params: Vec<String>,
+}
+
+/// Turn the `defshader` table into WGSL modules. Shaders that failed to
+/// convert or validate are left out and reported as messages.
+pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<String>) {
+    let (mut ok, mut problems) = (Vec::new(), Vec::new());
+    let Some(map) = shaders.as_object() else { return (ok, problems) };
+    for (name, info) in map {
+        if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
+            // libys appends a Glojure stack trace that only shows converter internals.
+            let e = e.split("\n\nGLJ Stack").next().unwrap_or(e);
+            problems.push(format!("shader {name}: {}", e.trim_end()));
+            continue;
+        }
+        let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let params: Vec<String> = list.iter().map(|p| field(p, "name")).collect();
+        let fields: Vec<String> = list.iter().map(|p| field(p, "field")).collect();
+        if params.len() > draw::MAX_PARAMS {
+            problems.push(format!("shader {name}: more than {} parameters ({})", draw::MAX_PARAMS, params.join(", ")));
+            continue;
+        }
+        let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
+        let wgsl = shader_module_source(body, &fields);
+        match validate_wgsl(&wgsl) {
+            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params }),
+            Err(e) => problems.push(format!("shader {name}:\n{e}")),
+        }
+    }
+    (ok, problems)
+}
+
+/// Check WGSL with naga before handing it to wgpu (which panics on bad shaders).
+fn validate_wgsl(src: &str) -> Result<(), String> {
+    use wgpu::naga;
+    let module = naga::front::wgsl::parse_str(src).map_err(|e| e.emit_to_string(src))?;
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .map(|_| ())
+        .map_err(|e| e.emit_to_string(src))
+}
 
 struct Tex {
     bind: wgpu::BindGroup,
@@ -37,7 +103,15 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub format: wgpu::TextureFormat,
-    pipeline: wgpu::RenderPipeline,
+    /// Index 0 is the built-in shader; the rest come from `defshader`.
+    pipelines: Vec<wgpu::RenderPipeline>,
+    pipeline_layout: wgpu::PipelineLayout,
+    params_layout: wgpu::BindGroupLayout,
+    shader_names: HashMap<String, (u32, Vec<String>)>,
+    /// The game's shader table that `pipelines` was built from.
+    shader_source: serde_json::Value,
+    /// Seconds of game time, passed to shaders as `time`.
+    pub time: f32,
     uniform: wgpu::Buffer,
     uniform_bind: wgpu::BindGroup,
     tex_layout: wgpu::BindGroupLayout,
@@ -86,19 +160,28 @@ impl Gpu {
             (None, None) => wgpu::TextureFormat::Rgba8UnormSrgb,
         };
 
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("2d"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
         let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(PARAMS_SIZE),
                 },
                 count: None,
             }],
@@ -126,38 +209,10 @@ impl Gpu {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout)],
+            bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
             ..Default::default()
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("2d"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = make_pipeline(&device, &layout, format, &format!("{COMMON}{DEFAULT_FS}"));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
@@ -178,7 +233,12 @@ impl Gpu {
             device,
             queue,
             format,
-            pipeline,
+            pipelines: vec![pipeline],
+            pipeline_layout: layout,
+            params_layout,
+            shader_names: HashMap::new(),
+            shader_source: serde_json::Value::Null,
+            time: 0.0,
             uniform,
             uniform_bind,
             tex_layout,
@@ -188,6 +248,8 @@ impl Gpu {
             assets,
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
+        // Texture 1: plain white, what `sample` sees on untextured shapes.
+        gpu.add_texture(1, 1, &[255; 4]);
         Ok((gpu, adapter))
     }
 
@@ -221,9 +283,28 @@ impl Gpu {
         (self.textures.len() - 1) as u32
     }
 
+    /// (Re)build pipelines when the game's `defshader` table changed.
+    /// Returns one message per shader that failed to compile; those draw
+    /// with the built-in shader instead.
+    pub fn set_shaders(&mut self, shaders: &serde_json::Value) -> Vec<String> {
+        if *shaders == self.shader_source {
+            return Vec::new();
+        }
+        self.shader_source = shaders.clone();
+        self.pipelines.truncate(1);
+        self.shader_names.clear();
+        let (ok, problems) = compile_shaders(shaders);
+        for sh in ok {
+            let pipeline = make_pipeline(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
+            self.pipelines.push(pipeline);
+            self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
+        }
+        problems
+    }
+
     /// Forget loaded sprites so changed asset files are picked up.
     pub fn reload_assets(&mut self) {
-        self.textures.truncate(1);
+        self.textures.truncate(2);
         self.by_name.clear();
     }
 
@@ -264,7 +345,7 @@ impl Gpu {
         batches: &[Batch],
     ) {
         self.queue
-            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, 0.0, 0.0]));
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
         let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
         let vbuf = (!all.is_empty()).then(|| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -272,6 +353,30 @@ impl Gpu {
                 contents: bytemuck::cast_slice(&all),
                 usage: wgpu::BufferUsages::VERTEX,
             })
+        });
+        // One aligned slot of shader parameters per batch (slot 0: background).
+        let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
+        let mut params = vec![0u8; (stride * (batches.len() as u64 + 1)) as usize];
+        for (i, b) in batches.iter().enumerate() {
+            let at = stride as usize * (i + 1);
+            params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&b.params));
+        }
+        let pbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &params,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let pbind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.params_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &pbuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(PARAMS_SIZE),
+                }),
+            }],
         });
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
@@ -288,8 +393,9 @@ impl Gpu {
             });
             let [vx, vy, vw, vh] = viewport(target_size, logical);
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines[0]);
             pass.set_bind_group(0, &self.uniform_bind, &[]);
+            pass.set_bind_group(2, &pbind, &[0]);
             // Background: a full-canvas quad (keeps the letterbox black).
             let (lw, lh) = (logical.0 as f32, logical.1 as f32);
             let bgq: Vec<Vertex> = [[0.0, 0.0], [lw, 0.0], [lw, lh], [0.0, 0.0], [lw, lh], [0.0, lh]]
@@ -306,8 +412,10 @@ impl Gpu {
             if let Some(vbuf) = &vbuf {
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 let mut start = 0u32;
-                for b in batches {
+                for (i, b) in batches.iter().enumerate() {
                     let n = b.verts.len() as u32;
+                    pass.set_pipeline(&self.pipelines[b.shader as usize]);
+                    pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                     pass.set_bind_group(1, &self.textures[b.texture as usize].bind, &[]);
                     pass.draw(start..start + n, 0..1);
                     start += n;
@@ -374,7 +482,54 @@ impl Gpu {
     }
 }
 
+const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4) as u64;
+
+fn make_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    src: &str,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("2d"),
+        source: wgpu::ShaderSource::Wgsl(src.into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("2d"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl Textures for Gpu {
+    fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
+        self.shader_names.get(name).cloned()
+    }
+
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
@@ -418,4 +573,42 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
 
 pub fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every shader in src/testdata/shaders.ys converts to valid WGSL, and the
+    /// bad-* ones are reported without stopping the game from loading.
+    #[test]
+    fn defshader_cases() {
+        let dir = std::env::temp_dir().join(format!("ysengine-shaders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
+        let game = crate::game::Game::open(&dir, 1).unwrap();
+        assert_eq!(game.error, None);
+        let (ok, problems) = compile_shaders(&game.shaders);
+        let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
+        good.sort();
+        assert_eq!(
+            good,
+            ["booleans", "branch-let", "equality", "hyphen-param", "misc", "name-clash", "negate", "rebind"],
+            "problems: {problems:#?}"
+        );
+        assert_eq!(problems.len(), 4, "{problems:#?}");
+        for (bad, msg) in [
+            ("bad-two-arg-if", "needs a then and an else"),
+            ("bad-string", "strings are not allowed"),
+            ("bad-unknown-fn", "sinn"),
+            ("bad-namespaced", "unknown function str/join"),
+        ] {
+            let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
+            assert!(p.contains(msg), "{p}");
+            assert!(!p.contains("GLJ Stack"), "{p}");
+        }
+        let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
+        assert_eq!(hp.params, ["glow-amt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

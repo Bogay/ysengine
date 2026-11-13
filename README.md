@@ -52,6 +52,7 @@ A YS error pauses the game and shows an error overlay until the file is fixed.
   `games/delve/demo.jsonl` is a recorded playthrough:
   `ysengine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
+- **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 
 ## The game API
 
@@ -109,6 +110,46 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `text: "..."` | `x`, `y`, `size` (multiples of the 8px font), `color`, `align` (`left`/`center`/`right`) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint) |
 
+### Shaders: `defshader`
+
+A draw command can use a fragment shader that the game writes in plain YAMLScript.
+The prelude turns the shader into WGSL when `main.ys` loads, and again on hot reload.
+
+```yaml
+defshader glow(uv color):
+  d =: distance(uv [0.5 0.5])
+  pulse =: 0.75 + (0.25 * sin(time * speed))
+  a =: if((d > 0.5) 0 (glow-amt * pulse * pow((1 - (d * 2)) 2)))
+  =>: vec4(color.rgb a)
+
+defn view(s)::
+- rect: [60, 230, 120, 120]
+  shader: glow
+  color: '#ff6a3d'
+  params: {glow-amt: 1.0, speed: 3}
+```
+
+- **Inputs.**
+  - The two arguments name the texture coordinate and the vertex color (the command's `color:`).
+  - `xy` is the canvas position in logical pixels.
+  - `size` is the canvas size.
+  - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.
+  - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text and sprites keep their texture coordinates.
+- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A shader can have up to 8. A missing or unknown parameter is reported, so a typo in a name shows up.
+- **Expressions.**
+  - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
+  - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
+  - Local bindings with `=:` (a name can be rebound).
+  - `if(c a b)` and `cond` with an `else`.
+  - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
+  - `Math/sin`, `Math/PI` and so on.
+  - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
+- **Limitations.**
+  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type.
+  - Loops, helper functions and strings are not supported.
+  - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
+- **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+
 ### Prelude helpers
 
 Every game gets these (see `src/prelude.ys`):
@@ -117,6 +158,7 @@ Every game gets these (see `src/prelude.ys`):
 - `roll(state)` returns `[r state']`, a deterministic random float in [0, 1).
   It uses and advances `state.seed`, so put the seed into the state in `init`.
 - `clamp(x lo hi)`, and `hit?(a b)` for overlap of maps that have `x y w h`.
+- `defshader name(uv color): ...` (see above).
 
 ## Purity and determinism
 

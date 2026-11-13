@@ -22,8 +22,14 @@ pub struct Vertex {
 
 pub struct Batch {
     pub texture: u32,
+    /// Pipeline index: 0 is the built-in shader, others come from `defshader`.
+    pub shader: u32,
+    /// Values for the shader's parameters, in the order the shader lists them.
+    pub params: [f32; MAX_PARAMS],
     pub verts: Vec<Vertex>,
 }
+
+pub const MAX_PARAMS: usize = 8;
 
 /// Texture 0 is the built-in atlas: 8x8 font glyphs (16x8 grid) plus a white
 /// block used for untextured shapes.
@@ -116,29 +122,49 @@ fn num(cmd: &Value, k: &str, d: f32) -> f32 {
 /// Looks up (texture id, width, height) for a sprite name.
 pub trait Textures {
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
+    /// Looks up (pipeline index, parameter names) for a shader name.
+    fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
+        None
+    }
 }
 
 pub struct Builder<'a> {
     pub batches: Vec<Batch>,
     textures: &'a mut dyn Textures,
+    shader: u32,
+    params: [f32; MAX_PARAMS],
+    /// While drawing a polygon or circle with a custom shader: its bounding
+    /// box (x0 y0 x1 y1), so `uv` runs 0..1 across the whole shape.
+    bbox: Option<[f32; 4]>,
 }
+
+/// Texture 1 is plain white: untextured shapes bind it under a custom
+/// shader, so `sample(uv)` returns white instead of part of the font atlas.
+pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
-        if self.batches.last().map(|b| b.texture) != Some(texture) {
-            self.batches.push(Batch { texture, verts: Vec::new() });
+        let key = (texture, self.shader, self.params);
+        if self.batches.last().map(|b| (b.texture, b.shader, b.params)) != Some(key) {
+            self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new() });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
 
     fn tri(&mut self, p: [[f32; 2]; 3], color: [f32; 4]) {
-        let v = self.out(0);
+        let (custom, bbox) = (self.shader != 0, self.bbox);
+        let v = self.out(if custom { WHITE_TEXTURE } else { 0 });
         for pos in p {
-            v.push(Vertex { pos, uv: WHITE_UV, color });
+            let uv = match (custom, bbox) {
+                (true, Some(b)) => bbox_uv(pos, b),
+                (true, None) => [0.0, 0.0],
+                (false, _) => WHITE_UV,
+            };
+            v.push(Vertex { pos, uv, color });
         }
     }
 
@@ -149,8 +175,17 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Under a custom shader, `uv` runs 0..1 across the quad's corners, or
+    /// across the enclosing shape when one is being drawn.
     fn solid_quad(&mut self, p: [[f32; 2]; 4], color: [f32; 4]) {
-        self.quad(0, p, [WHITE_UV; 4], color);
+        if self.shader == 0 {
+            return self.quad(0, p, [WHITE_UV; 4], color);
+        }
+        let uv = match self.bbox {
+            Some(b) => p.map(|q| bbox_uv(q, b)),
+            None => [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        };
+        self.quad(WHITE_TEXTURE, p, uv, color);
     }
 
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
@@ -167,6 +202,11 @@ impl<'a> Builder<'a> {
         if pts.len() < 2 {
             return;
         }
+        let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for p in pts {
+            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
+        }
+        self.bbox = Some(bbox);
         if fill && pts.len() >= 3 {
             for i in 1..pts.len() - 1 {
                 self.tri([pts[0], pts[i], pts[i + 1]], color);
@@ -176,6 +216,7 @@ impl<'a> Builder<'a> {
                 self.line(pts[i], pts[(i + 1) % pts.len()], width, color);
             }
         }
+        self.bbox = None;
     }
 
     pub fn text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4]) {
@@ -204,6 +245,39 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        let mut problem = Ok(());
+        if let Some(name) = cmd.get("shader").and_then(Value::as_str) {
+            match self.textures.shader(name) {
+                Some((id, names)) => {
+                    self.shader = id;
+                    let given = cmd.get("params").and_then(Value::as_object);
+                    let mut missing = Vec::new();
+                    for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
+                        match given.and_then(|g| g.get(n)).and_then(Value::as_f64) {
+                            Some(x) => self.params[i] = x as f32,
+                            None => missing.push(n.as_str()),
+                        }
+                    }
+                    // Free names in a shader become parameters, so a typo shows
+                    // up here as a missing or unknown parameter.
+                    let unknown: Vec<&str> =
+                        given.into_iter().flatten().map(|(k, _)| k.as_str()).filter(|k| !names.iter().any(|n| n == k)).collect();
+                    if !missing.is_empty() {
+                        problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
+                    } else if !unknown.is_empty() {
+                        problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
+                    }
+                }
+                None => problem = Err(format!("unknown or broken shader {name:?}")),
+            }
+        }
+        let r = self.shape(cmd);
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        r.and(problem)
+    }
+
+    fn shape(&mut self, cmd: &Value) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(Value::as_bool).unwrap_or(true);
         let lw = num(cmd, "line", 2.0);
@@ -269,6 +343,10 @@ impl<'a> Builder<'a> {
     }
 }
 
+fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
+    [(p[0] - x0) / (x1 - x0).max(1e-6), (p[1] - y0) / (y1 - y0).max(1e-6)]
+}
+
 /// Corners of a rect rotated by `rot` radians around its centre.
 fn rotated([x, y, w, h]: [f32; 4], rot: f32) -> [[f32; 2]; 4] {
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -313,5 +391,39 @@ mod tests {
         assert!(b.command(&json!({"bogus": 1})).is_err());
         assert_eq!(b.batches.len(), 1);
         assert_eq!(b.batches[0].verts.len(), 6 + 12 + 12 * 6);
+    }
+
+    struct OneShader;
+    impl Textures for OneShader {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
+            (name == "glow").then(|| (1, vec!["glow-amt".to_string()]))
+        }
+    }
+
+    #[test]
+    fn shader_params_and_uv() {
+        let mut t = OneShader;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 10, 10], "shader": "glow", "params": {"glow-amt": 0.5}})).unwrap();
+        assert_eq!((b.batches[0].shader, b.batches[0].params[0], b.batches[0].texture), (1, 0.5, WHITE_TEXTURE));
+        let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "glow"})).unwrap_err();
+        assert!(e.contains("missing params glow-amt"), "{e}");
+        let e = b.command(&json!({"rect": [0, 0, 1, 1], "shader": "glow", "params": {"glow-amt": 1, "glow-amnt": 1}})).unwrap_err();
+        assert!(e.contains("unknown params glow-amnt"), "{e}");
+        assert!(b.command(&json!({"rect": [0, 0, 1, 1], "shader": "nope"})).is_err());
+
+        // An outlined circle: uv spans the whole shape, not each edge.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"circle": [50, 50, 40], "fill": false, "shader": "glow", "params": {"glow-amt": 1}}))
+            .unwrap();
+        let us: Vec<f32> = b.batches[0].verts.iter().map(|v| v.uv[0]).collect();
+        let (lo, hi) = us.iter().fold((f32::MAX, f32::MIN), |(l, h), &u| (l.min(u), h.max(u)));
+        // Spans about 0..1 (line width pokes slightly past the box) ...
+        assert!(lo > -0.1 && lo < 0.1 && hi > 0.9 && hi < 1.1, "{lo} {hi}");
+        // ... with vertices in between; per-edge uv would only give 0 or 1.
+        assert!(us.iter().any(|u| (0.3..0.7).contains(u)));
     }
 }

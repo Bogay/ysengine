@@ -1,0 +1,67 @@
+!ys-0
+# One shader per converter case; each must turn into valid WGSL.
+# Shaders named bad-* must be reported as errors without breaking the load.
+
+defshader hyphen-param(uv color):
+  =>: vec4(color.rgb glow-amt)
+
+defshader equality(uv color):
+  a =: if((uv.x == 0.5) 1 0)
+  b =: if((uv.y != 0.5) 1 0)
+  =>: vec4(a b 0 1)
+
+defshader negate(uv color):
+  =>: vec4((- uv.x) (/ size.x) (+ uv.y) 1)
+
+defshader rebind(uv color):
+  v =: uv.x
+  v =: v * 2
+  uv =: uv * 2
+  =>: vec4(v uv.x uv.y 1)
+
+defshader name-clash(uv color):
+  c =: sample(uv) * vec4(p q tex samp)
+  =>: c * (filter + in)
+
+defshader booleans(uv color):
+  b =: if((uv.x > 0.5) true false)
+  =>: vec4(if(b 1 0) if(not(b) 1 0) if((b && (uv.y > 0.5)) 1 0) if((b || false) 1 0))
+
+defshader branch-let(uv color):
+  r =:
+    if (uv.x > 0.5):
+      then:
+        q =: uv.x * 2
+        =>: q
+      else: 0
+  =>: vec4(r 0 0 1)
+
+defshader misc(uv color):
+  a =: if((0 < uv.x < 1) 1 0)
+  b =: (uv.x * 10) % 3
+  c =: mod((uv.x - 0.5) 0.25)
+  d =: min(uv.x uv.y 0.5) + max(uv.x uv.y 0.5)
+  e =: Math/sin(Math/PI * uv.x) + inc(uv.y) + dec(uv.y)
+  f =:
+    cond:
+      (uv.x < 0.3): 0.1
+      (uv.x < 0.6): 0.5
+      else: 0.9
+  g =: uv.0 + color.3
+  =>: vec4((a + b) (c + d) (e + f) g)
+
+defshader bad-two-arg-if(uv color):
+  =>: vec4(if((uv.x > 0.5) 1) 0 0 1)
+
+defshader bad-string(uv color):
+  =>: vec4("red" 0 0 1)
+
+defshader bad-unknown-fn(uv color):
+  =>: vec4(sinn(uv.x) 0 0 1)
+
+defshader bad-namespaced(uv color):
+  =>: vec4(str/join(uv.x) 0 0 1)
+
+defn init(env): hash-map()
+defn update(s input): s
+defn view(s): vector()

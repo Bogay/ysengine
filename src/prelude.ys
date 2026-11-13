@@ -25,3 +25,235 @@ defn engine-split(r):
   if (map?(r) && contains?(r "__state")):
     vector: get(r "__state") get(r "__fx")
     vector: r []
+
+# ---- shaders: write fragment shaders in YS, compiled to WGSL ----
+#   defshader glow(uv color):
+#     d =: distance(uv [0.5 0.5])
+#     =>: vec4(color.rgb (intensity * (1 - d)))
+# The arguments name the texture coordinate and the vertex color. Also in
+# scope: xy (canvas pixel), time, size. Any other free name (here
+# `intensity`) is a parameter, set per draw command with params: {...}.
+engine-shaders =: atom({})
+sh-state =: atom({})
+
+# Name -> WGSL expression for the built-in inputs.
+sh-builtins =::
+  uv: in.uv
+  color: in.color
+  xy: in.xy
+  time: u.time
+  size: u.size
+
+defn sh-fail(msg): throw(ex-info(msg {}))
+
+defn sh-form(f):
+  cond:
+    symbol?(f): str(f)
+    keyword?(f): str(f)
+    string?(f): vector("str" f)
+    seq?(f): mapv(sh-form f)
+    vector?(f): vec(cons("vec" mapv(sh-form f)))
+    map?(f): vector("map")
+    else: f
+
+defn sh-num(n):
+  if float?(n): str(n) str(n ".0")
+
+defn sh-mangle(s): replace(s /[^A-Za-z0-9_]/ "_")
+
+# A new WGSL name for a let binding (rebinding a name gets a fresh one).
+defn sh-fresh(name):
+  base =: str("v_" sh-mangle(name))
+  used =: get(deref(sh-state) "used")
+  id =: if(contains?(used base) str(base "__" count(used)) base)
+  swap!: sh-state update-in vector("used") conj id
+  =>: id
+
+defn sh-emit(line):
+  swap!: sh-state update-in vector("stmts") conj line
+
+defn sh-param(name):
+  swap!: sh-state update-in vector("params") conj name
+  =>: str("ys_params.p_" sh-mangle(name))
+
+defn sh-name(s env):
+  cond:
+    contains?(env s): get(env s)
+    (s == "Math/PI"): "3.141592653589793"
+    (s == "Math/E"): "2.718281828459045"
+    re-find(/^:/ s): sh-fail(str("keyword " s " is not allowed in a shader"))
+    re-find(/\// s): sh-fail(str("unknown name " s))
+    else: sh-param(s)
+
+defn sh-compile(f env):
+  cond:
+    number?(f): sh-num(f)
+    boolean?(f): str(f)
+    string?(f): sh-name(f env)
+    (vector?(f) && seq(f)): sh-call(first(f) vec(rest(f)) env)
+    else: sh-fail(str("unsupported value in a shader - " pr-str(f)))
+
+defn sh-all(args env): mapv(fn([x] sh-compile(x env)) args)
+
+defn sh-bind(env kv):
+  k =: first(kv)
+  when-not string?(k):
+    sh-fail: "destructuring is not supported in shaders"
+  e =: sh-compile(second(kv) env)
+  id =: sh-fresh(k)
+  sh-emit: str("  let " id " = " e ";")
+  =>: assoc(env k id)
+
+defn sh-do(forms env):
+  when empty?(forms):
+    sh-fail: "empty body in a shader"
+  =>: last(sh-all(forms env))
+
+defn sh-let(args env):
+  env2 =: reduce(sh-bind env partition(2 rest(first(args))))
+  =>: sh-do(rest(args) env2)
+
+defn sh-if(args env):
+  when-not (count(args) == 3):
+    sh-fail: "if in a shader needs a then and an else value"
+  a =: sh-all(args env)
+  =>: str("select(" a.2 ", " a.1 ", " a.0 ")")
+
+defn sh-else?(t): (t == ":else") || (t == true)
+
+defn sh-cond(args env):
+  pairs =: vec(partition-all(2 args))
+  lst =: last(pairs)
+  when-not ((count(lst) == 2) && sh-else?(first(lst))):
+    sh-fail: "cond in a shader must end with an else branch"
+  init =: butlast(pairs)
+  tests =: mapv(fn([p] sh-compile(first(p) env)) init)
+  vals =: mapv(fn([p] sh-compile(second(p) env)) init)
+  els =: sh-compile(second(lst) env)
+  =>: reduce(fn([acc i] str("select(" acc ", " get(vals i) ", " get(tests i) ")")) els reverse(range(count(tests))))
+
+sh-arith =::
+  add+: '+'
+  '+': '+'
+  sub+: '-'
+  '-': '-'
+  mul+: '*'
+  '*': '*'
+  div+: '/'
+  '/': '/'
+
+sh-compare =::
+  '=': '=='
+  not=: '!='
+  lt: '<'
+  '<': '<'
+  gt: '>'
+  '>': '>'
+  le: '<='
+  '<=': '<='
+  ge: '>='
+  '>=': '>='
+
+defn sh-infix(sym a): str("(" join(str(" " sym " ") a) ")")
+
+defn sh-arith-call(op a):
+  sym =: get(sh-arith op)
+  cond:
+    empty?(a): sh-fail(str(op " needs arguments"))
+    (count(a) > 1): sh-infix(sym a)
+    (sym == "-"): str("(-" first(a) ")")
+    (sym == "/"): str("(1.0 / " first(a) ")")
+    else: first(a)
+
+defn sh-compare-call(op a):
+  sym =: get(sh-compare op)
+  when (count(a) < 2):
+    sh-fail: str(op " needs at least two arguments")
+  when ((op == "not=") && (count(a) > 2)):
+    sh-fail: "!= takes two arguments in a shader"
+  parts =: mapv(fn([i] str("(" get(a i) " " sym " " get(a inc(i)) ")")) range(dec(count(a))))
+  =>: if((count(parts) == 1) first(parts) sh-infix("&" parts))
+
+defn sh-arity(op a n):
+  when-not (count(a) == n):
+    sh-fail: str(op " takes " n " argument(s) in a shader")
+  =>: a
+
+defn sh-get(args env):
+  x =: sh-compile(first(args) env)
+  k =: second(args)
+  cond:
+    (vector?(k) && (first(k) == "quote")): str(x "." second(k))
+    integer?(k): str(x "[" k "]")
+    else: sh-fail("only .field swizzles and constant indexes are supported")
+
+sh-unsupported =: set(vector("fn" "defn" "def" "loop" "recur" "quote" "when" "when-not" "let*" "fn*"))
+
+sh-calls =::
+  vec2: vec2<f32>
+  vec3: vec3<f32>
+  vec4: vec4<f32>
+
+defn sh-generic(op a):
+  name =:
+    cond:
+      re-find(/^Math\// op): subs(op 5)
+      re-find(/\// op): sh-fail(str("unknown function " op))
+      else: get(sh-calls op replace(op "-" "_"))
+  =>: str(name "(" join(", " a) ")")
+
+defn sh-call(op args env):
+  when-not string?(op):
+    sh-fail: str("unsupported call in a shader - " pr-str(op))
+  cond:
+    (op == "let"): sh-let(args env)
+    (op == "do"): sh-do(args env)
+    (op == "if"): sh-if(args env)
+    (op == "cond"): sh-cond(args env)
+    (op == "get+"): sh-get(args env)
+    (op == "str"): sh-fail(str("strings are not allowed in shaders (" pr-str(first(args)) ")"))
+    (op == "map"): sh-fail("maps are not allowed in shaders")
+    contains?(sh-unsupported op): sh-fail(str(op " is not supported in shaders"))
+    else: sh-op(op sh-all(args env))
+
+defn sh-op(op a):
+  cond:
+    (op == "vec"):
+      if ((count(a) >= 2) && (count(a) <= 4)):
+        str("vec" count(a) "<f32>(" join(", " a) ")")
+        sh-fail("vector literals in shaders need 2 to 4 values")
+    (op == "sample"): str("textureSample(tex, samp, " first(sh-arity(op a 1)) ")")
+    contains?(sh-arith op): sh-arith-call(op a)
+    contains?(sh-compare op): sh-compare-call(op a)
+    (op == "and"): sh-infix("&" a)
+    (op == "or"): sh-infix("|" a)
+    (op == "not"): str("(!" first(sh-arity(op a 1)) ")")
+    (op == "rem"): sh-infix("%" sh-arity(op a 2))
+    (op == "mod"): str("(" a.0 " - (" sh-arity(op a 2).1 " * floor(" a.0 " / " a.1 ")))")
+    (op == "inc"): str("(" first(sh-arity(op a 1)) " + 1.0)")
+    (op == "dec"): str("(" first(sh-arity(op a 1)) " - 1.0)")
+    (((op == "min") || (op == "max")) && (count(a) > 2)):
+      reduce(fn([acc x] str(op "(" acc ", " x ")")) a)
+    else: sh-generic(op a)
+
+defn sh-build(f):
+  reset!: sh-state {"params" sorted-set() "used" set(vector()) "stmts" vector()}
+  args =: rest(get(f 2))
+  when (count(args) > 2):
+    sh-fail: "a shader takes at most two arguments: (uv color)"
+  env =: merge(sh-builtins zipmap(args vector("in.uv" "in.color")))
+  ret =: sh-do(drop(3 f) env)
+  st =: deref(sh-state)
+  lines =: map(fn([l] str(l "\n")) get(st "stmts"))
+  =>::
+    wgsl:: str(apply(str lines) "  return " ret ";\n")
+    params:: mapv(fn([n] {"name" n "field" str("p_" sh-mangle(n))}) get(st "params"))
+
+# Never throws: a broken shader is reported by the engine, not fatal.
+defn shader-info(q):
+  =>: (try (sh-build (sh-form q)) (catch Exception e {"error" (or (ex-message e) (str e))}))
+
+defmacro defshader [sig & body]:
+  form =: apply(list quote(defn) quote(fs) vec(rest(sig)) body)
+  info =: list(quote(shader-info) list(quote(quote) form))
+  =>: list(quote(swap!) quote(engine-shaders) quote(assoc) str(first(sig)) info)

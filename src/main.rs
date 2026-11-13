@@ -217,6 +217,10 @@ impl App {
         };
         let view = frame.texture.create_view(&Default::default());
         let size = (w.surface_config.width, w.surface_config.height);
+        for p in w.gpu.set_shaders(&self.game.shaders) {
+            eprintln!("{p}");
+        }
+        w.gpu.time = self.game.time();
         let problems = w.gpu.render(
             &view,
             size,
@@ -436,6 +440,10 @@ fn shot(args: Args) -> Result<()> {
     let ticks = args.ticks.unwrap_or(inputs.len() as u64);
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
     let save = |gpu: &mut gpu::Gpu, game: &Game, path: &Path| -> Result<()> {
+        for p in gpu.set_shaders(&game.shaders) {
+            eprintln!("{p}");
+        }
+        gpu.time = game.time();
         let img = gpu.render_to_image(size, game.config.background, &game.view, game.error.as_deref())?;
         img.save(path)?;
         println!("saved {} (tick {})", path.display(), game.tick);
