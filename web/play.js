@@ -31,13 +31,14 @@ window.game = game;
 // A fresh seed each visit, as `gay-engine run` does.
 game.seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483648;
 
-// Scale the canvas to fill the window, keeping the game's aspect ratio.
+// Size the canvas to the window (or the screen when fullscreen), following
+// the game's scale and resizable config.
 function fit() {
-  const s = Math.min((innerWidth - 32) / canvas.width, (innerHeight - 60) / canvas.height);
-  canvas.style.width = `${Math.max(1, Math.floor(canvas.width * s))}px`;
-  canvas.style.height = `${Math.max(1, Math.floor(canvas.height * s))}px`;
+  const full = !!document.fullscreenElement;
+  game.layout(innerWidth - (full ? 0 : 32), innerHeight - (full ? 0 : 60));
 }
 addEventListener('resize', fit);
+document.addEventListener('fullscreenchange', fit);
 fit();
 
 attachInput(canvas, () => game);

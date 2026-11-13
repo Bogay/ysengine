@@ -1,0 +1,104 @@
+!ys-0
+
+# PIXELS: the window options. A 160x90 pixel-art scene drawn at a whole-number
+# zoom (scale: integer), so every pixel stays square and sharp. The window is
+# resizable: a bigger window shows more of the world instead of bigger,
+# blurrier pixels. A post shader runs over the finished frame for a CRT look.
+#
+# Keys: arrows move, C toggles the CRT shader, F toggles fullscreen.
+# (F11 and Alt+Enter toggle fullscreen in every game.)
+
+W =: 160
+H =: 90
+SPEED =: 60
+
+defn config()::
+  title: Pixels
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#0b1020'
+  scale: integer
+  zoom: 6
+  resizable: true
+
+# Runs over the whole frame (a `post` command): bends the picture like an
+# old tube, darkens every other half pixel row and the corners.
+defshader crt(uv color):
+  c =: uv - [0.5 0.5]
+  w =: uv + (c * dot(c c) * bend)
+  px =: sample(w)
+  scan =: 0.78 + (0.22 * cos(w.y * size.y * 6.2831853))
+  vig =: 1 - (dot(c c) * 1.6)
+  outside =: (w.x < 0) || (w.x > 1) || (w.y < 0) || (w.y > 1)
+  =>: if(outside vec4(0 0 0 1) vec4((px.rgb * (scan * vig)) 1))
+
+defn init(env)::
+  x: 76
+  y: 50
+  w:: env.width
+  h:: env.height
+  crt: true
+  t: 0
+
+defn update(s in):
+  s2 =: step(s in)
+  if in.pressed.f:
+    then: fx(s2 {"fullscreen" "toggle"})
+    else: s2
+
+# The window's logical size arrives as input.screen (resizable games only).
+defn step(s in):
+  screen =: get(in "screen" {"width" s.w "height" s.h})
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)
+  merge s::
+    x:: clamp((s.x + (dx * SPEED * in.dt)) 0 (screen.width - 8))
+    y:: clamp((s.y + (dy * SPEED * in.dt)) 2 (screen.height - 16))
+    w:: screen.width
+    h:: screen.height
+    crt:: if(in.pressed.c not(s.crt) s.crt)
+    t:: s.t + in.dt
+
+#----------------------------------------------------------------------- view
+
+defn star(s i):
+  x =: rem(((i * 53) + (i * i * 7)) s.w)
+  y =: rem(((i * 29) + (i * i)) (s.h - 24))
+  on =: odd?(quot(((i * 13) + int(s.t * 4)) 5))
+  =>: hash-map("rect" vector(x y 1 1) "color" if(on "#fff7c2" "#5a6488"))
+
+defn hill(s i):
+  x =: i * 48
+  top =: s.h - 22 - (rem((i * 7) 3) * 5)
+  base =: s.h - 8
+  =>: hash-map("poly" vector(vector((x - 30) base) vector((x + 24) top) vector((x + 78) base)) "color" "#1f3048")
+
+defn tile(s i):
+  =>: hash-map("rect" vector((i * 8) (s.h - 8) 8 8) "color" if(even?(i) "#3d6b45" "#2f5638"))
+
+defn stars(s): mapv(partial(star s) range(quot((s.w * s.h) 120)))
+defn hills(s): mapv(partial(hill s) range(inc(quot(s.w 48))))
+defn ground(s): mapv(partial(tile s) range(inc(quot(s.w 8))))
+
+defn ship(s)::
+- rect:: vector(int(s.x) int(s.y) 8 5)
+  color: '#ff6a3d'
+- rect:: vector(int(s.x + 2) int(s.y - 2) 4 2)
+  color: '#ffd166'
+
+defn label(s)::
+- text:: "$(s.w)x$(s.h)"
+  x: 2
+  y: 2
+  size: 1
+  color: '#9aa6c8'
+
+# The CRT pass, as a `post` command, while it is on.
+defn crt-pass(s):
+  if s.crt:
+    then: vector(hash-map("post" "crt" "params" hash-map("bend" 0.15)))
+    else: vector()
+
+defn view(s):
+  concat: stars(s) hills(s) ground(s) ship(s) label(s) crt-pass(s)

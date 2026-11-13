@@ -14,6 +14,9 @@
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
 //!     draws its commands moved by (x, y), scaled by `scale` (a number or
 //!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
+//!   {post: "shader", params: {...}}
+//!     after the frame is drawn, runs a `defshader` shader over all of it
+//!     (`sample(uv)` reads the frame). Several run in view order.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 
 use bytemuck::{Pod, Zeroable};
@@ -213,6 +216,9 @@ pub struct Builder<'a> {
     /// The current group transform, an affine map [a b c d e f]:
     /// x' = a*x + c*y + e, y' = b*x + d*y + f.
     xf: [f32; 6],
+    /// `post` commands in view order: (pipeline, params) for each
+    /// full-screen pass run over the finished frame.
+    pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -259,7 +265,7 @@ pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0 }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0, posts: Vec::new() }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
@@ -498,36 +504,54 @@ impl<'a> Builder<'a> {
             self.xf = outer;
             return problem;
         }
+        if let Some(post) = cmd.get("post") {
+            // A post-process pass over the whole frame: {post: name, params: {...}}.
+            let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
+            (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            let problem = self.use_shader(name, cmd);
+            if self.shader != 0 {
+                self.posts.push((self.shader, self.params));
+            }
+            (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            return problem;
+        }
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         let mut problem = Ok(());
         if let Some(name) = cmd.get("shader").and_then(Value::as_str) {
-            match self.textures.shader(name) {
-                Some((id, names)) => {
-                    self.shader = id;
-                    let given = cmd.get("params").and_then(Value::as_object);
-                    let mut missing = Vec::new();
-                    for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
-                        match given.and_then(|g| g.get(n)).and_then(Value::as_f64) {
-                            Some(x) => self.params[i] = x as f32,
-                            None => missing.push(n.as_str()),
-                        }
-                    }
-                    // Free names in a shader become parameters, so a typo shows
-                    // up here as a missing or unknown parameter.
-                    let unknown: Vec<&str> =
-                        given.into_iter().flatten().map(|(k, _)| k.as_str()).filter(|k| !names.iter().any(|n| n == k)).collect();
-                    if !missing.is_empty() {
-                        problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
-                    } else if !unknown.is_empty() {
-                        problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
-                    }
-                }
-                None => problem = Err(format!("unknown or broken shader {name:?}")),
-            }
+            problem = self.use_shader(name, cmd);
         }
         let r = self.shape(cmd);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
+    }
+
+    /// Select shader `name` for the next shape, with params from `cmd`.
+    fn use_shader(&mut self, name: &str, cmd: &Value) -> Result<(), String> {
+        let mut problem = Ok(());
+        match self.textures.shader(name) {
+            Some((id, names)) => {
+                self.shader = id;
+                let given = cmd.get("params").and_then(Value::as_object);
+                let mut missing = Vec::new();
+                for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
+                    match given.and_then(|g| g.get(n)).and_then(Value::as_f64) {
+                        Some(x) => self.params[i] = x as f32,
+                        None => missing.push(n.as_str()),
+                    }
+                }
+                // Free names in a shader become parameters, so a typo shows
+                // up here as a missing or unknown parameter.
+                let unknown: Vec<&str> =
+                    given.into_iter().flatten().map(|(k, _)| k.as_str()).filter(|k| !names.iter().any(|n| n == k)).collect();
+                if !missing.is_empty() {
+                    problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
+                } else if !unknown.is_empty() {
+                    problem = Err(format!("shader {name}: unknown params {}", unknown.join(", ")));
+                }
+            }
+            None => problem = Err(format!("unknown or broken shader {name:?}")),
+        }
+        problem
     }
 
     fn shape(&mut self, cmd: &Value) -> Result<(), String> {
@@ -895,5 +919,25 @@ mod tests {
         assert!(lo > -0.1 && lo < 0.1 && hi > 0.9 && hi < 1.1, "{lo} {hi}");
         // ... with vertices in between; per-edge uv would only give 0 or 1.
         assert!(us.iter().any(|u| (0.3..0.7).contains(u)));
+    }
+
+    #[test]
+    fn post_commands() {
+        let mut t = OneShader;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
+        b.command(&json!({"post": "glow", "params": {"glow-amt": 0.25}})).unwrap();
+        b.command(&json!({"group": [{"post": "glow", "params": {"glow-amt": 1}}]})).unwrap();
+        // Posts draw nothing themselves; they are collected in view order.
+        assert_eq!(b.batches.len(), 1);
+        assert_eq!(b.posts.iter().map(|p| (p.0, p.1[0])).collect::<Vec<_>>(), [(1, 0.25), (1, 1.0)]);
+        assert!(b.command(&json!({"post": "nope"})).unwrap_err().contains("nope"));
+        assert!(b.command(&json!({"post": "glow"})).unwrap_err().contains("missing params"));
+        assert!(b.command(&json!({"post": 3})).is_err());
+        // A broken name adds no pass; a missing param still runs it (with 0).
+        assert_eq!(b.posts.len(), 3);
+        // The next shape is back on the built-in shader.
+        b.command(&json!({"rect": [0, 0, 1, 1]})).unwrap();
+        assert_eq!(b.batches.last().unwrap().shader, 0);
     }
 }
