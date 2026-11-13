@@ -25,6 +25,7 @@ trip, replays and hot reload.
 
 - `tween(from to dur kind="linear")`: go from `from` to `to` over `dur`
   seconds. `from` and `to` are numbers or equal-length vectors like `[x y]`.
+  A `dur` of 0 or less jumps straight to `to`.
 - `tween-step(tw dt)`: advance it by `dt` seconds (usually `input.dt`). Time
   stops at `dur`.
 - `tween-value(tw)`: the current, eased value.
