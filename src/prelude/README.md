@@ -15,8 +15,14 @@ Conventions:
 - **Everything shares one namespace with `main.ys`.** A game that defines a
   function with the same name replaces the prelude's, including for prelude
   code that calls it. So prefix internal helpers with the module name
-  (`tween-mix`; YS rejects names with `--`), keep public names distinctive,
-  and check `games/*/main.ys` for clashes. Never define `update`, `init`, `view` or `config`.
+  plus `-impl-` (`color-impl-hex`; YS rejects `--` in a name), keep public
+  names distinctive, and check `games/*/main.ys` for clashes. Never define
+  `update`, `init`, `view` or `config`.
+- **YS gotchas.** In anonymous functions write `_1`, not `%1`. A space then `#`
+  starts a YAML comment, even inside a string: `"see #3"` breaks the line,
+  while `"#fff"` is fine because the `#` follows a quote. In `=::` data,
+  write lists with commas (`[1, 2]`); `[1 2]` is the string "1 2".
+  `(0.0 == 0)` is false, so test for zero with `zero?`.
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`
