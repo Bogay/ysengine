@@ -54,6 +54,7 @@ const ABOUT = {
   delve: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.',
   sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
+  typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
 };
 

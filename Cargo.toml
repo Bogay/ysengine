@@ -6,6 +6,7 @@ description = "A tiny 2D game engine: game logic in YAMLScript, rendering with w
 license = "MIT"
 
 [dependencies]
+ab_glyph = "0.2"
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"

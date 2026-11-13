@@ -1,0 +1,30 @@
+# Tests for 75-text.ys, with made-up metrics for a font named test-font.
+
+text-test-fonts-before =: engine-fonts
+engine-fonts =:: {"test-font": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, "b": 0.75, " ": 0.25}}}
+text-test-tf =:: {"font": "test-font", "size": 10}
+
+text-test-results =: check(
+  expect("bitmap width, default size 2" text-width("abc") 48)
+  expect("bitmap width, widest line" text-width("abc\nde" {"size" 1}) 24)
+  expect("empty text" text-width("") 0)
+  expect("non-string text" text-width(42 {"size" 1}) 16)
+  near("ttf width" text-width("ab a" text-test-tf) 20)
+  near("ttf default size 16" text-width("a" {"font" "test-font"}) 8)
+  near("ttf missing glyph" text-width("z" text-test-tf) 10)
+  expect("a draw command works as opts" text-width("ab" {"text" "ab" "size" 1 "color" "red"}) 16)
+  expect("bitmap line height" text-line-height({"size" 2}) 20)
+  near("ttf line height" text-line-height(text-test-tf) 12.5)
+  expect("bitmap height, one line" text-height("x") 16)
+  expect("bitmap height, three lines" text-height("x\ny\nz" {"size" 1}) 28)
+  expect("trailing newline is a line" text-height("x\n" {"size" 1}) 18)
+  near("ttf height" text-height("a\nb" text-test-tf) 25)
+  expect("wrap at spaces" text-wrap("aa bb cc" 40 {"size" 1}) "aa bb\ncc")
+  expect("wrap keeps breaks" text-wrap("aa\n\nbb" 100 {"size" 1}) "aa\n\nbb")
+  expect("long word gets its own line" text-wrap("a bbbbbbbb c" 24 {"size" 1}) "a\nbbbbbbbb\nc")
+  expect("ttf wrap" text-wrap("a a a a" 20 text-test-tf) "a a a\na")
+  expect("unknown font is an error"
+    try(text-width("a" {"font" "nope"}) catch(Exception e "error")) "error"))
+
+engine-fonts =: text-test-fonts-before
+=>: text-test-results

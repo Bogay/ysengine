@@ -6,6 +6,7 @@
 //!   {line: [x1 y1 x2 y2], color, width: 2}
 //!   {poly: [[x y] ...], color, fill: true, line: 2}     (convex when filled)
 //!   {text: "hi", x, y, size: 2, color, align: left|center|right}
+//!   {text: "hi", font: "name", size: 24, ...}          (assets/name.ttf, size in px)
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
 //!    region: "run-1", flip-x, flip-y, pivot: [px py]}  (assets/name.atlas.json)
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
@@ -155,12 +156,40 @@ pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
     Ok(out)
 }
 
+/// A glyph of a TTF font, as `Textures::glyph` returns it.
+pub struct Glyph {
+    /// Horizontal advance for a 1px em.
+    pub advance: f32,
+    /// None for blank glyphs such as space.
+    pub image: Option<GlyphImage>,
+}
+
+#[derive(Clone, Copy)]
+pub struct GlyphImage {
+    pub texture: u32,
+    /// u0 v0 u1 v1 in the texture.
+    pub uv: [f32; 4],
+    /// Top-left relative to the pen on the baseline, in physical pixels.
+    pub offset: [f32; 2],
+    /// Width and height in physical pixels.
+    pub size: [f32; 2],
+}
+
 /// Looks up (texture id, width, height) for a sprite name.
 pub trait Textures {
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
     /// Looks up a named region of a sheet's atlas.
     fn region(&mut self, sheet: &str, _region: &str) -> Result<Region, String> {
         Err(format!("no atlas assets/{sheet}.atlas.json"))
+    }
+    /// (ascent, line height) of a TTF font for a 1px em, or None if the game
+    /// has no such font.
+    fn font(&mut self, _name: &str) -> Option<(f32, f32)> {
+        None
+    }
+    /// A glyph of a font rasterized at an em size of `em_px` physical pixels.
+    fn glyph(&mut self, _font: &str, _c: char, _em_px: f32) -> Option<Glyph> {
+        None
     }
     /// Looks up (pipeline index, parameter names) for a shader name.
     fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
@@ -170,6 +199,9 @@ pub trait Textures {
 
 pub struct Builder<'a> {
     pub batches: Vec<Batch>,
+    /// Physical pixels per logical pixel. TTF text is rasterized at this
+    /// scale so it stays sharp in a big window.
+    pub scale: f32,
     textures: &'a mut dyn Textures,
     shader: u32,
     params: [f32; MAX_PARAMS],
@@ -225,7 +257,7 @@ pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0 }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
@@ -325,6 +357,58 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Text in a TTF font. `size` is the em size in logical pixels; `y` is the
+    /// top of the first line, and lines are the font's line height apart.
+    /// Like the bitmap font, the block is aligned by its widest line.
+    fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4]) -> Result<(), String> {
+        let Some((ascent, line_h)) = self.textures.font(font) else {
+            return Err(format!("no font assets/{font}.ttf"));
+        };
+        // Rasterize at the size the text ends up on screen: the window scale
+        // times the scale of any enclosing groups.
+        let xf = self.xf;
+        let zoom = (xf[0] * xf[3] - xf[1] * xf[2]).abs().sqrt().max(1e-3);
+        let (scale, rs) = (self.scale.max(0.01), self.scale.max(0.01) * zoom);
+        // Quarter-pixel steps keep the glyph cache small when sizes animate.
+        let em_px = ((size * rs * 4.0).round() / 4.0).max(1.0);
+        let mut lines: Vec<(&str, Vec<Glyph>, f32)> = Vec::new();
+        for l in s.split('\n') {
+            let glyphs: Vec<Glyph> = l.chars().filter_map(|c| self.textures.glyph(font, c, em_px)).collect();
+            let w = glyphs.iter().map(|g| g.advance * size).sum();
+            lines.push((l, glyphs, w));
+        }
+        let width = lines.iter().map(|l| l.2).fold(0.0, f32::max);
+        let x = match align {
+            Some("center") => x - width / 2.0,
+            Some("right") => x - width,
+            _ => x,
+        };
+        // Snap pen positions and baselines to physical pixels, unless a group
+        // rotates, skews or mirrors the text.
+        let snap = xf[1] == 0.0 && xf[2] == 0.0 && xf[0] > 0.0 && xf[3] > 0.0;
+        let snap_axis = |v: f32, a: f32, e: f32| if snap { (((a * v + e) * scale).round() / scale - e) / a } else { v };
+        for (row, (_, glyphs, _)) in lines.into_iter().enumerate() {
+            let base = snap_axis(y + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
+            let mut pen = x;
+            for g in glyphs {
+                if let Some(im) = &g.image {
+                    let gx = snap_axis(pen, xf[0], xf[4]) + im.offset[0] / rs;
+                    let gy = base + im.offset[1] / rs;
+                    let (w, h) = (im.size[0] / rs, im.size[1] / rs);
+                    let [u0, v0, u1, v1] = im.uv;
+                    self.quad(
+                        im.texture,
+                        [[gx, gy], [gx + w, gy], [gx + w, gy + h], [gx, gy + h]],
+                        [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                        color,
+                    );
+                }
+                pen += g.advance * size;
+            }
+        }
+        Ok(())
+    }
+
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
         if let Some(g) = cmd.get("group") {
@@ -419,10 +503,15 @@ impl<'a> Builder<'a> {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
+            let align = cmd.get("align").and_then(Value::as_str);
+            if let Some(font) = cmd.get("font").and_then(Value::as_str) {
+                let size = num(cmd, "size", 16.0);
+                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color);
+            }
             let size = num(cmd, "size", 2.0);
             let width = s.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * 8.0 * size;
             let mut x = num(cmd, "x", 0.0);
-            match cmd.get("align").and_then(Value::as_str) {
+            match align {
                 Some("center") => x -= width / 2.0,
                 Some("right") => x -= width,
                 _ => {}
@@ -625,6 +714,60 @@ mod tests {
         assert!(b.command(&json!({"group": [{"bogus": 1}, r]})).is_err());
         assert_eq!(b.batches[0].verts.len(), 6);
         assert!(b.command(&json!({"group": 3})).is_err());
+    }
+
+    /// A font whose glyphs are all 0.5em wide, 4x6 physical pixels, sitting
+    /// on the baseline.
+    struct FakeFont(f32);
+    impl Textures for FakeFont {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn font(&mut self, name: &str) -> Option<(f32, f32)> {
+            (name == "f").then_some((0.75, 1.5))
+        }
+        fn glyph(&mut self, font: &str, c: char, em_px: f32) -> Option<Glyph> {
+            self.0 = em_px;
+            let image = (c != ' ').then_some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [0.0, -6.0], size: [4.0, 6.0] });
+            (font == "f").then_some(Glyph { advance: 0.5, image })
+        }
+    }
+
+    #[test]
+    fn font_text_layout() {
+        let mut t = FakeFont(0.0);
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "a b\nc", "font": "f", "size": 20, "x": 100, "y": 10, "align": "right"})).unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!((b.batches[0].texture, v.len()), (7, 3 * 6));
+        // Widest line "a b" is 30px, so the block starts at x 70. The first
+        // baseline is at y 10 + 0.75 * 20 = 25, the next 1.5 * 20 below.
+        assert_eq!(v[0].pos, [70.0, 19.0]);
+        assert_eq!(v[6].pos, [90.0, 19.0]);
+        assert_eq!(v[12].pos, [70.0, 49.0]);
+        // At 2x the quads keep their logical size and position.
+        let mut b = Builder::new(&mut t);
+        b.scale = 2.0;
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "x": 0, "y": 0})).unwrap();
+        assert_eq!((b.batches[0].verts[0].pos, b.batches[0].verts[2].pos), ([0.0, 12.0], [2.0, 15.0]));
+        assert_eq!(t.0, 40.0);
+        // Inside a group zoomed 2x, glyphs are rasterized at 2x too, and the
+        // quads land where the zoomed text goes: baseline 15 * 2 = 30.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20, "x": 0, "y": 0}], "scale": 2})).unwrap();
+        assert_eq!((b.batches[0].verts[0].pos, b.batches[0].verts[2].pos), ([0.0, 24.0], [4.0, 30.0]));
+        assert_eq!(t.0, 40.0);
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 0.5})).unwrap();
+        assert_eq!(t.0, 10.0);
+        // Rotated groups skip pixel snapping but keep the glyph's size.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [{"text": "a", "font": "f", "size": 20}], "scale": 2, "rot": 0.3})).unwrap();
+        let v = &b.batches[0].verts;
+        let d = |i: usize, j: usize| ((v[i].pos[0] - v[j].pos[0]).powi(2) + (v[i].pos[1] - v[j].pos[1]).powi(2)).sqrt();
+        assert!((d(0, 1) - 4.0).abs() < 1e-3 && (d(1, 2) - 6.0).abs() < 1e-3, "{} {}", d(0, 1), d(1, 2));
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"text": "a", "font": "nope"})).unwrap_err().contains("assets/nope.ttf"));
     }
 
     struct OneShader;

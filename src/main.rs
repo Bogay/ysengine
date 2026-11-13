@@ -5,6 +5,7 @@
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 
 mod draw;
+mod fonts;
 mod game;
 mod gpu;
 mod save;

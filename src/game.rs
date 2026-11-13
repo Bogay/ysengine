@@ -122,10 +122,25 @@ impl Game {
                     Ok(v) => self.shaders = v,
                     Err(e) => self.error = Some(format!("defshader: {e}")),
                 }
+                self.load_font_metrics();
             }
             Err(e) => self.error = Some(fix_lines(&e.0, offset)),
         }
         Ok(())
+    }
+
+    /// Hand the metrics of the fonts in `assets/` to the prelude, for
+    /// `text-width` and friends (`engine-fonts` in 75-text.ys).
+    fn load_font_metrics(&mut self) {
+        let (metrics, problems) = crate::fonts::all_metrics(&self.dir.join("assets"));
+        for p in problems {
+            eprintln!("{p}");
+        }
+        if metrics.as_object().is_some_and(|m| !m.is_empty()) {
+            if let Err(e) = self.ys.eval(&format!("!ys-0\nengine-fonts =:: {metrics}\n=>: nil\n")) {
+                self.error = Some(format!("font metrics: {e}"));
+            }
+        }
     }
 
     /// Game time in seconds for shaders. It comes from the tick count, not the
@@ -299,6 +314,26 @@ defn near(label got want):
 
 defn check(& results): vec(remove(nil? results))
 "#;
+
+    /// The engine hands the prelude the metrics of games/typeset's font, and
+    /// text-width agrees with the advances the renderer uses.
+    #[test]
+    fn font_metrics_reach_text_width() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset");
+        let game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let got = game.ys.eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n").unwrap();
+        let font = crate::fonts::load(&dir.join("assets/outfit.ttf")).unwrap();
+        let want: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
+        assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
+        // Reset what this test defined, for tests that run after it.
+        game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
 
     /// Runs every `src/prelude/tests/*.ys` against the prelude (skipped when
     /// libys is absent). libys shares definitions across runtimes, so a name

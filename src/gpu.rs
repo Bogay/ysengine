@@ -1,6 +1,8 @@
 //! wgpu renderer: one pipeline drawing textured, colored triangles.
 
-use crate::draw::{self, Batch, Textures, Vertex};
+use crate::draw::{self, Batch, Glyph, GlyphImage, Textures, Vertex};
+use crate::fonts;
+use ab_glyph::FontArc;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -121,6 +123,50 @@ pub struct Gpu {
     /// Parsed `assets/<sheet>.atlas.json` files, or why one could not be read.
     atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
     assets: PathBuf,
+    fonts: HashMap<String, Option<FontArc>>,
+    glyphs: GlyphAtlas,
+}
+
+/// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
+const GLYPH_TEXTURE: u32 = 2;
+const GLYPH_ATLAS: u32 = 1024;
+
+#[derive(Default)]
+struct GlyphAtlas {
+    texture: Option<wgpu::Texture>,
+    /// (font, em size in quarter pixels, char) -> advance per em and image.
+    cache: HashMap<(String, u32, char), (f32, Option<GlyphImage>)>,
+    /// Shelf packer: next free x, top of the current shelf, its height.
+    x: u32,
+    y: u32,
+    row: u32,
+}
+
+impl GlyphAtlas {
+    fn clear(&mut self) {
+        self.cache.clear();
+        (self.x, self.y, self.row) = (0, 0, 0);
+    }
+
+    /// Room for a w x h glyph (1px apart). When the atlas is full it starts
+    /// over, so glyphs already drawn this frame may show the wrong image
+    /// for one frame.
+    fn place(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
+        if w + 1 > GLYPH_ATLAS || h + 1 > GLYPH_ATLAS {
+            return None;
+        }
+        if self.x + w + 1 > GLYPH_ATLAS {
+            (self.x, self.y, self.row) = (0, self.y + self.row, 0);
+        }
+        if self.y + h + 1 > GLYPH_ATLAS {
+            eprintln!("glyph atlas full; starting over");
+            self.clear();
+        }
+        let at = (self.x, self.y);
+        self.x += w + 1;
+        self.row = self.row.max(h + 1);
+        Some(at)
+    }
 }
 
 /// Where in the target the logical canvas is drawn (letterboxed, aspect kept).
@@ -249,14 +295,25 @@ impl Gpu {
             by_name: HashMap::new(),
             atlases: HashMap::new(),
             assets,
+            fonts: HashMap::new(),
+            glyphs: GlyphAtlas::default(),
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
         gpu.add_texture(1, 1, &[255; 4]);
+        // Texture 2: TTF glyphs, filled in as text is drawn.
+        let n = GLYPH_ATLAS;
+        let (id, tex) = gpu.make_texture(n, n, &vec![0; (n * n * 4) as usize], wgpu::TextureUsages::COPY_DST);
+        debug_assert_eq!(id, GLYPH_TEXTURE);
+        gpu.glyphs.texture = Some(tex);
         Ok((gpu, adapter))
     }
 
     fn add_texture(&mut self, w: u32, h: u32, rgba: &[u8]) -> u32 {
+        self.make_texture(w, h, rgba, wgpu::TextureUsages::empty()).0
+    }
+
+    fn make_texture(&mut self, w: u32, h: u32, rgba: &[u8], usage: wgpu::TextureUsages) -> (u32, wgpu::Texture) {
         let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let texture = self.device.create_texture_with_data(
             &self.queue,
@@ -267,7 +324,7 @@ impl Gpu {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
@@ -283,7 +340,7 @@ impl Gpu {
             ],
         });
         self.textures.push(Tex { bind, w: w as f32, h: h as f32 });
-        (self.textures.len() - 1) as u32
+        ((self.textures.len() - 1) as u32, texture)
     }
 
     /// (Re)build pipelines when the game's `defshader` table changed.
@@ -305,11 +362,29 @@ impl Gpu {
         problems
     }
 
-    /// Forget loaded sprites so changed asset files are picked up.
+    /// Forget loaded sprites and fonts so changed asset files are picked up.
     pub fn reload_assets(&mut self) {
-        self.textures.truncate(2);
+        self.textures.truncate(GLYPH_TEXTURE as usize + 1);
         self.by_name.clear();
         self.atlases.clear();
+        self.fonts.clear();
+        self.glyphs.clear();
+    }
+
+    fn load_font(&mut self, name: &str) -> Option<FontArc> {
+        if let Some(f) = self.fonts.get(name) {
+            return f.clone();
+        }
+        let f = match fonts::font_path(&self.assets, name).map(|p| fonts::load(&p)) {
+            Some(Ok(f)) => Some(f),
+            Some(Err(e)) => {
+                eprintln!("font {e}");
+                None
+            }
+            None => None,
+        };
+        self.fonts.insert(name.to_string(), f.clone());
+        f
     }
 
     /// Build geometry for a view and draw it into `target`.
@@ -325,7 +400,9 @@ impl Gpu {
     ) -> Vec<String> {
         let mut problems = Vec::new();
         let batches = {
+            let [_, _, vw, _] = viewport(target_size, logical);
             let mut b = draw::Builder::new(self);
+            b.scale = vw / logical.0 as f32;
             for cmd in view {
                 if let Err(e) = b.command(cmd) {
                     problems.push(e);
@@ -542,6 +619,44 @@ impl Textures for Gpu {
             Ok(a) => a.get(region).copied().ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
             Err(e) => Err(e.clone()),
         }
+    }
+
+    fn font(&mut self, name: &str) -> Option<(f32, f32)> {
+        self.load_font(name).map(|f| fonts::vmetrics(&f))
+    }
+
+    fn glyph(&mut self, font: &str, c: char, em_px: f32) -> Option<Glyph> {
+        let f = self.load_font(font)?;
+        let key = (font.to_string(), (em_px * 4.0).round() as u32, c);
+        if let Some((advance, im)) = self.glyphs.cache.get(&key) {
+            let image = *im;
+            return Some(Glyph { advance: *advance, image });
+        }
+        let advance = fonts::advance(&f, c);
+        let image = fonts::rasterize(&f, c, em_px).and_then(|r| {
+            let (x, y) = self.glyphs.place(r.w, r.h)?;
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: self.glyphs.texture.as_ref()?,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &r.rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(r.w * 4), rows_per_image: None },
+                wgpu::Extent3d { width: r.w, height: r.h, depth_or_array_layers: 1 },
+            );
+            let n = GLYPH_ATLAS as f32;
+            Some(GlyphImage {
+                texture: GLYPH_TEXTURE,
+                uv: [x as f32 / n, y as f32 / n, (x + r.w) as f32 / n, (y + r.h) as f32 / n],
+                offset: r.offset,
+                size: [r.w as f32, r.h as f32],
+            })
+        });
+        let copy = image;
+        self.glyphs.cache.insert(key, (advance, copy));
+        Some(Glyph { advance, image })
     }
 
     fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
