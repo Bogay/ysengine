@@ -1,0 +1,43 @@
+# Tests for 40-timer.ys.
+
+s0 =:: {"seed": 1}
+a =: timer-start(s0 "boom" 1)
+a1 =: timers-tick(a 0.4)
+a2 =: timers-tick(a1 0.6)
+a3 =: timers-tick(a2 0.5)
+
+r =: timer-every(s0 "spawn" 1)
+r1 =: timers-tick(r 0.75)
+r2 =: timers-tick(r1 0.5)
+r3 =: timers-tick(r2 2.5)
+
+c1 =: cooldown-try(s0 "shoot" 0.5)
+c2 =: cooldown-try(c1.1 "shoot" 0.5)
+c3 =: cooldown-try(timers-tick(c2.1 0.5) "shoot" 0.5)
+
+turns =: timers-tick(timers-tick(timer-start(s0 "poison" 2) 1) 1)
+
+=>: check(
+  expect("not running" timer-on?(s0 "boom") false)
+  expect("left when not running" timer-left(s0 "boom") 0)
+  expect("progress when not running" timer-progress(s0 "boom") 1)
+  expect("running" timer-on?(a "boom") true)
+  near("left after tick" timer-left(a1 "boom") 0.6)
+  near("progress" timer-progress(a1 "boom") 0.4)
+  expect("not fired yet" timer-fired?(a1 "boom") false)
+  expect("fires at zero" timer-fired?(a2 "boom") true)
+  expect("one-shot removed" timer-on?(a2 "boom") false)
+  expect("fired only for one tick" timer-fired?(a3 "boom") false)
+  expect("fired list is cleared" a3.timers-fired [])
+  expect("repeat not yet" timer-fired?(r1 "spawn") false)
+  expect("repeat fires" timer-fired?(r2 "spawn") true)
+  near("repeat carries remainder" timer-left(r2 "spawn") 0.75)
+  expect("repeat fires on big dt" timer-fired?(r3 "spawn") true)
+  near("repeat big dt left" timer-left(r3 "spawn") 0.25)
+  expect("stop" timer-on?(timer-stop(r "spawn") "spawn") false)
+  expect("cooldown ready first" c1.0 true)
+  expect("cooldown blocks" c2.0 false)
+  expect("cooldown ready again" c3.0 true)
+  expect("turn-based dt 1" timer-fired?(turns "poison") true)
+  expect("fired names sorted" timers-tick(timer-start(timer-start(s0 "b" 1) "a" 1) 1).timers-fired ["a" "b"])
+  expect("state kept" timers-tick(a 0.1).seed 1))
