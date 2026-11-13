@@ -36,9 +36,8 @@ Naming a font the game doesn't have is an error, so a typo shows up.
 TTF widths come from the font's advances without kerning, which is also how
 the engine lays the text out. Fonts with up to 1024 characters measure every
 character; bigger ones (CJK, say) measure ASCII and Latin-1 exactly and
-everything else as the font's missing-glyph width. In the browser, advances
-are measured by the canvas and can differ from native runs by a fraction of
-a pixel.
+everything else as the font's missing-glyph width. The browser reads the
+same tables from the font file, so widths match native runs exactly.
 
 The engine sets `engine-fonts` (per-em metrics of every font) after
 `main.ys` loads. Don't define that name in a game.

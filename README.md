@@ -195,13 +195,13 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
   Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
   when the window is scaled.
-- Lines are the font's line height apart. Kerning is not applied, so widths are the sum
-  of the glyph advances, which is what `text-width` adds up.
+- Lines are the font's line height apart. Kerning and ligatures are not applied, so widths
+  are the sum of the glyph advances, which is what `text-width` adds up.
 - To measure, wrap or center text in `update` or `view`, use the prelude's
   [text helpers](docs/prelude/text.md): `text-width`, `text-height`, `text-line-height`
   and `text-wrap`. They know each font's metrics because the engine hands them to the
   prelude when `main.ys` loads.
-- In the browser the canvas draws the font itself. A page can't list a folder, so the
+- In the browser the canvas draws the glyphs itself, at the same positions. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
 
