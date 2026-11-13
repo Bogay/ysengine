@@ -16,6 +16,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       '.wasm': 'application/wasm', '.js': 'text/javascript',
                       '.ys': 'text/plain; charset=utf-8'}
 
+    def do_GET(self):
+        # The prelude lives in src/prelude/*.ys; serve them joined in
+        # file-name order, the same way build.rs does for the native engine.
+        if self.path.split('?')[0] == '/src/prelude.ys':
+            d = 'src/prelude'
+            body = ''.join(open(os.path.join(d, f)).read().rstrip('\n') + '\n'
+                           for f in sorted(os.listdir(d)) if f.endswith('.ys')).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
     def end_headers(self):
         if not PLAIN:
             self.send_header('Cross-Origin-Opener-Policy', 'same-origin')

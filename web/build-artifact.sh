@@ -12,7 +12,9 @@ cp web/{app.js,engine.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.
 cp web/ys.wasm.gz "$out/ys-gz.wasm"
-cp src/prelude.ys src/driver.ys "$out/src/"
+# Same as build.rs: the prelude modules joined in file-name order.
+for f in src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
+cp src/driver.ys "$out/src/"
 for g in games/*/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"

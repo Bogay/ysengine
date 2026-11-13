@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-const PRELUDE: &str = include_str!("prelude.ys");
+/// `src/prelude/*.ys`, joined in file-name order by build.rs.
+const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 const DRIVER: &str = include_str!("driver.ys");
 
 #[derive(Debug, Clone)]
@@ -241,6 +242,53 @@ mod tests {
         let off = 10;
         assert_eq!(fix_lines("error at L15.C3-L17.C1", off), "main.ys: error at L6.C3-L8.C1");
         assert_eq!(fix_lines("GLJ Stack", off), "main.ys: GLJ Stack");
+    }
+
+    /// Helpers for `src/prelude/tests/*.ys`. A test file ends with
+    /// `=>: check(expect(...) near(...) ...)`, which returns the failures.
+    const TEST_HELPERS: &str = r#"
+defn expect(label got want):
+  when-not (got == want):
+    str: label " -- got " pr-str(got) ", want " pr-str(want)
+
+defn near-eq?(a b):
+  cond:
+    (number?(a) && number?(b)): abs(a - b) < 0.000001
+    (sequential?(a) && sequential?(b)):
+      (count(a) == count(b)) && every?(true? map(near-eq? a b))
+    else: a == b
+
+defn near(label got want):
+  when-not near-eq?(got want):
+    str: label " -- got " pr-str(got) ", want about " pr-str(want)
+
+defn check(& results): vec(remove(nil? results))
+"#;
+
+    /// Runs every `src/prelude/tests/*.ys` against the prelude, each in a
+    /// fresh YS runtime (skipped when libys is absent).
+    #[test]
+    fn prelude_tests() {
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude/tests");
+        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let mut failures = Vec::new();
+        for f in files.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
+            let name = f.file_name().unwrap().to_string_lossy().to_string();
+            let body = std::fs::read_to_string(f).unwrap();
+            let src = format!("!ys-0\n{PRELUDE}{TEST_HELPERS}\n{}\n", strip_header(&body));
+            match crate::ys::Ys::open().unwrap().eval(&src) {
+                Ok(Value::Array(a)) if a.is_empty() => {}
+                Ok(Value::Array(a)) => failures.extend(a.iter().map(|m| format!("{name}: {}", m.as_str().unwrap_or("?")))),
+                Ok(other) => failures.push(format!("{name}: expected check(...) to return a list, got {other}")),
+                Err(e) => failures.push(format!("{name}: {e}")),
+            }
+        }
+        assert!(failures.is_empty(), "prelude test failures:\n{}", failures.join("\n"));
     }
 
     /// Replays the Delve demo through libys (skipped when libys is absent).

@@ -47,7 +47,7 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
   cross-origin isolated page.
 - ys.wasm is 51 MB, 9 MB gzipped. The worker gunzips it with
   `DecompressionStream` when the bytes start with the gzip header.
-- `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` + `main.ys` +
+- `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins `src/prelude/*.ys` into it) + `main.ys` +
   `src/driver.ys` into the runtime, then drives `init`, `update` and `view`.
 - A request is either YS source (compiled, then evaluated) or
   `{"call": name, "args": [...]}`, which calls a function directly. Compiling

@@ -160,13 +160,10 @@ defn view(s)::
 
 ### Prelude helpers
 
-Every game gets these (see `src/prelude.ys`):
-
-- `fx(state effect...)`: return effects with the new state.
-- `roll(state)` returns `[r state']`, a deterministic random float in [0, 1).
-  It uses and advances `state.seed`, so put the seed into the state in `init`.
-- `clamp(x lo hi)`, and `hit?(a b)` for overlap of maps that have `x y w h`.
-- `defshader name(uv color): ...` (see above).
+Every game gets the prelude modules in `src/prelude/` (see its README for how
+modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/),
+for example [core](docs/prelude/core.md) (`fx`, `roll`, `clamp`, `hit?`).
+`defshader` is described above.
 
 ## Purity and determinism
 
