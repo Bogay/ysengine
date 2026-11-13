@@ -2,3 +2,5 @@
 /lib
 /out
 /web/ys.wasm*
+/web/render/target
+/web/render/pkg

@@ -44,6 +44,9 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 ## Browser REPL (web/)
 
-`scripts/get-ys-wasm.sh` fetches `web/ys.wasm` (gitignored). Serve with `python3 web/serve.py`
+`scripts/get-ys-wasm.sh` fetches `web/ys.wasm.gz` (gitignored). `scripts/build-web-render.sh` builds the
+wgpu renderer into `web/render/pkg` (needs the wasm32 target and a matching `wasm-bindgen-cli`); without
+it the page uses Canvas 2D. Headless Chromium has WebGL2; for WebGPU launch it with
+`--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan`. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
 Chromium, for example by waiting for `window.game.hasState` and reading `#status` and `#out`.

@@ -5,6 +5,7 @@ the running game from a REPL.
 
 ```bash
 scripts/get-ys-wasm.sh        # fetches ys.wasm (YAMLScript 0.3.7, WASI build) as web/ys.wasm.gz
+scripts/build-web-render.sh   # optional: the wgpu renderer, for shaders (see Rendering)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
@@ -27,7 +28,7 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped and music starts on the first press.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
-  examples. `delve` and `pong` play fully. `glow` runs, but without its shaders.
+  examples. `delve` and `pong` play fully. `glow` draws its shaders with the wgpu renderer.
 
 ## How it works
 
@@ -36,7 +37,7 @@ runtime, so hot reload and the REPL behave as they do natively.
 
 ```
 page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web Worker
-  Canvas 2D renderer                                         ys.wasm (WASI)
+  wgpu renderer (wasm)                                       ys.wasm (WASI)
   update loop, input       ◄── one JSON line per reply ───   long-running eval loop
 ```
 
@@ -50,8 +51,12 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
   Promise (`WebAssembly.Suspending`), which works on any page. Without JSPI it
   blocks the worker with `Atomics.wait` on a `SharedArrayBuffer`, which needs a
   cross-origin isolated page.
-- ys.wasm is 51 MB, 9 MB gzipped. The worker gunzips it with
-  `DecompressionStream` when the bytes start with the gzip header.
+- ys.wasm is 51 MB, 9 MB gzipped. The worker downloads, gunzips and compiles it as
+  one stream (`DecompressionStream` into `WebAssembly.compileStreaming`), so compiling
+  starts with the first bytes and the plain 51 MB never sit in memory as one buffer.
+  `serve.py` sends the file with `Content-Encoding: gzip`, so the browser gunzips it;
+  static hosts send the gzip bytes and the worker gunzips them (it checks the first
+  two bytes). The status line shows the download as it goes.
 - `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins `src/prelude/*.ys` into it) + `main.ys` +
   `src/driver.ys` into the runtime, then drives `init`, `update` and `view`.
 - A request is either YS source (compiled, then evaluated) or
@@ -72,14 +77,32 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
 | Any eval that compiles YS | ≥ 15 ms | |
 
 `ys.wasm` is 51 MB (14 MB as the release `.tar.xz`), so download size is the main cost.
+Shrinking it further would mean rewriting the official binary (for example with
+binaryen's `wasm-opt`), which this repo doesn't do yet.
+
+## Rendering
+
+`web/render` builds the engine's own renderer (`src/gpu.rs`, `src/draw.rs` and
+`src/fonts.rs`, unchanged) for `wasm32-unknown-unknown`. The page then draws
+what the desktop engine draws: `defshader` shaders, the bitmap font, TTF text,
+sprites and the error overlay. It uses WebGPU where the browser has it and WebGL2
+otherwise. The renderer asks for `assets/<file>` as it meets them, and the page
+fetches them and draws again.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/render/Cargo.lock
+scripts/build-web-render.sh                                 # writes web/render/pkg/ (3.5 MB, 1.1 MB gzipped)
+```
+
+Without the build, or in a browser with neither WebGPU nor WebGL2, the page falls
+back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
+monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
+The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
+in the URL picks one.
 
 ## Not done yet
 
-- Shaders. `defshader` still converts to WGSL, but the Canvas 2D renderer ignores
-  it. The renderer is the piece to swap for wgpu on WebGPU or WebGL2 (the Rust
-  renderer already asks for WebGL2-compatible limits).
-- Bitmap text uses a monospace web font on the 8 px grid, not the engine's bitmap font.
-  TTF fonts (`font:` in a text command) are drawn by the canvas from the game's `assets/`,
-  but only the ones listed in `config()` under `fonts:` are loaded.
+- Bitmap text in the Canvas 2D fallback uses a monospace web font, not the engine's bitmap font.
 - No recording or replay.
 - Error positions are only remapped for YAML parse errors, as natively.

@@ -8,6 +8,22 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use wgpu::util::DeviceExt;
 
+/// Where the renderer reads `assets/<file>` from: the game folder natively,
+/// files the page fetched in the browser (web/render).
+pub trait Assets {
+    /// The bytes of `assets/<file>`, `Err` when it does not exist, or
+    /// `Ok(None)` while it is still loading (nothing is cached then, so the
+    /// renderer asks again on a later frame).
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String>;
+}
+
+impl Assets for PathBuf {
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
+        let path = self.join(file);
+        std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = r#"
 struct U { size: vec2<f32>, time: f32, _pad: f32 };
@@ -37,9 +53,11 @@ const DEFAULT_FS: &str = r#"
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
 /// `ys_params.<field>`; user names are prefixed, so they cannot clash.
 fn shader_module_source(body: &str, fields: &[String]) -> String {
+    // Always draw::MAX_PARAMS floats: the binding is that big, and WebGL2
+    // needs uniform structs padded to a multiple of 16 bytes.
     let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
-    if fields.is_empty() {
-        decl = "unused: f32, ".into();
+    for i in fields.len()..draw::MAX_PARAMS {
+        decl.push_str(&format!("ys_pad{i}: f32, "));
     }
     format!(
         "{COMMON}struct YsParams {{ {decl}}};\n@group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
@@ -124,7 +142,7 @@ pub struct Gpu {
     by_name: HashMap<String, Option<u32>>,
     /// Parsed `assets/<sheet>.atlas.json` files, or why one could not be read.
     atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
-    assets: PathBuf,
+    assets: Box<dyn Assets>,
     fonts: HashMap<String, Option<FontArc>>,
     glyphs: GlyphAtlas,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
@@ -243,7 +261,7 @@ impl Gpu {
         instance: &wgpu::Instance,
         surface: Option<&wgpu::Surface<'static>>,
         format: Option<wgpu::TextureFormat>,
-        assets: PathBuf,
+        assets: impl Assets + 'static,
     ) -> Result<(Gpu, wgpu::Adapter)> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -356,7 +374,7 @@ impl Gpu {
             textures: Vec::new(),
             by_name: HashMap::new(),
             atlases: HashMap::new(),
-            assets,
+            assets: Box::new(assets),
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             hud: Vec::new(),
@@ -433,7 +451,19 @@ impl Gpu {
         if let Some(f) = self.fonts.get(name) {
             return f.clone();
         }
-        let f = match fonts::font_path(&self.assets, name).map(|p| fonts::load(&p)) {
+        // assets/<name>.ttf, else .otf; neither is no font (and no message).
+        let mut found = None;
+        for file in [format!("{name}.ttf"), format!("{name}.otf")] {
+            match self.assets.read(&file) {
+                Ok(None) => return None,
+                Ok(Some(bytes)) => {
+                    found = Some(FontArc::try_from_vec(bytes).map_err(|e| format!("{file}: {e}")));
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        let f = match found {
             Some(Ok(f)) => Some(f),
             Some(Err(e)) => {
                 eprintln!("font {e}");
@@ -751,14 +781,19 @@ fn make_pipeline(
 
 impl Textures for Gpu {
     fn region(&mut self, sheet: &str, region: &str) -> Result<draw::Region, String> {
-        let assets = &self.assets;
-        let atlas = self.atlases.entry(sheet.to_string()).or_insert_with(|| {
-            let path = assets.join(format!("{sheet}.atlas.json"));
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-            draw::parse_atlas(&v).map_err(|e| format!("{}: {e}", path.display()))
-        });
-        match atlas {
+        if !self.atlases.contains_key(sheet) {
+            let file = format!("{sheet}.atlas.json");
+            let parsed = match self.assets.read(&file) {
+                Ok(None) => return Err(format!("{file} is still loading")),
+                Ok(Some(bytes)) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .map_err(|e| e.to_string())
+                    .and_then(|v| draw::parse_atlas(&v))
+                    .map_err(|e| format!("assets/{file}: {e}")),
+                Err(e) => Err(e),
+            };
+            self.atlases.insert(sheet.to_string(), parsed);
+        }
+        match &self.atlases[sheet] {
             Ok(a) => a.get(region).copied().ok_or_else(|| format!("no region {region:?} in {sheet}.atlas.json")),
             Err(e) => Err(e.clone()),
         }
@@ -810,14 +845,21 @@ impl Textures for Gpu {
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
         }
-        let path = self.assets.join(format!("{name}.png"));
-        let id = match image::open(&path) {
-            Ok(img) => {
-                let img = img.to_rgba8();
-                Some(self.add_texture(img.width(), img.height(), &img))
-            }
+        let file = format!("{name}.png");
+        let id = match self.assets.read(&file) {
+            Ok(None) => return None,
+            Ok(Some(bytes)) => match image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    Some(self.add_texture(img.width(), img.height(), &img))
+                }
+                Err(e) => {
+                    eprintln!("sprite assets/{file}: {e}");
+                    None
+                }
+            },
             Err(e) => {
-                eprintln!("sprite {}: {e}", path.display());
+                eprintln!("sprite {e}");
                 None
             }
         };
