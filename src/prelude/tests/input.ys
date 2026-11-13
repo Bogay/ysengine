@@ -1,12 +1,12 @@
 # Tests for 30-input.ys.
 
-binds =:: {"jump": ["space", "z"], "left": ["left", "a"], "right": ["right", "d"], "up": ["up", "w"], "down": ["down", "s"]}
-in1 =:: {"keys": {"a": true, "z": true}, "pressed": {"z": true, "w": true}, "released": {"d": true}}
-act =: input-actions(in1 binds)
-none =: input-actions({} binds)
+input-t-binds =:: {"jump": ["space", "z"], "left": ["left", "a"], "right": ["right", "d"], "up": ["up", "w"], "down": ["down", "s"]}
+input-t-in =:: {"keys": {"a": true, "z": true}, "pressed": {"z": true, "w": true}, "released": {"d": true}}
+input-t-act =: input-actions(input-t-in input-t-binds)
+input-t-none =: input-actions({} input-t-binds)
 
 # The remap example from docs/prelude/input.md.
-defn update-remap(s in):
+defn input-t-remap(s in):
   k =: pressed-key(in)
   if k:
     merge s::
@@ -14,35 +14,35 @@ defn update-remap(s in):
       remapping: null
     =>: s
 
-menu =:: {"remapping": "jump"}
-menu =: assoc(menu "binds" binds)
+input-t-menu =:: {"remapping": "jump"}
+input-t-menu =: assoc(input-t-menu "binds" input-t-binds)
 
 =>: check(
-  expect("held" act.held {"left" true "jump" true})
-  expect("pressed" act.pressed {"jump" true "up" true})
-  expect("released" act.released {"right" true})
-  expect("missing input maps" none {"held" {} "pressed" {} "released" {}})
-  expect("action-held?" action-held?(in1 binds "left") true)
-  expect("action-held? off" action-held?(in1 binds "right") false)
-  expect("action-pressed?" action-pressed?(in1 binds "jump") true)
-  expect("action-released?" action-released?(in1 binds "right") true)
-  expect("unknown action" action-held?(in1 binds "fire") false)
-  expect("axis neg" input-axis(act.held "left" "right") -1)
+  expect("held" input-t-act.held {"left" true "jump" true})
+  expect("pressed" input-t-act.pressed {"jump" true "up" true})
+  expect("released" input-t-act.released {"right" true})
+  expect("missing input maps" input-t-none {"held" {} "pressed" {} "released" {}})
+  expect("action-held?" action-held?(input-t-in input-t-binds "left") true)
+  expect("action-held? off" action-held?(input-t-in input-t-binds "right") false)
+  expect("action-pressed?" action-pressed?(input-t-in input-t-binds "jump") true)
+  expect("action-released?" action-released?(input-t-in input-t-binds "right") true)
+  expect("unknown action" action-held?(input-t-in input-t-binds "fire") false)
+  expect("axis neg" input-axis(input-t-act.held "left" "right") -1)
   expect("axis pos" input-axis({"right" true} "left" "right") 1)
   expect("axis both" input-axis({"left" true "right" true} "left" "right") 0)
-  expect("axis none" input-axis({} "left" "right") 0)
-  expect("vec" input-vec(act.pressed "left" "right" "up" "down") [0 -1])
+  expect("axis input-t-none" input-axis({} "left" "right") 0)
+  expect("vec" input-vec(input-t-act.pressed "left" "right" "up" "down") [0 -1])
   expect("vec diagonal" input-vec({"right" true "down" true} "left" "right" "up" "down") [1 1])
-  expect("rebind list" get(rebind(binds "jump" ["x"]) "jump") ["x"])
-  expect("rebind one key" get(rebind(binds "jump" "x") "jump") ["x"])
-  expect("rebind takes effect" action-held?({"keys" {"x" true}} rebind(binds "jump" "x") "jump") true)
-  expect("unbind-key" get(unbind-key(binds "a") "left") ["left"])
-  expect("bind-key moves the key" bind-key(binds "jump" "a") (assoc binds "jump" ["space" "z" "a"] "left" ["left"]))
-  expect("bind-key new action" get(bind-key(binds "fire" "f") "fire") ["f"])
-  expect("bind-key twice" get(bind-key(binds "jump" "z") "jump") ["space" "z"])
-  expect("pressed-key" pressed-key(in1) "w")
-  expect("pressed-key none" pressed-key({}) nil)
-  expect("remap waits for a key" update-remap(menu {}) menu)
-  expect("remap binds the key" update-remap(menu {"pressed" {"x" true}}) (assoc menu "remapping" nil "binds" (assoc binds "jump" ["space" "z" "x"])))
+  expect("rebind list" get(rebind(input-t-binds "jump" ["x"]) "jump") ["x"])
+  expect("rebind one key" get(rebind(input-t-binds "jump" "x") "jump") ["x"])
+  expect("rebind takes effect" action-held?({"keys" {"x" true}} rebind(input-t-binds "jump" "x") "jump") true)
+  expect("unbind-key" get(unbind-key(input-t-binds "a") "left") ["left"])
+  expect("bind-key moves the key" bind-key(input-t-binds "jump" "a") (assoc input-t-binds "jump" ["space" "z" "a"] "left" ["left"]))
+  expect("bind-key new action" get(bind-key(input-t-binds "fire" "f") "fire") ["f"])
+  expect("bind-key twice" get(bind-key(input-t-binds "jump" "z") "jump") ["space" "z"])
+  expect("pressed-key" pressed-key(input-t-in) "w")
+  expect("pressed-key input-t-none" pressed-key({}) nil)
+  expect("remap waits for a key" input-t-remap(input-t-menu {}) input-t-menu)
+  expect("remap binds the key" input-t-remap(input-t-menu {"pressed" {"x" true}}) (assoc input-t-menu "remapping" nil "binds" (assoc input-t-binds "jump" ["space" "z" "x"])))
   expect("default-actions" get(default-actions "left") ["left" "a"])
   expect("default confirm" action-pressed?({"pressed" {"enter" true}} default-actions "confirm") true))
