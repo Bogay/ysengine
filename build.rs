@@ -1,0 +1,26 @@
+//! Concatenates the prelude modules in `src/prelude/*.ys` (in file-name
+//! order) into one `prelude.ys` that `src/game.rs` embeds.
+
+use std::{env, fs, path::Path};
+
+fn main() {
+    let dir = Path::new("src/prelude");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .expect("reading src/prelude")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
+        .collect();
+    files.sort();
+    let mut out = String::new();
+    for f in &files {
+        println!("cargo:rerun-if-changed={}", f.display());
+        let text = fs::read_to_string(f).unwrap();
+        out.push_str(&text);
+        if !text.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
+    fs::write(dest, out).unwrap();
+}

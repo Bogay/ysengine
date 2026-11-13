@@ -1,0 +1,18 @@
+# Tests for 00-core.ys. Each test file returns check(...) of expect/near
+# results; any non-nil result is a failure message.
+
+s0 =:: {"seed": 42}
+r1 =: roll(s0)
+r2 =: roll(s0)
+
+=>: check(
+  expect("clamp low" clamp(-1 0 10) 0)
+  expect("clamp high" clamp(11 0 10) 10)
+  expect("clamp mid" clamp(5 0 10) 5)
+  expect("hit? overlap" hit?({"x" 0 "y" 0 "w" 10 "h" 10} {"x" 5 "y" 5 "w" 10 "h" 10}) true)
+  expect("hit? apart" hit?({"x" 0 "y" 0 "w" 10 "h" 10} {"x" 10 "y" 0 "w" 10 "h" 10}) false)
+  expect("roll is deterministic" r1 r2)
+  expect("roll advances the seed" (r1.1.seed != 42) true)
+  expect("roll in [0,1)" ((r1.0 >= 0) && (r1.0 < 1)) true)
+  expect("fx" fx({"a" 1} {"log" "x"}) {"__state" {"a" 1} "__fx" [{"log" "x"}]})
+  near("near tolerates rounding" (0.1 + 0.2) 0.3))

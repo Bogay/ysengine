@@ -583,6 +583,7 @@ mod tests {
     /// bad-* ones are reported without stopping the game from loading.
     #[test]
     fn defshader_cases() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
