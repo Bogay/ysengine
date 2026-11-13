@@ -249,7 +249,8 @@ impl App {
         self.dev.frame();
         let scale = gpu::viewport(size, logical)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
-        w.gpu.hud = self.dev.hud(&self.game.state, self.game.tick, &self.game.view, logical, scale, ui);
+        let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
+        w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, &self.game.view, logical, scale, ui);
         let problems = w.gpu.render(
             &view,
             size,
@@ -486,6 +487,7 @@ fn run_window(args: Args) -> Result<()> {
         reported_error: None,
         dev: Default::default(),
     };
+    app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -554,7 +556,7 @@ fn shot(args: Args) -> Result<()> {
         println!("{} updates in {:.2?} ({:.1} ms/update)", game.tick, el, el.as_secs_f64() * 1000.0 / game.tick as f64);
     }
     if let Some(p) = &args.state {
-        std::fs::write(p, serde_json::to_string_pretty(&game.state)?)?;
+        std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
     save(&mut gpu, &game, &out)
 }

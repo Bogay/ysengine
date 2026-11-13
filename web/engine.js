@@ -1,6 +1,7 @@
 // The browser side of GAY Engine: the same protocol as src/game.rs (prelude +
-// main.ys + driver loaded into one persistent YS runtime, then small
-// init/update snippets), with a Canvas 2D renderer instead of wgpu.
+// main.ys + driver loaded into one persistent YS runtime, then direct calls to
+// the driver's engine-start/engine-tick), with a Canvas 2D renderer instead
+// of wgpu. The state stays in the runtime between ticks, as in src/game.rs.
 
 import { GameAudio } from './audio.js';
 
@@ -36,13 +37,6 @@ export function cssColor(v, fallback = 'white') {
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
 }
 
-// Added after src/driver.ys. The page calls these directly with JSON
-// arguments instead of compiling a YS snippet per tick like src/game.rs does.
-const WEB_DRIVER = `
-defn engine-start(env): engine-step(init(env))
-defn engine-tick(s input): engine-step(update(s input))
-`;
-
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -55,7 +49,7 @@ export class Game {
     this.data = {};
     this.ctx = canvas.getContext('2d');
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
-    this.state = null;
+    this.hasState = false;   // the state itself lives in YS: see getState()
     this.view = [];
     this.tick = 0;
     this.error = null;
@@ -135,7 +129,7 @@ export class Game {
     const body = text.replace(/^﻿?\s*!ys[^\n]*\n/, '');
     const offset = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
     const t0 = performance.now();
-    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}\n${this.driver}\n${WEB_DRIVER}\n=>: nil\n`);
+    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}\n${this.driver}\n=>: nil\n`);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
       this.error = fixLines(r.error, offset);
@@ -153,8 +147,8 @@ export class Game {
     if (!this.error) await this.loadFonts();
     this.canvas.width = this.config.width;
     this.canvas.height = this.config.height;
-    if (keepState && this.state !== null && !this.error) {
-      await this.step('engine-step', [this.state], 'view');
+    if (keepState && this.hasState && !this.error) {
+      await this.step('engine-redraw', [], 'view');
     } else if (!this.error) {
       await this.startNow();
     }
@@ -174,14 +168,26 @@ export class Game {
     this.render();
   }
 
-  /** Call a driver function (see WEB_DRIVER) and take state, view and fx. */
+  /** The current state, fetched from the runtime (a JSON round trip). */
+  async getState() {
+    if (!this.hasState) return null;
+    const r = await this.ys.call('engine-get-state');
+    return r.error ? null : r.data;
+  }
+
+  /** Call a driver function (see src/driver.ys) and take the view and fx. */
   async step(fn, args, what) {
     const t0 = performance.now();
     const r = await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
+    this.take(r, what);
+  }
+
+  /** Take the {view, fx} a driver step returned. */
+  take(r, what) {
     if (r.error) { this.error = `${what}(): ${r.error}`; return; }
     const d = r.data || {};
-    this.state = d.state ?? null;
+    this.hasState = true;
     this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
     for (const fx of d.fx || []) this.effect(fx);
   }
@@ -205,9 +211,9 @@ export class Game {
   }
 
   async update(dt) {
-    if (this.error || this.state === null) return;
+    if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
-    await this.step('engine-tick', [this.state, input], 'update');
+    await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
   }
 

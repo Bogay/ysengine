@@ -25,7 +25,9 @@ pub const HISTORY: usize = 600;
 
 /// The state after one update, and what produced it.
 pub struct Snapshot {
-    pub state: Value,
+    /// Id of the state kept inside YS (see `Game::keep`); the state itself
+    /// never crosses the boundary unless the overlay shows it.
+    pub kept: u64,
     pub tick: u64,
     /// The input that led to this state (None for the state from init).
     pub input: Option<Value>,
@@ -54,6 +56,7 @@ pub struct Devtools {
     /// Pretty-printed state, cached by (tick, restores so far).
     lines: Vec<String>,
     lines_key: Option<(u64, u64)>,
+    lines_at: Option<Instant>,
     restores: u64,
 }
 
@@ -126,10 +129,19 @@ impl Devtools {
         self.history.get(to)
     }
 
+    /// Whether the overlay's state view is out of date. Fetching the state
+    /// costs a JSON round trip, so while running it refreshes 4 times a
+    /// second at most; while paused it follows every step.
+    pub fn wants_state(&self, tick: u64) -> bool {
+        self.overlay
+            && self.lines_key != Some((tick, self.restores))
+            && (self.paused || self.lines_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)))
+    }
+
     /// Draw commands for the overlay and pause bar, in logical pixels.
     /// `scale` is physical pixels per logical pixel, and `ui` the size of
     /// one font pixel in physical pixels.
-    pub fn hud(&mut self, state: &Value, tick: u64, view: &[Value], logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
+    pub fn hud(&mut self, state: Option<&Value>, tick: u64, view: &[Value], logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
         let mut out = Vec::new();
         if !self.overlay && !self.paused {
             return out;
@@ -156,10 +168,10 @@ impl Devtools {
             }
 
             // State view on the right half.
-            let key = (tick, self.restores);
-            if self.lines_key != Some(key) {
+            if let Some(state) = state {
                 self.lines = pretty(state, 4000);
-                self.lines_key = Some(key);
+                self.lines_key = Some((tick, self.restores));
+                self.lines_at = Some(Instant::now());
             }
             // As wide as the longest line, up to 60 columns or half the canvas.
             let widest = self.lines.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(28);
@@ -306,7 +318,13 @@ impl App {
     /// Snapshot the state after init or an update.
     pub(crate) fn dev_snapshot(&mut self, input: Option<Value>) {
         let rec_len = self.record.as_mut().and_then(|f| f.stream_position().ok());
-        self.dev.push(Snapshot { state: self.game.state.clone(), tick: self.game.tick, input, rec_len });
+        let kept = match input {
+            // update() kept the new state as part of its call.
+            Some(_) => self.game.last_kept,
+            None => self.game.keep(),
+        };
+        let Some(kept) = kept else { return };
+        self.dev.push(Snapshot { kept, tick: self.game.tick, input, rec_len });
     }
 
     /// Handle a key for the dev tools. Returns true when the game must not
@@ -370,8 +388,8 @@ impl App {
                 _ => 0,
             };
             if let Some(s) = self.dev.scrub(delta) {
-                let (state, tick) = (s.state.clone(), s.tick);
-                self.game.restore(state, tick);
+                let (kept, tick) = (s.kept, s.tick);
+                self.game.restore(kept, tick);
             }
         }
         true // the game sees no keys while paused
@@ -379,6 +397,9 @@ impl App {
 
     fn dev_resume(&mut self) {
         let r = self.dev.resume();
+        if let Some(s) = self.dev.history.back() {
+            self.game.forget_after(s.kept);
+        }
         if !r.dropped.is_empty() {
             if let Some(q) = &mut self.replay {
                 // Feed the skipped inputs again, so the replay goes on as recorded.
@@ -405,7 +426,7 @@ mod tests {
     use super::*;
 
     fn snap(tick: u64) -> Snapshot {
-        Snapshot { state: json!({"t": tick}), tick, input: Some(json!({"tick": tick})), rec_len: Some(tick * 10) }
+        Snapshot { kept: tick, tick, input: Some(json!({"tick": tick})), rec_len: Some(tick * 10) }
     }
 
     #[test]

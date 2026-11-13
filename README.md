@@ -12,7 +12,8 @@ update(state input)  -> state   or   fx(state effect...)
 view(state)          -> [draw commands]
 ```
 
-Everything crosses the boundary as JSON, through the stock `libys` shared library.
+Input, draw commands and effects cross the boundary as JSON, through the stock
+`libys` shared library. The state stays inside the YS runtime between ticks.
 
 ```
 ┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
@@ -350,19 +351,21 @@ recording carries the slots it started with. Time-travel debugging can be built 
 
 `libys` exposes one function: `load_ys_to_json(source) -> json`. Definitions
 persist between calls in the same process. So the engine compiles
-`prelude + main.ys + driver` once (and again on hot reload). Each tick it then sends only
-a small program:
+`prelude + main.ys + driver` once (and again on hot reload). The state never
+leaves YS: `src/driver.ys` keeps it in an atom, `engine-current`. Each tick the
+engine sends only the input, and gets back the view and the effects:
 
 ```yaml
 !ys-0
-engine-state =:: {"hp": 12, ...}      # JSON is valid YAML, so state goes in as data
-engine-input =:: {"pressed": {...}}
-=>: engine-step(update(engine-state engine-input))
+engine-input =:: {"dt": 0.016, "pressed": {...}}
+=>: engine-tick(engine-input)        # update, keep the new state, return {view, fx}
 ```
 
-Measured costs with Linux x86_64 and libys 0.3.7: Pong uses about 8–10 ms per tick
-(fine at 60 Hz), and a Delve turn takes about 15 ms. The cost is mostly JSON/YAML
-encoding of the state, so it grows with the size of the state.
+So a tick costs about the same whatever the size of the state: about 5 ms with
+Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
+program. A big `view` still costs time, since every draw command crosses as JSON.
+The engine reads the state back only when it needs it (`shot --state`).
+`docs/performance.md` has the measurements.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
@@ -387,4 +390,3 @@ encoding of the state, so it grows with the size of the state.
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
   (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.
-- Faster boundary: a persistent `call(fn, json)` entry point instead of re-parsing state.

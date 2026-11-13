@@ -6,13 +6,16 @@
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
-//! All data crosses the boundary as JSON. The engine owns time, input,
+//! Input, the view and effects cross the boundary as JSON. The state stays in
+//! the YS runtime between ticks (`engine-current` in driver.ys) and is only
+//! fetched when the engine asks for it. The engine owns time, input,
 //! randomness seeds, rendering and effects; the game is pure functions.
 
 use crate::save::{self, Saves};
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -54,7 +57,17 @@ pub struct Game {
     main_path: PathBuf,
     mtime: Option<SystemTime>,
     pub config: Config,
-    pub state: Value,
+    /// The state as last fetched from YS; None when it is stale or unknown.
+    state_cache: Option<Value>,
+    /// init() has produced a state (so a hot reload keeps it).
+    has_state: bool,
+    /// How many states to keep inside YS for time travel (0: none). When
+    /// set, each update keeps its new state; `last_kept` is its id.
+    pub history: usize,
+    /// Ids of the kept states, oldest first.
+    kept: VecDeque<u64>,
+    next_keep: u64,
+    pub last_kept: Option<u64>,
     pub view: Vec<Value>,
     /// Shaders registered by `defshader`: {name: {wgsl, params}}.
     pub shaders: Value,
@@ -80,7 +93,12 @@ impl Game {
             main_path,
             mtime: None,
             config: Config::from_json(&Value::Null),
-            state: Value::Null,
+            state_cache: None,
+            has_state: false,
+            history: 0,
+            kept: VecDeque::new(),
+            next_keep: 0,
+            last_kept: None,
             view: Vec::new(),
             shaders: Value::Null,
             error: None,
@@ -167,7 +185,7 @@ impl Game {
             "saves": self.saves.slots,
             "data": self.data,
         });
-        let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-step(init(engine-env))\n");
+        let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         match self.run_step(&src, "init") {
             // Only save effects are honoured from init (the web build applies
             // all of them; saves must match so both keep the same slots).
@@ -183,13 +201,18 @@ impl Game {
         if self.error.is_some() {
             return Vec::new();
         }
-        let src = format!(
-            "!ys-0\nengine-state =:: {}\nengine-input =:: {}\n=>: engine-step(update(engine-state engine-input))\n",
-            self.state, input
-        );
+        let keep = (self.history > 0).then_some(self.next_keep);
+        let call = match keep {
+            Some(id) => format!("engine-keep({id} {} engine-tick(engine-input))", self.to_forget()),
+            None => "engine-tick(engine-input)".to_string(),
+        };
+        let src = format!("!ys-0\nengine-input =:: {input}\n=>: {call}\n");
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
+                if let Some(id) = keep {
+                    self.kept_now(id);
+                }
                 self.apply_saves(fx)
             }
             Err(e) => {
@@ -216,7 +239,8 @@ impl Game {
         let r = self.ys.eval(src);
         self.ys_time = started.elapsed();
         let mut r = r.map_err(|e| YsError(format!("{what}(): {e}")))?;
-        self.state = r.get_mut("state").map(Value::take).unwrap_or(Value::Null);
+        self.state_cache = None;
+        self.has_state = true;
         self.view = match r.get_mut("view").map(Value::take) {
             Some(Value::Array(a)) => a,
             Some(Value::Null) | None => Vec::new(),
@@ -234,7 +258,7 @@ impl Game {
         if mtime(&self.main_path) == self.mtime {
             return false;
         }
-        let had_state = !self.state.is_null();
+        let had_state = self.has_state;
         if let Err(e) = self.load_source() {
             self.error = Some(e.to_string());
             return true;
@@ -242,7 +266,9 @@ impl Game {
         if self.error.is_none() {
             if had_state {
                 // Re-render the kept state with the new view().
-                self.rerender();
+                if let Err(e) = self.run_step("!ys-0\n=>: engine-redraw()\n", "view") {
+                    self.error = Some(e.0);
+                }
             } else {
                 self.start();
             }
@@ -255,17 +281,85 @@ impl Game {
         self.ys.eval(src)
     }
 
-    /// Go back to an earlier state (time travel): set it and tick, and
-    /// render it with view(). No effects run.
-    pub fn restore(&mut self, state: Value, tick: u64) {
-        self.state = state;
-        self.tick = tick;
-        self.rerender();
+    /// The current game state. It lives in YS, so this costs a JSON round
+    /// trip the first time after each tick; avoid calling it every frame.
+    pub fn state(&mut self) -> &Value {
+        if self.state_cache.is_none() {
+            let v = if self.has_state {
+                self.ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap_or_else(|e| {
+                    eprintln!("reading state: {e}");
+                    Value::Null
+                })
+            } else {
+                Value::Null
+            };
+            self.state_cache = Some(v);
+        }
+        self.state_cache.as_ref().unwrap()
     }
 
-    fn rerender(&mut self) {
-        let src = format!("!ys-0\nengine-s =:: {}\n=>: engine-step(engine-s)\n", self.state);
-        if let Err(e) = self.run_step(&src, "view") {
+    /// Replace the state (and redraw it with view()), e.g. to resume from a
+    /// saved or earlier state.
+    #[allow(dead_code)] // for tools that load states; time travel uses kept states
+    pub fn set_state(&mut self, state: &Value) -> Result<(), YsError> {
+        // json/load reads a big state about 3x faster than a YS literal.
+        let text = serde_json::to_string(&state.to_string()).expect("a string serializes");
+        let src = format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({text}))\n");
+        self.run_step(&src, "view").map(|_| ())
+    }
+
+    /// Keep the current state inside YS for time travel, and return its id.
+    /// Only the last `history` kept states are held. update() does this as
+    /// part of its own call when `history` is not 0, so it costs nothing extra.
+    pub fn keep(&mut self) -> Option<u64> {
+        let id = self.next_keep;
+        let src = format!("!ys-0\n=>: engine-keep({id} {} nil)\n", self.to_forget());
+        match self.ys.eval(&src) {
+            Ok(_) => {
+                self.kept_now(id);
+                Some(id)
+            }
+            Err(e) => {
+                eprintln!("keeping state: {e}");
+                None
+            }
+        }
+    }
+
+    /// The kept id that falls out (as a YS literal) when one more is kept.
+    fn to_forget(&self) -> String {
+        match self.kept.front() {
+            Some(old) if self.kept.len() >= self.history.max(1) => old.to_string(),
+            _ => "nil".into(),
+        }
+    }
+
+    fn kept_now(&mut self, id: u64) {
+        if self.kept.len() >= self.history.max(1) {
+            self.kept.pop_front();
+        }
+        self.kept.push_back(id);
+        self.next_keep = id + 1;
+        self.last_kept = Some(id);
+    }
+
+    /// Forget the kept states after `id` (time travel resumed from it).
+    pub fn forget_after(&mut self, id: u64) {
+        let Some(pos) = self.kept.iter().position(|&k| k == id) else { return };
+        let gone: Vec<String> = self.kept.drain(pos + 1..).map(|k| k.to_string()).collect();
+        if !gone.is_empty() {
+            let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
+            if let Err(e) = self.ys.eval(&src) {
+                eprintln!("forgetting kept states: {e}");
+            }
+        }
+    }
+
+    /// Go back to a kept state (time travel): make it current, set the tick,
+    /// and render it with view(). No effects run.
+    pub fn restore(&mut self, kept: u64, tick: u64) {
+        self.tick = tick;
+        if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({kept})\n"), "view") {
             self.error = Some(e.0);
         }
     }
@@ -386,14 +480,72 @@ mod tests {
         let saves = Saves::memory(json!({"main": {"n": 2}}).as_object().unwrap().clone());
         let mut game = Game::open(&dir, 1, saves).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
-        assert_eq!(game.state["n"], 2);
-        assert_eq!(game.state["items"]["sword"]["dmg"], 3);
+        assert_eq!(game.state()["n"], 2);
+        assert_eq!(game.state()["items"]["sword"]["dmg"], 3);
         let fx = game.update(&json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert!(fx.is_empty(), "save effects are handled by Game: {fx:?}");
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
-        assert_eq!(game.state["n"], 3);
+        assert_eq!(game.state()["n"], 3);
+    }
+
+    /// The state stays in YS between ticks: state() fetches it once per
+    /// tick, set_state() replaces it, and a failing update keeps the old one.
+    #[test]
+    fn state_stays_in_ys() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        let input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        assert_eq!(game.state()["n"], 0);
+        game.update(&input);
+        game.update(&input);
+        assert_eq!(game.state()["n"], 2);
+        game.set_state(&json!({"seed": 1, "n": 40})).unwrap();
+        game.update(&input);
+        assert_eq!(game.state()["n"], 41);
+        game.set_state(&json!({"seed": 1, "n": null})).unwrap();
+        game.update(&input);
+        assert!(game.error.is_some());
+        assert_eq!(game.state()["n"], Value::Null);
+    }
+
+    /// Time travel keeps states inside YS: update() keeps each new state,
+    /// restore() goes back to one, and forget_after() drops the later ones.
+    #[test]
+    fn kept_states_for_time_travel() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        game.history = 3;
+        let input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        let first = game.keep().unwrap();
+        let mut ids = vec![first];
+        for _ in 0..4 {
+            game.update(&input);
+            ids.push(game.last_kept.unwrap());
+        }
+        assert_eq!(game.state()["n"], 4);
+        // Only the last 3 are kept.
+        assert_eq!(game.kept, VecDeque::from(ids[2..].to_vec()));
+        game.restore(ids[2], 2);
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["n"], 2);
+        game.forget_after(ids[2]);
+        assert_eq!(game.kept, VecDeque::from(vec![ids[2]]));
+        game.update(&input);
+        assert_eq!(game.state()["n"], 3);
+        game.restore(ids[3], 3); // forgotten
+        assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
     }
 
     /// Replays the Delve demo through libys (skipped when libys is absent).
@@ -414,10 +566,10 @@ mod tests {
             game.update(&serde_json::from_str(l).unwrap());
         }
         assert!(game.error.is_none(), "{:?}", game.error);
-        assert_eq!(game.state["mode"], "dead");
-        assert_eq!(game.state["level"], 2);
-        assert_eq!(game.state["gold"], 53);
-        assert_eq!(game.state["kills"], 8);
+        assert_eq!(game.state()["mode"], "dead");
+        assert_eq!(game.state()["level"], 2);
+        assert_eq!(game.state()["gold"], 53);
+        assert_eq!(game.state()["kills"], 8);
     }
 
     /// Time travel: restoring an earlier state and feeding the same inputs
@@ -436,22 +588,89 @@ mod tests {
         let inputs: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
         let mut game = Game::open(&dir, head["seed"].as_u64().unwrap(), Saves::default()).unwrap();
         let mid = inputs.len() / 2;
+        game.history = inputs.len() + 1;
         let mut saved = None;
         for (i, inp) in inputs.iter().enumerate() {
             if i == mid {
-                saved = Some((game.state.clone(), game.tick, game.view.clone()));
+                saved = Some((game.keep().unwrap(), game.tick, game.view.clone()));
             }
             game.update(inp);
         }
-        let end = game.state.clone();
-        let (state, tick, view) = saved.unwrap();
-        game.restore(state, tick);
+        let end = game.state().clone();
+        let (kept, tick, view) = saved.unwrap();
+        game.restore(kept, tick);
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.tick, tick);
         assert_eq!(game.view, view, "restore renders the restored state");
         for inp in &inputs[mid..] {
             game.update(inp);
         }
-        assert_eq!(game.state, end);
+        assert_eq!(*game.state(), end);
+    }
+}
+
+/// `cargo test --release boundary_bench -- --ignored --nocapture` measures
+/// what one tick costs at the JSON boundary as the state grows, for the old
+/// way (state sent in and out as a YS literal every tick), json/load, and the
+/// state kept in YS as now. Numbers are in docs/performance.md.
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use std::time::Instant;
+
+    fn big_state(n: usize) -> Value {
+        let ents: Vec<Value> = (0..n)
+            .map(|i| json!({"x": i as f64 * 1.5, "y": 2.0, "vx": 1.0, "vy": -1.0, "hp": 10, "kind": "slime"}))
+            .collect();
+        json!({"tick": 0, "seed": 1, "ents": ents})
+    }
+
+    fn ms(reps: u32, mut f: impl FnMut()) -> f64 {
+        let t = Instant::now();
+        for _ in 0..reps {
+            f();
+        }
+        t.elapsed().as_secs_f64() * 1000.0 / reps as f64
+    }
+
+    #[test]
+    #[ignore]
+    fn boundary_bench() {
+        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ys = Ys::open().unwrap();
+        let game = "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): vector()\n";
+        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n")).unwrap();
+        let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+        let tick = format!("!ys-0\nengine-input =:: {input}\n=>: engine-tick(engine-input)\n");
+        let reps = 20;
+        eprintln!("entities  state bytes  literal ms  json/load ms  resident ms  view-of-n ms");
+        for n in [10usize, 100, 1000, 5000] {
+            let st = big_state(n);
+            let quoted = serde_json::to_string(&st.to_string()).unwrap();
+            let mut s = st.clone();
+            let literal = ms(reps, || {
+                let src = format!("!ys-0\nengine-s =:: {s}\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n");
+                ys.eval(&src).unwrap();
+                s = ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap();
+            });
+            let mut s = st.clone();
+            let load = ms(reps, || {
+                let q = serde_json::to_string(&s.to_string()).unwrap();
+                let src = format!("!ys-0\nengine-s =: ys::v0::json/load({q})\nengine-i =:: {input}\n=>: engine-step(update(engine-s engine-i))\n");
+                ys.eval(&src).unwrap();
+                s = ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap();
+            });
+            ys.eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n")).unwrap();
+            let resident = ms(reps, || {
+                ys.eval(&tick).unwrap();
+            });
+            ys.eval("!ys-0\ndefn view(s): mapv(fn([e] {\"rect\" [e.x e.y 4 4] \"color\" \"red\"}) s.ents)\n=>: nil\n").unwrap();
+            let view = ms(reps, || {
+                ys.eval(&tick).unwrap();
+            });
+            ys.eval("!ys-0\ndefn view(s): vector()\n=>: nil\n").unwrap();
+            let bytes = st.to_string().len();
+            eprintln!("{n:8}  {bytes:11}  {literal:10.1}  {load:12.1}  {resident:11.1}  {view:12.1}");
+        }
     }
 }
