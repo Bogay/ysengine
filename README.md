@@ -60,6 +60,7 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
   `games/delve/demo.jsonl` is a recorded playthrough:
   `gay-engine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
+- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 
 ## The game API
@@ -116,7 +117,46 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y`, `size` (multiples of the 8px font), `color`, `align` (`left`/`center`/`right`) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
+
+### Sprite sheets
+
+A sheet is `assets/<name>.png` plus `assets/<name>.atlas.json`, which names
+parts of the image:
+
+```json
+{"regions": {
+  "idle":   {"rect": [0, 0, 16, 16], "pivot": [0.5, 1]},
+  "run-1":  {"rect": [16, 0, 16, 16], "pivot": [0.5, 1]},
+  "coin-1": [0, 16, 16, 16]
+}}
+```
+
+A region is `[x y w h]` in pixels of the image, or a map with `rect` and an
+optional `pivot`. Draw one with `region:`:
+
+```yaml
+- sprite: sheet
+  region: run-1
+  x:: s.x          # where the pivot lands
+  y:: s.y
+  w: 64            # default: the region's size
+  h: 64
+  flip-x:: s.facing < 0
+```
+
+- `pivot: [px py]` is a point in 0..1 of the drawn size: `[0.5, 1]` is the
+  bottom centre. With a pivot, `x y` is where that point lands and `rot` turns
+  around it. A command's `pivot` overrides the region's. Without either,
+  `x y` is the top-left corner and `rot` turns around the centre, as before.
+- `flip-x` / `flip-y` mirror the image around its pivot, so the pivot stays on
+  the same pixel of the art (a character turning around keeps its feet in place).
+- Without `region`, the whole image is drawn. Sprites are sampled with nearest
+  filtering, so pixel art stays sharp when scaled.
+- The desktop engine reads changed PNG and atlas files again when `main.ys`
+  hot-reloads. The browser keeps the ones it loaded until the game is reopened.
+- The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
+  over regions. `games/sprites` shows all of this.
 
 ### Shaders: `defshader`
 
@@ -171,6 +211,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys (`input-actions`, `input-axis`, `bind-key`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
+- [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 
 `defshader` is described above.
 

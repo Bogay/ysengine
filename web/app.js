@@ -52,6 +52,7 @@ const ABOUT = {
   snake: 'Arrow keys steer, edges wrap, space restarts. Try :set assoc(S "step" 0.05) in the REPL.',
   pong: 'Up/down (or W/S) move your paddle, space serves. First to 5 wins.',
   delve: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.',
+  sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
   glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
 };
 

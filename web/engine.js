@@ -51,6 +51,7 @@ export class Game {
     this.tick = 0;
     this.error = null;
     this.sprites = new Map();
+    this.atlases = new Map();
     this.held = {}; this.pressed = {}; this.released = {};
     this.mouse = { x: 0, y: 0, down: false, pressed: false };
     this.running = false;
@@ -203,6 +204,30 @@ export class Game {
     return s.complete && s.naturalWidth ? s : null;
   }
 
+  /** The parsed regions of assets/<name>.atlas.json: a Map, null while
+   *  loading, or an Error. Same format as parse_atlas in src/draw.rs. */
+  atlas(name) {
+    if (!this.atlases.has(name)) {
+      this.atlases.set(name, null);
+      fetch(new URL(`assets/${name}.atlas.json`, this.gameUrl))
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`assets/${name}.atlas.json: ${r.status}`))))
+        .then((a) => {
+          if (!a || typeof a.regions !== 'object') throw new Error(`${name}.atlas.json needs a "regions" map`);
+          const m = new Map();
+          for (const [k, r] of Object.entries(a.regions)) {
+            const rect = Array.isArray(r) ? r : r.rect;
+            if (!Array.isArray(rect) || rect.length !== 4) throw new Error(`region ${k} needs [x y w h]`);
+            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null });
+          }
+          return m;
+        })
+        .catch((e) => { this.log?.(`sprite ${name}: ${e.message}`); return e; })
+        .then((v) => { this.atlases.set(name, v); this.render(); });
+    }
+    const a = this.atlases.get(name);
+    return a instanceof Map ? a : null;
+  }
+
   render() {
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -252,10 +277,26 @@ export class Game {
       this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
     } else if (cmd.sprite) {
       const img = this.sprite(cmd.sprite);
-      if (img) {
-        const [x, y, w, h] = [cmd.x ?? 0, cmd.y ?? 0, cmd.w ?? img.naturalWidth, cmd.h ?? img.naturalHeight];
-        rotate(x, y, w, h);
-        ctx.drawImage(img, x, y, w, h);
+      let region = { rect: [0, 0, img?.naturalWidth, img?.naturalHeight], pivot: null };
+      if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
+      if (img && region) {
+        const [sx, sy, sw, sh] = region.rect;
+        const [w, h] = [cmd.w ?? sw, cmd.h ?? sh];
+        const [fx, fy] = [!!cmd['flip-x'], !!cmd['flip-y']];
+        let [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
+        // Same placement as src/draw.rs: x y is where the pivot lands, and
+        // flipping mirrors around the pivot. No pivot: x y is the top-left
+        // corner and rot turns around the centre.
+        let [px, py] = cmd.pivot ?? region.pivot ?? [0.5, 0.5];
+        if (!(cmd.pivot ?? region.pivot)) { x += w / 2; y += h / 2; }
+        if (fx) px = 1 - px;
+        if (fy) py = 1 - py;
+        ctx.translate(x, y);
+        if (cmd.rot) ctx.rotate(cmd.rot);
+        ctx.translate(-px * w + w / 2, -py * h + h / 2);
+        ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
     }
     ctx.restore();

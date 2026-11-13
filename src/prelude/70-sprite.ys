@@ -1,0 +1,58 @@
+# ---- sprite: frame animation over named atlas regions ----
+# An animation is a map of region names and timing:
+#   {"frames" ["run-1" "run-2" "run-3"] "fps" 10}          (loops by default)
+#   {"frames" ["hit-1" "hit-2"] "durations" [0.05 0.3] "loop" false}
+# A player is a map kept in the game state: {"name" "run" "t" 0}.
+# Times are in seconds of game time (sum input.dt), or in turns for a
+# turn-based game that steps by 1.
+
+# Seconds each frame shows, one per frame.
+defn anim-durations(anim):
+  if contains?(anim "durations"):
+    vec: get(anim "durations")
+    vec: repeat(count(get(anim "frames" [])) (1.0 / get(anim "fps" 10)))
+
+# Total seconds one pass of the animation takes.
+defn anim-length(anim):
+  reduce: + 0 anim-durations(anim)
+
+# Index of the frame showing at time t. Looping animations wrap around;
+# the others hold their last frame.
+defn anim-index(anim t):
+  n =: count(get(anim "frames" []))
+  total =: anim-length(anim)
+  looping =: get(anim "loop" true)
+  i =:
+    cond:
+      (n == 0) || (total <= 0): 0
+      contains?(anim "durations"):
+        count: filter(partial(>= if(looping mod(t total) t)) reductions(+ anim-durations(anim)))
+      # Count whole frames with fps, so float sums don't make frames drift.
+      looping: mod(int(Math/floor(t * get(anim "fps" 10))) n)
+      else: int(Math/floor(t * get(anim "fps" 10)))
+  =>: max(0 min(i (n - 1)))
+
+# Name of the frame (atlas region) showing at time t.
+defn anim-frame(anim t):
+  get: get(anim "frames" []) anim-index(anim t)
+
+# True once a non-looping animation has played to its end.
+defn anim-done?(anim t):
+  not(get(anim "loop" true)) && (t >= anim-length(anim))
+
+# Switch a player to the named animation. Playing the one that is already
+# on keeps its time, so calling this every update doesn't restart it.
+defn anim-play(player name):
+  if (get(player "name") == name):
+    then: player
+    else: hash-map("name" name "t" 0)
+
+# Advance a player's time by dt.
+defn anim-step(player dt):
+  assoc: player "t" (get(player "t" 0) + dt)
+
+# The region to draw for a player, given a map of animations by name:
+#   - sprite: hero
+#     region:: anim-region(hero-anims s.anim)
+defn anim-region(anims player):
+  anim-frame: get(anims get(player "name")) get(player "t" 0)
