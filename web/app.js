@@ -62,7 +62,7 @@ async function openGame(name) {
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
-  game = new Game({ ys, canvas, gameUrl, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
+  game = new Game({ ys, canvas, gameUrl, name, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
   window.game = game;
   await game.init();
   print(`loading ${name}…`, 'log');

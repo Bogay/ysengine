@@ -2,6 +2,7 @@
 
 # SNAKE: eat the dots and don't bite yourself. The arrow keys (or WASD) steer,
 # and the edges wrap around. Space starts a new game after a crash.
+# The best score is kept in a save slot between runs.
 #
 # Things to try in the browser REPL:
 #   S.snake.count()                how long the snake is
@@ -23,6 +24,7 @@ defn config()::
 defn init(env):
   place-food::
     seed:: env.seed
+    best:: load-save(env {"best" 0}).best
     snake: [[10, 7], [9, 7], [8, 7]]
     dir: [1, 0]
     next: [1, 0]
@@ -49,7 +51,7 @@ defn place-food(s):
 defn update(s in):
   cond:
     s.mode == 'over':
-      if action-pressed?(in snake-binds(s) "confirm"): init(s) s
+      if action-pressed?(in snake-binds(s) "confirm"): merge(init(s) {"best" s.best}) s
     else: advance(steer(s in) in.dt)
 
 # A state from before binds existed (hot reload keeps the state) uses the defaults.
@@ -80,8 +82,7 @@ defn move(s):
   eat =: new == s.food
   body =: if(eat s.snake butlast(s.snake))
   cond:
-    contains?(set(body) new):
-      fx: assoc(s "mode" "over") hash-map("sound" "crash")
+    contains?(set(body) new): crash(s)
     eat:
       s2 =:
         merge s::
@@ -91,6 +92,13 @@ defn move(s):
       fx: place-food(s2) hash-map("sound" "eat")
     else:
       assoc: s "snake" vec(cons(new body))
+
+# A new best score goes into the save slot right away.
+defn crash(s):
+  over =: assoc(s "mode" "over")
+  if s.score > s.best:
+    fx: assoc(over "best" s.score) hash-map("sound" "crash") save-effect({"best" s.score})
+    fx: over hash-map("sound" "crash")
 
 #----------------------------------------------------------------------- view
 
@@ -117,9 +125,9 @@ defn hud(s)::
   y:: (ROWS * CELL) + 12
   size: 2
   color: '#7be08a'
-- text:: if((s.mode == 'over') 'CRASH! SPACE TO RESTART' '')
+- text:: if((s.mode == 'over') 'CRASH! SPACE TO RESTART' "BEST $(s.best)")
   x:: (COLS * CELL) - 12
   y:: (ROWS * CELL) + 16
   size: 1.5
   align: right
-  color: '#ff6a5c'
+  color:: if((s.mode == 'over') '#ff6a5c' '#4f9a5c')

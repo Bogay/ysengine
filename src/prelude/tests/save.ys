@@ -1,0 +1,33 @@
+# Tests for 80-save.ys.
+
+save-test-env =::
+  seed: 1
+  saves:
+    main: {best: 7, opts: {sound: false}}
+    slot2: {level: 3}
+  data:
+    levels: [{name: one}, {name: two}]
+
+save-test-defaults =::
+  best: 0
+  opts: {sound: true, music: true}
+  name: anon
+
+=>: check(
+  expect("save-effect default slot" save-effect({"best" 3}) {"save" {"best" 3} "slot" "main"})
+  expect("save-effect named slot" save-effect(5 "b") {"save" 5 "slot" "b"})
+  expect("save-effect nil deletes" save-effect(nil) {"save" nil "slot" "main"})
+  expect("save-game" save-game({"a" 1} {"best" 2})
+    {"__state" {"a" 1} "__fx" [{"save" {"best" 2} "slot" "main"}]})
+  expect("save-game slot" save-game({"a" 1} 9 "x")
+    {"__state" {"a" 1} "__fx" [{"save" 9 "slot" "x"}]})
+  expect("saved-data" saved-data(save-test-env) {"best" 7 "opts" {"sound" false}})
+  expect("saved-data slot" saved-data(save-test-env "slot2") {"level" 3})
+  expect("saved-data missing" saved-data(save-test-env "nope") nil)
+  expect("saved-data no saves" saved-data({"seed" 1}) nil)
+  expect("load-save merges" load-save(save-test-env save-test-defaults)
+    {"best" 7 "opts" {"sound" false "music" true} "name" "anon"})
+  expect("load-save no save" load-save({} save-test-defaults) save-test-defaults)
+  expect("load-save non-map save" load-save({"saves" {"main" 4}} 0) 4)
+  expect("game-data" game-data(save-test-env "levels") [{"name" "one"} {"name" "two"}])
+  expect("game-data missing" game-data(save-test-env "nope") nil))

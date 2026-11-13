@@ -1,0 +1,54 @@
+# save (`src/prelude/80-save.ys`)
+
+Save slots and read-only data files. The engine passes both to `init` in `env`:
+
+- `env.saves` is every save slot, `{slot: data}`. A slot is any JSON-able value.
+- `env.data` is every `data/<name>.json` in the game folder, `{name: data}`.
+
+A game saves by returning the `save` effect from `update`. Saves only reach
+the game through `init`, so keep what you need in the state (the snake sample
+keeps `best` there and saves it when it changes).
+
+## Helpers
+
+- `save-effect(data [slot])` is the effect `{"save" data "slot" slot}`. The slot
+  is `"main"` unless named. Saving `nil` deletes the slot. Combine it with other
+  effects: `fx(s save-effect({"best" 12}) {"sound" "yay"})`.
+- `save-game(state data [slot])` is `fx(state save-effect(data slot))`.
+- `saved-data(env [slot])` is what the slot held when the game started, or `nil`.
+- `load-save(env defaults [slot])` merges the saved slot over `defaults`. Nested
+  maps merge too and the saved value wins, so keys you add to the game later
+  still get their default in old saves. With no save it returns `defaults`.
+- `game-data(env name)` is `data/<name>.json`, or `nil`.
+
+```yaml
+defn init(env)::
+  seed:: env.seed
+  best:: load-save(env {"best" 0}).best
+  levels:: game-data(env "levels")
+
+defn update(s in):
+  if s.score > s.best:
+    save-game: assoc(s "best" s.score) {"best" s.score}
+    =>: s
+```
+
+## Where saves go
+
+| | Saves | Data files |
+|---|---|---|
+| `gay-engine run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json` |
+| `replay`, `shot` | the slots in the recording's header, or `shot --saves DIR`; never written | same |
+| browser | `localStorage["gay-engine:<game>:<slot>"]` | `data.json`, which `web/serve.py` and `web/build-artifact.sh` join from `data/*.json` |
+
+Slot names may use letters, digits, `-` and `_`. `run --record` stores the
+slots the game started with in the recording, so replays stay deterministic.
+`init` may return save effects too (for example to migrate an old save).
+
+A save slot that isn't valid JSON is skipped with a warning, so the game
+starts as if it had no save. Under `run` the file is moved to
+`<slot>.json.bad` first, so the next save doesn't overwrite it. A bad data
+file is an error, like a bad `main.ys`.
+Data files are read when `main.ys` loads (and on hot reload), and passed to the
+next `init`. Everything in `env.data` you copy into the state is sent across
+the YS boundary every tick, so copy only what you need.

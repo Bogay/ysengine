@@ -2,15 +2,17 @@
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE]
 //!   gay-engine replay <game-dir> <FILE>
-//!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json]
+//!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 
 mod draw;
 mod game;
 mod gpu;
+mod save;
 mod ys;
 
 use anyhow::{bail, Context, Result};
 use game::Game;
+use save::Saves;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
@@ -101,6 +103,8 @@ fn apply_effects(fx: &[Value], window: Option<&Window>) -> bool {
             if let Some(w) = window {
                 w.set_title(t);
             }
+        } else if e.get("save").is_some() {
+            // Game::update handles saves; nothing to do here.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -322,12 +326,14 @@ impl ApplicationHandler for App {
 
 //--------------------------------------------------------------- recording
 
-/// Recording format (JSON lines): first line {"seed": N}, then one input per update.
-fn read_recording(path: &Path) -> Result<(u64, VecDeque<Value>)> {
+/// Recording format (JSON lines): first line {"seed": N, "saves": {...}}, then
+/// one input per update. "saves" holds the save slots the game started with.
+fn read_recording(path: &Path) -> Result<(u64, Saves, VecDeque<Value>)> {
     let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let head: Value = serde_json::from_str(&lines.next().context("empty recording")??)?;
     let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
+    let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
     let mut inputs = VecDeque::new();
     for l in lines {
         let l = l?;
@@ -335,7 +341,7 @@ fn read_recording(path: &Path) -> Result<(u64, VecDeque<Value>)> {
             inputs.push_back(serde_json::from_str(&l).with_context(|| format!("bad input line: {l}"))?);
         }
     }
-    Ok((seed, inputs))
+    Ok((seed, saves, inputs))
 }
 
 //--------------------------------------------------------------------- CLI
@@ -350,14 +356,15 @@ struct Args {
     ticks: Option<u64>,
     at: Vec<u64>,
     state: Option<PathBuf>,
+    saves: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None };
     while let Some(flag) = it.next() {
         let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -367,6 +374,7 @@ fn parse_args() -> Result<Args> {
             "--out" => a.out = Some(val()?.into()),
             "--ticks" => a.ticks = Some(val()?.parse()?),
             "--state" => a.state = Some(val()?.into()),
+            "--saves" => a.saves = Some(val()?.into()),
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
             other => bail!("unknown argument {other}\n{usage}"),
@@ -390,20 +398,21 @@ fn main() -> Result<()> {
 }
 
 fn run_window(args: Args) -> Result<()> {
-    let (seed, replay) = match (&args.cmd[..], &args.input) {
+    let (seed, saves, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
-            let (s, q) = read_recording(p)?;
-            (s, Some(q))
+            let (s, saves, q) = read_recording(p)?;
+            (s, saves, Some(q))
         }
         ("replay", None) => bail!("replay needs a recording file"),
-        _ => (args.seed.unwrap_or_else(time_seed), None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, None),
     };
-    let game = Game::open(&args.dir, seed)?;
+    let start_saves = saves.slots.clone();
+    let game = Game::open(&args.dir, seed, saves)?;
     println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            writeln!(f, "{}", json!({"seed": seed}))?;
+            writeln!(f, "{}", json!({"seed": seed, "saves": start_saves}))?;
             Some(f)
         }
         None => None,
@@ -427,13 +436,16 @@ fn run_window(args: Args) -> Result<()> {
 
 /// Headless: run the game on recorded (or empty) input and save PNG frames.
 fn shot(args: Args) -> Result<()> {
-    let (seed, mut inputs) = match &args.input {
+    let (seed, mut saves, mut inputs) = match &args.input {
         Some(p) => read_recording(p)?,
-        None => (args.seed.unwrap_or(1), VecDeque::new()),
+        None => (args.seed.unwrap_or(1), Saves::default(), VecDeque::new()),
     };
     let seed = args.seed.unwrap_or(seed);
+    if let Some(d) = &args.saves {
+        saves = Saves::memory(Saves::read_dir(d)?);
+    }
     let out = args.out.clone().context("shot needs --out FILE.png")?;
-    let mut game = Game::open(&args.dir, seed)?;
+    let mut game = Game::open(&args.dir, seed, saves)?;
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
     let size = (game.config.width, game.config.height);

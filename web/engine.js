@@ -41,9 +41,16 @@ defn engine-start(env): engine-step(init(env))
 defn engine-tick(s input): engine-step(update(s input))
 `;
 
+// Save slots live in localStorage under "gay-engine:<game>:<slot>", the
+// browser's version of <game>/saves/<slot>.json. Storage can be missing or
+// full (private windows, sandboxed frames), so every access is guarded.
+const SAVE_PREFIX = 'gay-engine:';
+const SLOT_RE = /^[A-Za-z0-9_-]+$/;
+
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log }) {
-    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log });
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game' }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name });
+    this.data = {};
     this.ctx = canvas.getContext('2d');
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
     this.state = null;
@@ -62,6 +69,51 @@ export class Game {
   async init() {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
+    await this.loadData();
+  }
+
+  /** data/*.json, joined into one data.json by serve.py and build-artifact.sh. */
+  async loadData() {
+    try {
+      const r = await fetch(new URL('data.json', this.gameUrl));
+      // 404 means no data folder (a plain static host); anything else is worth a note.
+      if (!r.ok && r.status !== 404) this.log(`data.json: HTTP ${r.status} ${r.statusText}`);
+      this.data = r.ok ? await r.json() : {};
+    } catch (e) {
+      this.data = {};
+      this.log(`data.json: ${e.message}`);
+    }
+  }
+
+  /** Every save slot of this game, as {slot: data}. */
+  saves() {
+    const out = {};
+    const prefix = `${SAVE_PREFIX}${this.name}:`;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(prefix)) {
+          try { out[k.slice(prefix.length)] = JSON.parse(localStorage.getItem(k)); } catch {}
+        }
+      }
+    } catch {}
+    return out;
+  }
+
+  /** The "save" effect: write a slot, or delete it when the data is null. */
+  save(fx) {
+    const slot = fx.slot ?? 'main';
+    if (typeof slot !== 'string' || !SLOT_RE.test(slot)) {
+      this.log(`save: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
+      return;
+    }
+    const key = `${SAVE_PREFIX}${this.name}:${slot}`;
+    try {
+      if (fx.save == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(fx.save));
+    } catch (e) {
+      this.log(`save: ${e.message}`);
+    }
   }
 
   /** Run fn with nothing else touching the state. The update loop, reloads,
@@ -109,7 +161,10 @@ export class Game {
 
   async startNow(seed = 1) {
     this.tick = 0;
-    const env = { seed: seed % 2147483648, width: this.config.width, height: this.config.height };
+    const env = {
+      seed: seed % 2147483648, width: this.config.width, height: this.config.height,
+      saves: this.saves(), data: this.data,
+    };
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -130,6 +185,7 @@ export class Game {
     if ('log' in fx) this.log(String(fx.log));
     if ('sound' in fx) this.log(`sound: ${fx.sound}`);
     if ('title' in fx) document.title = fx.title;
+    if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
   }
 
