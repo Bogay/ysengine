@@ -1,0 +1,35 @@
+# Tests for 50-color.ys.
+
+defn color-error(c):
+  try color-rgba(c):
+    catch e: ex-message(e)
+
+=>: check(
+  expect("rgba of rrggbb" color-rgba("#ff8000") [255 128 0 1])
+  near("rgba of rrggbbaa" color-rgba("#00000080") [0 0 0 (128 / 255.0)])
+  expect("rgba of rgb" color-rgba("#f80") [255 136 0 1])
+  near("rgba of rgba" color-rgba("#f008") [255 0 0 (136 / 255.0)])
+  expect("rgba of uppercase" color-rgba("#FFaa00") [255 170 0 1])
+  near("rgba of a name" color-rgba("red") [229.5 51 51 1])
+  expect("rgba rejects junk" subs(color-error("#12") 0 20) "not a color -- \"#12\"")
+  expect("rgb" rgb(255 128 0) "#ff8000")
+  expect("rgb clamps and rounds" rgb(300 -5 127.6) "#ff0080")
+  expect("rgba with alpha" rgba(0 0 0 0.5) "#00000080")
+  expect("hsl red" hsl(0 1 0.5) "#ff0000")
+  expect("hsl green" hsl(120 1 0.5) "#00ff00")
+  expect("hsl blue" hsl(240 1 0.5) "#0000ff")
+  expect("hsl wraps hue" hsl(-240 1 0.5) "#00ff00")
+  expect("hsl gray" hsl(77 0 0.5) "#808080")
+  expect("hsl orange" hsl(30 1 0.5) "#ff8000")
+  expect("hsla" hsla(0 1 0.5 0) "#ff000000")
+  near("color-hsla of orange" color-hsla("#ff8000") [(60 * (128 / 255.0)) 1 0.5 1])
+  expect("hsla round trip" apply(hsla color-hsla("#3a7bd5")) "#3a7bd5")
+  expect("mix ends" vector(color-mix("#000000" "#ffffff" 0) color-mix("#000000" "#ffffff" 1)) ["#000000" "#ffffff"])
+  expect("mix middle" color-mix("#000000" "#ffffff" 0.5) "#808080")
+  expect("mix alpha" color-mix("#ff000000" "#ff0000" 0.5) "#ff000080")
+  expect("lighten" color-lighten("#000000" 0.5) "#808080")
+  expect("lighten keeps alpha" color-lighten("#00000080" 1) "#ffffff80")
+  expect("darken" color-darken("#ff8040" 0.5) "#804020")
+  expect("darken all the way" color-darken("white" 1) "#000000")
+  expect("alpha" color-alpha("#ff8000" 0.25) "#ff800040")
+  expect("alpha 1 drops the byte" color-alpha("#ff800040" 1) "#ff8000"))

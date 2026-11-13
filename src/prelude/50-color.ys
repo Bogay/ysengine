@@ -1,0 +1,102 @@
+# ---- color: build, blend and convert "#rrggbb" colors ----
+# Every function takes any color the engine draws ("#rgb", "#rgba",
+# "#rrggbb", "#rrggbbaa", or a name like "red") and returns a lowercase
+# "#rrggbb" string, or "#rrggbbaa" when it is not fully opaque.
+
+color-name-table =::
+  white: [1.0, 1.0, 1.0, 1]
+  black: [0.0, 0.0, 0.0, 1]
+  red: [0.9, 0.2, 0.2, 1]
+  green: [0.2, 0.8, 0.3, 1]
+  blue: [0.25, 0.45, 0.95, 1]
+  yellow: [0.95, 0.85, 0.2, 1]
+  gray: [0.5, 0.5, 0.5, 1]
+  grey: [0.5, 0.5, 0.5, 1]
+  transparent: [0.0, 0.0, 0.0, 0]
+
+color-hex-digits =: zipmap(seq("0123456789abcdefABCDEF") concat(range(16) range(10 16)))
+
+color-hex-pattern =: /#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})/
+
+defn color-hex-at(h i n):
+  digit =: \(get(color-hex-digits nth(h _1)))
+  if (n == 1):
+    (digit(i) * 17)
+    ((digit(i) * 16) + digit(i + 1))
+
+defn color-byte-hex(x):
+  format("%02x" int(clamp(x 0 255) + 0.5))
+
+# Split a color into [r g b a]: r g b in 0..255, a in 0..1.
+defn color-rgba(c):
+  named =: get(color-name-table c)
+  hex? =: string?(c) && re-matches(color-hex-pattern c)
+  cond:
+    named: vector((named.0 * 255) (named.1 * 255) (named.2 * 255) named.3)
+    hex?:
+      h =: subs(c 1)
+      n =: if((count(h) <= 4) 1 2)
+      v =: mapv(\(color-hex-at(h (_1 * n) n)) range(count(h) / n))
+      vector: v.0 v.1 v.2 if((count(v) == 4) (v.3 / 255.0) 1)
+    else: throw(ex-info(str("not a color -- " pr-str(c)) {}))
+
+# Build a color from r g b in 0..255 (and a in 0..1).
+defn rgba(r g b a):
+  base =: str("#" color-byte-hex(r) color-byte-hex(g) color-byte-hex(b))
+  if (a >= 1):
+    base
+    str(base color-byte-hex(a * 255))
+
+defn rgb(r g b): rgba(r g b 1)
+
+# Build a color from hue in degrees, saturation and lightness in 0..1.
+defn color-hsl-channel(k0 h s l):
+  k =: mod((k0 + (h / 30)) 12)
+  amp =: s * min(l (1 - l))
+  =>: 255 * (l - (amp * max(-1 min((k - 3) (9 - k) 1))))
+
+defn hsla(h s l a):
+  rgba: color-hsl-channel(0 h s l) color-hsl-channel(8 h s l) color-hsl-channel(4 h s l) a
+
+defn hsl(h s l): hsla(h s l 1)
+
+# Split a color into [h s l a]: h in 0..360, s l a in 0..1.
+defn color-hsla(c):
+  v =: color-rgba(c)
+  r =: v.0 / 255.0
+  g =: v.1 / 255.0
+  b =: v.2 / 255.0
+  hi =: max(r g b)
+  lo =: min(r g b)
+  d =: hi - lo
+  l =: (hi + lo) / 2
+  s =: if((d == 0) 0 (d / (1 - abs((2 * l) - 1))))
+  h =:
+    cond:
+      (d == 0): 0
+      (hi == r): 60 * mod(((g - b) / d) 6)
+      (hi == g): 60 * (((b - r) / d) + 2)
+      else: 60 * (((r - g) / d) + 4)
+  vector: h s l v.3
+
+# Blend from a (t = 0) to b (t = 1), alpha included.
+defn color-mix(a b t):
+  ca =: color-rgba(a)
+  cb =: color-rgba(b)
+  apply rgba: mapv(\(_1 + ((_2 - _1) * t)) ca cb)
+
+# Move a color toward white (lighten) or black (darken) by amt in 0..1.
+# Alpha is kept.
+defn color-lighten(c amt):
+  v =: color-rgba(c)
+  rgba: (v.0 + ((255 - v.0) * amt)) (v.1 + ((255 - v.1) * amt)) (v.2 + ((255 - v.2) * amt)) v.3
+
+defn color-darken(c amt):
+  v =: color-rgba(c)
+  k =: 1 - amt
+  rgba: (v.0 * k) (v.1 * k) (v.2 * k) v.3
+
+# The same color with alpha a in 0..1.
+defn color-alpha(c a):
+  v =: color-rgba(c)
+  rgba: v.0 v.1 v.2 a
