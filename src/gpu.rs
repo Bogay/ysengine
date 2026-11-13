@@ -125,6 +125,8 @@ pub struct Gpu {
     assets: PathBuf,
     fonts: HashMap<String, Option<FontArc>>,
     glyphs: GlyphAtlas,
+    /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
+    pub hud: Vec<serde_json::Value>,
 }
 
 /// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
@@ -297,6 +299,7 @@ impl Gpu {
             assets,
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
+            hud: Vec::new(),
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
@@ -399,6 +402,7 @@ impl Gpu {
         overlay: Option<&str>,
     ) -> Vec<String> {
         let mut problems = Vec::new();
+        let hud = std::mem::take(&mut self.hud);
         let batches = {
             let [_, _, vw, _] = viewport(target_size, logical);
             let mut b = draw::Builder::new(self);
@@ -408,11 +412,15 @@ impl Gpu {
                     problems.push(e);
                 }
             }
+            for cmd in &hud {
+                let _ = b.command(cmd);
+            }
             if let Some(msg) = overlay {
                 error_overlay(&mut b, msg, logical);
             }
             b.batches
         };
+        self.hud = hud;
         self.draw_batches(target, target_size, logical, background, &batches);
         problems
     }

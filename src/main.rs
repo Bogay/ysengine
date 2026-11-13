@@ -5,6 +5,7 @@
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
 
+mod devtools;
 mod draw;
 mod fonts;
 mod game;
@@ -137,6 +138,7 @@ struct App {
     record: Option<std::fs::File>,
     replay: Option<VecDeque<Value>>,
     reported_error: Option<String>,
+    dev: devtools::Devtools,
 }
 
 impl App {
@@ -144,7 +146,13 @@ impl App {
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
         }
+        let started = Instant::now();
+        let tick = self.game.tick;
         let fx = self.game.update(&input);
+        self.dev.timed_tick(started.elapsed(), self.game.ys_time);
+        if self.game.tick != tick {
+            self.dev_snapshot(Some(input));
+        }
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         if !apply_effects(&fx, window) {
             std::process::exit(0);
@@ -174,6 +182,9 @@ impl App {
             return;
         }
         self.reported_error = None;
+        if self.dev.paused {
+            return;
+        }
 
         let rate = self.game.config.tick_rate;
         if self.replay.is_some() {
@@ -228,6 +239,10 @@ impl App {
             eprintln!("{p}");
         }
         w.gpu.time = self.game.time();
+        self.dev.frame();
+        let scale = gpu::viewport(size, logical)[2] / logical.0 as f32;
+        let ui = w.window.scale_factor().round().max(1.0) as f32;
+        w.gpu.hud = self.dev.hud(&self.game.state, self.game.tick, &self.game.view, logical, scale, ui);
         let problems = w.gpu.render(
             &view,
             size,
@@ -278,6 +293,11 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if self.dev_key(code, event.state, event.repeat) {
+                        return;
+                    }
+                }
                 if event.repeat && self.game.config.tick_rate != 0 {
                     return;
                 }
@@ -306,7 +326,7 @@ impl ApplicationHandler for App {
                     );
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if !self.dev.paused => {
                 self.input.mouse_down = state == ElementState::Pressed;
                 if self.input.mouse_down {
                     self.input.mouse_pressed = true;
@@ -441,7 +461,9 @@ fn run_window(args: Args) -> Result<()> {
         record,
         replay,
         reported_error: None,
+        dev: Default::default(),
     };
+    app.dev_snapshot(None);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
