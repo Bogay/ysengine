@@ -11,8 +11,11 @@ in turn-based games (where `input.dt` is 0).
 defn update(s input):
   s =: timers-tick(s input.dt)
   s =: if(timer-fired?(s "spawn") spawn-enemy(s) s)
+  =>: if(input.keys.space try-shoot(s) s)
+
+defn try-shoot(s):
   ok s =: cooldown-try(s "shoot" 0.25)
-  =>: if((ok && input.keys.space) shoot(s) s)
+  =>: if(ok shoot(s) s)
 ```
 
 | Function | What it does |
@@ -26,7 +29,3 @@ defn update(s input):
 | `timer-left(s name)` | Time left, or 0 when it isn't running. |
 | `timer-progress(s name)` | 0 when just started, rising to 1; 1 when it isn't running. Handy for fades and bars. |
 | `cooldown-try(s name secs)` | Returns `[ready? s']`. When the `name` timer isn't running it starts it and returns `true`; otherwise `false` and the state unchanged. |
-
-Note that `cooldown-try` starts the cooldown whenever it is ready, so call it
-only when the action is actually wanted (the example above wastes a ready
-cooldown on a tick without space held; check the key first in real code).
