@@ -25,6 +25,12 @@ pub struct Ys {
     pub path: PathBuf,
 }
 
+/// libys keeps one global YS namespace for the whole process, even across
+/// isolates, so tests that load games or the prelude would overwrite each
+/// other's definitions when cargo runs them in parallel. They hold this lock.
+#[cfg(test)]
+pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// An error raised by YS code (compile or runtime), as reported by libys.
 #[derive(Debug, Clone)]
 pub struct YsError(pub String);

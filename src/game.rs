@@ -265,10 +265,12 @@ defn near(label got want):
 defn check(& results): vec(remove(nil? results))
 "#;
 
-    /// Runs every `src/prelude/tests/*.ys` against the prelude, each in a
-    /// fresh YS runtime (skipped when libys is absent).
+    /// Runs every `src/prelude/tests/*.ys` against the prelude (skipped when
+    /// libys is absent). libys shares definitions across runtimes, so a name
+    /// a test file defines is still visible to the files after it.
     #[test]
     fn prelude_tests() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open().is_err() {
             eprintln!("libys not found; skipping");
             return;
@@ -300,6 +302,7 @@ defn check(& results): vec(remove(nil? results))
     /// Replays the Delve demo through libys (skipped when libys is absent).
     #[test]
     fn delve_demo_replays_deterministically() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open().is_err() {
             eprintln!("libys not found; skipping");
             return;
