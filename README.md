@@ -66,6 +66,7 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
+- **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 
 ## The game API
 
@@ -259,6 +260,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys (`input-actions`, `input-axis`, `bind-key`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
+- [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
