@@ -85,7 +85,7 @@ impl Ys {
     }
 }
 
-fn find_libys() -> Option<PathBuf> {
+pub fn find_libys() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("YS_LIBYS") {
         return Some(PathBuf::from(p));
     }

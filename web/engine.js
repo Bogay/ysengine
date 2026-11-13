@@ -164,7 +164,7 @@ export class Game {
 
   start(seed) { return this.exclusive(() => this.startNow(seed)); }
 
-  async startNow(seed = 1) {
+  async startNow(seed = this.seed ?? 1) {
     this.tick = 0;
     const env = {
       seed: seed % 2147483648, width: this.config.width, height: this.config.height,
