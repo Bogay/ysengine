@@ -211,7 +211,8 @@ fn copy_tree(src: &Path, dest: &str, sink: &mut Sink, keep: &dyn Fn(&Path) -> bo
             let file_name = e.file_name();
             let Some(n) = file_name.to_str() else { continue };
             let r = rel.join(n);
-            if n.starts_with('.') || !keep(&r) {
+            // Also skip the bundle itself, when --out is inside the game folder.
+            if n.starts_with('.') || !keep(&r) || sink.is_output(&e.path()) {
                 continue;
             }
             let ty = e.file_type()?;
@@ -236,6 +237,8 @@ enum Out {
 struct Sink {
     out: Out,
     count: usize,
+    /// The output folder or zip, resolved, so copy_tree never reads it.
+    path: Option<PathBuf>,
 }
 
 impl Sink {
@@ -256,7 +259,11 @@ impl Sink {
             fs::create_dir_all(path).with_context(|| format!("creating {}", path.display()))?;
             Out::Dir(path.to_path_buf())
         };
-        Ok(Sink { out, count: 0 })
+        Ok(Sink { out, count: 0, path: path.canonicalize().ok() })
+    }
+
+    fn is_output(&self, p: &Path) -> bool {
+        self.path.is_some() && p.canonicalize().ok() == self.path
     }
 
     fn file(&mut self, rel: &str, bytes: &[u8], exec: bool) -> Result<()> {
@@ -340,6 +347,25 @@ mod tests {
         // A second bundle into the same, now non-empty, folder is refused.
         assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()])).is_err());
         let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn out_inside_the_game_folder() {
+        let lib = tmp("inside-libys.so");
+        fs::write(&lib, b"x").unwrap();
+        for (tag, out) in [("in-dir", "dist"), ("in-zip", "dist.zip")] {
+            let g = sample_game(tag);
+            let out = g.join(out);
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--libys", lib.to_str().unwrap()])).unwrap();
+            if out.is_dir() {
+                assert!(!out.join("game/dist").exists());
+            } else {
+                let z = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+                let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
+                assert!(!names.iter().any(|n| n.ends_with("dist.zip")), "{names:?}");
+            }
+            let _ = fs::remove_dir_all(&g);
+        }
     }
 
     #[test]
