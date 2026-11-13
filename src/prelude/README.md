@@ -15,8 +15,8 @@ Conventions:
 - **Everything shares one namespace with `main.ys`.** A game that defines a
   function with the same name replaces the prelude's, including for prelude
   code that calls it. So prefix internal helpers with the module name
-  (`ease--quad`), keep public names distinctive, and check `games/*/main.ys`
-  for clashes. Never define `update`, `init`, `view` or `config`.
+  (`tween-mix`; YS rejects names with `--`), keep public names distinctive,
+  and check `games/*/main.ys` for clashes. Never define `update`, `init`, `view` or `config`.
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`
