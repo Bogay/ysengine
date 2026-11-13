@@ -1,8 +1,8 @@
-//! ysengine: write 2D games in YAMLScript; the engine renders with wgpu.
+//! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   ysengine run  <game-dir> [--seed N] [--record FILE]
-//!   ysengine replay <game-dir> <FILE>
-//!   ysengine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json]
+//!   gay-engine run  <game-dir> [--seed N] [--record FILE]
+//!   gay-engine replay <game-dir> <FILE>
+//!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json]
 
 mod draw;
 mod game;
@@ -354,7 +354,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  ysengine run <game-dir> [--seed N] [--record FILE]\n  ysengine replay <game-dir> <FILE>\n  ysengine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None };
@@ -399,7 +399,7 @@ fn run_window(args: Args) -> Result<()> {
         _ => (args.seed.unwrap_or_else(time_seed), None),
     };
     let game = Game::open(&args.dir, seed)?;
-    println!("ysengine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
+    println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;

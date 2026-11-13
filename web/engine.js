@@ -1,4 +1,4 @@
-// The browser side of ysengine: the same protocol as src/game.rs (prelude +
+// The browser side of GAY Engine: the same protocol as src/game.rs (prelude +
 // main.ys + driver loaded into one persistent YS runtime, then small
 // init/update snippets), with a Canvas 2D renderer instead of wgpu.
 
@@ -45,7 +45,7 @@ export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log }) {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log });
     this.ctx = canvas.getContext('2d');
-    this.config = { title: 'ysengine', width: 800, height: 600, 'tick-rate': 60 };
+    this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
     this.state = null;
     this.view = [];
     this.tick = 0;
