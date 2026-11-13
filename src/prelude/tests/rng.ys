@@ -1,0 +1,41 @@
+# Tests for 25-rng.ys.
+
+s0 =:: {"seed": 42}
+
+defn many(f n):
+  first:
+    reduce _ [[] s0] range(n):
+      fn(acc _):
+        out s =: acc
+        v s2 =: f(s)
+        vector: conj(out v) s2
+
+ints =: many(\(roll-int(_ 1 6)) 600)
+floats =: many(\(roll-range(_ -2 3)) 200)
+picks =: many(\(roll-pick(_ ["a" "b" "c"])) 300)
+coins =: many(\(roll-chance?(_ 0.25)) 400)
+deck =: range(10)
+sh1 =: roll-shuffle(s0 deck)
+sh2 =: roll-shuffle(s0 deck)
+
+=>: check(
+  expect("roll-int is deterministic" roll-int(s0 1 6) roll-int(s0 1 6))
+  expect("roll-int advances the seed" second(roll-int(s0 1 6)) second(roll(s0)))
+  expect("roll-int stays in range" every?(\(<= 1 _ 6) ints) true)
+  expect("roll-int hits both ends" set(ints) set([1 2 3 4 5 6]))
+  expect("roll-int one value" first(roll-int(s0 3 3)) 3)
+  expect("roll-range stays in range" every?(\((_ >= -2) && (_ < 3)) floats) true)
+  expect("roll-range reaches below 0" (some(neg? floats) == true) true)
+  near("roll-range scales roll" first(roll-range(s0 10 20)) (10 + (first(roll(s0)) * 10)))
+  expect("roll-pick covers coll" set(picks) set(["a" "b" "c"]))
+  expect("roll-pick empty" first(roll-pick(s0 [])) nil)
+  expect("roll-pick advances the seed" second(roll-pick(s0 [])) second(roll(s0)))
+  expect("roll-chance? 0" first(roll-chance?(s0 0)) false)
+  expect("roll-chance? 1" first(roll-chance?(s0 1)) true)
+  expect("roll-chance? rate" (count(filter(true? coins)) > 60) true)
+  expect("roll-chance? rate high" (count(filter(true? coins)) < 140) true)
+  expect("roll-shuffle is deterministic" sh1 sh2)
+  expect("roll-shuffle keeps items" sort(first(sh1)) deck)
+  expect("roll-shuffle moves items" (first(sh1) != vec(deck)) true)
+  expect("roll-shuffle returns a vector" vector?(first(sh1)) true)
+  expect("roll-shuffle empty" first(roll-shuffle(s0 [])) []))
