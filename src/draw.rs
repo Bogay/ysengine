@@ -378,7 +378,7 @@ impl<'a> Builder<'a> {
             let (w, h) = (num(cmd, "w", rw), num(cmd, "h", rh));
             let flip = |k: &str| cmd.get(k).and_then(Value::as_bool).unwrap_or(false);
             let (fx, fy) = (flip("flip-x"), flip("flip-y"));
-            let pivot = match cmd.get("pivot") {
+            let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
                 Some(p) => match nums(Some(p))[..] {
                     [px, py] => Some([px, py]),
                     _ => return Err("sprite pivot needs [px py]".into()),
@@ -526,6 +526,9 @@ mod tests {
         let e = b.command(&json!({"sprite": "hero", "region": "jump"})).unwrap_err();
         assert!(e.contains("no region \"jump\""), "{e}");
         assert!(b.command(&json!({"sprite": "hero", "pivot": [1, 2, 3]})).is_err());
+        // pivot: nil (e.g. from an `if` without else) falls back to the region's, as on the web.
+        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}));
+        assert_eq!(p[0], [96.0, 68.0]);
         assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
     }
 

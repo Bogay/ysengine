@@ -153,7 +153,8 @@ optional `pivot`. Draw one with `region:`:
   the same pixel of the art (a character turning around keeps its feet in place).
 - Without `region`, the whole image is drawn. Sprites are sampled with nearest
   filtering, so pixel art stays sharp when scaled.
-- Changed PNG and atlas files are read again when `main.ys` hot-reloads.
+- The desktop engine reads changed PNG and atlas files again when `main.ys`
+  hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
   over regions. `games/sprites` shows all of this.
 
