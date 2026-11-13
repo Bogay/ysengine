@@ -486,10 +486,19 @@ fn shot(args: Args) -> Result<()> {
         if let Value::Object(m) = &mut input {
             m.entry("dt").or_insert(json!(dt));
             m.insert("tick".into(), json!(game.tick));
-            for k in ["keys", "pressed", "released"] {
+            for k in ["keys", "pressed", "released", "repeated"] {
                 m.entry(k).or_insert(json!({}));
             }
-            m.entry("mouse").or_insert(json!({"x": 0, "y": 0, "down": false, "pressed": false}));
+            // Fill each missing mouse field, so hand-written and older input
+            // files have the same shape as a live run.
+            let mouse = m.entry("mouse").or_insert(json!({}));
+            if let Value::Object(mm) = mouse {
+                for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
+                    ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0))]
+                {
+                    mm.entry(k).or_insert(v);
+                }
+            }
             m.entry("text").or_insert(json!(""));
             m.entry("pads").or_insert(json!([]));
         }
