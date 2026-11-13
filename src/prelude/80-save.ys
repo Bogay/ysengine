@@ -17,16 +17,16 @@ defn saved-data(env slot='main'):
   get-in: env vector("saves" slot)
 
 # Merge b over a; nested maps merge, and a nil b keeps a.
-defn save-deep-merge(a b):
+defn save-impl-deep-merge(a b):
   cond:
-    (map?(a) && map?(b)): merge-with(save-deep-merge a b)
+    (map?(a) && map?(b)): merge-with(save-impl-deep-merge a b)
     nil?(b): a
     else: b
 
 # A saved slot merged over defaults, so keys added since the save was made
 # still get a value. Nested maps merge too; the saved value wins.
 defn load-save(env defaults slot='main'):
-  save-deep-merge: defaults saved-data(env slot)
+  save-impl-deep-merge: defaults saved-data(env slot)
 
 # A data file: game-data(env "levels") is data/levels.json, or nil.
 defn game-data(env name):

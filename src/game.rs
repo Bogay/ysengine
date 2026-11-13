@@ -327,6 +327,7 @@ defn check(& results): vec(remove(nil? results))
     /// Save effects update the slots, and init sees slots and data files.
     #[test]
     fn saves_and_data_reach_init() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if crate::ys::Ys::open().is_err() {
             eprintln!("libys not found; skipping");
             return;

@@ -40,7 +40,7 @@ Vulkan or GL driver.
 |---|---|
 | `gay-engine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
-| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json]` | Headless: run the game on recorded input and save PNG frames and the final state. |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
 
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
@@ -78,8 +78,13 @@ defn config()::
 
 ### `init(env)`
 
-`env` holds `seed` (an integer), `width` and `height`. It returns the initial state:
-any JSON-able data (maps, vectors, strings, numbers, booleans, nil).
+`env` holds `seed` (an integer), `width` and `height`, plus:
+
+- `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
+- `data`: every `data/<name>.json` in the game folder, `{name: data}`.
+
+It returns the initial state: any JSON-able data (maps, vectors, strings,
+numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 
 ### `update(state input)`
 
@@ -102,7 +107,13 @@ Key names: `left right up down space enter escape tab backspace shift ctrl alt`,
 | `{"sound" "hit"}` | play a sound (currently only logged; see the roadmap) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
+| `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
 | `{"quit" true}` | exit |
+
+Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` in
+the browser. `run --record` stores the slots the game started with in the
+recording, and `replay` and `shot` start from those and never write, so replays
+stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
 ### `view(state)`
 
@@ -212,6 +223,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
+- [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 
 `defshader` is described above.
 
@@ -221,7 +233,8 @@ Games never read the clock or an outside random source. Time comes in as
 `input.dt`/`input.tick`, and randomness comes from the seed in the state. So the
 same seed plus the same inputs always gives the same game. That is what makes
 `--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
-work. Save games and time-travel debugging can be built the same way later.
+work. Saves keep this: a game only sees them through `env` at `init`, and a
+recording carries the slots it started with. Time-travel debugging can be built the same way later.
 
 ## How it talks to libys
 
