@@ -7,6 +7,7 @@
 #   S.snake.count()                how long the snake is
 #   :set assoc(S "step" 0.05)      a much faster snake
 #   :set assoc(S "mode" "play")    undo a crash
+#   :set assoc(S "binds" bind-key(S.binds "left" "j"))   steer left with J
 
 COLS =: 20
 ROWS =: 15
@@ -30,6 +31,9 @@ defn init(env):
     step: 0.12
     score: 0
     mode: play
+    # Keys for each action (see docs/prelude/input.md). They live in the
+    # state so they can be rebound, and they survive a restart.
+    binds:: env.binds || default-actions
 
 # Put the food on a random free cell. The seed in the state drives roll().
 defn place-food(s):
@@ -45,17 +49,18 @@ defn place-food(s):
 defn update(s in):
   cond:
     s.mode == 'over':
-      if in.pressed.space: init(s) s
+      if action-pressed?(in s.binds "confirm"): init(s) s
     else: advance(steer(s in) in.dt)
 
 # Turning takes effect on the next step; reversing into yourself is ignored.
 defn steer(s in):
+  p =: input-actions(in s.binds).pressed
   want =:
     cond:
-      in.pressed.left || in.pressed.a: vector(-1 0)
-      in.pressed.right || in.pressed.d: vector(1 0)
-      in.pressed.up || in.pressed.w: vector(0 -1)
-      in.pressed.down || in.pressed.s: vector(0 1)
+      p.left: vector(-1 0)
+      p.right: vector(1 0)
+      p.up: vector(0 -1)
+      p.down: vector(0 1)
       else: nil
   back =: want && (want.0 == (- s.dir.0)) && (want.1 == (- s.dir.1))
   if (want && not(back)): assoc(s "next" want) s

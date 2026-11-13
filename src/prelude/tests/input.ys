@@ -1,0 +1,48 @@
+# Tests for 30-input.ys.
+
+binds =:: {"jump": ["space", "z"], "left": ["left", "a"], "right": ["right", "d"], "up": ["up", "w"], "down": ["down", "s"]}
+in1 =:: {"keys": {"a": true, "z": true}, "pressed": {"z": true, "w": true}, "released": {"d": true}}
+act =: input-actions(in1 binds)
+none =: input-actions({} binds)
+
+# The remap example from docs/prelude/input.md.
+defn update-remap(s in):
+  k =: pressed-key(in)
+  if k:
+    merge s::
+      binds:: bind-key(s.binds s.remapping k)
+      remapping: null
+    =>: s
+
+menu =:: {"remapping": "jump"}
+menu =: assoc(menu "binds" binds)
+
+=>: check(
+  expect("held" act.held {"left" true "jump" true})
+  expect("pressed" act.pressed {"jump" true "up" true})
+  expect("released" act.released {"right" true})
+  expect("missing input maps" none {"held" {} "pressed" {} "released" {}})
+  expect("action-held?" action-held?(in1 binds "left") true)
+  expect("action-held? off" action-held?(in1 binds "right") false)
+  expect("action-pressed?" action-pressed?(in1 binds "jump") true)
+  expect("action-released?" action-released?(in1 binds "right") true)
+  expect("unknown action" action-held?(in1 binds "fire") false)
+  expect("axis neg" input-axis(act.held "left" "right") -1)
+  expect("axis pos" input-axis({"right" true} "left" "right") 1)
+  expect("axis both" input-axis({"left" true "right" true} "left" "right") 0)
+  expect("axis none" input-axis({} "left" "right") 0)
+  expect("vec" input-vec(act.pressed "left" "right" "up" "down") [0 -1])
+  expect("vec diagonal" input-vec({"right" true "down" true} "left" "right" "up" "down") [1 1])
+  expect("rebind list" get(rebind(binds "jump" ["x"]) "jump") ["x"])
+  expect("rebind one key" get(rebind(binds "jump" "x") "jump") ["x"])
+  expect("rebind takes effect" action-held?({"keys" {"x" true}} rebind(binds "jump" "x") "jump") true)
+  expect("unbind-key" get(unbind-key(binds "a") "left") ["left"])
+  expect("bind-key moves the key" bind-key(binds "jump" "a") (assoc binds "jump" ["space" "z" "a"] "left" ["left"]))
+  expect("bind-key new action" get(bind-key(binds "fire" "f") "fire") ["f"])
+  expect("bind-key twice" get(bind-key(binds "jump" "z") "jump") ["space" "z"])
+  expect("pressed-key" pressed-key(in1) "w")
+  expect("pressed-key none" pressed-key({}) nil)
+  expect("remap waits for a key" update-remap(menu {}) menu)
+  expect("remap binds the key" update-remap(menu {"pressed" {"x" true}}) (assoc menu "remapping" nil "binds" (assoc binds "jump" ["space" "z" "x"])))
+  expect("default-actions" get(default-actions "left") ["left" "a"])
+  expect("default confirm" action-pressed?({"pressed" {"enter" true}} default-actions "confirm") true))
