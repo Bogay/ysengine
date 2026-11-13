@@ -54,6 +54,9 @@ LEVELS =::
   #...g...#..O..>#
   ################
 
+# Sheet indices in assets/tiles.png (40x40 tiles) for each map character.
+TILES =:: {".": 0, "#": 1, ">": 2, "+": 3}
+
 KINDS =::
   g: {name: goblin, hp: 3, lo: 1, hi: 2, color: '#e0604f'}
   O: {name: ogre, hp: 7, lo: 2, hi: 4, color: '#b77cff'}
@@ -80,29 +83,27 @@ defn init(env):
     sfx: []
   load-level: s 0
 
-defn cells(lines):
-  (for [y (range (count lines)) x (range (count (nth lines y)))] {"x" x "y" y "ch" (subs (nth lines y) x (inc x))})
-
+# The level's grid (see the tilemap prelude module). Monsters, items and
+# the start become floor once they are read out of it.
 defn load-level(s n):
-  lines =: LEVELS.nth(n).trim().split("\n")
-  cs =: cells(lines)
-  start =: cs.filter(\(_.ch == "@")).first()
+  grid =: tilemap-parse(LEVELS.nth(n))
+  start =: tilemap-find(grid "@").first()
   enemies =:
-    for c cs.filter(\(KINDS.get(_.ch)))::
-      x:: c.x
-      y:: c.y
-      kind:: c.ch
-      hp:: KINDS.get(c.ch).hp
+    for c tilemap-find(grid \(KINDS.get(_)))::
+      x:: c.0
+      y:: c.1
+      kind:: tile-at(grid c.0 c.1)
+      hp:: KINDS.get(tile-at(grid c.0 c.1)).hp
   items =:
-    for c cs.filter(\((_.ch == "$") || (_.ch == "!")))::
-      x:: c.x
-      y:: c.y
-      kind:: if((c.ch == "$") "gold" "potion")
+    for c tilemap-find(grid ["$" "!"])::
+      x:: c.0
+      y:: c.1
+      kind:: if((tile-at(grid c.0 c.1) == "$") "gold" "potion")
   merge s::
     level:: n
-    map:: lines
-    px:: start.x
-    py:: start.y
+    map:: reduce(\(tile-set(_1 _2.0 _2.1 ".")) grid tilemap-find(grid \(not(contains?(TILES _)))))
+    px:: start.0
+    py:: start.1
     enemies:: vec(enemies)
     items:: vec(items)
 
@@ -144,8 +145,8 @@ defn tick(s): assoc(s "turn" (s.turn + 1))
 
 #------------------------------------------------------------------- the world
 
-defn tile(s x y): s.map.nth(y).subs(x (x + 1))
-defn wall?(s x y): tile(s x y) == "#"
+defn tile(s x y): tile-at(s.map x y)
+defn wall?(s x y): tile-solid?(s.map x y "#")
 
 defn index-where(xs pred):
   first: filter(\(pred(xs.nth(_))) range(count(xs)))
@@ -257,28 +258,9 @@ defn view(s):
     hud(s)
     banner(s)
 
+# The whole map is one tilemap command, drawn as a single batch.
 defn tiles(s):
-  mapcat _ cells(s.map):
-    fn(c):
-      x =: c.x * T
-      y =: c.y * T
-      cond:
-        c.ch == "#":
-          vector:
-            hash-map("rect" vector(x y T T) "color" "#3a3f5c")
-            hash-map("rect" vector(x y T 4) "color" "#4f567a")
-        c.ch == ">":
-          vector:
-            hash-map("rect" vector(x y T T) "color" "#1a1c28")
-            hash-map("text" ">" "x" (x + 8) "y" (y + 8) "size" 3 "color" "#ffd75e")
-        c.ch == "+":
-          vector:
-            hash-map("rect" vector(x y T T) "color" "#1a1c28")
-            hash-map("rect" vector((x + 4) (y + 4) (T - 8) (T - 8)) "color" "#6b4a2b" "fill" false "line" 3)
-        else:
-          vector:
-            hash-map("rect" vector(x y T T) "color" "#1a1c28")
-            hash-map("rect" vector((x + 19) (y + 19) 2 2) "color" "#2c3044")
+  vector: tilemap-view(s.map {"sheet" "tiles" "tile" T "tiles" TILES})
 
 defn glyph(ch x y color):
   hash-map("text" ch "x" ((x * T) + 8) "y" ((y * T) + 8) "size" 3 "color" color)

@@ -1,0 +1,169 @@
+!ys-0
+
+# MAZE: grab every gem before the ghost catches you.
+#
+# Shows the tilemap prelude module: the level is a text grid, the map is
+# one `tilemap` draw command (atlas region names), the player slides along
+# walls with tilemap-move, and the ghost chases with A* (tilemap-path).
+# Arrow keys or WASD move. Click a cell to see the path to it. R restarts.
+
+T =: 32           # tile size on screen (px); the sheet's tiles are 16px
+HUD =: 40
+SPEED =: 150      # player speed (px/s)
+GHOST-STEP =: 0.3 # seconds the ghost takes per cell
+SIZE =: 20        # player box (px)
+
+LEVEL =: |
+  ####################
+  #@.....#,,,....*...#
+  #.####.#.####.####.#
+  #.#*...........,,#.#
+  #.#.####,###.###.#.#
+  #...#..........#...#
+  ###.#.###..###.#.###
+  #*....#,,,G,,#.....#
+  #.###.#.....##.###.#
+  #...#...###....#*..#
+  #.#.###.....##.#.#.#
+  #.#.....#*#........#
+  #,,,..#.....#..,,,*#
+  ####################
+
+# Map characters to atlas regions in assets/tiles.atlas.json.
+TILES =:: {"#": "wall", ".": "floor", ",": "grass"}
+WALK =: \(_ != "#")
+
+defn config()::
+  title: Maze (tilemap + A*)
+  width:: 20 * T
+  height:: (14 * T) + HUD
+  tick-rate: 60
+  background: '#0b0c12'
+
+defn init(env):
+  grid =: tilemap-parse(LEVEL)
+  start =: tilemap-find(grid "@").first()
+  ghost =: tilemap-find(grid "G").first()
+  # Gems, the start and the ghost's den are floor once read out.
+  floor =: reduce(\(tile-set(_1 _2.0 _2.1 ".")) grid tilemap-find(grid ["@" "G" "*"]))
+  p =: cell-to-world(start.0 start.1 T)
+  gems =: tilemap-find(grid "*")
+  =>::
+    map:: floor
+    gems:: gems
+    total:: count(gems)
+    player:: hash-map("x" (p.0 + ((T - SIZE) / 2)) "y" (p.1 + ((T - SIZE) / 2)) "w" SIZE "h" SIZE)
+    ghost:: hash-map("cell" ghost "next" ghost "t" 0)
+    chase: []
+    target: null
+    mode: play
+
+#---------------------------------------------------------------------- update
+
+defn update(s in):
+  cond:
+    in.pressed.r: init(s)
+    s.mode != "play": s
+    else: check-end(ghost-step(collect(click(move(s in) in)) in.dt))
+
+defn move(s in):
+  k =: in.keys
+  dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * SPEED * in.dt
+  dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * SPEED * in.dt
+  assoc s "player":
+    select-keys: tilemap-move(s.player dx dy s.map T "#") ["x" "y" "w" "h"]
+
+defn player-cell(s):
+  p =: s.player
+  world-to-cell: (p.x + (p.w / 2)) (p.y + (p.h / 2)) T
+
+# Clicking a cell shows the shortest path from the player to it.
+defn click(s in):
+  if in.mouse.pressed:
+    then: assoc(s "target" world-to-cell(in.mouse.x in.mouse.y T))
+    else: s
+
+defn collect(s):
+  here =: player-cell(s)
+  assoc s "gems": vec(remove(\(_ == here) s.gems))
+
+# The ghost walks from cell to cell. Each time it reaches one, it runs A*
+# to the player's cell and takes the first step of that path.
+defn ghost-step(s dt):
+  g =: s.ghost
+  t =: g.t + (dt / GHOST-STEP)
+  if t < 1:
+    then: assoc-in(s ["ghost" "t"] t)
+    else:
+      path =: tilemap-path(s.map g.next player-cell(s) WALK)
+      next =: if((count(path) > 1) second(path) g.next)
+      merge s::
+        ghost:: hash-map("cell" g.next "next" next "t" (t - 1))
+        chase:: vec(path)
+
+defn ghost-pos(s):
+  g =: s.ghost
+  a =: cell-center(g.cell.0 g.cell.1 T)
+  b =: cell-center(g.next.0 g.next.1 T)
+  vector: lerp(a.0 b.0 min(g.t 1)) lerp(a.1 b.1 min(g.t 1))
+
+defn check-end(s):
+  p =: s.player
+  g =: ghost-pos(s)
+  dx =: (p.x + (p.w / 2)) - g.0
+  dy =: (p.y + (p.h / 2)) - g.1
+  cond:
+    empty?(s.gems): assoc(s "mode" "won")
+    ((dx * dx) + (dy * dy)) < (18 * 18): assoc(s "mode" "caught")
+    else: s
+
+#------------------------------------------------------------------------ view
+
+defn view(s):
+  concat:
+    vector(tilemap-view(s.map {"sheet" "tiles" "size" T "tiles" TILES}))
+    path-view(s.chase "#ff6b8a55" 6)
+    path-view(target-path(s) "#5fd3ff88" 10)
+    s.gems.map(gem-view)
+    ghost-view(s)
+    player-view(s)
+    hud(s)
+
+defn target-path(s):
+  when s.target:
+    tilemap-path(s.map player-cell(s) s.target WALK)
+
+defn path-view(path color size):
+  for c path:
+    m =: cell-center(c.0 c.1 T)
+    =>: hash-map("rect" vector((m.0 - (size / 2)) (m.1 - (size / 2)) size size) "color" color)
+
+defn gem-view(c):
+  p =: cell-to-world(c.0 c.1 T)
+  =>: hash-map("sprite" "tiles" "region" "gem" "x" p.0 "y" p.1 "w" T "h" T)
+
+defn ghost-view(s):
+  g =: ghost-pos(s)
+  vector:
+    hash-map("circle" vector(g.0 g.1 13) "color" "#ff6b8a")
+    hash-map("rect" vector((g.0 - 13) g.1 26 12) "color" "#ff6b8a")
+    hash-map("circle" vector((g.0 - 5) (g.1 - 2) 3) "color" "#ffffff")
+    hash-map("circle" vector((g.0 + 5) (g.1 - 2) 3) "color" "#ffffff")
+
+defn player-view(s):
+  p =: s.player
+  vector:
+    hash-map("rect" vector(p.x p.y p.w p.h) "color" if((s.mode == "caught") "#666666" "#ffd75e"))
+    hash-map("rect" vector((p.x + 4) (p.y + 5) 4 4) "color" "#0b0c12")
+    hash-map("rect" vector((p.x + 12) (p.y + 5) 4 4) "color" "#0b0c12")
+
+defn hud(s):
+  top =: 14 * T
+  got =: s.total - count(s.gems)
+  msg =:
+    case s.mode:
+      "won": "ALL GEMS! Press R to play again"
+      "caught": "CAUGHT! Press R to try again"
+      else: "Gems $got/$(s.total)   click a cell to show a path"
+  vector:
+    hash-map("text" msg "x" 12 "y" (top + 12) "size" 2 "color" if((s.mode == "play") "#c8d0e0" "#ffd75e"))

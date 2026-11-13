@@ -56,6 +56,7 @@ const ABOUT = {
   sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
+  maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
   glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
 };
 
