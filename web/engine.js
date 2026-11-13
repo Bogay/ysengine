@@ -7,10 +7,42 @@ import { GameAudio } from './audio.js';
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   ' ': 'space', Enter: 'enter', Escape: 'escape', Tab: 'tab', Backspace: 'backspace',
-  Shift: 'shift', Control: 'ctrl', Alt: 'alt',
+  Shift: 'shift', Control: 'ctrl', Alt: 'alt', Delete: 'delete', Home: 'home', End: 'end',
 };
 export const keyName = (e) => KEY_NAMES[e.key] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
+
+const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
+// The browser's "standard" gamepad layout, named as in src/gamepad.rs.
+const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
+  'up', 'down', 'left', 'right', 'guide'];
+const PAD_AXES = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
+const STICK_KEY_AT = 0.5;
+
+/** Stick directions held, as key names (lstick-left ... rstick-down). */
+function stickKeys(axes) {
+  const out = [];
+  ['lstick', 'rstick'].forEach((s, i) => {
+    const x = axes[2 * i], y = axes[2 * i + 1];
+    if (x <= -STICK_KEY_AT) out.push(`${s}-left`);
+    if (x >= STICK_KEY_AT) out.push(`${s}-right`);
+    if (y <= -STICK_KEY_AT) out.push(`${s}-up`);
+    if (y >= STICK_KEY_AT) out.push(`${s}-down`);
+  });
+  return out;
+}
+const trueMap = (keys) => Object.fromEntries([...keys].map((k) => [k, true]));
+
+/** Route a canvas's keyboard, mouse and wheel events to game() (which may be null). */
+export function attachInput(canvas, game) {
+  canvas.addEventListener('keydown', (e) => { if (game()?.keyDown(e)) e.preventDefault(); });
+  canvas.addEventListener('keyup', (e) => { if (game()?.keyUp(e)) e.preventDefault(); });
+  canvas.addEventListener('mousemove', (e) => game()?.mouseMove(e));
+  canvas.addEventListener('mousedown', (e) => { canvas.focus(); game()?.mouseMove(e, true); e.preventDefault(); });
+  canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
+  canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 
 const NAMED = {
   white: [1, 1, 1, 1], black: [0, 0, 0, 1], red: [0.9, 0.2, 0.2, 1],
@@ -64,7 +96,9 @@ export class Game {
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log });
     this.held = {}; this.pressed = {}; this.released = {};
-    this.mouse = { x: 0, y: 0, down: false, pressed: false };
+    this.repeated = {}; this.text = ''; this.wheelX = 0; this.wheelY = 0;
+    this.mouse = { x: 0, y: 0 };
+    this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
     this.running = false;
     this.lock = Promise.resolve();
     this.stats = { lastMs: 0 };
@@ -195,12 +229,63 @@ export class Game {
     if ('quit' in fx) { this.running = false; this.log('quit'); }
   }
 
+  /** Read the gamepads (the browser has no gamepad events for buttons). */
+  pollPads() {
+    const seen = new Set();
+    for (const gp of navigator.getGamepads?.() ?? []) {
+      if (!gp || !gp.connected) continue;
+      seen.add(gp.index);
+      let p = this.pads.get(gp.index);
+      if (!p) {
+        p = { name: gp.id, held: new Set(), pressed: new Set(), released: new Set(), axes: [0, 0, 0, 0, 0, 0] };
+        this.pads.set(gp.index, p);
+        this.log(`gamepad ${gp.index}: ${gp.id}`);
+      }
+      const before = new Set([...p.held, ...stickKeys(p.axes)]);
+      p.held = new Set(PAD_BUTTONS.filter((_, i) => gp.buttons[i]?.pressed));
+      p.axes = [gp.axes[0] ?? 0, gp.axes[1] ?? 0, gp.axes[2] ?? 0, gp.axes[3] ?? 0,
+        gp.buttons[6]?.value ?? 0, gp.buttons[7]?.value ?? 0].map((v) => Math.max(-1, Math.min(1, v)));
+      const after = new Set([...p.held, ...stickKeys(p.axes)]);
+      for (const k of after) if (!before.has(k)) p.pressed.add(k);
+      for (const k of before) if (!after.has(k)) p.released.add(k);
+      if (p.pressed.size) this.audio.unlock();
+    }
+    for (const i of [...this.pads.keys()]) if (!seen.has(i)) this.pads.delete(i);
+  }
+
+  /** Something a turn-based game (tick-rate 0) updates on. */
+  hasEdge() {
+    return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
+      this.text !== '' || [...this.pads.values()].some((p) => p.pressed.size);
+  }
+
+  /** The input map for update(); the same shape as src/input.rs. */
   takeInput(dt) {
+    this.pollPads();
+    const keys = { ...this.held }, pressed = { ...this.pressed }, released = { ...this.released };
+    const pads = [...this.pads.entries()].sort((a, b) => a[0] - b[0]).map(([id, p]) => {
+      for (const k of [...p.held, ...stickKeys(p.axes)]) keys[`pad-${k}`] = true;
+      for (const k of p.pressed) pressed[`pad-${k}`] = true;
+      for (const k of p.released) released[`pad-${k}`] = true;
+      return {
+        id, name: p.name,
+        buttons: trueMap([...p.held, ...stickKeys(p.axes)]),
+        pressed: trueMap(p.pressed), released: trueMap(p.released),
+        axes: Object.fromEntries(PAD_AXES.map((k, i) => [k, Math.round(p.axes[i] * 1000) / 1000])),
+      };
+    });
     const input = {
-      dt, tick: this.tick, keys: { ...this.held }, pressed: this.pressed,
-      released: this.released, mouse: { ...this.mouse },
+      dt, tick: this.tick, keys, pressed, released, repeated: this.repeated,
+      mouse: {
+        x: this.mouse.x, y: this.mouse.y,
+        down: !!this.held['mouse-left'], pressed: !!this.pressed['mouse-left'],
+        released: !!this.released['mouse-left'], wheel: this.wheelY, 'wheel-x': this.wheelX,
+      },
+      text: this.text, pads,
     };
-    this.pressed = {}; this.released = {}; this.mouse.pressed = false;
+    this.pressed = {}; this.released = {}; this.repeated = {}; this.text = '';
+    this.wheelX = 0; this.wheelY = 0;
+    for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     return input;
   }
 
@@ -222,7 +307,7 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (Object.keys(this.pressed).length || this.mouse.pressed)) {
+      } else if (rate === 0 && (this.pollPads(), this.hasEdge())) {
         await this.exclusive(() => this.update(0));
         this.render();
       }
@@ -234,26 +319,52 @@ export class Game {
   }
 
   keyDown(e) {
+    // Typed text: one character, not a shortcut.
+    const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
+    if (typed) this.text += e.key;
     const k = keyName(e);
-    if (!k) return false;
+    if (!k) return typed;
     this.audio.unlock();
-    if (!this.held[k]) this.pressed[k] = true;
+    if (e.repeat) {
+      this.repeated[k] = true;
+      // Turn-based games take a held key's repeats as presses, as on the desktop.
+      if (this.config['tick-rate'] === 0) this.pressed[k] = true;
+    } else if (!this.held[k]) this.pressed[k] = true;
     this.held[k] = true;
     return true;
   }
   keyUp(e) {
     const k = keyName(e);
     if (!k) return false;
+    if (this.held[k]) this.released[k] = true;
     delete this.held[k];
-    this.released[k] = true;
     return true;
   }
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
     this.mouse.x = (e.clientX - r.left) * this.canvas.width / r.width;
     this.mouse.y = (e.clientY - r.top) * this.canvas.height / r.height;
-    if (down === true) { this.mouse.down = true; this.mouse.pressed = true; this.audio.unlock(); }
-    if (down === false) this.mouse.down = false;
+    const b = MOUSE_BUTTONS[e.button];
+    if (down === undefined || !b) return;
+    if (down) {
+      if (!this.held[b]) this.pressed[b] = true;
+      this.held[b] = true;
+      this.audio.unlock();
+    } else if (this.held[b]) {
+      delete this.held[b];
+      this.released[b] = true;
+    }
+  }
+  /** Wheel, in lines with +y down (as on the desktop). */
+  wheel(e) {
+    const per = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 20 : 1 / 100;
+    const x = e.deltaX * per, y = e.deltaY * per;
+    this.wheelX += x; this.wheelY += y;
+    if (y < 0) this.pressed['wheel-up'] = true;
+    if (y > 0) this.pressed['wheel-down'] = true;
+    if (x < 0) this.pressed['wheel-left'] = true;
+    if (x > 0) this.pressed['wheel-right'] = true;
+    return true;
   }
 
   sprite(name) {

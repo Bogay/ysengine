@@ -17,9 +17,14 @@ defn update(s in):
 ## Bindings
 
 - A binding map gives each action a list of key names, using the same names as
-  `input.keys` (see "Key names" in the README).
-- `default-actions` binds `left right up down` to the arrows and WASD, `confirm`
-  to enter and space, and `cancel` to escape and backspace. Add your own with
+  `input.keys` (see "Key names" in the README). Mouse buttons (`mouse-left`,
+  `mouse-right`, `mouse-middle`), gamepad buttons (`pad-a`, `pad-start`, the d-pad
+  as `pad-up` ..., a stick pushed past halfway as `pad-lstick-left` ...) and the
+  wheel (`wheel-up`, `wheel-down`, which are only ever pressed) are key names too:
+  `{"fire" ["space" "mouse-left" "pad-rb"]}`.
+- `default-actions` binds `left right up down` to the arrows, WASD, the d-pad and
+  the left stick, `confirm` to enter, space and `pad-a`, and `cancel` to escape,
+  backspace and `pad-b`. Add your own with
   `merge(default-actions {"jump" ["z"]})`.
 - To make bindings rebindable, put them in the state in `init`, for example
   `binds:: env.binds || default-actions`. Passing the old state to `init` on a
@@ -47,7 +52,8 @@ defn update(s in):
   other action, so one key never triggers two actions.
 - `unbind-key(binds key)` removes a key from every action.
 - `pressed-key(in)` returns the key pressed in this update (the first by name
-  when there are several), or nil. Pair it with `bind-key` in a "press a key"
+  when there are several), or nil. Mouse and gamepad buttons count, so a remap
+  menu can bind them too. Pair it with `bind-key` in a "press a key"
   menu:
 
 ```yaml
@@ -60,5 +66,40 @@ defn update-remap(s in):
     =>: s
 ```
 
-`games/snake` uses these: its bindings live in the state, and the browser REPL
+## Gamepad sticks and triggers
+
+`input.pads` lists the connected gamepads (see "Gamepads" in the README). Their
+buttons already work through bindings; these read the analog values from
+whichever pad is in use.
+
+- `input-stick(in side)` returns `[x y]` for the `"left"` or `"right"` stick of the
+  first pad that is pushing it past `stick-deadzone` (0.2), or `[0 0]`. Values are
+  rescaled so they start at 0 at the dead zone and still reach 1, and y is
+  positive down.
+- `input-trigger(in side)` returns how far the `"left"` or `"right"` trigger is
+  pulled, 0 to 1, on any pad.
+- `input-move(in binds)` returns `[x y]` for walking: the left stick when it is
+  pushed, otherwise the held `left right up down` actions of `binds` as -1, 0 or 1.
+
+```yaml
+mv =: input-move(in default-actions)
+merge s::
+  x:: s.x + (mv.0 * SPEED * in.dt)
+  y:: s.y + (mv.1 * SPEED * in.dt)
+```
+
+## Mouse wheel and typing
+
+- `mouse-wheel(in)` is how far the wheel turned since the last update, in lines,
+  positive toward you. It is 0 when the input has no mouse.
+- `typed-text(in)` is the text typed since the last update, or `""`.
+- `type-into(s in)` edits a string the way a text box does: backspace (pressed,
+  or held down so it repeats) removes the last character, then the typed text is
+  added. Enter is left to the game.
+
+```yaml
+name:: if(in.pressed.enter s.name type-into(s.name in))
+```
+
+`games/inputs` shows all of it. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
 can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.

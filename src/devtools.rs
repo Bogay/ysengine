@@ -12,7 +12,7 @@
 //! the inputs after it are queued again, so the file still replays the run
 //! you see. Save slots are not rewound.
 
-use crate::{App, Input};
+use crate::App;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{Seek, SeekFrom};
@@ -394,8 +394,7 @@ impl App {
             println!("[devtools] resumed from tick {}", self.game.tick);
         }
         // Keys pressed or released while paused do not leak into the game.
-        let mouse = self.input.mouse;
-        self.input = Input { mouse, ..Input::default() };
+        self.input.reset_after_pause();
         self.acc = 0.0;
     }
 }

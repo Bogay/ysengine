@@ -1,7 +1,7 @@
 // A player page: one game, no editor or REPL. `gay-engine bundle --web` ships
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
 import { Ys } from './ys.js';
-import { Game } from './engine.js';
+import { Game, attachInput } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
@@ -40,11 +40,7 @@ function fit() {
 addEventListener('resize', fit);
 fit();
 
-canvas.addEventListener('keydown', (e) => { if (game.keyDown(e)) e.preventDefault(); });
-canvas.addEventListener('keyup', (e) => { if (game.keyUp(e)) e.preventDefault(); });
-canvas.addEventListener('mousemove', (e) => game.mouseMove(e));
-canvas.addEventListener('mousedown', (e) => { canvas.focus(); game.mouseMove(e, true); });
-canvas.addEventListener('mouseup', (e) => game.mouseMove(e, false));
+attachInput(canvas, () => game);
 
 try {
   say('loading the YAMLScript runtime (9 MB)…');

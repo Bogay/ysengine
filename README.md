@@ -16,7 +16,7 @@ Everything crosses the boundary as JSON, through the stock `libys` shared librar
 
 ```
 ┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
-│ winit window + keyboard/mouse        │ ────────► │ init / update    │
+│ winit window, keyboard/mouse/gamepad │ ────────► │ init / update    │
 │ fixed-step or turn-based loop        │           │ (pure functions) │
 │ wgpu 2D renderer, bitmap font        │ ◄──────── │ view → draw cmds │
 │ effects, hot reload, record/replay   │           └──────────────────┘
@@ -102,6 +102,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
+- **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
+  stick and buttons, and a text box that uses `type-into`.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
@@ -115,7 +117,7 @@ defn config()::
   title: My Game
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
-  tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse press)
+  tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   background: '#101018'
   fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
 ```
@@ -134,14 +136,44 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 
 ```json
 {"dt": 0.0167, "tick": 42,
- "keys":     {"left": true},        // keys held now
+ "keys":     {"left": true, "mouse-right": true},  // keys and buttons held now
  "pressed":  {"space": true},       // pressed since the last update
  "released": {},
- "mouse": {"x": 120, "y": 80, "down": false, "pressed": false}}
+ "repeated": {},                    // keys the OS auto-repeated (held down)
+ "mouse": {"x": 120, "y": 80, "down": false, "pressed": false, "released": false,
+           "wheel": 0, "wheel-x": 0},
+ "text": "",                        // characters typed since the last update
+ "pads": []}                        // connected gamepads, see below
 ```
 
-Key names: `left right up down space enter escape tab backspace shift ctrl alt`,
-`a`–`z` and `0`–`9`. Mouse coordinates are in logical canvas pixels.
+Key names: `left right up down space enter escape tab backspace delete home end
+shift ctrl alt`, `a`–`z` and `0`–`9`.
+
+- **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
+  are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,
+  `mouse-middle`, `mouse-back` and `mouse-forward`, in `keys`, `pressed` and `released`.
+  `wheel` is how far the wheel turned since the last update, in lines, positive
+  toward you (scrolling down); `wheel-x` is sideways. Each turn also presses
+  `wheel-up`/`wheel-down` (or `wheel-left`/`wheel-right`), which only ever appear in `pressed`.
+- **Text.** `text` holds the characters typed since the last update, after the
+  keyboard layout and shift are applied. Backspace and enter stay keys; when a key
+  is held down its repeats show up in `repeated` (and in `text`).
+  The prelude's `type-into(s in)` edits a string with both.
+- **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
+  `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
+  Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),
+  `lb rb lt rt`, `back start guide`, `l3 r3` (stick clicks) and `up down left right`
+  (the d-pad). A stick pushed past halfway also holds `lstick-left`, `rstick-down`
+  and so on. Axes are `lx ly rx ry` from -1 to 1 (y is positive down) and the
+  triggers `lt rt` from 0 to 1. Buttons of every pad are also key names with a `pad-`
+  prefix (`pad-a`, `pad-start`, `pad-lstick-up`), so action bindings can use them;
+  `input-stick` and `input-trigger` read the analog values.
+  On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
+  `--no-default-features --features audio` to leave it out.
+
+All of this is part of the input map, so `--record` writes it and `replay` and
+`shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
+repeat, typed text or wheel turn.
 
 `update` returns the next state. To ask the engine to do something, return
 `fx(state effect...)` instead:
@@ -324,7 +356,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
-- [input](docs/prelude/input.md): named actions mapped to rebindable keys (`input-actions`, `input-axis`, `bind-key`)
+- [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)

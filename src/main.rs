@@ -12,7 +12,9 @@ mod devtools;
 mod draw;
 mod fonts;
 mod game;
+mod gamepad;
 mod gpu;
+mod input;
 mod save;
 mod testrun;
 mod ys;
@@ -20,81 +22,19 @@ mod ys;
 use anyhow::{bail, Context, Result};
 use audio::Audio;
 use game::Game;
+use input::Input;
 use save::Saves;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
-
-//------------------------------------------------------------------- input
-
-#[derive(Default)]
-struct Input {
-    held: BTreeSet<String>,
-    pressed: BTreeSet<String>,
-    released: BTreeSet<String>,
-    mouse: (f32, f32),
-    mouse_down: bool,
-    mouse_pressed: bool,
-}
-
-impl Input {
-    fn to_json(&self, dt: f64, tick: u64) -> Value {
-        let set = |s: &BTreeSet<String>| Value::Object(s.iter().map(|k| (k.clone(), Value::Bool(true))).collect());
-        json!({
-            "dt": dt,
-            "tick": tick,
-            "keys": set(&self.held),
-            "pressed": set(&self.pressed),
-            "released": set(&self.released),
-            "mouse": {"x": self.mouse.0, "y": self.mouse.1, "down": self.mouse_down, "pressed": self.mouse_pressed},
-        })
-    }
-    fn has_edge(&self) -> bool {
-        !self.pressed.is_empty() || self.mouse_pressed
-    }
-    fn clear_edges(&mut self) {
-        self.pressed.clear();
-        self.released.clear();
-        self.mouse_pressed = false;
-    }
-}
-
-fn key_name(code: KeyCode) -> Option<String> {
-    use KeyCode::*;
-    let s = match code {
-        ArrowLeft => "left",
-        ArrowRight => "right",
-        ArrowUp => "up",
-        ArrowDown => "down",
-        Space => "space",
-        Enter | NumpadEnter => "enter",
-        Escape => "escape",
-        Tab => "tab",
-        Backspace => "backspace",
-        ShiftLeft | ShiftRight => "shift",
-        ControlLeft | ControlRight => "ctrl",
-        AltLeft | AltRight => "alt",
-        _ => {
-            let dbg = format!("{code:?}");
-            if let Some(k) = dbg.strip_prefix("Key") {
-                return Some(k.to_lowercase());
-            }
-            if let Some(d) = dbg.strip_prefix("Digit") {
-                return Some(d.to_string());
-            }
-            return None;
-        }
-    };
-    Some(s.to_string())
-}
 
 //----------------------------------------------------------------- effects
 
@@ -137,6 +77,7 @@ struct App {
     instance: wgpu::Instance,
     win: Option<Win>,
     input: Input,
+    gamepads: gamepad::Gamepads,
     last: Instant,
     acc: f64,
     last_reload_check: Instant,
@@ -189,6 +130,7 @@ impl App {
             return;
         }
         self.reported_error = None;
+        self.gamepads.poll(&mut self.input.pads);
         if self.dev.paused {
             return;
         }
@@ -305,21 +247,20 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
-                if event.repeat && self.game.config.tick_rate != 0 {
-                    return;
+                if event.state == ElementState::Pressed {
+                    if let Some(t) = &event.text {
+                        self.input.type_text(t);
+                    }
                 }
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    if let Some(k) = key_name(code) {
-                        match event.state {
-                            ElementState::Pressed => {
-                                self.input.held.insert(k.clone());
-                                self.input.pressed.insert(k);
-                            }
-                            ElementState::Released => {
-                                self.input.held.remove(&k);
-                                self.input.released.insert(k);
-                            }
+                if let Some(k) = match event.physical_key {
+                    PhysicalKey::Code(code) => input::key_name(code),
+                    _ => None,
+                } {
+                    match event.state {
+                        ElementState::Pressed => {
+                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0)
                         }
+                        ElementState::Released => self.input.key(k, false),
                     }
                 }
             }
@@ -333,11 +274,18 @@ impl ApplicationHandler for App {
                     );
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if !self.dev.paused => {
-                self.input.mouse_down = state == ElementState::Pressed;
-                if self.input.mouse_down {
-                    self.input.mouse_pressed = true;
+            WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
+                if let Some(b) = input::mouse_button_name(button) {
+                    self.input.key(b.into(), state == ElementState::Pressed);
                 }
+            }
+            WindowEvent::MouseWheel { delta, .. } if !self.dev.paused => {
+                // In lines, +y down. Touchpads report pixels: ~20 per line.
+                let (x, y) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, -y),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32 / 20.0, -p.y as f32 / 20.0),
+                };
+                self.input.scroll(x, y);
             }
             WindowEvent::RedrawRequested => {
                 self.step();
@@ -477,6 +425,7 @@ fn run_window(args: Args) -> Result<()> {
         instance: gpu::instance(),
         win: None,
         input: Input::default(),
+        gamepads: gamepad::Gamepads::open(),
         last: Instant::now(),
         acc: 0.0,
         last_reload_check: Instant::now(),
@@ -539,6 +488,8 @@ fn shot(args: Args) -> Result<()> {
                 m.entry(k).or_insert(json!({}));
             }
             m.entry("mouse").or_insert(json!({"x": 0, "y": 0, "down": false, "pressed": false}));
+            m.entry("text").or_insert(json!(""));
+            m.entry("pads").or_insert(json!([]));
         }
         let fx = game.update(&input);
         apply_effects(&fx, None, &mut audio);

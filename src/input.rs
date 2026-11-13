@@ -1,0 +1,344 @@
+//! What the player did since the last update, as the JSON `input` map that
+//! `update(state input)` receives. Everything a game can see comes through
+//! here, and `--record` writes exactly this map, so replays and `shot` see
+//! the same mouse buttons, wheel, gamepads and typed text as the live run.
+//!
+//! Mouse buttons, gamepad buttons and the wheel also appear as key names in
+//! `keys` / `pressed` / `released` (`mouse-right`, `pad-a`, `wheel-up`), so
+//! the action bindings in `30-input.ys` can bind them like any key.
+
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+/// A stick past this far in one direction holds `pad-lstick-left` and friends.
+const STICK_KEY_AT: f32 = 0.5;
+
+/// Gamepad axes, in the order of `Pad::axes`.
+pub const AXES: [&str; 6] = ["lx", "ly", "rx", "ry", "lt", "rt"];
+
+/// One connected gamepad.
+#[derive(Default, Clone)]
+pub struct Pad {
+    pub name: String,
+    /// Buttons held now (`a`, `start`, `up`, ...; see `gamepad.rs`).
+    pub held: BTreeSet<&'static str>,
+    pub pressed: BTreeSet<&'static str>,
+    pub released: BTreeSet<&'static str>,
+    /// lx ly rx ry in -1..1 (y down), lt rt in 0..1.
+    pub axes: [f32; 6],
+}
+
+// press, release and set_axis are only called by gilrs (the `gamepad` feature).
+#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+impl Pad {
+    /// Stick directions held, as key names: `lstick-left` ... `rstick-down`.
+    fn stick_keys(&self) -> impl Iterator<Item = &'static str> + '_ {
+        const NAMES: [[&str; 4]; 2] = [
+            ["lstick-left", "lstick-right", "lstick-up", "lstick-down"],
+            ["rstick-left", "rstick-right", "rstick-up", "rstick-down"],
+        ];
+        (0..2).flat_map(move |s| {
+            let (x, y) = (self.axes[2 * s], self.axes[2 * s + 1]);
+            let on = [x <= -STICK_KEY_AT, x >= STICK_KEY_AT, y <= -STICK_KEY_AT, y >= STICK_KEY_AT];
+            (0..4).filter(move |&i| on[i]).map(move |i| NAMES[s][i])
+        })
+    }
+
+    pub fn press(&mut self, b: &'static str) {
+        if self.held.insert(b) {
+            self.pressed.insert(b);
+        }
+    }
+
+    pub fn release(&mut self, b: &'static str) {
+        if self.held.remove(b) {
+            self.released.insert(b);
+        }
+    }
+
+    /// Set an axis, turning stick directions that cross the threshold into
+    /// presses and releases of the matching `*stick-*` keys.
+    pub fn set_axis(&mut self, i: usize, v: f32) {
+        let before: BTreeSet<_> = self.stick_keys().collect();
+        self.axes[i] = v.clamp(-1.0, 1.0);
+        let after: BTreeSet<_> = self.stick_keys().collect();
+        self.pressed.extend(after.difference(&before));
+        self.released.extend(before.difference(&after));
+    }
+
+    fn to_json(&self, id: usize) -> Value {
+        let set = |s: &BTreeSet<&str>| Value::Object(s.iter().map(|k| (k.to_string(), Value::Bool(true))).collect());
+        let mut held = self.held.clone();
+        held.extend(self.stick_keys());
+        // Three decimals: enough for any game, and recordings stay small.
+        let axes: Map<String, Value> =
+            AXES.iter().zip(self.axes).map(|(k, v)| (k.to_string(), json!((v as f64 * 1000.0).round() / 1000.0))).collect();
+        json!({
+            "id": id,
+            "name": self.name,
+            "buttons": set(&held),
+            "pressed": set(&self.pressed),
+            "released": set(&self.released),
+            "axes": axes,
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct Input {
+    /// Keys and mouse buttons held now, by key name.
+    pub held: BTreeSet<String>,
+    pub pressed: BTreeSet<String>,
+    pub released: BTreeSet<String>,
+    /// Keys the OS auto-repeated (held down) since the last update.
+    pub repeated: BTreeSet<String>,
+    pub mouse: (f32, f32),
+    /// Wheel movement since the last update, in lines; +y is down, +x right.
+    pub wheel: (f32, f32),
+    /// Text typed since the last update.
+    pub text: String,
+    /// Connected gamepads by id.
+    pub pads: BTreeMap<usize, Pad>,
+}
+
+impl Input {
+    pub fn to_json(&self, dt: f64, tick: u64) -> Value {
+        let mut keys = self.held.clone();
+        let mut pressed = self.pressed.clone();
+        let mut released = self.released.clone();
+        for p in self.pads.values() {
+            keys.extend(p.held.iter().chain(&p.stick_keys().collect::<Vec<_>>()).map(|b| format!("pad-{b}")));
+            pressed.extend(p.pressed.iter().map(|b| format!("pad-{b}")));
+            released.extend(p.released.iter().map(|b| format!("pad-{b}")));
+        }
+        let set = |s: &BTreeSet<String>| Value::Object(s.iter().map(|k| (k.clone(), Value::Bool(true))).collect());
+        json!({
+            "dt": dt,
+            "tick": tick,
+            "keys": set(&keys),
+            "pressed": set(&pressed),
+            "released": set(&released),
+            "repeated": set(&self.repeated),
+            "mouse": {
+                "x": self.mouse.0,
+                "y": self.mouse.1,
+                "down": self.held.contains("mouse-left"),
+                "pressed": self.pressed.contains("mouse-left"),
+                "released": self.released.contains("mouse-left"),
+                "wheel": self.wheel.1,
+                "wheel-x": self.wheel.0,
+            },
+            "text": self.text,
+            "pads": self.pads.iter().map(|(id, p)| p.to_json(*id)).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Something happened that a turn-based game (tick-rate 0) updates on.
+    pub fn has_edge(&self) -> bool {
+        !self.pressed.is_empty()
+            || !self.repeated.is_empty()
+            || !self.text.is_empty()
+            || self.pads.values().any(|p| !p.pressed.is_empty())
+    }
+
+    pub fn clear_edges(&mut self) {
+        self.pressed.clear();
+        self.released.clear();
+        self.repeated.clear();
+        self.wheel = (0.0, 0.0);
+        self.text.clear();
+        for p in self.pads.values_mut() {
+            p.pressed.clear();
+            p.released.clear();
+        }
+    }
+
+    pub fn key(&mut self, name: String, down: bool) {
+        if down {
+            if self.held.insert(name.clone()) {
+                self.pressed.insert(name);
+            }
+        } else if self.held.remove(&name) {
+            self.released.insert(name);
+        }
+    }
+
+    /// A key press, which the OS may repeat while the key is held. Turn-based
+    /// games (`repeat_presses`) also see each repeat as a press, so holding
+    /// an arrow keeps stepping.
+    pub fn key_press(&mut self, name: String, repeat: bool, repeat_presses: bool) {
+        if repeat {
+            if repeat_presses {
+                self.pressed.insert(name.clone());
+            }
+            self.repeated.insert(name);
+        } else {
+            self.key(name, true);
+        }
+    }
+
+    /// Typed text. Control characters (backspace, enter, ctrl+letter) are
+    /// left out; games see those as keys.
+    pub fn type_text(&mut self, s: &str) {
+        self.text.extend(s.chars().filter(|c| !c.is_control()));
+    }
+
+    /// Scroll by (x, y) lines, +y down. Each notch also presses `wheel-up`
+    /// or `wheel-down` (and `wheel-left` / `wheel-right`).
+    pub fn scroll(&mut self, x: f32, y: f32) {
+        self.wheel.0 += x;
+        self.wheel.1 += y;
+        for (v, neg, pos) in [(x, "wheel-left", "wheel-right"), (y, "wheel-up", "wheel-down")] {
+            if v < 0.0 {
+                self.pressed.insert(neg.into());
+            } else if v > 0.0 {
+                self.pressed.insert(pos.into());
+            }
+        }
+    }
+
+    /// After a dev-tools pause: forget keys and edges from the pause, but
+    /// keep the mouse position and what the gamepads hold, since the OS will
+    /// not report those again.
+    pub fn reset_after_pause(&mut self) {
+        let mut pads = std::mem::take(&mut self.pads);
+        for p in pads.values_mut() {
+            p.pressed.clear();
+            p.released.clear();
+        }
+        *self = Input { mouse: self.mouse, pads, ..Input::default() };
+    }
+}
+
+pub fn mouse_button_name(b: MouseButton) -> Option<&'static str> {
+    Some(match b {
+        MouseButton::Left => "mouse-left",
+        MouseButton::Right => "mouse-right",
+        MouseButton::Middle => "mouse-middle",
+        MouseButton::Back => "mouse-back",
+        MouseButton::Forward => "mouse-forward",
+        MouseButton::Other(_) => return None,
+    })
+}
+
+pub fn key_name(code: KeyCode) -> Option<String> {
+    use KeyCode::*;
+    let s = match code {
+        ArrowLeft => "left",
+        ArrowRight => "right",
+        ArrowUp => "up",
+        ArrowDown => "down",
+        Space => "space",
+        Enter | NumpadEnter => "enter",
+        Escape => "escape",
+        Tab => "tab",
+        Backspace => "backspace",
+        Delete => "delete",
+        Home => "home",
+        End => "end",
+        ShiftLeft | ShiftRight => "shift",
+        ControlLeft | ControlRight => "ctrl",
+        AltLeft | AltRight => "alt",
+        _ => {
+            let dbg = format!("{code:?}");
+            if let Some(k) = dbg.strip_prefix("Key") {
+                return Some(k.to_lowercase());
+            }
+            if let Some(d) = dbg.strip_prefix("Digit") {
+                return Some(d.to_string());
+            }
+            return None;
+        }
+    };
+    Some(s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_buttons_are_keys() {
+        let mut i = Input::default();
+        i.key("mouse-right".into(), true);
+        i.key("mouse-left".into(), true);
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["keys"]["mouse-right"], true);
+        assert_eq!(j["pressed"]["mouse-right"], true);
+        assert_eq!(j["mouse"]["down"], true);
+        assert_eq!(j["mouse"]["pressed"], true);
+        i.clear_edges();
+        i.key("mouse-left".into(), false);
+        let j = i.to_json(0.0, 1);
+        assert_eq!(j["mouse"]["down"], false);
+        assert_eq!(j["mouse"]["released"], true);
+        assert_eq!(j["released"]["mouse-left"], true);
+        assert!(j["pressed"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn wheel_and_text() {
+        let mut i = Input::default();
+        i.scroll(0.0, 1.0);
+        i.scroll(0.0, 2.0);
+        i.type_text("hé\u{8}");
+        i.type_text("!");
+        assert!(i.has_edge());
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["mouse"]["wheel"], 3.0);
+        assert_eq!(j["pressed"]["wheel-down"], true);
+        assert_eq!(j["text"], "hé!");
+        i.clear_edges();
+        assert!(!i.has_edge());
+        let j = i.to_json(0.0, 1);
+        assert_eq!(j["mouse"]["wheel"], 0.0);
+        assert_eq!(j["text"], "");
+    }
+
+    #[test]
+    fn repeats_are_not_presses() {
+        let mut i = Input::default();
+        i.key_press("backspace".into(), false, false);
+        i.clear_edges();
+        i.key_press("backspace".into(), true, false);
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["repeated"]["backspace"], true);
+        assert!(j["pressed"].as_object().unwrap().is_empty());
+        assert_eq!(j["keys"]["backspace"], true);
+    }
+
+    #[test]
+    fn pads_become_keys() {
+        let mut i = Input::default();
+        let mut p = Pad { name: "Test Pad".into(), ..Pad::default() };
+        p.press("a");
+        p.set_axis(0, -0.8);
+        p.set_axis(1, 0.1234567);
+        i.pads.insert(0, p);
+        assert!(i.has_edge());
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["keys"]["pad-a"], true);
+        assert_eq!(j["pressed"]["pad-a"], true);
+        assert_eq!(j["keys"]["pad-lstick-left"], true);
+        assert_eq!(j["pressed"]["pad-lstick-left"], true);
+        let pad = &j["pads"][0];
+        assert_eq!(pad["name"], "Test Pad");
+        assert_eq!(pad["buttons"]["a"], true);
+        assert_eq!(pad["buttons"]["lstick-left"], true);
+        assert_eq!(pad["axes"]["lx"], -0.8);
+        assert_eq!(pad["axes"]["ly"], 0.123);
+        i.clear_edges();
+        let p = i.pads.get_mut(&0).unwrap();
+        p.set_axis(0, -0.3);
+        p.release("a");
+        p.release("a");
+        let j = i.to_json(0.0, 1);
+        assert_eq!(j["released"]["pad-lstick-left"], true);
+        assert_eq!(j["released"]["pad-a"], true);
+        assert!(j["keys"].as_object().unwrap().is_empty());
+        i.reset_after_pause();
+        assert_eq!(i.pads.len(), 1);
+    }
+}

@@ -4,6 +4,9 @@ input-t-binds =:: {"jump": ["space", "z"], "left": ["left", "a"], "right": ["rig
 input-t-in =:: {"keys": {"a": true, "z": true}, "pressed": {"z": true, "w": true}, "released": {"d": true}}
 input-t-act =: input-actions(input-t-in input-t-binds)
 input-t-none =: input-actions({} input-t-binds)
+# Pad 0: left stick 0.6 left (past the 0.2 dead zone: -0.5 once rescaled),
+# right stick inside the dead zone, right trigger 0.7.
+input-t-pads =:: {"pads": [{"id": 0, "axes": {"lx": -0.6, "ly": 0, "rx": 0.1, "ry": 0.1, "lt": 0, "rt": 0.7}}]}
 
 # The remap example from docs/prelude/input.md.
 defn input-t-remap(s in):
@@ -44,5 +47,24 @@ input-t-menu =: assoc(input-t-menu "binds" input-t-binds)
   expect("pressed-key none" pressed-key({}) nil)
   expect("remap waits for a key" input-t-remap(input-t-menu {}) input-t-menu)
   expect("remap binds the key" input-t-remap(input-t-menu {"pressed" {"x" true}}) (assoc input-t-menu "remapping" nil "binds" (assoc input-t-binds "jump" ["space" "z" "x"])))
-  expect("default-actions" get(default-actions "left") ["left" "a"])
+  expect("default-actions" get(default-actions "left") ["left" "a" "pad-left" "pad-lstick-left"])
+  expect("pad button action" action-pressed?({"pressed" {"pad-a" true}} default-actions "confirm") true)
+  expect("stick none" input-stick({} "left") [0 0])
+  expect("stick in dead zone" input-stick(input-t-pads "right") [0 0])
+  near("stick past dead zone" input-stick(input-t-pads "left") [-0.5 0])
+  near("stick full" input-stick({"pads" [{"axes" {"lx" 0 "ly" 1}}]} "left") [0 1])
+  expect("trigger" input-trigger(input-t-pads "right") 0.7)
+  expect("trigger none" input-trigger({} "left") 0)
+  near("move from stick" input-move(input-t-pads default-actions) [-0.5 0])
+  expect("move from keys" input-move({"keys" {"d" true "pad-up" true}} default-actions) [1 -1])
+  expect("wheel" mouse-wheel({"mouse" {"wheel" -2}}) -2)
+  expect("wheel missing" mouse-wheel({}) 0)
+  expect("typed-text" typed-text({"text" "hi"}) "hi")
+  expect("typed-text missing" typed-text({}) "")
+  expect("type-into adds" type-into("ab" {"text" "c"}) "abc")
+  expect("type-into backspace" type-into("abc" {"pressed" {"backspace" true}}) "ab")
+  expect("type-into repeat" type-into("abc" {"repeated" {"backspace" true}}) "ab")
+  expect("type-into empty" type-into("" {"pressed" {"backspace" true}}) "")
+  expect("type-into emoji" type-into("a😀" {"pressed" {"backspace" true}}) "a")
+  expect("type-into nil" type-into(nil {"text" "x"}) "x")
   expect("default confirm" action-pressed?({"pressed" {"enter" true}} default-actions "confirm") true))

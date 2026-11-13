@@ -1,0 +1,93 @@
+!ys-0
+
+# INPUTS: every kind of input the engine reads, on one screen.
+#   Arrows / WASD / d-pad / left stick   move the dot (input-move)
+#   Mouse wheel                          grow or shrink it
+#   Left, right, middle click            drop a ring (or press pad-x)
+#   Type                                 fill the text box; Enter keeps the line
+# The bottom line lists every key name held now: mouse buttons and gamepad
+# buttons show up there too, as mouse-right, pad-a, pad-lstick-left and so on.
+
+W =: 640
+H =: 400
+
+input-demo-binds =:
+  merge default-actions::
+    ring: [mouse-left, mouse-right, mouse-middle, pad-x]
+
+ring-colors =::
+  mouse-left: '#7cc4ff'
+  mouse-right: '#ff6a3d'
+  mouse-middle: '#b48cff'
+  pad-x: '#6ee7a8'
+
+defn config()::
+  title: Inputs
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+
+defn init(env)::
+  x: 320
+  y: 150
+  r: 16
+  rings: []
+  line: ''
+  lines: []
+  held: ''
+  pad: no gamepad
+
+defn ring-button(in):
+  first: filter(fn([b] get-in(in ["pressed" b])) keys(ring-colors))
+
+defn update(s in):
+  mv =: input-move(in input-demo-binds)
+  b =: ring-button(in)
+  enter =: get-in(in ["pressed" "enter"])
+  rx =: if((b == "pad-x") s.x in.mouse.x)
+  ry =: if((b == "pad-x") s.y in.mouse.y)
+  merge s::
+    x:: clamp((s.x + (mv.0 * 200 * in.dt)) 0 W)
+    y:: clamp((s.y + (mv.1 * 200 * in.dt)) 0 (H - 120))
+    r:: clamp((s.r - (2 * mouse-wheel(in))) 4 80)
+    rings:: vec(take-last(12 if(b conj(s.rings {"x" rx "y" ry "color" get(ring-colors b)}) s.rings)))
+    line:: if(enter "" type-into(s.line in))
+    lines:: if(enter vec(take-last(3 conj(s.lines s.line))) s.lines)
+    held:: join(" " sort(keys(get(in "keys"))))
+    pad:: pad-line(in)
+
+# The first gamepad, as one line of text.
+defn pad-line(in):
+  p =: first(get(in "pads"))
+  st =: input-stick(in "left")
+  =>: if(p format("%s  stick %.2f %.2f  rt %.2f" p.name double(st.0) double(st.1) double(input-trigger(in "right"))) "no gamepad")
+
+defn label(t x y color)::
+  text:: t
+  x:: x
+  y:: y
+  size: 1.5
+  color:: color
+
+defn ring-view(r)::
+  circle:: vector(r.x r.y 10)
+  color:: r.color
+  fill: false
+  line: 2
+
+defn view(s):
+  rings =: map(ring-view s.rings)
+  history =:
+    for il map-indexed(vector s.lines):
+      label: il.1 28 ((H - 150) + (16 * il.0)) '#8a91a3'
+  =>: concat(
+    rings
+    [hash-map("circle" vector(s.x s.y s.r) "color" "#ffd166")
+     hash-map("rect" vector(20 (H - 112) (W - 40) 28) "color" "#23273a")
+     hash-map("text" str(s.line "_") "x" 28 "y" (H - 104) "color" "white")
+     label("type here, Enter keeps the line" 28 (H - 76) "#5c6378")
+     label(str("size (scroll the wheel) " int(s.r)) 20 16 "#8a91a3")
+     label(s.pad 20 (H - 52) "#8a91a3")
+     label(str("held " s.held) 20 (H - 30) "#ffd166")]
+    history)
