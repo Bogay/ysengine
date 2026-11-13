@@ -152,11 +152,13 @@ defn particle-view(em):
   rect? =: e.shape == "rect"
   draw =:
     fn(p):
-      u =: p.4 / p.5
-      s =: particle-impl-along(sizes u)
-      c =: particle-impl-along(colors u)
-      when (s > 0):
-        if rect?:
-          hash-map("rect" vector((p.0 - (s / 2)) (p.1 - (s / 2)) s s) "color" c)
-          hash-map("circle" vector(p.0 p.1 (s / 2)) "color" c)
+      # A particle born with life 0 is already dead: skip it (and the 0 / 0).
+      when (p.4 < p.5):
+        u =: p.4 / p.5
+        s =: particle-impl-along(sizes u)
+        c =: particle-impl-along(colors u)
+        when (s > 0):
+          if rect?:
+            hash-map("rect" vector((p.0 - (s / 2)) (p.1 - (s / 2)) s s) "color" c)
+            hash-map("circle" vector(p.0 p.1 (s / 2)) "color" c)
   =>: vec(keep(draw e.parts))
