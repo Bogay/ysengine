@@ -1,0 +1,164 @@
+# ---- particle: emitters kept in the game state ----
+# An emitter is a map: its settings, its own "seed", and its live particles
+# under "parts", each one a vector [x y vx vy age life] (vectors, not maps,
+# because they cross the JSON boundary every tick and maps cost twice as
+# much there). Make one with particle-emitter, advance it with
+# particle-step(em dt) once per update, add bursts with particle-burst, and
+# draw it with particle-view. See docs/prelude/particle.md.
+
+particle-impl-defaults =::
+  x: 0
+  y: 0
+  rate: 0
+  'on': true
+  duration: null
+  angle: -1.5707963267948966
+  spread: 6.283185307179586
+  speed: [40, 80]
+  gravity: 0
+  drag: 0
+  life: [0.5, 1]
+  size: [4, 0]
+  color: ['#ffffff', '#ffffff00']
+  shape: circle
+  area: [0, 0]
+  max: 300
+  seed: 1
+  age: 0
+  acc: 0
+  parts: []
+
+defn particle-impl-of(em): merge(particle-impl-defaults em)
+
+# A number, or a value picked from [lo hi] by r in 0..1.
+defn particle-impl-pick(v r):
+  if sequential?(v):
+    (v.0 + ((v.1 - v.0) * r))
+    v
+
+# A number or a list of stops, as a vector of stops.
+defn particle-impl-stops(v):
+  if sequential?(v): vec(v) vector(v)
+
+defn particle-impl-mix(a b f):
+  if sequential?(a):
+    mapv(\(_1 + ((_2 - _1) * f)) a b)
+    (a + ((b - a) * f))
+
+# Value at u in 0..1 along evenly spaced stops (numbers or [r g b a]).
+defn particle-impl-along(stops u):
+  n =: count(stops)
+  if (n < 2):
+    then: first(stops)
+    else:
+      seg =: clamp(u 0 1) * (n - 1)
+      i =: min(int(Math/floor(seg)) (n - 2))
+      =>: particle-impl-mix(nth(stops i) nth(stops inc(i)) (seg - i))
+
+defn particle-impl-unit(c):
+  v =: color-rgba(c)
+  vector: (v.0 / 255.0) (v.1 / 255.0) (v.2 / 255.0) v.3
+
+defn particle-impl-gravity(g):
+  if sequential?(g): vector(g.0 g.1) vector(0 g)
+
+# Add one particle at (x, y), using the emitter's seed.
+defn particle-impl-spawn(em x y):
+  ra e1 =: roll(em)
+  rs e2 =: roll(e1)
+  rl e3 =: roll(e2)
+  rx e4 =: roll(e3)
+  ry e5 =: roll(e4)
+  a =: em.angle + ((ra - 0.5) * em.spread)
+  sp =: particle-impl-pick(em.speed rs)
+  p =: vector((x + ((rx - 0.5) * em.area.0)) (y + ((ry - 0.5) * em.area.1))
+    (Math/cos(a) * sp) (Math/sin(a) * sp) 0 particle-impl-pick(em.life rl))
+  =>: assoc(e5 "parts" conj(vec(em.parts) p))
+
+# Keep only the newest `max` particles.
+defn particle-impl-cap(em):
+  ps =: em.parts
+  over =: count(ps) - em.max
+  if (over > 0):
+    assoc(em "parts" subvec(vec(ps) over))
+    em
+
+# n new particles at (x, y), e.g. an explosion where something died.
+# The emitter itself stays where it is.
+defn particle-burst-at(em x y n):
+  e =: particle-impl-of(em)
+  particle-impl-cap: reduce(fn([acc i] particle-impl-spawn(acc x y)) e range(n))
+
+# n new particles at the emitter's position.
+defn particle-burst(em n):
+  e =: particle-impl-of(em)
+  particle-burst-at: e e.x e.y n
+
+# Make an emitter from settings (anything left out takes its default; see
+# docs/prelude/particle.md). Give emitters different "seed"s so they differ.
+defn particle-emitter(settings):
+  particle-impl-of: settings
+
+defn particle-impl-move(p g k dt):
+  vx =: (p.2 + (g.0 * dt)) * k
+  vy =: (p.3 + (g.1 * dt)) * k
+  vector: (p.0 + (vx * dt)) (p.1 + (vy * dt)) vx vy (p.4 + dt) p.5
+
+defn particle-impl-emitting?(e):
+  e.on && (e.rate > 0) && (nil?(e.duration) || (e.age < e.duration))
+
+# Advance the emitter by dt seconds: move and age the particles, drop the
+# dead ones, and emit `rate` new ones per second while it is on.
+defn particle-step(em dt):
+  e =: particle-impl-of(em)
+  g =: particle-impl-gravity(e.gravity)
+  k =: Math/exp((- e.drag) * dt)
+  alive =: fn([p] (p.4 < p.5))
+  parts =: vec(filter(alive map(fn([p] particle-impl-move(p g k dt)) e.parts)))
+  acc =: if(particle-impl-emitting?(e) (e.acc + (e.rate * dt)) 0)
+  # A hair of slack, so 60 ticks of 1/60 at rate 60 make 60 particles.
+  n =: int(Math/floor(acc + 0.000000001))
+  e2 =: assoc(e "parts" parts "age" (e.age + dt) "acc" max(0 (acc - n)))
+  =>: particle-burst-at(e2 e2.x e2.y n)
+
+# Move the emitter (new particles start here; live ones keep going).
+defn particle-move(em x y):
+  assoc: em "x" x "y" y
+
+# Turn steady emission on or off. Live particles finish their lives.
+defn particle-emitting(em on):
+  assoc: em "on" on
+
+# Start a timed emitter ("duration") over: emitting again from age 0.
+defn particle-restart(em):
+  assoc: em "on" true "age" 0 "acc" 0
+
+# How many particles are alive.
+defn particle-count(em):
+  count: get(em "parts" [])
+
+# True when no particles are alive and no more will come on their own:
+# a finished burst, or a timed emitter whose duration is over.
+defn particle-done?(em):
+  e =: particle-impl-of(em)
+  =>: empty?(e.parts) && not(particle-impl-emitting?(e))
+
+# Draw commands for the live particles, oldest first. Size and color run
+# through their stops over each particle's life.
+defn particle-view(em):
+  e =: particle-impl-of(em)
+  colors =: mapv(particle-impl-unit particle-impl-stops(e.color))
+  sizes =: particle-impl-stops(e.size)
+  rect? =: e.shape == "rect"
+  draw =:
+    fn(p):
+      # A particle born with life 0 is already dead: skip it (and the 0 / 0).
+      when (p.4 < p.5):
+        u =: p.4 / p.5
+        s =: particle-impl-along(sizes u)
+        c =: particle-impl-along(colors u)
+        when (s > 0):
+          if rect?:
+            hash-map("rect" vector((p.0 - (s / 2)) (p.1 - (s / 2)) s s) "color" c)
+            hash-map("circle" vector(p.0 p.1 (s / 2)) "color" c)
+  =>: vec(keep(draw e.parts))

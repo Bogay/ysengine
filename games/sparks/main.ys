@@ -1,0 +1,87 @@
+!ys-0
+
+# SPARKS: particle emitters from 55-particle.ys.
+# A fountain and a fire burn steadily; fireworks go off on their own.
+# Click (or press space) for a burst at the mouse. F: fountain on/off.
+
+W =: 480
+H =: 320
+HELP =:: 'click/space: burst   f: fountain on/off'
+
+defn config()::
+  title: Sparks
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#0d0f17'
+
+fountain-settings =::
+  x: 120
+  y: 290
+  rate: 45
+  angle: -1.5707963267948966
+  spread: 0.5
+  speed: [170, 230]
+  gravity: 300
+  life: [1.1, 1.5]
+  size: [5, 2]
+  color: ['#9fe8ff', '#3d7cff', '#3d7cff00']
+  seed: 11
+
+fire-settings =::
+  x: 360
+  y: 280
+  rate: 40
+  angle: -1.5707963267948966
+  spread: 0.7
+  speed: [30, 70]
+  gravity: -60
+  drag: 1
+  life: [0.6, 1]
+  size: [16, 4]
+  color: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
+  area: [30, 6]
+  seed: 23
+
+boom-settings =::
+  speed: [40, 160]
+  gravity: 120
+  drag: 1.5
+  life: [0.7, 1.2]
+  size: [4, 1]
+  shape: rect
+  color: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
+  max: 400
+  seed: 37
+
+defn init(env)::
+  seed:: env.seed
+  fountain:: particle-emitter(fountain-settings)
+  fire:: particle-emitter(fire-settings)
+  boom:: particle-emitter(boom-settings)
+
+# A firework every 1.5 seconds, somewhere random in the sky.
+defn firework(s in):
+  if (mod(in.tick 90) == 45):
+    then:
+      x s =: roll-range(s 60 (W - 60))
+      y s =: roll-range(s 40 140)
+      =>: assoc(s "boom" particle-burst-at(s.boom x y 40))
+    else: s
+
+defn update(s in):
+  m =: in.mouse
+  s =: firework(s in)
+  s =: if((m.pressed || in.pressed.space) assoc(s "boom" particle-burst-at(s.boom m.x m.y 50)) s)
+  s =: if(in.pressed.f assoc(s "fountain" particle-emitting(s.fountain not(s.fountain.on))) s)
+  merge s::
+    fountain:: particle-step(s.fountain in.dt)
+    fire:: particle-step(s.fire in.dt)
+    boom:: particle-step(s.boom in.dt)
+
+defn view(s):
+  ground =: hash-map("rect" vector(0 290 W 30) "color" "#1b1f2e")
+  n =: particle-count(s.fountain) + particle-count(s.fire) + particle-count(s.boom)
+  info =: hash-map("text" str(n " particles") "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
+  help =: hash-map("text" HELP "x" (W / 2) "y" (H - 20) "size" 1.5 "align" "center" "color" "#8a91a3")
+  =>: concat([ground] particle-view(s.fountain) particle-view(s.fire) particle-view(s.boom) [info help])
