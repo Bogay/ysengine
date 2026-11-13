@@ -43,6 +43,12 @@ defn update(s in):
 
 Slot names may use letters, digits, `-` and `_`. `run --record` stores the
 slots the game started with in the recording, so replays stay deterministic.
+`init` may return save effects too (for example to migrate an old save).
+
+A save slot that isn't valid JSON is skipped with a warning, so the game
+starts as if it had no save. Under `run` the file is moved to
+`<slot>.json.bad` first, so the next save doesn't overwrite it. A bad data
+file is an error, like a bad `main.ys`.
 Data files are read when `main.ys` loads (and on hot reload), and passed to the
 next `init`. Everything in `env.data` you copy into the state is sent across
 the YS boundary every tick, so copy only what you need.

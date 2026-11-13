@@ -38,9 +38,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         # data/*.json of a game, joined into {name: data} the way
         # src/save.rs reads them (the browser can't list a folder).
-        m = re.fullmatch(r'/games/([^/]+)/data\.json', self.path.split('?')[0])
+        m = re.fullmatch(r'/games/([\w-]+)/data\.json', self.path.split('?')[0])
         if m and os.path.isdir(os.path.join('games', m.group(1))):
-            body = json.dumps(game_data(os.path.join('games', m.group(1)))).encode()
+            try:
+                body = json.dumps(game_data(os.path.join('games', m.group(1)))).encode()
+            except (OSError, ValueError) as e:
+                # A bad data file is an error, as it is in the native engine.
+                self.send_error(500, f'data.json: {e}')
+                return
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))

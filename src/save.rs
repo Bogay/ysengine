@@ -27,14 +27,18 @@ impl Saves {
         Saves { dir: None, slots }
     }
 
-    /// Read every `<dir>/<slot>.json`. Missing dir means no saves yet.
+    /// Read every `<dir>/<slot>.json`. Missing dir means no saves yet. A slot
+    /// that can't be read or parsed is skipped with a warning, so one corrupt
+    /// save never stops the game from starting.
     pub fn read_dir(dir: &Path) -> Result<Map<String, Value>> {
-        read_json_dir(dir)
+        Ok(read_slots(dir, false))
     }
 
-    /// Slots from `dir`, with later `save` effects written back there.
+    /// Slots from `dir`, with later `save` effects written back there. A
+    /// corrupt slot is moved aside to `<slot>.json.bad` so the next save of
+    /// that slot doesn't overwrite what might still be recovered by hand.
     pub fn open(dir: &Path) -> Result<Saves> {
-        Ok(Saves { dir: Some(dir.to_path_buf()), slots: Self::read_dir(dir)? })
+        Ok(Saves { dir: Some(dir.to_path_buf()), slots: read_slots(dir, true) })
     }
 
     /// Apply one `save` effect: update the slot in memory, then on disk.
@@ -77,18 +81,54 @@ fn valid_slot(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn read_json_dir(dir: &Path) -> Result<Map<String, Value>> {
-    let mut out = Map::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(out) };
+/// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.
+fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
     files.sort();
-    for p in files.iter().filter(|p| p.extension().is_some_and(|x| x == "json")) {
-        let Some(name) = p.file_stem().and_then(|s| s.to_str()) else { continue };
-        let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-        let v = serde_json::from_str(&text).with_context(|| format!("parsing {}", p.display()))?;
-        out.insert(name.to_string(), v);
+    files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+        .collect()
+}
+
+fn read_json(p: &Path) -> Result<Value> {
+    let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", p.display()))
+}
+
+/// Data files are part of the game, so a bad one is an error the game shows.
+fn read_json_dir(dir: &Path) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    for (name, p) in json_files(dir) {
+        out.insert(name, read_json(&p)?);
     }
     Ok(out)
+}
+
+/// Save slots are the player's, so a bad one is skipped (and moved aside
+/// when `quarantine` is set) instead of keeping the game from starting.
+fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
+    let mut out = Map::new();
+    for (name, p) in json_files(dir) {
+        match read_json(&p) {
+            Ok(v) => {
+                out.insert(name, v);
+            }
+            Err(e) => {
+                eprintln!("save: skipping slot {name:?}: {e:#}");
+                if quarantine {
+                    let bad = p.with_extension("json.bad");
+                    match std::fs::rename(&p, &bad) {
+                        Ok(()) => eprintln!("save: moved it to {}", bad.display()),
+                        Err(e) => eprintln!("save: could not move it aside: {e}"),
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -111,6 +151,22 @@ mod tests {
         assert_eq!(Saves::open(&dir).unwrap().slots.len(), 1);
         assert!(s.apply(&json!({"save": 1, "slot": "../x"})).is_err());
         assert!(s.apply(&json!({"save": 1, "slot": 5})).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_slots_are_skipped_and_moved_aside() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-bad-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.json"), "{\"best\": 1}").unwrap();
+        std::fs::write(dir.join("bad.json"), "not json").unwrap();
+        assert_eq!(Saves::read_dir(&dir).unwrap().len(), 1);
+        assert!(dir.join("bad.json").exists(), "read_dir is read only");
+        let s = Saves::open(&dir).unwrap();
+        assert_eq!(s.slots.len(), 1);
+        assert!(!dir.join("bad.json").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("bad.json.bad")).unwrap(), "not json");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

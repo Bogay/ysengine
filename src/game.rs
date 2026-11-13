@@ -148,8 +148,13 @@ impl Game {
             "data": self.data,
         });
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-step(init(engine-env))\n");
-        if let Err(e) = self.run_step(&src, "init") {
-            self.error = Some(e.0);
+        match self.run_step(&src, "init") {
+            // Only save effects are honoured from init (the web build applies
+            // all of them; saves must match so both keep the same slots).
+            Ok(fx) => {
+                self.apply_saves(fx);
+            }
+            Err(e) => self.error = Some(e.0),
         }
     }
 
@@ -165,20 +170,25 @@ impl Game {
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
-                // Save effects are handled here, so restarts see the new slots.
-                let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some());
-                for e in &saves {
-                    if let Err(err) = self.saves.apply(e) {
-                        eprintln!("{err:#}");
-                    }
-                }
-                rest
+                self.apply_saves(fx)
             }
             Err(e) => {
                 self.error = Some(e.0);
                 Vec::new()
             }
         }
+    }
+
+    /// Save effects are handled here, so restarts see the new slots. Returns
+    /// the other effects.
+    fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some());
+        for e in &saves {
+            if let Err(err) = self.saves.apply(e) {
+                eprintln!("{err:#}");
+            }
+        }
+        rest
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {

@@ -76,6 +76,8 @@ export class Game {
   async loadData() {
     try {
       const r = await fetch(new URL('data.json', this.gameUrl));
+      // 404 means no data folder (a plain static host); anything else is worth a note.
+      if (!r.ok && r.status !== 404) this.log(`data.json: HTTP ${r.status} ${r.statusText}`);
       this.data = r.ok ? await r.json() : {};
     } catch (e) {
       this.data = {};
