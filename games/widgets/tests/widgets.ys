@@ -1,0 +1,27 @@
+# Widgets tests: run with `gay-engine test games/widgets`.
+
+s0 =: test-init(1)
+# The menu has the focus from the start: down then enter opens Settings.
+settings =: test-run(s0 [{"pressed" ["down"]}, {"pressed" ["enter"]}])
+# Settings focuses the volume slider; right twice raises it by two steps.
+louder =: test-run(settings [{"pressed" ["right"]}, {"pressed" ["right"]}])
+# Click the Music toggle (40..240 x 170..202).
+quiet =: test-step(settings {"mouse" {"x" 60 "y" 186 "pressed" true "released" true}})
+# Click the name field, then type.
+named =: test-run(settings [{"mouse" {"x" 300 "y" 230 "pressed" true "released" true}}, {"pressed" ["backspace"]}, {"text" "!x"}])
+# Back goes to the title.
+back =: test-step(settings {"mouse" {"x" 100 "y" 300 "pressed" true "released" true}})
+# Clicking Quit quits.
+quit =: test-effects(s0 {"mouse" {"x" 300 "y" 280 "pressed" true "released" true}})
+
+=>: check(
+  expect("starts on the title" s0.page "title")
+  expect("menu opens settings" settings.page "settings")
+  expect("settings focuses volume" settings.ui.focus "volume")
+  near("right raises the volume" louder.volume 0.9)
+  expect("music toggles off" quiet.music false)
+  expect("name edits" named.name "Playe!x")
+  expect("back to the title" back.page "title")
+  expect("quit" quit [{"quit" true}])
+  expect("event log" last(quiet.log) "music change false")
+  truthy("draws widgets" pos? count(test-view(settings))))

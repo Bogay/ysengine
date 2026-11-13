@@ -108,6 +108,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
+- **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
+  widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad.
 
 ## The game API
 
@@ -367,6 +369,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
+- [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 
 `defshader` is described above.
 

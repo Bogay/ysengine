@@ -1,0 +1,130 @@
+# ui (`src/prelude/78-ui.ys`)
+
+Immediate-mode widgets: buttons, toggles, sliders, menus and text fields that
+work with the mouse, the keyboard and a gamepad. You keep one `ui` map in your
+state. Every update you open it with the input, call the widgets you want on
+screen this frame, close it, and read back what happened. Nothing reads the
+clock, so recordings, `replay` and `shot` see the same ui every time.
+`games/widgets` has a title menu and a settings page.
+
+## Wiring it up
+
+```yaml
+defn init(env)::
+  ui:: ui-new({"focus" "menu"})
+  volume: 0.8
+  name: Player
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-menu(ui "menu" [220 180 200 120] ["Play" "Quit"])
+  ui =: ui-slider(ui "volume" [200 90 260 24] s.volume)
+  ui =: ui-text-field(ui "name" [200 220 260 34] s.name {"max" 16})
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui "volume" ui-value(ui "volume" s.volume) "name" ui-value(ui "name" s.name))
+  cond:
+    (ui-chosen(ui "menu") == 1): fx(s {"quit" true})
+    else: s
+
+defn view(s):
+  concat: world(s) ui-view(s.ui)
+```
+
+- `ui-new()` / `ui-new(opts)` makes the ui map. `opts` may set `"theme"` (merged
+  over `ui-theme`), `"binds"` (merged over `ui-binds`) and `"focus"`, the id that
+  has the keyboard focus at the start (handy for a menu you drive with keys).
+- `ui-begin(ui in)` starts a frame with this update's input and moves the focus.
+- Each widget takes the ui, an id, a rect `[x y w h]` and its value, and returns
+  the ui. The id is any string; keep it the same from frame to frame and unique
+  within a frame.
+- `ui-end(ui)` finishes the frame. Call it before you store the ui.
+- `ui-view(ui)` returns the frame's draw commands, in the order the widgets
+  were called. Put it after your world so the ui is on top.
+
+Your state stays the source of truth: a widget gets the current value from you
+and reports the new one, and you decide what to store. Widgets you don't call
+in a frame are not on screen and can't be focused.
+
+## Widgets
+
+| Call | Value | Events |
+|---|---|---|
+| `ui-button(ui id r label opts?)` | none | `"click"` |
+| `ui-toggle(ui id r label value opts?)` | `true` / `false` | `"change"` |
+| `ui-slider(ui id r value opts?)` | a number | `"change"` |
+| `ui-text-field(ui id r value opts?)` | a string | `"change"`, `"submit"` |
+| `ui-menu(ui id r items opts?)` | the highlighted index | `"change"`, `"choose"` |
+| `ui-label(ui text x y opts?)` | | |
+| `ui-draw(ui cmd ...)` | | |
+
+- **Button.** Clicked when the mouse is pressed and released on it (moving off
+  before letting go cancels), or when confirm is pressed while it has the focus.
+- **Toggle.** A checkbox with a label to its right; the whole rect is clickable.
+  A click, confirm, left or right flips it.
+- **Slider.** Drag it, scroll the wheel over it, or press left / right while it
+  has the focus (held arrow keys repeat). `opts`: `"min"` (0), `"max"` (1) and
+  `"step"` (`(max - min) / 20`). Values snap to `min + k * step`.
+- **Text field.** One line. Click it, or move the focus to it, and type;
+  backspace deletes (and repeats when held). It uses `type-into` from the
+  [input](input.md) module and drops tab and other control characters. `opts`:
+  `"max"` (longest length) and `"placeholder"` (dim text while empty and not
+  focused). Enter emits `"submit"` and keeps the focus. When the text is wider than
+  the box, the end of it is shown.
+- **Menu.** A vertical list of strings, one row each (the rect's height split
+  evenly). The highlight follows the mouse when it moves, and up / down while the
+  menu has the focus, wrapping at the ends. A click on a row or confirm emits
+  `"choose"` with the index. The menu keeps its highlight in the ui, so you don't
+  have to. `opts`: `"selected"` (the first highlight, 0) and `"align"`
+  (`"left"` or `"center"`).
+- **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"`,
+  `"font"`, `"size"` and `"align"` (then `x` is the anchor, as in the text command).
+- **ui-draw** adds your own draw commands between widgets, for panels or icons.
+
+Every widget's `opts` may also set `"disabled"` (drawn dim, ignores input and is
+skipped by the focus), `"font"` and `"size"` (over the theme), `"color"` (the fill)
+and `"pad"` (the text's inside margin, 8).
+
+## Reading what happened
+
+- `ui-clicked?(ui id)`, `ui-changed?(ui id)`, `ui-submitted?(ui id)` are true for
+  an event in this frame.
+- `ui-chosen(ui id)` is the index a menu chose this frame, or nil.
+- `ui-value(ui id default)` is the widget's value after this frame (the new value
+  of a toggle, slider or text field, a menu's highlight), or `default` when the
+  widget wasn't called.
+- `ui-events(ui)` lists the frame's events as `{"id" "type" "value"}`, in order.
+  `ui-event(ui id type)` finds one.
+- `ui-focused?(ui id)` and `ui-focus(ui id)` read and set the focus, for example
+  to put it on the first widget of a page you just opened (`nil` clears it).
+
+Events and values belong to the frame that made them, so read them in the same
+update, after `ui-end`.
+
+## Focus and keys
+
+The focus is the widget that the keyboard and gamepad act on. It shows as an
+outline. `ui-binds` names the keys, in the same form as `default-actions`:
+
+| Action | Keys | Does |
+|---|---|---|
+| `next` / `prev` | down / up, the d-pad, the left stick | move the focus to the next / previous widget, in call order, wrapping |
+| `left` / `right` | arrows, the d-pad, the left stick | move a slider, flip a toggle |
+| `confirm` | enter, space, `pad-a` | press a button, flip a toggle, choose in a menu |
+
+Tab moves the focus forward and shift-tab back, always. A focused menu keeps
+up / down for its rows, so tab leaves it. With no focus, the first `next` focuses
+the first widget and the first `prev` the last one. Clicking a widget focuses it;
+clicking outside every widget drops the focus. The key press that moves the focus
+is not also given to the widget that receives it. The focus order is the call
+order of the previous frame, so it follows your layout without any setup.
+
+To change keys, pass `"binds"` to `ui-new`:
+`ui-new({"binds" {"confirm" ["enter" "pad-a"]}})` takes space off confirm.
+
+## Theme
+
+`ui-theme` holds the colors (`text dim bg hover press accent focus field`) and the
+text settings `font` (nil for the 8px bitmap font) and `size`. Pass changes to
+`ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff"}})`.
+Labels are centered with `text-width` / `text-height` from the [text](text.md)
+module, so TTF fonts line up too.
