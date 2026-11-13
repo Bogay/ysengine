@@ -40,6 +40,7 @@ Vulkan or GL driver.
 |---|---|
 | `gay-engine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
+| `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 
@@ -68,6 +69,25 @@ scripts/get-ys-wasm.sh && python3 web/serve.py   # open http://localhost:8000/we
 ```
 
 An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
+
+### Sharing a game
+
+```bash
+gay-engine bundle games/pong --out pong.zip           # desktop: binary + libys + game
+gay-engine bundle games/pong --web --out pong-web     # static web export
+```
+
+`--out` is a new folder, or a `.zip` holding one folder of the same name.
+
+- **Desktop**: the `gay-engine` binary, libys in `lib/` and the game in `game/` (without
+  `saves/`). Started with no arguments, the binary runs the `game/` next to it, so a
+  double-click plays it. It is for the platform you bundle on. `--libys FILE` picks the library.
+- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ys.wasm
+  (from `web/ys.wasm.gz`, or `--wasm FILE`), the prelude and driver this binary was built
+  with, and the game, with `data/*.json` joined into one `data.json`. Any static host
+  works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
+  headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
+  The web player has the same limits as the REPL (no shaders yet).
 
 ## Sample games
 

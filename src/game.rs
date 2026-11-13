@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
-const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
-const DRIVER: &str = include_str!("driver.ys");
+pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
+pub const DRIVER: &str = include_str!("driver.ys");
 /// expect/near/check, for `gay-engine test` and the prelude tests.
 pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
