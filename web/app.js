@@ -1,5 +1,5 @@
 import { Ys } from './ys.js';
-import { Game } from './engine.js';
+import { Game, attachInput } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
@@ -57,6 +57,7 @@ const ABOUT = {
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
+  inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo. Shaders are not drawn in the browser yet, so you see the plain shapes.',
 };
 
@@ -159,11 +160,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---- game input ----
-canvas.addEventListener('keydown', (e) => { if (game?.keyDown(e)) e.preventDefault(); });
-canvas.addEventListener('keyup', (e) => { if (game?.keyUp(e)) e.preventDefault(); });
-canvas.addEventListener('mousemove', (e) => game?.mouseMove(e));
-canvas.addEventListener('mousedown', (e) => { canvas.focus(); game?.mouseMove(e, true); });
-canvas.addEventListener('mouseup', (e) => game?.mouseMove(e, false));
+attachInput(canvas, () => game);
 
 $('reload').onclick = reload;
 $('restart').onclick = () => game?.start();

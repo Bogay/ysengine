@@ -1,19 +1,23 @@
 # ---- input actions: name what the player does, not which key they press ----
-# A binding map gives each action a list of keys (key names as in input.keys):
+# A binding map gives each action a list of keys (key names as in input.keys).
+# Mouse buttons (mouse-left, mouse-right, mouse-middle), gamepad buttons
+# (pad-a, pad-start, pad-up, pad-lstick-left, ...) and the wheel (wheel-up,
+# wheel-down, pressed only) are key names too, so they bind the same way:
 #   binds =:: {"jump" ["space" "z"], "left" ["left" "a"], "right" ["right" "d"]}
 #   act =: input-actions(in binds)       # {"held" {...} "pressed" {...} "released" {...}}
 #   act.pressed.jump  act.held.left  input-axis(act.held "left" "right")
 # Bindings are plain data, so a game can keep them in its state (or read them
 # from config()) and change them at run time with rebind / bind-key.
 
-# Arrows and WASD, plus confirm and cancel. Merge your own over it.
+# Arrows, WASD, the d-pad and left stick, plus confirm and cancel (keyboard
+# and gamepad). Merge your own over it.
 default-actions =::
-  left: [left, a]
-  right: [right, d]
-  up: [up, w]
-  down: [down, s]
-  confirm: [enter, space]
-  cancel: [escape, backspace]
+  left: [left, a, pad-left, pad-lstick-left]
+  right: [right, d, pad-right, pad-lstick-right]
+  up: [up, w, pad-up, pad-lstick-up]
+  down: [down, s, pad-down, pad-lstick-down]
+  confirm: [enter, space, pad-a]
+  cancel: [escape, backspace, pad-b]
 
 # True when any key bound to the action is on in key-map (one of
 # input.keys / input.pressed / input.released).
@@ -67,3 +71,64 @@ defn bind-key(binds action key):
 # or nil. Use it to capture a key for bind-key.
 defn pressed-key(in):
   first: sort(for([[k v] get(in "pressed") :when v] k))
+
+# ---- gamepads ----
+# input.pads lists the connected pads, each {"id" "name" "buttons" "pressed"
+# "released" "axes"}; axes are lx ly rx ry (-1..1, +y down) and lt rt (0..1).
+
+# Stick values closer to the middle than this count as 0.
+stick-deadzone =: 0.2
+
+# [x y] of a stick ("left" or "right") on the first pad that is pushing it
+# past the dead zone, or [0 0]. Rescaled so it starts at 0 at the dead zone
+# and still reaches 1 at the edge.
+defn input-stick(in side):
+  ks =: if((side == "right") ["rx" "ry"] ["lx" "ly"])
+  xys =:
+    for p get(in "pads"):
+      vector: get-in(p ["axes" ks.0] 0) get-in(p ["axes" ks.1] 0)
+  xy =: first(filter(fn([v] (input-impl-len(v) > stick-deadzone)) xys))
+  if xy:
+    then:
+      len =: input-impl-len(xy)
+      k =: (min(1 ((len - stick-deadzone) / (1 - stick-deadzone))) / len)
+      vector: (xy.0 * k) (xy.1 * k)
+    else: vector(0 0)
+
+defn input-impl-len(v): Math/sqrt((v.0 * v.0) + (v.1 * v.1))
+
+# How far a trigger ("left" or "right") is pulled, 0..1, on any pad.
+defn input-trigger(in side):
+  k =: if((side == "right") "rt" "lt")
+  reduce max 0: map(fn([p] get-in(p ["axes" k] 0)) get(in "pads"))
+
+# [x y] movement: the left stick when it is pushed, otherwise the held
+# left/right/up/down actions of binds as -1, 0 or 1.
+defn input-move(in binds):
+  st =: input-stick(in "left")
+  if (st == [0 0]):
+    then: input-vec(input-actions(in binds).held "left" "right" "up" "down")
+    else: st
+
+# ---- mouse wheel and typing ----
+
+# Wheel movement since the last update, in lines (+ is down / toward you).
+defn mouse-wheel(in): get-in(in ["mouse" "wheel"] 0)
+
+# The text typed since the last update ("" when none).
+defn typed-text(in): get(in "text") || ""
+
+# Edit a string the way a text box does: backspace (pressed or held down)
+# removes the last character, then the typed text is added.
+defn type-into(s in):
+  back =: get-in(in ["pressed" "backspace"]) || get-in(in ["repeated" "backspace"])
+  s =: str(s)
+  str: if(back input-impl-drop-last(s) s) typed-text(in)
+
+# s without its last character (an emoji is one character, two UTF-16 units).
+defn input-impl-drop-last(s):
+  n =: count(s) - 1
+  cond:
+    (n < 0): s
+    ((n > 0) && (0xD800 <= int(nth(s (n - 1))) <= 0xDBFF)): subs(s 0 (n - 1))
+    else: subs(s 0 n)

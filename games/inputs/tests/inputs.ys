@@ -1,0 +1,19 @@
+# Inputs tests: run with `gay-engine test games/inputs`.
+
+s0 =: test-init(1)
+pad =:: {"id": 0, "name": "Pad", "axes": {"lx": 1, "ly": 0, "rx": 0, "ry": 0, "lt": 0, "rt": 0}}
+
+typed =: test-run(s0 [{"text" "hey"} {"pressed" ["backspace"]} {"text" "!"}])
+kept =: test-step(typed {"pressed" ["enter"]})
+clicked =: test-step(s0 {"pressed" ["mouse-right"] "mouse" {"x" 40 "y" 50}})
+scrolled =: test-step(s0 {"mouse" {"wheel" -2}})
+pushed =: test-step(s0 {"pads" [pad]})
+
+=>: check(
+  expect("typing fills the line" typed.line "he!")
+  expect("enter keeps the line" kept.lines ["he!"])
+  expect("enter clears the box" kept.line "")
+  expect("right click drops a ring" clicked.rings [{"x" 40 "y" 50 "color" "#ff6a3d"}])
+  expect("wheel up grows the dot" scrolled.r 20)
+  truthy("stick moves right" pos? (pushed.x - s0.x))
+  expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00"))
