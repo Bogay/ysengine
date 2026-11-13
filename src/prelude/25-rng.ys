@@ -1,0 +1,32 @@
+# ---- rng: dice, picks and shuffles on top of roll ----
+# Each one takes the state and returns [value new-state], passing
+# state.seed along the way roll does:   n s =: roll-int(s 1 6)
+
+# A whole number from lo to hi, both included.
+defn roll-int(state lo hi):
+  r s =: roll(state)
+  vector: (lo + int(floor(r * (inc(hi) - lo)))) s
+
+# A float in [lo, hi).
+defn roll-range(state lo hi):
+  r s =: roll(state)
+  vector: (lo + (r * (hi - lo))) s
+
+# A random item of coll, or nil when coll is empty (the seed still advances).
+defn roll-pick(state coll):
+  v =: vec(coll)
+  r s =: roll(state)
+  vector: get(v int(floor(r * count(v)))) s
+
+# Like roll, true with probability p (0 never, 1 always).
+defn roll-chance?(state p):
+  r s =: roll(state)
+  vector: (r < p) s
+
+# coll in a random order, as a vector (Fisher-Yates).
+defn roll-shuffle(state coll):
+  reduce _ [vec(coll) state] reverse(range(1 count(coll))):
+    fn(acc i):
+      v s =: acc
+      j s2 =: roll-int(s 0 i)
+      vector: assoc(v i get(v j) j get(v i)) s2

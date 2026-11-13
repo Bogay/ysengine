@@ -1,0 +1,44 @@
+# Tests for 25-rng.ys.
+
+rng-s0 =:: {"seed": 42}
+
+defn rng-many(f n):
+  first:
+    reduce _ [[] rng-s0] range(n):
+      fn(acc _):
+        out s =: acc
+        v s2 =: f(s)
+        vector: conj(out v) s2
+
+rng-ints =: rng-many(\(roll-int(_ 1 6)) 600)
+rng-floats =: rng-many(\(roll-range(_ -2 3)) 200)
+rng-picks =: rng-many(\(roll-pick(_ ["a" "b" "c"])) 300)
+rng-coins =: rng-many(\(roll-chance?(_ 0.25)) 400)
+rng-deck =: range(10)
+rng-sh1 =: roll-shuffle(rng-s0 rng-deck)
+rng-sh2 =: roll-shuffle(rng-s0 rng-deck)
+
+=>: check(
+  expect("roll-int is deterministic" roll-int(rng-s0 1 6) roll-int(rng-s0 1 6))
+  expect("roll-int advances the seed" second(roll-int(rng-s0 1 6)) second(roll(rng-s0)))
+  expect("roll-int stays in range" every?(\(<= 1 _ 6) rng-ints) true)
+  expect("roll-int hits both ends" set(rng-ints) set([1 2 3 4 5 6]))
+  expect("roll-int one value" first(roll-int(rng-s0 3 3)) 3)
+  expect("roll-range stays in range" every?(\((_ >= -2) && (_ < 3)) rng-floats) true)
+  expect("roll-range reaches below 0" (some(neg? rng-floats) == true) true)
+  near("roll-range scales roll" first(roll-range(rng-s0 10 20)) (10 + (first(roll(rng-s0)) * 10)))
+  expect("roll-pick covers coll" set(rng-picks) set(["a" "b" "c"]))
+  expect("roll-pick empty" first(roll-pick(rng-s0 [])) nil)
+  expect("roll-pick advances the seed" second(roll-pick(rng-s0 [])) second(roll(rng-s0)))
+  expect("roll-chance? 0" first(roll-chance?(rng-s0 0)) false)
+  expect("roll-chance? 1" first(roll-chance?(rng-s0 1)) true)
+  expect("roll-chance? rate" (count(filter(true? rng-coins)) > 60) true)
+  expect("roll-chance? rate high" (count(filter(true? rng-coins)) < 140) true)
+  expect("roll-shuffle is deterministic" rng-sh1 rng-sh2)
+  expect("roll-shuffle keeps items" sort(first(rng-sh1)) rng-deck)
+  expect("roll-shuffle moves items" (first(rng-sh1) != vec(rng-deck)) true)
+  expect("roll-shuffle returns a vector" vector?(first(rng-sh1)) true)
+  expect("roll-shuffle empty" first(roll-shuffle(rng-s0 [])) [])
+  expect("roll-shuffle one item" roll-shuffle(rng-s0 [9]) [[9] rng-s0])
+  expect("roll-shuffle uses n-1 rolls" second(roll-shuffle(rng-s0 [1 2 3]))
+    second(roll(second(roll(rng-s0))))))

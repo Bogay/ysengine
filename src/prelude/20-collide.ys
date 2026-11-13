@@ -1,0 +1,29 @@
+# ---- collide: point, rect and circle tests ----
+# Rects are maps with "x" "y" "w" "h" (like hit?), circles have "x" "y" "r"
+# (the center and radius), and points have "x" "y". Edges that only touch
+# do not count as a hit, the same as hit?, except that a point on a rect's
+# top or left edge is inside it (so a grid of rects covers every point once).
+
+# Is point p inside rect r?
+defn point-in-rect?(p r):
+  (p.x >= r.x) && (p.x < (r.x + r.w)) &&
+    (p.y >= r.y) && (p.y < (r.y + r.h))
+
+# Is point p inside circle c?
+defn point-in-circle?(p c):
+  dx =: p.x - c.x
+  dy =: p.y - c.y
+  =>: ((dx * dx) + (dy * dy)) < (c.r * c.r)
+
+# Do circles a and b overlap?
+defn circles-hit?(a b):
+  dx =: a.x - b.x
+  dy =: a.y - b.y
+  rr =: a.r + b.r
+  =>: ((dx * dx) + (dy * dy)) < (rr * rr)
+
+# Does circle c overlap rect r? Uses the point of r nearest to c's center.
+defn circle-rect-hit?(c r):
+  dx =: c.x - clamp(c.x r.x (r.x + r.w))
+  dy =: c.y - clamp(c.y r.y (r.y + r.h))
+  =>: ((dx * dx) + (dy * dy)) < (c.r * c.r)

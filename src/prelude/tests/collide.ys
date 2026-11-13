@@ -1,0 +1,22 @@
+# Tests for 20-collide.ys.
+
+collide-box =:: {"x": 10, "y": 10, "w": 20, "h": 10}
+collide-ball =:: {"x": 0, "y": 0, "r": 5}
+
+=>: check(
+  expect("point in rect" point-in-rect?({"x" 15 "y" 15} collide-box) true)
+  expect("point on top-left edge is in" point-in-rect?({"x" 10 "y" 10} collide-box) true)
+  expect("point on right edge is out" point-in-rect?({"x" 30 "y" 15} collide-box) false)
+  expect("point on bottom edge is out" point-in-rect?({"x" 15 "y" 20} collide-box) false)
+  expect("point left of rect" point-in-rect?({"x" 9.5 "y" 15} collide-box) false)
+  expect("point in circle" point-in-circle?({"x" 3 "y" 3} collide-ball) true)
+  expect("point on circle edge is out" point-in-circle?({"x" 5 "y" 0} collide-ball) false)
+  expect("point outside circle" point-in-circle?({"x" 4 "y" 4} collide-ball) false)
+  expect("circles overlap" circles-hit?(collide-ball {"x" 9 "y" 0 "r" 5}) true)
+  expect("circles touch" circles-hit?(collide-ball {"x" 10 "y" 0 "r" 5}) false)
+  expect("circles apart" circles-hit?(collide-ball {"x" 8 "y" 8 "r" 5}) false)
+  expect("circle overlaps rect side" circle-rect-hit?({"x" 6 "y" 15 "r" 5} collide-box) true)
+  expect("circle touches rect side" circle-rect-hit?({"x" 5 "y" 15 "r" 5} collide-box) false)
+  expect("circle near corner misses" circle-rect-hit?({"x" 6 "y" 6 "r" 5} collide-box) false)
+  expect("circle near corner hits" circle-rect-hit?({"x" 7 "y" 7 "r" 5} collide-box) true)
+  expect("circle center inside rect" circle-rect-hit?({"x" 20 "y" 15 "r" 1} collide-box) true))

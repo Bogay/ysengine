@@ -162,7 +162,9 @@ defn view(s)::
 
 Every game gets the prelude modules in `src/prelude/` (see its README for how
 modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/),
-for example [core](docs/prelude/core.md) (`fx`, `roll`, `clamp`, `hit?`).
+for example [core](docs/prelude/core.md) (`fx`, `roll`, `clamp`, `hit?`),
+[collide](docs/prelude/collide.md) (point, rect and circle overlap) and
+[rng](docs/prelude/rng.md) (`roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`).
 `defshader` is described above.
 
 ## Purity and determinism
