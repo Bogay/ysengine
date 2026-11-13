@@ -1,0 +1,147 @@
+import { Ys } from './ys.js';
+import { Game } from './engine.js';
+
+const $ = (id) => document.getElementById(id);
+const out = $('out'), src = $('src'), input = $('in'), canvas = $('screen');
+
+function print(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  out.append(div);
+  out.scrollTop = out.scrollHeight;
+}
+const show = (v) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v, null, 1)
+  .replace(/\n\s*/g, ' '));
+
+const t0 = performance.now();
+const ys = new Ys();
+ys.onStderr = (t) => print(t, 'err');
+let game = null;
+let loading = Promise.resolve();
+
+function status() {
+  if (!game) return;
+  const s = game.stats;
+  const rate = game.config['tick-rate'];
+  $('status').textContent = [
+    `ys.wasm ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
+    s.loadMs != null && `load ${s.loadMs.toFixed(0)} ms`,
+    `${rate ? 'tick' : 'turn'} ${s.lastMs.toFixed(1)} ms`,
+    rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,
+    game.paused && 'paused',
+  ].filter(Boolean).join(' · ');
+}
+setInterval(status, 250);
+
+async function openGame(name) {
+  if (game) game.running = false;
+  const gameUrl = new URL(`../games/${name}/`, import.meta.url);
+  src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
+  game = new Game({ ys, canvas, gameUrl, log: (t) => print(t, 'log') });
+  window.game = game;
+  await game.init();
+  print(`loading ${name}…`, 'log');
+  await game.load(src.value, { keepState: false });
+  if (game.error) print(game.error, 'err');
+  game.run();
+  canvas.focus();
+}
+
+async function reload() {
+  if (!game) return;
+  loading = loading.then(async () => {
+    const ok = await game.load(src.value);
+    print(ok ? `reloaded (${game.stats.loadMs.toFixed(0)} ms), state kept` : game.error, ok ? 'log' : 'err');
+  });
+  return loading;
+}
+
+// ---- REPL ----
+const HELP = `Type YS and press Enter. It runs in the same runtime as the game, so
+functions from main.ys and the prelude are in scope, and anything you
+define (defn view(s):: ...) takes effect on the next frame.
+  S             the current game state
+  :set EXPR     make EXPR the new state, e.g.  :set assoc(S "hp" 99)
+  :restart      call init again      :pause  toggle the update loop`;
+
+async function repl(text) {
+  print(text, 'q');
+  const cmd = text.trim();
+  if (cmd === ':help') return print(HELP, 'log');
+  if (cmd === ':restart') { await game.start(); return print('restarted', 'log'); }
+  if (cmd === ':pause') { game.paused = !game.paused; return print(game.paused ? 'paused' : 'running', 'log'); }
+  const set = cmd.startsWith(':set ');
+  // A one-line input with no YAML "key: value" in it is an expression.
+  const bare = !text.includes('\n') && !/(^|[^:]):(\s|$)/.test(text) && !/^\s*#/.test(text);
+  const code = set ? `=>: ${cmd.slice(5)}` : bare ? `=>: ${text}` : text;
+  await game.exclusive(async () => {
+    const bind = game.state === null ? '' : `S =:: ${JSON.stringify(game.state)}\n`;
+    const r = await ys.eval(`!ys-0\n${bind}${code}\n`);
+    if (r.error) return print(r.error, 'err');
+    if (set) {
+      await game.step('engine-step', [r.data], 'view');
+      game.render();
+      if (game.error) return print(game.error, 'err');
+      return print('state replaced', 'log');
+    }
+    print(show(r.data));
+  });
+}
+
+const history = [];
+let hpos = 0;
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    const text = input.value;
+    if (!text.trim()) return;
+    history.push(text);
+    hpos = history.length;
+    input.value = '';
+    repl(text);
+  } else if (e.key === 'ArrowUp' && !input.value.includes('\n') && hpos > 0) {
+    input.value = history[--hpos];
+    e.preventDefault();
+  } else if (e.key === 'ArrowDown' && hpos < history.length) {
+    input.value = history[++hpos] ?? '';
+    e.preventDefault();
+  }
+});
+
+// ---- editor ----
+let timer = null;
+src.addEventListener('input', () => {
+  if (!$('auto').checked) return;
+  clearTimeout(timer);
+  timer = setTimeout(reload, 600);
+});
+src.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end');
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); reload(); }
+});
+
+// ---- game input ----
+canvas.addEventListener('keydown', (e) => { if (game?.keyDown(e)) e.preventDefault(); });
+canvas.addEventListener('keyup', (e) => { if (game?.keyUp(e)) e.preventDefault(); });
+canvas.addEventListener('mousemove', (e) => game?.mouseMove(e));
+canvas.addEventListener('mousedown', (e) => { canvas.focus(); game?.mouseMove(e, true); });
+canvas.addEventListener('mouseup', (e) => game?.mouseMove(e, false));
+
+$('reload').onclick = reload;
+$('restart').onclick = () => game?.start();
+$('pause').onclick = () => { if (game) game.paused = !game.paused; };
+$('game').onchange = (e) => openGame(e.target.value);
+
+ys.ready.then(() => {
+  ys.readyMs = performance.now() - t0;
+  print(`ys.wasm (YAMLScript 0.3.7, WASI) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
+}, (e) => print(String(e), 'err'));
+const first = new URLSearchParams(location.search).get('game') || 'delve';
+$('game').value = first;
+openGame(first);
