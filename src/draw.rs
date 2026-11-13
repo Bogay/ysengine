@@ -22,8 +22,14 @@ pub struct Vertex {
 
 pub struct Batch {
     pub texture: u32,
+    /// Pipeline index: 0 is the built-in shader, others come from `defshader`.
+    pub shader: u32,
+    /// Values for the shader's parameters, in the order the shader lists them.
+    pub params: [f32; MAX_PARAMS],
     pub verts: Vec<Vertex>,
 }
+
+pub const MAX_PARAMS: usize = 8;
 
 /// Texture 0 is the built-in atlas: 8x8 font glyphs (16x8 grid) plus a white
 /// block used for untextured shapes.
@@ -116,29 +122,39 @@ fn num(cmd: &Value, k: &str, d: f32) -> f32 {
 /// Looks up (texture id, width, height) for a sprite name.
 pub trait Textures {
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
+    /// Looks up (pipeline index, parameter names) for a shader name.
+    fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
+        None
+    }
 }
 
 pub struct Builder<'a> {
     pub batches: Vec<Batch>,
     textures: &'a mut dyn Textures,
+    shader: u32,
+    params: [f32; MAX_PARAMS],
 }
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS] }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
-        if self.batches.last().map(|b| b.texture) != Some(texture) {
-            self.batches.push(Batch { texture, verts: Vec::new() });
+        let key = (texture, self.shader, self.params);
+        if self.batches.last().map(|b| (b.texture, b.shader, b.params)) != Some(key) {
+            self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new() });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
 
-    fn tri(&mut self, p: [[f32; 2]; 3], color: [f32; 4]) {
+    /// `bbox` (x0 y0 x1 y1) gives custom shaders a 0..1 `uv` across the shape.
+    fn tri(&mut self, p: [[f32; 2]; 3], color: [f32; 4], bbox: [f32; 4]) {
+        let custom = self.shader != 0;
         let v = self.out(0);
         for pos in p {
-            v.push(Vertex { pos, uv: WHITE_UV, color });
+            let uv = if custom { bbox_uv(pos, bbox) } else { WHITE_UV };
+            v.push(Vertex { pos, uv, color });
         }
     }
 
@@ -150,7 +166,8 @@ impl<'a> Builder<'a> {
     }
 
     fn solid_quad(&mut self, p: [[f32; 2]; 4], color: [f32; 4]) {
-        self.quad(0, p, [WHITE_UV; 4], color);
+        let uv = if self.shader != 0 { [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] } else { [WHITE_UV; 4] };
+        self.quad(0, p, uv, color);
     }
 
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
@@ -168,8 +185,12 @@ impl<'a> Builder<'a> {
             return;
         }
         if fill && pts.len() >= 3 {
+            let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for p in pts {
+                bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
+            }
             for i in 1..pts.len() - 1 {
-                self.tri([pts[0], pts[i], pts[i + 1]], color);
+                self.tri([pts[0], pts[i], pts[i + 1]], color, bbox);
             }
         } else {
             for i in 0..pts.len() {
@@ -204,6 +225,25 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        let mut problem = Ok(());
+        if let Some(name) = cmd.get("shader").and_then(Value::as_str) {
+            match self.textures.shader(name) {
+                Some((id, names)) => {
+                    self.shader = id;
+                    for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
+                        self.params[i] = cmd.pointer(&format!("/params/{n}")).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    }
+                }
+                None => problem = Err(format!("unknown or broken shader {name:?}")),
+            }
+        }
+        let r = self.shape(cmd);
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        r.and(problem)
+    }
+
+    fn shape(&mut self, cmd: &Value) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(Value::as_bool).unwrap_or(true);
         let lw = num(cmd, "line", 2.0);
@@ -267,6 +307,10 @@ impl<'a> Builder<'a> {
         }
         Ok(())
     }
+}
+
+fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
+    [(p[0] - x0) / (x1 - x0).max(1e-6), (p[1] - y0) / (y1 - y0).max(1e-6)]
 }
 
 /// Corners of a rect rotated by `rot` radians around its centre.

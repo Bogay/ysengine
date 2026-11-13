@@ -52,6 +52,8 @@ pub struct Game {
     pub config: Config,
     pub state: Value,
     pub view: Vec<Value>,
+    /// Shaders registered by `defshader`: {name: {wgsl, params}}.
+    pub shaders: Value,
     /// A YS error that has paused the game until the source is fixed.
     pub error: Option<String>,
     pub tick: u64,
@@ -70,6 +72,7 @@ impl Game {
             config: Config::from_json(&Value::Null),
             state: Value::Null,
             view: Vec::new(),
+            shaders: Value::Null,
             error: None,
             tick: 0,
             seed,
@@ -98,10 +101,23 @@ impl Game {
                     Ok(v) => self.config = Config::from_json(&v),
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
+                match self.ys.eval("!ys-0\n=>: deref(engine-shaders)\n") {
+                    Ok(v) => self.shaders = v,
+                    Err(e) => self.error = Some(format!("defshader: {e}")),
+                }
             }
             Err(e) => self.error = Some(fix_lines(&e.0, offset)),
         }
         Ok(())
+    }
+
+    /// Game time in seconds for shaders. It comes from the tick count, not the
+    /// clock, so headless shots and replays render the same pixels.
+    pub fn time(&self) -> f32 {
+        match self.config.tick_rate {
+            0 => 0.0,
+            r => (self.tick as f64 / r as f64) as f32,
+        }
     }
 
     /// Call init(env) with a fresh state.

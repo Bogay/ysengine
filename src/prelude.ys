@@ -25,3 +25,96 @@ defn engine-split(r):
   if (map?(r) && contains?(r "__state")):
     vector: get(r "__state") get(r "__fx")
     vector: r []
+
+# ---- shaders: write fragment shaders in YS, compiled to WGSL ----
+#   defshader glow(uv color):
+#     d =: distance(uv [0.5 0.5])
+#     =>: vec4(color.rgb (intensity * (1 - d)))
+# Built-in names: uv, color, xy (canvas pixel), time, size. Any other free
+# name (here `intensity`) is a parameter, set per draw with params: {...}.
+engine-shaders =: atom({})
+
+defn sh-form(f):
+  cond:
+    symbol?(f): str(f)
+    keyword?(f): str(f)
+    seq?(f): mapv(sh-form f)
+    vector?(f): vec(cons("vec" mapv(sh-form f)))
+    else: f
+
+defn sh-num(n):
+  if float?(n): str(n) str(n ".0")
+
+defn sh-ident(s): replace(s "-" "_")
+
+sh-infix =::
+  add+: '+'
+  sub+: '-'
+  mul+: '*'
+  div+: '/'
+  gt: '>'
+  lt: '<'
+  ge: '>='
+  le: '<='
+  eq: '=='
+  and: '&&'
+  or: '||'
+
+sh-calls =::
+  vec2: vec2<f32>
+  vec3: vec3<f32>
+  vec4: vec4<f32>
+
+defn sh-expr(f):
+  cond:
+    number?(f): sh-num(f)
+    string?(f): sh-ident(f)
+    else: sh-call(first(f) rest(f))
+
+defn sh-call(op args):
+  a =: mapv(sh-expr args)
+  cond:
+    (op == "vec"): str("vec" count(a) "<f32>(" join(", " a) ")")
+    (op == "get+"): str(first(a) "." second(second(args)))
+    (op == "if"): str("select(" get(a 2) ", " get(a 1) ", " get(a 0) ")")
+    (op == "sample"): str("textureSample(tex, samp, " first(a) ")")
+    ((op == "sub+") && (count(a) == 1)): str("(-" first(a) ")")
+    contains?(sh-infix op): str("(" join(str(" " get(sh-infix op) " ") a) ")")
+    else: str(get(sh-calls op sh-ident(op)) "(" join(", " a) ")")
+
+defn sh-body(f):
+  if (vector?(f) && (first(f) == "let")):
+    then:
+      binds =: partition(2 rest(second(f)))
+      lines =: map(fn([[k v]] str("  let " sh-ident(k) " = " sh-expr(v) ";\n")) binds)
+      =>: str(apply(str lines) sh-body(last(f)))
+    else:
+      =>: str("  return " sh-expr(f) ";\n")
+
+# Free names in value position (function names and swizzles excluded).
+defn sh-vars(f):
+  cond:
+    string?(f): vector(f)
+    not(vector?(f)): vector()
+    (first(f) == "quote"): vector()
+    (first(f) == "vec"): mapcat(sh-vars rest(f))
+    (first(f) == "let"):
+      binds =: partition(2 rest(second(f)))
+      names =: set(map(first binds))
+      used =: concat(mapcat(fn([[k v]] sh-vars(v)) binds) sh-vars(last(f)))
+      =>: remove(names used)
+    else: mapcat(sh-vars rest(f))
+
+sh-builtin =: set(vector("uv" "color" "xy" "time" "size"))
+
+defn shader-info(q):
+  f =: sh-form(q)
+  body =: last(f)
+  =>::
+    wgsl:: sh-body(body)
+    params:: vec(sort(distinct(remove(sh-builtin sh-vars(body)))))
+
+defmacro defshader [sig & body]:
+  form =: apply(list quote(defn) quote(fs) vec(rest(sig)) body)
+  info =: list(quote(shader-info) list(quote(quote) form))
+  =>: list(quote(swap!) quote(engine-shaders) quote(assoc) str(first(sig)) info)
