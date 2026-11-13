@@ -20,9 +20,11 @@ defn juice-impl-of(s): merge(juice-impl-defaults get(s "juice" {}))
 defn juice-impl-put(s m): assoc(s "juice" merge(juice-impl-of(s) m))
 
 # Advance the juice timers by dt seconds of real time. Call once per update.
+# A timer within 0.000000001 of 0 counts as done, so float dt sums such as
+# three ticks of 1/60 against 0.05 end on time instead of one tick late.
 defn juice-tick(s dt):
   j =: juice-impl-of(s)
-  down =: fn([k] max(0 (get(j k) - dt)))
+  down =: fn([k] (if ((get(j k) - dt) > 0.000000001) (get(j k) - dt) 0))
   juice-impl-put s::
     t:: j.t + dt
     shake-left:: down("shake-left")

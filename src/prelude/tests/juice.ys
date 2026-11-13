@@ -11,6 +11,8 @@ cam =:: {"x": 5, "y": 5, "zoom": 2, "rot": 1}
 w =: camera-to-world(cam 100 100 70 20)
 viewed =: juice-view(juice-tick(flashed 0.5) 10 20 [{"rect" [0 0 1 1]}])
 followed =: camera-follow({"x" 0 "y" 0} 10 20 Math/log(2) 1)
+tick60 =: fn([s] juice-tick(s (1 / 60.0)))
+short-stop =: tick60(tick60(tick60(juice-hitstop({} 0.05))))
 in-range =: every?(fn([v] (abs(v) <= 2.5)) juice-shake-offset(half))
 
 want-flash =:: {"rect": [0, 0, 10, 20], "color": "#ff000080"}
@@ -49,6 +51,7 @@ want-cam =::
   near("fade vector" juice-fade([1 1 1] 0.5) [1 1 1 0.5])
   expect("hitstop freezes game time" juice-dt(stopped 0.1) 0)
   expect("stopped?" juice-stopped?(stopped) true)
+  expect("hitstop ends on time despite float dt" juice-stopped?(short-stop) false)
   near("hitstop ends" juice-dt(juice-tick(stopped 0.1) 0.1) 0.1)
   expect("hitstop keeps the longer stop" get-in(juice-hitstop(stopped 0.05) ["juice" "stop-left"]) 0.1)
   near("slow-mo scales dt" juice-dt(slow 0.1) 0.025)

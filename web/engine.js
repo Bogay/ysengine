@@ -295,13 +295,19 @@ export class Game {
     if (this.error) this.overlay(this.error);
   }
 
+  // save/restore around every command, even one that throws: inside a
+  // group, a leaked save would make the group's restore pop the wrong state.
   draw(cmd) {
-    const { ctx } = this;
     if ('group' in cmd) return this.group(cmd);
+    this.ctx.save();
+    try { this.shape(cmd); } finally { this.ctx.restore(); }
+  }
+
+  shape(cmd) {
+    const { ctx } = this;
     const color = cssColor(cmd.color);
     const fill = cmd.fill ?? true;
     const lw = cmd.line ?? 2;
-    ctx.save();
     ctx.fillStyle = ctx.strokeStyle = color;
     ctx.lineWidth = lw;
     const rotate = (x, y, w, h) => {
@@ -356,7 +362,6 @@ export class Game {
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
     }
-    ctx.restore();
   }
 
   // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).
