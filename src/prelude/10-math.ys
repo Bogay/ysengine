@@ -1,0 +1,53 @@
+# ---- math: scalar helpers and 2D vectors ----
+# Vectors are [x y] pairs. YS already has round, floor, abs, sqrt and pow,
+# and the trig functions are Math/sin, Math/cos, Math/atan2.
+
+# Linear interpolation: t=0 gives a, t=1 gives b (t is not clamped).
+defn lerp(a b t):
+  a + ((b - a) * t)
+
+# Move x toward target by at most step, without overshooting.
+defn approach(x target step):
+  cond:
+    (x < target): min(target (x + step))
+    (x > target): max(target (x - step))
+    else: target
+
+# Wrap x into [lo, hi), e.g. wrap(-1 0 360) is 359.
+defn wrap(x lo hi):
+  lo + mod((x - lo) (hi - lo))
+
+# -1, 0 or 1.
+defn sign(x):
+  cond:
+    (x > 0): 1
+    (x < 0): -1
+    else: 0
+
+# Map x from the range [a1, a2] to [b1, b2] (not clamped).
+defn remap(x a1 a2 b1 b2):
+  b1 + (((x - a1) / (a2 - a1)) * (b2 - b1))
+
+# Round x to the nearest multiple of step: round-to(17 5) is 15.
+defn round-to(x step):
+  round(x / step) * step
+
+# Blink: true for the first half of each 1/hz-second period.
+#   when flash(input.tick / 60 4): draw the warning
+defn flash(t hz):
+  mod((t * hz) 1) < 0.5
+
+defn v-add(a b): vector((a.0 + b.0) (a.1 + b.1))
+defn v-sub(a b): vector((a.0 - b.0) (a.1 - b.1))
+defn v-scale(a k): vector((a.0 * k) (a.1 * k))
+defn v-len(a): Math/sqrt((a.0 * a.0) + (a.1 * a.1))
+defn v-dist(a b): v-len(v-sub(b a))
+
+# Unit vector in the direction of a; [0 0] stays [0 0].
+defn v-norm(a):
+  l =: v-len(a)
+  =>: if(zero?(l) vector(0 0) v-scale(a (1 / l)))
+
+# Vector of length len pointing at angle (radians, 0 is +x, y grows down).
+defn v-from-angle(angle len=1):
+  vector: (Math/cos(angle) * len) (Math/sin(angle) * len)

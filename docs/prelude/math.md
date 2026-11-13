@@ -1,0 +1,34 @@
+# math (`src/prelude/10-math.ys`)
+
+Scalar helpers and 2D vectors. YS already has `round`, `floor`, `abs`,
+`sqrt` and `pow`; use `Math/sin`, `Math/cos`, `Math/atan2` and `Math/PI` for trig.
+
+## Numbers
+
+- `lerp(a b t)`: `a` at `t = 0`, `b` at `t = 1`. `t` is not clamped.
+- `approach(x target step)`: move `x` toward `target` by at most `step`
+  without overshooting. Good for speeds: `approach(vx 0 (friction * input.dt))`.
+- `wrap(x lo hi)`: wrap `x` into `[lo, hi)`. `wrap(-1 0 360)` is `359`.
+- `sign(x)`: `-1`, `0` or `1`.
+- `remap(x a1 a2 b1 b2)`: map `x` from `[a1, a2]` to `[b1, b2]` (not clamped).
+- `round-to(x step)`: round to the nearest multiple of `step`. `round-to(17 5)` is `15`.
+- `flash(t hz)`: `true` for the first half of each `1/hz`-second period, for
+  blinking. `t` is a time in seconds, e.g. `input.tick / 60`.
+
+## Vectors
+
+Vectors are `[x y]` pairs, so they fit in the JSON state and destructure
+with `x y =: pos`.
+
+- `v-add(a b)`, `v-sub(a b)`, `v-scale(a k)`
+- `v-len(a)`, `v-dist(a b)`
+- `v-norm(a)`: unit vector in the direction of `a`. `[0 0]` stays `[0 0]`.
+- `v-from-angle(angle len=1)`: a vector at `angle` radians. 0 points right,
+  and since y grows down, `Math/PI / 2` points down.
+
+```yaml
+defn update(s input):
+  k =: input.keys
+  dir =: v-norm([(if(k.right 1 0) - if(k.left 1 0)) (if(k.down 1 0) - if(k.up 1 0))])
+  assoc s "pos": v-add(s.pos v-scale(dir (120 * input.dt)))
+```

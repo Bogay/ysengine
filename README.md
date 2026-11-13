@@ -161,10 +161,14 @@ defn view(s)::
 ### Prelude helpers
 
 Every game gets the prelude modules in `src/prelude/` (see its README for how
-modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/),
-for example [core](docs/prelude/core.md) (`fx`, `roll`, `clamp`, `hit?`),
-[collide](docs/prelude/collide.md) (point, rect and circle overlap) and
-[rng](docs/prelude/rng.md) (`roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`).
+modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/):
+
+- [core](docs/prelude/core.md): `fx`, `roll`, `clamp`, `hit?`
+- [math](docs/prelude/math.md): `lerp`, `approach`, `wrap`, `remap`, `flash`, and `v-*` 2D vectors
+- [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
+- [collide](docs/prelude/collide.md): point, rect and circle overlap
+- [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
+
 `defshader` is described above.
 
 ## Purity and determinism

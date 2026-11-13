@@ -1,0 +1,44 @@
+# ease (`src/prelude/15-ease.ys`)
+
+Easing curves and tweens. Every curve maps `t` in `[0, 1]` to `[0, 1]`,
+starting at 0 and ending at 1.
+
+## Curves
+
+`ease-in-sine`, `ease-out-sine`, `ease-in-out-sine`, and the same three for
+`quad`, `circ` and `expo`, e.g. `ease-out-quad(t)`. They don't clamp `t`.
+
+`ease(kind t)` picks a curve by name and clamps `t` to `[0, 1]` first. The
+name drops the `ease-` prefix (`"out-quad"`, `"in-out-expo"`), and
+`"linear"` is also allowed. An unknown name throws. Names are strings, so a
+curve can be kept in the state.
+
+```yaml
+# Fade a title in over the first second.
+alpha =: ease("out-sine" (input.tick / 60))
+```
+
+## Tweens
+
+A tween is a plain map you keep in the state, so it survives the JSON round
+trip, replays and hot reload.
+
+- `tween(from to dur kind="linear")`: go from `from` to `to` over `dur`
+  seconds. `from` and `to` are numbers or equal-length vectors like `[x y]`.
+  A `dur` of 0 or less jumps straight to `to`.
+- `tween-step(tw dt)`: advance it by `dt` seconds (usually `input.dt`). Time
+  stops at `dur`.
+- `tween-value(tw)`: the current, eased value.
+- `tween-done?(tw)`
+
+```yaml
+defn init(env)::
+  slide:: tween([0 -40] [0 100] 0.6 "out-expo")
+
+defn update(s input):
+  assoc s "slide": tween-step(s.slide input.dt)
+
+defn view(s):
+  x y =: tween-value(s.slide)
+  # draw the banner at x y
+```

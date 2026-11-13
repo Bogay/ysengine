@@ -163,8 +163,6 @@ defn without(v i): vec(keep-indexed(\(when (_1 != i) _2) v))
 defn say(s msg): assoc(s "log" vec(take-last(4 conj(s.log msg))))
 defn sfx(s name): assoc(s "sfx" conj(s.sfx name))
 
-defn sign(n): (if (pos? n) 1 (if (neg? n) -1 0))
-
 # Roll an integer in lo..hi using the seed in the state.
 defn dice(s lo hi):
   r s =: roll(s)
