@@ -96,6 +96,8 @@ export class Game {
     this.running = false;
     this.lock = Promise.resolve();
     this.stats = { lastMs: 0 };
+    this.screen = null;       // logical size for resizable games (see layout)
+    this.resized = false;
   }
 
   async init() {
@@ -179,8 +181,8 @@ export class Game {
       this.log(`note: shaders (${Object.keys(sh.data).join(', ')}) are not supported in the browser POC; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
-    this.canvas.width = this.config.width;
-    this.canvas.height = this.config.height;
+    this.canvas.width = this.config.resizable && this.screen ? this.screen.width : this.config.width;
+    this.canvas.height = this.config.resizable && this.screen ? this.screen.height : this.config.height;
     if (keepState && this.hasState && !this.error) {
       await this.step('engine-redraw', [], 'view');
     } else if (!this.error) {
@@ -233,6 +235,47 @@ export class Game {
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
+  }
+
+  /** Fullscreen the page (true, false, or anything else to toggle). Browsers
+   *  only allow entering it right after a key press or click. */
+  setFullscreen(on) {
+    const active = !!document.fullscreenElement;
+    const want = typeof on === 'boolean' ? on : !active;
+    if (want && !active) {
+      document.documentElement.requestFullscreen?.().catch((e) => this.log(`fullscreen: ${e.message}`));
+    } else if (!want && active) {
+      document.exitFullscreen?.();
+    }
+  }
+
+  /** Size the canvas for `aw` x `ah` CSS pixels of room, following config
+   *  `scale` (fit, integer or stretch) and `resizable`. */
+  layout(aw, ah) {
+    const cfg = this.config;
+    const mode = cfg.scale === 'pixel' || cfg.scale === 'pixel-perfect' ? 'integer' : cfg.scale;
+    aw = Math.max(1, Math.floor(aw)); ah = Math.max(1, Math.floor(ah));
+    if (cfg.resizable) {
+      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : 1;
+      const w = Math.max(1, Math.floor(aw / k)), h = Math.max(1, Math.floor(ah / k));
+      if (!this.screen || this.screen.width !== w || this.screen.height !== h) {
+        this.screen = { width: w, height: h };
+        this.resized = true;
+      }
+      if (this.canvas.width !== w || this.canvas.height !== h) {
+        this.canvas.width = w; this.canvas.height = h;
+        this.render();
+      }
+    }
+    const { width: lw, height: lh } = this.canvas;
+    let sw = aw / lw, sh = ah / lh;
+    if (mode !== 'stretch') {
+      sw = sh = Math.min(sw, sh);
+      if (mode === 'integer' && sw >= 1) sw = sh = Math.floor(sw);
+    }
+    this.canvas.style.width = `${Math.max(1, Math.floor(lw * sw))}px`;
+    this.canvas.style.height = `${Math.max(1, Math.floor(lh * sh))}px`;
   }
 
   /** Read the gamepads (the browser has no gamepad events for buttons). */
@@ -262,7 +305,7 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.text !== '' || [...this.pads.values()].some((p) => p.pressed.size);
+      this.text !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
   }
 
   /** The input map for update(); the same shape as src/input.rs. */
@@ -289,9 +332,11 @@ export class Game {
       },
       text: this.text, pads,
     };
+    if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     this.pressed = {}; this.released = {}; this.repeated = {}; this.text = '';
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
+    this.resized = false;
     return input;
   }
 
@@ -325,6 +370,10 @@ export class Game {
   }
 
   keyDown(e) {
+    if (e.key === 'Enter' && e.altKey) {  // Alt+Enter toggles fullscreen, as on desktop
+      if (!e.repeat) this.setFullscreen('toggle');
+      return true;
+    }
     // Typed text: one character, not a shortcut.
     const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
     if (typed) this.text += e.key;

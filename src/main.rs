@@ -33,8 +33,15 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
+
+/// The logical size an input was made for: its `screen`, when it has one.
+fn input_screen(input: &Value) -> Option<(u32, u32)> {
+    let s = input.get("screen")?;
+    let dim = |k: &str| s.get(k).and_then(Value::as_u64).filter(|&n| n > 0).map(|n| n as u32);
+    Some((dim("width")?, dim("height")?))
+}
 
 //----------------------------------------------------------------- effects
 
@@ -52,6 +59,14 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
             if let Some(w) = window {
                 w.set_title(t);
             }
+        } else if let Some(f) = e.get("fullscreen") {
+            if let Some(w) = window {
+                let on = match f {
+                    Value::Bool(b) => *b,
+                    _ => w.fullscreen().is_none(), // "toggle" (or anything else)
+                };
+                set_fullscreen(w, on);
+            }
         } else if e.get("save").is_some() {
             // Game::update handles saves; nothing to do here.
         } else if e.get("quit").is_some() {
@@ -61,6 +76,10 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
         }
     }
     keep
+}
+
+fn set_fullscreen(w: &Window, on: bool) {
+    w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
 }
 
 //------------------------------------------------------------------ window
@@ -86,12 +105,44 @@ struct App {
     reported_error: Option<String>,
     dev: devtools::Devtools,
     audio: Audio,
+    /// For a resizable game: the logical size of the last update's input,
+    /// so the frame matches the state (replays keep the recorded size).
+    screen: Option<(u32, u32)>,
+    /// `fullscreen` from config, to notice it changing on reload.
+    cfg_fullscreen: bool,
 }
 
 impl App {
+    /// The logical canvas size: the configured one, or for a resizable game
+    /// the size the last update saw.
+    fn logical(&self) -> (u32, u32) {
+        match self.screen {
+            Some(s) if self.game.config.resizable => s,
+            _ => (self.game.config.width, self.game.config.height),
+        }
+    }
+
+    /// Recompute the window's logical size (resizable games), so the next
+    /// update sees it.
+    fn update_screen(&mut self) {
+        let Some(w) = &self.win else { return };
+        let cfg = &self.game.config;
+        let screen = cfg.resizable.then(|| {
+            let size = (w.surface_config.width, w.surface_config.height);
+            gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor())
+        });
+        if screen != self.input.screen {
+            self.input.screen = screen;
+            self.input.resized = screen.is_some();
+        }
+    }
+
     fn tick_once(&mut self, input: Value) {
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
+        }
+        if let Some(s) = input_screen(&input) {
+            self.screen = Some(s);
         }
         let started = Instant::now();
         let tick = self.game.tick;
@@ -119,7 +170,12 @@ impl App {
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
                     w.window.set_title(&self.game.config.title);
+                    if self.game.config.fullscreen != self.cfg_fullscreen {
+                        set_fullscreen(&w.window, self.game.config.fullscreen);
+                    }
                 }
+                self.cfg_fullscreen = self.game.config.fullscreen;
+                self.update_screen();
             }
         }
         if self.game.error.is_some() {
@@ -173,8 +229,9 @@ impl App {
     }
 
     fn redraw(&mut self) {
-        let logical = (self.game.config.width, self.game.config.height);
+        let logical = self.logical();
         let Some(w) = &mut self.win else { return };
+        w.gpu.scaling = self.game.config.scale;
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
@@ -189,7 +246,7 @@ impl App {
         }
         w.gpu.time = self.game.time();
         self.dev.frame();
-        let scale = gpu::viewport(size, logical)[2] / logical.0 as f32;
+        let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
         w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, &self.game.view, logical, scale, ui);
@@ -216,7 +273,9 @@ impl ApplicationHandler for App {
         let cfg = &self.game.config;
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width, cfg.height));
+            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
+            .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
+        self.cfg_fullscreen = cfg.fullscreen;
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         let surface = self.instance.create_surface(window.clone()).expect("create surface");
         let (gpu, adapter) =
@@ -230,6 +289,7 @@ impl ApplicationHandler for App {
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
         self.win = Some(Win { window, surface, surface_config, gpu });
+        self.update_screen();
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -241,9 +301,19 @@ impl ApplicationHandler for App {
                     w.surface_config.height = size.height.max(1);
                     w.surface.configure(&w.gpu.device, &w.surface_config);
                 }
+                self.update_screen();
             }
+            WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    // F11 or Alt+Enter toggles fullscreen; the game never sees it.
+                    let alt_enter = code == KeyCode::Enter && self.input.held.contains("alt");
+                    if code == KeyCode::F11 || alt_enter {
+                        if let (Some(w), ElementState::Pressed, false) = (&self.win, event.state, event.repeat) {
+                            set_fullscreen(&w.window, w.window.fullscreen().is_none());
+                        }
+                        return;
+                    }
                     if self.dev_key(code, event.state, event.repeat) {
                         return;
                     }
@@ -267,8 +337,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(w) = &self.win {
-                    let logical = (self.game.config.width, self.game.config.height);
-                    let [vx, vy, vw, vh] = gpu::viewport((w.surface_config.width, w.surface_config.height), logical);
+                    let logical = self.logical();
+                    let size = (w.surface_config.width, w.surface_config.height);
+                    let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
                     self.input.mouse = (
                         (position.x as f32 - vx) / vw * logical.0 as f32,
                         (position.y as f32 - vy) / vh * logical.1 as f32,
@@ -435,6 +506,8 @@ fn run_window(args: Args) -> Result<()> {
         replay,
         reported_error: None,
         dev: Default::default(),
+        screen: None,
+        cfg_fullscreen: false,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
@@ -457,10 +530,10 @@ fn shot(args: Args) -> Result<()> {
     let mut audio = Audio::silent();
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
-    let size = (game.config.width, game.config.height);
+    let mut size = (game.config.width, game.config.height);
     let ticks = args.ticks.unwrap_or(inputs.len() as u64);
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
-    let save = |gpu: &mut gpu::Gpu, game: &Game, path: &Path| -> Result<()> {
+    let save = |gpu: &mut gpu::Gpu, game: &Game, size: (u32, u32), path: &Path| -> Result<()> {
         for p in gpu.set_shaders(&game.shaders) {
             eprintln!("{p}");
         }
@@ -476,7 +549,7 @@ fn shot(args: Args) -> Result<()> {
     };
     let started = Instant::now();
     if args.at.contains(&0) {
-        save(&mut gpu, &game, &numbered(0))?;
+        save(&mut gpu, &game, size, &numbered(0))?;
     }
     for t in 1..=ticks {
         if game.error.is_some() {
@@ -502,10 +575,13 @@ fn shot(args: Args) -> Result<()> {
             m.entry("text").or_insert(json!(""));
             m.entry("pads").or_insert(json!([]));
         }
+        if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
+            size = s; // a resizable game renders at the size its input saw
+        }
         let fx = game.update(&input);
         apply_effects(&fx, None, &mut audio);
         if args.at.contains(&t) {
-            save(&mut gpu, &game, &numbered(t))?;
+            save(&mut gpu, &game, size, &numbered(t))?;
         }
     }
     if let Some(e) = &game.error {
@@ -518,5 +594,5 @@ fn shot(args: Args) -> Result<()> {
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
-    save(&mut gpu, &game, &out)
+    save(&mut gpu, &game, size, &out)
 }

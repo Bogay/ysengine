@@ -1,0 +1,17 @@
+# Pixels tests: run with `gay-engine test games/pixels`.
+
+s0 =: test-init(1)
+wide =: test-step(s0 {"screen" {"width" 240 "height" 100}})
+far =: test-run(wide repeat(300 {"keys" ["right"] "screen" {"width" 240 "height" 100}}))
+shrunk =: test-step(far {"screen" {"width" 160 "height" 90}})
+
+=>: check(
+  expect("starts at the configured size" [s0.w s0.h] [160 90])
+  expect("input.screen sets the size" [wide.w wide.h] [240 100])
+  expect("no screen keeps the last size" test-step(wide {}).w 240)
+  expect("the ship reaches the wider edge" far.x 232)
+  expect("shrinking pulls the ship back in" shrunk.x 152)
+  expect("F asks for fullscreen" test-effects(s0 {"pressed" ["f"]}) [{"fullscreen" "toggle"}])
+  expect("C turns the CRT pass off" test-step(s0 {"pressed" ["c"]}).crt false)
+  expect("the CRT pass is the last command" last(test-view(s0)) {"post" "crt" "params" {"bend" 0.15}})
+  expect("no pass when it is off" some(fn([c] get(c "post")) test-view(test-step(s0 {"pressed" ["c"]}))) nil))
