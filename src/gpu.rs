@@ -31,22 +31,56 @@ const DEFAULT_FS: &str = r#"
 }
 "#;
 
-/// Wrap a `defshader` body (WGSL statements from the prelude) into a module.
-/// Built-in names and parameters become `let`s so the body can use them bare.
-fn shader_module_source(body: &str, params: &[String]) -> String {
-    let mut fields: String = params.iter().map(|p| format!("{p}: f32, ")).collect();
-    if params.is_empty() {
-        fields = "_unused: f32, ".into();
+/// Wrap a `defshader` body (WGSL statements made by the prelude) into a
+/// module. The body reads inputs as `in.*`/`u.*` and parameters as
+/// `ys_params.<field>`; user names are prefixed, so they cannot clash.
+fn shader_module_source(body: &str, fields: &[String]) -> String {
+    let mut decl: String = fields.iter().map(|f| format!("{f}: f32, ")).collect();
+    if fields.is_empty() {
+        decl = "unused: f32, ".into();
     }
-    let mut src = format!(
-        "{COMMON}struct P {{ {fields}}};\n@group(2) @binding(0) var<uniform> p: P;\n\
-         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n\
-         \x20 let uv = in.uv;\n  let color = in.color;\n  let xy = in.xy;\n  let time = u.time;\n  let size = u.size;\n"
-    );
-    for p in params {
-        src += &format!("  let {p} = p.{p};\n");
+    format!(
+        "{COMMON}struct YsParams {{ {decl}}};\n@group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n{body}}}\n"
+    )
+}
+
+/// A shader from the game's `defshader` table, checked and ready to build.
+pub struct ShaderSource {
+    pub name: String,
+    pub wgsl: String,
+    /// Parameter names as the game writes them in `params: {...}`.
+    pub params: Vec<String>,
+}
+
+/// Turn the `defshader` table into WGSL modules. Shaders that failed to
+/// convert or validate are left out and reported as messages.
+pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<String>) {
+    let (mut ok, mut problems) = (Vec::new(), Vec::new());
+    let Some(map) = shaders.as_object() else { return (ok, problems) };
+    for (name, info) in map {
+        if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
+            // libys appends a Glojure stack trace that only shows converter internals.
+            let e = e.split("\n\nGLJ Stack").next().unwrap_or(e);
+            problems.push(format!("shader {name}: {}", e.trim_end()));
+            continue;
+        }
+        let list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let params: Vec<String> = list.iter().map(|p| field(p, "name")).collect();
+        let fields: Vec<String> = list.iter().map(|p| field(p, "field")).collect();
+        if params.len() > draw::MAX_PARAMS {
+            problems.push(format!("shader {name}: more than {} parameters ({})", draw::MAX_PARAMS, params.join(", ")));
+            continue;
+        }
+        let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
+        let wgsl = shader_module_source(body, &fields);
+        match validate_wgsl(&wgsl) {
+            Ok(()) => ok.push(ShaderSource { name: name.clone(), wgsl, params }),
+            Err(e) => problems.push(format!("shader {name}:\n{e}")),
+        }
     }
-    src + body + "}\n"
+    (ok, problems)
 }
 
 /// Check WGSL with naga before handing it to wgpu (which panics on bad shaders).
@@ -214,6 +248,8 @@ impl Gpu {
             assets,
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
+        // Texture 1: plain white, what `sample` sees on untextured shapes.
+        gpu.add_texture(1, 1, &[255; 4]);
         Ok((gpu, adapter))
     }
 
@@ -257,34 +293,18 @@ impl Gpu {
         self.shader_source = shaders.clone();
         self.pipelines.truncate(1);
         self.shader_names.clear();
-        let mut problems = Vec::new();
-        let Some(map) = shaders.as_object() else { return problems };
-        for (name, info) in map {
-            let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("");
-            let params: Vec<String> = info
-                .get("params")
-                .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
-                .unwrap_or_default();
-            if params.len() > draw::MAX_PARAMS {
-                problems.push(format!("shader {name}: more than {} parameters", draw::MAX_PARAMS));
-                continue;
-            }
-            let src = shader_module_source(body, &params);
-            if let Err(e) = validate_wgsl(&src) {
-                problems.push(format!("shader {name}:\n{e}"));
-                continue;
-            }
-            let pipeline = make_pipeline(&self.device, &self.pipeline_layout, self.format, &src);
+        let (ok, problems) = compile_shaders(shaders);
+        for sh in ok {
+            let pipeline = make_pipeline(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
             self.pipelines.push(pipeline);
-            self.shader_names.insert(name.clone(), ((self.pipelines.len() - 1) as u32, params));
+            self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
         }
         problems
     }
 
     /// Forget loaded sprites so changed asset files are picked up.
     pub fn reload_assets(&mut self) {
-        self.textures.truncate(1);
+        self.textures.truncate(2);
         self.by_name.clear();
     }
 
@@ -553,4 +573,42 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
 
 pub fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every shader in src/testdata/shaders.ys converts to valid WGSL, and the
+    /// bad-* ones are reported without stopping the game from loading.
+    #[test]
+    fn defshader_cases() {
+        let dir = std::env::temp_dir().join(format!("ysengine-shaders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), include_str!("testdata/shaders.ys")).unwrap();
+        let game = crate::game::Game::open(&dir, 1).unwrap();
+        assert_eq!(game.error, None);
+        let (ok, problems) = compile_shaders(&game.shaders);
+        let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
+        good.sort();
+        assert_eq!(
+            good,
+            ["booleans", "branch-let", "equality", "hyphen-param", "misc", "name-clash", "negate", "rebind"],
+            "problems: {problems:#?}"
+        );
+        assert_eq!(problems.len(), 4, "{problems:#?}");
+        for (bad, msg) in [
+            ("bad-two-arg-if", "needs a then and an else"),
+            ("bad-string", "strings are not allowed"),
+            ("bad-unknown-fn", "sinn"),
+            ("bad-namespaced", "unknown function str/join"),
+        ] {
+            let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
+            assert!(p.contains(msg), "{p}");
+            assert!(!p.contains("GLJ Stack"), "{p}");
+        }
+        let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
+        assert_eq!(hp.params, ["glow-amt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

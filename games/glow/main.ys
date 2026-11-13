@@ -16,11 +16,11 @@ defshader plasma(uv color):
     sin(((p.x + p.y) * 6) + (time * 0.7))
   =>: vec4(((0.5 + (0.5 * sin(vec3(v (v + 2.1) (v + 4.2))))) * color.rgb) 1)
 
-# Soft round glow that pulses; `intensity` and `speed` are parameters.
+# Soft round glow that pulses; `glow-amt` and `speed` are parameters.
 defshader glow(uv color):
   d =: distance(uv [0.5 0.5])
   pulse =: 0.75 + (0.25 * sin(time * speed))
-  a =: if((d > 0.5) 0 (intensity * pulse * pow((1 - (d * 2)) 2)))
+  a =: if((d > 0.5) 0 (glow-amt * pulse * pow((1 - (d * 2)) 2)))
   =>: vec4(color.rgb a)
 
 # CRT look for text: the glyph texture, scanlines and a green tint.
@@ -44,15 +44,15 @@ defn view(s)::
 - rect: [60, 230, 120, 120]
   shader: glow
   color: '#ff6a3d'
-  params: {intensity: 1.0, speed: 3}
+  params: {glow-amt: 1.0, speed: 3}
 - rect: [200, 230, 120, 120]
   shader: glow
   color: '#3dd6ff'
-  params: {intensity: 0.7, speed: 5}
+  params: {glow-amt: 0.7, speed: 5}
 - rect: [340, 230, 120, 120]
   shader: glow
   color: '#b06aff'
-  params: {intensity: 1.0, speed: 1.5}
+  params: {glow-amt: 1.0, speed: 1.5}
 - text: SHADERS IN YS
   x: 320
   y: 105
@@ -63,4 +63,4 @@ defn view(s)::
 - circle: [540, 290, 60]
   shader: glow
   color: '#7dff6a'
-  params: {intensity: 1.0, speed: 2}
+  params: {glow-amt: 1.0, speed: 2}
