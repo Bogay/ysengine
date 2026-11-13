@@ -61,6 +61,8 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
   `gay-engine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
+- **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
+  [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 
 ## The game API
@@ -129,6 +131,12 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y`, `size` (multiples of the 8px font), `color`, `align` (`left`/`center`/`right`) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
+
+A `group` is how cameras and screen shake work: a child point `p` lands at
+`(x, y) + origin + rotate(rot, scale * (p - origin))`. The
+[juice](docs/prelude/juice.md) prelude module builds these for you
+(`camera-view`, `juice-view`).
 
 ### Sprite sheets
 
@@ -222,6 +230,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys (`input-actions`, `input-axis`, `bind-key`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
+- [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 

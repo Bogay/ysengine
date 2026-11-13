@@ -297,6 +297,7 @@ export class Game {
 
   draw(cmd) {
     const { ctx } = this;
+    if ('group' in cmd) return this.group(cmd);
     const color = cssColor(cmd.color);
     const fill = cmd.fill ?? true;
     const lw = cmd.line ?? 2;
@@ -354,6 +355,23 @@ export class Game {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
+    }
+    ctx.restore();
+  }
+
+  // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).
+  group(cmd) {
+    const { ctx } = this;
+    if (!Array.isArray(cmd.group)) return;
+    const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
+    const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
+    ctx.save();
+    ctx.translate((cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy);
+    ctx.rotate(cmd.rot ?? 0);
+    ctx.scale(sx, sy);
+    ctx.translate(-ox, -oy);
+    for (const c of cmd.group) {
+      try { this.draw(c); } catch (e) { /* skip a bad command */ }
     }
     ctx.restore();
   }

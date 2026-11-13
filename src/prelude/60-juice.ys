@@ -1,0 +1,154 @@
+# ---- juice: screen shake, flash, hitstop, slow-mo; and a camera ----
+# Juice timers live in the game state under "juice" (created on first use).
+# Call juice-tick(s input.dt) once per update, use juice-dt for game time,
+# and wrap the view with juice-view. See docs/prelude/juice.md.
+
+juice-impl-defaults =::
+  t: 0
+  shake: 0
+  shake-left: 0
+  shake-time: 0
+  flash: null
+  flash-left: 0
+  flash-time: 0
+  stop-left: 0
+  slow: 1
+  slow-left: 0
+
+defn juice-impl-of(s): merge(juice-impl-defaults get(s "juice" {}))
+
+defn juice-impl-put(s m): assoc(s "juice" merge(juice-impl-of(s) m))
+
+# Advance the juice timers by dt seconds of real time. Call once per update.
+defn juice-tick(s dt):
+  j =: juice-impl-of(s)
+  down =: fn([k] max(0 (get(j k) - dt)))
+  juice-impl-put s::
+    t:: j.t + dt
+    shake-left:: down("shake-left")
+    flash-left:: down("flash-left")
+    stop-left:: down("stop-left")
+    slow-left:: down("slow-left")
+
+# Shake the screen by up to `strength` pixels, fading out over `secs`.
+# A weaker shake doesn't cut a stronger one short.
+defn juice-shake(s strength secs):
+  if (strength >= juice-shake-amount(s)):
+    juice-impl-put(s {"shake" strength "shake-left" secs "shake-time" secs})
+    s
+
+# How far the screen shakes right now, in pixels (fades out quadratically).
+defn juice-shake-amount(s):
+  j =: juice-impl-of(s)
+  if ((j.shake-time > 0) && (j.shake-left > 0)):
+    then:
+      f =: j.shake-left / j.shake-time
+      =>: j.shake * f * f
+    else: 0
+
+# [dx dy] of the current shake. Deterministic: it depends only on the state.
+defn juice-shake-offset(s):
+  a =: juice-shake-amount(s)
+  t =: get(juice-impl-of(s) "t")
+  dx =: a * ((0.6 * Math/sin(t * 97.3)) + (0.4 * Math/sin(t * 41.9)))
+  dy =: a * ((0.6 * Math/cos(t * 83.1)) + (0.4 * Math/cos(t * 29.7)))
+  =>: vector(dx dy)
+
+# Flash the screen with `color`, fading out over `secs`.
+defn juice-flash(s color secs):
+  juice-impl-put(s {"flash" color "flash-left" secs "flash-time" secs})
+
+# Opacity of the current flash, 1 down to 0.
+defn juice-flash-alpha(s):
+  j =: juice-impl-of(s)
+  if ((j.flash-time > 0) && (j.flash-left > 0)): (j.flash-left / j.flash-time) 0
+
+defn juice-impl-hex2(x):
+  n =: Math/round(clamp(x 0 1) * 255.0)
+  str: get("0123456789abcdef" quot(n 16)) get("0123456789abcdef" mod(n 16))
+
+# A color with its alpha multiplied by a: "#rgb", "#rrggbb", "#rrggbbaa",
+# [r g b a], "white" and "black". Other names come back unchanged.
+defn juice-fade(color a):
+  cond:
+    sequential?(color): vector(nth(color 0) nth(color 1) nth(color 2) (a * get(vec(color) 3 1)))
+    (color == "white"): juice-fade("#ffffff" a)
+    (color == "black"): juice-fade("#000000" a)
+    (string?(color) && (count(color) == 4)):
+      juice-fade(apply(str "#" mapcat(fn([c] vector(c c)) rest(color))) a)
+    (string?(color) && (count(color) == 7)): str(color juice-impl-hex2(a))
+    (string?(color) && (count(color) == 9)):
+      base =: Integer/parseInt(subs(color 7 9) 16) / 255.0
+      =>: str(subs(color 0 7) juice-impl-hex2(a * base))
+    else: color
+
+# The flash as a full-screen rect, or nil when there is none.
+defn juice-flash-rect(s w h):
+  a =: juice-flash-alpha(s)
+  when (a > 0):
+    hash-map("rect" vector(0 0 w h) "color" juice-fade(get(juice-impl-of(s) "flash") a))
+
+# Freeze game time for `secs` (juice-dt returns 0). Keeps the longer stop.
+defn juice-hitstop(s secs):
+  juice-impl-put(s {"stop-left" max(secs get(juice-impl-of(s) "stop-left"))})
+
+# Run game time at `factor` (0.5 = half speed) for `secs`.
+defn juice-slowmo(s factor secs):
+  juice-impl-put(s {"slow" factor "slow-left" secs})
+
+defn juice-stopped?(s): get(juice-impl-of(s) "stop-left") > 0
+
+# Game time for this update: 0 during hitstop, dt * factor during slow-mo.
+defn juice-dt(s dt):
+  j =: juice-impl-of(s)
+  cond:
+    (j.stop-left > 0): 0
+    (j.slow-left > 0): dt * j.slow
+    else: dt
+
+# Wrap draw commands with the shake, and draw the flash on top.
+defn juice-view(s w h cmds):
+  o =: juice-shake-offset(s)
+  g =: hash-map("group" vec(cmds) "x" first(o) "y" second(o))
+  f =: juice-flash-rect(s w h)
+  if f: vector(g f) vector(g)
+
+# ---- camera: a map with "x" "y" (the world point at the screen centre),
+# and optional "zoom" (default 1) and "rot" (radians, default 0).
+
+# Draw world-space commands through the camera on a w x h screen.
+defn camera-view(cam w h cmds)::
+  group:: vec(cmds)
+  x:: (w / 2) - cam.x
+  y:: (h / 2) - cam.y
+  origin:: vector(cam.x cam.y)
+  scale:: get(cam "zoom" 1)
+  rot:: (- get(cam "rot" 0))
+
+# Move the camera toward (x, y). rate is how fast it catches up (per second);
+# the same rate gives the same motion at any tick rate.
+defn camera-follow(cam x y rate dt):
+  k =: 1 - Math/exp((- rate) * dt)
+  merge cam::
+    x:: cam.x + ((x - cam.x) * k)
+    y:: cam.y + ((y - cam.y) * k)
+
+# Screen point (px, py) to world [x y], e.g. for the mouse.
+defn camera-to-world(cam w h px py):
+  z =: get(cam "zoom" 1)
+  r =: get(cam "rot" 0)
+  qx =: (px - (w / 2)) / z
+  qy =: (py - (h / 2)) / z
+  x =: cam.x + ((qx * Math/cos(r)) - (qy * Math/sin(r)))
+  y =: cam.y + ((qx * Math/sin(r)) + (qy * Math/cos(r)))
+  =>: vector(x y)
+
+# World point (x, y) to screen [px py].
+defn camera-to-screen(cam w h x y):
+  z =: get(cam "zoom" 1)
+  r =: get(cam "rot" 0)
+  dx =: (x - cam.x) * z
+  dy =: (y - cam.y) * z
+  px =: (w / 2) + ((dx * Math/cos(r)) + (dy * Math/sin(r)))
+  py =: (h / 2) + ((dy * Math/cos(r)) - (dx * Math/sin(r)))
+  =>: vector(px py)
