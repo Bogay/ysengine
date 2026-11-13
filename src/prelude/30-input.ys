@@ -1,0 +1,69 @@
+# ---- input actions: name what the player does, not which key they press ----
+# A binding map gives each action a list of keys (key names as in input.keys):
+#   binds =:: {"jump" ["space" "z"], "left" ["left" "a"], "right" ["right" "d"]}
+#   act =: input-actions(in binds)       # {"held" {...} "pressed" {...} "released" {...}}
+#   act.pressed.jump  act.held.left  input-axis(act.held "left" "right")
+# Bindings are plain data, so a game can keep them in its state (or read them
+# from config()) and change them at run time with rebind / bind-key.
+
+# Arrows and WASD, plus confirm and cancel. Merge your own over it.
+default-actions =::
+  left: [left, a]
+  right: [right, d]
+  up: [up, w]
+  down: [down, s]
+  confirm: [enter, space]
+  cancel: [escape, backspace]
+
+# True when any key bound to the action is on in key-map (one of
+# input.keys / input.pressed / input.released).
+defn input-impl-on?(key-map binds action):
+  boolean: some(fn([k] get(key-map k)) get(binds action))
+
+# The actions that are on in key-map, as {"action" true}.
+defn input-impl-active(key-map binds):
+  into {}:
+    for [a ks] binds :when input-impl-on?(key-map binds a):
+      vector: a true
+
+# All three action maps at once. Each holds only the actions that are on,
+# so act.pressed.jump is nil (falsy) when jump was not pressed.
+defn input-actions(in binds)::
+  held:: input-impl-active(get(in "keys") binds)
+  pressed:: input-impl-active(get(in "pressed") binds)
+  released:: input-impl-active(get(in "released") binds)
+
+# One action at a time.
+defn action-held?(in binds action): input-impl-on?(get(in "keys") binds action)
+defn action-pressed?(in binds action): input-impl-on?(get(in "pressed") binds action)
+defn action-released?(in binds action): input-impl-on?(get(in "released") binds action)
+
+# -1, 0 or 1 from two opposite actions in an action map (act.held, act.pressed).
+# Both on cancel out.
+defn input-axis(m neg pos):
+  (if(get(m pos) 1 0) - if(get(m neg) 1 0))
+
+# [x y] from four direction actions in an action map.
+defn input-vec(m left right up down):
+  vector: input-axis(m left right) input-axis(m up down)
+
+# Replace the keys of an action. keys is a key name or a list of them.
+defn rebind(binds action keys):
+  assoc: binds action vec(if(string?(keys) vector(keys) keys))
+
+# Remove a key from every action.
+defn unbind-key(binds key):
+  into {}:
+    for [a ks] binds:
+      vector: a vec(remove(fn([k] (k == key)) ks))
+
+# Bind a key to an action, taking it off any other action first, so one
+# key never triggers two actions. This is what a "press a key" menu wants.
+defn bind-key(binds action key):
+  b =: unbind-key(binds key)
+  assoc: b action vec(distinct(conj(vec(get(b action)) key)))
+
+# The key pressed in this update (the first by name when there are several),
+# or nil. Use it to capture a key for bind-key.
+defn pressed-key(in):
+  first: sort(for([[k v] get(in "pressed") :when v] k))
