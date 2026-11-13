@@ -280,12 +280,18 @@ defn check(& results): vec(remove(nil? results))
         for f in files.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
             let name = f.file_name().unwrap().to_string_lossy().to_string();
             let body = std::fs::read_to_string(f).unwrap();
-            let src = format!("!ys-0\n{PRELUDE}{TEST_HELPERS}\n{}\n", strip_header(&body));
+            let prefix = format!("!ys-0\n{PRELUDE}{TEST_HELPERS}\n");
+            // A blank line stands in for a stripped `!ys` header, so the
+            // shifted line numbers in errors match the test file's lines.
+            let rest = strip_header(&body);
+            let blank = if rest.len() < body.len() { "\n" } else { "" };
+            let offset = prefix.lines().count() as i64 + 1;
+            let src = format!("{prefix}{blank}{rest}\n");
             match crate::ys::Ys::open().unwrap().eval(&src) {
                 Ok(Value::Array(a)) if a.is_empty() => {}
                 Ok(Value::Array(a)) => failures.extend(a.iter().map(|m| format!("{name}: {}", m.as_str().unwrap_or("?")))),
                 Ok(other) => failures.push(format!("{name}: expected check(...) to return a list, got {other}")),
-                Err(e) => failures.push(format!("{name}: {e}")),
+                Err(e) => failures.push(format!("{name}: {}", fix_lines(&e.to_string(), offset).trim_start_matches("main.ys: "))),
             }
         }
         assert!(failures.is_empty(), "prelude test failures:\n{}", failures.join("\n"));
