@@ -13,11 +13,13 @@ defn spawn(s):
 ```
 
 - `roll-int(state lo hi)`: a whole number from `lo` to `hi`, both included,
-  so `roll-int(s 1 6)` is a die.
+  so `roll-int(s 1 6)` is a die. `lo` must not be greater than `hi`.
 - `roll-range(state lo hi)`: a float in `[lo, hi)`.
 - `roll-pick(state coll)`: a random item of `coll`, or `nil` if it is empty.
 - `roll-chance?(state p)`: `true` with probability `p` (`0` never, `1` always).
 - `roll-shuffle(state coll)`: the items of `coll` in a random order, as a vector.
+  It rolls once per item after the first, so an empty or one-item `coll`
+  comes back with the seed unchanged.
 
 The names start with `roll-` so they don't clash with Clojure's `shuffle` or a
 game's own `pick`. The same seed always gives the same results, which keeps
