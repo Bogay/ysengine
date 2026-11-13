@@ -41,6 +41,7 @@ Vulkan or GL driver.
 | `gay-engine run <dir> [--seed N] [--record FILE]` | Play. `--record` writes every input to a replay file. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
+| `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
@@ -313,7 +314,6 @@ encoding of the state, so it grows with the size of the state.
 ## Roadmap
 
 - Audio for `sound` effects (rodio).
-- A `test` command that runs pure YS tests of `update` without a window.
 - Time-travel debugging (keep a history of states, scrub with a key).
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer

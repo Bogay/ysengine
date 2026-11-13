@@ -19,6 +19,8 @@ use std::time::SystemTime;
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 const DRIVER: &str = include_str!("driver.ys");
+/// expect/near/check, for `gay-engine test` and the prelude tests.
+pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -245,12 +247,17 @@ impl Game {
         true
     }
 
+    /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
+    pub fn eval(&self, src: &str) -> Result<Value, YsError> {
+        self.ys.eval(src)
+    }
+
     pub fn libys_path(&self) -> &Path {
         &self.ys.path
     }
 }
 
-fn strip_header(text: &str) -> &str {
+pub fn strip_header(text: &str) -> &str {
     let t = text.trim_start_matches('\u{feff}');
     match t.split_once('\n') {
         Some((first, rest)) if first.trim_start().starts_with("!ys") => rest,
@@ -260,7 +267,7 @@ fn strip_header(text: &str) -> &str {
 }
 
 /// Shift "L<n>" positions in YAML parse errors back to main.ys line numbers.
-fn fix_lines(msg: &str, offset: i64) -> String {
+pub fn fix_lines(msg: &str, offset: i64) -> String {
     let mut out = String::new();
     let mut rest = msg;
     while let Some(i) = rest.find('L') {
@@ -294,26 +301,6 @@ mod tests {
         assert_eq!(fix_lines("GLJ Stack", off), "main.ys: GLJ Stack");
     }
 
-    /// Helpers for `src/prelude/tests/*.ys`. A test file ends with
-    /// `=>: check(expect(...) near(...) ...)`, which returns the failures.
-    const TEST_HELPERS: &str = r#"
-defn expect(label got want):
-  when-not (got == want):
-    str: label " -- got " pr-str(got) ", want " pr-str(want)
-
-defn near-eq?(a b):
-  cond:
-    (number?(a) && number?(b)): abs(a - b) < 0.000001
-    (sequential?(a) && sequential?(b)):
-      (count(a) == count(b)) && every?(true? map(near-eq? a b))
-    else: a == b
-
-defn near(label got want):
-  when-not near-eq?(got want):
-    str: label " -- got " pr-str(got) ", want about " pr-str(want)
-
-defn check(& results): vec(remove(nil? results))
-"#;
 
     /// The engine hands the prelude the metrics of games/typeset's font, and
     /// text-width agrees with the advances the renderer uses.
@@ -352,7 +339,7 @@ defn check(& results): vec(remove(nil? results))
         for f in files.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
             let name = f.file_name().unwrap().to_string_lossy().to_string();
             let body = std::fs::read_to_string(f).unwrap();
-            let prefix = format!("!ys-0\n{PRELUDE}{TEST_HELPERS}\n");
+            let prefix = format!("!ys-0\n{PRELUDE}{TEST_ASSERT}\n");
             // A blank line stands in for a stripped `!ys` header, so the
             // shifted line numbers in errors match the test file's lines.
             let rest = strip_header(&body);

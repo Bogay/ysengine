@@ -1,0 +1,45 @@
+# Helpers for game tests (`gay-engine test <dir>`). They run the game's own
+# init/update/view, the way the engine does, without a window or GPU.
+# engine-env and engine-test-dt are set by the test runner.
+
+# The state init returns for this seed (the env otherwise matches the engine's:
+# config size, data/*.json, and no save slots).
+defn test-init(seed): engine-split(init(assoc(engine-env "seed" seed))).0
+
+defn test-key-set(ks):
+  cond:
+    map?(ks): ks
+    nil?(ks): hash-map()
+    else: zipmap(ks repeat(true))
+
+# One tick of input. opts may give "keys", "pressed" and "released" as lists
+# of key names, "dt", "tick" and "mouse". Pressed keys also count as held.
+#   test-input({"pressed" ["left"]})
+defn test-input(opts):
+  o =: opts || hash-map()
+  pressed =: test-key-set(get(o "pressed"))
+  merge o::
+    dt:: get(o "dt" engine-test-dt)
+    tick:: get(o "tick" 0)
+    keys:: merge(test-key-set(get(o "keys")) pressed)
+    pressed:: pressed
+    released:: test-key-set(get(o "released"))
+    mouse:: merge({"x" 0 "y" 0 "down" false "pressed" false} get(o "mouse"))
+
+# update(state input) split into [new-state effects].
+defn test-update(s in): engine-split(update(s test-input(in)))
+
+# The state after one update.
+defn test-step(s in): test-update(s in).0
+
+# The effects one update asks for.
+defn test-effects(s in): test-update(s in).1
+
+# The state after running every input in order.
+defn test-run(s inputs): reduce(test-step s inputs)
+
+# The state after n ticks with no keys held.
+defn test-idle(s n): test-run(s repeat(n {}))
+
+# Draw commands for a state.
+defn test-view(s): view(s)

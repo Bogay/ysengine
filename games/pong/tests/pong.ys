@@ -1,0 +1,29 @@
+# Pong tests: run with `gay-engine test games/pong`.
+
+s0 =: test-init(3)
+served =: test-update(s0 {"pressed" ["space"]})
+flying =: served.0
+
+# Ball moving left, just in front of the player's paddle.
+at-paddle =: assoc(flying "mode" "play" "p1" 250 "ball" {"x" 46 "y" 280 "vx" -400 "vy" 0})
+hit =: test-update(at-paddle {})
+
+# Ball about to leave on the left: the CPU scores.
+missed =: test-update(assoc(at-paddle "p1" 0) {"dt" 0.2})
+match-point =: assoc(at-paddle "p1" 0 "score" [0, 4])
+
+=>: check(
+  expect("starts waiting to serve" s0.mode "serve")
+  expect("paddles start centred" [s0.p1 s0.p2] [255, 255])
+  expect("space serves" flying.mode "play")
+  expect("serving plays a sound" served.1 [{"sound" "serve"}])
+  near("serve speed is 380" Math/sqrt(((flying.ball.vx * flying.ball.vx) + (flying.ball.vy * flying.ball.vy))) 380)
+  expect("same seed, same serve" test-step(s0 {"pressed" ["space"]}).ball flying.ball)
+  near("up moves the paddle" test-step(s0 {"keys" ["up"]}).p1 248)
+  expect("the paddle stops at the top" test-run(s0 repeat(60 {"keys" ["up"]})).p1 0)
+  expect("the paddle reflects the ball" (hit.0.ball.vx > 0) true)
+  expect("hitting plays a sound" hit.1 [{"sound" "hit"}])
+  expect("a miss scores for the CPU" missed.0.score [0, 1])
+  expect("after a point, serve again" missed.0.mode "serve")
+  expect("the fifth point wins" test-step(match-point {"dt" 0.2}).winner 1)
+  expect("view has net, paddles and hud" count(test-view(s0)) 26))

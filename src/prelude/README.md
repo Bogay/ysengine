@@ -26,4 +26,4 @@ Conventions:
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`
-  (see `tests/core.ys`; the helpers are in `src/game.rs`).
+  (see `tests/core.ys`; the helpers are in `src/test-assert.ys`).
