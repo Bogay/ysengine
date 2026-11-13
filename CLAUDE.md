@@ -1,0 +1,41 @@
+# CLAUDE.md
+
+ysengine runs 2D games written in YAMLScript (`games/<name>/main.ys`) with a Rust engine (winit + wgpu).
+See README.md for the game API.
+
+## Setup
+
+- `scripts/get-libys.sh` downloads `libys` into `./lib`. The engine and the libys-dependent tests need it.
+- In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
+
+## Build and test
+
+```bash
+cargo build --release
+cargo test        # the delve replay and defshader tests skip or fail without ./lib/libys
+```
+
+## Running games without a GPU or display (cloud containers)
+
+The container has no GPU and no display:
+- `mesa-vulkan-drivers` (lavapipe) gives wgpu a software Vulkan adapter. Without it you get "no GPU adapter found".
+- `xvfb` gives windowed mode a virtual X display.
+
+Headless rendering (no display needed) is the quickest way to check pixels:
+
+```bash
+./target/release/ysengine shot games/pong --out out/pong.png --ticks 30
+```
+
+To run a game in a window, start it under Xvfb. You can drive it with `xdotool` and capture it with ImageMagick's `import`:
+
+```bash
+xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
+  timeout 10 ./target/release/ysengine run games/delve &
+  sleep 5
+  xdotool key Right; sleep 1
+  import -window root out/delve.png
+  wait'
+```
+
+`out/` is gitignored, so it is safe to put screenshots there.
