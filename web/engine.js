@@ -295,12 +295,19 @@ export class Game {
     if (this.error) this.overlay(this.error);
   }
 
+  // save/restore around every command, even one that throws: inside a
+  // group, a leaked save would make the group's restore pop the wrong state.
   draw(cmd) {
+    if ('group' in cmd) return this.group(cmd);
+    this.ctx.save();
+    try { this.shape(cmd); } finally { this.ctx.restore(); }
+  }
+
+  shape(cmd) {
     const { ctx } = this;
     const color = cssColor(cmd.color);
     const fill = cmd.fill ?? true;
     const lw = cmd.line ?? 2;
-    ctx.save();
     ctx.fillStyle = ctx.strokeStyle = color;
     ctx.lineWidth = lw;
     const rotate = (x, y, w, h) => {
@@ -354,6 +361,22 @@ export class Game {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
+    }
+  }
+
+  // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).
+  group(cmd) {
+    const { ctx } = this;
+    if (!Array.isArray(cmd.group)) return;
+    const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
+    const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
+    ctx.save();
+    ctx.translate((cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy);
+    ctx.rotate(cmd.rot ?? 0);
+    ctx.scale(sx, sy);
+    ctx.translate(-ox, -oy);
+    for (const c of cmd.group) {
+      try { this.draw(c); } catch (e) { /* skip a bad command */ }
     }
     ctx.restore();
   }

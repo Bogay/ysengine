@@ -1,0 +1,75 @@
+!ys-0
+
+# JUICE: screen shake, flash, hitstop, slow-mo and a camera (60-juice.ys).
+# A ball bounces around a world bigger than the screen; the camera follows it.
+# Each wall bounce shakes the screen and stops time for a moment.
+# Space: a big hit (flash, longer shake). Z: slow-mo. Q / E: zoom.
+
+W =: 480
+H =: 320
+WORLD =: 1200
+HELP =:: 'space: hit   z: slow-mo   q/e: zoom'
+
+defn config()::
+  title: Juice
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+
+defn init(env)::
+  ball:
+    x: 300
+    y: 200
+    vx: 260
+    vy: 190
+  cam:
+    x: 300
+    y: 200
+    zoom: 1
+  hits: 0
+
+# Bounce one axis off the world edges. Returns [pos vel bounced?].
+defn bounce(p v dt):
+  q =: p + (v * dt)
+  cond:
+    (q < 20): vector(20 abs(v) true)
+    (q > (WORLD - 20)): vector((WORLD - 20) (- abs(v)) true)
+    else: vector(q v false)
+
+defn on-bounce(s):
+  s =: juice-shake(s 6 0.25)
+  s =: juice-hitstop(s 0.05)
+  =>: update-in(s ["hits"] inc)
+
+defn update(s in):
+  s =: juice-tick(s in.dt)
+  dt =: juice-dt(s in.dt)
+  b =: s.ball
+  bx =: bounce(b.x b.vx dt)
+  by =: bounce(b.y b.vy dt)
+  ball =: hash-map("x" bx.0 "vx" bx.1 "y" by.0 "vy" by.1)
+  dz =: (if(in.keys.e 1 0) - if(in.keys.q 1 0)) * in.dt
+  zoom =: clamp((s.cam.zoom + dz) 0.5 2)
+  cam =: assoc(camera-follow(s.cam ball.x ball.y 4 in.dt) "zoom" zoom)
+  s =: assoc(s "ball" ball "cam" cam)
+  s =: if((bx.2 || by.2) on-bounce(s) s)
+  s =: if(in.pressed.space juice-flash(juice-shake(s 16 0.6) "#ffffff" 0.3) s)
+  =>: if(in.pressed.z juice-slowmo(s 0.25 1.5) s)
+
+defn grid():
+  lines =: for([i range(0 (WORLD + 1) 100)] vector(vector(i 0 i WORLD) vector(0 i WORLD i)))
+  =>: map(fn([l] hash-map("line" l "color" "#2a2f40" "width" 2)) apply(concat lines))
+
+defn world(s):
+  border =: hash-map("rect" vector(0 0 WORLD WORLD) "fill" false "line" 4 "color" "#7cc4ff")
+  ball =: hash-map("circle" vector(s.ball.x s.ball.y 20) "color" "#ff6a3d")
+  =>: concat(grid() vector(border ball))
+
+defn hud(s):
+  hits =: hash-map("text" str("hits " s.hits) "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
+  help =: hash-map("text" HELP "x" (W / 2) "y" (H - 22) "size" 1.5 "align" "center" "color" "#8a91a3")
+  =>: vector(hits help)
+
+defn view(s):
+  juice-view(s W H cons(camera-view(s.cam W H world(s)) hud(s)))

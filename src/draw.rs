@@ -8,6 +8,9 @@
 //!   {text: "hi", x, y, size: 2, color, align: left|center|right}
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
 //!    region: "run-1", flip-x, flip-y, pivot: [px py]}  (assets/name.atlas.json)
+//!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
+//!     draws its commands moved by (x, y), scaled by `scale` (a number or
+//!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 
 use bytemuck::{Pod, Zeroable};
@@ -173,6 +176,47 @@ pub struct Builder<'a> {
     /// While drawing a polygon or circle with a custom shader: its bounding
     /// box (x0 y0 x1 y1), so `uv` runs 0..1 across the whole shape.
     bbox: Option<[f32; 4]>,
+    /// The current group transform, an affine map [a b c d e f]:
+    /// x' = a*x + c*y + e, y' = b*x + d*y + f.
+    xf: [f32; 6],
+}
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// `outer` applied after `inner`.
+fn compose(o: [f32; 6], i: [f32; 6]) -> [f32; 6] {
+    [
+        o[0] * i[0] + o[2] * i[1],
+        o[1] * i[0] + o[3] * i[1],
+        o[0] * i[2] + o[2] * i[3],
+        o[1] * i[2] + o[3] * i[3],
+        o[0] * i[4] + o[2] * i[5] + o[4],
+        o[1] * i[4] + o[3] * i[5] + o[5],
+    ]
+}
+
+fn apply(m: [f32; 6], [x, y]: [f32; 2]) -> [f32; 2] {
+    [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+}
+
+/// The transform of a `group` command: p -> (x, y) + origin + R*S*(p - origin).
+fn group_transform(cmd: &Value) -> [f32; 6] {
+    let (sx, sy) = match cmd.get("scale") {
+        Some(Value::Array(_)) => match nums(cmd.get("scale"))[..] {
+            [sx, sy] => (sx, sy),
+            _ => (1.0, 1.0),
+        },
+        Some(v) => v.as_f64().map(|k| (k as f32, k as f32)).unwrap_or((1.0, 1.0)),
+        None => (1.0, 1.0),
+    };
+    let (ox, oy) = match nums(cmd.get("origin"))[..] {
+        [ox, oy] => (ox, oy),
+        _ => (0.0, 0.0),
+    };
+    let (s, c) = num(cmd, "rot", 0.0).sin_cos();
+    let (a, b, cc, d) = (c * sx, s * sx, -s * sy, c * sy);
+    let (tx, ty) = (num(cmd, "x", 0.0) + ox, num(cmd, "y", 0.0) + oy);
+    [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)]
 }
 
 /// Texture 1 is plain white: untextured shapes bind it under a custom
@@ -181,7 +225,7 @@ pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None }
+        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
@@ -193,7 +237,7 @@ impl<'a> Builder<'a> {
     }
 
     fn tri(&mut self, p: [[f32; 2]; 3], color: [f32; 4]) {
-        let (custom, bbox) = (self.shader != 0, self.bbox);
+        let (custom, bbox, xf) = (self.shader != 0, self.bbox, self.xf);
         let v = self.out(if custom { WHITE_TEXTURE } else { 0 });
         for pos in p {
             let uv = match (custom, bbox) {
@@ -201,14 +245,15 @@ impl<'a> Builder<'a> {
                 (true, None) => [0.0, 0.0],
                 (false, _) => WHITE_UV,
             };
-            v.push(Vertex { pos, uv, color });
+            v.push(Vertex { pos: apply(xf, pos), uv, color });
         }
     }
 
     fn quad(&mut self, tex: u32, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4]) {
+        let xf = self.xf;
         let v = self.out(tex);
         for i in [0, 1, 2, 0, 2, 3] {
-            v.push(Vertex { pos: p[i], uv: uv[i], color });
+            v.push(Vertex { pos: apply(xf, p[i]), uv: uv[i], color });
         }
     }
 
@@ -282,6 +327,21 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
+        if let Some(g) = cmd.get("group") {
+            let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
+            let outer = self.xf;
+            self.xf = compose(outer, group_transform(cmd));
+            let mut problem = Ok(());
+            for c in children {
+                if let Err(e) = self.command(c) {
+                    if problem.is_ok() {
+                        problem = Err(e);
+                    }
+                }
+            }
+            self.xf = outer;
+            return problem;
+        }
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         let mut problem = Ok(());
         if let Some(name) = cmd.get("shader").and_then(Value::as_str) {
@@ -331,7 +391,9 @@ impl<'a> Builder<'a> {
         } else if let Some(c) = cmd.get("circle") {
             let c = nums(Some(c));
             let [x, y, r] = c[..] else { return Err("circle needs [x y r]".into()) };
-            let n = ((r * 0.8) as usize).clamp(12, 64);
+            // More segments when a group scales the circle up.
+            let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+            let n = ((r * k * 0.8) as usize).clamp(12, 64);
             let pts: Vec<[f32; 2]> = (0..n)
                 .map(|i| {
                     let a = i as f32 / n as f32 * std::f32::consts::TAU;
@@ -530,6 +592,39 @@ mod tests {
         let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}));
         assert_eq!(p[0], [96.0, 68.0]);
         assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
+    }
+
+    #[test]
+    fn groups_transform_and_nest() {
+        let mut t = NoTex;
+        let mut b = Builder::new(&mut t);
+        let r = json!({"rect": [0, 0, 10, 10]});
+        // Offset only.
+        b.command(&json!({"group": [r.clone()], "x": 5, "y": 7})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [5.0, 7.0]);
+        assert_eq!(b.batches[0].verts[2].pos, [15.0, 17.0]);
+        // Scale 2 around origin (10 10): (0 0) -> (-10 -10), (10 10) stays.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [r.clone()], "scale": 2, "origin": [10, 10]})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [-10.0, -10.0]);
+        assert_eq!(b.batches[0].verts[2].pos, [10.0, 10.0]);
+        // Quarter turn around (0 0), nested inside an offset: (10 0) -> (0 10) -> (100 10).
+        let mut b = Builder::new(&mut t);
+        let inner = json!({"group": [{"line": [0, 0, 10, 0], "width": 0}], "rot": std::f32::consts::FRAC_PI_2});
+        b.command(&json!({"group": [inner], "x": 100})).unwrap();
+        let p = b.batches[0].verts[1].pos;
+        assert!((p[0] - 100.0).abs() < 1e-4 && (p[1] - 10.0).abs() < 1e-4, "{p:?}");
+        // Non-uniform scale, and the transform ends with the group.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [r.clone()], "scale": [2, 3]})).unwrap();
+        b.command(&r).unwrap();
+        assert_eq!(b.batches[0].verts[2].pos, [20.0, 30.0]);
+        assert_eq!(b.batches[0].verts[8].pos, [10.0, 10.0]);
+        // A bad child is reported, and its siblings still draw.
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"group": [{"bogus": 1}, r]})).is_err());
+        assert_eq!(b.batches[0].verts.len(), 6);
+        assert!(b.command(&json!({"group": 3})).is_err());
     }
 
     struct OneShader;

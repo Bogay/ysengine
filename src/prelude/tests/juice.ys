@@ -1,0 +1,63 @@
+# Tests for 60-juice.ys.
+
+shaken =: juice-shake({} 10 1)
+half =: juice-tick(shaken 0.5)
+done =: juice-tick(half 0.6)
+weak =: juice-shake(half 1 5)
+flashed =: juice-flash({} "#ff0000" 1)
+stopped =: juice-hitstop({} 0.1)
+slow =: juice-slowmo({} 0.25 1)
+cam =:: {"x": 5, "y": 5, "zoom": 2, "rot": 1}
+w =: camera-to-world(cam 100 100 70 20)
+viewed =: juice-view(juice-tick(flashed 0.5) 10 20 [{"rect" [0 0 1 1]}])
+followed =: camera-follow({"x" 0 "y" 0} 10 20 Math/log(2) 1)
+tick60 =: fn([s] juice-tick(s (1 / 60.0)))
+short-stop =: tick60(tick60(tick60(juice-hitstop({} 0.05))))
+in-range =: every?(fn([v] (abs(v) <= 2.5)) juice-shake-offset(half))
+
+want-flash =:: {"rect": [0, 0, 10, 20], "color": "#ff000080"}
+want-view =::
+- group: [{rect: [0, 0, 1, 1]}]
+  x: 0
+  y: 0
+- rect: [0, 0, 10, 20]
+  color: '#ff000080'
+want-cam =::
+  group: [{rect: [0, 0, 1, 1]}]
+  x: 40
+  y: 5
+  origin: [10, 20]
+  scale: 1
+  rot: 0
+
+=>: check(
+  near("shake starts at full strength" juice-shake-amount(shaken) 10)
+  near("shake fades quadratically" juice-shake-amount(half) 2.5)
+  near("shake ends" juice-shake-amount(done) 0)
+  expect("timers stop at 0" get-in(done ["juice" "shake-left"]) 0)
+  near("a weaker shake keeps the stronger one" juice-shake-amount(weak) 2.5)
+  near("no shake, no offset" juice-shake-offset({}) [0 0])
+  expect("shake offset is deterministic" juice-shake-offset(half) juice-shake-offset(half))
+  expect("shake offset stays in range" in-range true)
+  near("flash alpha" juice-flash-alpha(juice-tick(flashed 0.25)) 0.75)
+  expect("flash rect" juice-flash-rect(juice-tick(flashed 0.5) 10 20) want-flash)
+  expect("no flash rect" juice-flash-rect({} 10 20) nil)
+  expect("juice-view wraps" viewed.0.group want-view.0.group)
+  near("no shake, the group stays put" vector(viewed.0.x viewed.0.y) [0 0])
+  expect("juice-view overlays the flash" viewed.1 want-view.1)
+  expect("fade rgb" juice-fade("#f00" 0.5) "#ff000080")
+  expect("fade rrggbbaa" juice-fade("#ff000080" 0.5) "#ff000040")
+  expect("fade white" juice-fade("white" 1) "#ffffffff")
+  near("fade vector" juice-fade([1 1 1] 0.5) [1 1 1 0.5])
+  expect("hitstop freezes game time" juice-dt(stopped 0.1) 0)
+  expect("stopped?" juice-stopped?(stopped) true)
+  expect("hitstop ends on time despite float dt" juice-stopped?(short-stop) false)
+  near("hitstop ends" juice-dt(juice-tick(stopped 0.1) 0.1) 0.1)
+  expect("hitstop keeps the longer stop" get-in(juice-hitstop(stopped 0.05) ["juice" "stop-left"]) 0.1)
+  near("slow-mo scales dt" juice-dt(slow 0.1) 0.025)
+  near("slow-mo ends" juice-dt(juice-tick(slow 1) 0.1) 0.1)
+  near("no juice, plain dt" juice-dt({} 0.1) 0.1)
+  near("camera-view" camera-view({"x" 10 "y" 20} 100 50 [{"rect" [0 0 1 1]}]) want-cam)
+  near("camera centre maps to screen centre" camera-to-screen(cam 100 100 5 5) [50 50])
+  near("camera-to-world inverts camera-to-screen" camera-to-screen(cam 100 100 w.0 w.1) [70 20])
+  near("camera-follow" vector(followed.x followed.y) [5 10]))
