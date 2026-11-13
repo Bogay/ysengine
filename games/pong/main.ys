@@ -89,14 +89,14 @@ defn step-ball(s in):
   right =: hash-map("x" (W - 30 - PW) "y" s.p2 "w" PW "h" PH)
   cond:
     hit?(box left) && (b.vx < 0):
-      fx: bounce(s x y b.vx vy s.p1 (30 + PW)) hash-map("sound" "hit")
+      fx: bounce(s x y b.vx vy s.p1 (30 + PW)) play-sound("hit" "pan" -0.8)
     hit?(box right) && (b.vx > 0):
-      fx: bounce(s x y b.vx vy s.p2 (W - 30 - PW - BS)) hash-map("sound" "hit")
+      fx: bounce(s x y b.vx vy s.p2 (W - 30 - PW - BS)) play-sound("hit" "pan" 0.8)
     x < (- BS): point(s 1)
     x > W: point(s 0)
     else:
       s2 =: assoc(s "ball" hash-map("x" x "y" y "vx" b.vx "vy" vy))
-      if wall: fx(s2 hash-map("sound" "wall")) s2
+      if wall: fx(s2 play-sound("wall" "pan" sound-pan(x W))) s2
 
 # Reflect off a paddle; where it hits changes the angle, and it speeds up.
 defn bounce(s x y vx vy paddle-y new-x):

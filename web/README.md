@@ -21,6 +21,10 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
   functions are in scope. `S` is the current state. A `defn` you type there takes
   effect on the next frame, so `defn view(s):: ...` patches a running game.
   `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
+  `:mute` toggles sound (or open the page with `?mute`).
+- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`).
+  Browsers only allow audio after a click or key press on the page, so sounds
+  before that are dropped and music starts on the first press.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
   examples. `delve` and `pong` play fully. `glow` runs, but without its shaders.
 
@@ -74,5 +78,5 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
 - Bitmap text uses a monospace web font on the 8 px grid, not the engine's bitmap font.
   TTF fonts (`font:` in a text command) are drawn by the canvas from the game's `assets/`,
   but only the ones listed in `config()` under `fonts:` are loaded.
-- No sound, recording or replay.
+- No recording or replay.
 - Error positions are only remapped for YAML parse errors, as natively.

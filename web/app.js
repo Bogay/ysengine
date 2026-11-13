@@ -30,6 +30,7 @@ try {
 ys.onStderr = (t) => print(t, 'err');
 let game = null;
 let loading = Promise.resolve();
+let muted = new URLSearchParams(location.search).has('mute');
 
 function status() {
   if (!game) return;
@@ -59,12 +60,13 @@ const ABOUT = {
 };
 
 async function openGame(name) {
-  if (game) game.running = false;
+  if (game) { game.running = false; game.audio.close(); }
   $('about').textContent = ABOUT[name] || '';
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
   game = new Game({ ys, canvas, gameUrl, name, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
+  game.audio.setMuted(muted);
   window.game = game;
   await game.init();
   print(`loading ${name}…`, 'log');
@@ -89,13 +91,15 @@ functions from main.ys and the prelude are in scope, and anything you
 define (defn view(s):: ...) takes effect on the next frame.
   S             the current game state
   :set EXPR     make EXPR the new state, e.g.  :set assoc(S "hp" 99)
-  :restart      call init again      :pause  toggle the update loop`;
+  :restart      call init again      :pause  toggle the update loop
+  :mute         toggle sound and music`;
 
 async function repl(text) {
   print(text, 'q');
   const cmd = text.trim();
   if (cmd === ':help') return print(HELP, 'log');
   if (cmd === ':restart') { await game.start(); return print('restarted', 'log'); }
+  if (cmd === ':mute') { muted = !muted; game.audio.setMuted(muted); return print(muted ? 'muted' : 'sound on', 'log'); }
   if (cmd === ':pause') { game.paused = !game.paused; return print(game.paused ? 'paused' : 'running', 'log'); }
   const set = cmd.startsWith(':set ');
   // A one-line input with no YAML "key: value" in it is an expression.

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,engine.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,audio.js,engine.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.
 cp web/ys.wasm.gz "$out/ys-gz.wasm"

@@ -1,0 +1,25 @@
+# Tests for 82-sound.ys.
+
+sound-test-pitch =: roll-pitch({"seed" 42} 0.1)
+
+=>: check(
+  expect("play-sound" play-sound("hit") {"sound" "hit"})
+  expect("play-sound options" play-sound("hit" "volume" 0.5 "pan" -1)
+    {"sound" "hit" "volume" 0.5 "pan" -1})
+  expect("play-sound name wins" play-sound("hit" "sound" "x") {"sound" "hit"})
+  expect("play-music" play-music("theme") {"music" "theme" "volume" 1})
+  expect("play-music volume" play-music("theme" 0.3) {"music" "theme" "volume" 0.3})
+  expect("stop-music" stop-music() {"music" nil})
+  expect("fx with sounds" fx({"a" 1} play-sound("hit") stop-music())
+    {"__state" {"a" 1} "__fx" [{"sound" "hit"} {"music" nil}]})
+  near("sound-pan left" sound-pan(0 800) -1)
+  near("sound-pan middle" sound-pan(400 800) 0)
+  near("sound-pan right" sound-pan(800 800) 1)
+  near("sound-pan clamps" sound-pan(1200 800) 1)
+  near("sound-falloff near" sound-falloff(0 100) 1)
+  near("sound-falloff half" sound-falloff(50 100) 0.5)
+  near("sound-falloff far" sound-falloff(250 100) 0)
+  expect("roll-pitch in range"
+    ((sound-test-pitch.0 >= 0.9) && (sound-test-pitch.0 < 1.1)) true)
+  expect("roll-pitch advances the seed" (sound-test-pitch.1.seed != 42) true)
+  expect("roll-pitch is deterministic" roll-pitch({"seed" 42} 0.1) sound-test-pitch))
