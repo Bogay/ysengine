@@ -169,6 +169,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys (`input-actions`, `input-axis`, `bind-key`)
+- [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
+- [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
 
 `defshader` is described above.
 

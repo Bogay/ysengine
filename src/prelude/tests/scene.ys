@@ -1,0 +1,31 @@
+# Tests for 45-scene.ys.
+
+defn sc-title-up(s input):
+  if get-in(input vector("pressed" "space")):
+    scene-go(s "play")
+    s
+
+defn sc-play-up(s input):
+  fx: assoc(s "score" (s.score + 1)) {"log" "tick"}
+
+defn sc-title-v(s): vector({"text" {"text" "TITLE"}})
+defn sc-play-v(s): vector({"text" {"text" str(s.score)}})
+
+sc-ups =: hash-map("title" sc-title-up "play" sc-play-up)
+sc-views =: hash-map("title" sc-title-v "play" sc-play-v)
+
+sc-s0 =:: {"scene": "title", "score": 0}
+sc-s1 =: scene-update(sc-s0 {"pressed" {"space" true}} sc-ups)
+sc-s2 =: scene-update(sc-s1 {} sc-ups)
+sc-want-err =: "no view for scene \"nope\"; scenes are [\"play\" \"title\"]"
+sc-bad =: try(scene-view({"scene" "nope"} sc-views) catch(Exception e ex-message(e)))
+
+=>: check(
+  expect("stays on title" scene-update(sc-s0 {} sc-ups) sc-s0)
+  expect("go switches" sc-s1.scene "play")
+  expect("go keeps prev" sc-s1.scene-prev "title")
+  expect("scene-is?" scene-is?(sc-s1 "play") true)
+  expect("routes update, passes fx through" sc-s2 fx(assoc(sc-s1 "score" 1) {"log" "tick"}))
+  expect("routes view" scene-view(sc-s0 sc-views) [{"text" {"text" "TITLE"}}])
+  expect("view of play" scene-view(sc-s1 sc-views) [{"text" {"text" "0"}}])
+  expect("unknown scene" subs(sc-bad 0 count(sc-want-err)) sc-want-err))

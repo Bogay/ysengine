@@ -1,0 +1,74 @@
+# ---- timers: countdowns and cooldowns kept in the state ----
+# Timers live in state "timers" as name -> {"left" n "len" n "every" bool}.
+# Call timers-tick(s input.dt) once per update; the names that went off in
+# that tick are in state "timers-fired" (sorted), so timer-fired? works for
+# the rest of the update.
+#   s =: timers-tick(s input.dt)
+#   s =: if(timer-fired?(s "spawn") spawn-enemy(s) s)
+
+defn timer-impl-table(state):
+  or: get(state "timers") hash-map()
+
+defn timer-impl-put(state name t):
+  assoc state "timers":
+    assoc: timer-impl-table(state) name t
+
+# Start (or restart) a one-shot timer that goes off after secs.
+defn timer-start(state name secs):
+  timer-impl-put: state name {"left" secs "len" secs "every" false}
+
+# Start (or restart) a timer that goes off every secs.
+defn timer-every(state name secs):
+  timer-impl-put: state name {"left" secs "len" secs "every" true}
+
+defn timer-stop(state name):
+  assoc state "timers":
+    dissoc: timer-impl-table(state) name
+
+# Advance one timer by dt. Returns [fired? timer-or-nil].
+# A timer goes off once left is within 0.000000001 of 0, so float dt sums such as
+# ten ticks of 0.1 against 1 fire on time instead of one tick late.
+defn timer-impl-advance(t dt):
+  left =: get(t "left") - dt
+  len =: get(t "len")
+  cond:
+    (left > 0.000000001): vector(false assoc(t "left" left))
+    (get(t "every") && (len > 0)):
+      vector: true assoc(t "left" (len - mod(max((- left) 0) len)))
+    else: vector(true nil)
+
+defn timer-impl-step(dt acc kv):
+  name =: first(kv)
+  r =: timer-impl-advance(second(kv) dt)
+  fired =: if(r.0 conj(acc.1 name) acc.1)
+  timers =: if(nil?(r.1) acc.0 assoc(acc.0 name r.1))
+  =>: vector(timers fired)
+
+# Count every timer down by dt (seconds, or 1 per turn in turn-based games).
+defn timers-tick(state dt):
+  out =: reduce(partial(timer-impl-step dt) vector(hash-map() vector()) timer-impl-table(state))
+  =>: assoc(state "timers" out.0 "timers-fired" vec(sort(out.1)))
+
+defn timer-fired?(state name):
+  boolean: some(fn([n] (n == name)) get(state "timers-fired"))
+
+defn timer-on?(state name):
+  contains?: timer-impl-table(state) name
+
+# Time left before the timer goes off; 0 when it is not running.
+defn timer-left(state name):
+  get-in: state vector("timers" name "left") 0
+
+# How far the timer has run, from 0 (just started) to 1 (done or not running).
+defn timer-progress(state name):
+  t =: get(timer-impl-table(state) name)
+  if (t && (get(t "len") > 0)):
+    clamp((1 - (get(t "left") / get(t "len"))) 0 1)
+    1
+
+# Cooldowns: returns [ready? state']. When ready, the cooldown restarts.
+#   ok s =: cooldown-try(s "shoot" 0.25)
+defn cooldown-try(state name secs):
+  if timer-on?(state name):
+    vector(false state)
+    vector(true timer-start(state name secs))

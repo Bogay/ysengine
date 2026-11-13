@@ -1,0 +1,49 @@
+# Tests for 40-timer.ys.
+
+tm-s0 =:: {"seed": 1}
+tm-a =: timer-start(tm-s0 "boom" 1)
+tm-a1 =: timers-tick(tm-a 0.4)
+tm-a2 =: timers-tick(tm-a1 0.6)
+tm-a3 =: timers-tick(tm-a2 0.5)
+
+tm-r =: timer-every(tm-s0 "spawn" 1)
+tm-r1 =: timers-tick(tm-r 0.75)
+tm-r2 =: timers-tick(tm-r1 0.5)
+tm-r3 =: timers-tick(tm-r2 2.5)
+
+tm-c1 =: cooldown-try(tm-s0 "shoot" 0.5)
+tm-c2 =: cooldown-try(tm-c1.1 "shoot" 0.5)
+tm-c3 =: cooldown-try(timers-tick(tm-c2.1 0.5) "shoot" 0.5)
+
+tm-f10 =: reduce(fn([s _] timers-tick(s 0.1)) timer-start(tm-s0 "fuse" 1) range(10))
+tm-e10 =: reduce(fn([s _] timers-tick(s 0.1)) timer-every(tm-s0 "beat" 1) range(10))
+
+tm-turns =: timers-tick(timers-tick(timer-start(tm-s0 "poison" 2) 1) 1)
+
+=>: check(
+  expect("not running" timer-on?(tm-s0 "boom") false)
+  expect("left when not running" timer-left(tm-s0 "boom") 0)
+  expect("progress when not running" timer-progress(tm-s0 "boom") 1)
+  expect("running" timer-on?(tm-a "boom") true)
+  near("left after tick" timer-left(tm-a1 "boom") 0.6)
+  near("progress" timer-progress(tm-a1 "boom") 0.4)
+  expect("not fired yet" timer-fired?(tm-a1 "boom") false)
+  expect("fires at zero" timer-fired?(tm-a2 "boom") true)
+  expect("one-shot removed" timer-on?(tm-a2 "boom") false)
+  expect("fired only for one tick" timer-fired?(tm-a3 "boom") false)
+  expect("fired list is cleared" tm-a3.timers-fired [])
+  expect("repeat not yet" timer-fired?(tm-r1 "spawn") false)
+  expect("repeat fires" timer-fired?(tm-r2 "spawn") true)
+  near("repeat carries remainder" timer-left(tm-r2 "spawn") 0.75)
+  expect("repeat fires on big dt" timer-fired?(tm-r3 "spawn") true)
+  near("repeat big dt left" timer-left(tm-r3 "spawn") 0.25)
+  expect("float dt fires on time" timer-fired?(tm-f10 "fuse") true)
+  expect("float dt repeat fires on time" timer-fired?(tm-e10 "beat") true)
+  near("float dt repeat restarts full" timer-left(tm-e10 "beat") 1)
+  expect("stop" timer-on?(timer-stop(tm-r "spawn") "spawn") false)
+  expect("cooldown ready first" tm-c1.0 true)
+  expect("cooldown blocks" tm-c2.0 false)
+  expect("cooldown ready again" tm-c3.0 true)
+  expect("turn-based dt 1" timer-fired?(tm-turns "poison") true)
+  expect("fired names sorted" timers-tick(timer-start(timer-start(tm-s0 "b" 1) "a" 1) 1).timers-fired ["a" "b"])
+  expect("state kept" timers-tick(tm-a 0.1).seed 1))

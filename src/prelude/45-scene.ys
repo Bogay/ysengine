@@ -1,0 +1,30 @@
+# ---- scenes: route update and view by state "scene" ----
+#   defn update(s input):
+#     scene-update: s input hash-map("title" title-update "play" play-update)
+#   defn view(s):
+#     scene-view: s hash-map("title" title-view "play" play-view)
+
+# Switch to another scene. The old one is kept in "scene-prev".
+defn scene-go(state name):
+  assoc: state "scene" name "scene-prev" get(state "scene")
+
+defn scene-is?(state name):
+  (get(state "scene") == name)
+
+defn scene-impl-pick(table state what):
+  name =: get(state "scene")
+  f =: get(table name)
+  when-not f:
+    known =: pr-str(vec(sort(keys(table))))
+    throw: ex-info(str("no " what " for scene " pr-str(name) "; scenes are " known) {})
+  =>: f
+
+# Call the update function for the current scene: f(state input).
+defn scene-update(state input table):
+  f =: scene-impl-pick(table state "update")
+  f: state input
+
+# Call the view function for the current scene: f(state).
+defn scene-view(state table):
+  f =: scene-impl-pick(table state "view")
+  f: state
