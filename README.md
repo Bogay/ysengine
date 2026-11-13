@@ -46,6 +46,21 @@ Vulkan or GL driver.
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
 
+### Dev tools: overlay and time travel
+
+In a `run` or `replay` window:
+
+- **F1** shows an overlay with FPS, update time, the time spent inside YS, updates per
+  second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
+- **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
+  or 600 turns). While paused, Left/Right step back and forward through them (Shift: 10 at
+  a time, Home/End: oldest and newest) and Up/Down scroll the state view. F2 again resumes
+  from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
+  and resuming is a good way to try a fix on the moment that went wrong.
+
+Recordings stay replayable: with `--record`, resuming from an earlier state cuts the file back
+to that state, and in `replay` the inputs after it are played again. Save slots are not rewound.
+
 ### In a browser (proof of concept)
 
 ```bash
@@ -314,7 +329,6 @@ encoding of the state, so it grows with the size of the state.
 ## Roadmap
 
 - Audio for `sound` effects (rodio).
-- Time-travel debugging (keep a history of states, scrub with a key).
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and a Canvas 2D renderer
   (see `web/README.md`). Shaders still need a wgpu (WebGPU/WebGL2) renderer.

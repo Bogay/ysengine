@@ -14,7 +14,7 @@ use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
@@ -66,6 +66,8 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
+    /// How long the last init/update/view call spent inside libys.
+    pub ys_time: Duration,
 }
 
 impl Game {
@@ -86,6 +88,7 @@ impl Game {
             seed,
             saves,
             data: Map::new(),
+            ys_time: Duration::ZERO,
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -209,7 +212,10 @@ impl Game {
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
-        let mut r = self.ys.eval(src).map_err(|e| YsError(format!("{what}(): {e}")))?;
+        let started = Instant::now();
+        let r = self.ys.eval(src);
+        self.ys_time = started.elapsed();
+        let mut r = r.map_err(|e| YsError(format!("{what}(): {e}")))?;
         self.state = r.get_mut("state").map(Value::take).unwrap_or(Value::Null);
         self.view = match r.get_mut("view").map(Value::take) {
             Some(Value::Array(a)) => a,
@@ -236,10 +242,7 @@ impl Game {
         if self.error.is_none() {
             if had_state {
                 // Re-render the kept state with the new view().
-                let src = format!("!ys-0\nengine-s =:: {}\n=>: engine-step(engine-s)\n", self.state);
-                if let Err(e) = self.run_step(&src, "view") {
-                    self.error = Some(e.0);
-                }
+                self.rerender();
             } else {
                 self.start();
             }
@@ -250,6 +253,21 @@ impl Game {
     /// Evaluate extra YS against the loaded game (used by `gay-engine test`).
     pub fn eval(&self, src: &str) -> Result<Value, YsError> {
         self.ys.eval(src)
+    }
+
+    /// Go back to an earlier state (time travel): set it and tick, and
+    /// render it with view(). No effects run.
+    pub fn restore(&mut self, state: Value, tick: u64) {
+        self.state = state;
+        self.tick = tick;
+        self.rerender();
+    }
+
+    fn rerender(&mut self) {
+        let src = format!("!ys-0\nengine-s =:: {}\n=>: engine-step(engine-s)\n", self.state);
+        if let Err(e) = self.run_step(&src, "view") {
+            self.error = Some(e.0);
+        }
     }
 
     pub fn libys_path(&self) -> &Path {
@@ -400,5 +418,40 @@ mod tests {
         assert_eq!(game.state["level"], 2);
         assert_eq!(game.state["gold"], 53);
         assert_eq!(game.state["kills"], 8);
+    }
+
+    /// Time travel: restoring an earlier state and feeding the same inputs
+    /// again ends in the same state.
+    #[test]
+    fn restore_then_replay_matches() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/delve");
+        let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
+        let mut lines = rec.lines();
+        let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        let inputs: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+        let mut game = Game::open(&dir, head["seed"].as_u64().unwrap(), Saves::default()).unwrap();
+        let mid = inputs.len() / 2;
+        let mut saved = None;
+        for (i, inp) in inputs.iter().enumerate() {
+            if i == mid {
+                saved = Some((game.state.clone(), game.tick, game.view.clone()));
+            }
+            game.update(inp);
+        }
+        let end = game.state.clone();
+        let (state, tick, view) = saved.unwrap();
+        game.restore(state, tick);
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.tick, tick);
+        assert_eq!(game.view, view, "restore renders the restored state");
+        for inp in &inputs[mid..] {
+            game.update(inp);
+        }
+        assert_eq!(game.state, end);
     }
 }
