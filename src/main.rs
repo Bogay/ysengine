@@ -3,12 +3,14 @@
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
+//!   gay-engine test <game-dir> [NAME]
 
 mod draw;
 mod fonts;
 mod game;
 mod gpu;
 mod save;
+mod testrun;
 mod ys;
 
 use anyhow::{bail, Context, Result};
@@ -358,14 +360,16 @@ struct Args {
     at: Vec<u64>,
     state: Option<PathBuf>,
     saves: Option<PathBuf>,
+    /// `test`: only run test files whose name contains this.
+    filter: Option<String>,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None };
     while let Some(flag) = it.next() {
         let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -378,6 +382,7 @@ fn parse_args() -> Result<Args> {
             "--saves" => a.saves = Some(val()?.into()),
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
+            other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
             other => bail!("unknown argument {other}\n{usage}"),
         }
     }
@@ -394,6 +399,12 @@ fn main() -> Result<()> {
     match args.cmd.as_str() {
         "run" | "replay" => run_window(args),
         "shot" => shot(args),
+        "test" => {
+            if !testrun::run(&args.dir, args.filter.as_deref())? {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         other => bail!("unknown command {other}"),
     }
 }

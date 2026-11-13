@@ -1,0 +1,28 @@
+# Assertions for test files (`gay-engine test` and src/prelude/tests).
+# Each returns nil on success or a failure message; a test file ends with
+#   =>: check(expect(...) near(...) ...)
+# which returns the list of failures.
+
+defn expect(label got want):
+  when-not (got == want):
+    str: label " -- got " pr-str(got) ", want " pr-str(want)
+
+defn near-eq?(a b):
+  cond:
+    (number?(a) && number?(b)): abs(a - b) < 0.000001
+    (sequential?(a) && sequential?(b)):
+      (count(a) == count(b)) && every?(true? map(near-eq? a b))
+    (map?(a) && map?(b)):
+      (set(keys(a)) == set(keys(b))) && every?(fn([k] near-eq?(get(a k) get(b k))) keys(a))
+    else: a == b
+
+defn near(label got want):
+  when-not near-eq?(got want):
+    str: label " -- got " pr-str(got) ", want about " pr-str(want)
+
+# Passes when pred(got) is truthy, e.g. truthy("alive" pos? s.hp).
+defn truthy(label pred got):
+  when-not pred(got):
+    str: label " -- got " pr-str(got)
+
+defn check(& results): vec(remove(nil? flatten(results)))
