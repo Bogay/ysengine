@@ -145,7 +145,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
-  ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
+  ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
+  scene file with a tilemap layer: paint it with `gay-engine edit games/maze` (the Tiles tool).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).

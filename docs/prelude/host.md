@@ -103,15 +103,17 @@ background colour. `opts`:
 - `"camera" {"x" 0 "y" 0 "zoom" 1}`: pan (in the game's pixels) and zoom
   around the rect's centre, on top of the fit.
 - `"camera3d"`: a `camera3d` command (or just `[x y z]`) used in place of the
-  game's own (an editor's orbit camera).
+  game's own, where the game puts its own (an editor's orbit camera). Picks
+  through the viewport see the game through it too.
 - `"input" true`: while it plays, it gets your keys and text, and the mouse in
   its own canvas coordinates (the buttons and the wheel only while the mouse is
   inside the rect). You still get your own input too.
 - `"id"`: an id for your own picks of the viewport.
 
 The viewport draws as a `group` with `clip: rect`, so nothing of the game
-shows outside the rect, and a 3D game gets a 3D pass of its own in the rect
-(see `clip` in the README). A hosted game's `post` passes are left out (they
+shows outside the rect, and a 3D game gets a 3D pass of its own: it projects
+into the game's canvas as fitted (and moved by `camera`), as in a window, and
+the rect cuts it (see `clip` in the README). A hosted game's `post` passes are left out (they
 would cover your whole frame), its shaders see your game's time, and a hosted
 game can't host games itself.
 

@@ -1,0 +1,401 @@
+!ys-0
+
+# The Tiles tool: paint the scene's tilemap layers (layers with "tilemap":
+# name, see docs/prelude/scene.md). The panel picks a layer (or adds one),
+# paint or erase, and a brush from the palette: the legend's tiles and the
+# sheet's other atlas regions, drawn from the game's own sheet. In the view,
+# drag to paint (one undo step per stroke); with Rect on, drag a rectangle
+# and let go to fill it. Buttons add or remove a row or column at an edge.
+#
+# Its state (s.tools.tiles): "layer" (which tilemap layer, counted among
+# the tilemap layers), "brush" (a legend value), "erase", "rect", "stroke"
+# (the mouse is down: "prev" cell, or "from" for a rect), "hover" (the cell
+# under the mouse), "atlas" {sheet {region rect}} and "sheets" (the game's
+# assets/*.png, for a first layer).
+
+# ---- pure edits on a tilemap layer
+
+# [index-in-layers layer] for each tilemap layer of the doc.
+defn ed-tile-layers(doc):
+  vec: keep-indexed(\(when(contains?(_2 "tilemap") vector(_1 _2))) get(doc "layers" []))
+
+# A layer's cell size as [w h] ("size", else "tile", else 16).
+defn ed-tile-size(layer):
+  z =: get(layer "size" get(layer "tile" 16))
+  if number?(z): vector(z z) vec(z)
+
+# Rows as a grid of keys: a text row is one key per character.
+defn ed-tile-rows(layer):
+  rows =: get(layer "rows" [])
+  rows =: if(string?(rows) vec(remove(blank? lines(rows))) rows)
+  =>: vec(map(\(if(string?(_) mapv(str _) vec(_))) rows))
+
+# Text rows stay text (all keys one character), list rows stay lists.
+defn ed-tile-text?(layer):
+  rows =: get(layer "rows" [])
+  =>: string?(rows) || every?(string? rows)
+
+defn ed-tile-put(layer grid):
+  rows =: if(ed-tile-text?(layer) mapv(ed-tile-text-row grid) grid)
+  =>: assoc(layer "rows" rows)
+
+defn ed-tile-text-row(row): apply(str map(fn([k] or(k " ")) row))
+
+defn ed-tile-cols(grid): reduce(max 0 map(count grid))
+
+# The cell [cx cy] under game point g.
+defn ed-tile-cell(layer g):
+  sz =: ed-tile-size(layer)
+  x0 =: get(layer "x" 0)
+  y0 =: get(layer "y" 0)
+  =>: vector(int(clojure::math/floor((g.0 - x0) / sz.0)) int(clojure::math/floor((g.1 - y0) / sz.1)))
+
+# The key that draws nothing: a legend key for null, else " " (for text
+# rows) or null (for list rows), which ed-tile-with-empty puts in the legend.
+defn ed-tile-empty-key(layer):
+  legend =: get(layer "legend" {})
+  k =: first(keep(fn([kv] when(nil?(second(kv)) first(kv))) legend))
+  cond:
+    k: k
+    ed-tile-text?(layer): " "
+    else: nil
+
+defn ed-tile-with-empty(layer):
+  k =: ed-tile-empty-key(layer)
+  legend =: get(layer "legend" {})
+  if (nil?(k) || contains?(legend k)): layer assoc(layer "legend" assoc(legend k nil))
+
+ED-TILE-CHARS =: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*+=~^!?$@"
+
+# The legend key for value: the one it has, else a new one (its first
+# letter when free) added to the legend. Returns [layer key].
+defn ed-tile-key-for(layer value):
+  legend =: get(layer "legend" {})
+  have =: first(keep(fn([kv] when((second(kv) == value) first(kv))) legend))
+  if have:
+    then: vector(layer have)
+    else:
+      used =: set(concat(keys(legend) mapcat(identity ed-tile-rows(layer))))
+      hint =: if((string?(value) && seq(value)) vector(subs(value 0 1)) [])
+      k =: first(remove(\(contains?(used _)) concat(hint map(str ED-TILE-CHARS))))
+      =>: vector(assoc(layer "legend" assoc(legend k value)) k)
+
+# Set each cell to key. Cells past a short row's end (within the widest
+# row) pad it with empty cells; cells outside the grid are left alone.
+defn ed-tile-set-cells(layer cells key):
+  grid =: ed-tile-rows(layer)
+  cols =: ed-tile-cols(grid)
+  e =: ed-tile-empty-key(layer)
+  inside =: \((_.0 >= 0) && (_.1 >= 0) && (_.0 < cols) && (_.1 < count(grid)))
+  set1 =: fn([g c] assoc(g c.1 assoc(ed-tile-pad(nth(g c.1) (c.0 + 1) e) c.0 key)))
+  grid2 =: reduce(set1 grid filter(inside cells))
+  =>: if((grid2 == grid) layer ed-tile-put(layer grid2))
+
+defn ed-tile-pad(row n e):
+  if (count(row) >= n): row vec(concat(row repeat((n - count(row)) e)))
+
+# Paint cells with value (nil: erase). The legend gets what it needs.
+defn ed-tile-paint(layer cells value):
+  if nil?(value):
+    then:
+      l2 =: ed-tile-with-empty(layer)
+      l3 =: ed-tile-set-cells(l2 cells ed-tile-empty-key(l2))
+      =>: if((ed-tile-rows(l3) == ed-tile-rows(layer)) layer l3)
+    else:
+      r =: ed-tile-key-for(layer value)
+      l3 =: ed-tile-set-cells(r.0 cells r.1)
+      =>: if((ed-tile-rows(l3) == ed-tile-rows(layer)) layer l3)
+
+# The cells from a to b, both included: a line (for a fast stroke) and a
+# rectangle (for a fill).
+defn ed-tile-line(a b):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  n =: max(abs(dx) abs(dy))
+  if (n == 0):
+    then: vector(a)
+    else: mapv(\(vector(clojure::math/round((a.0 + ((dx * _) / n))) clojure::math/round((a.1 + ((dy * _) / n))))) range((n + 1)))
+
+defn ed-tile-rect-cells(a b):
+  vec:
+    (for [y (range (min (second a) (second b)) (inc (max (second a) (second b))))
+          x (range (min (first a) (first b)) (inc (max (first a) (first b))))]
+      [x y])
+
+# Add (n 1) or remove (n -1) a row or column at edge ("top", "bottom",
+# "left", "right"). Returns [layer [dx dy]]: how far, in cells, the old
+# cells moved (the scene's entities move with them).
+defn ed-tile-edge(layer edge n):
+  grid =: ed-tile-rows(layer)
+  cols =: ed-tile-cols(grid)
+  e =: ed-tile-empty-key(ed-tile-with-empty(layer))
+  l =: if((n > 0) ed-tile-with-empty(layer) layer)
+  blank =: vec(repeat(cols e))
+  grid2 =:
+    case edge:
+      "top": if((n > 0) vec(cons(blank grid)) vec(rest(grid)))
+      "bottom": if((n > 0) conj(grid blank) vec(butlast(grid)))
+      "left": mapv(\(if((n > 0) vec(cons(e _)) vec(rest(_)))) grid)
+      else: mapv(\(if((n > 0) conj(ed-tile-pad(_ cols e) e) vec(take(max(0 (cols - 1)) _)))) grid)
+  shift =: case(edge "top" vector(0 n) "left" vector(n 0) vector(0 0))
+  ok =: (n > 0) || (seq(grid2) && every?(seq grid2))
+  if ok: vector(ed-tile-put(l grid2) shift) vector(layer [0 0])
+
+# Move every entity with a 2D pos by [dx dy].
+defn ed-tile-shift-entities(doc d):
+  move =: \(if(ed-pos2?(get(_ "pos")) assoc(_ "pos" vector((get(_ "pos").0 + d.0) (get(_ "pos").1 + d.1))) _))
+  if (d == [0 0]): doc assoc(doc "entities" mapv(move get(doc "entities" [])))
+
+# A new layer (named layer, layer2, ...) like like (its sheet, tile, size),
+# as big as it, empty.
+defn ed-tile-new-layer(doc like sheet):
+  names =: set(map(\(get(second(_) "tilemap")) ed-tile-layers(doc)))
+  lname =: first(remove(\(contains?(names _)) cons("layer" map(\(str("layer" _)) iterate(inc 2)))))
+  grid =: if(like ed-tile-rows(like) [])
+  rows =: max(1 count(grid))
+  cols =: max(1 ed-tile-cols(grid))
+  base =: if(like select-keys(like ["sheet" "tile" "size" "x" "y"]) hash-map("sheet" sheet "tile" 16))
+  l =: merge(hash-map("tilemap" lname "legend" {" " nil}) base)
+  =>: assoc(l "rows" vec(repeat(rows apply(str repeat(cols " ")))))
+
+# ---- the tool
+
+defn ed-tiles-st(s): ed-tool-state(s)
+
+# The current layer: [index-in-layers layer], or nil.
+defn ed-tiles-current(s):
+  doc =: ed-doc(s)
+  ls =: if(doc ed-tile-layers(doc) [])
+  =>: when(seq(ls) nth(ls min(get(ed-tiles-st(s) "layer" 0) (count(ls) - 1))))
+
+# Swap the current layer for layer as one undo step (and move the entities
+# by [dx dy] cells of it).
+defn ed-tiles-commit(s layer label key d):
+  cur =: ed-tiles-current(s)
+  doc =: ed-doc(s)
+  sz =: ed-tile-size(layer)
+  d2 =: vector((d.0 * sz.0) (d.1 * sz.1))
+  doc2 =: ed-tile-shift-entities(assoc-in(doc ["layers" cur.0] layer) d2)
+  if (doc2 == doc): s ed-edit(s doc2 label key)
+
+# The palette: the legend's values (not empty ones), then the sheet's
+# atlas regions it does not use yet (when the layer has no "tiles" map).
+defn ed-tiles-values(s layer):
+  legend =: get(layer "legend" {})
+  have =: distinct(remove(nil? map(second sort-by(\(str(first(_))) legend))))
+  atlas =: get-in(ed-tiles-st(s) ["atlas" get(layer "sheet")] {})
+  more =: if(get(layer "tiles") [] remove(set(have) sort(keys(atlas))))
+  =>: vec(concat(have more))
+
+# What a value draws as: through the layer's "tiles" map when it has one.
+defn ed-tiles-drawn(layer v):
+  t =: get(layer "tiles")
+  if t: get(t v) v
+
+# A one-cell tilemap of v from the game's sheet, size px square.
+defn ed-tiles-swatch(layer v x y size):
+  hash-map("tilemap" vector(vector(ed-tiles-drawn(layer v))) "sheet" host-asset(GAME get(layer "sheet" "")) "tile" get(layer "tile" 16) "size" size "x" x "y" y)
+
+defn ed-tiles-label(layer v):
+  k =: first(keep(fn([kv] when((second(kv) == v) first(kv))) get(layer "legend" {})))
+  =>: if(k str(pr-str(k) " " v) str("+ " v))
+
+defn ed-tiles-items(s layer):
+  vs =: ed-tiles-values(s layer)
+  =>: vec(map-indexed(\(hash-map("id" str(_1) "label" ed-tiles-label(layer _2) "draw" vector(ed-tiles-swatch(layer _2 0 0 32)) "size" 32)) vs))
+
+ED-EDGES =:: [top, bottom, left, right]
+
+defn ed-tiles-panel(ui s r):
+  ui =: ui-panel(ui "tiles-panel" r "Tiles")
+  b =: ui-inset(ui-body(ui "tiles-panel") 8)
+  cur =: ed-tiles-current(s)
+  st =: ed-tiles-st(s)
+  x =: b.0
+  w =: b.2
+  y =: \(b.1 + (_ * ROWH))
+  names =: if(s.hist mapv(\(get(second(_) "tilemap")) ed-tile-layers(ed-doc(s))) [])
+  ui =:
+    if seq(names):
+      then: ui-dropdown(ui "tiles-layer" [x y(0) (w - 88) 28] names min(get(st "layer" 0) (count(names) - 1)))
+      else: ui-label(ui if(s.hist "No tilemap layers yet." "Loading...") x (y(0) + 6) {"color" "#7a8197"})
+  ui =: ui-button(ui "tiles-new" [((x + w) - 80) y(0) 80 28] "New layer" {"disabled" nil?(s.hist)})
+  if cur:
+    then: ed-tiles-layer-panel(ui s cur.1 b)
+    else: ui
+
+defn ed-tiles-layer-panel(ui s layer b):
+  st =: ed-tiles-st(s)
+  x =: b.0
+  w =: b.2
+  y =: \(b.1 + (_ * ROWH))
+  grid =: ed-tile-rows(layer)
+  sz =: ed-tile-size(layer)
+  info =: str("sheet " get(layer "sheet" "?") " - " ed-tile-cols(grid) " x " count(grid) " cells of " sz.0 " px")
+  ui =: ui-label(ui info x (y(1) + 6) {"color" "#7a8197" "size" 13})
+  erase =: boolean(get(st "erase"))
+  on =: \(if(_ {"color" "#3d5a9e"} {}))
+  ui =: ui-button(ui "tiles-paint" [x y(2) 80 28] "Paint" on(not(erase)))
+  ui =: ui-button(ui "tiles-erase" [(x + 88) y(2) 80 28] "Erase" on(erase))
+  ui =: ui-toggle(ui "tiles-rect" [(x + 180) y(2) (w - 180) 28] "Rect" boolean(get(st "rect")))
+  items =: ed-tiles-items(s layer)
+  vs =: ed-tiles-values(s layer)
+  bi =: first(keep-indexed(\(when((_2 == get(st "brush")) _1)) vs))
+  pal =: vector(x y(3) w 250)
+  ui =: ui-thumbs(ui "tiles-palette" pal items if((bi && not(erase)) vector(str(bi)) []) {"cell" 64})
+  ey =: pal.1 + pal.3 + 10
+  ui =: ui-label(ui "Rows and columns" x (ey + 6) {"color" "#7a8197"})
+  bw =: (w - 24) / 4
+  bx =: \(x + (_ * (bw + 8)))
+  ui =: reduce(fn([u i] ui-button(u str("tiles-add-" nth(ED-EDGES i)) vector(bx(i) (ey + ROWH) bw 28) str("+ " nth(ED-EDGES i)))) ui range(4))
+  =>: reduce(fn([u i] ui-button(u str("tiles-cut-" nth(ED-EDGES i)) vector(bx(i) (ey + (2 * ROWH)) bw 28) str("- " nth(ED-EDGES i)))) ui range(4))
+
+# What the panel's widgets did, and the game's files the palette needs.
+defn ed-tiles-edits(s ui in lay):
+  st =: ed-tiles-st(s)
+  s =: if(ui-changed?(ui "tiles-layer") ed-tool-set(s assoc(st "layer" ui-value(ui "tiles-layer" 0))) s)
+  s =: if(ui-clicked?(ui "tiles-new") ed-tiles-add-layer(s) s)
+  s =: if(ui-clicked?(ui "tiles-paint") ed-tool-set(s assoc(ed-tiles-st(s) "erase" false)) s)
+  s =: if(ui-clicked?(ui "tiles-erase") ed-tool-set(s assoc(ed-tiles-st(s) "erase" true)) s)
+  s =: if(ui-changed?(ui "tiles-rect") ed-tool-set(s assoc(ed-tiles-st(s) "rect" ui-value(ui "tiles-rect" false))) s)
+  s =: if(ui-changed?(ui "tiles-palette") ed-tiles-pick(s first(ui-value(ui "tiles-palette" []))) s)
+  s =: reduce(fn([s e] ed-tiles-edge-click(s ui e)) s ED-EDGES)
+  =>: ed-tiles-files(s in)
+
+defn ed-tiles-pick(s id):
+  cur =: ed-tiles-current(s)
+  vs =: if(cur ed-tiles-values(s cur.1) [])
+  i =: if(id parse-long(id) nil)
+  if (i && (i < count(vs))): ed-tool-set(s merge(ed-tiles-st(s) {"brush" nth(vs i) "erase" false})) s
+
+defn ed-tiles-edge-click(s ui edge):
+  cur =: ed-tiles-current(s)
+  add =: ui-clicked?(ui str("tiles-add-" edge))
+  cut =: ui-clicked?(ui str("tiles-cut-" edge))
+  if (cur && (add || cut)):
+    then:
+      r =: ed-tile-edge(cur.1 edge if(add 1 -1))
+      =>: ed-tiles-commit(s r.0 str(if(add "Add " "Remove ") edge " of " get(cur.1 "tilemap")) nil r.1)
+    else: s
+
+defn ed-tiles-add-layer(s):
+  doc =: ed-doc(s)
+  cur =: ed-tiles-current(s)
+  sheet =: first(get(ed-tiles-st(s) "sheets" [])) || "tiles"
+  l =: ed-tile-new-layer(doc if(cur cur.1 nil) sheet)
+  doc2 =: assoc(doc "layers" conj(vec(get(doc "layers" [])) l))
+  s =: ed-edit(s doc2 str("Add layer " get(l "tilemap")) nil)
+  =>: ed-tool-set(s assoc(ed-tiles-st(s) "layer" (count(ed-tile-layers(doc2)) - 1)))
+
+# Read the current sheet's atlas (for the palette) and list assets/ (the
+# sheets a first layer can use), once each.
+defn ed-tiles-files(s in):
+  st =: ed-tiles-st(s)
+  cur =: ed-tiles-current(s)
+  sheet =: cur && get(cur.1 "sheet")
+  aid =: str("tiles-atlas:" sheet)
+  got =: fs-answer(in aid)
+  st =: if(got assoc-in(st ["atlas" sheet] get(fs-data(in aid) "regions" {})) st)
+  st =: if(fs-answer(in "tiles-assets") assoc(st "sheets" ed-tiles-pngs(fs-entries(in "tiles-assets"))) st)
+  want =: sheet && not(contains?(get(st "atlas" {}) sheet)) && not(contains?(get(st "asked" {}) sheet))
+  ask =: if(want vector(fs-read(aid str("assets/" sheet ".atlas.json"))) [])
+  st =: if(want assoc-in(st ["asked" sheet] true) st)
+  listing =: if(contains?(st "sheets") [] vector(fs-list("tiles-assets" "assets")))
+  st =: if(contains?(st "sheets") st assoc(st "sheets" []))
+  =>: vector(ed-tool-set(s st) vec(concat(ask listing)))
+
+defn ed-tiles-pngs(entries):
+  names =: map(\(get(_ "name")) remove(\(get(_ "dir")) (entries || [])))
+  =>: vec(sort(map(\(subs(_ 0 (count(_) - 4))) filter(\(clojure::string/ends-with?(_ ".png")) names))))
+
+# The mouse in the view: paint, erase or fill under it.
+defn ed-tiles-view-input(s ui r in):
+  cur =: ed-tiles-current(s)
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  st =: ed-tiles-st(s)
+  if cur:
+    then:
+      cell =: ed-tile-cell(cur.1 ed-to-game(s r m))
+      inside =: ed-in-view?(ui r m)
+      st =: assoc(st "hover" if(inside cell nil))
+      ed-tiles-mouse: ed-tool-set(s st) cur cell inside in
+    else: vector(ed-tool-set(s dissoc(st "hover" "stroke")) [])
+
+defn ed-tiles-value(st): if(get(st "erase") nil get(st "brush"))
+
+defn ed-tiles-mouse(s cur cell inside in):
+  st =: ed-tiles-st(s)
+  down =: get-in(in ["mouse" "down"])
+  pressed =: get-in(in ["mouse" "pressed"])
+  stroke =: get(st "stroke")
+  can =: get(st "erase") || contains?(st "brush")
+  lname =: get(cur.1 "tilemap")
+  label =: str(if(get(st "erase") "Erase " "Paint ") lname)
+  cond:
+    (pressed && inside && can && get(st "rect")): vector(ed-tool-set(s assoc(st "stroke" {"from" cell})) [])
+    (pressed && inside && can): vector(ed-tiles-stroke(ed-tool-set(s assoc(st "stroke" {"prev" cell})) cur [cell] label) [])
+    (stroke && down && get(stroke "prev")): vector(ed-tiles-stroke(ed-tool-set(s assoc(st "stroke" {"prev" cell})) cur ed-tile-line(get(stroke "prev") cell) label) [])
+    (stroke && down): vector(s [])
+    (stroke && get(stroke "from")):
+      s2 =: ed-tool-set(s dissoc(st "stroke"))
+      =>: vector(ed-tiles-commit(s2 ed-tile-paint(cur.1 ed-tile-rect-cells(get(stroke "from") cell) ed-tiles-value(st)) str("Fill " lname) nil [0 0]) [])
+    stroke: vector(ed-tool-set(s dissoc(st "stroke")) [])
+    else: vector(s [])
+
+defn ed-tiles-stroke(s cur cells label):
+  layer =: ed-tile-paint(cur.1 cells ed-tiles-value(ed-tiles-st(s)))
+  =>: ed-tiles-commit(s layer label "tiles:stroke" [0 0])
+
+# ---- the view: the layer's grid, the cell under the mouse (with the brush
+# on it), and the rectangle being dragged.
+
+defn ed-tiles-screen-rect(s r layer a b):
+  sz =: ed-tile-size(layer)
+  x0 =: get(layer "x" 0)
+  y0 =: get(layer "y" 0)
+  p =: ed-from-game(s r vector((x0 + (min(a.0 b.0) * sz.0)) (y0 + (min(a.1 b.1) * sz.1))))
+  q =: ed-from-game(s r vector((x0 + ((max(a.0 b.0) + 1) * sz.0)) (y0 + ((max(a.1 b.1) + 1) * sz.1))))
+  =>: vector(p.0 p.1 (q.0 - p.0) (q.1 - p.1))
+
+defn ed-tiles-outline(rc color width):
+  x =: rc.0
+  y =: rc.1
+  x2 =: rc.0 + rc.2
+  y2 =: rc.1 + rc.3
+  =>: vector(
+    hash-map("line" [x y x2 y] "color" color "width" width)
+    hash-map("line" [x2 y x2 y2] "color" color "width" width)
+    hash-map("line" [x2 y2 x y2] "color" color "width" width)
+    hash-map("line" [x y2 x y] "color" color "width" width))
+
+defn ed-tiles-grid-lines(s r layer):
+  grid =: ed-tile-rows(layer)
+  cols =: ed-tile-cols(grid)
+  rows =: count(grid)
+  all =: ed-tiles-screen-rect(s r layer [0 0] vector((cols - 1) (rows - 1)))
+  vx =: \(ed-tiles-screen-rect(s r layer vector(_ 0) vector(_ 0)).0)
+  hy =: \(ed-tiles-screen-rect(s r layer vector(0 _) vector(0 _)).1)
+  lines =:
+    if ((cols + rows) <= 200):
+      then: concat(map(\(hash-map("line" vector(vx(_) all.1 vx(_) (all.1 + all.3)) "color" "#ffffff18" "width" 1)) range(1 cols))
+                   map(\(hash-map("line" vector(all.0 hy(_) (all.0 + all.2) hy(_)) "color" "#ffffff18" "width" 1)) range(1 rows)))
+      else: vector()
+  =>: vec(concat(lines ed-tiles-outline(all "#ffffff60" 1)))
+
+defn ed-tiles-overlay(s r):
+  cur =: ed-tiles-current(s)
+  st =: ed-tiles-st(s)
+  hover =: get(st "hover")
+  from =: get-in(st ["stroke" "from"])
+  if cur:
+    then:
+      layer =: cur.1
+      grid =: ed-tile-rows(layer)
+      on =: hover && (hover.0 >= 0) && (hover.1 >= 0) && (hover.0 < ed-tile-cols(grid)) && (hover.1 < count(grid))
+      cell =: if(on ed-tiles-screen-rect(s r layer hover hover) nil)
+      v =: ed-tiles-value(st)
+      brush =: if((cell && v && not(from)) vector(assoc(ed-tiles-swatch(layer v cell.0 cell.1 cell.2) "color" "#ffffffa0")) [])
+      box =: if(cell ed-tiles-outline(cell "#ffd23d" 2) [])
+      fill =: if((from && hover) ed-tiles-outline(ed-tiles-screen-rect(s r layer from hover) if(v "#5fd3ff" "#ff6b8a") 2) [])
+      =>: vector(hash-map("group" vec(concat(ed-tiles-grid-lines(s r layer) brush box fill)) "clip" r))
+    else: vector()

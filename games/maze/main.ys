@@ -2,9 +2,12 @@
 
 # MAZE: grab every gem before the ghost catches you.
 #
-# Shows the tilemap prelude module: the level is a text grid, the map is
-# one `tilemap` draw command (atlas region names), the player slides along
-# walls with tilemap-move, and the ghost chases with A* (tilemap-path).
+# Shows the tilemap prelude module and scene files: the level is
+# scenes/level.yaml, a tilemap layer (the ground, drawn as one `tilemap`
+# command of atlas region names) plus the player, the ghost and the gems
+# as entities. The player slides along walls with tilemap-move, and the
+# ghost chases with A* (tilemap-path). Paint the ground in the editor's
+# Tiles tool (`gay-engine edit games/maze`).
 # Arrow keys or WASD move. Click a cell to see the path to it. R restarts.
 
 T =: 32           # tile size on screen (px); the sheet's tiles are 16px
@@ -12,26 +15,7 @@ HUD =: 40
 SPEED =: 150      # player speed (px/s)
 GHOST-STEP =: 0.3 # seconds the ghost takes per cell
 SIZE =: 20        # player box (px)
-
-LEVEL =: |
-  ####################
-  #@.....#,,,....*...#
-  #.####.#.####.####.#
-  #.#*...........,,#.#
-  #.#.####,###.###.#.#
-  #...#..........#...#
-  ###.#.###..###.#.###
-  #*....#,,,G,,#.....#
-  #.###.#.....##.###.#
-  #...#...###....#*..#
-  #.#.###.....##.#.#.#
-  #.#.....#*#........#
-  #,,,..#.....#..,,,*#
-  ####################
-
-# Map characters to atlas regions in assets/tiles.atlas.json.
-TILES =:: {"#": "wall", ".": "floor", ",": "grass"}
-WALK =: \(_ != "#")
+WALK =: \(_ != "wall")
 
 defn config()::
   title: Maze (tilemap + A*)
@@ -40,29 +24,48 @@ defn config()::
   tick-rate: 60
   background: '#0b0c12'
 
-defn init(env):
-  grid =: tilemap-parse(LEVEL)
-  start =: tilemap-find(grid "@").first()
-  ghost =: tilemap-find(grid "G").first()
-  # Gems, the start and the ghost's den are floor once read out.
-  floor =: reduce(\(tile-set(_1 _2.0 _2.1 ".")) grid tilemap-find(grid ["@" "G" "*"]))
+# The ground layer of the level (the scene file as spawned, live edits
+# included): its "grid" holds region names, "draw" draws it.
+defn ground(s): first(scene-tilemaps(scene-file(s "level")))
+
+defn grid(s): get(ground(s) "grid")
+
+defn cell-of(pos): world-to-cell(pos.0 pos.1 T)
+
+defn entity-cell(s id fallback):
+  e =: scene-entity(s id)
+  if e: cell-of(get(e "pos")) fallback
+
+defn gems(s): scene-find(s "gem")
+
+# Start (or start over) from the level file. src is env, or a state that
+# kept "scenes" and "prefabs" (R and live edits).
+defn level(src):
+  s0 =: hash-map("scenes" get(src "scenes") "prefabs" get(src "prefabs"))
+  s =: first(engine-split(scene-spawn(s0 scene-file(s0 "level"))))
+  start =: entity-cell(s "player" [1 1])
+  ghost =: entity-cell(s "ghost" [1 1])
   p =: cell-to-world(start.0 start.1 T)
-  gems =: tilemap-find(grid "*")
-  =>::
-    map:: floor
-    gems:: gems
-    total:: count(gems)
+  merge s::
+    total:: count(gems(s))
     player:: hash-map("x" (p.0 + ((T - SIZE) / 2)) "y" (p.1 + ((T - SIZE) / 2)) "w" SIZE "h" SIZE)
     ghost:: hash-map("cell" ghost "next" ghost "t" 0)
     chase: []
     target: null
     mode: play
 
+defn init(env): level(env)
+
+# A changed scene file while the game runs (the editor's Play, or saving
+# the file): start over from it.
+defn scene-edited(s edit):
+  level: merge(s hash-map("scenes" merge(s.scenes get(edit "scenes" {})) "prefabs" merge(s.prefabs get(edit "prefabs" {}))))
+
 #---------------------------------------------------------------------- update
 
 defn update(s in):
   cond:
-    in.pressed.r: init(s)
+    in.pressed.r: level(s)
     s.mode != "play": s
     else: check-end(ghost-step(collect(click(move(s in) in)) in.dt))
 
@@ -71,7 +74,7 @@ defn move(s in):
   dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * SPEED * in.dt
   dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * SPEED * in.dt
   assoc s "player":
-    select-keys: tilemap-move(s.player dx dy s.map T "#") ["x" "y" "w" "h"]
+    select-keys: tilemap-move(s.player dx dy grid(s) T "wall") ["x" "y" "w" "h"]
 
 defn player-cell(s):
   p =: s.player
@@ -85,7 +88,8 @@ defn click(s in):
 
 defn collect(s):
   here =: player-cell(s)
-  assoc s "gems": vec(remove(\(_ == here) s.gems))
+  got =: filter(\(cell-of(get(_ "pos")) == here) gems(s))
+  assoc s "entities": apply(dissoc s.entities map(\(get(_ "id")) got))
 
 # The ghost walks from cell to cell. Each time it reaches one, it runs A*
 # to the player's cell and takes the first step of that path.
@@ -95,7 +99,7 @@ defn ghost-step(s dt):
   if t < 1:
     then: assoc-in(s ["ghost" "t"] t)
     else:
-      path =: tilemap-path(s.map g.next player-cell(s) WALK)
+      path =: tilemap-path(grid(s) g.next player-cell(s) WALK)
       next =: if((count(path) > 1) second(path) g.next)
       merge s::
         ghost:: hash-map("cell" g.next "next" next "t" (t - 1))
@@ -113,7 +117,7 @@ defn check-end(s):
   dx =: (p.x + (p.w / 2)) - g.0
   dy =: (p.y + (p.h / 2)) - g.1
   cond:
-    empty?(s.gems): assoc(s "mode" "won")
+    empty?(gems(s)): assoc(s "mode" "won")
     ((dx * dx) + (dy * dy)) < (18 * 18): assoc(s "mode" "caught")
     else: s
 
@@ -121,26 +125,22 @@ defn check-end(s):
 
 defn view(s):
   concat:
-    vector(tilemap-view(s.map {"sheet" "tiles" "size" T "tiles" TILES}))
+    # The ground and the gems, from the scene file (ids for the editor).
+    scene-draw(s)
     path-view(s.chase "#ff6b8a55" 6)
     path-view(target-path(s) "#5fd3ff88" 10)
-    s.gems.map(gem-view)
     ghost-view(s)
     player-view(s)
     hud(s)
 
 defn target-path(s):
   when s.target:
-    tilemap-path(s.map player-cell(s) s.target WALK)
+    tilemap-path(grid(s) player-cell(s) s.target WALK)
 
 defn path-view(path color size):
   for c path:
     m =: cell-center(c.0 c.1 T)
     =>: hash-map("rect" vector((m.0 - (size / 2)) (m.1 - (size / 2)) size size) "color" color)
-
-defn gem-view(c):
-  p =: cell-to-world(c.0 c.1 T)
-  =>: hash-map("sprite" "tiles" "region" "gem" "x" p.0 "y" p.1 "w" T "h" T)
 
 defn ghost-view(s):
   g =: ghost-pos(s)
@@ -159,7 +159,7 @@ defn player-view(s):
 
 defn hud(s):
   top =: 14 * T
-  got =: s.total - count(s.gems)
+  got =: s.total - count(gems(s))
   msg =:
     case s.mode:
       "won": "ALL GEMS! Press R to play again"

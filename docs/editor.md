@@ -47,6 +47,14 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   edited, saved or not), and Stop goes back to the scene. Save writes the scene
   file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or
   one of the prefabs, in the middle of the view.
+- **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
+  positions (games/cubes): the view shows the game through an orbit camera of
+  the editor's own, over a ground grid with a dot on each entity. Right drag
+  orbits, middle drag pans, the wheel zooms. Click an entity to select it
+  (the mesh under the mouse, by its draw id) and drag it to move it over its
+  ground plane. The selected one gets arrows (drag to move along x, y or z)
+  and a ring (drag to turn it around y, its `rot`). With Snap on, moves go in
+  half units and turns in 15 degrees. Play shows the game's own camera again.
 
 ## Assets and prefabs
 
@@ -80,6 +88,31 @@ The thumbnails are drawn from the game's own files with `host-asset` (see
 
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
 duplicates, delete deletes, escape deselects (cmd on macOS).
+
+### Tiles
+
+Pick **tiles** in the toolbar's Tool menu to paint the scene's tilemap layers
+(`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
+right panel becomes the tile panel:
+
+- **Layer**: which tilemap layer to paint. **New layer** adds an empty one
+  the size of the current one, with its sheet and cell size (or the first
+  sheet in `assets/` when the scene has none), on top of the others.
+- **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
+  cells under the mouse (a stroke is one undo step); with Rect on, drag a
+  rectangle and let go to fill it.
+- **The palette**: the layer's tiles, drawn from the game's own sheet. It
+  lists the legend's entries (with their characters) and then the sheet's
+  atlas regions that the legend doesn't use yet (`+ name`); painting one of
+  those adds it to the legend with a free character. Erasing writes a
+  character the legend maps to `null` (a space, added to the legend when it
+  has none).
+- **Rows and columns**: add or remove a row or column at an edge. At the top
+  or the left, the scene's entities move along with the cells, so they stay
+  on the same tiles.
+
+The view shows the layer's grid, the cell under the mouse with the brush on
+it, and the rectangle being dragged. `games/maze` is a scene to try it on.
 
 ### Physics tool
 
@@ -121,13 +154,13 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 ## Not yet
 
-- 3D scenes open and play, but their entities have no dots in the view: select
-  them in the list and edit their position in the inspector.
+- The 3D tool turns around y only; other rotations are edited as numbers.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
-- No new scenes, layers or cameras from the editor. Joint limits and motors
-  (`limits`, `motor-speed`, ...) are kept but edited in the YAML.
+- No new scenes or cameras from the editor, and no layers besides tilemaps.
+  Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
+  in the YAML.
 
 ## Working on the editor
 
@@ -147,6 +180,8 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
+| `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `5x-<tool>.ys` | One file per tool. |
 
