@@ -879,10 +879,16 @@ impl<'a> Builder<'a> {
     }
 
     /// An asset or shader name as the textures know it: inside a viewport,
-    /// with the hosted game's prefix.
+    /// with the hosted game's prefix. Outside one, "id:name" names hosted
+    /// game id's asset (the prelude's `host-asset`, for an editor's palette).
     fn sc<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
         if self.scope.is_empty() {
-            std::borrow::Cow::Borrowed(name)
+            match name.split_once(':') {
+                Some((id, bare)) if self.hosted.contains_key(id) => {
+                    std::borrow::Cow::Owned(format!("{}{bare}", scope_prefix(id)))
+                }
+                _ => std::borrow::Cow::Borrowed(name),
+            }
         } else {
             std::borrow::Cow::Owned(format!("{}{name}", self.scope))
         }
@@ -1888,6 +1894,15 @@ mod tests {
         drop(b);
         // Its asset names come from the hosted game's folder.
         assert_eq!(t.0, [format!("{}hero", scope_prefix("g"))]);
+        // The host's own commands name its assets as "g:name" (host-asset);
+        // a game it doesn't host keeps the name as it is.
+        t.0.clear();
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted.clone();
+        b.command(&json!({"sprite": "g:hero", "x": 0, "y": 0})).unwrap();
+        b.command(&json!({"sprite": "other:hero", "x": 0, "y": 0})).unwrap();
+        drop(b);
+        assert_eq!(t.0, [format!("{}hero", scope_prefix("g")), "other:hero".to_string()]);
         // An unknown game draws nothing; a bad rect is an error.
         let mut b = Builder::new(&mut t);
         b.command(&json!({"viewport": "nope", "rect": [0, 0, 10, 10]})).unwrap();

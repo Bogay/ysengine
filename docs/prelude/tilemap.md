@@ -108,4 +108,5 @@ defn view(s):
 
 `games/delve` uses this module for its levels and map, and `games/maze`
 shows wall sliding with `tilemap-move` and a ghost that chases with
-`tilemap-path`.
+`tilemap-path`, on a grid read from a scene file's tilemap layer
+(`scene-tilemaps`, see [scene](scene.md)).

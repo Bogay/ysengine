@@ -1,0 +1,69 @@
+!ys-0
+# The Tiles tool (src/50-tiles.ys).
+
+layer =::
+  tilemap: ground
+  sheet: tiles
+  tile: 16
+  size: 32
+  legend: {'#': wall, '.': floor}
+  rows: ['####', '#..#', '####']
+doc =:: {layers: [{tilemap: ground, sheet: tiles, tile: 16, size: 32, legend: {'#': wall, '.': floor}, rows: ['####', '#..#', '####']}], entities: [{id: a, pos: [48, 48]}]}
+
+painted =: ed-tile-paint(layer [[1 1] [9 9]] "wall")
+grassed =: ed-tile-paint(layer [[2 1]] "grass")
+erased =: ed-tile-paint(layer [[0 0]] nil)
+top =: ed-tile-edge(layer "top" 1)
+right =: ed-tile-edge(layer "right" 1)
+cut =: ed-tile-edge(layer "left" -1)
+listy =: ed-tile-paint({"tilemap" "l" "rows" [[1 2] [3]]} [[1 1]] 7)
+fresh =: ed-tile-new-layer(doc layer "tiles")
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+s3 =: assoc(s2 "tool" "tiles" "tools" {"tiles" {"brush" "wall"}})
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+at =: \(ed-from-game(s3 lay.view _))
+m =: \(hash-map("mouse" merge({"x" at(_1).0 "y" at(_1).1} _2)))
+press =: test-step(s3 m([40 40] {"pressed" true "down" true}))
+drag =: test-step(press m([80 40] {"down" true}))
+up =: test-step(drag m([80 40] {"released" true}))
+rows =: \(get-in(ed-doc(_) ["layers" 0 "rows"]))
+undone =: assoc(up "hist" undo-undo(up.hist))
+rect =: assoc-in(s3 ["tools" "tiles" "rect"] true)
+r1 =: test-step(rect m([40 40] {"pressed" true "down" true}))
+r2 =: test-step(r1 m([100 70] {"down" true}))
+r3 =: test-step(r2 m([100 70] {"released" true}))
+overlay =: ed-tiles-overlay(r2 lay.view)
+
+=>: check(
+  expect("the tilemap layers" map(first ed-tile-layers(doc)) [0])
+  expect("cell size" ed-tile-size(layer) [32 32])
+  expect("the cell under a point" ed-tile-cell(layer [40 70]) [1 2])
+  expect("paint a cell, not outside the grid" get(painted "rows") ["####" "##.#" "####"])
+  expect("a new value gets a legend key" get(grassed "rows") ["####" "#.g#" "####"])
+  expect("and its legend entry" get-in(grassed ["legend" "g"]) "grass")
+  expect("erase writes an empty cell" first(get(erased "rows")) str(" " "###"))
+  expect("which the legend leaves empty" contains?(get(erased "legend") " ") true)
+  expect("painting the same thing changes nothing" ed-tile-paint(layer [[0 0]] "wall") layer)
+  expect("list rows" get(listy "rows") [[1 2] [3 "a"]])
+  expect("a row at the top" get(top.0 "rows") ["    " "####" "#..#" "####"])
+  expect("moves the old cells down" top.1 [0 1])
+  expect("a column at the right" get(right.0 "rows") ["#### " "#..# " "#### "])
+  expect("remove the left column" get(cut.0 "rows") ["###" "..#" "###"])
+  expect("which moves the cells left" cut.1 [-1 0])
+  expect("entities move with them" get-in(ed-tile-shift-entities(doc [32 0]) ["entities" 0 "pos"]) [80 48])
+  expect("a line of cells" ed-tile-line([0 0] [3 1]) [[0 0] [1 0] [2 1] [3 1]])
+  expect("a rect of cells" ed-tile-rect-cells([2 1] [1 2]) [[1 1] [2 1] [1 2] [2 2]])
+  expect("a new layer is named and empty" [get(fresh "tilemap") get(fresh "rows")] ["layer" ["    " "    " "    "]])
+  expect("Tiles is a tool" some(\(_ == "tiles") ED-TOOLS) true)
+  expect("a press paints the cell" rows(press) ["####" "##.#" "####"])
+  expect("a drag paints the cells it crosses" rows(drag) ["####" "####" "####"])
+  expect("a stroke is one undo step" rows(undone) ["####" "#..#" "####"])
+  expect("nothing selected" up.sel nil)
+  expect("a rect fills when let go" [rows(r2) rows(r3)] [["####" "#..#" "####"] ["####" "####" "####"]])
+  expect("the rect shows while dragging" (count(get(first(overlay) "group")) > 8) true)
+  expect("the panel" contains?(set(keep(\(get(_ "text")) flatten(test-view(up)))) "Tiles") true)
+  )
