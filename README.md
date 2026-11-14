@@ -114,6 +114,9 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad.
+- **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
+  collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
+  and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 
 ## The game API
 
@@ -424,7 +427,9 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 | `mesh: name` | `pos: [x y z]`, `rot`, `scale`, `color`, `unlit: true` (ignore the light), or `matrix` (16 numbers, column major) in place of `pos`/`rot`/`scale`. |
 
 - Space is right-handed with +Y up, and the camera looks down its -Z. `rot: [x y z]` is
-  applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`.
+  applied as yaw (y), then pitch (x), then roll (z): `R = Ry * Rx * Rz`. The prelude's
+  [3d module](docs/prelude/3d.md) does the same math in YAMLScript, for picking,
+  collisions and putting HUD labels over 3D objects.
 - Built-in shapes, all one unit across and centred on the origin: `cube`, `sphere`, `plane`
   (on XZ, facing +Y) and `cylinder` (along Y). These names win over files of the same name.
 - Files: glTF 2.0 (`.glb`, or `.gltf` with embedded data or `.bin` files beside it) draws
@@ -462,6 +467,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
+- [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
 
 `defshader` is described above.
 
