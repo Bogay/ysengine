@@ -1,0 +1,374 @@
+!ys-0
+
+# The Assets tool: a browser of the game's assets/ and prefabs/, and prefab
+# editing (25-tools.ys has the hooks).
+#
+# Files: thumbnails of the images (and each atlas region), the meshes, fonts
+# and sounds in assets/. Drag one into the view to add an entity that shows
+# it (a sprite, an atlas region, a mesh, or text in the font).
+# Prefabs: one thumbnail per prefab; drag one into the view to add it. Click
+# one to edit it below: rotation, scale, colour, tags. The game shows the
+# change at once; Save writes prefabs/<name>.yaml. "New from selected" makes
+# a prefab from the selected entity, which then uses it.
+#
+# The tool keeps in s.tools.assets: "tab" (0 files, 1 prefabs), "files" (the
+# listing of assets/), "atlases" ({sheet regions}), "sel" (selected file
+# items), "prefab" and "draft" (the prefab being edited), "tags-draft",
+# "saving" ([name data] being written).
+
+ED-ASSET-CELL =: 64
+
+defn ed-assets-ext(name): second(re-find(/\.([A-Za-z0-9]+)$/ name))
+
+defn ed-assets-kind(name):
+  ext =: clojure::string/lower-case(str(ed-assets-ext(name)))
+  cond:
+    clojure::string/ends-with?(name ".atlas.json"): "atlas"
+    (ext == "png"): "image"
+    some(\(_ == ext) ["glb" "gltf" "obj"]): "mesh"
+    some(\(_ == ext) ["ttf" "otf"]): "font"
+    some(\(_ == ext) ["wav" "ogg" "mp3" "flac"]): "sound"
+    else: nil
+
+# A file name without its extension (the name draw commands use).
+defn ed-assets-stem(name):
+  if clojure::string/ends-with?(name ".atlas.json"):
+    then: subs(name 0 (count(name) - 11))
+    else: clojure::string/replace(name /\.[^.]+$/ "")
+
+# The files of the listing that the browser shows, as {"name" "kind" "stem"}.
+defn ed-assets-files-of(entries):
+  files =: remove(\(get(_ "dir")) (entries || []))
+  =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" get(_ "name") "kind" ed-assets-kind(get(_ "name")) "stem" ed-assets-stem(get(_ "name"))))) files))
+
+# A small picture for a file kind that has no image: a cube for a mesh, a
+# speaker for a sound, "Aa" for a font.
+defn ed-assets-icon(kind stem):
+  c =: "#9aa3bd"
+  cond:
+    (kind == "mesh"):
+      vector:
+        hash-map("poly" [[32 10] [52 21] [32 32] [12 21]] "color" "#b9c2dc")
+        hash-map("poly" [[12 21] [32 32] [32 54] [12 43]] "color" c)
+        hash-map("poly" [[32 32] [52 21] [52 43] [32 54]] "color" "#6c7591")
+    (kind == "sound"):
+      vector:
+        hash-map("poly" [[14 26] [24 26] [36 14] [36 50] [24 38] [14 38]] "color" c)
+        hash-map("line" [42 24 46 32] "color" c "width" 3)
+        hash-map("line" [46 32 42 40] "color" c "width" 3)
+    else:
+      vector: hash-map("text" "Aa" "font" "outfit" "size" 30 "x" 32 "y" 14 "align" "center" "color" "#e8ebf5")
+
+# The thumbnail items: each image, then its atlas regions, then the rest.
+defn ed-assets-items(st):
+  atlases =: get(st "atlases" {})
+  files =: get(st "files" [])
+  =>: vec(mapcat(partial(ed-assets-file-items atlases) files))
+
+defn ed-assets-file-items(atlases f):
+  stem =: get(f "stem")
+  kind =: get(f "kind")
+  regions =: get(get(atlases stem) "regions" {})
+  cond:
+    (kind == "image"):
+      cons:
+        hash-map("id" str("image:" stem) "label" stem "kind" "image" "stem" stem "file" get(f "name") "image" host-asset(GAME stem))
+        map(\(hash-map("id" str("region:" stem ":" _) "label" _ "kind" "region" "stem" stem "region" _ "file" get(f "name") "image" host-asset(GAME stem) "pivot" ed-assets-pivot(get(regions _)))) sort(keys(regions)))
+    (kind == "atlas"): vector()
+    else: vector(hash-map("id" str(kind ":" stem) "label" stem "kind" kind "stem" stem "file" get(f "name") "draw" ed-assets-icon(kind stem) "size" ED-ASSET-CELL))
+
+defn ed-assets-pivot(region): if(map?(region) get(region "pivot") nil)
+
+defn ed-assets-item(st id): first(filter(\(get(_ "id") == id) ed-assets-items(st)))
+
+# The entity a dropped file item makes at pos (nil: a sound, nothing to add).
+# Without a pivot a sprite's pos is its top left, so it gets the centre.
+defn ed-assets-entity(item pos):
+  stem =: get(item "stem")
+  kind =: get(item "kind")
+  centre =: hash-map("pivot" [0.5 0.5])
+  cond:
+    (kind == "image"): hash-map("id" stem "pos" pos "look" merge(centre {"sprite" stem}))
+    (kind == "region"): hash-map("id" get(item "region") "pos" pos "look" merge(if(get(item "pivot") {} centre) {"sprite" stem "region" get(item "region")}))
+    (kind == "mesh"): hash-map("id" stem "pos" [0 0 0] "look" {"mesh" stem})
+    (kind == "font"): hash-map("id" "text" "pos" pos "look" {"text" "Text" "font" stem "size" 24 "color" "#ffffff"})
+    else: nil
+
+# ---- prefabs
+
+# The prefab's thumbnail: its sprite, or its shapes scaled to the cell, or a
+# swatch of its colour.
+defn ed-assets-prefab-item(s name):
+  prefabs =: get(s "prefabs" {})
+  m =: ed-merged(prefabs ed-sized(prefabs hash-map("prefab" name)))
+  look =: get(m "look")
+  l =: if(sequential?(look) first(look) look)
+  base =: hash-map("id" name "label" name)
+  cond:
+    not(map?(l)): assoc(base "color" "#444a60")
+    get(l "sprite"): merge(base select-keys(l ["region"]) {"image" host-asset(GAME get(l "sprite"))})
+    get(l "mesh"): assoc(base "draw" ed-assets-icon("mesh" nil) "size" ED-ASSET-CELL)
+    ed-assets-shape(l): merge(base ed-assets-shape(l))
+    else: assoc(base "color" get(l "color" "#444a60"))
+
+# {"draw" "size"} for a rect, circle or poly look, centred in its picture.
+defn ed-assets-shape(l):
+  color =: get(l "color" "#8fb6ff")
+  rect =: get(l "rect")
+  circ =: get(l "circle")
+  poly =: get(l "poly")
+  cond:
+    (vector?(rect) && (count(rect) == 2)):
+      n =: (max(rect.0 rect.1 1) * 1.25)
+      =>: hash-map("size" n "draw" vector(hash-map("rect" vector(((n - rect.0) / 2) ((n - rect.1) / 2) rect.0 rect.1) "color" color)))
+    number?(circ):
+      n =: max((circ * 2.5) 1)
+      =>: hash-map("size" n "draw" vector(hash-map("circle" vector((n / 2) (n / 2) circ) "color" color)))
+    (sequential?(poly) && seq(poly)):
+      far =: reduce(max 1 map(\(max(abs(nth(_ 0)) abs(nth(_ 1)))) poly))
+      n =: far * 2.5
+      =>: hash-map("size" n "draw" vector(hash-map("poly" mapv(\(vector((nth(_ 0) + (n / 2)) (nth(_ 1) + (n / 2)))) poly) "color" color)))
+    else: nil
+
+# A prefab name not used yet, from an entity id: crate3 -> crate, crate2, ...
+defn ed-assets-fresh-prefab(s id):
+  base =: clojure::string/replace(str(id) /(-copy)?\d*$/ "")
+  base =: if(blank?(base) "prefab" base)
+  used =: set(get(s "prefab-names" []))
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+# What a prefab made from entity e holds: everything but where it is.
+defn ed-assets-prefab-of(s e):
+  dissoc: ed-merged(get(s "prefabs" {}) e) "id" "pos" "rot" "scale" "prefab"
+
+# Is the open prefab changed from what its file has?
+defn ed-assets-dirty?(s st):
+  name =: get(st "prefab")
+  =>: boolean(name && (get(st "draft") != get(get(s "prefabs" {}) name)))
+
+# Show prefab name as data in the game: a live edit while playing, else a
+# restart from the scene with it.
+defn ed-assets-show(s name data):
+  doc =: ed-doc(s)
+  prefabs =: assoc(get(s "prefabs" {}) name data)
+  if (s.mode == "play"):
+    then: vector(host-scene-edit(GAME {"scenes" {} "prefabs" hash-map(name data)}))
+    else: vector(host-restart(GAME merge({"prefabs" prefabs} if(doc {"scenes" hash-map(s.scene doc)} {}))) host-step(GAME))
+
+# ---- the panel
+
+defn ed-assets-panel(ui s r):
+  st =: ed-tool-state(s)
+  ui =: ui-panel(ui "as-panel" r "Assets")
+  b =: ui-inset(ui-body(ui "as-panel") 6)
+  tab =: get(st "tab" 0)
+  ui =: ui-tabs(ui "as-tabs" vector(b.0 b.1 b.2 28) ["Files" "Prefabs"] tab)
+  body =: vector(b.0 (b.1 + 34) b.2 (b.3 - 34))
+  ui =: if((tab == 0) ed-assets-files-panel(ui s st body) ed-assets-prefabs-panel(ui s st body))
+  lay =: ed-layout(s.screen.0 s.screen.1)
+  =>: ui-drop-zone(ui "as-drop" lay.view {"accept" ed-assets-droppable?})
+
+defn ed-assets-droppable?(d):
+  items =: get(d "items" [])
+  cond:
+    (get(d "from") == "as-prefabs"): true
+    (get(d "from") == "as-grid"): boolean(some(\(not(clojure::string/starts-with?(str(_) "sound:"))) items))
+    else: false
+
+defn ed-assets-dim(ui text x y):
+  ui-label: ui text x y {"color" "#7a8197" "size" 13}
+
+defn ed-assets-files-panel(ui s st r):
+  items =: ed-assets-items(st)
+  grid =: vector(r.0 r.1 r.2 (r.3 - 70))
+  y =: (r.1 + r.3) - 64
+  sel =: get(st "sel" [])
+  item =: when(seq(sel) ed-assets-item(st first(sel)))
+  ui =:
+    cond:
+      not(contains?(st "files")): ed-assets-dim(ui "Reading assets/ ..." r.0 (r.1 + 6))
+      empty?(items): ed-assets-dim(ui "No images, meshes, fonts or\nsounds in assets/." r.0 (r.1 + 6))
+      else: ui-thumbs(ui "as-grid" grid items sel {"drag" true "multi" true "cell" ED-ASSET-CELL})
+  info =:
+    cond:
+      nil?(item): "Drag a picture into the view to add it."
+      (get(item "kind") == "sound"): str("assets/" get(item "file") "\nA sound, for the game's code to play.")
+      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it into the view to add it.")
+      else: str("assets/" get(item "file") "\nDrag it into the view to add it.")
+  ui =: ed-assets-dim(ui info r.0 y)
+  =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 80) (y + 34) 80 26) "Refresh")
+
+defn ed-assets-prefabs-panel(ui s st r):
+  names =: get(s "prefab-names" [])
+  name =: get(st "prefab")
+  grid =: vector(r.0 r.1 r.2 168)
+  ui =:
+    if empty?(names):
+      then: ed-assets-dim(ui "No prefabs yet. Select an entity\nand make one from it." r.0 (r.1 + 6))
+      else: ui-thumbs(ui "as-prefabs" grid mapv(partial(ed-assets-prefab-item s) names) if(name vector(name) []) {"drag" true "cell" ED-ASSET-CELL})
+  y =: r.1 + 176
+  sel? =: boolean(s.sel && s.hist && ed-entity(s.scene ed-doc(s) s.sel))
+  ui =: ui-button(ui "as-new" [r.0 y 160 28] "New from selected" {"disabled" not(sel?)})
+  b =: vector(r.0 (y + 40) r.2 (r.3 - 216))
+  if (name && contains?(get(s "prefabs" {}) name)):
+    then: ed-assets-prefab-fields(ui s st name b)
+    else: ed-assets-dim(ui "Click a prefab to edit it; drag one\ninto the view to add it." r.0 (y + 44))
+
+defn ed-assets-prefab-fields(ui s st name b):
+  d =: get(st "draft" {})
+  rot =: get(d "rot")
+  sc =: get(d "scale")
+  look =: get(d "look")
+  dirty =: ed-assets-dirty?(s st)
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  ui =: ui-label(ui str("prefabs/" name ".yaml" if(dirty " *" "")) x (y(0) + 6) {"color" "#e8ebf5"})
+  ui =:
+    if (nil?(rot) || number?(rot)):
+      then: ui-number(ed-field-label(ui "Rot" x y(1)) "pf-rot" ed-row(b 1) (rot || 0) {"step" 0.05 "decimals" 2})
+      else: ed-field-label(ui "Rot -" x y(1))
+  ui =:
+    if (nil?(sc) || number?(sc)):
+      then: ui-number(ed-field-label(ui "Scale" x y(2)) "pf-scale" ed-row(b 2) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2})
+      else: ed-field-label(ui "Scale -" x y(2))
+  ui =:
+    if map?(look):
+      then: ui-color(ed-field-label(ui "Colour" x y(3)) "pf-color" ed-row(b 3) get(look "color" "#ffffff"))
+      else: ed-field-label(ui "Colour -" x y(3))
+  ui =: ed-field-label(ui "Tags" x y(4))
+  ui =: ui-text-field(ui "pf-tags" ed-row(b 4) (get(st "tags-draft") || ed-tags-text(d)) {"placeholder" "tag, tag"})
+  ui =: ui-button(ui "pf-save" [x y(5) 90 28] "Save" {"disabled" not(dirty)})
+  ui =: ui-button(ui "pf-revert" [(x + 98) y(5) 90 28] "Revert" {"disabled" not(dirty)})
+  lines =: keep(\(when(get(d _) str(_ " = " pr-str(get(d _))))) ["look" "body" "props"])
+  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y(6) {"color" "#7a8197" "size" 13})
+
+# ---- what the widgets and the engine said
+
+defn ed-assets-edits(s ui in lay):
+  st0 =: ed-tool-state(s)
+  a =: ed-assets-answers(s in)
+  s =: a.0
+  st =: ed-tool-state(s)
+  st =: if(ui-clicked?(ui "as-refresh") dissoc(st "files" "pending" "atlases") st)
+  ask =: not(contains?(st "files")) && not(get(st "pending"))
+  st =: if(ask assoc(st "pending" true) st)
+  st =: if(ui-changed?(ui "as-tabs") assoc(st "tab" ui-value(ui "as-tabs" 0)) st)
+  st =: if(ui-changed?(ui "as-grid") assoc(st "sel" ui-value(ui "as-grid" [])) st)
+  s =: ed-tool-set(s st)
+  s =: ed-assets-pick-prefab(s ui)
+  s =: ed-assets-field-edits(s ui)
+  d =: ed-assets-drop(s ui lay)
+  n =: ed-assets-new-clicked(d.0 ui)
+  sv =: ed-assets-save(n.0 ui)
+  s =: sv.0
+  st =: ed-tool-state(s)
+  name =: get(st "prefab")
+  changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
+  show =: if(changed ed-assets-show(s name get(st "draft")) [])
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) d.1 n.1 sv.1 show)))
+
+# The listing, the atlases, and saved prefabs. Returns [s effects].
+defn ed-assets-answers(s in):
+  st =: ed-tool-state(s)
+  listed =: fs-answer(in "as-list")
+  files =: if(listed ed-assets-files-of(fs-entries(in "as-list")) nil)
+  st =: if(listed merge(st {"files" files "pending" false "atlases" {}}) st)
+  reads =: mapv(\(fs-read(str("as-atlas/" get(_ "stem")) str("assets/" get(_ "name")) "json")) filter(\(get(_ "kind") == "atlas") (files || [])))
+  atl =: filter(\(clojure::string/starts-with?(str(key(_)) "as-atlas/")) get(in "fs" {}))
+  st =: reduce(fn([st a] assoc-in(st ["atlases" subs(key(a) 9)] get(val(a) "data"))) st atl)
+  s =: ed-tool-set(s st)
+  =>: vector(ed-assets-on-saved(ed-assets-on-new(s in) in) reads)
+
+defn ed-assets-on-saved(s in):
+  st =: ed-tool-state(s)
+  sv =: get(st "saving")
+  cond:
+    fs-error(in "as-save"): assoc(s "msg" str("not saved - " fs-error(in "as-save")))
+    (fs-ok?(in "as-save") && sv):
+      s2 =: ed-tool-set(assoc-in(s ["prefabs" sv.0] sv.1) dissoc(st "saving"))
+      =>: assoc(s2 "msg" str("saved prefabs/" sv.0 ".yaml"))
+    else: s
+
+defn ed-assets-on-new(s in):
+  if fs-error(in "as-new-file"): assoc(s "msg" str("prefab not written - " fs-error(in "as-new-file"))) s
+
+# A click on a prefab opens it, unless the open one has unsaved changes.
+defn ed-assets-pick-prefab(s ui):
+  st =: ed-tool-state(s)
+  name =: first(ui-value(ui "as-prefabs" []))
+  cond:
+    not(ui-changed?(ui "as-prefabs")): s
+    (nil?(name) || (name == get(st "prefab"))): s
+    ed-assets-dirty?(s st): assoc(s "msg" "save or revert the prefab before opening another")
+    else: ed-tool-set(s merge(st {"prefab" name "draft" get(get(s "prefabs" {}) name) "tags-draft" nil}))
+
+defn ed-assets-put(d k v): if(nil?(v) dissoc(d k) assoc(d k v))
+
+defn ed-assets-field-edits(s ui):
+  st =: ed-tool-state(s)
+  d =: get(st "draft")
+  if (get(st "prefab") && map?(d)):
+    then:
+      d =: if(ui-changed?(ui "pf-rot") ed-assets-put(d "rot" ui-value(ui "pf-rot" 0)) d)
+      d =: if(ui-changed?(ui "pf-scale") ed-assets-put(d "scale" ui-value(ui "pf-scale" 1)) d)
+      d =: if((ui-changed?(ui "pf-color") && map?(get(d "look"))) assoc-in(d ["look" "color"] ui-value(ui "pf-color" nil)) d)
+      tags? =: ui-submitted?(ui "pf-tags")
+      d =: if(tags? ed-assets-put(d "tags" ed-parse-tags(ui-value(ui "pf-tags" ""))) d)
+      st =: if(ui-changed?(ui "pf-tags") assoc(st "tags-draft" ui-value(ui "pf-tags" "")) st)
+      st =: if(tags? assoc(st "tags-draft" nil) st)
+      st =: if(ui-clicked?(ui "pf-revert") merge(st {"tags-draft" nil}) st)
+      d =: if(ui-clicked?(ui "pf-revert") get(get(s "prefabs" {}) get(st "prefab")) d)
+      =>: ed-tool-set(s assoc(st "draft" d))
+    else: s
+
+defn ed-assets-save(s ui):
+  st =: ed-tool-state(s)
+  name =: get(st "prefab")
+  if (ui-clicked?(ui "pf-save") && ed-assets-dirty?(s st)):
+    then: vector(merge(ed-tool-set(s assoc(st "saving" vector(name get(st "draft")))) {"msg" "saving..."}) vector(fs-write("as-save" str("prefabs/" name ".yaml") get(st "draft"))))
+    else: vector(s [])
+
+# Things dropped on the view: entities made from them, at the mouse (a few
+# pixels apart when there are several), as one undo step, the last selected.
+defn ed-assets-drop(s ui lay):
+  d =: ui-dropped(ui "as-drop")
+  st =: ed-tool-state(s)
+  if (d && s.hist):
+    then:
+      g =: ed-to-game(s lay.view vector(get(d "x") get(d "y")))
+      grid =: if(s.snap 8 nil)
+      at =: \(vector(ed-snap(grid (g.0 + (16 * _))) ed-snap(grid (g.1 + (16 * _)))))
+      prefabs =: get(s "prefabs" {})
+      ents =:
+        if (get(d "from") == "as-prefabs"):
+          then: map(\(ed-sized(prefabs hash-map("id" _ "prefab" _ "pos" [0 0]))) get(d "items"))
+          else: keep(\(ed-assets-entity(_ [0 0])) keep(partial(ed-assets-item st) get(d "items")))
+      placed =: map-indexed(\(if(ed-pos2?(get(_2 "pos")) assoc(_2 "pos" at(_1)) _2)) ents)
+      res =: reduce(fn([acc e] ed-add(s.scene acc.0 e)) vector(ed-doc(s) nil) placed)
+      =>: vector(if(res.1 assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) s) [])
+    else: vector(s [])
+
+# New from selected, unless the open prefab has unsaved changes (they would
+# be lost, and the game would keep showing them).
+defn ed-assets-new-clicked(s ui):
+  cond:
+    not(ui-clicked?(ui "as-new")): vector(s [])
+    ed-assets-dirty?(s ed-tool-state(s)): vector(assoc(s "msg" "save or revert the prefab before making another") [])
+    else: ed-assets-new-prefab(s)
+
+# A new prefab from the selected entity: write prefabs/<name>.yaml, and the
+# entity keeps only its id, place and the prefab (one undo step).
+defn ed-assets-new-prefab(s):
+  doc =: ed-doc(s)
+  e =: s.sel && doc && ed-entity(s.scene doc s.sel)
+  if e:
+    then:
+      name =: ed-assets-fresh-prefab(s s.sel)
+      data =: ed-assets-prefab-of(s e)
+      kept =: merge(select-keys(e ["id" "pos" "rot" "scale"]) {"prefab" name})
+      doc2 =: ed-change(s.scene doc s.sel constantly(kept))
+      s =: merge(s {"prefabs" assoc(get(s "prefabs" {}) name data) "prefab-names" vec(sort(conj(get(s "prefab-names" []) name)))})
+      st =: merge(ed-tool-state(s) {"tab" 1 "prefab" name "draft" data "tags-draft" nil})
+      s =: assoc(ed-tool-set(ed-edit(s doc2 str("Make prefab " name) nil) st) "msg" str("made prefabs/" name ".yaml"))
+      =>: vector(s vec(concat([fs-write("as-new-file" str("prefabs/" name ".yaml") data)] ed-assets-show(s name data))))
+    else: vector(s [])

@@ -1,0 +1,109 @@
+!ys-0
+# The Assets tool (src/53-assets.ys): the browser of assets/ and prefabs/,
+# dropping things into the view, and prefab editing.
+
+doc =::
+  entities:
+  - {id: crate1, pos: [10, 20], look: {rect: [26, 26], color: '#b07a45'}, body: {shape: box, size: [26, 26]}, rot: 0.5}
+  - {id: b, pos: [50, 50]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: [{name: stone.yaml, dir: false, size: 10}]}}}
+
+assets =::
+  fs:
+    as-list:
+      entries:
+      - {name: crate.obj, dir: false, size: 10}
+      - {name: hit.wav, dir: false, size: 10}
+      - {name: outfit-OFL.txt, dir: false, size: 10}
+      - {name: outfit.ttf, dir: false, size: 10}
+      - {name: sub, dir: true, size: 0}
+      - {name: tiles.atlas.json, dir: false, size: 10}
+      - {name: tiles.png, dir: false, size: 10}
+
+atlas =:: {fs: {as-atlas/tiles: {data: {regions: {wall: [16, 0, 16, 16], hero: {rect: [0, 0, 16, 16], pivot: [0.5, 1]}}}}}}
+
+defn fs-of(fx kind): filter(\(get(_ "fs") == kind) fx)
+
+# A ui whose frame reported these events.
+defn with-events(s evs): assoc(s.ui "events" evs)
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "prefab:stone" {"data" {"body" {"type" "fixed"} "look" {"color" "#3a4157"}}}}})
+tool =: assoc(s2 "tool" "assets")
+asked =: test-effects(tool {})
+t1 =: test-step(tool {})
+lists =: fs-of(test-effects(t1 assets) "read")
+t2 =: test-step(test-step(t1 assets) atlas)
+items =: ed-assets-items(ed-tool-state(t2))
+ids =: mapv(\(get(_ "id")) items)
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+lay =: ed-layout(t2.screen.0 t2.screen.1)
+mid =: ed-from-game(t2 lay.view [100 80])
+
+# Dropping the wall region and the image at the same place.
+drop =: \(ed-assets-drop(t2 with-events(t2 [{"id" "as-drop" "type" "drop" "value" {"from" _ "items" _2 "x" mid.0 "y" mid.1}}]) lay).0)
+dropped =: drop("as-grid" ["region:tiles:wall" "image:tiles"])
+ents =: ed-ents(ed-doc(dropped))
+wall =: ed-entity(dropped.scene ed-doc(dropped) "wall")
+img =: ed-entity(dropped.scene ed-doc(dropped) "tiles")
+sound =: drop("as-grid" ["sound:hit"])
+stone =: drop("as-prefabs" ["stone"])
+
+# A new prefab from crate1.
+picked =: assoc(t2 "sel" "crate1")
+made =: ed-assets-new-prefab(picked)
+made-e =: ed-entity(made.0.scene ed-doc(made.0) "crate1")
+made-st =: ed-tool-state(made.0)
+
+# Editing it: the colour and the tags, then Save.
+ed1 =: ed-assets-field-edits(made.0 assoc(with-events(made.0 [{"id" "pf-color" "type" "change"} {"id" "pf-tags" "type" "submit"}]) "values" {"pf-color" "#ff0000" "pf-tags" "box, heavy"}))
+draft =: get(ed-tool-state(ed1) "draft")
+saving =: ed-assets-save(ed1 with-events(ed1 [{"id" "pf-save" "type" "click"}]))
+saved =: ed-assets-on-saved(saving.0 {"fs" {"as-save" {"ok" true}}})
+blocked =: ed-assets-new-clicked(assoc(ed1 "sel" "b") with-events(ed1 [{"id" "as-new" "type" "click"}]))
+reverted =: ed-assets-field-edits(ed1 with-events(ed1 [{"id" "pf-revert" "type" "click"}]))
+
+# The game sees an edited prefab: a restart while editing, a live edit while playing.
+shown =: ed-assets-show(t2 "stone" {"look" {"color" "#fff"}})
+shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#fff"}})
+
+=>: check(
+  expect("the tool is in the Tool menu" some(\(_ == "assets") ED-TOOLS) true)
+  expect("it lists assets/ when it opens" map(\(get(_ "path")) fs-of(asked "list")) ["assets"])
+  expect("and only once" count(fs-of(test-effects(t1 {}) "list")) 0)
+  expect("then reads the atlases" map(\(get(_ "path")) lists) ["assets/tiles.atlas.json"])
+  expect("thumbnails, the image, its regions, mesh, font, sound" ids ["mesh:crate" "sound:hit" "font:outfit" "image:tiles" "region:tiles:hero" "region:tiles:wall"])
+  expect("pictures come from the game's folder" get(ed-assets-item(ed-tool-state(t2) "image:tiles") "image") host-asset(GAME "tiles"))
+  expect("its panel shows" contains?(texts(t2) "Files") true)
+  expect("the inspector is gone" contains?(texts(t2) "Inspector") false)
+  expect("a drop adds both, one undo step" count(ents) 4)
+  expect("at the mouse" get(wall "pos") [100 80])
+  expect("the next one a little apart" get(img "pos") [116 96])
+  expect("the region's look" get(wall "look") {"sprite" "tiles" "region" "wall" "pivot" [0.5 0.5]})
+  expect("the image's look" get(img "look") {"sprite" "tiles" "pivot" [0.5 0.5]})
+  expect("a region's own pivot is kept" get(ed-assets-entity(ed-assets-item(ed-tool-state(t2) "region:tiles:hero") [0 0]) "look") {"sprite" "tiles" "region" "hero"})
+  expect("the last one is selected" dropped.sel "tiles")
+  expect("undo takes the drop back" count(ed-ents(undo-doc(undo-undo(dropped.hist)))) 2)
+  expect("sounds add nothing" count(ed-ents(ed-doc(sound))) 2)
+  expect("a sound alone can't be dropped" ed-assets-droppable?({"from" "as-grid" "items" ["sound:hit"]}) false)
+  expect("a prefab drops as an entity using it" select-keys(ed-entity(stone.scene ed-doc(stone) "stone") ["prefab" "pos"]) {"prefab" "stone" "pos" [100 80]})
+  expect("new prefab name from the id" made-st.prefab "crate")
+  expect("it holds the entity's look and body" get(made-st "draft") {"look" {"rect" [26 26] "color" "#b07a45"} "body" {"shape" "box" "size" [26 26]}})
+  expect("the entity now uses it" made-e {"id" "crate1" "pos" [10 20] "rot" 0.5 "prefab" "crate"})
+  expect("it is written" map(\(get(_ "path")) fs-of(made.1 "write")) ["prefabs/crate.yaml"])
+  expect("and listed" made.0.prefab-names ["crate" "stone"])
+  expect("and shown in the game" boolean(some(\(get(_ "game") == "restart") made.1)) true)
+  expect("a second one gets a fresh name" ed-assets-fresh-prefab(made.0 "crate1") "crate2")
+  expect("editing the colour" get-in(draft ["look" "color"]) "#ff0000")
+  expect("and the tags" get(draft "tags") ["box" "heavy"])
+  expect("it is unsaved" ed-assets-dirty?(ed1 ed-tool-state(ed1)) true)
+  expect("save writes it" map(\(get(_ "path")) fs-of(saving.1 "write")) ["prefabs/crate.yaml"])
+  expect("saved" ed-assets-dirty?(saved ed-tool-state(saved)) false)
+  expect("new from selected waits for a save or revert" [get(ed-tool-state(blocked.0) "draft") blocked.1] [draft []])
+  expect("revert goes back" get(ed-tool-state(reverted) "draft") get(made-st "draft"))
+  expect("edit mode restarts with the prefab" get-in(first(shown) ["prefabs" "stone"]) {"look" {"color" "#fff"}})
+  expect("and the scene" contains?(get(first(shown) "scenes") "level") true)
+  expect("play mode sends a live edit" get-in(first(shown-play) ["edit" "prefabs" "stone"]) {"look" {"color" "#fff"}})
+  )
