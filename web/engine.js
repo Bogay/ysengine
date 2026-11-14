@@ -375,10 +375,11 @@ export class Game {
   netProblem() {
     const n = this.net;
     if (!n) return null;
-    if (n.gone) return n.gone;
+    // "[net] " gives it the online heading in the GPU renderer's overlay.
+    if (n.gone) return `[net] ${n.gone}`;
     if (n.stalledAt == null || performance.now() - n.stalledAt < 500) return null;
     const who = n.lock.waitingFor().map((p) => p + 1).join(', ');
-    return `waiting for player ${who} (${((performance.now() - n.stalledAt) / 1000).toFixed(0)} s)`;
+    return `[net] waiting for player ${who} (${((performance.now() - n.stalledAt) / 1000).toFixed(0)} s)`;
   }
 
   /** One network tick, if every player's input for it is here: send ours
@@ -403,7 +404,7 @@ export class Game {
     if (rate === 0 && !players.some(net.hasEdge)) return true;
     const dt = rate > 0 ? 1 / rate : 0;
     await this.exclusive(async () => {
-      await this.step('engine-tick', [{ dt, tick: this.tick, players }], 'update');
+      await this.step('engine-tick', [{ dt, players, tick: this.tick }], 'update');
       if (!this.error) this.tick++;
     });
     return true;
@@ -794,7 +795,7 @@ export class Game {
     ctx.fillStyle = '#ff8080';
     ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
     ctx.textBaseline = 'top';
-    const lines = msg.split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
+    const lines = msg.replace(/^\[net\] /, '').split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
     lines.slice(0, 30).forEach((l, i) => ctx.fillText(l, 12, 12 + i * 16));
   }
 }

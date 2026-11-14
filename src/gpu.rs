@@ -1194,7 +1194,13 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     let (w, h) = (logical.0 as f32, logical.1 as f32);
     let size = if w >= 640.0 { 2.0 } else { 1.0 };
     let cols = ((w - 32.0) / (8.0 * size)) as usize;
-    let mut lines = vec!["YS ERROR - fix main.ys and save".to_string(), String::new()];
+    // Online play's problems (a player left, waiting for input) are not the
+    // game's fault: they come as "[net] ..." and get their own heading.
+    let (head, msg) = match msg.strip_prefix("[net] ") {
+        Some(m) => ("ONLINE GAME", m),
+        None => ("YS ERROR - fix main.ys and save", msg),
+    };
+    let mut lines = vec![head.to_string(), String::new()];
     for l in msg.lines() {
         let chars: Vec<char> = l.chars().collect();
         for chunk in chars.chunks(cols.max(10)) {
