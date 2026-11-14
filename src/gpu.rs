@@ -1255,7 +1255,7 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     } else if let Some(m) = msg.strip_prefix("[scene] ") {
         ("SCENE ERROR - fix the file and save", m)
     } else {
-        ("YS ERROR - fix main.ys and save", msg)
+        ("YS ERROR - fix the code and save", msg)
     };
     let mut lines = vec![head.to_string(), String::new()];
     for l in msg.lines() {

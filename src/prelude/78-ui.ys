@@ -48,19 +48,24 @@ defn ui-begin(ui in):
   ui-impl-navigate: ui
 
 defn ui-impl-start(ui):
-  merge: ui hash-map("draw" vector() "events" vector() "values" hash-map() "next-order" vector() "claimed" false "navved" false)
+  merge: ui hash-map("draw" vector() "overlay" vector() "next-blocks" vector() "effects" vector() "next-cursor" nil "events" vector() "values" hash-map() "next-order" vector() "claimed" false "navved" false)
 
 # End a frame: remember the widget order for keyboard focus, drop the focus
-# when the mouse pressed outside every widget, and let go of a drag.
+# when the mouse pressed outside every widget (and every popup), and let go
+# of a drag.
 defn ui-end(ui):
   m =: ui-impl-mouse(ui)
-  ui =: if((get(m "pressed") && not(get(ui "claimed"))) assoc(ui "focus" nil) ui)
+  in-popup =: ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y"))
+  ui =: if((get(m "pressed") && not(get(ui "claimed") || in-popup)) assoc(ui "focus" nil) ui)
   ui =: if(get(m "down") ui assoc(ui "active" nil))
-  ui =: assoc(ui "order" get(ui "next-order") "last-mouse" vector(get(m "x") get(m "y")))
-  dissoc: ui "in" "next-order" "claimed" "navved"
+  ui =: assoc(ui "order" get(ui "next-order") "blocks" get(ui "next-blocks") "last-mouse" vector(get(m "x") get(m "y")))
+  cur =: get(ui "next-cursor") || "default"
+  ui =: if((cur == get(ui "cursor" "default")) ui ui-effect(assoc(ui "cursor" cur) hash-map("cursor" cur)))
+  dissoc: ui "in" "next-order" "next-blocks" "next-cursor" "claimed" "navved"
 
-# The draw commands of the last frame, to add to view.
-defn ui-view(ui): get(ui "draw") || vector()
+# The draw commands of the last frame, to add to view: the widgets in the
+# order they were called, then the overlays (open popups) on top.
+defn ui-view(ui): into(vec(get(ui "draw") || vector()) get(ui "overlay"))
 
 # ---- reading results ----
 
@@ -111,7 +116,8 @@ defn ui-impl-focus-kind(ui):
   second: first(filter(fn([w] (first(w) == f)) get(ui "order")))
 
 # Move the focus with tab / shift-tab or the next / prev actions. A focused
-# menu keeps up and down for itself, so only tab leaves it.
+# widget of kind "menu" (menus, open dropdowns, text areas) keeps up and down
+# for itself, so only tab leaves it.
 defn ui-impl-navigate(ui):
   ids =: mapv(first get(ui "order"))
   kind =: ui-impl-focus-kind(ui)
@@ -145,7 +151,7 @@ defn ui-impl-inside?(r x y):
 defn ui-impl-widget(ui id kind r opts):
   m =: ui-impl-mouse(ui)
   off =: get(opts "disabled")
-  over =: not(off) && ui-impl-inside?(r get(m "x") get(m "y"))
+  over =: not(off) && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
   press =: over && get(m "pressed")
   ui =: if(off ui update-in(ui ["next-order"] conj vector(id kind)))
   ui =: if(press assoc(ui "active" id "focus" id "claimed" true) ui)
@@ -396,3 +402,39 @@ defn ui-label:
 # Add your own draw commands to the ui, in order with the widgets.
 defn ui-draw(ui & cmds):
   update-in: ui ["draw"] into cmds
+
+# ---- effects ----
+
+# Ask for an effect, such as {"copy" text}. Return ui-effects(ui) from update
+# with fx to perform them.
+defn ui-effect(ui e):
+  update-in: ui ["effects"] conj e
+
+# Ask for the mouse cursor shape name (as the cursor effect takes it) for
+# this frame; the last call wins, and no call means "default". ui-end turns a
+# change into a {"cursor" name} effect.
+defn ui-cursor(ui name): assoc(ui "next-cursor" name)
+
+# The effects the widgets asked for this frame.
+defn ui-effects(ui): get(ui "effects") || vector()
+
+# ---- popups ----
+
+# Draw commands drawn after every widget of the frame (popups, tooltips).
+defn ui-overlay(ui & cmds):
+  update-in: ui ["overlay"] into cmds
+
+# Mark rect r as a popup owned by id for the next frame: there the mouse
+# only reaches widget id and widgets whose id starts with id + "/", and a
+# press inside it doesn't drop the focus. Call it every frame the popup is
+# open.
+defn ui-block(ui id r):
+  update-in: ui ["next-blocks"] conj vector(id r)
+
+defn ui-impl-in-block?(blocks x y):
+  boolean: some(fn([b] ui-impl-inside?(b.1 x y)) blocks)
+
+# True when x, y is inside a popup of the last frame that id doesn't own.
+defn ui-impl-blocked?(ui id x y):
+  ok =: fn([o] ((id == o) || clojure::string/starts-with?(str(id) str(o "/"))))
+  boolean: some(fn([b] (not(ok(b.0)) && ui-impl-inside?(b.1 x y))) get(ui "blocks"))

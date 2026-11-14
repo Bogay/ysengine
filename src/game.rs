@@ -47,6 +47,10 @@ pub struct Config {
     pub zoom: f64,
     /// The relay whose lobby the game starts in (`--relay` wins).
     pub relay: Option<String>,
+    /// `wake: [mouse-move]`: a turn-based game also updates when the mouse
+    /// moves (once a frame at most) or a mouse button is let go. (`resize`
+    /// is accepted too; a resize always wakes a resizable game.)
+    pub wake_mouse: bool,
 }
 
 impl Config {
@@ -72,15 +76,37 @@ impl Config {
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
+            wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
         }
     }
+}
+
+/// The names in config `wake`, saying once which ones are unknown.
+fn wake_list(v: Option<&Value>) -> Vec<&str> {
+    let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    for n in &names {
+        if !matches!(*n, "mouse-move" | "resize") {
+            eprintln!("config: unknown wake {n:?} (use mouse-move or resize)");
+        }
+    }
+    names
+}
+
+/// The rate a `{"tick-rate" n}` effect asks for, if it is one.
+pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
+    let n = e.get("tick-rate")?;
+    Some(n.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0 && *n <= 1000.0).map(|n| n as u32))
 }
 
 pub struct Game {
     ys: Ys,
     pub dir: PathBuf,
-    main_path: PathBuf,
-    mtime: Option<SystemTime>,
+    /// The game's source files and their modification times when last
+    /// loaded (see `sources`), to notice edits for hot reload.
+    stamp: Vec<(PathBuf, Option<SystemTime>)>,
+    /// The stamp of the last load that compiled, to tell which files an
+    /// error without a line number may be in.
+    good_stamp: Vec<(PathBuf, Option<SystemTime>)>,
     pub config: Config,
     /// The state as last fetched from YS; None when it is stale or unknown.
     state_cache: Option<Value>,
@@ -128,6 +154,10 @@ pub struct Game {
     /// The last update's `pick` effects, answered in the next input as
     /// input.picks (see `answer_picks` in main.rs and draw::pick_view).
     pub picks: Vec<Value>,
+    /// The tick rate a `tick-rate` effect set, which outlasts a hot reload
+    /// (until the next init); `config_rate` is the one config() gives.
+    rate_override: Option<u32>,
+    config_rate: u32,
 }
 
 impl Game {
@@ -138,12 +168,11 @@ impl Game {
     /// Open a game for online play: init sees `net` as env.net.
     pub fn open_net(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
         let ys = Ys::open()?;
-        let main_path = dir.join("main.ys");
         let mut game = Game {
             ys,
             dir: dir.to_path_buf(),
-            main_path,
-            mtime: None,
+            stamp: Vec::new(),
+            good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
             state_cache: None,
             has_state: false,
@@ -168,6 +197,8 @@ impl Game {
             physics: Physics::default(),
             physics_history: physics::History::default(),
             picks: Vec::new(),
+            rate_override: None,
+            config_rate: 60,
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -176,12 +207,17 @@ impl Game {
         Ok(game)
     }
 
-    /// (Re)compile main.ys into the persistent YS runtime.
+    /// (Re)compile the game's sources (`src/*.ys`, then main.ys) into the
+    /// persistent YS runtime.
     fn load_source(&mut self) -> Result<()> {
-        let text = std::fs::read_to_string(&self.main_path)
-            .with_context(|| format!("reading {}", self.main_path.display()))?;
-        self.mtime = mtime(&self.main_path);
-        let body = strip_header(&text);
+        let files = sources(&self.dir);
+        self.stamp = stamp(&files);
+        let mut texts = Vec::new();
+        for p in &files {
+            let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            let name = p.strip_prefix(&self.dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+            texts.push((name, text));
+        }
         // Data files are read with the source, so editing one and then
         // restarting (or hot reloading before init) picks up the change.
         match save::read_data(&self.dir) {
@@ -194,15 +230,23 @@ impl Game {
         if !self.refresh_scenes() {
             return Ok(());
         }
-        // The YS header line + prelude come first; report game line numbers.
-        let offset = 1 + PRELUDE.lines().count() as i64;
-        let src = format!("!ys-0\n{PRELUDE}{body}\n{DRIVER}\n=>: nil\n");
+        // The YS header line + prelude come first, then the game's files;
+        // errors report each file's own line numbers.
+        let (body, map) = join_sources(1 + PRELUDE.lines().count() as i64, &texts);
+        let src = format!("!ys-0\n{PRELUDE}{body}{DRIVER}\n=>: nil\n");
         match self.ys.eval(&src) {
             Ok(_) => {
                 self.error = None;
+                self.good_stamp = self.stamp.clone();
                 let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
                 match cfg {
-                    Ok(v) => self.config = Config::from_json(&v),
+                    Ok(v) => {
+                        self.config = Config::from_json(&v);
+                        self.config_rate = self.config.tick_rate;
+                        if let Some(r) = self.rate_override {
+                            self.config.tick_rate = r;
+                        }
+                    }
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
                 match self.ys.eval("!ys-0\n=>: deref(engine-shaders)\n") {
@@ -211,9 +255,34 @@ impl Game {
                 }
                 self.load_font_metrics();
             }
-            Err(e) => self.error = Some(fix_lines(&e.0, offset)),
+            Err(e) => self.error = Some(self.place_error(&e.0, &map, &texts)),
         }
         Ok(())
+    }
+
+    /// Name the file a load error is in. Most errors carry a line number in
+    /// the joined source; some (an unclosed paren) don't. Then each file
+    /// changed since the last good load is compiled alone, in load order,
+    /// and the first that fails is the one. (A file that compiles is
+    /// evaluated by that, which a successful reload would do anyway.)
+    fn place_error(&self, msg: &str, map: &SourceMap, texts: &[(String, String)]) -> String {
+        let fixed = map.fix(msg);
+        if texts.len() < 2 || map.has_position(msg) {
+            return fixed;
+        }
+        let changed = |name: &str| {
+            let path = self.dir.join(name);
+            let now = self.stamp.iter().find(|(p, _)| *p == path);
+            let then = self.good_stamp.iter().find(|(p, _)| *p == path);
+            now.is_none() || now != then
+        };
+        for (name, text) in texts.iter().filter(|(n, _)| changed(n)) {
+            let (body, one) = join_sources(1, std::slice::from_ref(&(name.clone(), text.clone())));
+            if let Err(e) = self.ys.eval(&format!("!ys-0\n{body}=>: nil\n")) {
+                return one.fix(&e.0).replacen("main.ys: ", &format!("{name}: "), 1);
+            }
+        }
+        fixed
     }
 
     /// Hand the metrics of the fonts in `assets/` to the prelude, for
@@ -262,6 +331,9 @@ impl Game {
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         self.physics.reset();
         self.picks.clear();
+        if self.rate_override.take().is_some() {
+            self.config.tick_rate = self.config_rate;
+        }
         match self.run_step(&src, "init") {
             // Only save and physics effects are honoured from init (the web
             // build applies all of them; saves and physics must match so
@@ -272,6 +344,26 @@ impl Game {
             }
             Err(e) => self.error = Some(e.0),
         }
+    }
+
+    /// Take `tick-rate` effects out of fx and change the rate (0 is
+    /// turn-based). The next update's dt follows it; recordings keep working
+    /// because each input carries its dt.
+    fn apply_tick_rate(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        fx.into_iter()
+            .filter(|e| match tick_rate_effect(e) {
+                None => true,
+                Some(Some(r)) => {
+                    self.rate_override = Some(r);
+                    self.config.tick_rate = r;
+                    false
+                }
+                Some(None) => {
+                    eprintln!("tick-rate wants a whole number from 0 to 1000: {e}");
+                    false
+                }
+            })
+            .collect()
     }
 
     /// Run one update. Returns the effects the game asked for.
@@ -305,6 +397,7 @@ impl Game {
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.apply_saves(fx);
+                let fx = self.apply_tick_rate(fx);
                 let pfx = self.apply_physics(&fx);
                 if let Some(id) = keep {
                     self.kept_now(id);
@@ -403,7 +496,7 @@ impl Game {
         }
         if self.scene_error {
             // The source never finished loading: let poll_reload do it all.
-            self.mtime = None;
+            self.stamp.clear();
             return false;
         }
         self.refresh_scenes();
@@ -420,10 +513,11 @@ impl Game {
         self.scene_edit.take()
     }
 
-    /// Hot reload: if main.ys changed, recompile it and keep the current
-    /// state. Returns true when a reload happened.
+    /// Hot reload: if main.ys or a `src/*.ys` file changed (or one was
+    /// added or removed), recompile and keep the current state. Returns true
+    /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
-        if mtime(&self.main_path) == self.mtime {
+        if stamp(&sources(&self.dir)) == self.stamp {
             return false;
         }
         let had_state = self.has_state;
@@ -592,6 +686,82 @@ pub fn fix_lines(msg: &str, offset: i64) -> String {
     format!("main.ys: {out}")
 }
 
+/// The game's source files in load order: `src/*.ys` by file name, then
+/// main.ys. The prelude comes before them and the driver after.
+pub fn sources(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("src"))
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    files.retain(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys"));
+    files.sort();
+    files.push(dir.join("main.ys"));
+    files
+}
+
+fn stamp(files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
+    files.iter().map(|p| (p.clone(), mtime(p))).collect()
+}
+
+/// Where each game file sits in the joined source: (name, joined line of
+/// its first body line, body lines, header lines stripped before it).
+pub struct SourceMap(Vec<(String, i64, i64, i64)>);
+
+/// Join the game's files (name, text) without their `!ys` headers, the first
+/// starting at joined line `first`. Each body ends with a newline.
+pub fn join_sources(first: i64, files: &[(String, String)]) -> (String, SourceMap) {
+    let mut out = String::new();
+    let mut map = Vec::new();
+    let mut line = first + 1;
+    for (name, text) in files {
+        let body = strip_header(text);
+        let header = text.trim_start_matches('\u{feff}').lines().count() as i64 - body.lines().count() as i64;
+        let n = body.lines().count() as i64;
+        map.push((name.clone(), line, n, header.max(0)));
+        out.push_str(body);
+        if !body.ends_with('\n') {
+            out.push('\n');
+        }
+        line += n;
+    }
+    (out, SourceMap(map))
+}
+
+impl SourceMap {
+    /// Does the message have a line number inside one of the game's files?
+    pub fn has_position(&self, msg: &str) -> bool {
+        msg.match_indices('L').any(|(i, _)| {
+            let digits: String = msg[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().is_ok_and(|n| self.0.iter().any(|(_, s, len, _)| n >= *s && n < s + len))
+        })
+    }
+
+    /// Turn "L<n>" positions in a YS error into the line numbers of the file
+    /// they fall in, and name that file (the first one mentioned).
+    pub fn fix(&self, msg: &str) -> String {
+        let mut out = String::new();
+        let mut rest = msg;
+        let mut file: Option<&str> = None;
+        while let Some(i) = rest.find('L') {
+            out.push_str(&rest[..i + 1]);
+            rest = &rest[i + 1..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                let n: i64 = digits.parse().unwrap_or(0);
+                match self.0.iter().find(|(_, start, len, _)| n >= *start && n < start + len) {
+                    Some((name, start, _, header)) => {
+                        file.get_or_insert(name);
+                        out.push_str(&(n - start + 1 + header).to_string());
+                    }
+                    None => out.push_str(&digits),
+                }
+                rest = &rest[digits.len()..];
+            }
+        }
+        out.push_str(rest);
+        format!("{}: {out}", file.unwrap_or("main.ys"))
+    }
+}
+
 fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
@@ -628,6 +798,67 @@ mod tests {
         assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
         // Reset what this test defined, for tests that run after it.
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    #[test]
+    fn joined_sources_map_errors_to_their_files() {
+        let files = vec![
+            ("src/a.ys".to_string(), "!ys-0\nx: 1\ny: 2\n".to_string()),
+            ("src/b.ys".to_string(), "z: 3".to_string()),
+            ("main.ys".to_string(), "!ys-0\n\nw: 4\n".to_string()),
+        ];
+        let (body, map) = join_sources(10, &files);
+        assert_eq!(body, "x: 1\ny: 2\nz: 3\n\nw: 4\n");
+        // Joined lines 11-12 are a.ys 2-3, 13 is b.ys 1, 14-15 main.ys 2-3.
+        assert_eq!(map.fix("bad at L12.C1-L13.C2"), "src/a.ys: bad at L3.C1-L1.C2");
+        assert_eq!(map.fix("bad at L15.C4"), "main.ys: bad at L3.C4");
+        assert_eq!(map.fix("no position"), "main.ys: no position");
+    }
+
+    /// `src/*.ys` load before main.ys in name order; errors name their file;
+    /// editing one hot-reloads the game and keeps its state.
+    #[test]
+    fn games_can_have_several_files() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/a-base.ys"), "!ys-0\ndefn multi-base(): 40\n").unwrap();
+        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base() + 2\n").unwrap();
+        std::fs::write(dir.join("src/notes.txt"), "not code").unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" multi-more())\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        let names: Vec<String> = sources(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["a-base.ys", "b-more.ys", "main.ys"]);
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 42);
+
+        // A syntax error in a src file names it, with its own line number.
+        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n").unwrap();
+        assert!(game.poll_reload());
+        let e = game.error.clone().unwrap_or_default();
+        assert!(e.starts_with("src/b-more.ys: "), "{e}");
+        // Fixed: the state is kept and the new code runs.
+        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\ndefn multi-more(): multi-base() + 3\n").unwrap();
+        assert!(game.poll_reload());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["n"], 42);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 43);
+        // A new file is noticed too.
+        std::fs::write(dir.join("src/c-new.ys"), "!ys-0\ndefn multi-new(): 1\n").unwrap();
+        assert!(game.poll_reload());
+        assert!(!game.poll_reload());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Scene files reach init as env.scenes, and a change while the game
@@ -778,6 +1009,45 @@ mod tests {
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
         assert_eq!(game.state()["n"], 3);
+    }
+
+    /// A `tick-rate` effect changes the rate until the next init, through a
+    /// hot reload; config `wake` turns on mouse-move updates.
+    #[test]
+    fn tick_rate_effect_and_wake() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\n\
+             defn config()::\n  tick-rate: 0\n  wake: [mouse-move]\n\
+             defn init(env): hash-map()\n\
+             defn update(s in): fx(s hash-map(\"tick-rate\" get(in \"want\")))\n\
+             defn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.tick_rate, 0);
+        assert!(game.config.wake_mouse);
+        let fx = game.update(&json!({"dt": 0.0, "want": 30}));
+        assert!(fx.is_empty(), "{fx:?}");
+        assert_eq!(game.config.tick_rate, 30);
+        // A bad rate is reported and changes nothing.
+        game.update(&json!({"dt": 0.0, "want": -1}));
+        assert_eq!(game.config.tick_rate, 30);
+        game.mtime = None;
+        assert!(game.poll_reload());
+        assert_eq!(game.config.tick_rate, 30, "a hot reload keeps the rate");
+        game.update(&json!({"dt": 0.0, "want": 0}));
+        assert_eq!(game.config.tick_rate, 0);
+        game.update(&json!({"dt": 0.0, "want": 60}));
+        game.start();
+        assert_eq!(game.config.tick_rate, 0, "init goes back to config's rate");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Pick effects stay with the game until the next input answers them,
