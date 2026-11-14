@@ -25,6 +25,14 @@
       "ms": 6.768,
       "x_floor": 1.985
     },
+    "dominoes/load": {
+      "ms": 1448.35,
+      "x_floor": 438.48
+    },
+    "dominoes/tick": {
+      "ms": 7.95,
+      "x_floor": 2.41
+    },
     "glow/load": {
       "ms": 1587.878,
       "x_floor": 465.712
@@ -104,6 +112,14 @@
     "sprites/tick": {
       "ms": 5.932,
       "x_floor": 1.74
+    },
+    "tumble/load": {
+      "ms": 1728.63,
+      "x_floor": 523.34
+    },
+    "tumble/tick": {
+      "ms": 9.94,
+      "x_floor": 3.01
     },
     "typeset/load": {
       "ms": 1551.011,
