@@ -181,14 +181,15 @@ export class Game {
   async loadSources() {
     this.sources = [];
     try {
-      const r = await fetch(new URL('sources.json', this.gameUrl));
+      // no-cache: a hot reload (web/host.js) must see the files as saved.
+      const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
       if (!r.ok) {
         if (r.status !== 404) this.log(`sources.json: HTTP ${r.status} ${r.statusText}`);
         return;
       }
       const names = await r.json();
       this.sources = await Promise.all(names.map(async (name) => {
-        const f = await fetch(new URL(name, this.gameUrl));
+        const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
       }));
@@ -296,10 +297,12 @@ export class Game {
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
       this.error = fixLines(r.error, map);
+      this.loadFailed = true;   // a restart keeps this error (web/host.js)
       this.render();
       return false;
     }
     this.error = null;
+    this.loadFailed = false;
     this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     if (cfg.error) this.error = `config(): ${cfg.error}`;
@@ -667,6 +670,11 @@ export class Game {
     } catch (e) {
       input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
     }
+    // Code written (the editor's Code tool): hosted games hot reload, as a
+    // hosted game on the desktop notices its files changing.
+    const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
+      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    if (code && this.hosts.used) this.hosts.sourcesChanged();
   }
 
   async update(dt) {

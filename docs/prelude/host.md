@@ -34,7 +34,9 @@ Each names the game by an `id` you pick.
   `"seed"` (default: your game's seed). Opening an id again replaces it.
 - `host-restart(id [opts])` runs its `init` again, with new `"scenes"` /
   `"prefabs"` if `opts` has them (else the last ones). It stays paused or
-  playing.
+  playing. It runs the game's code as it is now on disk; if that has a YS
+  error, the error stays (`host-error`) and the game doesn't start until the
+  code is fixed.
 - `host-play(id)` and `host-pause(id)`. A playing game runs at its own tick
   rate, by your game's `dt`: one of your updates at 60 per second runs a
   30-per-second game every other time. Your game must be real time for this;

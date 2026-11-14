@@ -209,7 +209,8 @@ class HostedGame {
 
   get busy() { return this.waiting.length > 0; }
   get waited() { return this.busy ? performance.now() - this.waiting[0].at : 0; }
-  get patience() { return this.waiting[0]?.op === 'open' ? SLOW_OPEN_MS : SLOW_MS; }
+  // Opening and reloading compile the whole game, which takes a while.
+  get patience() { return ['open', 'reload'].includes(this.waiting[0]?.op) ? SLOW_OPEN_MS : SLOW_MS; }
   get stuck() { return this.busy && this.waited >= this.patience; }
 
   /** Run fn after the requests before it; the promise is for waiters. */
@@ -270,6 +271,20 @@ class HostedGame {
       this.error = e.message ?? String(e);
     }
     this.changed();
+  }
+
+  /** Hot reload: fetch its main.ys and src/*.ys again and load them,
+   *  keeping the state (src/host.rs polls the files for the same). */
+  reload() {
+    return this.send('reload', async () => {
+      const g = this.game;
+      if (!g) return;
+      const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);
+      const text = await r.text();
+      await g.loadSources();
+      await g.load(text, { keepState: true });
+    });
   }
 
   setOverrides(effect, old) {
@@ -361,6 +376,12 @@ export class Hosts {
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 
+  /** The hosting game wrote .ys files: every hosted game whose folder is
+   *  inside the hosting game's fs folder reloads its code. */
+  sourcesChanged() {
+    for (const h of this.games.values()) h.reload();
+  }
+
   /** {id: {size, scale}} for viewports(). */
   shapes() {
     return new Map([...this.games].map(([id, h]) => {
@@ -432,6 +453,8 @@ export class Hosts {
         if (!g) break;
         h.setOverrides(e, g.sceneOverrides);
         h.acc = 0; h.sceneEdit = null; h.held = null;
+        // A load error stays until the code is fixed (src/host.rs too).
+        if (g.loadFailed) break;
         g.error = null;
         await g.startNow(g.seed);
         break;
