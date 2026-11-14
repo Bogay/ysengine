@@ -1,0 +1,120 @@
+# The level of games/tumble. Edit it while the game runs and the change
+# shows up at once (see docs/prelude/scene.md, Live edits). R restarts
+# from this file.
+size: [640, 360]
+entities:
+# The hero is a character body; the game draws it and moves it.
+- id: hero
+  pos: [60, 300]
+  body: {type: character, shape: box, size: [16, 28]}
+- id: floor
+  prefab: stone
+  pos: [320, 350]
+  body: {size: [640, 20]}
+  look: {rect: [640, 20]}
+- id: wall-l
+  prefab: stone
+  pos: [5, 180]
+  body: {size: [10, 360]}
+  look: {rect: [10, 360]}
+- id: wall-r
+  prefab: stone
+  pos: [635, 180]
+  body: {size: [10, 360]}
+  look: {rect: [10, 360]}
+- id: ledge
+  prefab: stone
+  pos: [110, 220]
+  body: {size: [140, 12]}
+  look: {rect: [140, 12]}
+- id: post-a
+  prefab: stone
+  pos: [230, 300]
+  body: {size: [20, 80]}
+  look: {rect: [20, 80]}
+- id: post-b
+  prefab: stone
+  pos: [430, 300]
+  body: {size: [20, 80]}
+  look: {rect: [20, 80]}
+- id: ramp
+  pos: [500, 340]
+  body: {type: fixed, shape: poly, points: [[-60, 0], [60, 0], [60, -40]]}
+  look: {poly: [[-60, 0], [60, 0], [60, -40]], color: '#3a4157'}
+# The pendulum: a sensor pin and the bob hanging from it (the rod joint).
+- id: pin
+  pos: [560, 24]
+  body: {type: fixed, shape: ball, radius: 4, sensor: true}
+  look: {circle: 4, color: '#3a4157'}
+- id: bob
+  prefab: ball
+  pos: [460, 24]
+  body: {radius: 14}
+  look: {circle: 14, color: '#e05a6a'}
+- id: b1
+  prefab: ball
+  pos: [70, 200]
+  body: {radius: 10}
+  look: {circle: 10, color: '#5ab0e0'}
+- id: b2
+  prefab: ball
+  pos: [100, 200]
+  body: {radius: 10}
+  look: {circle: 10, color: '#5ae0a0'}
+- id: b3
+  prefab: ball
+  pos: [130, 200]
+  body: {radius: 10}
+  look: {circle: 10, color: '#e0d05a'}
+# The bridge between post-a and post-b.
+- id: plank0
+  prefab: plank
+  pos: [250, 262]
+- id: plank1
+  prefab: plank
+  pos: [270, 262]
+- id: plank2
+  prefab: plank
+  pos: [290, 262]
+- id: plank3
+  prefab: plank
+  pos: [310, 262]
+- id: plank4
+  prefab: plank
+  pos: [330, 262]
+- id: plank5
+  prefab: plank
+  pos: [350, 262]
+- id: plank6
+  prefab: plank
+  pos: [370, 262]
+- id: plank7
+  prefab: plank
+  pos: [390, 262]
+- id: plank8
+  prefab: plank
+  pos: [410, 262]
+- id: crate0
+  prefab: crate
+  pos: [600, 327]
+- id: crate1
+  prefab: crate
+  pos: [600, 301]
+- id: crate2
+  prefab: crate
+  pos: [600, 275]
+- id: crate3
+  prefab: crate
+  pos: [600, 249]
+joints:
+- {id: j-a, a: post-a, b: plank0, anchor-a: [10, -38], anchor-b: [-10, 0]}
+- {id: j-b, a: plank8, b: post-b, anchor-a: [10, 0], anchor-b: [-10, -38]}
+- {id: rod, a: pin, b: bob, anchor-b: [100, 0]}
+- {id: j0, a: plank0, b: plank1, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j1, a: plank1, b: plank2, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j2, a: plank2, b: plank3, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j3, a: plank3, b: plank4, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j4, a: plank4, b: plank5, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j5, a: plank5, b: plank6, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j6, a: plank6, b: plank7, anchor-a: [10, 0], anchor-b: [-10, 0]}
+- {id: j7, a: plank7, b: plank8, anchor-a: [10, 0], anchor-b: [-10, 0]}

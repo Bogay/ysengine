@@ -20,12 +20,9 @@ defn config()::
   tick-rate: 60
   background: '#0d1220'
 
-crates =::
-- [-3, 0.5, -2]
-- [2.5, 0.5, -3.5]
-- [3, 0.5, 2]
-- [-2, 0.5, 3]
-- [0, 0.5, -5.5]
+# The crates are entities in scenes/yard.yaml, tagged "crate"; their
+# positions come from the state, so editing the file moves them live.
+defn crates(s): map(\(get(_ "pos")) scene-find(s "crate"))
 
 defn crate-box(c): box3(c 1)
 
@@ -36,7 +33,7 @@ defn spawn-gem(s):
   r1 s1 =: roll(s)
   r2 s2 =: roll(s1)
   p =: vector((((r1 * 2) - 1) * (YARD - 1)) 0.6 (((r2 * 2) - 1) * (YARD - 1)))
-  blocked =: some(fn([c] sphere3-box3-hit?(p 0.8 crate-box(c))) crates)
+  blocked =: some(fn([c] sphere3-box3-hit?(p 0.8 crate-box(c))) crates(s))
   =>: if(blocked spawn-gem(s2) vector(p s2))
 
 defn add-gem(s):
@@ -45,7 +42,8 @@ defn add-gem(s):
 
 defn init(env):
   s0 =:: {"pos": [0, 0.5, 0], "yaw": 0, "score": 0, "gems": [], "t": 0, "flash": 0}
-  s1 =: assoc(s0 "seed" env.seed "cam" assoc(cam3-orbit([0 0.5 0] 0 0.6 9) "fov" 55))
+  s1 =: engine-split(scene-spawn(s0 scene-file(env "yard"))).0
+  s1 =: assoc(s1 "seed" env.seed "cam" assoc(cam3-orbit([0 0.5 0] 0 0.6 9) "fov" 55))
   =>: nth(iterate(add-gem s1) GEMS)
 
 defn axis(in neg-a neg-b pos-a pos-b):
@@ -58,7 +56,7 @@ defn walk(s in):
   right =: cam3-right(s.cam)
   dir =: v3-add(v3-scale(fwd axis(in "down" "s" "up" "w")) v3-scale(right axis(in "left" "a" "right" "d")))
   moved =: v3-add(s.pos v3-scale(v3-norm(dir) (SPEED * in.dt)))
-  pushed =: reduce(fn([p c] v3-add(p (box3-push(player-box(p) crate-box(c)) || [0 0 0]))) moved crates)
+  pushed =: reduce(fn([p c] v3-add(p (box3-push(player-box(p) crate-box(c)) || [0 0 0]))) moved crates(s))
   lim =: YARD - 0.4
   =>: vector(clamp(pushed.0 (0 - lim) lim) 0.5 clamp(pushed.2 (0 - lim) lim))
 
@@ -97,8 +95,6 @@ defn label-view(s):
   at =: near && cam3-project(s.cam v3-add(near [0 0.9 0]) W H)
   =>: if(at vector(hash-map("text" "nearest" "x" at.0 "y" (at.1 - 10) "size" 1 "align" "center" "color" "#c8fff0")) vector())
 
-defn crate-view(c): hash-map("mesh" "crate" "pos" c)
-
 defn sky-view(s)::
   rect: [0, 0, 640, 360]
   color: '#2b4a78'
@@ -127,4 +123,4 @@ defn hud-view(s)::
   color: '#a8b4d0'
 
 defn view(s):
-  vec: concat(vector(sky-view(s) s.cam) world-view(s) map(crate-view crates) map(partial(gem-view s) s.gems) label-view(s) hud-view(s))
+  vec: concat(vector(sky-view(s) s.cam) world-view(s) scene-draw(s) map(partial(gem-view s) s.gems) label-view(s) hud-view(s))

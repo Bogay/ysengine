@@ -1,0 +1,16 @@
+# Tumble tests: run with `gay-engine test games/tumble`.
+
+s0 =: test-init(1)
+level =: get(get(engine-env "scenes") "level")
+# The ledge is the fifth entity in scenes/level.yaml.
+r =: test-edit-update(s0 {"scenes" {"level" assoc-in(level ["entities" 4 "pos"] [200 150])}} {})
+ledge-fx =: filter(\(get(_ "id") == "ledge") r.1)
+
+=>: check(
+  expect("the scene file holds every body" count(s0.entities) 26)
+  expect("prefabs are merged" get-in(scene-entity(s0 "crate0") ["body" "density"]) 0.002)
+  expect("crates are dynamic" dynamic?(s0 "crate0") true)
+  expect("walls are not" dynamic?(s0 "floor") false)
+  expect("the hero is not" dynamic?(s0 "hero") false)
+  expect("an edit moves the ledge" get(scene-entity(r.0 "ledge") "pos") [200 150])
+  expect("and its body" get(first(ledge-fx) "pos") [200 150]))

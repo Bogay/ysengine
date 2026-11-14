@@ -1,0 +1,4 @@
+# Fixed level pieces: walls, posts and the ledge. Give each one its body size
+# and a look of the same size.
+body: {type: fixed, shape: box}
+look: {color: '#3a4157'}

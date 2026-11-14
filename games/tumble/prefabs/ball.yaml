@@ -1,0 +1,3 @@
+# Give each ball its radius in body and look.
+body: {shape: ball, density: 0.002, restitution: 0.5}
+tags: [ball]

@@ -8,6 +8,10 @@ missed =: test-step(s0 {"mouse" {"x" 2 "y" 2 "pressed" true}})
 # Start just in front of the first crate and walk into it.
 by-crate =: assoc(s0 "pos" [-3 0.5 -0.9] "gems" [])
 walked =: test-run(by-crate repeat(30 {"keys" ["w"]}))
+# Moving a crate in scenes/yard.yaml while the game runs moves it in the
+# state, so the walk is blocked where it is now.
+yard =: get(get(engine-env "scenes") "yard")
+edited =: test-edit(s0 {"scenes" {"yard" assoc-in(yard ["entities" 0 "pos"] [5 0.5 5])}})
 
 =>: check(
   expect("starts with every gem" count(s0.gems) 8)
@@ -16,4 +20,6 @@ walked =: test-run(by-crate repeat(30 {"keys" ["w"]}))
   expect("clicking the sky does nothing" missed.score 0)
   truthy("walking moves forward" neg? (walked.pos.2 + 0.9))
   truthy("the crate stops the walk" fn([z] (z >= -1.4)) walked.pos.2)
+  expect("an edited crate moves" first(crates(edited)) [5 0.5 5])
+  expect("the others stay" count(crates(edited)) 5)
   expect("view draws the scene" count(filter(fn([c] get(c "mesh")) test-view(s0))) (2 + 5 + 8)))

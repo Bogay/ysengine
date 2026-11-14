@@ -152,7 +152,9 @@ For drawing 2D bodies: `phys-rect(b w h)` is a `rect` command centred on the
 body and turned with it, `phys-circle(b r)` a circle, and `phys-spoke(b r)` a
 line from the centre that shows a ball rolling. Merge in `"color"` and the rest.
 The engine does not tell you a body's shape: keep what you need to draw it in
-your state when you add it (`games/tumble` keeps a `looks` map).
+your state when you add it. `games/tumble` keeps each body's `look` on its
+entity (from its scene file, or added when a crate is dropped); `scene-draw`
+draws looks like these for you.
 
 ## Joints
 
