@@ -62,6 +62,7 @@ ed1 =: ed-assets-field-edits(made.0 assoc(with-events(made.0 [{"id" "pf-color" "
 draft =: get(ed-tool-state(ed1) "draft")
 saving =: ed-assets-save(ed1 with-events(ed1 [{"id" "pf-save" "type" "click"}]))
 saved =: ed-assets-on-saved(saving.0 {"fs" {"as-save" {"ok" true}}})
+blocked =: ed-assets-new-clicked(assoc(ed1 "sel" "b") with-events(ed1 [{"id" "as-new" "type" "click"}]))
 reverted =: ed-assets-field-edits(ed1 with-events(ed1 [{"id" "pf-revert" "type" "click"}]))
 
 # The game sees an edited prefab: a restart while editing, a live edit while playing.
@@ -100,6 +101,7 @@ shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#
   expect("it is unsaved" ed-assets-dirty?(ed1 ed-tool-state(ed1)) true)
   expect("save writes it" map(\(get(_ "path")) fs-of(saving.1 "write")) ["prefabs/crate.yaml"])
   expect("saved" ed-assets-dirty?(saved ed-tool-state(saved)) false)
+  expect("new from selected waits for a save or revert" [get(ed-tool-state(blocked.0) "draft") blocked.1] [draft []])
   expect("revert goes back" get(ed-tool-state(reverted) "draft") get(made-st "draft"))
   expect("edit mode restarts with the prefab" get-in(first(shown) ["prefabs" "stone"]) {"look" {"color" "#fff"}})
   expect("and the scene" contains?(get(first(shown) "scenes") "level") true)

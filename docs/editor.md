@@ -67,7 +67,7 @@ still selects and moves things):
   below: rotation, scale, colour and tags, with what else it has listed
   under them. The game shows each change at once (with the scene as edited);
   **Save** writes `prefabs/<name>.yaml` and **Revert** goes back to the file.
-  Save or revert before opening another prefab.
+  Save or revert before opening another prefab or making a new one.
 - **New from selected** makes a prefab from the selected entity: everything
   it has but its id, position, rotation and scale (its own prefab's fields
   included) goes into `prefabs/<name>.yaml`, named after its id without the

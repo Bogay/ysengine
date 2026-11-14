@@ -258,7 +258,7 @@ defn ed-assets-edits(s ui in lay):
   s =: ed-assets-pick-prefab(s ui)
   s =: ed-assets-field-edits(s ui)
   d =: ed-assets-drop(s ui lay)
-  n =: if(ui-clicked?(ui "as-new") ed-assets-new-prefab(d.0) vector(d.0 []))
+  n =: ed-assets-new-clicked(d.0 ui)
   sv =: ed-assets-save(n.0 ui)
   s =: sv.0
   st =: ed-tool-state(s)
@@ -347,6 +347,14 @@ defn ed-assets-drop(s ui lay):
       res =: reduce(fn([acc e] ed-add(s.scene acc.0 e)) vector(ed-doc(s) nil) placed)
       =>: vector(if(res.1 assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) s) [])
     else: vector(s [])
+
+# New from selected, unless the open prefab has unsaved changes (they would
+# be lost, and the game would keep showing them).
+defn ed-assets-new-clicked(s ui):
+  cond:
+    not(ui-clicked?(ui "as-new")): vector(s [])
+    ed-assets-dirty?(s ed-tool-state(s)): vector(assoc(s "msg" "save or revert the prefab before making another") [])
+    else: ed-assets-new-prefab(s)
 
 # A new prefab from the selected entity: write prefabs/<name>.yaml, and the
 # entity keeps only its id, place and the prefab (one undo step).
