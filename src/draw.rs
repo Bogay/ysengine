@@ -14,6 +14,10 @@
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
 //!     draws its commands moved by (x, y), scaled by `scale` (a number or
 //!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
+//!     `clip: [x y w h]` (in the group's parent coordinates, like its x y)
+//!     keeps its commands inside the screen box of that rect; nested clips
+//!     intersect. A clipped group holding 3D commands gets its own 3D pass
+//!     (camera, light, depth) drawn into the clip rect.
 //!   {post: "shader", params: {...}}
 //!     after the frame is drawn, runs a `defshader` shader over all of it
 //!     (`sample(uv)` reads the frame). Several run in view order.
@@ -46,6 +50,8 @@ pub struct Batch {
     /// Values for the shader's parameters, in the order the shader lists them.
     pub params: [f32; MAX_PARAMS],
     pub verts: Vec<Vertex>,
+    /// Scissor box x0 y0 x1 y1 in logical pixels (None: the whole target).
+    pub clip: Option<[f32; 4]>,
 }
 
 pub const MAX_PARAMS: usize = 8;
@@ -240,7 +246,9 @@ pub struct Draw3d {
 }
 
 /// The 3D part of a view: drawn with a depth buffer, after the 2D commands
-/// that came before the first 3D command and before the rest.
+/// that came before the first 3D command and before the rest. The view's own
+/// scene covers the canvas; each `group` with `clip` that holds 3D commands
+/// has a scene of its own, drawn into its clip rect.
 #[derive(Clone, Debug, Default)]
 pub struct Scene3d {
     pub camera: crate::mesh::Camera,
@@ -248,6 +256,32 @@ pub struct Scene3d {
     pub draws: Vec<Draw3d>,
     /// How many 2D batches draw behind the 3D scene (None: no 3D command).
     pub split: Option<usize>,
+    /// The clip rect x0 y0 x1 y1 in logical pixels (None: the whole canvas).
+    pub clip: Option<[f32; 4]>,
+    /// When it started among the view's scenes: scenes that split at the same
+    /// batch draw in this order.
+    pub order: u32,
+}
+
+impl Scene3d {
+    /// The camera's view-projection on a canvas of `logical` size: over the
+    /// whole canvas, or with the aspect of the clip rect and squeezed into it.
+    pub fn view_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
+        let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
+        let Some([x0, y0, x1, y1]) = self.clip else { return self.camera.view_proj(w / h) };
+        let vp = self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3));
+        // Clip space -> the rect's part of the canvas's clip space (y up).
+        let (l, r) = (x0 / w * 2.0 - 1.0, x1 / w * 2.0 - 1.0);
+        let (t, b) = (1.0 - y0 / h * 2.0, 1.0 - y1 / h * 2.0);
+        #[rustfmt::skip]
+        let squeeze = [
+            (r - l) / 2.0, 0.0, 0.0, 0.0,
+            0.0, (t - b) / 2.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            (r + l) / 2.0, (t + b) / 2.0, 0.0, 1.0,
+        ];
+        crate::mesh::mul(&squeeze, &vp)
+    }
 }
 
 pub struct Builder<'a> {
@@ -268,15 +302,28 @@ pub struct Builder<'a> {
     /// full-screen pass run over the finished frame.
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
     pub scene: Scene3d,
+    /// The 3D scenes of clipped groups, in the order they started.
+    pub clipped: Vec<Scene3d>,
+    /// The current clip (x0 y0 x1 y1, logical pixels), from enclosing groups.
+    clip: Option<[f32; 4]>,
+    /// Where 3D commands go: None for the view's scene; inside a clipped
+    /// group, Some(the index of its scene in `clipped`, once it has one).
+    pass: Option<Option<usize>>,
+    /// The next 2D vertex starts a new batch (a 3D scene starts here).
+    cut: bool,
+    /// Counts 2D layers and 3D scenes in draw order (2D layers even, scenes
+    /// odd), to sort ids bottom first.
+    stage: u32,
     /// Where commands with an `id` were drawn, in draw order (Some: record
     /// them, see `record_ids`).
     ids: Option<Vec<IdRecord>>,
     /// Corners of the measured boxes of text and tilemaps (when recording
     /// ids), so a text's id covers its spaces and line gaps too.
     extra: Vec<[f32; 2]>,
-    /// Meshes with an id: (index in ids, mesh, model matrix). Projected once
-    /// the camera is known, in `take_ids`.
-    id_meshes: Vec<(usize, u32, crate::mesh::Mat4)>,
+    /// Meshes with an id: (index in ids, mesh, model matrix, scene: None for
+    /// the view's, else an index in `clipped`). Projected once the camera is
+    /// known, in `take_ids`.
+    id_meshes: Vec<(usize, u32, crate::mesh::Mat4, Option<usize>)>,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -290,8 +337,8 @@ pub struct IdShape {
 
 struct IdRecord {
     shape: IdShape,
-    /// 0: 2D behind the 3D scene, 1: a mesh, 2: 2D on top of the 3D scene.
-    layer: u8,
+    /// The `stage` it was drawn in: even for 2D, odd for a mesh (its scene's).
+    layer: u32,
     /// For meshes: depth (bigger is farther).
     depth: f32,
 }
@@ -350,6 +397,11 @@ impl<'a> Builder<'a> {
             scale: 1.0,
             posts: Vec::new(),
             scene: Scene3d::default(),
+            clipped: Vec::new(),
+            clip: None,
+            pass: None,
+            cut: false,
+            stage: 0,
             ids: None,
             extra: Vec::new(),
             id_meshes: Vec::new(),
@@ -367,10 +419,10 @@ impl<'a> Builder<'a> {
     pub fn take_ids(&mut self, logical: (u32, u32)) -> Vec<IdShape> {
         let Some(mut recs) = self.ids.take() else { return Vec::new() };
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
-        let vp = self.scene.camera.view_proj(w / h);
-        for (i, mesh, model) in std::mem::take(&mut self.id_meshes) {
+        for (i, mesh, model, pass) in std::mem::take(&mut self.id_meshes) {
             let Some((lo, hi)) = self.textures.mesh_bounds(mesh) else { continue };
-            let m = crate::mesh::mul(&vp, &model);
+            let scene = pass.map_or(&self.scene, |k| &self.clipped[k]);
+            let m = crate::mesh::mul(&scene.view_proj(logical), &model);
             let clip = |p: [f32; 3]| {
                 let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
                 let cw = c(3);
@@ -390,11 +442,11 @@ impl<'a> Builder<'a> {
             }
             let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
             recs[i].depth = clip(mid).map_or(f32::MAX, |q| q[2]);
-            recs[i].shape.hull = convex_hull(pts);
+            recs[i].shape.hull = clip_hull(convex_hull(pts), scene.clip);
         }
         // Stable: 2D keeps its draw order.
         recs.sort_by(|a, b| {
-            a.layer.cmp(&b.layer).then(if a.layer == 1 { b.depth.total_cmp(&a.depth) } else { std::cmp::Ordering::Equal })
+            a.layer.cmp(&b.layer).then(if a.layer % 2 == 1 { b.depth.total_cmp(&a.depth) } else { std::cmp::Ordering::Equal })
         });
         recs.into_iter().map(|r| r.shape).filter(|s| !s.hull.is_empty()).collect()
     }
@@ -423,11 +475,10 @@ impl<'a> Builder<'a> {
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params);
-        // 2D after the first 3D command starts a new batch: it draws on top.
-        if self.scene.split == Some(self.batches.len())
-            || self.batches.last().map(|b| (b.texture, b.shader, b.params)) != Some(key) {
-            self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new() });
+        let key = (texture, self.shader, self.params, self.clip);
+        // 2D after a 3D scene starts a new batch: it draws on top.
+        if std::mem::take(&mut self.cut) || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip)) != Some(key) {
+            self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new(), clip: self.clip });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -657,14 +708,16 @@ impl<'a> Builder<'a> {
             // Its shape is known once the camera is (see take_ids).
             return self.draw_command(cmd);
         }
-        let layer = if self.scene.split.is_some() { 2 } else { 0 };
+        let layer = self.stage;
+        // What it draws is cut to the clip, a clipped group's own included.
+        let clip = self.group_clip(cmd).ok().flatten().or(self.clip);
         let ids = self.ids.as_mut().unwrap();
         // The slot is taken before drawing, so a group comes below its children.
         let slot = ids.len();
         ids.push(IdRecord { shape: IdShape { id, hull: Vec::new() }, layer, depth: 0.0 });
         let mark = self.mark();
         let r = self.draw_command(cmd);
-        let hull = convex_hull(self.points_since(mark));
+        let hull = clip_hull(convex_hull(self.points_since(mark)), clip);
         if let Some(ids) = &mut self.ids {
             ids[slot].shape.hull = hull;
         }
@@ -674,8 +727,12 @@ impl<'a> Builder<'a> {
     fn draw_command(&mut self, cmd: &Value) -> Result<(), String> {
         if let Some(g) = cmd.get("group") {
             let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
-            let outer = self.xf;
+            let own = self.group_clip(cmd)?;
+            let (outer, outer_clip, outer_pass) = (self.xf, self.clip, self.pass);
             self.xf = compose(outer, group_transform(cmd));
+            if own.is_some() {
+                (self.clip, self.pass) = (own, Some(None));
+            }
             let mut problem = Ok(());
             for c in children {
                 if let Err(e) = self.command(c) {
@@ -684,13 +741,10 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            self.xf = outer;
+            (self.xf, self.clip, self.pass) = (outer, outer_clip, outer_pass);
             return problem;
         }
         if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(*k).is_some()) {
-            if self.scene.split.is_none() {
-                self.scene.split = Some(self.batches.len());
-            }
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
@@ -714,10 +768,55 @@ impl<'a> Builder<'a> {
         r.and(problem)
     }
 
+    /// The clip box (x0 y0 x1 y1, logical pixels) of a `group` with `clip`:
+    /// the screen box of its rect, within any enclosing clip. None without one.
+    fn group_clip(&self, cmd: &Value) -> Result<Option<[f32; 4]>, String> {
+        let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
+        let [x, y, w, h] = nums(Some(c))[..] else { return Err("group clip needs [x y w h]".into()) };
+        let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
+        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for [px, py] in pts {
+            b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
+        }
+        if let Some(o) = self.clip {
+            b = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
+        }
+        // An empty clip keeps its corner, so nothing draws.
+        Ok(Some([b[0], b[1], b[2].max(b[0]), b[3].max(b[1])]))
+    }
+
+    /// The scene 3D commands go to now (started here if it is new), and its
+    /// index in `clipped` (None: the view's own).
+    fn scene3d(&mut self) -> (&mut Scene3d, Option<usize>) {
+        let start = |b: &mut Self| {
+            b.cut = true;
+            b.stage += 2;
+            Scene3d { split: Some(b.batches.len()), clip: b.clip, order: b.stage - 1, ..Default::default() }
+        };
+        match self.pass {
+            None => {
+                if self.scene.split.is_none() {
+                    let s = start(self);
+                    (self.scene.split, self.scene.order) = (s.split, s.order);
+                }
+                (&mut self.scene, None)
+            }
+            Some(Some(k)) => (&mut self.clipped[k], Some(k)),
+            Some(None) => {
+                let s = start(self);
+                self.clipped.push(s);
+                let k = self.clipped.len() - 1;
+                self.pass = Some(Some(k));
+                (&mut self.clipped[k], Some(k))
+            }
+        }
+    }
+
     fn command3d(&mut self, cmd: &Value) -> Result<(), String> {
         use crate::mesh;
         if cmd.get("camera3d").is_some() {
-            self.scene.camera = mesh::Camera::parse(cmd)?;
+            let camera = mesh::Camera::parse(cmd)?;
+            self.scene3d().0.camera = camera;
         } else if let Some(dir) = cmd.get("light3d") {
             let d = mesh::Light::default();
             let lin3 = |v: Option<&Value>, d: [f32; 3]| match v {
@@ -729,23 +828,22 @@ impl<'a> Builder<'a> {
                 _ if dir.is_null() || dir == &Value::Bool(true) => d.dir,
                 _ => return Err("light3d needs a direction [x y z]".into()),
             };
-            self.scene.light = mesh::Light {
-                dir,
-                color: lin3(cmd.get("color"), d.color)?,
-                ambient: lin3(cmd.get("ambient"), d.ambient)?,
-            };
+            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)? };
+            self.scene3d().0.light = light;
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(Value::as_bool).unwrap_or(false);
             let id = self.textures.mesh(name)?;
+            let (scene, pass) = self.scene3d();
+            scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
+            let layer = scene.order;
             if let (Some(ids), Some(Value::String(name))) = (&mut self.ids, cmd.get("id")) {
-                self.id_meshes.push((ids.len(), id, model));
+                self.id_meshes.push((ids.len(), id, model, pass));
                 let shape = IdShape { id: name.clone(), hull: Vec::new() };
-                ids.push(IdRecord { shape, layer: 1, depth: 0.0 });
+                ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
-            self.scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
         }
         Ok(())
     }
@@ -912,6 +1010,41 @@ pub fn convex_hull(mut pts: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
         hull.pop();
     }
     hull
+}
+
+/// A convex hull cut to a clip box x0 y0 x1 y1 (None: as it is).
+pub fn clip_hull(hull: Vec<[f32; 2]>, clip: Option<[f32; 4]>) -> Vec<[f32; 2]> {
+    let Some([x0, y0, x1, y1]) = clip else { return hull };
+    if x1 <= x0 || y1 <= y0 {
+        return Vec::new();
+    }
+    // Sutherland-Hodgman against each edge; a dot or a segment (one or two
+    // points) goes through as a degenerate polygon.
+    let mut pts = hull;
+    for (axis, bound, keep_below) in [(0, x0, false), (0, x1, true), (1, y0, false), (1, y1, true)] {
+        if pts.is_empty() {
+            break;
+        }
+        let inside = |p: &[f32; 2]| if keep_below { p[axis] <= bound } else { p[axis] >= bound };
+        let cut = |a: [f32; 2], b: [f32; 2]| {
+            let t = (bound - a[axis]) / (b[axis] - a[axis]);
+            let mut p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+            p[axis] = bound;
+            p
+        };
+        let mut out = Vec::with_capacity(pts.len() + 2);
+        for i in 0..pts.len() {
+            let (prev, cur) = (pts[(i + pts.len() - 1) % pts.len()], pts[i]);
+            match (inside(&prev), inside(&cur)) {
+                (true, true) => out.push(cur),
+                (true, false) => out.push(cut(prev, cur)),
+                (false, true) => out.extend([cut(prev, cur), cur]),
+                (false, false) => {}
+            }
+        }
+        pts = out;
+    }
+    convex_hull(pts)
 }
 
 /// Is `p` inside (or on the edge of) a convex hull? A hull of one or two
@@ -1387,5 +1520,114 @@ mod tests {
         // middle; a cube behind the camera is never picked.
         assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
         assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
+    }
+
+    #[test]
+    fn clip_hulls() {
+        let sq = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let mut h = clip_hull(sq.clone(), Some([5.0, -5.0, 20.0, 5.0]));
+        h.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        assert_eq!(h, [[5.0, 0.0], [5.0, 5.0], [10.0, 0.0], [10.0, 5.0]]);
+        assert_eq!(clip_hull(sq.clone(), None), sq);
+        assert!(clip_hull(sq.clone(), Some([20.0, 20.0, 30.0, 30.0])).is_empty());
+        assert!(clip_hull(sq, Some([2.0, 2.0, 2.0, 8.0])).is_empty());
+        // A segment and a dot go through too.
+        assert_eq!(clip_hull(vec![[0.0, 5.0], [10.0, 5.0]], Some([2.0, 0.0, 4.0, 10.0])), [[2.0, 5.0], [4.0, 5.0]]);
+        assert_eq!(clip_hull(vec![[3.0, 3.0]], Some([0.0, 0.0, 4.0, 4.0])), [[3.0, 3.0]]);
+        assert!(clip_hull(vec![[5.0, 3.0]], Some([0.0, 0.0, 4.0, 4.0])).is_empty());
+    }
+
+    #[test]
+    fn group_clips() {
+        let mut t = NoTex;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
+        // The clip is in the group's parent space; nested clips intersect,
+        // and a rotated parent clips to the box around the turned rect.
+        let inner = json!({"group": [{"rect": [0, 0, 5, 5]}], "clip": [8, 0, 100, 100], "x": 3});
+        b.command(&json!({"group": [{"rect": [0, 0, 5, 5]}, inner], "clip": [10, 20, 30, 40], "scale": 2})).unwrap();
+        b.command(&json!({"rect": [0, 0, 10, 10]})).unwrap();
+        let clips: Vec<_> = b.batches.iter().map(|b| b.clip).collect();
+        assert_eq!(clips, [None, Some([10.0, 20.0, 40.0, 60.0]), Some([16.0, 20.0, 40.0, 60.0]), None]);
+        assert!(b.command(&json!({"group": [], "clip": [1, 2]})).is_err());
+        let mut b = Builder::new(&mut t);
+        let inner = json!({"group": [{"rect": [0, 0, 1, 1]}], "clip": [0, 0, 10, 10]});
+        b.command(&json!({"group": [inner], "x": 50, "rot": std::f32::consts::FRAC_PI_4})).unwrap();
+        let [x0, y0, x1, y1] = b.batches[0].clip.unwrap();
+        let d = 10.0 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((x0 - (50.0 - d)).abs() < 1e-4 && y0.abs() < 1e-4 && (x1 - (50.0 + d)).abs() < 1e-4 && (y1 - 2.0 * d).abs() < 1e-4);
+    }
+
+    #[test]
+    fn pick_ignores_what_is_clipped_away() {
+        let mut t = NoTex;
+        let view = json!([
+            {"rect": [0, 0, 100, 100], "id": "back"},
+            {"group": [{"rect": [0, 10, 100, 10], "id": "row"}, {"rect": [0, 60, 100, 10], "id": "hidden"}],
+             "clip": [10, 10, 50, 40], "x": 10, "id": "list"},
+        ]);
+        assert_eq!(picks_of(&mut t, view.clone(), [30.0, 15.0]), ["row", "list", "back"]);
+        // Inside the row, but right of the clip; the hidden row is all outside.
+        assert_eq!(picks_of(&mut t, view.clone(), [65.0, 15.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [30.0, 65.0]), ["back"]);
+        // The list's own id covers the hull of its children, cut to the clip.
+        assert_eq!(picks_of(&mut t, view.clone(), [55.0, 40.0]), ["list", "back"]);
+        assert_eq!(picks_of(&mut t, view, [65.0, 40.0]), ["back"]);
+    }
+
+    #[test]
+    fn clipped_groups_get_their_own_3d_scene() {
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.record_ids();
+        let thumb = |x: i32, z: i32, id: &str| {
+            json!({"group": [
+                {"rect": [0, 0, 40, 40], "id": format!("{id}-bg")},
+                {"camera3d": [0, 0, z], "target": [0, 0, 0]},
+                {"mesh": "cube", "id": id},
+                {"text": "x", "x": 0, "y": 0},
+            ], "clip": [x, 10, 40, 40], "x": x, "y": 10})
+        };
+        let view = json!([
+            {"rect": [0, 0, 200, 100]},
+            {"mesh": "cube", "id": "main"},
+            thumb(10, 5, "a"),
+            thumb(60, 3, "b"),
+            {"rect": [0, 0, 5, 5]},
+        ]);
+        for c in view.as_array().unwrap() {
+            b.command(c).unwrap();
+        }
+        // The view's scene has the canvas; each thumbnail its own camera and rect.
+        assert_eq!(b.scene.draws.len(), 1);
+        assert_eq!((b.scene.split, b.scene.clip), (Some(1), None));
+        assert_eq!(b.clipped.len(), 2);
+        assert_eq!(b.clipped[0].camera.pos, [0.0, 0.0, 5.0]);
+        assert_eq!(b.clipped[1].camera.pos, [0.0, 0.0, 3.0]);
+        assert_eq!(b.clipped[1].clip, Some([60.0, 10.0, 100.0, 50.0]));
+        // 2D after each scene starts a batch, so it draws on top.
+        let splits: Vec<_> = b.clipped.iter().map(|s| s.split.unwrap()).collect();
+        assert_eq!(splits, [2, 4]);
+        assert_eq!(b.batches.len(), 6);
+        assert!(b.scene.order < b.clipped[0].order && b.clipped[0].order < b.clipped[1].order);
+        // The thumbnail's square projection lands in its rect: the cube is in
+        // the middle of it, with its own background below and nothing else.
+        let shapes = b.take_ids((200, 100));
+        assert_eq!(pick(&shapes, [80.0, 30.0]), ["b", "b-bg"]);
+        assert_eq!(pick(&shapes, [30.0, 30.0]), ["a", "a-bg"]);
+        assert_eq!(pick(&shapes, [100.0, 55.0]), ["main"]);
+        assert_eq!(pick(&shapes, [99.0, 49.0]), ["b-bg", "main"]);
+        // The near cube in b would reach past its rect; it is cut at the edge.
+        let b_hull = &shapes.iter().find(|s| s.id == "b").unwrap().hull;
+        assert!(b_hull.iter().all(|p| p[0] >= 60.0 && p[0] <= 100.0 && p[1] >= 10.0 && p[1] <= 50.0));
+    }
+
+    #[test]
+    fn clipped_scene_projection() {
+        let s = Scene3d { clip: Some([100.0, 0.0, 200.0, 50.0]), ..Default::default() };
+        let vp = s.view_proj((200, 100));
+        // The camera's target (the origin) lands in the middle of the rect.
+        let p = crate::mesh::transform_point(&vp, [0.0, 0.0, 0.0]);
+        assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5, "{p:?}");
     }
 }
