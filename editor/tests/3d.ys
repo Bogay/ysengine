@@ -1,0 +1,90 @@
+!ys-0
+# The 3D tool (src/52-3d.ys): orbit camera, picking, gizmos.
+
+doc =::
+  entities:
+  - {id: a, pos: [0, 0.5, 0], look: {mesh: cube}}
+  - {id: b, pos: [3, 0.5, -2], look: {mesh: cube}, rot: 0}
+
+flat =::
+  entities:
+  - {id: f, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn open(d): assoc(test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" d}}}) "tool" "3d")
+
+s2 =: open(doc)
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+r =: lay.view
+pr =: ed-3d-proj(s2 r)
+at =: \(ed-3d-screen(pr _))
+mouse =: \(hash-map("x" _1.0 "y" _1.1))
+port =: \(first(filter(\(get(_ "viewport")) test-view(_))))
+
+# Click on b.
+pb =: at([3 0.5 -2])
+clicked =: test-step(s2 {"mouse" merge(mouse(pb) {"pressed" true "down" true})})
+picks =: test-effects(s2 {"mouse" merge(mouse(pb) {"pressed" true "down" true})})
+let-go =: test-step(clicked {"mouse" merge(mouse(pb) {"released" true})})
+
+# Drag b's x arrow (red) one gizmo length out.
+sel =: assoc(s2 "sel" "b")
+len =: ed-3d-gizmo-len(sel [3 0.5 -2])
+tip =: at(v3-add([3 0.5 -2] [len 0 0]))
+mid =: vector(((pb.0 + tip.0) / 2) ((pb.1 + tip.1) / 2))
+grab =: test-step(sel {"mouse" merge(mouse(mid) {"pressed" true "down" true})})
+moved =: test-step(grab {"mouse" merge(mouse(vector((mid.0 + (tip.0 - pb.0)) (mid.1 + (tip.1 - pb.1)))) {"down" true})})
+bpos =: \(get(ed-entity(_.scene ed-doc(_) "b") "pos"))
+
+# Turn b with the ring: a quarter of a turn, in two steps.
+rad =: len * 0.8
+ringat =: \(at(v3-add([3 0.5 -2] vector((rad * clojure::math/cos(_)) 0 (rad * clojure::math/sin(_))))))
+pi =: clojure::math/PI
+turn0 =: test-step(sel {"mouse" merge(mouse(ringat((pi * 0.75))) {"pressed" true "down" true})})
+turn1 =: test-step(turn0 {"mouse" merge(mouse(ringat(pi)) {"down" true})})
+turn2 =: test-step(turn1 {"mouse" merge(mouse(ringat((pi * 1.25))) {"down" true})})
+brot =: \(get(ed-entity(_.scene ed-doc(_) "b") "rot"))
+
+# Drag b over the ground.
+ground =: test-step(clicked {"mouse" merge(mouse(at([4 0.5 -2])) {"down" true})})
+
+# The camera: wheel zooms, right drag orbits.
+wheel =: test-step(s2 {"mouse" merge(mouse(pb) {"wheel" -1})})
+dist =: \(get(ed-3d-orbit(_) "dist"))
+orbit0 =: test-step(s2 {"mouse" mouse(pb) "pressed" ["mouse-right"] "keys" ["mouse-right"]})
+orbit1 =: test-step(orbit0 {"mouse" mouse(vector((pb.0 + 50) pb.1)) "keys" ["mouse-right"]})
+orbit2 =: test-step(orbit1 {"mouse" mouse(vector((pb.0 + 50) pb.1))})
+yaw =: \(get(ed-3d-orbit(_) "yaw"))
+
+f2 =: open(flat)
+
+=>: check(
+  expect("3d is a tool" contains?(set(ED-TOOLS) "3d") true)
+  expect("the view shows the game through the orbit camera" get(port(s2) "camera3d") ed-3d-cam(s2))
+  expect("the camera looks at the entities" get(ed-3d-orbit(s2) "target") [1.5 0 -1.0])
+  expect("the 2D markers are hidden" ed-3d-markers?(s2) false)
+  expect("and the editor's pan and zoom" ed-3d-camera?(s2) false)
+  expect("a grid and dots are drawn" (count(filter(\(get(_ "line")) flatten(map(\(get(_ "group")) filter(\(get(_ "group")) test-view(s2)))))) > 20) true)
+  expect("a click on b selects it" clicked.sel "b")
+  expect("and asks the engine's pick" boolean(some(\(get(_ "pick")) picks)) true)
+  expect("letting go ends the drag" let-go.drag nil)
+  expect("an unmoved click leaves b where it was" bpos(let-go) [3 0.5 -2])
+  expect("the selected one has arrows and a ring" (count(filter(\(get(_ "line")) flatten(map(\(get(_ "group")) filter(\(get(_ "group")) test-view(sel)))))) - count(filter(\(get(_ "line")) flatten(map(\(get(_ "group")) filter(\(get(_ "group")) test-view(s2))))))) 36)
+  expect("grabbing the x arrow" get(grab.drag "axis") 0)
+  expect("drags b along x" (abs(bpos(moved).0 - (3 + len)) < 0.05) true)
+  expect("and only x" rest(bpos(moved)) [0.5 -2])
+  expect("the camera stays put" ed-3d-orbit(moved) ed-3d-orbit(grab))
+  expect("one undo step" undo-dirty?(moved.hist) true)
+  expect("grabbing the ring" get(turn0.drag "ring") true)
+  expect("turns b around y" (abs(brot(turn2) - (0 - (pi / 2))) < 0.05) true)
+  expect("dragging the body moves it over the ground" (abs(bpos(ground).0 - 4) < 0.05) true)
+  expect("keeping its height" bpos(ground).1 0.5)
+  expect("the wheel zooms the orbit camera" (dist(wheel) < dist(s2)) true)
+  expect("not the editor's 2D camera" wheel.cam s2.cam)
+  expect("right drag orbits" (yaw(orbit1) < yaw(s2)) true)
+  expect("letting go keeps the new yaw" yaw(orbit2) yaw(orbit1))
+  expect("a 2D scene keeps the editor's camera" ed-3d-camera?(f2) true)
+  expect("and the viewport its own" get(port(f2) "camera3d") nil)
+  expect("and draws no overlay" ed-3d-overlay(f2 r) [])
+  )

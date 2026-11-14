@@ -48,6 +48,15 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or
   one of the prefabs, in the middle of the view.
 
+- **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
+  positions (games/cubes): the view shows the game through an orbit camera of
+  the editor's own, over a ground grid with a dot on each entity. Right drag
+  orbits, middle drag pans, the wheel zooms. Click an entity to select it
+  (the mesh under the mouse, by its draw id) and drag it to move it over its
+  ground plane. The selected one gets arrows (drag to move along x, y or z)
+  and a ring (drag to turn it around y, its `rot`). With Snap on, moves go in
+  half units and turns in 15 degrees. Play shows the game's own camera again.
+
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
 duplicates, delete deletes, escape deselects (cmd on macOS).
 
@@ -60,8 +69,7 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 ## Not yet
 
-- 3D scenes open and play, but their entities have no dots in the view: select
-  them in the list and edit their position in the inspector.
+- The 3D tool turns around y only; other rotations are edited as numbers.
 - Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
   picks the change up.
 - No new scenes, layers, joints or cameras from the editor.
@@ -84,7 +92,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
-| `5x-<tool>.ys` | One file per tool. |
+| `5x-<tool>.ys` | One file per tool (`52-3d.ys`: the 3D tool). |
 
 ### Writing a tool
 
