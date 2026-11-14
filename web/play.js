@@ -74,8 +74,13 @@ try {
       players: Number(params.get('players') ?? 2), delay: Number(params.get('delay') ?? 4), say,
     });
   }
+  // ?relay=ws://host:7878 (or relay in the game's config) starts in that
+  // relay's lobby, where the game lists and joins rooms itself.
+  const lobby = !relay && (params.get('relay') || game.config.relay);
+  if (lobby && !game.error) await game.openLobby(lobby);
   if (game.error) say(game.error, true);
-  else say(relay ? `online as player ${game.net.lock.me + 1}: click the game if keys do nothing` : 'click the game if keys do nothing');
+  else if (relay) say(`online as player ${game.net.lock.me + 1}: click the game if keys do nothing`);
+  else say(lobby ? `lobby at ${game.lobby.shownRelay()}: click the game if keys do nothing` : 'click the game if keys do nothing');
   game.run();
   canvas.focus();
 } catch (e) {

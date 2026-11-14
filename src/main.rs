@@ -1,6 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]]
+//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
@@ -33,7 +33,7 @@ use input::Input;
 use save::Saves;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -74,8 +74,8 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
                 };
                 set_fullscreen(w, on);
             }
-        } else if e.get("save").is_some() {
-            // Game::update handles saves; nothing to do here.
+        } else if e.get("save").is_some() || e.get("lobby").is_some() {
+            // Game::update handles saves, and App::tick_once the lobby.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -103,6 +103,11 @@ struct NetPlay {
     check: net::DesyncCheck,
     /// What to say once the check found a mismatch.
     desync: Option<String>,
+    /// The room, when the game came here from the lobby (it goes back
+    /// there when the game ends).
+    room: Option<String>,
+    /// When `gone` was set.
+    gone_at: Option<Instant>,
 }
 
 impl NetPlay {
@@ -197,8 +202,15 @@ struct App {
     screen: Option<(u32, u32)>,
     /// `fullscreen` from config, to notice it changing on reload.
     cfg_fullscreen: bool,
-    /// Online play, when the game was started with `--net`.
+    /// Online play, when the game was started with `--net` or joined a
+    /// room from the lobby.
     net: Option<NetPlay>,
+    /// The relay's lobby (`--relay`, or `relay` in config).
+    lobby: Option<net::Lobby>,
+    /// The player's own save slots, put aside while online.
+    offline_saves: Option<Saves>,
+    /// The last input.lobby, so a turn-based game updates when it changes.
+    last_lobby: Value,
 }
 
 impl App {
@@ -244,6 +256,100 @@ impl App {
         if !apply_effects(&fx, window, &mut self.audio) {
             std::process::exit(0);
         }
+        // Replays only show what the lobby did.
+        if self.replay.is_none() {
+            for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
+                self.lobby_effect(e);
+            }
+        }
+    }
+
+    fn lobby_effect(&mut self, e: &Value) {
+        let Some(lobby) = &mut self.lobby else {
+            eprintln!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)");
+            return;
+        };
+        let leave = e.get("lobby").and_then(Value::as_str) == Some("leave");
+        if self.net.is_some() {
+            // Online, every machine leaves together (they ran the same update).
+            if leave && self.net.as_ref().is_some_and(|n| n.room.is_some()) {
+                self.back_to_lobby(None);
+            }
+            return;
+        }
+        lobby.effect(e);
+    }
+
+    /// The local input for an offline update, with input.lobby in a lobby.
+    fn local_input(&mut self, dt: f64) -> Value {
+        let mut inp = self.input.to_json(dt, self.game.tick);
+        if let Some(l) = &self.lobby {
+            self.last_lobby = l.snapshot();
+            inp["lobby"] = self.last_lobby.clone();
+        }
+        inp
+    }
+
+    /// A room the lobby joined has started: restart the game online.
+    fn go_online(&mut self, client: net::Client, start: Value, me: usize, room: String) {
+        let players = start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let delay = start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
+        let Some(seed) = start.get("seed").and_then(Value::as_u64) else {
+            eprintln!("[net] start without a seed");
+            return;
+        };
+        if let Some(l) = &mut self.lobby {
+            l.close();
+            self.game.lobby = l.env(Some(&room));
+        }
+        self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        self.game.seed = seed;
+        self.game.net = json!({"me": me, "players": players});
+        self.game.start();
+        let neutral = net::player_input(Input::default().to_json(0.0, 0));
+        println!("[net] room {room} started: player {} of {players}, {delay} ticks of input delay", me + 1);
+        self.net = Some(NetPlay {
+            client,
+            lock: net::Lockstep::new(me, players, delay, &neutral),
+            gone: None,
+            stalled: None,
+            check: net::DesyncCheck::default(),
+            desync: None,
+            room: Some(room),
+            gone_at: None,
+        });
+        self.restarted();
+    }
+
+    /// Leave the online game and restart in the lobby, saying why.
+    fn back_to_lobby(&mut self, notice: Option<String>) {
+        self.net = None;
+        if let Some(s) = self.offline_saves.take() {
+            self.game.saves = s;
+        }
+        self.game.net = Value::Null;
+        self.game.seed = time_seed();
+        if let Some(l) = &mut self.lobby {
+            l.notice = notice;
+            self.game.lobby = l.env(None);
+        }
+        self.game.start();
+        self.restarted();
+    }
+
+    /// After a restart: a new recording, if one is kept, and a fresh start
+    /// for the input and the clock.
+    fn restarted(&mut self) {
+        if let Some(f) = &mut self.record {
+            let mut head = json!({"seed": self.game.seed, "saves": self.game.saves.slots});
+            if !self.game.net.is_null() {
+                head["net"] = self.game.net.clone();
+            }
+            let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{head}"));
+        }
+        self.input.clear_edges();
+        self.acc = 0.0;
+        self.dev_snapshot(None);
     }
 
     fn step(&mut self) {
@@ -280,6 +386,12 @@ impl App {
             return;
         }
 
+        if self.net.is_none() {
+            if let Some(started) = self.lobby.as_mut().and_then(net::Lobby::poll) {
+                let (client, start, me, room) = started;
+                self.go_online(client, start, me, room);
+            }
+        }
         if self.net.is_some() {
             self.net_step(elapsed);
             return;
@@ -299,8 +411,9 @@ impl App {
         }
         if rate == 0 {
             // Turn-based: one update per input event.
-            if self.input.has_edge() {
-                let inp = self.input.to_json(0.0, self.game.tick);
+            let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
+            if self.input.has_edge() || lobby_moved {
+                let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
             }
@@ -310,7 +423,7 @@ impl App {
         self.acc += elapsed;
         let mut steps = 0;
         while self.acc >= dt && steps < 5 {
-            let inp = self.input.to_json(dt, self.game.tick);
+            let inp = self.local_input(dt);
             self.input.clear_edges();
             self.tick_once(inp);
             self.acc -= dt;
@@ -366,7 +479,16 @@ impl App {
                 }
             }
         }
-        if np.gone.is_some() {
+        // After a player leaves, the ticks whose inputs are all here still
+        // run, so every machine sees the same last ticks (one of them may
+        // be everybody going back to the lobby).
+        if np.gone.is_some() && !np.lock.ready() {
+            // A game from the lobby goes back there after a moment.
+            let since = *np.gone_at.get_or_insert_with(Instant::now);
+            if np.room.is_some() && since.elapsed() > Duration::from_secs(3) {
+                let why = np.gone.clone().map(|g| g.trim_start_matches("[net] ").to_string());
+                self.back_to_lobby(why);
+            }
             return;
         }
         let rate = self.game.config.tick_rate;
@@ -375,9 +497,12 @@ impl App {
         self.acc += elapsed;
         let mut steps = 0;
         while self.acc >= dt && steps < 5 {
-            let np = self.net.as_mut().unwrap();
+            // The game may have gone back to the lobby in the last tick.
+            let Some(np) = self.net.as_mut() else { return };
             if !np.lock.ready() {
-                np.stalled.get_or_insert_with(Instant::now);
+                if np.gone.is_none() {
+                    np.stalled.get_or_insert_with(Instant::now);
+                }
                 self.acc = self.acc.min(dt);
                 return;
             }
@@ -397,8 +522,9 @@ impl App {
                 let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
                 self.tick_once(inp);
             }
-            // Every HASH_EVERY ticks, compare state hashes with the others.
-            let np = self.net.as_mut().unwrap();
+            // Every HASH_EVERY ticks, compare state hashes with the others
+            // (unless that tick took the game back to the lobby).
+            let Some(np) = self.net.as_mut() else { return };
             let t = np.lock.next;
             if net::DesyncCheck::due(t) && np.desync.is_none() {
                 if let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
@@ -615,14 +741,16 @@ struct Args {
     net: Option<String>,
     players: usize,
     delay: u64,
+    /// `run --relay URL`: start in that relay's lobby.
+    relay: Option<String>,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
@@ -638,6 +766,7 @@ fn parse_args() -> Result<Args> {
             "--state" => a.state = Some(val()?.into()),
             "--saves" => a.saves = Some(val()?.into()),
             "--net" => a.net = Some(val()?),
+            "--relay" => a.relay = Some(val()?),
             "--players" => a.players = val()?.parse()?,
             "--delay" => a.delay = val()?.parse()?,
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
@@ -667,7 +796,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY };
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
             return run_window(a);
         }
     }
@@ -719,7 +848,17 @@ fn run_window(args: Args) -> Result<()> {
             stalled: None,
             check: net::DesyncCheck::default(),
             desync: None,
+            room: None,
+            gone_at: None,
         });
+    }
+    // A relay without a room: the game starts in the relay's lobby.
+    let relay = args.relay.clone().or_else(|| game.config.relay.clone()).filter(|_| args.net.is_none() && args.cmd == "run");
+    let lobby = relay.map(|r| net::Lobby::new(&r, &game.config.title));
+    if let Some(l) = &lobby {
+        println!("[lobby] relay {}", l.shown_relay());
+        game.lobby = l.env(None);
+        game.start();
     }
     let seed = game.seed;
     println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
@@ -753,6 +892,9 @@ fn run_window(args: Args) -> Result<()> {
         screen: None,
         cfg_fullscreen: false,
         net: net_play,
+        lobby,
+        offline_saves: None,
+        last_lobby: Value::Null,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);

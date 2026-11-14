@@ -224,3 +224,140 @@ export async function join(url, game, players, delay, say = () => {}) {
     }
   }
 }
+
+//--------------------------------------------------------------------- lobby
+
+/** The path of the relay's lobby (src/relay.rs LOBBY_PATH). */
+export const LOBBY_PATH = '_rooms';
+
+/** A relay URL with a room as its path, keeping the relay's ?token=. */
+export function roomUrl(relay, room) {
+  const [base, query] = relay.split('?');
+  const [scheme, rest] = base.split('#')[0].includes('://') ? base.split('#')[0].split('://') : ['ws', base];
+  const host = rest.split('/')[0];
+  return `${scheme}://${host}/${room}${query !== undefined ? `?${query}` : ''}`;
+}
+
+/** A room name as it can go in a URL path (src/net.rs clean_room). */
+export function cleanRoom(name) {
+  return [...String(name ?? '').trim()].slice(0, 40)
+    .map((c) => (/[A-Za-z0-9_-]/.test(c) ? c : '-')).join('').replace(/^-+|-+$/g, '');
+}
+
+/** Open a socket that never throws: failures arrive as client.closed. */
+function openClient(url) {
+  let ws;
+  try { ws = new WebSocket(url); } catch (e) {
+    const c = new NetClient({ readyState: 3, send() {}, close() {} });
+    c.closed = `could not reach the relay at ${url}: ${e.message}`;
+    return c;
+  }
+  const client = new NetClient(ws);
+  // Messages sent before the socket opens go out when it does.
+  client.pending = [];
+  const send = client.send.bind(client);
+  client.send = (m) => (ws.readyState === WebSocket.CONNECTING ? client.pending.push(m) : send(m));
+  ws.addEventListener('open', () => { for (const m of client.pending.splice(0)) send(m); }, { once: true });
+  return client;
+}
+
+/** The relay's lobby, as src/net.rs Lobby: the game drives it with `lobby`
+ *  effects (list, join, leave) and sees it as input.lobby. */
+export class Lobby {
+  constructor(relay, game) {
+    Object.assign(this, { relay, game, lister: null, rooms: null, joining: null, error: null, notice: null, made: 0 });
+  }
+  shownRelay() { return this.relay.split(/[?#]/)[0].replace(/\/+$/, ''); }
+  effect(fx) {
+    const what = fx.lobby;
+    if (what === 'list') this.list();
+    else if (what === 'join') {
+      const room = cleanRoom(fx.room) || this.madeUpName();
+      this.join(room, fx.players ?? 2, fx.delay ?? DEFAULT_DELAY, !!fx.private, String(fx.password ?? ''));
+    } else if (what === 'leave') this.leave();
+    else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
+  }
+  madeUpName() {
+    this.made++;
+    const slug = cleanRoom(this.game.toLowerCase()) || 'room';
+    return `${slug}-${String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')}`;
+  }
+  list() {
+    if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
+    const msg = { type: 'list', game: this.game, version: VERSION };
+    const token = tokenOf(this.relay);
+    if (token) msg.token = token;
+    this.lister.send(msg);
+  }
+  join(room, players, delay, priv, password) {
+    this.leave();
+    const client = openClient(roomUrl(this.relay, room));
+    const hello = { type: 'hello', room, players, delay, game: this.game, version: VERSION };
+    const token = tokenOf(this.relay);
+    if (token) hello.token = token;
+    if (priv) hello.private = true;
+    if (password) hello.password = password;
+    client.send(hello);
+    this.error = null;
+    this.notice = null;
+    this.joining = { client, room, players, delay, me: null };
+  }
+  leave() {
+    this.joining?.client.close();
+    this.joining = null;
+  }
+  /** Read what the relay said: {client, start, me, room} once the room starts. */
+  poll() {
+    const l = this.lister;
+    if (l) {
+      for (const m of l.drain()) {
+        if (m.type === 'rooms') { this.rooms = m.rooms ?? []; if (!this.joining) this.error = null; }
+        else if (m.type === 'error') this.error = m.message;
+      }
+      if (l.closed) {
+        if (this.rooms == null && this.error == null) this.error = `cannot reach the relay: ${l.closed}`;
+        this.lister = null;
+      }
+    }
+    const j = this.joining;
+    if (!j) return null;
+    for (const m of j.client.drain()) {
+      if (m.type === 'welcome') { j.me = m.player; j.players = m.players ?? j.players; }
+      else if (m.type === 'start') {
+        this.joining = null;
+        if (j.me == null) { this.error = 'relay: start before welcome'; return null; }
+        return { client: j.client, start: m, me: j.me, room: j.room };
+      } else if (m.type === 'error') {
+        this.error = m.message ?? 'error';
+        this.leave();
+        return null;
+      }
+    }
+    if (j.client.closed) { this.error = `lost the relay: ${j.client.closed}`; this.joining = null; }
+    return null;
+  }
+  /** What the game sees as input.lobby. */
+  snapshot() {
+    const v = { relay: this.shownRelay(), rooms: this.rooms };
+    const j = this.joining;
+    if (j) {
+      Object.assign(v, { status: j.me == null ? 'joining' : 'waiting', room: j.room, players: j.players, delay: j.delay });
+      if (j.me != null) v.me = j.me;
+    } else v.status = 'idle';
+    if (this.error) v.error = this.error;
+    if (this.notice) v.notice = this.notice;
+    return canon(v);
+  }
+  /** What init sees as env.lobby. */
+  env(room) {
+    const v = { relay: this.shownRelay() };
+    if (this.notice) v.notice = this.notice;
+    if (room) v.room = room;
+    return v;
+  }
+  close() {
+    this.lister?.close();
+    this.lister = null;
+    this.leave();
+  }
+}
