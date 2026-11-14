@@ -135,7 +135,32 @@ export class Game {
   async init() {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
-    await Promise.all([this.loadData(), this.loadScenes()]);
+    await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
+  }
+
+  /**
+   * The game's src/*.ys files (src/game.rs `sources`), which load before
+   * main.ys in this order. sources.json lists them: serve.py,
+   * build-artifact.sh and `bundle --web` write it; no file means none.
+   */
+  async loadSources() {
+    this.sources = [];
+    try {
+      const r = await fetch(new URL('sources.json', this.gameUrl));
+      if (!r.ok) {
+        if (r.status !== 404) this.log(`sources.json: HTTP ${r.status} ${r.statusText}`);
+        return;
+      }
+      const names = await r.json();
+      this.sources = await Promise.all(names.map(async (name) => {
+        const f = await fetch(new URL(name, this.gameUrl));
+        if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
+        return { name, text: await f.text() };
+      }));
+    } catch (e) {
+      this.sources = [];
+      this.log(`sources.json: ${e.message}`);
+    }
   }
 
   /** data/*.json, joined into one data.json by serve.py and build-artifact.sh. */
@@ -226,13 +251,14 @@ export class Game {
   load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
 
   async loadNow(text, { keepState = true } = {}) {
-    const body = text.replace(/^﻿?\s*!ys[^\n]*\n/, '');
-    const offset = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
+    const first = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
+    const files = [...(this.sources ?? []), { name: 'main.ys', text }];
+    const { body, map } = joinSources(first, files);
     const t0 = performance.now();
-    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}\n${this.driver}\n=>: nil\n`);
+    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}${this.driver}\n=>: nil\n`);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
-      this.error = fixLines(r.error, offset);
+      this.error = fixLines(r.error, map);
       this.render();
       return false;
     }
@@ -1412,7 +1438,35 @@ function cmap(v, at) {
   return out;
 }
 
-// Shift "L<n>" positions in YAML errors back to main.ys line numbers.
-function fixLines(msg, offset) {
-  return 'main.ys: ' + msg.replace(/L(\d+)/g, (_, n) => `L${Math.max(1, Number(n) - offset + 1)}`);
+// The game's files joined without their `!ys` headers, the first body line
+// at joined line first + 1, and where each one landed (src/game.rs
+// join_sources).
+function joinSources(first, files) {
+  let body = '';
+  let line = first + 1;
+  const map = [];
+  for (const { name, text } of files) {
+    const t = text.replace(/^\uFEFF/, '');
+    const b = t.replace(/^\s*!ys[^\n]*\n/, '');
+    const count = (x) => (x === '' ? 0 : x.replace(/\n$/, '').split('\n').length);
+    const n = count(b);
+    map.push({ name, start: line, len: n, header: Math.max(0, count(t) - n) });
+    body += b.endsWith('\n') || b === '' ? b : `${b}\n`;
+    line += n;
+  }
+  return { body, map };
+}
+
+// Turn "L<n>" positions in YAML errors into the line numbers of the game
+// file they fall in, named after the first one (SourceMap::fix in game.rs).
+function fixLines(msg, map) {
+  let file = null;
+  const out = msg.replace(/L(\d+)/g, (_, d) => {
+    const n = Number(d);
+    const f = map.find((m) => n >= m.start && n < m.start + m.len);
+    if (!f) return `L${d}`;
+    file ??= f.name;
+    return `L${n - f.start + 1 + f.header}`;
+  });
+  return `${file ?? 'main.ys'}: ${out}`;
 }
