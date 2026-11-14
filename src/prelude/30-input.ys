@@ -132,3 +132,31 @@ defn input-impl-drop-last(s):
     (n < 0): s
     ((n > 0) && (0xD800 <= int(nth(s (n - 1))) <= 0xDBFF)): subs(s 0 (n - 1))
     else: subs(s 0 n)
+
+# ---- tools: clipboard, cursor, clicks, tick rate ----
+# Return these effects from update, like any other (fx(s input-copy(t))).
+
+# Put text on the system clipboard.
+defn input-copy(text): hash-map("copy" text)
+
+# The text pasted with Ctrl+V / Cmd+V in this update ("" when none). The same
+# update also sees v pressed (with ctrl held, on Ctrl+V).
+defn input-paste(in): get(in "paste") || ""
+
+# Set the mouse cursor shape over the window: default pointer text move grab
+# grabbing crosshair ew-resize ns-resize not-allowed.
+defn input-cursor(name): hash-map("cursor" name)
+
+# 1, 2 or 3 when a mouse button was pressed in this update as a single,
+# double or triple click (presses of one button within 500 ms and 4 px),
+# else 0.
+defn input-clicks(in): get-in(in ["mouse" "clicks"] 0)
+
+# The left button was pressed as the second click of a double click (once:
+# a third quick click is a triple click, not another double).
+defn input-double-click?(in):
+  boolean: get-in(in ["mouse" "pressed"]) && (input-clicks(in) == 2)
+
+# Change the tick rate while running; 0 is turn-based again. A turn-based
+# tool can go real-time while the player drags, and back when they let go.
+defn input-tick-rate(n): hash-map("tick-rate" n)

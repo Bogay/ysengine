@@ -146,7 +146,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
-  widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad.
+  widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
+  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
 - **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
@@ -184,6 +185,7 @@ defn config()::
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
+  wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
   background: '#101018'
   fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
   # Window options, all optional:
@@ -269,8 +271,9 @@ them for changes yet.
  "released": {},
  "repeated": {},                    // keys the OS auto-repeated (held down)
  "mouse": {"x": 120, "y": 80, "down": false, "pressed": false, "released": false,
-           "wheel": 0, "wheel-x": 0},
+           "wheel": 0, "wheel-x": 0, "clicks": 0},
  "text": "",                        // characters typed since the last update
+ "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "pads": []}                        // connected gamepads, see below
 ```
 
@@ -283,10 +286,13 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   `wheel` is how far the wheel turned since the last update, in lines, positive
   toward you (scrolling down); `wheel-x` is sideways. Each turn also presses
   `wheel-up`/`wheel-down` (or `wheel-left`/`wheel-right`), which only ever appear in `pressed`.
+  `clicks` is 1, 2 or 3 in the update where a button went down as a single, double or
+  triple click (presses of that button within 500 ms and 4 pixels), and 0 otherwise.
 - **Text.** `text` holds the characters typed since the last update, after the
   keyboard layout and shift are applied. Backspace and enter stay keys; when a key
   is held down its repeats show up in `repeated` (and in `text`).
-  The prelude's `type-into(s in)` edits a string with both.
+  The prelude's `type-into(s in)` edits a string with both. Ctrl+V (Cmd+V on a Mac)
+  puts the clipboard's text in `paste` and still presses `v`; the `copy` effect writes it.
 - **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
   `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
   Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),
@@ -301,7 +307,9 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
 
 All of this is part of the input map, so `--record` writes it and `replay` and
 `shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
-repeat, typed text or wheel turn.
+repeat, typed text, paste or wheel turn; with `wake: [mouse-move]` in `config()` also when
+the mouse moves (at most once a frame) or a mouse button is let go. A `tick-rate` effect
+switches between the two while the game runs, say to go real-time while dragging.
 
 `update` returns the next state. To ask the engine to do something, return
 `fx(state effect...)` instead:
@@ -317,6 +325,9 @@ repeat, typed text or wheel turn.
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
+| `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
+| `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"cursor" "pointer"}` | the mouse cursor's shape: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed` |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
 
@@ -604,6 +615,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
+- [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
 - [lobby](docs/prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
 - [host](docs/prelude/host.md): run another game in a viewport (`host-open`, `host-play`, `host-step`, `host-keep`, `host-recall`, `host-viewport`, `host-status`, `host-to-game`)

@@ -177,16 +177,17 @@ impl Child_ {
                 self.poll_reload(&mut extra);
                 let inputs = req.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
                 let g = self.game.as_mut().unwrap();
-                let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
                 for mut input in inputs {
                     if g.error.is_some() {
                         break;
                     }
+                    // A tick-rate effect may change the rate between updates.
+                    let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
                     crate::fill_input(&mut input, dt, g.tick);
                     let fx = g.update(&input);
                     let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
-                    crate::apply_effects(&fx, None, &mut self.audio);
+                    crate::apply_effects(&fx, None, &mut self.audio, None);
                 }
             }
             "keep" => {
@@ -259,6 +260,8 @@ impl Child_ {
         };
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
+        // Its tick rate now, which a tick-rate effect may have changed.
+        extra.insert("rate".into(), json!(g.config.tick_rate));
         extra.insert("view".into(), Value::Array(g.view.clone()));
         extra.insert("shaders".into(), g.shaders.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
@@ -342,6 +345,8 @@ struct Host {
     scene_edit: Option<Value>,
     /// It hot-reloaded: the renderer should reload its assets.
     reloaded: bool,
+    /// Its tick rate as it last said (a `tick-rate` effect changes it).
+    rate: Option<u64>,
 }
 
 struct Proc {
@@ -368,7 +373,7 @@ impl Drop for Proc {
 
 impl Host {
     fn rate(&self) -> u64 {
-        self.config.get("tick-rate").and_then(Value::as_u64).unwrap_or(60)
+        self.rate.unwrap_or_else(|| self.config.get("tick-rate").and_then(Value::as_u64).unwrap_or(60))
     }
 
     /// One request, one reply. A dead child is an error status.
@@ -406,6 +411,9 @@ impl Host {
             self.config = c.clone();
         }
         self.error = r.get("error").and_then(Value::as_str).map(str::to_string);
+        if let Some(r) = r.get("rate").and_then(Value::as_u64) {
+            self.rate = Some(r);
+        }
         if r.get("reloaded") == Some(&Value::Bool(true)) {
             self.reloaded = true;
         }
@@ -595,6 +603,7 @@ impl Hosts {
             picks: Vec::new(),
             scene_edit: None,
             reloaded: false,
+            rate: None,
         };
         if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
             h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
@@ -745,7 +754,7 @@ fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
 fn routed(input: &Value, place: Option<&Placement>) -> Value {
     let Some(p) = place else { return json!({}) };
     let mut out = Map::new();
-    for k in ["keys", "pressed", "released", "repeated", "text", "pads"] {
+    for k in ["keys", "pressed", "released", "repeated", "text", "paste", "pads"] {
         if let Some(v) = input.get(k) {
             out.insert(k.into(), v.clone());
         }
@@ -758,7 +767,7 @@ fn routed(input: &Value, place: Option<&Placement>) -> Value {
     let [gx, gy] = p.to_game(at);
     let mut mouse = json!({"x": gx, "y": gy});
     if p.contains(at) {
-        for k in ["down", "pressed", "released", "wheel", "wheel-x"] {
+        for k in ["down", "pressed", "released", "wheel", "wheel-x", "clicks"] {
             if let Some(v) = m.get(k) {
                 mouse[k] = v.clone();
             }
@@ -783,13 +792,16 @@ fn without_edges(input: &Value) -> Value {
         i[k] = json!({});
     }
     i["text"] = json!("");
+    if let Some(m) = i.as_object_mut() {
+        m.remove("paste");
+    }
     if let Some(m) = i.get_mut("mouse").and_then(Value::as_object_mut) {
         for k in ["pressed", "released"] {
             if m.contains_key(k) {
                 m.insert(k.into(), json!(false));
             }
         }
-        for k in ["wheel", "wheel-x"] {
+        for k in ["wheel", "wheel-x", "clicks"] {
             if m.contains_key(k) {
                 m.insert(k.into(), json!(0));
             }
@@ -864,6 +876,7 @@ mod tests {
             picks: Vec::new(),
             scene_edit: None,
             reloaded: false,
+            rate: None,
         };
         for _ in 0..200 {
             if let Some(p) = &mut h.proc {

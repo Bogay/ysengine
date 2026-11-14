@@ -18,6 +18,11 @@ export const keyName = (e) => KEY_NAMES[e.key] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
 
 const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
+// Presses of the same button this close (ms, logical px) are a double or
+// triple click: input.mouse.clicks, as in src/input.rs.
+const CLICK_TIME = 500, CLICK_SLOP = 4;
+// The `cursor` effect's names (CSS cursors).
+const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
 // The browser's "standard" gamepad layout, named as in src/gamepad.rs.
 const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
   'up', 'down', 'left', 'right', 'guide'];
@@ -47,6 +52,8 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Ctrl+V / Cmd+V: keyDown lets the key through, so the browser pastes here.
+  canvas.addEventListener('paste', (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); });
 }
 
 const NAMED = {
@@ -115,6 +122,9 @@ export class Game {
     this.audio = new GameAudio({ gameUrl, log });
     this.held = {}; this.pressed = {}; this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
+    this.pasted = ''; this.clicks = 0; this.moved = false;
+    this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
+    this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
     this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
     this.running = false;
@@ -266,7 +276,12 @@ export class Game {
     this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     if (cfg.error) this.error = `config(): ${cfg.error}`;
-    else this.config = { ...this.config, ...cfg.data };
+    else {
+      this.config = { ...this.config, ...cfg.data };
+      this.configRate = this.config['tick-rate'];
+      // A tick-rate effect outlasts a reload, as on the desktop.
+      if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
+    }
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
     const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
     if (this.renderer) {
@@ -305,6 +320,10 @@ export class Game {
     this.physics?.reset();
     this.physicsFx = [];
     this.picks = [];
+    if (this.rateOverride != null) {
+      this.rateOverride = null;
+      this.config['tick-rate'] = this.configRate;
+    }
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -363,6 +382,19 @@ export class Game {
     if ('quit' in fx) { this.running = false; this.log('quit'); }
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
     if ('lobby' in fx) this.lobbyEffect(fx);
+    if ('tick-rate' in fx) {
+      const n = fx['tick-rate'];
+      if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
+      else this.log(`tick-rate wants a whole number from 0 to 1000: ${JSON.stringify(fx)}`);
+    }
+    if ('copy' in fx) {
+      const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
+      navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
+    }
+    if ('cursor' in fx) {
+      if (CURSORS.has(fx.cursor)) this.canvas.style.cursor = fx.cursor;
+      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use ${[...CURSORS].join(' ')})`);
+    }
   }
 
   /** Fullscreen the page (true, false, or anything else to toggle). Browsers
@@ -469,7 +501,15 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
+      this.typed !== '' || this.pasted !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
+  }
+
+  /** hasEdge, plus with config `wake: [mouse-move]` the mouse moving or a
+   *  mouse button let go (as Input::wakes in src/input.rs). */
+  wakes() {
+    const mouseMove = Array.isArray(this.config.wake) && this.config.wake.includes('mouse-move');
+    return this.hasEdge() ||
+      (mouseMove && (this.moved || Object.keys(this.released).some((k) => k.startsWith('mouse-'))));
   }
 
   /** The input map for update(); the same shape as src/input.rs. */
@@ -493,11 +533,14 @@ export class Game {
         x: this.mouse.x, y: this.mouse.y,
         down: !!this.held['mouse-left'], pressed: !!this.pressed['mouse-left'],
         released: !!this.released['mouse-left'], wheel: this.wheelY, 'wheel-x': this.wheelX,
+        clicks: this.clicks,
       },
       text: this.typed, pads,
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
+    if (this.pasted) input.paste = this.pasted;
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
+    this.pasted = ''; this.clicks = 0; this.moved = false;
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     this.resized = false;
@@ -840,13 +883,15 @@ export class Game {
         return;
       }
       const rate = this.config['tick-rate'];
-      const period = rate > 0 ? 1000 / rate : 50;
+      // Turn-based games look for input every frame, so a wake on mouse
+      // moves keeps up with the pointer.
+      const period = rate > 0 ? 1000 / rate : 16;
       const now = performance.now();
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved || this.picks.length)) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length)) {
         await this.exclusive(() => this.update(0));
         this.render();
       }
@@ -867,6 +912,9 @@ export class Game {
     if (typed) this.typed += e.key;
     const k = keyName(e);
     if (!k) return typed;
+    // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
+    // send the paste event (see attachInput).
+    const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
     this.audio.unlock();
     if (e.repeat) {
       this.repeated[k] = true;
@@ -874,6 +922,11 @@ export class Game {
       if (this.config['tick-rate'] === 0) this.pressed[k] = true;
     } else if (!this.held[k]) this.pressed[k] = true;
     this.held[k] = true;
+    return !paste;
+  }
+  /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
+  paste(text) {
+    this.pasted += text;
     return true;
   }
   keyUp(e) {
@@ -886,12 +939,21 @@ export class Game {
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
     const { width: lw, height: lh } = this.logical();
-    this.mouse.x = (e.clientX - r.left) * lw / r.width;
-    this.mouse.y = (e.clientY - r.top) * lh / r.height;
+    const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
+    if (x !== this.mouse.x || y !== this.mouse.y) this.moved = true;
+    this.mouse.x = x;
+    this.mouse.y = y;
     const b = MOUSE_BUTTONS[e.button];
     if (down === undefined || !b) return;
     if (down) {
-      if (!this.held[b]) this.pressed[b] = true;
+      if (!this.held[b]) {
+        this.pressed[b] = true;
+        const l = this.lastClick, t = performance.now();
+        const again = l && l.b === b && t - l.t <= CLICK_TIME && Math.abs(x - l.x) <= CLICK_SLOP && Math.abs(y - l.y) <= CLICK_SLOP;
+        const n = again ? Math.min(l.n + 1, 3) : 1;
+        this.lastClick = { b, t, x, y, n };
+        this.clicks = n;
+      }
       this.held[b] = true;
       this.audio.unlock();
     } else if (this.held[b]) {
