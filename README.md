@@ -148,6 +148,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
+- **`games/inspector`**: an entity inspector built from the [ui fields](docs/prelude/ui-fields.md):
+  number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
 - **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
@@ -627,6 +629,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
+- [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
 - [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
 - [lobby](docs/prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
 - [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision

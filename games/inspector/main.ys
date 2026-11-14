@@ -1,0 +1,119 @@
+!ys-0
+
+# INSPECTOR: the ui fields prelude module (79-ui-fields.ys) on an entity
+# inspector, the kind of panel the scene editor is built from.
+#   Number fields  drag left/right, scroll the wheel, or click and type
+#                  (enter keeps, escape cancels); left/right step when focused
+#   Dropdown       click, or enter / up / down / enter
+#   Colour         click the swatch: square, hue strip, alpha strip, hex field
+#   Notes          a text area: select with the mouse or shift+arrows,
+#                  ctrl+a / ctrl+c / ctrl+x / ctrl+v
+#   Tab            moves the focus through every field
+# The entity on the left shows the values; the bottom line the last events.
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 800
+H =: 480
+
+inspector-font =:: {"font": "outfit", "size": 17}
+
+shapes =:: [box, ball, triangle]
+
+defn config()::
+  title: Inspector
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  fonts: [outfit]
+
+defn init(env)::
+  ui:: ui-new({"theme" inspector-font})
+  entity:
+    name: crate1
+    shape: 0
+    pos: [200, 240]
+    rot: 15
+    scale: 1.5
+    size: [60, 40]
+    color: '#d08c4a'
+    notes: "A crate the player can push.\nTry ctrl+a, then type."
+  log: []
+
+# ---- the panel ----
+
+PX =: 430
+LW =: 90
+
+defn row-y(i): 24 + (i * 40)
+
+defn field-label(ui text i):
+  ui-label: ui text PX (row-y(i) + 6) {"color" "#7a8197"}
+
+defn inspector-ui(e ui):
+  x =: PX + LW
+  fw =: (W - 20) - x
+  ui =: field-label(ui "Name" 0)
+  ui =: ui-text-field(ui "name" [x row-y(0) fw 30] e.name {"max" 24})
+  ui =: field-label(ui "Shape" 1)
+  ui =: ui-dropdown(ui "shape" [x row-y(1) 160 30] shapes e.shape)
+  ui =: field-label(ui "Position" 2)
+  ui =: ui-vector(ui "pos" [x row-y(2) fw 30] e.pos {"min" 0 "max" 400})
+  ui =: field-label(ui "Rotation" 3)
+  ui =: ui-number(ui "rot" [x row-y(3) 120 30] e.rot {"step" 5 "speed" 2})
+  ui =: ui-label(ui "degrees" (x + 130) (row-y(3) + 6) {"color" "#5c6378"})
+  ui =: field-label(ui "Scale" 4)
+  ui =: ui-number(ui "scale" [x row-y(4) 120 30] e.scale {"step" 0.05 "min" 0.1 "max" 4 "decimals" 2})
+  ui =: field-label(ui "Size" 5)
+  ui =: ui-vector(ui "size" [x row-y(5) 180 30] e.size {"labels" ["w" "h"] "min" 4 "max" 200})
+  ui =: field-label(ui "Colour" 6)
+  ui =: ui-color(ui "color" [x row-y(6) 160 30] e.color {"alpha" true "above" true})
+  ui =: field-label(ui "Notes" 7)
+  =>: ui-text-area(ui "notes" [x row-y(7) fw 120] e.notes {"placeholder" "notes"})
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: inspector-ui(s.entity ui)
+  ui =: ui-end(ui)
+  e =: s.entity
+  e =:
+    merge e::
+      name:: ui-value(ui "name" e.name)
+      shape:: ui-value(ui "shape" e.shape)
+      pos:: ui-value(ui "pos" e.pos)
+      rot:: ui-value(ui "rot" e.rot)
+      scale:: ui-value(ui "scale" e.scale)
+      size:: ui-value(ui "size" e.size)
+      color:: ui-value(ui "color" e.color)
+      notes:: ui-value(ui "notes" e.notes)
+  log =: vec(take-last(4 into(s.log map(event-line ui-events(ui)))))
+  s =: assoc(s "ui" ui "entity" e "log" log)
+  =>: apply(fx s ui-effects(ui))
+
+defn event-line(e):
+  v =: e.value
+  str: e.id " " e.type " " if(string?(v) pr-str(subs(v 0 min(count(v) 12))) v)
+
+# ---- the entity ----
+
+defn entity-look(e):
+  w =: e.size.0
+  h =: e.size.1
+  shape =: nth(shapes e.shape)
+  body =:
+    cond:
+      (shape == "ball"): hash-map("circle" vector(0 0 (min(w h) / 2)) "color" e.color)
+      (shape == "triangle"): hash-map("poly" vector(vector((0 - (w / 2)) (h / 2)) vector((w / 2) (h / 2)) vector(0 (0 - (h / 2)))) "color" e.color)
+      else: hash-map("rect" vector((0 - (w / 2)) (0 - (h / 2)) w h) "color" e.color)
+  =>: hash-map("group" vector(body) "x" e.pos.0 "y" e.pos.1 "rot" ((e.rot * clojure::math/PI) / 180) "scale" e.scale)
+
+defn view(s):
+  e =: s.entity
+  stage =:
+    vector:
+      hash-map("rect" [0 0 410 480] "color" "#1b1e2b")
+      hash-map("rect" [0 0 410 480] "color" "#2a2f45" "fill" false "line" 2)
+      entity-look(e)
+      hash-map("text" e.name "x" e.pos.0 "y" (e.pos.1 + ((e.size.1 * e.scale) / 2) + 14) "align" "center" "font" "outfit" "size" 15 "color" "#e8eaf0")
+  log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 22) "size" 1 "color" "#5c6378")
+  =>: concat(stage ui-view(s.ui) [log])

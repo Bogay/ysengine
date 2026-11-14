@@ -113,7 +113,8 @@ outline. `ui-binds` names the keys, in the same form as `default-actions`:
 | `confirm` | enter, space, `pad-a` | press a button, flip a toggle, choose in a menu |
 
 Tab moves the focus forward and shift-tab back, always. A focused menu keeps
-up / down for its rows, so tab leaves it. With no focus, the first `next` focuses
+up / down for its rows, so tab leaves it (so do an open dropdown and a text area
+from [ui fields](ui-fields.md): any widget registered with the kind `"menu"`). With no focus, the first `next` focuses
 the first widget and the first `prev` the last one. Clicking a widget focuses it;
 clicking outside every widget drops the focus. The key press that moves the focus
 is not also given to the widget that receives it. The focus order is the call
@@ -129,3 +130,21 @@ text settings `font` (nil for the 8px bitmap font) and `size`. Pass changes to
 `ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff"}})`.
 Labels are centered with `text-width` / `text-height` from the [text](text.md)
 module, so TTF fonts line up too.
+
+## Popups, effects and the cursor
+
+These are for widget modules such as [ui fields](ui-fields.md), and for your own
+widgets.
+
+- `ui-overlay(ui cmd ...)` adds draw commands that `ui-view` puts after every
+  widget of the frame: open dropdowns, pickers, tooltips.
+- `ui-block(ui id rect)` marks a popup for the next frame: there the mouse only
+  reaches widget `id` and widgets whose id starts with `id + "/"` (its parts),
+  so a click or the wheel in an open list doesn't reach a widget underneath, and
+  a press inside it doesn't drop the focus. Call it every frame the popup is open.
+- `ui-effect(ui e)` asks for an effect, such as `{"copy" text}`, and
+  `ui-effects(ui)` lists the frame's. Return them from `update`:
+  `apply(fx s ui-effects(ui))`.
+- `ui-cursor(ui name)` asks for a mouse cursor shape for this frame (the last call
+  wins). When the shape changes, `ui-end` adds a `{"cursor" name}` effect, and
+  `"default"` when nothing asked.
