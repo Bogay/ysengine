@@ -85,3 +85,57 @@ t0 =: System/nanoTime()
 dotimes [_ 1000]: clojure::math/sin(1)
 =>: (System/nanoTime() - t0) / 1000000.0   # µs per call
 ```
+
+## Regression check
+
+```bash
+scripts/perf.sh                      # build in release mode, then gay-engine bench
+scripts/perf.sh --only pong,boundary # only cases whose name contains one of these
+scripts/perf.sh --update             # re-measure and rewrite perf/baseline.json
+```
+
+`gay-engine bench` runs headless (no window, no GPU) and measures these cases:
+
+- `<game>/load`: `Game::open` for every folder in `games/` with a `main.ys`, which
+  compiles the prelude, the game and the driver and calls `init`.
+- `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
+  out. The input is the game's `bench.jsonl` if it has one, else its `demo.jsonl`
+  (a `run --record` file), else empty input. Add a `bench.jsonl` to a game to measure
+  it while something happens, not idle.
+- `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
+  table above at 1000 entities, without and with a view of 1000 rects.
+
+It compares them with `perf/baseline.json` and exits 1 if any case is more than the
+tolerance (25% by default, `--tolerance PCT`) slower. A new game is reported as `new`
+and does not fail. A case more than the tolerance faster is reported as `faster`; run
+`--update` to lock that in. After an intended slowdown, run `--update` too and commit
+the new baseline with the change that caused it.
+
+### Dealing with noise and different machines
+
+Tick times differ a lot from one machine to the next, so the check does not compare
+milliseconds by default:
+
+- **Relative to a floor.** Almost all of a tick is spent inside libys. Each run also
+  times the cheapest libys call there is (`=>: 1`, about 3 ms, the floor), and every
+  case is stored and compared as a multiple of it (`x_floor` in the baseline). A
+  machine that is twice as fast makes both twice as fast, so the ratio stays. The
+  milliseconds are kept in the baseline for reference; `--absolute` compares them
+  instead, which only makes sense on the machine that wrote the baseline.
+- **Medians and warmup.** A run ticks a game `--warmup` times (20) without counting
+  them, then takes the median of the next `--ticks` (120). Each case runs `--runs`
+  times (3), interleaved with the other cases so a slow patch on the machine is
+  spread over all of them, and the median run counts.
+- **A second look.** A case that comes out too slow is measured again and the faster
+  of the two counts, so one noisy stretch does not fail the check.
+
+In a cloud container, back-to-back runs stayed within about 10% of each other per
+case (`load` up to about 17%), which is why the default tolerance is 25%. On a laptop,
+plug it in and close busy programs first. A fixed cost per tick limits how much a
+change in game code shows: `pong/tick` is about 1.8 floors, of which 1 is the floor
+itself, so a game's own update has to get noticeably slower to cross 25%. The
+`boundary/view-1000` case is the most sensitive to engine-side changes.
+
+The baseline in the repository was written in a cloud container (Linux x86_64,
+libys 0.3.7) with `--runs 5`. Updating libys changes the floor and the ratios, so
+rewrite the baseline when you do.
