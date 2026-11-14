@@ -466,6 +466,29 @@ mod tests {
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
     }
 
+    /// `Math/sin` and friends cost ~170 µs per use in the browser's ys.wasm,
+    /// ~80 times `clojure::math/sin` (docs/performance.md). Shader bodies
+    /// are translated to WGSL, not run, so 90-shader.ys may name them.
+    #[test]
+    fn prelude_avoids_math_class() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".ys") || name == "90-shader.ys" {
+                continue;
+            }
+            for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                // Skip comments: whole-line ones and the tail after " #".
+                if line.trim_start().starts_with('#') {
+                    continue;
+                }
+                let code = line.split(" #").next().unwrap_or("");
+                assert!(!code.contains("Math/"), "{name}:{}: use clojure::math/ instead of Math/", n + 1);
+            }
+        }
+    }
+
     /// Runs every `src/prelude/tests/*.ys` against the prelude (skipped when
     /// libys is absent). libys shares definitions across runtimes, so a name
     /// a test file defines is still visible to the files after it.

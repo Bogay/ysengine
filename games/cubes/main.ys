@@ -84,7 +84,7 @@ defn update(s in):
   =>: collect(s2 keep)
 
 defn gem-view(s g):
-  bob =: 0.15 * Math/sin((s.t * 3) + g.0)
+  bob =: 0.15 * clojure::math/sin((s.t * 3) + g.0)
   =>::
     mesh: sphere
     pos:: v3-add(g [0 bob 0])

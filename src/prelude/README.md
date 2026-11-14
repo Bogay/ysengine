@@ -23,6 +23,9 @@ Conventions:
   while `"#fff"` is fine because the `#` follows a quote. In `=::` data,
   write lists with commas (`[1, 2]`); `[1 2]` is the string "1 2".
   `(0.0 == 0)` is false, so test for zero with `zero?`.
+- **No `Math/...`.** Write `clojure::math/sin`, `clojure::math/PI` and so on. They
+  return the same values, and `Math/...` costs about 170 µs per use in the
+  browser's ys.wasm (see `docs/performance.md`). Only `defshader` bodies use `Math/`.
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`

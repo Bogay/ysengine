@@ -11,7 +11,7 @@ defn v3-scale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
 defn v3-mul(a b): vector((a.0 * b.0) (a.1 * b.1) (a.2 * b.2))
 defn v3-neg(a): vector((0 - a.0) (0 - a.1) (0 - a.2))
 defn v3-dot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
-defn v3-len(a): Math/sqrt(v3-dot(a a))
+defn v3-len(a): clojure::math/sqrt(v3-dot(a a))
 defn v3-dist(a b): v3-len(v3-sub(b a))
 defn v3-lerp(a b t): v3-add(a v3-scale(v3-sub(b a) t))
 
@@ -44,18 +44,18 @@ defn m4-scale(k):
   =>: vector(s.0 0 0 0 0 s.1 0 0 0 0 s.2 0 0 0 0 1)
 
 defn m4-rot-x(a):
-  c =: Math/cos(a)
-  s =: Math/sin(a)
+  c =: clojure::math/cos(a)
+  s =: clojure::math/sin(a)
   =>: vector(1 0 0 0 0 c s 0 0 (0 - s) c 0 0 0 0 1)
 
 defn m4-rot-y(a):
-  c =: Math/cos(a)
-  s =: Math/sin(a)
+  c =: clojure::math/cos(a)
+  s =: clojure::math/sin(a)
   =>: vector(c 0 (0 - s) 0 0 1 0 0 s 0 c 0 0 0 0 1)
 
 defn m4-rot-z(a):
-  c =: Math/cos(a)
-  s =: Math/sin(a)
+  c =: clojure::math/cos(a)
+  s =: clojure::math/sin(a)
   =>: vector(c s 0 0 (0 - s) c 0 0 0 0 1 0 0 0 0 1)
 
 # Yaw (y), then pitch (x), then roll (z): Ry * Rx * Rz, like the engine's rot.
@@ -125,7 +125,7 @@ defn m4-look-at(eye target up=[0 1 0]):
 
 # Perspective projection; fov is the vertical field of view in degrees.
 defn m4-perspective(fov aspect near far):
-  f =: 1 / Math/tan((fov * (Math/PI / 180)) / 2)
+  f =: 1 / clojure::math/tan((fov * (clojure::math/PI / 180)) / 2)
   =>: vector((f / aspect) 0 0 0 0 f 0 0 0 0 (far / (near - far)) -1 0 0 ((near * far) / (near - far)) 0)
 
 # Orthographic projection showing height world units vertically.
@@ -137,14 +137,14 @@ defn m4-ortho(height aspect near far):
 def quat-identity: vector(0 0 0 1)
 
 defn quat-norm(q):
-  l =: Math/sqrt((q.0 * q.0) + (q.1 * q.1) + (q.2 * q.2) + (q.3 * q.3))
+  l =: clojure::math/sqrt((q.0 * q.0) + (q.1 * q.1) + (q.2 * q.2) + (q.3 * q.3))
   =>: if(zero?(l) quat-identity vector((q.0 / l) (q.1 / l) (q.2 / l) (q.3 / l)))
 
 # A turn of angle radians about axis.
 defn quat-axis-angle(axis angle):
   n =: v3-norm(axis)
-  s =: Math/sin(angle / 2)
-  =>: vector((n.0 * s) (n.1 * s) (n.2 * s) Math/cos(angle / 2))
+  s =: clojure::math/sin(angle / 2)
+  =>: vector((n.0 * s) (n.1 * s) (n.2 * s) clojure::math/cos(angle / 2))
 
 # a * b: the rotation that applies b first, then a.
 defn quat-mul(a b):
@@ -174,9 +174,9 @@ defn quat-rotate(q v):
 
 # Spherical interpolation from a (t=0) to b (t=1), the short way round.
 defn quat-impl-slerp(a b t d):
-  th =: Math/acos(d)
-  sa =: Math/sin((1 - t) * th) / Math/sin(th)
-  sb =: Math/sin(t * th) / Math/sin(th)
+  th =: clojure::math/acos(d)
+  sa =: clojure::math/sin((1 - t) * th) / clojure::math/sin(th)
+  sb =: clojure::math/sin(t * th) / clojure::math/sin(th)
   =>: mapv(fn([x y] ((x * sa) + (y * sb))) a b)
 
 defn quat-slerp(a b t):
@@ -204,13 +204,13 @@ defn cam3(pos target):
 # A camera circling target: yaw 0 puts it on target's +Z side, pitch > 0
 # raises it, dist is how far away it is.
 defn cam3-orbit(target yaw pitch dist):
-  off =: vector((Math/sin(yaw) * Math/cos(pitch)) Math/sin(pitch) (Math/cos(yaw) * Math/cos(pitch)))
+  off =: vector((clojure::math/sin(yaw) * clojure::math/cos(pitch)) clojure::math/sin(pitch) (clojure::math/cos(yaw) * clojure::math/cos(pitch)))
   =>: cam3(v3-add(target v3-scale(off dist)) target)
 
 # Move cam smoothly toward goal + offset and look at goal. rate is how
 # quickly it catches up (about 1/rate seconds); dt is the frame time.
 defn cam3-follow(cam goal offset rate dt):
-  k =: 1 - Math/exp(0 - (rate * dt))
+  k =: 1 - clojure::math/exp(0 - (rate * dt))
   pos =: v3-lerp(cam3-impl-get(cam "camera3d") v3-add(goal offset) k)
   =>: assoc(cam "camera3d" pos "target" goal)
 
@@ -252,7 +252,7 @@ defn cam3-ray(cam x y w h):
   r =: cam3-right(cam)
   u =: cam3-up(cam)
   o =: get(cam "ortho")
-  t =: Math/tan((cam3-impl-get(cam "fov") * (Math/PI / 180)) / 2)
+  t =: clojure::math/tan((cam3-impl-get(cam "fov") * (clojure::math/PI / 180)) / 2)
   half =: if(o (o / 2) 1)
   side =: v3-add(v3-scale(r (nx * half * aspect)) v3-scale(u (ny * half)))
   =>: if(o
@@ -337,7 +337,7 @@ defn ray3-sphere(ray c r):
   cc =: v3-dot(m m) - (r * r)
   disc =: (bh * bh) - (a * cc)
   when (disc >= 0) && (a > 0):
-    s =: Math/sqrt(disc)
+    s =: clojure::math/sqrt(disc)
     t0 =: ((0 - bh - s) / a)
     t1 =: ((s - bh) / a)
     cond:

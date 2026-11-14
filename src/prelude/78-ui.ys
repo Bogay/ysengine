@@ -265,8 +265,8 @@ defn ui-toggle:
 # Snap v to min + k * step and keep it in [min max]. Fractions are rounded
 # to 9 decimals, so 0.05 steps give 0.85, not 0.8500000000000001.
 defn ui-impl-snap(v lo hi step):
-  s =: if((step > 0) (lo + (Math/round(double((v - lo) / step)) * step)) v)
-  s =: if(float?(s) (Math/round(s * 1000000000.0) / 1000000000.0) s)
+  s =: if((step > 0) (lo + (clojure::math/round(double((v - lo) / step)) * step)) v)
+  s =: if(float?(s) (clojure::math/round(s * 1000000000.0) / 1000000000.0) s)
   clamp: s lo hi
 
 # A horizontal slider over value, from opts "min" (0) to "max" (1) in steps
@@ -336,7 +336,7 @@ defn ui-text-field:
     ui =: if((v != old) ui-impl-emit(ui id "change" v) ui)
     ui =: if((w.keys && ui-impl-key?(ui "enter")) ui-impl-emit(ui id "submit" v) ui)
     to =: ui-impl-text-opts(ui opts)
-    blink =: w.focused && even?(int(Math/floor(double(get(ui "t" 0) * 2))))
+    blink =: w.focused && even?(int(clojure::math/floor(double(get(ui "t" 0) * 2))))
     pad =: get(opts "pad" 8)
     shown =: ui-impl-tail(str(v if(blink "_" " ")) (r.2 - (2 * pad)) to)
     hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
@@ -360,7 +360,7 @@ defn ui-menu:
     m =: ui-impl-mouse(ui)
     old =: get-in(ui ["mem" id "sel"] get(opts "selected" 0))
     moved =: (get(ui "last-mouse") != vector(get(m "x") get(m "y")))
-    under =: when(w.over int(Math/floor(double((get(m "y") - r.1) / rh))))
+    under =: when(w.over int(clojure::math/floor(double((get(m "y") - r.1) / rh))))
     dir =:
       if w.keys:
         then: (if(ui-impl-hit?(ui "next") 1 0) - if(ui-impl-hit?(ui "prev") 1 0))

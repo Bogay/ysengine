@@ -28,8 +28,8 @@ defn anim-index(anim t):
       contains?(anim "durations"):
         count: filter(partial(>= if(looping mod(t total) t)) reductions(+ anim-durations(anim)))
       # Count whole frames with fps, so float sums don't make frames drift.
-      looping: mod(int(Math/floor(t * get(anim "fps" 10))) n)
-      else: int(Math/floor(t * get(anim "fps" 10)))
+      looping: mod(int(clojure::math/floor(t * get(anim "fps" 10))) n)
+      else: int(clojure::math/floor(t * get(anim "fps" 10)))
   =>: max(0 min(i (n - 1)))
 
 # Name of the frame (atlas region) showing at time t.

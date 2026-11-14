@@ -1,6 +1,6 @@
 # Tests for 68-3d.ys.
 
-a90 =: Math/PI / 2
+a90 =: clojure::math/PI / 2
 cam =: cam3([3 4 5] [1 0 -1])
 cam-n =:: {"camera3d": [0, 0, 0], "target": [0, 0, -1], "near": 1, "far": 10}
 ray =: ray3([0 0 5] [0 0 -1])
@@ -27,7 +27,7 @@ ortho =: cam3-ray({"camera3d" [0 0 5] "target" [0 0 0] "ortho" 10} 480 0 480 320
   near("quat matches euler" m4-from-quat(q) m4-euler([0.3 1.1 -0.4]))
   near("quat-rotate" quat-rotate(quat-axis-angle([0 1 0] a90) [1 0 0]) [0 0 -1])
   near("quat-mul composes" quat-rotate(quat-mul(quat-axis-angle([0 0 1] a90) quat-axis-angle([0 1 0] a90)) [1 0 0]) [0 0 -1])
-  near("quat-slerp halfway" quat-rotate(mid [1 0 0]) vector(Math/sqrt(0.5) 0 (0 - Math/sqrt(0.5))))
+  near("quat-slerp halfway" quat-rotate(mid [1 0 0]) vector(clojure::math/sqrt(0.5) 0 (0 - clojure::math/sqrt(0.5))))
   near("m4-transpose twice" m4-transpose(m4-transpose(m4-euler([1 2 3]))) m4-euler([1 2 3]))
   near("target projects to the centre" take(2 cam3-project(cam [1 0 -1] 480 320)) [240 160])
   near("near plane is depth 0" get(cam3-project(cam-n [0 0 -1] 100 100) 2) 0)

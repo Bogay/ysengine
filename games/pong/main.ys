@@ -93,8 +93,8 @@ defn serve(s):
   speed =: 380
   ball =:
     merge s.ball::
-      vx:: dir * speed * Math/cos(angle)
-      vy:: speed * Math/sin(angle)
+      vx:: dir * speed * clojure::math/cos(angle)
+      vy:: speed * clojure::math/sin(angle)
   s2 =:
     merge s::
       mode: play
@@ -125,14 +125,14 @@ defn step-ball(s in):
 # Reflect off a paddle; where it hits changes the angle, and it speeds up.
 defn bounce(s x y vx vy paddle-y new-x):
   offset =: ((y + (BS / 2)) - (paddle-y + (PH / 2))) / (PH / 2)
-  speed =: Math/sqrt((vx * vx) + (vy * vy)) * 1.05
+  speed =: clojure::math/sqrt((vx * vx) + (vy * vy)) * 1.05
   angle =: offset * 0.9
   dir =: if((vx < 0) 1 -1)
   assoc s "ball"::
     x:: new-x
     y:: y
-    vx:: dir * speed * Math/cos(angle)
-    vy:: speed * Math/sin(angle)
+    vx:: dir * speed * clojure::math/cos(angle)
+    vy:: speed * clojure::math/sin(angle)
 
 defn point(s who):
   score =: assoc(s.score who (s.score.nth(who) + 1))
