@@ -525,6 +525,15 @@ defn ed-ph-add-body(s id):
   e =: ed-entity(s.scene ed-doc(s) id)
   =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" ed-ph-new-body(s e)) str("Add body to " id) nil)
 
+# Take the entity's body away, and the joints that hold it (a joint needs a
+# body at both ends), as one undo step.
+defn ed-ph-remove-body(s id):
+  doc =: ed-set(s.scene ed-doc(s) id "body" nil)
+  kept =: vec(remove(\((get(_ "a") == id) || (get(_ "b") == id)) get(doc "joints" [])))
+  doc =: if(contains?(doc "joints") assoc(doc "joints" kept) doc)
+  s =: ed-edit(s doc str("Remove body of " id) nil)
+  =>: ed-ph-set(s "joint" nil)
+
 # A new shape, sized like the old one.
 defn ed-ph-reshape(s id sh):
   doc =: ed-doc(s)
@@ -558,7 +567,7 @@ defn ed-ph-body-edits(s ui):
   cond:
     nil?(id): s
     ui-clicked?(ui "ph-add-body"): ed-ph-add-body(s id)
-    ui-clicked?(ui "ph-remove-body"): ed-edit(s ed-set(s.scene ed-doc(s) id "body" nil) str("Remove body of " id) nil)
+    ui-clicked?(ui "ph-remove-body"): ed-ph-remove-body(s id)
     ui-changed?(ui "ph-type"): ed-ph-body-set(s id hash-map("type" nth(ED-PH-TYPES ui-value(ui "ph-type" 0))) "Body type" nil)
     ui-changed?(ui "ph-shape"): ed-ph-reshape(s id nth(ED-PH-SHAPES ui-value(ui "ph-shape" 0)))
     else:
@@ -679,10 +688,15 @@ defn ed-ph-drag-anchor(s r d g m):
       =>: ed-edit(s assoc(doc "joints" assoc(js i assoc(j str("anchor-" side) p))) str("Move anchor of " ed-ph-jid(s j i)) str("ph-anchor:" i side))
     else: s
 
+# Nothing changes until the mouse moves away from where it was pressed, so
+# a click on a handle or an anchor doesn't snap it.
 defn ed-ph-drag(s r m):
   d =: get(ed-tool-state(s) "drag")
   g =: ed-to-game(s r m)
-  if get(d "handle"): ed-ph-drag-handle(s d g) ed-ph-drag-anchor(s r d g m)
+  cond:
+    (m == get(d "from")): s
+    get(d "handle"): ed-ph-drag-handle(s d g)
+    else: ed-ph-drag-anchor(s r d g m)
 
 defn ed-ph-make-joint(s a b g):
   doc =: ed-doc(s)
@@ -712,8 +726,8 @@ defn ed-ph-press(s r m):
   an =: when(not((link || h)) ed-ph-anchor-at(s r m))
   cond:
     link: ed-ph-link-click(s r m)
-    h: ed-ph-set(s "drag" hash-map("handle" first(h) "id" s.sel))
-    an: ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1)}))
+    h: ed-ph-set(s "drag" hash-map("handle" first(h) "id" s.sel "from" m))
+    an: ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1 "from" m)}))
     else: merge(s {"sel" ed-ph-entity-at(s r m false) "id-draft" nil "tags-draft" nil})
 
 defn ed-physics-view-input(s ui r in):
