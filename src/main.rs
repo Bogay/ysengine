@@ -1,6 +1,7 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
+//!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
@@ -17,6 +18,7 @@ mod bundle;
 mod clipboard;
 mod devtools;
 mod draw;
+mod files;
 mod fonts;
 mod game;
 mod gamepad;
@@ -31,6 +33,7 @@ mod physics;
 mod save;
 mod scenes;
 mod testrun;
+mod yaml_out;
 mod ys;
 
 use anyhow::{bail, Context, Result};
@@ -469,6 +472,7 @@ impl App {
         let logical = self.logical();
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
+        self.game.answer_fs(&mut input);
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
         }
@@ -650,9 +654,11 @@ impl App {
             return;
         }
         if rate == 0 {
-            // Turn-based: one update per input event, and one to answer picks.
+            // Turn-based: one update per input event, and one to answer picks
+            // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || !self.game.picks.is_empty() {
+            let asked = !self.game.picks.is_empty() || self.game.has_fs_requests();
+            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || asked {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
@@ -1065,14 +1071,17 @@ struct Args {
     delay: u64,
     /// `run --relay URL`: start in that relay's lobby.
     relay: Option<String>,
+    /// `edit --editor DIR`: run the editor game from DIR instead of the
+    /// one built into the binary.
+    editor: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None };
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
@@ -1089,6 +1098,7 @@ fn parse_args() -> Result<Args> {
             "--saves" => a.saves = Some(val()?.into()),
             "--net" => a.net = Some(val()?),
             "--relay" => a.relay = Some(val()?),
+            "--editor" => a.editor = Some(val()?.into()),
             "--players" => a.players = val()?.parse()?,
             "--delay" => a.delay = val()?.parse()?,
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
@@ -1124,13 +1134,13 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None };
             return run_window(a);
         }
     }
     let args = parse_args()?;
     match args.cmd.as_str() {
-        "run" | "replay" => run_window(args),
+        "run" | "replay" | "edit" => run_window(args),
         "shot" => shot(args),
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
@@ -1142,7 +1152,39 @@ fn main() -> Result<()> {
     }
 }
 
-fn run_window(args: Args) -> Result<()> {
+/// The editor game's folder for `gay-engine edit`: `--editor DIR`, or the
+/// editor built into the binary, written out to a temp folder.
+fn editor_dir(args: &Args) -> Result<PathBuf> {
+    if let Some(d) = &args.editor {
+        return Ok(d.clone());
+    }
+    let src = EDITOR_MAIN;
+    let dir = std::env::temp_dir().join(format!("gay-engine-editor-{:016x}", {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        src.hash(&mut h);
+        h.finish()
+    }));
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    std::fs::write(dir.join("main.ys"), src).with_context(|| format!("writing {}", dir.display()))?;
+    Ok(dir)
+}
+
+/// The editor game (editor/main.ys). For now a stub that browses the
+/// folder; the real editor is item 13 of the scene editor plan.
+const EDITOR_MAIN: &str = include_str!("../editor/main.ys");
+
+fn run_window(mut args: Args) -> Result<()> {
+    // `edit <dir>`: the editor game runs, and <dir> is where its files are.
+    let edit_root = if args.cmd == "edit" {
+        anyhow::ensure!(args.net.is_none(), "edit: no --net (editing is local)");
+        let root = args.dir.clone();
+        anyhow::ensure!(root.is_dir(), "edit: {} is not a folder", root.display());
+        args.dir = editor_dir(&args)?;
+        Some(root)
+    } else {
+        None
+    };
     let mut recording = None;
     let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
@@ -1158,9 +1200,15 @@ fn run_window(args: Args) -> Result<()> {
         _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
-    let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
+    let mut game = match &edit_root {
+        Some(root) => Game::open_edit(&args.dir, root, seed, saves)?,
+        None => Game::open_net(&args.dir, seed, saves, net_env)?,
+    };
     if let Some(r) = &recording {
         r.check_scenes(&game);
+    }
+    if args.cmd == "run" {
+        game.files.access = files::Access::Write;
     }
     let mut net_play = None;
     if let Some(url) = &args.net {
@@ -1208,6 +1256,10 @@ fn run_window(args: Args) -> Result<()> {
     let event_loop = EventLoop::new()?;
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
+    if edit_root.is_some() {
+        // An editor opens games in the folder it edits (game.files.root).
+        hosts.root = game.files.root.clone();
+    }
     let mut app = App {
         game,
         instance: gpu::instance(),
@@ -1318,6 +1370,7 @@ fn shot(args: Args) -> Result<()> {
         fill_input(&mut input, dt, game.tick);
         let places = host_before(&mut hosts, &mut game, Some(&mut gpu), &mut input);
         answer_picks(&game, Some(&mut gpu), size, &mut input, &mut hosts);
+        game.answer_fs(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             size = s; // a resizable game renders at the size its input saw
         }

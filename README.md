@@ -45,6 +45,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
+| `gay-engine edit <dir> [--editor DIR]` | Open the scene editor on the folder `<dir>` (for now a stub that browses its files). `--editor` runs the editor game from DIR instead of the built-in one. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
@@ -148,6 +149,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
+- **`games/inspector`**: an entity inspector built from the [ui fields](docs/prelude/ui-fields.md):
+  number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
 - **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
@@ -159,6 +162,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
+- **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
+  thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
 
@@ -223,6 +228,8 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 - `data`: every `data/<name>.json` in the game folder, `{name: data}`.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
+- `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
+  the folder its [fs](docs/prelude/fs.md) effects work in.
 
 It returns the initial state: any JSON-able data (maps, vectors, strings,
 numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
@@ -328,6 +335,7 @@ switches between the two while the game runs, say to go real-time while dragging
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
 | `{"cursor" "pointer"}` | the mouse cursor's shape: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed` |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
 
@@ -357,7 +365,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color` (see below) |
-| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
@@ -368,6 +376,13 @@ A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The
 [juice](docs/prelude/juice.md) prelude module builds these for you
 (`camera-view`, `juice-view`).
+
+`clip: [x y w h]` on a group draws its commands only inside that rect, given in
+the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
+moves its children with `y` and keeps `clip` still. Under a rotated or scaled
+parent the clip is the screen box around the turned rect; nested clips
+intersect. `pick` ignores what is clipped away. A clipped group that holds 3D
+commands gets its own 3D view: see [3D](#3d).
 
 ### Sprite sheets
 
@@ -556,6 +571,12 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
   the scene; everything after it draws on top. `post` shaders run over both. `group`
   transforms do not move meshes.
+- A `group` with `clip` that holds 3D commands gets its own 3D view in its clip rect: its
+  own camera (default `[0 2 6]` looking at the origin), light and depth buffer, with the
+  projection's aspect taken from the rect. It draws where its first 3D command is, between
+  the 2D before and after it, like the view's own scene. 3D commands outside any clipped
+  group make up the view's own scene as before. This is how thumbnails and several 3D
+  views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2; the Canvas 2D fallback
   skips 3D commands and says so once in the log.
 
@@ -611,11 +632,13 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
+- [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
+- [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
 - [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
 - [lobby](docs/prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
 - [host](docs/prelude/host.md): run another game in a viewport (`host-open`, `host-play`, `host-step`, `host-keep`, `host-recall`, `host-viewport`, `host-status`, `host-to-game`)

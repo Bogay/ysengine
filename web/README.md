@@ -34,7 +34,7 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
   `web/vendor/`), so browser and desktop players can share a room. See `docs/multiplayer.md`.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
   examples. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
-  `sparks` shows particles, `maze` tilemaps and A*, `widgets` the UI widgets and `cubes` real 3D.
+  `sparks` shows particles, `maze` tilemaps and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.
   The canvas scales to the pane, following the game's `scale` and `resizable` config.
 
 ## How it works
@@ -64,6 +64,12 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
   `serve.py` sends the file with `Content-Encoding: gzip`, so the browser gunzips it;
   static hosts send the gzip bytes and the worker gunzips them (it checks the first
   two bytes). The status line shows the download as it goes.
+- `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
+  `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
+  in a folder picked with the File System Access API (`game.useFolder(...)`), or in
+  memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
+  `web/render` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
+  `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
 - `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins `src/prelude/*.ys` into it) + `main.ys` +
   `src/driver.ys` into the runtime, then drives `init`, `update` and `view`.
 - A request is either YS source (compiled, then evaluated) or

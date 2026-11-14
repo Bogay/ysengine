@@ -304,8 +304,9 @@ fn key(e: &Value) -> String {
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
     games: BTreeMap<String, Host>,
-    /// Where `dir` in an open effect starts from. The current directory
-    /// until the editor's root (item 7, `gay-engine edit <dir>`) sets it.
+    /// Where `dir` in an open effect starts from: the folder being edited
+    /// under `gay-engine edit <dir>` (game.files.root), else the current
+    /// directory (`run`, `replay`, `shot`).
     pub root: PathBuf,
     /// The hosted games' seed (an open effect may give its own): the
     /// hosting game's, so replays start them the same way.

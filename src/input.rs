@@ -402,7 +402,7 @@ mod tests {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let mut i = Input::default();
-        let mut click = |i: &mut Input, b: &str, at| {
+        let click = |i: &mut Input, b: &str, at| {
             i.mouse_button(b, true, at);
             let n = i.to_json(0.0, 0)["mouse"]["clicks"].clone();
             i.mouse_button(b, false, at);
