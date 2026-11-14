@@ -68,7 +68,8 @@ under the mouse wins), empty space to deselect.
   the height of a capsule, each point of a poly. A look of the same size as
   the collider (`rect`, `circle` or `poly`) is resized with it. Edits go to
   the entity's own `body`, so its prefab's keys stay under it; a body that
-  comes from the prefab can't be removed here. A body with several `shapes`
+  comes from the prefab can't be removed here, and removing a body also
+  removes the joints that hold it. A body with several `shapes`
   is drawn but only its material is edited.
 - **Joints** tab: the scene's joints. New joint, then click two bodies: they
   are joined at the second click (both anchors there), as a hinge. Drag an
