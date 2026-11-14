@@ -39,7 +39,8 @@ Each names the game by an `id` you pick.
   rate, by your game's `dt`: one of your updates at 60 per second runs a
   30-per-second game every other time. Your game must be real time for this;
   a turn-based one (tick rate 0) has `dt` 0, so its hosted games move only by
-  `host-step`.
+  `host-step`; switch to real time while playing with a `{"tick-rate" 60}`
+  effect.
 - `host-step(id [n])` runs `n` updates (default 1) right away, with no input,
   paused or not.
 - `host-keep(id [name])` keeps its state (and physics world and tick) as
@@ -87,12 +88,11 @@ background colour. `opts`:
   inside the rect). You still get your own input too.
 - `"id"`: an id for your own picks of the viewport.
 
-What lies outside the rect is clipped once `group` gets `clip` (the viewport
-draws as a `group` with `clip: rect`), and a 3D game gets a 3D pass of its own
-in the rect the same way. Until then a zoomed game can draw past its rect, and
-a 3D game's meshes are drawn across your whole canvas. A hosted game's `post`
-passes are left out (they would cover your whole frame), its shaders see your
-game's time, and a hosted game can't host games itself.
+The viewport draws as a `group` with `clip: rect`, so nothing of the game
+shows outside the rect, and a 3D game gets a 3D pass of its own in the rect
+(see `clip` in the README). A hosted game's `post` passes are left out (they
+would cover your whole frame), its shaders see your game's time, and a hosted
+game can't host games itself.
 
 ## Picking and gizmos
 

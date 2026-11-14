@@ -21,6 +21,7 @@ const PLAY_HTML: &str = include_str!("../web/play.html");
 const WEB_FILES: &[(&str, &str)] = &[
     ("play.js", include_str!("../web/play.js")),
     ("engine.js", include_str!("../web/engine.js")),
+    ("host.js", include_str!("../web/host.js")),
     ("audio.js", include_str!("../web/audio.js")),
     ("gpu.js", include_str!("../web/gpu.js")),
     ("ys.js", include_str!("../web/ys.js")),

@@ -12,6 +12,7 @@ export function runtimeMode() {
 
 export class Ys {
   constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
+    this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) loads the same
     this.mode = runtimeMode();
     if (!this.mode) {
       throw new Error('This browser can\'t run ys.wasm here: it needs WebAssembly JSPI ' +
@@ -34,10 +35,14 @@ export class Ys {
         else if (m.type === 'stderr') this.onStderr(m.text);
         else if (m.type === 'progress') this.onProgress?.(m.got, m.total);
         else if (m.type === 'exit') {
-          const err = { err: `ys runtime exited (${m.code}) ${m.error || ''}` };
-          reject(new Error(err.err));
-          while (this.queue.length) this.queue.shift()(err);
+          this.stop(`ys runtime exited (${m.code}) ${m.error || ''}`);
+          reject(new Error(this.dead));
         }
+      };
+      this.worker.onerror = (e) => {
+        e.preventDefault?.();
+        this.stop(`ys runtime crashed: ${e.message || 'worker error'}`);
+        reject(new Error(this.dead));
       };
     });
     this.worker.postMessage({ type: 'start', mode: this.mode, sab: this.sab, wasmUrl });
@@ -54,8 +59,18 @@ export class Ys {
     return this.send({ call: name, args });
   }
 
+  /** End the runtime: its worker stops, and every call waiting on it (or
+   *  made later) answers with an error instead of waiting forever. */
+  stop(why = 'ys runtime closed') {
+    this.dead ??= why;
+    this.worker.terminate();
+    const err = { err: this.dead };
+    while (this.queue.length) this.queue.shift()(err);
+  }
+
   send(request) {
     const run = () => new Promise((resolve) => {
+      if (this.dead) return resolve({ error: this.dead });
       const line = this.enc.encode(JSON.stringify(request) + '\n');
       if (line.length > BUF) return resolve({ error: 'source too large' });
       this.queue.push((r) => resolve('err' in r ? { error: cleanError(r.err) } : { data: r.ok }));

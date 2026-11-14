@@ -37,4 +37,10 @@ impl World {
     pub fn reset(&mut self) {
         self.0.reset();
     }
+
+    /// A copy of the world, to go back to later (a hosted game's keep and
+    /// recall, see src/host.rs).
+    pub fn copy(&self) -> World {
+        World(self.0.clone())
+    }
 }

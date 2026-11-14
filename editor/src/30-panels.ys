@@ -98,7 +98,7 @@ defn ed-fields(ui s e b):
 defn ed-summary(ui s e x y):
   m =: ed-merged(get(s "prefabs" {}) e)
   lines =: keep(\(when(get(m _) str(_ " = " pr-str(get(m _))))) ["look" "body" "props"])
-  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y {"color" "#7a8197" "size" 1})
+  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y {"color" "#7a8197" "size" 13})
 
 defn ed-clip(text n): if((count(text) > n) str(subs(text 0 (n - 3)) "...") text)
 
