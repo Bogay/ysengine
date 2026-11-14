@@ -137,6 +137,21 @@ desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay-engine shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
 stops with an error.
 
+## Hosted games
+
+`host.js` is the browser's `src/host.rs`. A game's `game` effects open other
+games (see `docs/prelude/host.md`), each in a second Web Worker with its own
+ys.wasm (about 50 MB more memory per game, and a few seconds to start). Each
+one runs as a headless `Game` (`headless: true`: no canvas, no saves to
+`localStorage`, no title or fullscreen). Hosted games advance inside the
+hosting game's updates, as on the desktop. Their views reach the wgpu renderer
+through `Renderer.setHosted`, and their assets are fetched from their own
+folders: the renderer asks for them by scoped name, and `host.js` turns that
+name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the
+hosted game's own sprites and fonts (no 3D, as always there). Folders in
+`open` effects start at the folder that holds `games/`. `games/studio` is the
+sample.
+
 ## Not done yet
 
 - Bitmap text in the Canvas 2D fallback uses a monospace web font, not the engine's bitmap font.

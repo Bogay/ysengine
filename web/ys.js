@@ -12,6 +12,7 @@ export function runtimeMode() {
 
 export class Ys {
   constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
+    this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) loads the same
     this.mode = runtimeMode();
     if (!this.mode) {
       throw new Error('This browser can\'t run ys.wasm here: it needs WebAssembly JSPI ' +
