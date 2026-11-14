@@ -45,7 +45,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
-| `gay-engine edit <dir> [--editor DIR]` | Open the scene editor on the folder `<dir>` (for now a stub that browses its files). `--editor` runs the editor game from DIR instead of the built-in one. |
+| `gay-engine edit <dir> [--editor DIR]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
@@ -243,8 +243,9 @@ each scene and `prefabs/<name>.yaml` for shared entity defaults (`.yml` works
 too). They are plain YAML, not YAMLScript, so a scene editor can write them.
 `init` gets them as `env.scenes` and `env.prefabs`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md) prelude module reads them. The format the
-scene editor will use is an `entities` list (each with an `id`, an optional
+the [scene](docs/prelude/scene.md) prelude module reads them, and
+`gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
+format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
 `layers`, `joints`, `camera` and `size`.
 

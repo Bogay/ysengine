@@ -1,0 +1,99 @@
+!ys-0
+
+# The viewport: the hosted game drawn in the middle, with the editor's own
+# camera (pan with the right or middle button, zoom with the wheel), click to
+# select, drag to move, and a marker on every entity.
+
+defn ed-viewport(s r):
+  host-viewport: GAME r hash-map("camera" s.cam "input" (s.mode == "play"))
+
+defn ed-inside?(r x y):
+  (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
+
+defn ed-to-game(s r p): host-to-game(ed-viewport(s r) get(s "game-config" {}) p)
+
+defn ed-from-game(s r p): host-from-game(ed-viewport(s r) get(s "game-config" {}) p)
+
+defn ed-zoom(s wheel):
+  z =: get(s.cam "zoom" 1)
+  z2 =: clamp(if((wheel < 0) (z * 1.25) (z / 1.25)) 0.1 8)
+  =>: assoc-in(s ["cam" "zoom"] z2)
+
+# Pan: keep the game point under the mouse where the drag started.
+defn ed-pan(s r m):
+  p =: s.pan
+  start =: assoc(s "cam" get(p "cam"))
+  a =: ed-to-game(start r get(p "at"))
+  b =: ed-to-game(start r m)
+  cam =: get(p "cam")
+  =>: assoc(s "cam" merge(cam {"x" (get(cam "x" 0) + (a.0 - b.0)) "y" (get(cam "y" 0) + (a.1 - b.1))}))
+
+# A press in the view: the entity nearest the mouse (within 14 screen px)
+# is selected and starts dragging; the engine's pick (by draw ids) answers
+# next update for things drawn away from their pos.
+defn ed-press(s r m):
+  doc =: ed-doc(s)
+  g =: ed-to-game(s r m)
+  g2 =: ed-to-game(s r vector((m.0 + 14) m.1))
+  id =: doc && ed-nearest(s.scene doc g.0 g.1 abs(g2.0 - g.0))
+  e =: id && ed-entity(s.scene doc id)
+  drag =: if(e hash-map("id" id "off" vector((g.0 - get(e "pos").0) (g.1 - get(e "pos").1))) nil)
+  s2 =: merge(s {"sel" id "drag" drag "id-draft" nil "tags-draft" nil})
+  =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
+
+# The pick answer, when the press found nothing by position: the topmost
+# draw id that is one of the scene's entities.
+defn ed-on-pick(s in):
+  ids =: picked(in "sel")
+  doc =: ed-doc(s)
+  if (nil?(ids) || nil?(doc) || s.drag): s ed-pick-hit(s doc ids)
+
+defn ed-pick-hit(s doc ids):
+  known =: set(map(first ed-entries(s.scene doc)))
+  hit =: first(filter(known ids))
+  =>: if(hit assoc(s "sel" hit) s)
+
+defn ed-drag(s r m):
+  d =: s.drag
+  g =: ed-to-game(s r m)
+  grid =: if(s.snap 8 nil)
+  pos =: vector(ed-snap(grid (g.0 - d.off.0)) ed-snap(grid (g.1 - d.off.1)))
+  doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
+  =>: assoc(s "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)}))
+
+# Mouse work in the view, in edit mode. Returns [s effects].
+defn ed-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  inside =: ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1))
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  cond:
+    (s.mode == "play"): vector(s [])
+    (s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
+    s.pan: vector(assoc(s "pan" nil) [])
+    (s.drag && get-in(in ["mouse" "down"])): vector(ed-drag(s r m) [])
+    s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
+    not(inside): vector(s [])
+    (get(p "mouse-right") || get(p "mouse-middle")): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
+    not(zero?(wheel)): vector(ed-zoom(s wheel) [])
+    get-in(in ["mouse" "pressed"]): ed-press(s r m)
+    else: vector(s [])
+
+# Markers over the game: a dot on every entity, a ring on the selected one.
+defn ed-markers(s r):
+  doc =: ed-doc(s)
+  ents =: if(doc filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
+  dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r get(second(pair) "pos")) [3])) "color" "#ffffff70"))
+  sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
+  ring =:
+    if sel:
+      then:
+        p =: ed-from-game(s r get(second(sel) "pos"))
+        =>: vector(
+          hash-map("circle" [p.0 p.1 9] "fill" false "line" 2 "color" "#ffd23d")
+          hash-map("line" [(p.0 - 14) p.1 (p.0 + 14) p.1] "color" "#ffd23d" "width" 1)
+          hash-map("line" [p.0 (p.1 - 14) p.0 (p.1 + 14)] "color" "#ffd23d" "width" 1)
+          hash-map("text" s.sel "x" (p.0 + 12) "y" (p.1 - 22) "size" 1.5 "color" "#ffd23d"))
+      else: vector()
+  =>: if((s.mode == "play") [] vec(concat(map(dot ents) ring)))
