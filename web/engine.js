@@ -701,7 +701,9 @@ export class Game {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
         const input = { dt, players, tick: this.tick };
-        this.answerPicks(input);
+        // Online, picks go unanswered: each machine's view and mouse differ,
+        // so an answer in the shared input would desync the players.
+        this.picks = [];
         const report = this.physics?.tick(dt);
         if (report) input.physics = JSON.parse(report);
         // A game catching up after rejoining plays no sounds from the past.

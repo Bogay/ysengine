@@ -91,9 +91,11 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
 
 /// Answer the last update's `pick` effects (see draw::pick_view) as
 /// input.picks, against the view as drawn at `logical` size. An input that
-/// already has picks (a replay) keeps them.
+/// already has picks (a replay) keeps them. Online games (and their
+/// replays) get no picks: each machine's view and mouse differ, so an answer
+/// in the shared input would desync the players.
 fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value) {
-    if game.picks.is_empty() || input.get("picks").is_some() || !input.is_object() {
+    if game.picks.is_empty() || !game.net.is_null() || input.get("picks").is_some() || !input.is_object() {
         return;
     }
     input["picks"] = match gpu {
