@@ -1,0 +1,48 @@
+# Tests for 86-lobby.ys.
+
+lobby-test-seen =::
+  relay: ws://relay
+  status: idle
+  rooms:
+  - {room: a, game: G, players: 2, seated: 1, delay: 4, locked: false}
+  - {room: b, game: G, players: 2, seated: 1, delay: 4, locked: true}
+
+lobby-test-waiting =:: {"relay": "ws://relay", "status": "waiting", "room": "a", "players": 2, "me": 0, "rooms": []}
+
+lb0 =: lobby-new({"players" 3 "delay" 6})
+# The first frame lists; the next one, 2 s later, lists again.
+f1 =: lobby-update(lb0 {"dt" 0.5 "lobby" lobby-test-seen})
+f2 =: lobby-update(f1 {"dt" 0.5 "lobby" lobby-test-seen})
+f5 =: reduce(\(lobby-update(_1 {"dt" 0.5 "lobby" lobby-test-seen})) f1 range(4))
+# The room menu has the focus: down, then enter, joins the locked room
+# with the password typed so far.
+typed =: assoc(f1 "password" "pw")
+down =: lobby-update(typed {"dt" 0 "pressed" {"down" true} "lobby" lobby-test-seen})
+chose =: lobby-update(down {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-seen})
+# Open a new room (the button at x 386..754, y 364..398 in the default rect).
+opened =: lobby-update(assoc(f1 "name" "my room!" "private" true) {"dt" 0 "mouse" {"x" 500 "y" 380 "pressed" true "released" true} "lobby" lobby-test-seen})
+# Waiting: Cancel has the focus, and enter stands up again.
+waiting =: lobby-update(f1 {"dt" 0 "lobby" lobby-test-waiting})
+cancel =: lobby-update(waiting {"dt" 0 "pressed" {"enter" true} "lobby" lobby-test-waiting})
+
+=>: check(
+  expect("lobby? env" lobby?({"lobby" {"relay" "ws://x"}}) true)
+  expect("lobby? offline" lobby?({"seed" 1}) false)
+  expect("rooms" count(lobby-rooms({"lobby" lobby-test-seen})) 2)
+  expect("rooms before a list" lobby-rooms({"lobby" {"status" "idle"}}) [])
+  expect("status" lobby-status({"lobby" lobby-test-seen}) "idle")
+  expect("list" lobby-list() {"lobby" "list"})
+  expect("join" lobby-join("r" {"password" "p"}) {"lobby" "join" "room" "r" "password" "p"})
+  expect("create" lobby-create({"players" 4}) {"lobby" "join" "players" 4})
+  expect("leave" lobby-leave() {"lobby" "leave"})
+  expect("clean names" lobby-clean-name(" a b/c ") "a-b-c")
+  expect("lists first" lobby-fx(f1) [{"lobby" "list"}])
+  expect("then waits" lobby-fx(f2) [])
+  expect("lists again after 2 s" lobby-fx(f5) [{"lobby" "list"}])
+  expect("menu highlight" ui-value(get(down "ui") "lobby-rooms") 1)
+  expect("choosing joins" lobby-fx(chose) [{"lobby" "join" "room" "b" "password" "pw"}])
+  expect("opening a room" lobby-fx(opened)
+    [{"lobby" "join" "room" "my-room-" "players" 3 "delay" 6 "private" true "password" ""}])
+  expect("no back" lobby-back?(f1) false)
+  expect("cancel" lobby-fx(cancel) [{"lobby" "leave"}])
+  truthy("draws" pos? count(lobby-view(f1))))

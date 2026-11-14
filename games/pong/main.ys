@@ -7,6 +7,9 @@
 # share the game (see docs/multiplayer.md):
 #   gay-engine serve
 #   gay-engine run games/pong --net ws://localhost:7878/pong   # on both machines
+# or pick a room in the relay's lobby (the lobby prelude module):
+#   gay-engine run games/pong --relay ws://localhost:7878
+# Escape goes back to the lobby (online, for both players).
 
 W =: 800
 H =: 600
@@ -25,16 +28,29 @@ defn config()::
   background: '#0f1420'
 
 # Online, net holds {"me" n "players" 2} (see the net prelude module);
-# init(s) on a restart keeps it, since the state has it too.
+# init(s) on a restart keeps it, since the state has it too. With a relay,
+# env.lobby has it, and the game starts on the lobby screen (offline) or
+# knows its room (online).
 defn init(env)::
   seed:: env.seed
   net:: get(env "net")
-  mode: serve
+  lobby:: when(from-lobby?(env) lobby-new({"players" 2 "rect" [100 70 600 440]}))
+  room:: get-in(env ["lobby" "room"])
+  mode:: if((from-lobby?(env) && not(net-online?(env))) 'lobby' 'serve')
   winner: null
   p1:: (H - PH) / 2
   p2:: (H - PH) / 2
   ball:: center-ball()
   score: [0, 0]
+
+# Started with a relay: env.lobby has one (a state's "lobby" is the screen).
+defn from-lobby?(env):
+  boolean: get-in(env ["lobby" "relay"])
+
+# A new match, keeping the lobby screen.
+defn restart(s):
+  merge init(assoc(s "lobby" nil))::
+    lobby:: s.lobby
 
 defn center-ball()::
   x:: (W - BS) / 2
@@ -46,18 +62,35 @@ defn center-ball()::
 
 defn update(s in):
   cond:
+    s.mode == 'lobby': in-lobby(s in)
+    s.lobby && pressed?(in "escape"):
+      if net-online?(s):
+        fx: s lobby-leave()
+        merge restart(s)::
+          mode: lobby
     s.mode == 'over':
-      if space?(in): init(s) s
+      if space?(in): restart(s) s
     s.mode == 'serve':
       s =: move-paddles(s in)
       if space?(in): serve(s) s
     else:
       step-ball(move-paddles(s in) in)
 
-# Any player pressed space. net-inputs is every player's input online, and
+# Any player pressed key. net-inputs is every player's input online, and
 # just the local one offline.
-defn space?(in):
-  boolean: some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))
+defn pressed?(in key):
+  boolean: some(\(get-in(_1 ["pressed" key])) net-inputs(in))
+
+defn space?(in): pressed?(in "space")
+
+# The lobby screen: pick or open a room, or go back to play the computer.
+# When the room fills, the engine restarts the game online.
+defn in-lobby(s in):
+  lb =: lobby-update(s.lobby in)
+  s =: assoc(s "lobby" lb)
+  if lobby-back?(lb):
+    assoc: s "mode" "serve"
+    apply: fx s lobby-fx(lb)
 
 # -1 up, 1 down or 0, from one player's input.
 defn paddle-dir(in):
@@ -148,10 +181,9 @@ defn point(s who):
 #----------------------------------------------------------------------- view
 
 defn view(s):
-  concat:
-    center-line()
-    paddles(s)
-    hud(s)
+  if (s.mode == 'lobby'):
+    concat: center-line() paddles(s) lobby-view(s.lobby)
+    concat: center-line() paddles(s) hud(s)
 
 defn center-line():
   for i range(0 H 30)::
@@ -190,3 +222,6 @@ defn hud(s):
       hash-map("text" msg "x" ((W / 2) - (count(msg) * 8)) "y" (H - 60) "size" 2 "color" "#c8d0e0")
     when online:
       vector: hash-map("text" "YOU" "x" (you-x + (PW / 2)) "y" (you-y - 20) "size" 2 "align" "center" "color" "#c8d0e0")
+    when s.lobby:
+      hint =: if(s.room str("ROOM " s.room " - ESC FOR LOBBY") "ESC FOR ONLINE LOBBY")
+      vector: hash-map("text" hint "x" (W / 2) "y" (H - 30) "size" 1 "align" "center" "color" "#5a6680")

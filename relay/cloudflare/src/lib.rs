@@ -12,6 +12,11 @@
 //! room's settings and seats are in its storage, and each socket carries its
 //! player number as an attachment.
 //!
+//! The lobby (`wss://<worker>/_rooms`, see `relay::LOBBY_PATH`) is one more
+//! Durable Object, `Lobby`. Each room tells it how it looks (`listing`)
+//! whenever a player sits down or leaves, and it answers `list` messages
+//! from what it was told.
+//!
 //! Secrets and variables (see docs/cloudflare.md):
 //! - `RELAY_TOKEN` (secret, optional): players must send this token, like
 //!   `gay-engine serve --token`.
@@ -30,12 +35,22 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if !upgrade.eq_ignore_ascii_case("websocket") {
         return Response::ok(
             "GAY Engine relay. Players connect with a WebSocket to wss://<this host>/<room>, \
-             for example: gay-engine run games/pong --net wss://<this host>/pong-1\n",
+             for example: gay-engine run games/pong --net wss://<this host>/pong-1, \
+             or pick a room in its lobby: gay-engine run games/pong --relay wss://<this host>\n",
         );
     }
     let room = relay::room_of_path(&req.path());
-    let stub = env.durable_object("ROOMS")?.id_from_name(&room)?.get_stub()?;
+    let stub = if room == relay::LOBBY_PATH {
+        lobby_stub(&env)?
+    } else {
+        env.durable_object("ROOMS")?.id_from_name(&room)?.get_stub()?
+    };
     stub.fetch_with_request(req).await
+}
+
+/// The one lobby.
+fn lobby_stub(env: &Env) -> Result<Stub> {
+    env.durable_object("LOBBY")?.id_from_name("lobby")?.get_stub()
 }
 
 /// One room. Its sockets are tagged with nothing; a seated player's socket
@@ -50,6 +65,8 @@ pub struct Room {
 }
 
 const KEY: &str = "room";
+/// The room's name, for telling the lobby about it.
+const NAME: &str = "name";
 
 impl Room {
     async fn load(&self) -> Result<Option<relay::Room>> {
@@ -86,15 +103,31 @@ impl Room {
     }
 
     /// Remember the room, or forget it once everybody left (so the name can
-    /// be used again with other settings).
+    /// be used again with other settings), and tell the lobby.
     async fn save(&self, room: Option<relay::Room>) -> Result<()> {
+        let name: Option<String> = self.state.storage().get(NAME).await?;
         match &room {
             Some(r) => self.state.storage().put(KEY, r.to_json().to_string()).await?,
             None => {
                 self.state.storage().delete(KEY).await?;
             }
         }
+        if let Some(name) = name {
+            let listing = room.as_ref().and_then(|r| r.listing(&name));
+            if let Err(e) = self.report(&name, listing).await {
+                console_log!("room {name}: could not tell the lobby: {e}");
+            }
+        }
         *self.room.borrow_mut() = room;
+        Ok(())
+    }
+
+    /// Tell the lobby how this room looks now (None: not listed).
+    async fn report(&self, name: &str, listing: Option<Value>) -> Result<()> {
+        let body = serde_json::json!({"room": name, "listing": listing}).to_string();
+        let init = RequestInit { method: Method::Post, body: Some(body.into()), ..Default::default() };
+        let req = Request::new_with_init("https://lobby/report", &init)?;
+        lobby_stub(&self.env)?.fetch_with_request(req).await?;
         Ok(())
     }
 
@@ -140,6 +173,7 @@ impl Room {
             Err(refusal) => return Self::refuse(ws, &refusal),
         };
         ws.serialize_attachment(seated.me)?;
+        self.state.storage().put(NAME, &name).await?;
         self.save(Some(room)).await?;
         Self::send(ws, &seated.welcome);
         if let Some(start) = &seated.start {
@@ -204,5 +238,85 @@ impl DurableObject for Room {
 
     async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
         self.gone(&ws).await
+    }
+}
+
+/// The lobby: what every room last reported, by name, in its storage as one
+/// JSON map `{name: {"listing": .., "at": ms}}`. Rooms that have not
+/// reported for a day are dropped (a room that went away without a word).
+#[durable_object]
+pub struct Lobby {
+    state: State,
+    env: Env,
+}
+
+const ROOMS: &str = "rooms";
+const STALE_MS: f64 = 24.0 * 3600.0 * 1000.0;
+
+impl Lobby {
+    async fn rooms(&self) -> Result<serde_json::Map<String, Value>> {
+        let stored: Option<String> = self.state.storage().get(ROOMS).await?;
+        Ok(stored.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    }
+
+    async fn answer(&self, ws: &WebSocket, text: &str) -> Result<()> {
+        let token = self.env.secret("RELAY_TOKEN").ok().map(|s| s.to_string()).filter(|t| !t.is_empty());
+        let list = match relay::decode(text) {
+            Ok(l) => l,
+            Err(e) => return Room::refuse(ws, &relay::error(e)),
+        };
+        let game = match relay::check_list(&list, token.as_deref()) {
+            Ok(g) => g,
+            Err(refusal) => return Room::refuse(ws, &refusal),
+        };
+        let now = Date::now().as_millis() as f64;
+        let mut rooms = self.rooms().await?;
+        let before = rooms.len();
+        rooms.retain(|_, r| now - r.get("at").and_then(Value::as_f64).unwrap_or(0.0) < STALE_MS);
+        if rooms.len() != before {
+            self.state.storage().put(ROOMS, Value::Object(rooms.clone()).to_string()).await?;
+        }
+        let listed = rooms.values().filter_map(|r| r.get("listing").cloned());
+        Room::send(ws, &relay::rooms_message(listed, &game));
+        Ok(())
+    }
+}
+
+impl DurableObject for Lobby {
+    fn new(state: State, env: Env) -> Self {
+        Lobby { state, env }
+    }
+
+    /// A lobby socket from a player, or a report from a room.
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
+        let upgrade = req.headers().get("Upgrade")?.unwrap_or_default();
+        if upgrade.eq_ignore_ascii_case("websocket") {
+            let pair = WebSocketPair::new()?;
+            self.state.accept_web_socket(&pair.server);
+            return Response::from_websocket(pair.client);
+        }
+        let report: Value = serde_json::from_str(&req.text().await?).map_err(|e| Error::RustError(e.to_string()))?;
+        let Some(name) = report.get("room").and_then(Value::as_str) else { return Response::error("no room", 400) };
+        let mut rooms = self.rooms().await?;
+        match report.get("listing").filter(|l| l.is_object()) {
+            Some(l) => {
+                rooms.insert(name.into(), serde_json::json!({"listing": l, "at": Date::now().as_millis()}));
+            }
+            None => {
+                rooms.remove(name);
+            }
+        }
+        self.state.storage().put(ROOMS, Value::Object(rooms).to_string()).await?;
+        Response::ok("")
+    }
+
+    async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
+        let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
+        self.answer(&ws, &text).await
+    }
+
+    async fn websocket_close(&self, ws: WebSocket, _code: usize, _reason: String, _clean: bool) -> Result<()> {
+        let _ = ws.close(Some(1000), Some("bye"));
+        Ok(())
     }
 }

@@ -1,0 +1,159 @@
+# ---- lobby: the relay's room browser (docs/prelude/lobby.md) ----
+#
+# A game started with a relay but no room (`gay-engine run --relay URL`,
+# `play.html?relay=URL`, or `relay:` in config) gets env.lobby in init and
+# input.lobby in every update:
+#   relay: ws://host:7878     status: idle | joining | waiting
+#   rooms: [{room seated players delay locked game} ...]   (nil before a list)
+#   room, players, me         (while joining or waiting in a room)
+#   error, notice             (why a join failed; why the last game ended)
+# The game drives it with effects. When the room it sits in fills, the
+# engine restarts the game online (init gets env.net and env.lobby.room);
+# lobby-leave() online sends everybody back to the lobby together.
+
+# true when env, an input, or a state holding a lobby screen has a lobby.
+defn lobby?(x): boolean(map?(x) && map?(get(x "lobby")))
+
+# The open rooms of the last list, from an input ([] before the first).
+defn lobby-rooms(in): vec(get-in(in ["lobby" "rooms"]) || [])
+
+# "idle", "joining" or "waiting" (nil without a lobby).
+defn lobby-status(in): get-in(in ["lobby" "status"])
+
+# Effects: ask for the open rooms; sit in a room (opts: "password");
+# open a new room (opts: "room" (a made-up name when left out),
+# "players" (2), "delay", "private" (not listed), "password"); stand up.
+defn lobby-list(): hash-map("lobby" "list")
+defn lobby-join:
+  (room): lobby-join(room {})
+  (room opts): merge(opts hash-map("lobby" "join" "room" room))
+defn lobby-create:
+  (): lobby-create({})
+  (opts): merge(opts hash-map("lobby" "join"))
+defn lobby-leave(): hash-map("lobby" "leave")
+
+# ---- a ready-made lobby screen, built with the ui widgets ----
+#   init:    lobby: lobby-new({"players" 2})
+#   update:  lb =: lobby-update(s.lobby in)
+#            s =: assoc(s "lobby" lb)
+#            if lobby-back?(lb): leave-the-lobby(s) apply(fx s lobby-fx(lb))
+#   view:    lobby-view(s.lobby)
+# It lists the rooms (and lists again every 2 seconds), joins one when it is
+# chosen, opens a room (named, private, with a password), and shows the
+# room it waits in with a Cancel button. opts: "rect" [x y w h] (the area
+# it fills, at least 480 x 400), "players", "delay", "title", "ui" (ui-new
+# opts, such as a "theme").
+
+lobby-every =: 2
+
+defn lobby-new:
+  (): lobby-new({})
+  (opts):
+    ui =: ui-new(assoc(get(opts "ui" {}) "focus" "lobby-rooms"))
+    =>: hash-map("ui" ui "rect" get(opts "rect" [40 40 720 520]) "title" get(opts "title" "ONLINE LOBBY")
+      "players" get(opts "players" 2) "delay" get(opts "delay") "name" "" "password" "" "private" false
+      "t" 0 "next" 0 "seen" hash-map() "fx" [] "back" false)
+
+# The effects the last lobby-update asked for.
+defn lobby-fx(lb): get(lb "fx") || []
+
+# true when Back was pressed in the last lobby-update.
+defn lobby-back?(lb): boolean(get(lb "back"))
+
+defn lobby-view(lb): ui-view(get(lb "ui"))
+
+defn lobby-update(lb in):
+  seen =: get(in "lobby") || hash-map()
+  busy =: (get(seen "status" "idle") != "idle")
+  rooms =: vec(get(seen "rooms") || [])
+  t =: get(lb "t" 0) + get(in "dt" 0)
+  ui =: ui-begin(get(lb "ui") in)
+  ui =: if(busy lobby-impl-waiting(lb ui seen) lobby-impl-browse(lb ui seen rooms))
+  ui =: ui-end(ui)
+  name =: ui-value(ui "lobby-name" get(lb "name"))
+  password =: ui-value(ui "lobby-password" get(lb "password"))
+  private =: ui-value(ui "lobby-private" get(lb "private"))
+  chosen =: ui-chosen(ui "lobby-rooms")
+  room =: when(chosen nth(rooms chosen nil))
+  named =: not(empty?(lobby-clean-name(name)))
+  join-named =: named && (ui-clicked?(ui "lobby-join") || ui-submitted?(ui "lobby-name"))
+  relist =: not(busy) && ((t >= get(lb "next" 0)) || ui-clicked?(ui "lobby-refresh"))
+  opened =:
+    merge:
+      hash-map("players" get(lb "players") "private" private "password" password)
+      if(named hash-map("room" lobby-clean-name(name)) hash-map())
+      if(get(lb "delay") hash-map("delay" get(lb "delay")) hash-map())
+  effects =:
+    concat:
+      when(relist [lobby-list()])
+      when(room [lobby-join(get(room "room") if(get(room "locked") {"password" password} {}))])
+      when(join-named [lobby-join(lobby-clean-name(name) {"password" password})])
+      when(ui-clicked?(ui "lobby-create") [lobby-create(opened)])
+      when(ui-clicked?(ui "lobby-cancel") [lobby-leave()])
+  merge lb:
+    hash-map("ui" ui "seen" seen "t" t "name" name "password" password "private" private
+      "next" if(relist (t + lobby-every) get(lb "next" 0)) "fx" vec(effects) "back" ui-clicked?(ui "lobby-back"))
+
+# A room name as the relay takes it: letters, digits, - and _.
+defn lobby-clean-name(name):
+  ok =: re-pattern("[A-Za-z0-9_-]")
+  apply str: map(fn([c] (if re-matches(ok str(c)) c "-")) clojure::string/trim(str(name)))
+
+defn lobby-impl-room-line(r):
+  str: get(r "room") "   " get(r "seated") "/" get(r "players") if(get(r "locked") "   locked" "")
+
+defn lobby-impl-head(lb ui seen):
+  r =: get(lb "rect")
+  ui =: ui-draw(ui hash-map("rect" vector((r.0 - 20) (r.1 - 20) (r.2 + 40) (r.3 + 40)) "color" "#0b0e16e8"))
+  ui =: ui-label(ui get(lb "title") r.0 r.1 {"size" 3 "color" ui-impl-color(ui "accent")})
+  ui-label: ui str(get(seen "relay" "")) (r.0 + r.2) (r.1 + 12) {"size" 1 "align" "right" "color" ui-impl-color(ui "dim")}
+
+defn lobby-impl-message(ui seen x y):
+  cond:
+    get(seen "error"): ui-label(ui str(get(seen "error")) x y {"color" "#ff8a8a"})
+    get(seen "notice"): ui-label(ui str(get(seen "notice")) x y {"color" ui-impl-color(ui "accent")})
+    else: ui
+
+defn lobby-impl-browse(lb ui seen rooms):
+  r =: get(lb "rect")
+  x =: r.0
+  w =: r.2
+  y =: r.1 + 48
+  ui =: lobby-impl-head(lb ui seen)
+  shown =: vec(take(7 rooms))
+  ui =:
+    cond:
+      nil?(get(seen "rooms")): ui-label(ui "Looking for rooms..." x (y + 8) {"color" ui-impl-color(ui "dim")})
+      empty?(shown): ui-label(ui "No open rooms yet. Open one below." x (y + 8) {"color" ui-impl-color(ui "dim")})
+      else: ui-menu(ui "lobby-rooms" vector(x y w (count(shown) * 30)) mapv(lobby-impl-room-line shown))
+  y1 =: y + 230
+  half =: (w * 0.45)
+  col =: x + (w * 0.48)
+  third =: (w * 0.24) - 6
+  ui =: ui-text-field(ui "lobby-name" vector(x y1 half 34) get(lb "name") {"max" 30 "placeholder" "room name"})
+  ui =: ui-button(ui "lobby-join" vector(col y1 third 34) "Join")
+  ui =: ui-toggle(ui "lobby-private" vector((col + third + 12) y1 third 34) "Private" get(lb "private"))
+  y2 =: y1 + 46
+  ui =: ui-text-field(ui "lobby-password" vector(x y2 half 34) get(lb "password") {"max" 30 "placeholder" "password"})
+  ui =: ui-button(ui "lobby-create" vector(col y2 ((w * 0.52) - 6) 34) "Open a new room")
+  y3 =: y2 + 46
+  ui =: ui-button(ui "lobby-refresh" vector(x y3 (w * 0.3) 34) "Refresh")
+  ui =: ui-button(ui "lobby-back" vector(((x + w) - (w * 0.3)) y3 (w * 0.3) 34) "Back")
+  lobby-impl-message: ui seen x (y3 + 50)
+
+defn lobby-impl-waiting(lb ui seen):
+  r =: get(lb "rect")
+  x =: r.0
+  y =: r.1 + 70
+  room =: str(get(seen "room"))
+  waiting =: (get(seen "status") == "waiting")
+  dim =: hash-map("color" ui-impl-color(ui "dim"))
+  ui =: lobby-impl-head(lb ui seen)
+  ui =: ui-label(ui if(waiting "Waiting in room" "Joining room") x y {"size" 3})
+  ui =: ui-label(ui room x (y + 40) {"color" ui-impl-color(ui "accent")})
+  who =: str("You are player " (get(seen "me" 0) + 1) " of " get(seen "players") ".")
+  ui =: if(waiting ui-label(ui who x (y + 76) dim) ui)
+  ui =: ui-label(ui "It starts when the room is full." x (y + 100) dim)
+  ui =: ui-label(ui "Others join it by its name." x (y + 124) dim)
+  ui =: ui-button(ui "lobby-cancel" vector(x (y + 170) 160 34) "Cancel")
+  ui-focus: ui "lobby-cancel"

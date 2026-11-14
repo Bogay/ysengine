@@ -42,6 +42,7 @@ without audio, use `cargo build --no-default-features`.
 |---|---|
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T]` | Run the relay that online players connect to. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
@@ -73,6 +74,8 @@ to that state, and in `replay` the inputs after it are played again. Save slots 
 gay-engine serve                                         # the relay, on port 7878
 gay-engine run games/pong --net ws://localhost:7878/pong # on each player's machine
 # or in a browser: web/play.html?net=ws://localhost:7878/pong#pong
+gay-engine run games/pong --relay ws://localhost:7878     # or pick a room in the lobby
+# in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
 Every machine runs the same game on the same inputs (lockstep): `update` gets
@@ -80,7 +83,10 @@ Every machine runs the same game on the same inputs (lockstep): `update` gets
 (`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
 Messages are YAML documents. Native and browser players can share a room.
 The [net](docs/prelude/net.md) prelude module reads it all, and the same game
-still runs alone. See [docs/multiplayer.md](docs/multiplayer.md), and
+still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
+the relay's lobby instead: the [lobby](docs/prelude/lobby.md) prelude module has a
+ready-made room browser built with the ui widgets, and `games/pong` uses it.
+See [docs/multiplayer.md](docs/multiplayer.md), and
 [docs/cloudflare.md](docs/cloudflare.md) to run the relay on Cloudflare Workers
 and host the game on Cloudflare Pages.
 
@@ -163,6 +169,7 @@ defn config()::
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
+  relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
 ```
 
 How the canvas fills the window:
@@ -249,6 +256,7 @@ repeat, typed text or wheel turn.
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
+| `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"quit" true}` | exit |
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` in
@@ -530,6 +538,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
+- [lobby](docs/prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
 - [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
 
 `defshader` is described above.

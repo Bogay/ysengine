@@ -62,3 +62,8 @@ defn test-net-run(s ticks): reduce(test-net-step s ticks)
 # The state init returns in an online game, as player me of players.
 defn test-init-net(seed me players):
   engine-split(init(assoc(engine-env "seed" seed "net" {"me" me "players" players}))).0
+
+# The state init returns in a game started in a relay's lobby (see the
+# lobby prelude module); lobby is env.lobby, such as {"relay" "ws://host"}.
+defn test-init-lobby(seed lobby):
+  engine-split(init(assoc(engine-env "seed" seed "lobby" lobby))).0

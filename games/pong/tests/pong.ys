@@ -15,7 +15,31 @@ match-point =: assoc(at-paddle "p1" 0 "score" [0, 4])
 # Online, as player 2 of 2: the right paddle is the other player's, not the CPU's.
 on =: test-init-net(3 1 2)
 
+# With a relay: the lobby screen first, which lists rooms and joins one.
+lob =: test-init-lobby(3 {"relay" "ws://relay"})
+listing =::
+  relay: ws://relay
+  status: idle
+  rooms:
+  - {room: pong-7, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
+first =: test-update(lob {"lobby" {"relay" "ws://relay" "status" "idle"}})
+listed =: test-step(first.0 {"lobby" listing})
+chose =: test-update(listed {"pressed" ["enter"] "lobby" listing})
+# Back (bottom right) plays the computer; escape comes back.
+back =: test-step(listed {"mouse" {"x" 650 "y" 455 "pressed" true "released" true} "lobby" listing})
+again =: test-step(back {"pressed" ["escape"] "lobby" listing})
+# Online from the lobby: escape (either player) leaves for everyone.
+on-lobby =: assoc(init(assoc(on "lobby" {"relay" "ws://relay" "room" "pong-7"})) "seed" 3)
+left =: test-net-update(on-lobby [{} {"pressed" ["escape"]}])
+
 =>: check(
+  expect("with a relay, starts in the lobby" lob.mode "lobby")
+  expect("the lobby lists rooms" first.1 [{"lobby" "list"}])
+  expect("choosing a room joins it" chose.1 [{"lobby" "join" "room" "pong-7"}])
+  expect("back plays the computer" back.mode "serve")
+  expect("escape opens the lobby again" again.mode "lobby")
+  expect("online from the lobby knows its room" on-lobby.room "pong-7")
+  expect("online, escape goes back to the lobby" left.1 [{"lobby" "leave"}])
   expect("starts waiting to serve" s0.mode "serve")
   expect("paddles start centred" [s0.p1 s0.p2] [255, 255])
   expect("space serves" flying.mode "play")

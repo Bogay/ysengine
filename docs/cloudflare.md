@@ -51,9 +51,17 @@ main = "build/worker/shim.mjs"      # what worker-build writes
 name = "ROOMS"                      # the Worker finds rooms through env.ROOMS
 class_name = "Room"                 # the #[durable_object] struct in src/lib.rs
 
+[[durable_objects.bindings]]
+name = "LOBBY"                      # the lobby: one object every room reports to
+class_name = "Lobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]       # SQLite storage: needed on the free plan
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Lobby"]      # added with the lobby
 ```
 
 The Worker reads the room from the URL path and sends the socket to the Durable
@@ -116,7 +124,13 @@ The export already has what Pages needs:
 
 ## 3. Play
 
-Players open the game page with the relay in `?net=`. Encode the relay URL when it
+Players can pick a room in the relay's lobby: open the game page with
+`?relay=wss://gay-relay.<you>.workers.dev` (or set `relay:` in the game's
+`config()` before bundling it, and then nothing is needed in the URL), and on the
+desktop run `gay-engine run games/pong --relay wss://gay-relay.<you>.workers.dev`.
+See [the lobby](multiplayer.md#the-lobby).
+
+Or go straight to a room: open the game page with the relay in `?net=`. Encode the relay URL when it
 has a query string of its own (the token), so it stays one parameter:
 
 ```
@@ -191,6 +205,14 @@ To test `wss://` locally, give `wrangler dev` a certificate
   without a close event, but its storage stays. When the object next wakes, it
   frees every stored seat that no longer has a socket and announces it as a
   `leave`, so a room is never stuck waiting for players who are gone.
+- **The lobby** is one more object (`Lobby`, reached at `/_rooms`). Each room
+  posts how it looks to it whenever a player sits down or leaves (and when it
+  starts, which takes it off the list), and the lobby keeps the listed rooms in its
+  storage and answers `list` messages from there, so listing never wakes the rooms.
+  A room that has not reported for a day is dropped, in case a room ever goes
+  away without saying so. One lobby serves every room: it handles one small write
+  per seat change, which is far below what a single Durable Object can take for a
+  hobby relay. A very busy relay could shard it by game.
 
 ## Limits
 

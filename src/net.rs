@@ -46,6 +46,22 @@
 //! message: room pong-1 is full
 //! ```
 //!
+//! A `hello` may also say `private: true` (the room is not listed) and
+//! `password: ...` (set by the first player, required from the rest). The
+//! lobby is a socket at `/_rooms` (`relay::LOBBY_PATH`): it answers each
+//! `list` with the open rooms, and stays open for the next one:
+//!
+//! ```yaml
+//! type: list           # client -> relay
+//! game: YS Pong        # this game's rooms only
+//! version: 1
+//! ---
+//! type: rooms          # relay -> client
+//! rooms: [{room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}]
+//! ```
+//!
+//! A game started with a relay but no room plays through `Lobby` (below).
+//!
 //! `gay-engine serve` runs the relay; its rules (seating, refusals, what is
 //! forwarded) are in src/relay.rs, which the Cloudflare Worker relay
 //! (relay/cloudflare) shares. The client side is `Client` (a
@@ -69,6 +85,9 @@ pub use crate::relay::{canon, encode, DEFAULT_DELAY, VERSION};
 pub const TURN_RATE: u32 = 20;
 /// The default relay port.
 pub const DEFAULT_PORT: u16 = 7878;
+/// How often the relay pings a quiet player (one that says nothing for a
+/// minute is taken for gone).
+const PING_EVERY: Duration = Duration::from_secs(15);
 
 //------------------------------------------------------------------ messages
 
@@ -200,22 +219,29 @@ pub struct Client {
 }
 
 impl Client {
+    /// Connect, waiting for the handshake.
     pub fn connect(url: &str) -> Result<Client> {
-        let (socket, _) = tungstenite::connect(url).with_context(|| format!("connecting to {url}"))?;
-        // Reads time out quickly so the socket thread can also send.
-        let tcp = match socket.get_ref() {
-            tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
-            tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(s.get_ref()),
-            _ => None,
-        };
-        if let Some(s) = tcp {
-            s.set_nodelay(true)?;
-            s.set_read_timeout(Some(Duration::from_millis(2)))?;
-        }
+        let socket = dial(url)?;
         let (tx, out_rx) = channel::<Value>();
         let (in_tx, rx) = channel::<Event>();
         std::thread::spawn(move || pump(socket, out_rx, in_tx));
         Ok(Client { tx, rx })
+    }
+
+    /// Connect in the background, so a running game never waits for the
+    /// network: messages sent meanwhile go out once the socket is open, and
+    /// a failure arrives as `Event::Closed`.
+    pub fn open(url: &str) -> Client {
+        let (tx, out_rx) = channel::<Value>();
+        let (in_tx, rx) = channel::<Event>();
+        let url = url.to_string();
+        std::thread::spawn(move || match dial(&url) {
+            Ok(socket) => pump(socket, out_rx, in_tx),
+            Err(e) => {
+                let _ = in_tx.send(Event::Closed(format!("{e:#}")));
+            }
+        });
+        Client { tx, rx }
     }
 
     pub fn send(&self, msg: Value) {
@@ -235,6 +261,24 @@ impl Client {
     pub fn wait(&self) -> Event {
         self.rx.recv().unwrap_or_else(|_| Event::Closed("connection closed".into()))
     }
+}
+
+type ClientSocket = WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
+
+/// Open a socket to the relay. Reads time out quickly so the socket thread
+/// can also send.
+fn dial(url: &str) -> Result<ClientSocket> {
+    let (socket, _) = tungstenite::connect(url).with_context(|| format!("connecting to {url}"))?;
+    let tcp = match socket.get_ref() {
+        tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
+        tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(s.get_ref()),
+        _ => None,
+    };
+    if let Some(s) = tcp {
+        s.set_nodelay(true)?;
+        s.set_read_timeout(Some(Duration::from_millis(2)))?;
+    }
+    Ok(socket)
 }
 
 fn would_block(e: &tungstenite::Error) -> bool {
@@ -289,12 +333,7 @@ fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<V
 pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<(Client, Value, usize)> {
     let client = Client::connect(url)?;
     let room = room_of(url);
-    let mut hello = json!({"type": "hello", "room": room, "players": players, "delay": delay,
-        "game": game, "version": VERSION});
-    if let Some(t) = token_of(url) {
-        hello["token"] = json!(t);
-    }
-    client.send(hello);
+    client.send(hello(&room, game, players, delay, token_of(url)));
     let mut me = None;
     loop {
         match client.wait() {
@@ -315,6 +354,241 @@ pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<(Client
             },
         }
     }
+}
+
+//--------------------------------------------------------------------- lobby
+
+/// A relay URL with a room as its path: `ws://host:7878?token=T` with room
+/// `pong-1` is `ws://host:7878/pong-1?token=T`. The relay's own path, if it
+/// has one, is replaced.
+pub fn room_url(relay: &str, room: &str) -> String {
+    let (base, query) = match relay.split_once('?') {
+        Some((b, q)) => (b, format!("?{q}")),
+        None => (relay, String::new()),
+    };
+    let base = base.split('#').next().unwrap_or(base);
+    let (scheme, rest) = base.split_once("://").unwrap_or(("ws", base));
+    let host = rest.split('/').next().unwrap_or(rest);
+    format!("{scheme}://{host}/{room}{query}")
+}
+
+/// A room name as the lobby uses it in a URL path: letters, digits, `-` and
+/// `_`, at most 40 of them (anything else becomes `-`).
+pub fn clean_room(name: &str) -> String {
+    let s: String = name
+        .trim()
+        .chars()
+        .take(40)
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    s.trim_matches('-').to_string()
+}
+
+/// The relay's lobby, for a game started with a relay but no room (`run
+/// --relay URL`, or `relay:` in config). The game drives it with `lobby`
+/// effects and sees it as `input.lobby`:
+///
+/// - `{"lobby" "list"}`: ask which rooms are open; they arrive as `rooms`.
+/// - `{"lobby" "join" "room" name "players" n "delay" n "private" b
+///   "password" p}`: sit in a room, opening it when it is new (then the other
+///   fields are its settings). Without `room`, open a new room with a made-up
+///   name. When the room fills, the engine restarts the game online.
+/// - `{"lobby" "leave"}`: stand up again (or, online, go back to the lobby).
+pub struct Lobby {
+    /// The relay URL as given (it may hold `?token=`).
+    pub relay: String,
+    pub game: String,
+    lister: Option<Client>,
+    rooms: Value,
+    joining: Option<Joining>,
+    error: Option<String>,
+    /// Why the last online game ended, shown until the next join.
+    pub notice: Option<String>,
+    /// Counts up for made-up room names.
+    made: u64,
+}
+
+struct Joining {
+    client: Client,
+    room: String,
+    players: usize,
+    delay: u64,
+    me: Option<usize>,
+}
+
+impl Lobby {
+    pub fn new(relay: &str, game: &str) -> Lobby {
+        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, joining: None, error: None, notice: None, made: 0 }
+    }
+
+    /// The relay URL without its token, for the game to show.
+    pub fn shown_relay(&self) -> String {
+        self.relay.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_string()
+    }
+
+    /// Do a `lobby` effect.
+    pub fn effect(&mut self, e: &Value) {
+        let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        match s("lobby").as_str() {
+            "list" => self.list(),
+            "join" => {
+                let n = |k: &str, d: u64| e.get(k).and_then(Value::as_u64).unwrap_or(d);
+                let room = clean_room(&s("room"));
+                let room = if room.is_empty() { self.made_up_name() } else { room };
+                let private = e.get("private").and_then(Value::as_bool).unwrap_or(false);
+                self.join(&room, n("players", 2) as usize, n("delay", DEFAULT_DELAY), private, &s("password"));
+            }
+            "leave" => self.joining = None,
+            other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
+        }
+    }
+
+    fn made_up_name(&mut self) -> String {
+        self.made += 1;
+        let slug = clean_room(&self.game.to_lowercase());
+        let n = (seed() ^ self.made.wrapping_mul(0x9e37_79b9_7f4a_7c15)) % 10000;
+        format!("{}-{n:04}", if slug.is_empty() { "room" } else { &slug })
+    }
+
+    /// Ask the relay for its open rooms (over one socket, kept open).
+    pub fn list(&mut self) {
+        let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
+        let mut msg = json!({"type": "list", "game": self.game, "version": VERSION});
+        if let Some(t) = token_of(&self.relay) {
+            msg["token"] = json!(t);
+        }
+        lister.send(msg);
+    }
+
+    /// Sit in a room (leaving any other one).
+    pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str) {
+        let client = Client::open(&room_url(&self.relay, room));
+        let mut h = hello(room, &self.game, players, delay, token_of(&self.relay));
+        if private {
+            h["private"] = json!(true);
+        }
+        if !password.is_empty() {
+            h["password"] = json!(password);
+        }
+        client.send(h);
+        self.error = None;
+        self.notice = None;
+        self.joining = Some(Joining { client, room: room.into(), players, delay, me: None });
+    }
+
+    /// Read what the relay said. Returns the room once it starts: the
+    /// client, the `start` message, our player number, and the room's name.
+    pub fn poll(&mut self) -> Option<(Client, Value, usize, String)> {
+        if let Some(l) = &self.lister {
+            while let Some(ev) = l.poll() {
+                match ev {
+                    Event::Message(m) if m["type"] == "rooms" => {
+                        self.rooms = m.get("rooms").cloned().unwrap_or(json!([]));
+                        if self.joining.is_none() {
+                            self.error = None;
+                        }
+                    }
+                    Event::Message(m) if m["type"] == "error" => self.error = m["message"].as_str().map(str::to_string),
+                    Event::Message(_) => {}
+                    Event::Closed(why) => {
+                        // A relay that hangs up on an idle lobby is fine; a
+                        // relay we cannot reach is worth saying.
+                        if self.rooms.is_null() && self.error.is_none() {
+                            self.error = Some(format!("cannot reach the relay: {why}"));
+                        }
+                        self.lister = None;
+                        break;
+                    }
+                }
+            }
+        }
+        let j = self.joining.as_mut()?;
+        while let Some(ev) = j.client.poll() {
+            match ev {
+                Event::Message(m) => match m.get("type").and_then(Value::as_str) {
+                    Some("welcome") => {
+                        j.me = m.get("player").and_then(Value::as_u64).map(|p| p as usize);
+                        if let Some(n) = m.get("players").and_then(Value::as_u64) {
+                            j.players = n as usize;
+                        }
+                    }
+                    Some("start") => {
+                        let j = self.joining.take()?;
+                        let Some(me) = j.me else {
+                            self.error = Some("relay: start before welcome".into());
+                            return None;
+                        };
+                        return Some((j.client, m, me, j.room));
+                    }
+                    Some("error") => {
+                        self.error = Some(m.get("message").and_then(Value::as_str).unwrap_or("error").to_string());
+                        self.joining = None;
+                        return None;
+                    }
+                    _ => {}
+                },
+                Event::Closed(why) => {
+                    self.error = Some(format!("lost the relay: {why}"));
+                    self.joining = None;
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
+    /// What the game sees as `input.lobby`.
+    pub fn snapshot(&self) -> Value {
+        let mut v = json!({"relay": self.shown_relay(), "rooms": self.rooms});
+        match &self.joining {
+            Some(j) => {
+                v["status"] = json!(if j.me.is_some() { "waiting" } else { "joining" });
+                v["room"] = json!(j.room);
+                v["players"] = json!(j.players);
+                v["delay"] = json!(j.delay);
+                if let Some(me) = j.me {
+                    v["me"] = json!(me);
+                }
+            }
+            None => v["status"] = json!("idle"),
+        }
+        if let Some(e) = &self.error {
+            v["error"] = json!(e);
+        }
+        if let Some(n) = &self.notice {
+            v["notice"] = json!(n);
+        }
+        v
+    }
+
+    /// What init sees as `env.lobby`: the relay, why the last game ended, and
+    /// online, the room.
+    pub fn env(&self, room: Option<&str>) -> Value {
+        let mut v = json!({"relay": self.shown_relay()});
+        if let Some(n) = &self.notice {
+            v["notice"] = json!(n);
+        }
+        if let Some(r) = room {
+            v["room"] = json!(r);
+        }
+        v
+    }
+
+    /// Stop listing (the game went online).
+    pub fn close(&mut self) {
+        self.lister = None;
+        self.joining = None;
+    }
+}
+
+/// A `hello` for a room.
+fn hello(room: &str, game: &str, players: usize, delay: u64, token: Option<String>) -> Value {
+    let mut hello = json!({"type": "hello", "room": room, "players": players, "delay": delay,
+        "game": game, "version": VERSION});
+    if let Some(t) = token {
+        hello["token"] = json!(t);
+    }
+    hello
 }
 
 //--------------------------------------------------------------------- relay
@@ -388,14 +662,28 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     stream.set_nodelay(true)?;
     let peer = stream.peer_addr().map(|a| a.to_string()).unwrap_or_default();
     let mut ws = tungstenite::accept(stream).context("WebSocket handshake")?;
-    // The hello comes first, so a blocking read is fine here.
+    // The hello comes first, so a blocking read is fine here. A lobby
+    // (a `list` instead) may ask again and again, then goes quiet or away.
     ws.get_mut().set_read_timeout(Some(Duration::from_secs(30)))?;
     let hello = loop {
-        match ws.read()? {
-            Message::Text(t) => break decode(&t)?,
-            Message::Close(_) => return Ok(()),
-            _ => {}
+        let msg = match ws.read() {
+            Ok(Message::Text(t)) => decode(&t)?,
+            Ok(Message::Close(_)) => return Ok(()),
+            Ok(_) => continue,
+            Err(e) if would_block(&e) || gone(&e) => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        if msg.get("type").and_then(Value::as_str) != Some("list") {
+            break msg;
         }
+        let answer = match relay::check_list(&msg, relay.token.as_deref()) {
+            Ok(game) => {
+                let rooms = rooms.lock().unwrap();
+                relay::rooms_message(rooms.iter().filter_map(|(name, r)| r.state.listing(name)), &game)
+            }
+            Err(refusal) => return send_text(&mut ws, &refusal),
+        };
+        send_text(&mut ws, &answer)?;
     };
     let hello: Hello = match relay::check_hello(&hello, relay.token.as_deref()) {
         Ok(h) => h,
@@ -455,7 +743,14 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
 
 fn relay_loop(ws: &mut WebSocket<TcpStream>, outbox: &Receiver<String>, rooms: &Rooms, room: &str, me: usize) -> Result<()> {
     let mut last_heard = Instant::now();
+    let mut last_ping = Instant::now();
     loop {
+        // A player waiting in the lobby for others sends nothing, so ping
+        // them: their pong says they are still there.
+        if last_ping.elapsed() > PING_EVERY {
+            last_ping = Instant::now();
+            ws.send(Message::Ping(Default::default()))?;
+        }
         while let Ok(text) = outbox.try_recv() {
             ws.send(Message::text(text))?;
         }
@@ -657,11 +952,87 @@ mod tests {
         let (_e, _, _) = join(&url("game"), "Test", 2, 3).unwrap();
         other.join().unwrap().unwrap();
 
+        lobby_conformance(base, token, tag);
+
         // Without the token, nobody gets in.
         if token.is_some() {
             let base = format!("{}/nope-{tag}", base.trim_end_matches('/'));
             assert!(join(&base, "Test", 1, 2).is_err_and(|e| e.to_string().contains("token")));
         }
+    }
+
+    /// Poll a lobby until its snapshot passes `ok`; returns the room that
+    /// started, if one did.
+    fn settle(l: &mut Lobby, what: &str, ok: impl Fn(&Value) -> bool) -> Option<(Client, Value, usize, String)> {
+        for _ in 0..400 {
+            let started = l.poll();
+            if started.is_some() || ok(&l.snapshot()) {
+                return started;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("the lobby never got to {what}: {}", l.snapshot());
+    }
+
+    /// The lobby: open public rooms are listed, private and started ones are
+    /// not, and a password keeps others out.
+    fn lobby_conformance(base: &str, token: Option<&str>, tag: &str) {
+        let relay = format!("{}{}", base.trim_end_matches('/'), token.map(|t| format!("?token={t}")).unwrap_or_default());
+        let game = format!("Lobby {tag}");
+        let (open, secret, locked) = (format!("open-{tag}"), format!("secret-{tag}"), format!("locked-{tag}"));
+        let mut host = Lobby::new(&relay, &game);
+        host.join(&open, 2, 3, false, "");
+        let mut hidden = Lobby::new(&relay, &game);
+        hidden.join(&secret, 2, 3, true, "");
+        let mut keeper = Lobby::new(&relay, &game);
+        keeper.join(&locked, 3, 5, false, "pw");
+        for l in [&mut host, &mut hidden, &mut keeper] {
+            settle(l, "waiting", |s| s["status"] == "waiting");
+        }
+        assert_eq!(host.snapshot()["me"], json!(0));
+
+        let mut browser = Lobby::new(&relay, &game);
+        browser.list();
+        settle(&mut browser, "a list", |s| s["rooms"].is_array());
+        assert_eq!(browser.snapshot()["rooms"], json!([
+            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true},
+            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false},
+        ]));
+        let mut other_game = Lobby::new(&relay, &format!("Other {tag}"));
+        other_game.list();
+        settle(&mut other_game, "a list", |s| s["rooms"].is_array());
+        assert_eq!(other_game.snapshot()["rooms"], json!([]));
+
+        // A locked room needs its password; a private one is joined by name.
+        let mut guest = Lobby::new(&relay, &game);
+        guest.join(&locked, 2, 3, false, "");
+        settle(&mut guest, "a refusal", |s| s["error"].is_string());
+        assert!(guest.snapshot()["error"].as_str().unwrap().contains("password"), "{}", guest.snapshot());
+        assert_eq!(guest.snapshot()["status"], "idle");
+        guest.join(&secret, 2, 3, false, "");
+        let (_g, start_g, me_g, room_g) = settle(&mut guest, "the start", |_| false).unwrap();
+        let (_h, start_h, me_h, _) = settle(&mut hidden, "the start", |_| false).unwrap();
+        assert_eq!((room_g.as_str(), me_g, me_h), (secret.as_str(), 1, 0));
+        assert_eq!(start_g["seed"], start_h["seed"]);
+
+        // Leaving before the start takes the room off the list.
+        host.join(&format!("moved-{tag}"), 2, 3, false, "");
+        settle(&mut host, "waiting", |s| s["status"] == "waiting" && s["room"] == json!(format!("moved-{tag}")));
+        std::thread::sleep(Duration::from_millis(300));
+        browser.list();
+        settle(&mut browser, "the new list", |s| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["room"] == json!(format!("moved-{tag}")))));
+        let names: Vec<Value> = browser.snapshot()["rooms"].as_array().unwrap().iter().map(|r| r["room"].clone()).collect();
+        assert_eq!(names, vec![json!(locked), json!(format!("moved-{tag}"))]);
+    }
+
+    #[test]
+    fn room_urls() {
+        assert_eq!(room_url("ws://h:7878", "pong-1"), "ws://h:7878/pong-1");
+        assert_eq!(room_url("wss://h/old/?token=t", "r"), "wss://h/r?token=t");
+        assert_eq!(clean_room("  My room #2! "), "My-room--2");
+        let mut l = Lobby::new("ws://h:1?token=t", "YS Pong");
+        assert_eq!(l.shown_relay(), "ws://h:1");
+        assert!(l.made_up_name().starts_with("ys-pong-"));
     }
 
     #[test]
