@@ -23,18 +23,22 @@
 //! a recording of the hosting game replays them too: every update that
 //! happens, and every input a hosted game gets, follows from the recorded
 //! inputs. (A turn-based host gets `dt` 0, so its hosted games only move by
-//! `step`.)
+//! `step`.) That holds when the engine waits for every answer
+//! (`Hosts::wait`: replays, shots, recordings). A plain run doesn't wait: a
+//! request goes out and its answer is taken when it comes, so a game that
+//! is loading, slow or stuck never stalls its host's window.
 
 use crate::draw::{self, HostedView, Placement};
 use crate::game::Game;
 use crate::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 /// Kept states of a hosted game live in YS under ids from here up, apart
 /// from the time-travel history's.
@@ -301,6 +305,12 @@ fn key(e: &Value) -> String {
 
 //------------------------------------------------------------------ parent
 
+/// How long a hosted game may take to answer before its viewport says it
+/// is not answering (and `restart` starts a new process instead of
+/// waiting behind the stuck one).
+const SLOW: Duration = Duration::from_secs(2);
+const SLOW_OPEN: Duration = Duration::from_secs(30);
+
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
     games: BTreeMap<String, Host>,
@@ -313,6 +323,11 @@ pub struct Hosts {
     pub seed: u64,
     /// No sound from hosted games (replays, shots, a muted run).
     pub mute: bool,
+    /// Wait for every answer, so hosted games advance the same way each
+    /// time (replays, shots and recordings). Otherwise requests go out and
+    /// answers are taken when they come, so a slow or stuck hosted game
+    /// never stalls the hosting game's window.
+    pub wait: bool,
     /// A game effect was seen: inputs carry `games` from then on.
     pub used: bool,
     /// Something the renderer shows changed (views, mounts, shaders).
@@ -348,58 +363,209 @@ struct Host {
     reloaded: bool,
     /// Its tick rate as it last said (a `tick-rate` effect changes it).
     rate: Option<u64>,
+    /// Requests sent and not answered yet: their ops, and when they went.
+    sent: VecDeque<(String, Instant)>,
+    /// Wait for each answer (`Hosts::wait`).
+    wait: bool,
+    /// The open effect, for starting it again when it is stuck.
+    opened: Value,
+    /// Input that came while it was busy, gathered for its next update.
+    held: Option<Value>,
+    /// Whole seconds it has not answered for, as its viewport says.
+    slow: u64,
 }
 
+/// A hosted game's process. Requests go through a writer thread and
+/// answers come back through a reader thread, so the engine never blocks
+/// on a pipe.
 struct Proc {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    child: Option<Child>,
+    tx: Option<mpsc::Sender<String>>,
+    /// Answer lines; None when its stdout closed.
+    rx: mpsc::Receiver<Option<String>>,
+}
+
+impl Proc {
+    fn new(mut child: Child) -> Result<Proc> {
+        let mut stdin = child.stdin.take().context("no stdin")?;
+        let stdout = child.stdout.take().context("no stdout")?;
+        let (tx, requests) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for line in requests {
+                if writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let (answers, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut out = BufReader::new(stdout);
+            loop {
+                let mut line = String::new();
+                match out.read_line(&mut line) {
+                    Ok(n) if n > 0 => {
+                        if answers.send(Some(line)).is_err() {
+                            break;
+                        }
+                    }
+                    _ => {
+                        let _ = answers.send(None);
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Proc { child: Some(child), tx: Some(tx), rx })
+    }
 }
 
 impl Drop for Proc {
     fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "{}", json!({"op": "close"}));
-        let _ = self.stdin.flush();
-        // It exits on close; don't wait long for one that is stuck.
-        for _ in 0..50 {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        // Close, then end the writer (and so its stdin).
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(json!({"op": "close"}).to_string());
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // It exits on close; one that is stuck is killed. Off the engine's
+        // thread, so closing a stuck game doesn't stall the window.
+        if let Some(mut child) = self.child.take() {
+            std::thread::spawn(move || {
+                for _ in 0..50 {
+                    if matches!(child.try_wait(), Ok(Some(_))) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+        }
     }
 }
 
+enum Answer {
+    Line(String),
+    Dead,
+    None,
+}
+
 impl Host {
+    fn new(dir: PathBuf, wait: bool, opened: Value) -> Host {
+        Host {
+            dir,
+            proc: None,
+            playing: false,
+            tick: 0,
+            config: json!({}),
+            error: None,
+            state: None,
+            view: Arc::new(HostedView::default()),
+            shaders: Value::Null,
+            acc: 0.0,
+            picks: Vec::new(),
+            scene_edit: None,
+            reloaded: false,
+            rate: None,
+            sent: VecDeque::new(),
+            wait,
+            opened,
+            held: None,
+            slow: 0,
+        }
+    }
+
     fn rate(&self) -> u64 {
         self.rate.unwrap_or_else(|| self.config.get("tick-rate").and_then(Value::as_u64).unwrap_or(60))
     }
 
-    /// One request, one reply. A dead child is an error status.
-    fn call(&mut self, req: Value) -> Option<Value> {
-        let Some(p) = &mut self.proc else { return None };
-        let sent = writeln!(p.stdin, "{req}").and_then(|_| p.stdin.flush());
-        let mut line = String::new();
-        let got = sent.and_then(|_| p.stdout.read_line(&mut line));
-        match got {
-            Ok(n) if n > 0 => match serde_json::from_str::<Value>(&line) {
-                Ok(v) => {
-                    self.take(&v);
-                    Some(v)
+    /// Waiting for an answer.
+    fn busy(&self) -> bool {
+        !self.sent.is_empty()
+    }
+
+    /// How long the oldest unanswered request has waited.
+    fn waited(&self) -> Duration {
+        self.sent.front().map_or(Duration::ZERO, |(_, t)| t.elapsed())
+    }
+
+    /// How long before its viewport says it is not answering: opening a
+    /// game (starting libys, loading its YS) can take seconds by itself.
+    fn patience(&self) -> Duration {
+        match self.sent.front() {
+            Some((op, _)) if op == "open" => SLOW_OPEN,
+            _ => SLOW,
+        }
+    }
+
+    /// Send a request; its answer is taken by `receive` (at once when
+    /// waiting).
+    fn send(&mut self, req: Value) {
+        let Some(p) = &self.proc else { return };
+        let op = req.get("op").and_then(Value::as_str).unwrap_or("").to_string();
+        if !p.tx.as_ref().is_some_and(|tx| tx.send(req.to_string()).is_ok()) {
+            self.died();
+            return;
+        }
+        self.sent.push_back((op, Instant::now()));
+        if self.wait {
+            self.receive(true);
+        }
+    }
+
+    /// Take the answers that came (with `block`, all of them). Whether any
+    /// did.
+    fn receive(&mut self, block: bool) -> bool {
+        let mut got = false;
+        while self.busy() {
+            let Some(p) = &self.proc else { break };
+            let answer = if block {
+                p.rx.recv().ok().flatten().map_or(Answer::Dead, Answer::Line)
+            } else {
+                match p.rx.try_recv() {
+                    Ok(Some(l)) => Answer::Line(l),
+                    Ok(None) | Err(mpsc::TryRecvError::Disconnected) => Answer::Dead,
+                    Err(mpsc::TryRecvError::Empty) => Answer::None,
                 }
-                Err(e) => {
-                    self.error = Some(format!("hosted game: bad reply: {e}"));
-                    None
+            };
+            got = true;
+            match answer {
+                Answer::None => return false,
+                Answer::Dead => {
+                    self.died();
+                    break;
                 }
-            },
-            _ => {
-                self.error = Some("the hosted game's process stopped (see its messages above)".into());
-                self.proc = None;
-                self.playing = false;
-                None
+                Answer::Line(line) => {
+                    let op = self.sent.pop_front().map(|(op, _)| op).unwrap_or_default();
+                    match serde_json::from_str::<Value>(&line) {
+                        Ok(v) => {
+                            self.take(&v);
+                            if op == "state" {
+                                self.state = Some(v.get("state").cloned().unwrap_or(Value::Null));
+                            }
+                        }
+                        Err(e) => self.error = Some(format!("hosted game: bad reply: {e}")),
+                    }
+                }
             }
+        }
+        got
+    }
+
+    /// Its process ended: an error status, shown in its viewport.
+    fn died(&mut self) {
+        self.error = Some("the hosted game's process stopped (see its messages above)".into());
+        self.proc = None;
+        self.playing = false;
+        self.sent.clear();
+        self.held = None;
+        self.note(self.error.clone());
+    }
+
+    /// Show `msg` (or nothing) on its viewport's error bar.
+    fn note(&mut self, msg: Option<String>) {
+        if self.view.error != msg {
+            let mut v = (*self.view).clone();
+            v.error = msg;
+            self.view = Arc::new(v);
         }
     }
 
@@ -424,6 +590,7 @@ impl Host {
         if let Some(s) = r.get("shaders") {
             self.shaders = s.clone();
         }
+        self.slow = 0;
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
         if let Some(Value::Array(view)) = r.get("view") {
             let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
@@ -435,27 +602,35 @@ impl Host {
                 background,
                 error: self.error.clone(),
             });
-        } else if self.view.error != self.error {
-            let mut v = (*self.view).clone();
-            v.error = self.error.clone();
-            self.view = Arc::new(v);
+        } else {
+            self.note(self.error.clone());
         }
     }
 
-    /// Notice a process that ended between requests (a crash while paused)
-    /// and reap it, so it doesn't linger as a zombie.
-    fn check_alive(&mut self) -> bool {
-        let Some(p) = &mut self.proc else { return false };
-        if matches!(p.child.try_wait(), Ok(Some(_)) | Err(_)) {
-            self.error = Some("the hosted game's process stopped (see its messages above)".into());
-            self.proc = None;
-            self.playing = false;
-            let mut v = (*self.view).clone();
-            v.error = self.error.clone();
-            self.view = Arc::new(v);
+    /// Take the answers that came, notice a process that ended between
+    /// requests (a crash while paused) and reap it, and say on the viewport
+    /// when it has not answered for a while. Whether its view changed.
+    fn poll(&mut self) -> bool {
+        let mut changed = self.receive(false);
+        let Some(p) = &mut self.proc else { return changed };
+        let ended = p.child.as_mut().map_or(true, |c| matches!(c.try_wait(), Ok(Some(_)) | Err(_)));
+        if ended {
+            // Its last answers may still be in the pipe.
+            self.receive(false);
+            if self.proc.is_some() {
+                self.died();
+            }
             return true;
         }
-        false
+        if self.busy() && self.waited() >= self.patience() {
+            let secs = self.waited().as_secs();
+            if secs != self.slow {
+                self.slow = secs;
+                self.note(Some(format!("not answering for {secs} s")));
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn status(&mut self) -> Value {
@@ -469,6 +644,9 @@ impl Host {
         let mut s = json!({"status": status, "tick": self.tick, "config": self.config});
         if let Some(e) = &self.error {
             s["error"] = json!(e);
+        }
+        if self.busy() {
+            s["busy"] = json!(true);
         }
         if let Some(st) = self.state.take() {
             s["state"] = st;
@@ -484,6 +662,7 @@ impl Hosts {
             root: PathBuf::from("."),
             seed,
             mute: false,
+            wait: false,
             used: false,
             dirty: false,
             views: draw::Hosted::new(),
@@ -497,12 +676,16 @@ impl Hosts {
         e.get("game").is_some()
     }
 
+    /// Take the hosted games' answers that came since the last look.
+    fn poll(&mut self) {
+        for h in self.games.values_mut() {
+            self.dirty |= h.poll();
+        }
+    }
+
     /// `input.games`, for the next input of the hosting game.
     pub fn status(&mut self) -> Value {
-        // A game whose process ended shows its error in the viewport.
-        for h in self.games.values_mut() {
-            self.dirty |= h.check_alive();
-        }
+        self.poll();
         Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
     }
 
@@ -524,6 +707,22 @@ impl Hosts {
         };
         self.dirty = true;
         match what {
+            "restart" if h.proc.is_none() || (h.busy() && h.waited() >= h.patience()) => {
+                // Stuck (or its process ended): a new process, opened the
+                // way it was, with this restart's scenes. Its kept states
+                // go with the old one.
+                let mut again = h.opened.clone();
+                for k in crate::scenes::KINDS {
+                    if let Some(v) = e.get(k) {
+                        again[k] = v.clone();
+                    }
+                }
+                let playing = h.playing;
+                self.open(&id, &again);
+                if let Some(h) = self.games.get_mut(&id) {
+                    h.playing = playing && h.proc.is_some();
+                }
+            }
             "restart" => {
                 let mut req = json!({"op": "restart"});
                 for k in crate::scenes::KINDS {
@@ -533,12 +732,14 @@ impl Hosts {
                 }
                 h.acc = 0.0;
                 h.scene_edit = None;
-                h.call(req);
+                h.held = None;
+                h.send(req);
             }
             "play" => h.playing = h.proc.is_some(),
             "pause" => {
                 h.playing = false;
                 h.acc = 0.0;
+                h.held = None;
             }
             "step" => {
                 let n = e.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(10_000) as usize;
@@ -553,23 +754,20 @@ impl Hosts {
                     }
                 }
                 if n > 0 {
-                    h.call(json!({"op": "update", "inputs": inputs}));
+                    h.send(json!({"op": "update", "inputs": inputs}));
                 }
             }
             "keep" => {
-                h.call(json!({"op": "keep", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
+                h.send(json!({"op": "keep", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
             }
             "recall" => {
                 h.acc = 0.0;
-                h.call(json!({"op": "recall", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
+                h.held = None;
+                h.send(json!({"op": "recall", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
             }
-            "state" => {
-                if let Some(r) = h.call(json!({"op": "state"})) {
-                    h.state = Some(r.get("state").cloned().unwrap_or(Value::Null));
-                }
-            }
+            "state" => h.send(json!({"op": "state"})),
             "set-state" => {
-                h.call(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
+                h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
             }
             "scene-edit" => {
                 let edit = e.get("edit").cloned().unwrap_or(Value::Null);
@@ -590,22 +788,7 @@ impl Hosts {
         // Opening an open id again replaces that game.
         self.games.remove(id);
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
-        let mut h = Host {
-            dir: self.root.join(rel),
-            proc: None,
-            playing: false,
-            tick: 0,
-            config: json!({}),
-            error: None,
-            state: None,
-            view: Arc::new(HostedView::default()),
-            shaders: Value::Null,
-            acc: 0.0,
-            picks: Vec::new(),
-            scene_edit: None,
-            reloaded: false,
-            rate: None,
-        };
+        let mut h = Host::new(self.root.join(rel), self.wait, e.clone());
         if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
             h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
         } else {
@@ -619,7 +802,9 @@ impl Hosts {
                             req[k] = v.clone();
                         }
                     }
-                    h.call(req);
+                    // Not waited for (unless `wait`): its view comes when
+                    // it has loaded, and input.games says busy till then.
+                    h.send(req);
                 }
                 Err(err) => h.error = Some(format!("starting the hosted game: {err:#}")),
             }
@@ -632,15 +817,28 @@ impl Hosts {
     /// showed each game. A game shown with `input: true` gets the keys and
     /// text, and the mouse in its own canvas (the buttons and the wheel
     /// only while the mouse is inside the rect). `pick` answers the games'
-    /// own picks: (id, picks) -> input.picks.
+    /// own picks: (id, picks) -> input.picks. A game still busy with its
+    /// last request keeps the input (`gather`) and time (up to MAX_STEPS
+    /// updates' worth) for when it answers.
     pub fn advance(&mut self, input: &Value, dt: f64, places: &[Placement], pick: &mut dyn FnMut(&str, &[Value]) -> Value) {
+        self.poll();
         for (id, h) in self.games.iter_mut() {
             if !h.playing || h.proc.is_none() || h.error.is_some() {
                 continue;
             }
             let rate = h.rate();
             let place = places.iter().rev().find(|p| &p.id == id && p.input);
-            let first = routed(input, place);
+            let mut first = routed(input, place);
+            if let Some(old) = h.held.take() {
+                first = gather(old, first);
+            }
+            if h.busy() {
+                h.held = Some(first);
+                if rate > 0 {
+                    h.acc = (h.acc + dt).min(MAX_STEPS as f64 / rate as f64);
+                }
+                continue;
+            }
             let mut inputs = Vec::new();
             if rate == 0 {
                 // Turn-based: one update when something happened.
@@ -660,6 +858,10 @@ impl Hosts {
                 if inputs.len() == MAX_STEPS {
                     h.acc = 0.0;
                 }
+                if inputs.is_empty() && has_edge(&first) {
+                    // Too soon for an update: keep the presses for the next.
+                    h.held = Some(first);
+                }
             }
             if inputs.is_empty() {
                 continue;
@@ -671,12 +873,13 @@ impl Hosts {
                 inputs[0]["picks"] = pick(id, &h.picks);
             }
             self.dirty = true;
-            h.call(json!({"op": "update", "inputs": inputs}));
+            h.send(json!({"op": "update", "inputs": inputs}));
         }
     }
 
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
+        self.poll();
         for h in self.games.values_mut() {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
         }
@@ -743,10 +946,48 @@ fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
     if mute {
         cmd.arg("--mute");
     }
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
-    let stdin = child.stdin.take().context("no stdin")?;
-    let stdout = BufReader::new(child.stdout.take().context("no stdout")?);
-    Ok(Proc { child, stdin, stdout })
+    Proc::new(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?)
+}
+
+/// Input that came while a hosted game was busy, and the input after it,
+/// as one: what is held now, with every press, release, typed text and
+/// wheel turn in between.
+fn gather(old: Value, new: Value) -> Value {
+    let mut out = new;
+    for k in ["pressed", "released", "repeated"] {
+        if let Some(Value::Object(was)) = old.get(k) {
+            let m = out[k].as_object().cloned().unwrap_or_default();
+            let mut m2 = was.clone();
+            m2.extend(m);
+            out[k] = Value::Object(m2);
+        }
+    }
+    for k in ["text", "paste"] {
+        let a = old.get(k).and_then(Value::as_str).unwrap_or("");
+        let b = out.get(k).and_then(Value::as_str).unwrap_or("");
+        if !a.is_empty() {
+            out[k] = json!(format!("{a}{b}"));
+        }
+    }
+    if let (Some(om), Some(m)) = (old.get("mouse").and_then(Value::as_object), out.get_mut("mouse").and_then(Value::as_object_mut)) {
+        for k in ["pressed", "released"] {
+            if om.get(k) == Some(&Value::Bool(true)) {
+                m.insert(k.into(), json!(true));
+            }
+        }
+        for k in ["wheel", "wheel-x"] {
+            let a = om.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+            if a != 0.0 {
+                let b = m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                m.insert(k.into(), json!(a + b));
+            }
+        }
+        let c = om.get("clicks").and_then(Value::as_u64).unwrap_or(0);
+        if c > m.get("clicks").and_then(Value::as_u64).unwrap_or(0) {
+            m.insert("clicks".into(), json!(c));
+        }
+    }
+    out
 }
 
 /// What a hosted game gets of its host's input: the keys and text, and
@@ -859,39 +1100,62 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_process_that_ends_while_paused_is_reaped() {
-        let mut child = Command::new("true").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let child = Command::new("true").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut hosts = Hosts::new(1);
-        let mut h = Host {
-            dir: PathBuf::from("."),
-            proc: Some(Proc { child, stdin, stdout }),
-            playing: false,
-            tick: 0,
-            config: json!({}),
-            error: None,
-            state: None,
-            view: Arc::new(HostedView::default()),
-            shaders: Value::Null,
-            acc: 0.0,
-            picks: Vec::new(),
-            scene_edit: None,
-            reloaded: false,
-            rate: None,
-        };
+        let mut h = Host::new(PathBuf::from("."), false, json!({}));
+        h.proc = Some(Proc::new(child).unwrap());
         for _ in 0..200 {
-            if let Some(p) = &mut h.proc {
-                if p.child.try_wait().ok().flatten().is_some() {
+            if let Some(Some(c)) = h.proc.as_mut().map(|p| p.child.as_mut()) {
+                if c.try_wait().ok().flatten().is_some() {
                     break;
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         hosts.games.insert("g".into(), h);
         let st = hosts.status();
         assert_eq!(st["g"]["status"], "error");
         assert!(hosts.games["g"].proc.is_none());
         assert!(hosts.views()["g"].error.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_game_never_blocks_and_says_so() {
+        // `sleep` reads nothing and answers nothing: a game stuck in a loop.
+        let child = Command::new("sleep").arg("30").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut hosts = Hosts::new(1);
+        let mut h = Host::new(PathBuf::from("."), false, json!({}));
+        h.proc = Some(Proc::new(child).unwrap());
+        h.playing = true;
+        hosts.games.insert("g".into(), h);
+        let t = Instant::now();
+        hosts.effect(&json!({"game": "step", "id": "g", "ticks": 3}));
+        hosts.advance(&json!({"pressed": {"a": true}}), 1.0 / 60.0, &[], &mut |_, _| json!([]));
+        assert!(t.elapsed() < Duration::from_millis(500));
+        assert_eq!(hosts.status()["g"]["busy"], true);
+        // Its update waits, holding the input, until the step is answered.
+        assert!(hosts.games["g"].held.is_some());
+        hosts.games.get_mut("g").unwrap().sent[0].1 -= SLOW;
+        hosts.status();
+        let note = hosts.views()["g"].error.clone().unwrap_or_default();
+        assert!(note.contains("not answering"), "{note}");
+        let t = Instant::now();
+        hosts.effect(&json!({"game": "close", "id": "g"}));
+        assert!(t.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn input_gathered_while_busy() {
+        let a = json!({"keys": {"a": true}, "pressed": {"a": true}, "text": "a",
+            "mouse": {"x": 1, "y": 1, "pressed": true, "wheel": 1, "clicks": 2}});
+        let b = json!({"keys": {"b": true}, "pressed": {"b": true}, "text": "b",
+            "mouse": {"x": 5, "y": 6, "pressed": false, "wheel": 1, "clicks": 0}});
+        let g = gather(a, b);
+        assert_eq!(g["keys"], json!({"b": true}));
+        assert_eq!(g["pressed"], json!({"a": true, "b": true}));
+        assert_eq!(g["text"], "ab");
+        assert_eq!(g["mouse"], json!({"x": 5, "y": 6, "pressed": true, "wheel": 2.0, "clicks": 2}));
     }
 
     #[test]

@@ -145,7 +145,10 @@ games (see `docs/prelude/host.md`), each in a second Web Worker with its own
 ys.wasm (about 50 MB more memory per game, and a few seconds to start). Each
 one runs as a headless `Game` (`headless: true`: no canvas, no saves to
 `localStorage`, no title or fullscreen). Hosted games advance inside the
-hosting game's updates, as on the desktop. Their views reach the wgpu renderer
+hosting game's updates, as on the desktop, and never stall them: each game's
+requests run in a promise chain of its own that the host doesn't wait for, so
+a game that is loading or stuck in a loop only stops itself (closing it
+terminates its worker; restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
 name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the
