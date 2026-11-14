@@ -1,0 +1,130 @@
+!ys-0
+
+# CUBES: a small 3D game. Walk the orange cube around the yard and collect
+# the gems, either by touching them or by clicking them. Crates block the way.
+#   arrows / WASD   walk (relative to the camera)
+#   Q / E           turn the camera
+#   click           zap a gem under the mouse (ray picking)
+# Uses the engine's camera3d / light3d / mesh commands and 68-3d.ys.
+
+W =: 640
+H =: 360
+SPEED =: 4
+YARD =: 7
+GEMS =: 8
+
+defn config()::
+  title: Cubes
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#0d1220'
+
+crates =::
+- [-3, 0.5, -2]
+- [2.5, 0.5, -3.5]
+- [3, 0.5, 2]
+- [-2, 0.5, 3]
+- [0, 0.5, -5.5]
+
+defn crate-box(c): box3(c 1)
+
+defn player-box(p): box3(p 0.8)
+
+# A gem somewhere in the yard that is not inside a crate.
+defn spawn-gem(s):
+  r1 s1 =: roll(s)
+  r2 s2 =: roll(s1)
+  p =: vector((((r1 * 2) - 1) * (YARD - 1)) 0.6 (((r2 * 2) - 1) * (YARD - 1)))
+  blocked =: some(fn([c] sphere3-box3-hit?(p 0.8 crate-box(c))) crates)
+  =>: if(blocked spawn-gem(s2) vector(p s2))
+
+defn add-gem(s):
+  p s2 =: spawn-gem(s)
+  =>: assoc(s2 "gems" conj(vec(get(s2 "gems")) p))
+
+defn init(env):
+  s0 =:: {"pos": [0, 0.5, 0], "yaw": 0, "score": 0, "gems": [], "t": 0, "flash": 0}
+  s1 =: assoc(s0 "seed" env.seed "cam" assoc(cam3-orbit([0 0.5 0] 0 0.6 9) "fov" 55))
+  =>: nth(iterate(add-gem s1) GEMS)
+
+defn axis(in neg-a neg-b pos-a pos-b):
+  k =: in.keys
+  =>: (if((get(k pos-a) || get(k pos-b)) 1 0) - if((get(k neg-a) || get(k neg-b)) 1 0))
+
+# Walk relative to the camera, then push out of any crate and keep in the yard.
+defn walk(s in):
+  fwd =: cam3-flat-forward(s.cam)
+  right =: cam3-right(s.cam)
+  dir =: v3-add(v3-scale(fwd axis(in "down" "s" "up" "w")) v3-scale(right axis(in "left" "a" "right" "d")))
+  moved =: v3-add(s.pos v3-scale(v3-norm(dir) (SPEED * in.dt)))
+  pushed =: reduce(fn([p c] v3-add(p (box3-push(player-box(p) crate-box(c)) || [0 0 0]))) moved crates)
+  lim =: YARD - 0.4
+  =>: vector(clamp(pushed.0 (0 - lim) lim) 0.5 clamp(pushed.2 (0 - lim) lim))
+
+defn collect(s keep):
+  got =: count(s.gems) - count(keep)
+  s2 =: assoc(s "gems" vec(keep) "score" (s.score + got) "flash" 0.3)
+  =>: if((got > 0) fx(nth(iterate(add-gem s2) got) hash-map("sound" "pick")) s)
+
+# The gem a click lands on: the nearest one the mouse ray hits.
+defn clicked-gem(s in):
+  ray =: cam3-ray(s.cam in.mouse.x in.mouse.y W H)
+  hits =: for([g s.gems :let [t ray3-sphere(ray g 0.5)] :when t] vector(t g))
+  =>: when((in.mouse.pressed && seq(hits)) second(first(sort-by(first hits))))
+
+defn update(s in):
+  yaw =: s.yaw + (axis(in "e" "e" "q" "q") * 2 * in.dt)
+  pos =: walk(s in)
+  goal =: cam3-pos(cam3-orbit(pos yaw 0.6 9))
+  cam =: cam3-follow(s.cam pos v3-sub(goal pos) 6 in.dt)
+  s2 =: assoc(s "yaw" yaw "pos" pos "cam" cam "t" (s.t + in.dt) "flash" max(0 (s.flash - in.dt)))
+  zap =: clicked-gem(s2 in)
+  keep =: remove(fn([g] (sphere3-hit?(pos 0.45 g 0.35) || (g == zap))) s.gems)
+  =>: collect(s2 keep)
+
+defn gem-view(s g):
+  bob =: 0.15 * Math/sin((s.t * 3) + g.0)
+  =>::
+    mesh: sphere
+    pos:: v3-add(g [0 bob 0])
+    scale: [0.5, 0.7, 0.5]
+    rot:: s.t * 2
+    color: '#5ef0c8'
+
+defn label-view(s):
+  near =: first(sort-by(fn([g] v3-dist(g s.pos)) s.gems))
+  at =: near && cam3-project(s.cam v3-add(near [0 0.9 0]) W H)
+  =>: if(at vector(hash-map("text" "nearest" "x" at.0 "y" (at.1 - 10) "size" 1 "align" "center" "color" "#c8fff0")) vector())
+
+defn crate-view(c): hash-map("mesh" "crate" "pos" c)
+
+defn sky-view(s)::
+  rect: [0, 0, 640, 360]
+  color: '#2b4a78'
+
+defn world-view(s)::
+- light3d: [-0.5, -1, -0.35]
+  ambient: '#4a5468'
+- mesh: plane
+  scale:: (YARD * 2) + 1
+  color: '#3f7d4a'
+- mesh: player
+  pos:: s.pos
+  rot:: s.yaw
+  scale: 0.8
+
+defn hud-view(s)::
+- text:: str("gems " s.score)
+  x: 16
+  y: 14
+  size: 2.5
+  color:: if((s.flash > 0) "#5ef0c8" "#ffffff")
+- text: 'arrows/WASD walk   Q/E turn   click a gem to zap it'
+  x: 16
+  y: 340
+  size: 1
+  color: '#a8b4d0'
+
+defn view(s):
+  vec: concat(vector(sky-view(s) s.cam) world-view(s) map(crate-view crates) map(partial(gem-view s) s.gems) label-view(s) hud-view(s))

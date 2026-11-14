@@ -1,0 +1,348 @@
+# ---- 3d: vectors, matrices, quaternions, cameras and 3D collision ----
+# The same conventions as the engine's 3D commands (src/mesh.rs):
+# right-handed, +Y up, a camera looks down its -Z, depth runs 0..1.
+# Vectors are [x y z]; matrices are 16 numbers in column-major order;
+# quaternions are [x y z w]; rot [x y z] means R = Ry * Rx * Rz.
+
+defn v3(x y z): vector(x y z)
+defn v3-add(a b): vector((a.0 + b.0) (a.1 + b.1) (a.2 + b.2))
+defn v3-sub(a b): vector((a.0 - b.0) (a.1 - b.1) (a.2 - b.2))
+defn v3-scale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
+defn v3-mul(a b): vector((a.0 * b.0) (a.1 * b.1) (a.2 * b.2))
+defn v3-neg(a): vector((0 - a.0) (0 - a.1) (0 - a.2))
+defn v3-dot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
+defn v3-len(a): Math/sqrt(v3-dot(a a))
+defn v3-dist(a b): v3-len(v3-sub(b a))
+defn v3-lerp(a b t): v3-add(a v3-scale(v3-sub(b a) t))
+
+defn v3-cross(a b):
+  vector: ((a.1 * b.2) - (a.2 * b.1)) ((a.2 * b.0) - (a.0 * b.2)) ((a.0 * b.1) - (a.1 * b.0))
+
+# Unit vector in the direction of a; [0 0 0] stays [0 0 0].
+defn v3-norm(a):
+  l =: v3-len(a)
+  =>: if(zero?(l) vector(0 0 0) v3-scale(a (1 / l)))
+
+# ---- 4x4 matrices (column major: element (row r, column c) is at c*4 + r)
+
+def m4-identity: vector(1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1)
+
+defn m4-impl-cell(a b c r):
+  k =: c * 4
+  =>: (get(a r) * get(b k)) + (get(a (4 + r)) * get(b (k + 1))) + (get(a (8 + r)) * get(b (k + 2))) + (get(a (12 + r)) * get(b (k + 3)))
+
+# a * b: the transform that applies b first, then a.
+defn m4-mul(a b):
+  vec: for([c range(4) r range(4)] m4-impl-cell(a b c r))
+
+defn m4-translate(v):
+  vector: 1 0 0 0 0 1 0 0 0 0 1 0 v.0 v.1 v.2 1
+
+# k is a number or [sx sy sz].
+defn m4-scale(k):
+  s =: if(number?(k) vector(k k k) k)
+  =>: vector(s.0 0 0 0 0 s.1 0 0 0 0 s.2 0 0 0 0 1)
+
+defn m4-rot-x(a):
+  c =: Math/cos(a)
+  s =: Math/sin(a)
+  =>: vector(1 0 0 0 0 c s 0 0 (0 - s) c 0 0 0 0 1)
+
+defn m4-rot-y(a):
+  c =: Math/cos(a)
+  s =: Math/sin(a)
+  =>: vector(c 0 (0 - s) 0 0 1 0 0 s 0 c 0 0 0 0 1)
+
+defn m4-rot-z(a):
+  c =: Math/cos(a)
+  s =: Math/sin(a)
+  =>: vector(c s 0 0 (0 - s) c 0 0 0 0 1 0 0 0 0 1)
+
+# Yaw (y), then pitch (x), then roll (z): Ry * Rx * Rz, like the engine's rot.
+defn m4-euler(r):
+  m4-mul(m4-rot-y(r.1) m4-mul(m4-rot-x(r.0) m4-rot-z(r.2)))
+
+defn m4-from-quat(q):
+  q =: quat-norm(q)
+  x =: q.0
+  y =: q.1
+  z =: q.2
+  w =: q.3
+  row0 =: vector((1 - (2 * ((y * y) + (z * z)))) (2 * ((x * y) + (z * w))) (2 * ((x * z) - (y * w))) 0)
+  row1 =: vector((2 * ((x * y) - (z * w))) (1 - (2 * ((x * x) + (z * z)))) (2 * ((y * z) + (x * w))) 0)
+  row2 =: vector((2 * ((x * z) + (y * w))) (2 * ((y * z) - (x * w))) (1 - (2 * ((x * x) + (y * y)))) 0)
+  row3 =: vector(0 0 0 1)
+  =>: vec(concat(row0 row1 row2 row3))
+
+# A rotation as the engine's mesh `rot` takes it: a yaw, [x y z] or a quaternion.
+defn m4-rot(rot):
+  cond:
+    nil?(rot): m4-identity
+    number?(rot): m4-rot-y(rot)
+    (count(rot) == 4): m4-from-quat(rot)
+    else: m4-euler(rot)
+
+# T * R * S: the same matrix as a mesh command with pos, rot and scale.
+defn m4-compose(pos rot=nil scale=1):
+  m4-mul(m4-translate(pos) m4-mul(m4-rot(rot) m4-scale(scale)))
+
+# Transform a point (with the perspective divide).
+defn m4-apply(m p):
+  v =: m4-apply4(m vector(p.0 p.1 p.2 1))
+  w =: if(zero?(v.3) 1 v.3)
+  =>: vector((v.0 / w) (v.1 / w) (v.2 / w))
+
+# Transform a direction (no translation).
+defn m4-apply-dir(m d):
+  v =: m4-apply4(m vector(d.0 d.1 d.2 0))
+  =>: vector(v.0 v.1 v.2)
+
+# m times the 4-vector v.
+defn m4-apply4(m v):
+  vec:
+    for r range(4):
+      (get(m r) * v.0) + (get(m (4 + r)) * v.1) + (get(m (8 + r)) * v.2) + (get(m (12 + r)) * v.3)
+
+defn m4-transpose(m):
+  vec: for([r range(4) c range(4)] get(m ((c * 4) + r)))
+
+# The view matrix of a camera at eye looking at target.
+defn m4-look-at(eye target up=[0 1 0]):
+  f =: v3-norm(v3-sub(target eye))
+  s0 =: v3-norm(v3-cross(f up))
+  s =: if(zero?(v3-len(s0)) v3-norm(v3-cross(f if((abs(f.0) < 0.9) [1 0 0] [0 0 1]))) s0)
+  u =: v3-cross(s f)
+  row0 =: vector(s.0 u.0 (0 - f.0) 0)
+  row1 =: vector(s.1 u.1 (0 - f.1) 0)
+  row2 =: vector(s.2 u.2 (0 - f.2) 0)
+  row3 =: vector((0 - v3-dot(s eye)) (0 - v3-dot(u eye)) v3-dot(f eye) 1)
+  =>: vec(concat(row0 row1 row2 row3))
+
+# Perspective projection; fov is the vertical field of view in degrees.
+defn m4-perspective(fov aspect near far):
+  f =: 1 / Math/tan((fov * (Math/PI / 180)) / 2)
+  =>: vector((f / aspect) 0 0 0 0 f 0 0 0 0 (far / (near - far)) -1 0 0 ((near * far) / (near - far)) 0)
+
+# Orthographic projection showing height world units vertically.
+defn m4-ortho(height aspect near far):
+  vector: (2 / (height * aspect)) 0 0 0 0 (2 / height) 0 0 0 0 (1 / (near - far)) 0 0 0 (near / (near - far)) 1
+
+# ---- quaternions [x y z w]
+
+def quat-identity: vector(0 0 0 1)
+
+defn quat-norm(q):
+  l =: Math/sqrt((q.0 * q.0) + (q.1 * q.1) + (q.2 * q.2) + (q.3 * q.3))
+  =>: if(zero?(l) quat-identity vector((q.0 / l) (q.1 / l) (q.2 / l) (q.3 / l)))
+
+# A turn of angle radians about axis.
+defn quat-axis-angle(axis angle):
+  n =: v3-norm(axis)
+  s =: Math/sin(angle / 2)
+  =>: vector((n.0 * s) (n.1 * s) (n.2 * s) Math/cos(angle / 2))
+
+# a * b: the rotation that applies b first, then a.
+defn quat-mul(a b):
+  ax =: a.0
+  ay =: a.1
+  az =: a.2
+  aw =: a.3
+  bx =: b.0
+  by =: b.1
+  bz =: b.2
+  bw =: b.3
+  row0 =: vector((((aw * bx) + (ax * bw) + (ay * bz)) - (az * by)))
+  row1 =: vector((((aw * by) + (ay * bw) + (az * bx)) - (ax * bz)))
+  row2 =: vector((((aw * bz) + (az * bw) + (ax * by)) - (ay * bx)))
+  row3 =: vector(((aw * bw) - (ax * bx) - (ay * by) - (az * bz)))
+  =>: vec(concat(row0 row1 row2 row3))
+
+# The same rotation as rot [x y z]: Ry * Rx * Rz.
+defn quat-from-euler(r):
+  quat-mul(quat-axis-angle([0 1 0] r.1) quat-mul(quat-axis-angle([1 0 0] r.0) quat-axis-angle([0 0 1] r.2)))
+
+# Rotate the vector v by q.
+defn quat-rotate(q v):
+  u =: vector(q.0 q.1 q.2)
+  t =: v3-scale(v3-cross(u v) 2)
+  =>: v3-add(v3-add(v v3-scale(t q.3)) v3-cross(u t))
+
+# Spherical interpolation from a (t=0) to b (t=1), the short way round.
+defn quat-impl-slerp(a b t d):
+  th =: Math/acos(d)
+  sa =: Math/sin((1 - t) * th) / Math/sin(th)
+  sb =: Math/sin(t * th) / Math/sin(th)
+  =>: mapv(fn([x y] ((x * sa) + (y * sb))) a b)
+
+defn quat-slerp(a b t):
+  d0 =: (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2) + (a.3 * b.3)
+  b2 =: if((d0 < 0) mapv(fn([x] (0 - x)) b) b)
+  d =: abs(d0)
+  =>: if((d > 0.9995) quat-norm(mapv(fn([x y] (x + ((y - x) * t))) a b2)) quat-impl-slerp(a b2 t d))
+
+# ---- cameras: maps shaped like the engine's camera3d command
+
+def cam3-defaults::
+  camera3d: [0, 2, 6]
+  target: [0, 0, 0]
+  up: [0, 1, 0]
+  fov: 60
+  near: 0.1
+  far: 1000
+
+defn cam3-impl-get(cam k): get(cam k) || get(cam3-defaults k)
+
+# A camera at pos looking at target: put it in the view as it is.
+defn cam3(pos target):
+  hash-map("camera3d" pos "target" target)
+
+# A camera circling target: yaw 0 puts it on target's +Z side, pitch > 0
+# raises it, dist is how far away it is.
+defn cam3-orbit(target yaw pitch dist):
+  off =: vector((Math/sin(yaw) * Math/cos(pitch)) Math/sin(pitch) (Math/cos(yaw) * Math/cos(pitch)))
+  =>: cam3(v3-add(target v3-scale(off dist)) target)
+
+# Move cam smoothly toward goal + offset and look at goal. rate is how
+# quickly it catches up (about 1/rate seconds); dt is the frame time.
+defn cam3-follow(cam goal offset rate dt):
+  k =: 1 - Math/exp(0 - (rate * dt))
+  pos =: v3-lerp(cam3-impl-get(cam "camera3d") v3-add(goal offset) k)
+  =>: assoc(cam "camera3d" pos "target" goal)
+
+defn cam3-pos(cam): cam3-impl-get(cam "camera3d")
+defn cam3-forward(cam): v3-norm(v3-sub(cam3-impl-get(cam "target") cam3-pos(cam)))
+defn cam3-right(cam): v3-norm(v3-cross(cam3-forward(cam) cam3-impl-get(cam "up")))
+defn cam3-up(cam): v3-cross(cam3-right(cam) cam3-forward(cam))
+
+# Forward along the ground (y = 0), for walking where the camera faces.
+defn cam3-flat-forward(cam):
+  f =: cam3-forward(cam)
+  =>: v3-norm(vector(f.0 0 f.2))
+
+defn cam3-proj(cam aspect):
+  o =: get(cam "ortho")
+  near =: cam3-impl-get(cam "near")
+  far =: cam3-impl-get(cam "far")
+  =>: if(o m4-ortho(o aspect near far) m4-perspective(cam3-impl-get(cam "fov") aspect near far))
+
+# Projection times view, as the engine computes it for a w x h canvas.
+defn cam3-view-proj(cam w h):
+  view =: m4-look-at(cam3-pos(cam) cam3-impl-get(cam "target") cam3-impl-get(cam "up"))
+  =>: m4-mul(cam3-proj(cam (w / h)) view)
+
+# Where the 3D point p lands on a w x h canvas: [x y depth], or nil when it
+# is behind the camera. Use it to put a HUD label over a 3D object.
+defn cam3-project(cam p w h):
+  v =: m4-apply4(cam3-view-proj(cam w h) vector(p.0 p.1 p.2 1))
+  when v.3 > 0:
+    vector: (((v.0 / v.3) + 1) * (w / 2)) ((1 - (v.1 / v.3)) * (h / 2)) (v.2 / v.3)
+
+# The ray from the camera through canvas point (x, y), for mouse picking:
+# {"origin" [x y z] "dir" [x y z]} with a unit dir.
+defn cam3-ray(cam x y w h):
+  nx =: (2 * (x / w)) - 1
+  ny =: 1 - (2 * (y / h))
+  aspect =: w / h
+  f =: cam3-forward(cam)
+  r =: cam3-right(cam)
+  u =: cam3-up(cam)
+  o =: get(cam "ortho")
+  t =: Math/tan((cam3-impl-get(cam "fov") * (Math/PI / 180)) / 2)
+  half =: if(o (o / 2) 1)
+  side =: v3-add(v3-scale(r (nx * half * aspect)) v3-scale(u (ny * half)))
+  =>: if(o
+         hash-map("origin" v3-add(cam3-pos(cam) side) "dir" f)
+         hash-map("origin" cam3-pos(cam) "dir" v3-norm(v3-add(f v3-scale(side t)))))
+
+# ---- rays, boxes and spheres
+# A ray is {"origin" .. "dir" ..}; a box is {"min" [x y z] "max" [x y z]};
+# a sphere is a centre and a radius. Hits return the distance t along the
+# ray (in units of dir's length) of the first hit at or after the origin.
+
+defn ray3(origin dir): hash-map("origin" origin "dir" dir)
+defn ray3-at(ray t): v3-add(get(ray "origin") v3-scale(get(ray "dir") t))
+
+# The box of a mesh drawn at pos with scale size (a number or [x y z]):
+# the built-in cube spans -0.5..0.5, so it fills this box exactly.
+defn box3(pos size=1):
+  h =: v3-scale(if(number?(size) vector(size size size) size) 0.5)
+  =>: hash-map("min" v3-sub(pos h) "max" v3-add(pos h))
+
+defn box3-center(b): v3-scale(v3-add(get(b "min") get(b "max")) 0.5)
+
+defn box3-contains?(b p):
+  lo =: get(b "min")
+  hi =: get(b "max")
+  every?: fn([k] (get(lo k) <= get(p k) <= get(hi k))) range(3)
+
+# Do two boxes overlap? Boxes that only touch do not.
+defn box3-hit?(a b):
+  every?:
+    fn([k] ((get(get(a "min") k) < get(get(b "max") k)) && (get(get(b "min") k) < get(get(a "max") k))))
+    range(3)
+
+defn sphere3-hit?(ca ra cb rb):
+  d =: v3-sub(cb ca)
+  =>: v3-dot(d d) < ((ra + rb) * (ra + rb))
+
+defn sphere3-box3-hit?(c r b):
+  lo =: get(b "min")
+  hi =: get(b "max")
+  q =: vector(clamp(c.0 lo.0 hi.0) clamp(c.1 lo.1 hi.1) clamp(c.2 lo.2 hi.2))
+  d =: v3-sub(c q)
+  =>: v3-dot(d d) < (r * r)
+
+# How far to move box a so it no longer overlaps box b, along the axis that
+# needs the smallest move: [dx dy dz], or nil when they do not overlap.
+defn box3-push(a b):
+  when box3-hit?(a b):
+    moves =:
+      for k range(3):
+        lo =: get(get(b "max") k) - get(get(a "min") k)
+        hi =: get(get(b "min") k) - get(get(a "max") k)
+        =>: if((lo < (0 - hi)) vector(k lo) vector(k hi))
+    best =: first(sort-by(fn([m] abs(m.1)) moves))
+    =>: assoc(vector(0 0 0) best.0 best.1)
+
+defn ray3-impl-slab(ray b acc k):
+  o =: get(get(ray "origin") k)
+  d =: get(get(ray "dir") k)
+  lo =: get(get(b "min") k)
+  hi =: get(get(b "max") k)
+  t1 =: if(zero?(d) 0 ((lo - o) / d))
+  t2 =: if(zero?(d) 0 ((hi - o) / d))
+  tmin =: if(acc max(acc.0 min(t1 t2)) 0)
+  tmax =: if(acc min(acc.1 max(t1 t2)) 0)
+  cond:
+    nil?(acc): nil
+    zero?(d): if(((lo <= o) && (o <= hi)) acc nil)
+    (tmin <= tmax): vector(tmin tmax)
+    else: nil
+
+defn ray3-box(ray b):
+  r =: reduce(partial(ray3-impl-slab ray b) vector(0 1000000000000) range(3))
+  when r: r.0
+
+defn ray3-sphere(ray c r):
+  o =: get(ray "origin")
+  d =: get(ray "dir")
+  m =: v3-sub(o c)
+  a =: v3-dot(d d)
+  bh =: v3-dot(m d)
+  cc =: v3-dot(m m) - (r * r)
+  disc =: (bh * bh) - (a * cc)
+  when (disc >= 0) && (a > 0):
+    s =: Math/sqrt(disc)
+    t0 =: ((0 - bh - s) / a)
+    t1 =: ((s - bh) / a)
+    cond:
+      (t0 >= 0): t0
+      (t1 >= 0): 0
+      else: nil
+
+# Where the ray meets the plane through point with normal n (from either side).
+defn ray3-plane(ray point n):
+  den =: v3-dot(n get(ray "dir"))
+  when-not zero?(den):
+    t =: v3-dot(n v3-sub(point get(ray "origin"))) / den
+    when (t >= 0): t
