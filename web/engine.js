@@ -123,6 +123,9 @@ export class Game {
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
+    this.lobby = null;        // the relay's lobby: see openLobby()
+    this.lobbyEnv = null;     // env.lobby for init
+    this.lastLobby = null;    // the last input.lobby, for turn-based games
   }
 
   async init() {
@@ -235,6 +238,7 @@ export class Game {
       saves: this.net ? {} : this.saves(), data: this.data,
     };
     if (this.net) env.net = { me: this.net.lock.me, players: this.net.lock.players };
+    if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     this.physics?.reset();
     this.physicsFx = [];
     await this.step('engine-start', [env], 'init');
@@ -291,6 +295,7 @@ export class Game {
     if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
+    if ('lobby' in fx) this.lobbyEffect(fx);
   }
 
   /** Fullscreen the page (true, false, or anything else to toggle). Browsers
@@ -435,6 +440,7 @@ export class Game {
   async update(dt) {
     if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
+    if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
@@ -452,6 +458,46 @@ export class Game {
     this.seed = start.seed;
     this.log(`online: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
     await this.start(start.seed);
+  }
+
+  /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
+   *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
+  async openLobby(url) {
+    this.lobby = new net.Lobby(url, this.config.title ?? 'GAY Engine');
+    this.lobbyEnv = this.lobby.env();
+    this.log(`lobby: relay ${this.lobby.shownRelay()}`);
+    await this.start(this.seed);
+  }
+
+  lobbyEffect(fx) {
+    if (!this.lobby) { this.log('this game has no relay: open it with ?relay=ws://HOST:PORT (or set relay in config)'); return; }
+    if (this.net) {
+      // Online, every machine leaves together (they ran the same update).
+      if (fx.lobby === 'leave' && this.net.room) this.net.leaving = true;
+      return;
+    }
+    this.lobby.effect(fx);
+  }
+
+  /** The room the lobby joined started: restart the game online. */
+  async lobbyStarted({ client, start, me, room }) {
+    const n = start.players ?? 2;
+    this.lobby.close();
+    this.lobbyEnv = this.lobby.env(room);
+    this.net = { client, lock: new net.Lockstep(me, n, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL), gone: null, stalledAt: null, room };
+    this.seed = start.seed;
+    this.log(`room ${room} started: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
+    await this.startNow(start.seed);
+  }
+
+  /** Leave the online game and restart in the lobby, saying why. */
+  async backToLobby(notice = null) {
+    this.net?.client.close();
+    this.net = null;
+    this.lobby.notice = notice;
+    this.lobbyEnv = this.lobby.env();
+    this.seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483648;
+    await this.startNow(this.seed);
   }
 
   /** What the online game is waiting on, if anything. */
@@ -475,8 +521,19 @@ export class Game {
       else if (m.type === 'error') n.gone ??= `relay: ${m.message}`;
     }
     if (n.client.closed) n.gone ??= `lost the relay: ${n.client.closed}`;
-    if (n.gone || this.error || !this.hasState) return false;
-    if (!n.lock.ready()) { n.stalledAt ??= performance.now(); return false; }
+    if (this.error || !this.hasState) return false;
+    // After a player leaves, the ticks whose inputs are all here still run,
+    // so every machine sees the same last ticks (one of them may be
+    // everybody going back to the lobby).
+    if (!n.lock.ready()) {
+      if (!n.gone) n.stalledAt ??= performance.now();
+      else if (n.room) {
+        // A game from the lobby goes back there after a moment.
+        n.goneAt ??= performance.now();
+        if (performance.now() - n.goneAt > 3000) await this.exclusive(() => this.backToLobby(n.gone));
+      }
+      return false;
+    }
     n.stalledAt = null;
     const rate = this.config['tick-rate'];
     const mine = net.playerInput(this.takeInput(0));
@@ -492,15 +549,17 @@ export class Game {
       if (report) input.physics = JSON.parse(report);
       await this.step('engine-tick', [input], 'update');
       if (!this.error) this.tick++;
+      if (n.leaving) await this.backToLobby();
     });
     return true;
   }
 
-  /** The lockstep loop: a fixed rate, catching up a few ticks when behind. */
+  /** The lockstep loop: a fixed rate, catching up a few ticks when behind.
+   *  It returns when the game goes back to the lobby. */
   async runOnline() {
     let due = performance.now();
     let last = due;
-    while (this.running) {
+    while (this.running && this.net) {
       const rate = this.config['tick-rate'];
       const period = 1000 / (rate > 0 ? rate : net.TURN_RATE);
       const now = performance.now();
@@ -523,16 +582,30 @@ export class Game {
   /** Real-time loop for tick-rate > 0; turn-based games update on input. */
   async run() {
     this.running = true;
-    if (this.net) return this.runOnline();
-    let last = performance.now();
     while (this.running) {
+      if (this.net) await this.runOnline();
+      else await this.runOffline();
+    }
+  }
+
+  /** The local loop. It returns when a room the lobby joined starts. */
+  async runOffline() {
+    let last = performance.now();
+    while (this.running && !this.net) {
+      const started = this.lobby?.poll();
+      if (started) {
+        await this.exclusive(() => this.lobbyStarted(started));
+        this.render();
+        return;
+      }
       const rate = this.config['tick-rate'];
       const period = rate > 0 ? 1000 / rate : 50;
       const now = performance.now();
+      const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.hasEdge())) {
+      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved)) {
         await this.exclusive(() => this.update(0));
         this.render();
       }

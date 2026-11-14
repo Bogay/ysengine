@@ -44,6 +44,8 @@ pub struct Config {
     pub resizable: bool,
     /// The window starts at width x height times this.
     pub zoom: f64,
+    /// The relay whose lobby the game starts in (`--relay` wins).
+    pub relay: Option<String>,
 }
 
 impl Config {
@@ -68,6 +70,7 @@ impl Config {
             },
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
+            relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
         }
     }
 }
@@ -105,6 +108,9 @@ pub struct Game {
     /// Online play: `{"me": n, "players": n}`, passed to init as env.net.
     /// Null for a local game.
     pub net: Value,
+    /// The relay's lobby, passed to init as env.lobby (see net::Lobby::env).
+    /// Null without a relay.
+    pub lobby: Value,
     /// The Rapier world that `physics` effects build (see src/physics).
     pub physics: Physics,
     /// Physics snapshots that go with the kept states, for time travel.
@@ -141,6 +147,7 @@ impl Game {
             data: Map::new(),
             ys_time: Duration::ZERO,
             net,
+            lobby: Value::Null,
             physics: Physics::default(),
             physics_history: physics::History::default(),
         };
@@ -223,6 +230,9 @@ impl Game {
         });
         if !self.net.is_null() {
             env["net"] = self.net.clone();
+        }
+        if !self.lobby.is_null() {
+            env["lobby"] = self.lobby.clone();
         }
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         self.physics.reset();

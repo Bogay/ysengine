@@ -11,7 +11,16 @@ command = "cargo install -q worker-build && worker-build --release"
 name = "ROOMS"
 class_name = "Room"
 
+# The lobby: one Durable Object that every room reports to.
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
 # SQLite-backed Durable Objects work on the Workers free plan.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Lobby"]

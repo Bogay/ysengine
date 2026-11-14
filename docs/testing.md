@@ -58,6 +58,7 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-run(state list-of-opts)` | the state after one update per entry |
 | `test-idle(state n)` | the state after `n` updates with no keys |
 | `test-view(state)` | the draw commands `view` returns |
+| `test-init-lobby(seed lobby)` | the state `init` returns in a game started in a relay's lobby; `lobby` is env.lobby, such as `{"relay" "ws://host"}` (see [lobby](prelude/lobby.md)) |
 | `test-init-net(seed me players)` | the state `init` returns in an online game, as player `me` of `players` (env.net, see [multiplayer](multiplayer.md)) |
 | `test-net-update(state list-of-opts)` | `[new-state effects]` after one online update: one `test-input` opts per player, in player order |
 | `test-net-step(state list-of-opts)` | the new state only: `test-net-step(s [{"keys" ["up"]} {}])` |

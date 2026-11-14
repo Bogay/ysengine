@@ -10,6 +10,57 @@ In a browser, the player page takes the same URL:
 `web/play.html?net=ws://localhost:7878/pong#pong` (or the `index.html` of a
 `gay-engine bundle --web` export). Desktop and browser players can share a room.
 
+## The lobby
+
+Instead of agreeing on a room name, players can start in the relay's lobby:
+
+```bash
+gay-engine run games/pong --relay ws://localhost:7878
+# in a browser: web/play.html?relay=ws://localhost:7878#pong
+```
+
+or set `relay: wss://...` in the game's `config()`, so a bundled game finds its
+relay by itself (`--relay` and `?relay=` win over it). The game then starts
+offline, with `env.lobby` in `init` and `input.lobby` in every update:
+
+```yaml
+relay: ws://localhost:7878        # the relay, without its token
+status: idle                      # idle | joining | waiting (in a room)
+rooms:                            # the last list (nil before the first)
+- {room: ys-pong-4821, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
+room: ys-pong-4821                # while joining or waiting: the room,
+players: 2                        #   its size,
+me: 0                             #   and our seat (once we have one)
+error: room x needs a password    # why the last join failed, if it did
+notice: player 2 left the game    # why the last online game ended
+```
+
+The game asks for things with effects: `{"lobby" "list"}` (the open rooms of this
+game), `{"lobby" "join" "room" name}` (sit in a room, or open it when it is new:
+then `players`, `delay`, `private` and `password` are its settings; without `room`
+the engine makes up a name), and `{"lobby" "leave"}`. When the room fills, the
+engine restarts the game online, with the room's seed, `env.net`, and
+`env.lobby.room`. When the game ends (a player leaves, or the game sends
+`{"lobby" "leave"}`, which every machine runs on the same tick), it restarts
+offline in the lobby, with the reason in `env.lobby.notice`.
+
+The [lobby prelude module](prelude/lobby.md) has these as functions, and a
+ready-made lobby screen built with the [ui widgets](prelude/ui.md): the room list,
+a name and password, a private toggle, and a waiting screen. `games/pong` uses it.
+
+- **Listed rooms** are the ones waiting for players: not started, not empty, and
+  not private. A room is listed with its game, size, seated players, input delay,
+  and whether it has a password (`locked`). The list holds this game's rooms only.
+- **Private rooms** (`private: true` when opened) are left out of the list; others
+  join them by name, as before.
+- **Passwords**: the player who opens a room may set one, and everyone after must
+  send the same `password`. It keeps strangers out of a listed room; it is not
+  an account.
+- `--net URL` still joins one room directly, without the lobby.
+- **Recording**: `run --relay --record FILE` starts the file again each time the
+  game goes online or back, so it holds the last session (an online match
+  replays like one recorded with `--net`).
+
 ## How it works: lockstep
 
 Games are deterministic, so instead of sending the state around, every machine
@@ -87,6 +138,8 @@ delay: 4
 game: YS Pong          # config().title; all players in a room must match
 version: 1             # protocol version
 token: secret          # only for relays started with --token
+private: true          # optional, for the first player: leave the room out of the lobby
+password: hunter2      # optional: the first player sets it, the others must send it
 ---
 type: input            # my input for a tick
 tick: 120
@@ -114,6 +167,26 @@ player: 0
 type: error            # refused: the room is full, wrong game, bad token, ...
 message: room pong-1 is full or already playing; pick another room name
 ```
+
+The lobby is a socket at the relay's `/_rooms` path (no room can have that
+name). It answers each `list` with `rooms`, and stays open for the next one:
+
+```yaml
+# client -> relay
+type: list
+game: YS Pong          # only this game's rooms ("" or none: every game's)
+version: 1
+token: secret          # only for relays started with --token
+# relay -> client
+---
+type: rooms
+rooms:                 # by name, at most 100
+- {room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
+```
+
+The relay pings players waiting in a room every 15 seconds, so a long wait in the
+lobby does not look like a player who went away. All of this is new and optional:
+clients that never send `list`, `private` or `password` see no change.
 
 Numbers on the wire are canonical: a whole number is an integer (`12`, not
 `12.0`), as in JavaScript. Each machine also runs its own input through the wire

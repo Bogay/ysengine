@@ -54,6 +54,12 @@ pub fn error(message: impl Into<String>) -> Value {
     json!({"type": "error", "message": message.into()})
 }
 
+/// The lobby's path: a socket at `<relay>/_rooms` lists the open rooms
+/// (`list` messages) instead of joining one. No room can have this name.
+pub const LOBBY_PATH: &str = "_rooms";
+/// The most rooms one `rooms` message lists.
+pub const MAX_LISTED: usize = 100;
+
 /// The room named by a URL path: `/pong-1` is `pong-1`, and `/` is `lobby`.
 /// (A full URL works too; see `net::room_of`.)
 pub fn room_of_path(path: &str) -> String {
@@ -70,6 +76,10 @@ pub struct Hello {
     pub players: usize,
     pub delay: u64,
     pub game: String,
+    /// Left out of the lobby's list: players join by the room's name.
+    pub private: bool,
+    /// Set by the player who opens the room; everyone after must send it.
+    pub password: String,
 }
 
 /// Check a client's first message against the relay's protocol version and
@@ -86,12 +96,49 @@ pub fn check_hello(hello: &Value, token: Option<&str>) -> Result<Hello, Value> {
     if token.is_some_and(|t| t != s("token")) {
         return Err(error("this relay needs a token: add ?token=... to the relay URL"));
     }
+    let room = if s("room").is_empty() { "lobby".into() } else { s("room") };
+    if room == LOBBY_PATH {
+        return Err(error(format!("{LOBBY_PATH} is the lobby, not a room; pick another room name")));
+    }
     Ok(Hello {
-        room: if s("room").is_empty() { "lobby".into() } else { s("room") },
+        room,
         players: n("players", 2).clamp(1, 16) as usize,
         delay: n("delay", DEFAULT_DELAY).min(60),
         game: s("game"),
+        private: hello.get("private").and_then(Value::as_bool).unwrap_or(false),
+        password: s("password"),
     })
+}
+
+//--------------------------------------------------------------------- lobby
+
+/// Check a `list` message (the lobby asks which rooms are open). Returns the
+/// game to list rooms for ("" for every game); `Err` holds the `error` to send.
+pub fn check_list(list: &Value, token: Option<&str>) -> Result<String, Value> {
+    let s = |k: &str| list.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    if s("type") != "list" {
+        return Err(error("the lobby only answers list messages"));
+    }
+    if list.get("version").and_then(Value::as_u64) != Some(VERSION) {
+        return Err(error(format!("this relay speaks protocol version {VERSION}; update the engine")));
+    }
+    if token.is_some_and(|t| t != s("token")) {
+        return Err(error("this relay needs a token: add ?token=... to the relay URL"));
+    }
+    Ok(s("game"))
+}
+
+/// The `rooms` answer to a `list`: the listed rooms (see `Room::listing`)
+/// of `game` (every game when it is ""), sorted by name.
+pub fn rooms_message(listed: impl IntoIterator<Item = Value>, game: &str) -> Value {
+    let mut rooms: Vec<Value> = listed
+        .into_iter()
+        .filter(|r| game.is_empty() || r.get("game").and_then(Value::as_str) == Some(game))
+        .collect();
+    let name = |r: &Value| r.get("room").and_then(Value::as_str).unwrap_or("").to_string();
+    rooms.sort_by_key(name);
+    rooms.truncate(MAX_LISTED);
+    json!({"type": "rooms", "rooms": rooms})
 }
 
 //---------------------------------------------------------------------- room
@@ -106,6 +153,10 @@ pub struct Room {
     pub started: bool,
     /// By player number: true while that player is connected.
     pub seats: Vec<bool>,
+    /// Not in the lobby's list (see `Hello`).
+    pub private: bool,
+    /// What every player after the first must send ("" for none).
+    pub password: String,
 }
 
 /// A player just sat down: their number, their `welcome`, and the `start`
@@ -120,7 +171,15 @@ pub struct Seated {
 impl Room {
     /// A new, empty room with the settings of the player who opens it.
     pub fn new(hello: &Hello) -> Room {
-        Room { players: hello.players, delay: hello.delay, game: hello.game.clone(), started: false, seats: vec![] }
+        Room {
+            players: hello.players,
+            delay: hello.delay,
+            game: hello.game.clone(),
+            started: false,
+            seats: vec![],
+            private: hello.private,
+            password: hello.password.clone(),
+        }
     }
 
     /// Seat a player, or say why not (`Err` is the `error` message). When
@@ -133,6 +192,10 @@ impl Room {
         }
         if self.game != hello.game {
             return Err(error(format!("room {name} is playing {:?}, not {:?}", self.game, hello.game)));
+        }
+        if self.password != hello.password {
+            let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
+            return Err(error(format!("room {name} {why}")));
         }
         let me = match free {
             Some(i) => {
@@ -164,6 +227,17 @@ impl Room {
         self.seats.iter().filter(|&&s| s).count()
     }
 
+    /// The room as the lobby lists it, or None when it is not listed: it
+    /// started, it is private, or nobody is in it.
+    /// `locked` says the room needs a password.
+    pub fn listing(&self, name: &str) -> Option<Value> {
+        if self.started || self.private || self.is_empty() {
+            return None;
+        }
+        Some(json!({"room": name, "game": self.game, "players": self.players, "seated": self.seated(),
+            "delay": self.delay, "locked": !self.password.is_empty()}))
+    }
+
     /// Nobody is left: the room can go.
     pub fn is_empty(&self) -> bool {
         self.seated() == 0
@@ -175,7 +249,7 @@ impl Room {
     #[allow(dead_code)]
     pub fn to_json(&self) -> Value {
         json!({"players": self.players, "delay": self.delay, "game": self.game,
-            "started": self.started, "seats": self.seats})
+            "started": self.started, "seats": self.seats, "private": self.private, "password": self.password})
     }
 
     #[allow(dead_code)]
@@ -186,6 +260,9 @@ impl Room {
             game: v.get("game")?.as_str()?.to_string(),
             started: v.get("started")?.as_bool()?,
             seats: v.get("seats")?.as_array()?.iter().map(|s| s.as_bool().unwrap_or(false)).collect(),
+            // Rooms stored before the lobby have neither.
+            private: v.get("private").and_then(Value::as_bool).unwrap_or(false),
+            password: v.get("password").and_then(Value::as_str).unwrap_or("").to_string(),
         })
     }
 }
@@ -214,7 +291,9 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        assert_eq!(check_hello(&h, Some("a")).unwrap(), Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into() });
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into() };
+        assert_eq!(check_hello(&h, Some("a")).unwrap(), want);
+        assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), None).is_err());
         assert!(check_hello(&h, Some("b")).unwrap_err()["message"].as_str().unwrap().contains("token"));
         assert!(check_hello(&json!({"type": "hello", "version": 0}), None).is_err());
         assert!(check_hello(&json!({"type": "input"}), None).is_err());
@@ -242,6 +321,50 @@ mod tests {
         assert!(!r.is_empty());
         r.leave(1);
         assert!(r.is_empty());
+    }
+
+    #[test]
+    fn the_lobby_lists_open_public_rooms() {
+        let list = json!({"type": "list", "version": VERSION, "game": "G", "token": "t"});
+        assert_eq!(check_list(&list, Some("t")).unwrap(), "G");
+        assert!(check_list(&list, Some("u")).is_err());
+        assert!(check_list(&json!({"type": "list"}), None).is_err());
+        assert!(check_list(&json!({"type": "hello", "version": VERSION}), None).is_err());
+
+        let with = |extra: Value| {
+            let mut h = json!({"type": "hello", "room": "r", "players": 2, "delay": 3, "game": "G", "version": VERSION});
+            h.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            check_hello(&h, None).unwrap()
+        };
+        let mut open = Room::new(&hello("G"));
+        assert_eq!(open.listing("a"), None, "an empty room is not listed");
+        open.seat("a", &hello("G"), || 1).unwrap();
+        let mut locked = Room::new(&with(json!({"password": "pw"})));
+        locked.seat("b", &with(json!({"password": "pw"})), || 1).unwrap();
+        let mut private = Room::new(&with(json!({"private": true})));
+        private.seat("c", &with(json!({"private": true})), || 1).unwrap();
+        let mut other = Room::new(&hello("H"));
+        other.seat("d", &hello("H"), || 1).unwrap();
+        assert_eq!(private.listing("c"), None);
+        let all = [open.listing("a"), locked.listing("b"), private.listing("c"), other.listing("d")];
+        let listed = rooms_message(all.iter().rev().flatten().cloned(), "G");
+        assert_eq!(listed, json!({"type": "rooms", "rooms": [
+            {"room": "a", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": false},
+            {"room": "b", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": true},
+        ]}));
+        assert_eq!(rooms_message(all.iter().flatten().cloned(), "")["rooms"].as_array().unwrap().len(), 3);
+
+        // The password keeps others out; a private room is joined by name.
+        let refused = locked.seat("b", &hello("G"), || 1).unwrap_err();
+        assert!(refused["message"].as_str().unwrap().contains("needs a password"));
+        assert!(locked.seat("b", &with(json!({"password": "no"})), || 1).is_err());
+        assert!(locked.seat("b", &with(json!({"password": "pw"})), || 1).unwrap().start.is_some());
+        assert_eq!(locked.listing("b"), None, "a started room is not listed");
+        assert!(private.seat("c", &with(json!({"private": true})), || 1).is_ok());
+        assert_eq!(Room::from_json(&locked.to_json()), Some(locked.clone()));
+        // Rooms stored before the lobby existed still load.
+        let old = json!({"players": 2, "delay": 4, "game": "G", "started": false, "seats": [true]});
+        assert_eq!(Room::from_json(&old).unwrap().password, "");
     }
 
     #[test]
