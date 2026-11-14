@@ -103,9 +103,8 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null }) {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
-    this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
     // holding games/, like the desktop's current directory.
     this.rootUrl = rootUrl ?? new URL('../../', gameUrl);
@@ -342,7 +341,6 @@ export class Game {
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
-    if (this.edit) env.edit = this.edit;
     this.physics?.reset();
     this.physicsFx = [];
     this.picks = [];
@@ -1044,9 +1042,12 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length
-                 || (this.hosts.used && this.hosts.hasNews()))) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length || (this.hosts.used && this.hosts.answered()))) {
         await this.exclusive(() => this.update(0));
+        this.render();
+      } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {
+        // A hosted game's answer came after the last update (they don't
+        // wait for each other): show its new view.
         this.render();
       }
       const wait = Math.max(0, period - (performance.now() - now));
@@ -1199,6 +1200,7 @@ export class Game {
 
   render() {
     if (this.headless) return;
+    this.hosts.dirty = false;
     if (this.renderer) return this.renderGpu();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);

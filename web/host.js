@@ -204,6 +204,7 @@ class HostedGame {
     this.held = null;          // input that came while it was busy
     this.opened = null;        // the open effect, to start it again
     this.slow = 0;             // whole seconds it has not answered for, as shown
+    this.news = false;         // an effect was answered since the host's last input
   }
 
   get busy() { return this.waiting.length > 0; }
@@ -217,6 +218,7 @@ class HostedGame {
     this.waiting.push(w);
     const run = async () => {
       try { await fn(); } catch (e) { this.error = e.message ?? String(e); }
+      if (op !== 'update') this.news = true;
       const i = this.waiting.indexOf(w);
       if (i >= 0) this.waiting.splice(i, 1);
       this.slow = 0;
@@ -280,7 +282,7 @@ class HostedGame {
     this.game.sceneOverrides = out;
   }
 
-  changed() { this.version++; this.hosts.dirty = true; this.hosts.news = true; }
+  changed() { this.version++; this.hosts.dirty = true; }
 
   async update(inputs) {
     const g = this.game;
@@ -298,6 +300,7 @@ class HostedGame {
     const s = { status: problem ? 'error' : this.playing ? 'playing' : 'paused', tick: this.tick, config: this.config };
     if (problem) s.error = problem;
     if (this.busy) s.busy = true;
+    this.news = false;
     if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
     return s;
   }
@@ -334,7 +337,6 @@ export class Hosts {
     this.games = new Map();
     this.used = false;
     this.dirty = false;
-    this.news = false;             // see hasNews
     this.mute = false;
     this.sent = new Map();         // id -> version given to the renderer
     // Wait for every request (as replays and shots do on the desktop). The
@@ -348,18 +350,14 @@ export class Hosts {
     this.games.clear();
   }
 
-  /** Whether a hosted game answered since the hosting game last saw
-   *  input.games: a turn-based hosting game (the editor) updates then, so
-   *  what it shows of it (tick, config, view) is not left stale
-   *  (src/host.rs has_news). */
-  hasNews() {
-    for (const h of this.games.values()) h.poll();
-    return this.news;
+  /** A hosted game answered one of the hosting game's effects since its
+   *  last input: a turn-based host takes an update to see it (src/host.rs). */
+  answered() {
+    return [...this.games.values()].some((h) => h.news);
   }
 
   status() {
     for (const h of this.games.values()) h.poll();
-    this.news = false;
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 
