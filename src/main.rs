@@ -21,6 +21,7 @@ mod input;
 mod mesh;
 mod net;
 mod relay;
+mod wt;
 mod physics;
 mod save;
 mod testrun;

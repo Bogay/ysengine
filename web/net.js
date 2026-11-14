@@ -1,5 +1,6 @@
 // Online multiplayer in the browser: the same lockstep protocol as
-// src/net.rs, over the browser's WebSocket. Messages are YAML documents,
+// src/net.rs, over the browser's WebSocket (and WebTransport datagrams for
+// inputs, when the relay offers them; see src/wt.rs). Messages are YAML documents,
 // one per text frame (js-yaml in web/vendor); see src/net.rs for the list.
 import { load, dump } from './vendor/js-yaml.mjs';
 
@@ -168,6 +169,85 @@ export class Lockstep {
   }
 }
 
+//-------------------------------------------------------------- WebTransport
+
+// When the relay offers WebTransport in `welcome`, inputs also go out as
+// datagrams that repeat the last few inputs (src/wt.rs has the details), so
+// one lost packet stalls nobody. The WebSocket keeps carrying everything,
+// inputs included, so a browser without WebTransport, or a network that
+// blocks UDP, plays exactly as before. `?wt=0` in the page URL turns it off.
+
+/** At most this many inputs go in one datagram (src/wt.rs REPEAT). */
+export const REPEAT = 8;
+/** The datagram size to assume when the browser does not say. */
+export const DATAGRAM_BYTES = 1150;
+
+const sameKeys = (a, b) => {
+  const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
+};
+const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
+/** The `inputs` datagram for [tick, input] entries (newest first), with as
+ *  many as fit in `max` bytes; null when not even the newest fits. Older
+ *  inputs hold only the fields that differ from the next one (src/wt.rs pack). */
+export function packInputs(entries, player, max) {
+  const list = entries.slice(0, REPEAT).map(([tick, input], i) => {
+    const newer = i > 0 ? entries[i - 1][1] : null;
+    if (!isMap(input) || !isMap(newer) || !sameKeys(input, newer)) return { tick, input };
+    const changed = {};
+    for (const k of Object.keys(input).sort()) {
+      if (JSON.stringify(input[k]) !== JSON.stringify(newer[k])) changed[k] = input[k];
+    }
+    return Object.keys(changed).length ? { tick, changed } : { tick };
+  });
+  while (list.length) {
+    const msg = { type: 'inputs', inputs: list };
+    if (player != null) msg.player = player;
+    const text = encode(msg);
+    if (new TextEncoder().encode(text).length <= max) return text;
+    list.pop();
+  }
+  return null;
+}
+
+/** The [tick, input] entries of an `inputs` datagram, each input whole again. */
+export function inputEntries(msg) {
+  const out = [];
+  for (const e of Array.isArray(msg?.inputs) ? msg.inputs : []) {
+    if (!Number.isInteger(e?.tick)) break;
+    let input;
+    if (e.input !== undefined) input = e.input;
+    else if (out.length) input = canon({ ...out[out.length - 1][1], ...(isMap(e.changed) ? e.changed : {}) });
+    else break;
+    out.push([e.tick, input]);
+  }
+  return out;
+}
+
+/** An `inputs` datagram from the relay as the `input` messages a WebSocket brings. */
+export function unpackInputs(msg) {
+  if (msg?.type !== 'inputs' || !Number.isInteger(msg.player)) return [];
+  return inputEntries(msg).map(([tick, input]) => ({ type: 'input', player: msg.player, tick, input }));
+}
+
+/** Take the relay's WebTransport offer (unless the page says ?wt=0). */
+const wantWebTransport = () => typeof WebTransport !== 'undefined' &&
+  (typeof location === 'undefined' || new URLSearchParams(location.search).get('wt') !== '0');
+
+const hexBytes = (hex) => new Uint8Array((hex.match(/../g) ?? []).map((h) => parseInt(h, 16)));
+
+async function readAll(readable) {
+  const reader = readable.getReader();
+  const parts = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    parts.push(...value);
+  }
+  return new TextDecoder().decode(new Uint8Array(parts));
+}
+
 /** A connection to the relay: messages queue up in `inbox` until drained. */
 export class NetClient {
   constructor(ws) {
@@ -175,15 +255,32 @@ export class NetClient {
     this.inbox = [];
     this.closed = null;
     this.waiters = [];
+    /** True while inputs also travel as WebTransport datagrams. */
+    this.datagrams = false;
+    this.wt = null;
+    this.recent = [];
     ws.onmessage = (e) => {
-      try { this.inbox.push(decode(e.data)); } catch (err) { console.warn(`[net] ${err.message}`); }
+      try {
+        const m = decode(e.data);
+        // The relay offers WebTransport: open it alongside.
+        if (m.type === 'welcome' && m.webtransport && wantWebTransport()) this.openWebTransport(m);
+        this.inbox.push(m);
+      } catch (err) { console.warn(`[net] ${err.message}`); }
       this.wake();
     };
-    ws.onclose = (e) => { this.closed ??= e.reason || 'connection closed'; this.wake(); };
+    ws.onclose = (e) => { this.closed ??= e.reason || 'connection closed'; this.wake(); this.closeWebTransport(); };
     ws.onerror = () => { this.closed ??= 'could not reach the relay'; this.wake(); };
   }
   wake() { for (const w of this.waiters.splice(0)) w(); }
-  send(msg) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encode(msg)); }
+  send(msg) {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+    if (msg.type === 'input' && this.datagrams) {
+      this.recent.unshift([msg.tick, msg.input]);
+      this.recent.length = Math.min(this.recent.length, REPEAT);
+      const d = packInputs(this.recent, null, this.datagramMax);
+      if (d) this.writer.write(new TextEncoder().encode(d)).catch(() => {});
+    }
+  }
   drain() { return this.inbox.splice(0); }
   /** The next message, waiting for it (for the handshake). */
   async next() {
@@ -193,7 +290,59 @@ export class NetClient {
     }
     return this.inbox.shift();
   }
-  close() { this.ws.close(); }
+  close() { this.ws.close(); this.closeWebTransport(); }
+
+  /** Open a WebTransport session for the offer in `welcome`, attach it to
+   *  our seat, and read the others' inputs from its datagrams. */
+  async openWebTransport(welcome) {
+    const offer = welcome.webtransport;
+    let host;
+    try { host = new URL(this.ws.url).hostname; } catch { return; }
+    // A pinned certificate is not checked against the name, and a relay on a
+    // machine without IPv6 is not on ::1, which browsers may try first.
+    if (host === 'localhost' && offer.hashes?.length) host = '127.0.0.1';
+    const url = `https://${host}:${offer.port}/${welcome.room}`;
+    const options = {};
+    if (offer.hashes?.length) {
+      options.serverCertificateHashes = offer.hashes.map((h) => ({ algorithm: 'sha-256', value: hexBytes(h) }));
+    }
+    try {
+      const wt = new WebTransport(url, options);
+      this.wt = wt;
+      wt.closed.catch(() => {}).finally(() => { this.datagrams = false; });
+      const timeout = new Promise((_, fail) => setTimeout(() => fail(new Error(`${url} did not answer`)), 5000));
+      await Promise.race([wt.ready, timeout]);
+      const stream = await wt.createBidirectionalStream();
+      const out = stream.writable.getWriter();
+      await out.write(new TextEncoder().encode(encode({ type: 'attach', room: welcome.room, player: welcome.player, key: offer.key })));
+      await out.close();
+      const answer = decode(await Promise.race([readAll(stream.readable), timeout]));
+      if (answer.type !== 'attached') throw new Error(answer.message ?? 'the relay refused the session');
+      if (this.wt !== wt) return;
+      this.writer = wt.datagrams.writable.getWriter();
+      this.datagramMax = Math.min(wt.datagrams.maxDatagramSize || DATAGRAM_BYTES, DATAGRAM_BYTES);
+      this.datagrams = true;
+      console.log(`[net] inputs also go as WebTransport datagrams (${url})`);
+      const reader = wt.datagrams.readable.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        try {
+          const got = unpackInputs(decode(new TextDecoder().decode(value)));
+          if (got.length) { this.inbox.push(...got); this.wake(); }
+        } catch { /* a datagram we cannot read */ }
+      }
+    } catch (e) {
+      if (this.wt) console.log(`[net] no WebTransport (${e.message ?? e}); inputs go over the WebSocket only`);
+    }
+    this.datagrams = false;
+  }
+  closeWebTransport() {
+    const wt = this.wt;
+    this.wt = null;
+    this.datagrams = false;
+    try { wt?.close(); } catch { /* already closed */ }
+  }
 }
 
 /** Join a room and wait until it starts: {client, start, me}. `say` reports progress. */

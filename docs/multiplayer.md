@@ -194,6 +194,11 @@ state: {...}
 type: welcome          # you are player 1 (from 0) of 2; waiting for the others
 player: 1
 players: 2
+room: pong-1
+webtransport:          # only from a relay with WebTransport (see below)
+  port: 7878           # its UDP port
+  hashes: [9f3a...]    # SHA-256 of its self-signed certificate (none with --cert)
+  key: 5c1d...         # proves a WebTransport session belongs to this seat
 ---
 type: start            # the room is full: the shared settings
 seed: 12345
@@ -237,6 +242,42 @@ The relay pings players waiting in a room every 15 seconds, so a long wait in th
 lobby does not look like a player who went away. All of this is new and optional:
 clients that never send `list`, `private` or `password` see no change.
 
+### WebTransport datagrams
+
+A client that takes the `webtransport` offer in `welcome` opens a WebTransport
+session to `https://<relay host>:<port>/<room>` and sends one message on a
+bidirectional stream; the relay answers on the same stream:
+
+```yaml
+type: attach           # client -> relay
+room: pong-1
+player: 1
+key: 5c1d...
+---
+type: attached         # relay -> client (or an error, and the session closes)
+```
+
+From then on each input also goes out as one datagram (one YAML document)
+that repeats the last inputs, newest first, as many as fit (at most 8, in
+about 1,150 bytes). Only the newest is whole; each older one holds just the
+top-level fields that differ from the one after it (`changed`), or nothing
+when it is the same:
+
+```yaml
+type: inputs
+player: 1              # stamped by the relay, as with input
+inputs:
+- tick: 120
+  input: {keys: {up: true}, mouse: {x: 40, y: 12, ...}, ...}
+- tick: 119            # the same as tick 120
+- tick: 118
+  changed: {keys: {}}  # as tick 119, but nothing held
+```
+
+The relay forwards each one to the other players that attached a session, as
+a datagram. The WebSocket still carries everything else, and a copy of
+every input.
+
 Numbers on the wire are canonical: a whole number is an integer (`12`, not
 `12.0`), as in JavaScript. Each machine also runs its own input through the wire
 format before using it, so every machine hands the game exactly the same values,
@@ -252,6 +293,7 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   a shared password for a private relay, not user accounts. The relay checks the
   `hello` message, so real accounts (for example a signed login token) could be
   checked in the same place later.
+- **WebTransport** is on by default (see below); `--no-wt` turns it off.
 - **Pages served over HTTPS** can only open `wss://` sockets. Put the relay behind a
   TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room`. The
   desktop engine speaks `wss://` too; it checks the relay's certificate against
@@ -264,15 +306,70 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   against any other relay with
   `GAY_RELAY_URL=ws://host:port cargo test -- --ignored external_relay`.
 
+## WebTransport
+
+WebSockets run on TCP, so when one packet is lost, everything behind it waits
+until it is resent. In lockstep that is every player freezing for a moment,
+which shows on Wi-Fi and phone networks. So `gay-engine serve` also speaks
+WebTransport (HTTP/3 over QUIC, on UDP), and sends inputs as datagrams that
+nobody waits for: each one repeats the last few inputs, so a lost datagram
+is covered by the next.
+
+```bash
+gay-engine serve                     # WebSocket on TCP 7878, WebTransport on UDP 7878
+gay-engine serve --wt-port 4433      # WebTransport on another UDP port
+gay-engine serve --cert cert.pem --key key.pem   # with a real certificate
+gay-engine serve --no-wt             # WebSocket only
+```
+
+Players change nothing: they still connect with `ws://host:7878/room` (or
+`--relay`, `?relay=`). The relay offers WebTransport in its `welcome`, and the
+desktop engine and browsers with WebTransport open it alongside the
+WebSocket, at the same host. The
+terminal or the browser console says `[net] inputs also go as WebTransport
+datagrams`.
+
+- **The WebSocket stays.** It still carries joining, the start, leaving, the
+  desync check, and a copy of every input, so it is the backstop: if a run of
+  datagrams is lost, the inputs still arrive over TCP.
+- **Fallback.** A client that can't open WebTransport in 5 seconds (UDP
+  blocked by a firewall, a browser without it) just goes on over the
+  WebSocket, and so does every client of a relay that offers none (the
+  Cloudflare relay, a relay from before this, `--no-wt`). One room can mix
+  both kinds of player. `GAY_NO_WEBTRANSPORT=1` (desktop) or `&wt=0` (browser
+  page) turns it off on one client, to compare.
+- **Certificates.** WebTransport always uses TLS. By default the relay makes a
+  self-signed certificate and sends its SHA-256 hash in `welcome`; clients
+  trust exactly that certificate (browsers do this with
+  `serverCertificateHashes`), so local and LAN games need no setup. Browsers
+  take such a certificate for at most 14 days, so the relay makes a new one
+  every 12 days; games already running keep theirs. With `--cert` and `--key`
+  (PEM files, such as Let's Encrypt's `fullchain.pem` and `privkey.pem`),
+  clients check the certificate against the relay's host name instead, so
+  players must connect by that name.
+- **Ports.** Open the UDP port (7878, or `--wt-port`) as well as the TCP one.
+  Clients reach WebTransport at the host of the relay URL they were given, so
+  a relay behind a TLS proxy for `wss://` needs that UDP port forwarded to the
+  relay on the proxy's host. The relay listens on IPv6 too, where the
+  machine has it.
+- **Recordings and `replay`** are the same whichever way the inputs came:
+  they hold the merged inputs, which are identical either way.
+
+On a link that drops 5% of packets both ways (`iptables` on the relay's
+port), a 60-second two-player match at 60 ticks/s with the default delay of
+4 ticks stalled 65 times (27 stalls over 100 ms, the longest 1.5 s; 7.2 s in
+all) over WebSockets alone, and never with WebTransport. The test
+`stalls_under_loss` in src/net.rs measures this; its comment says how.
+
 ## Limits and next steps
 
 - **Cheating and hidden information.** Every client runs the whole game, so a
   modified client can see everything (fog of war, the other player's cards). It
   cannot move another player's paddle. Games with secrets would need the relay to
   run the game itself.
-- **Packet loss.** WebSockets run over TCP, so one lost packet holds up everything
-  behind it until it is resent. WebTransport datagrams, with each packet repeating
-  the last few inputs, would avoid that stall. That is the planned next transport.
+- **Packet loss on WebSocket-only clients.** A player that can't use
+  WebTransport (see above) still stalls on lost packets, and so does everyone
+  waiting for their input.
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
