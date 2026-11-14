@@ -1,0 +1,133 @@
+{
+  "about": "Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial libys call on the same machine; that is what the check compares. See docs/performance.md.",
+  "cases": {
+    "boundary/state-1000": {
+      "ms": 5.586,
+      "x_floor": 1.638
+    },
+    "boundary/view-1000": {
+      "ms": 13.072,
+      "x_floor": 3.834
+    },
+    "cubes/load": {
+      "ms": 1654.777,
+      "x_floor": 485.332
+    },
+    "cubes/tick": {
+      "ms": 7.261,
+      "x_floor": 2.13
+    },
+    "delve/load": {
+      "ms": 1719.983,
+      "x_floor": 504.457
+    },
+    "delve/tick": {
+      "ms": 6.768,
+      "x_floor": 1.985
+    },
+    "glow/load": {
+      "ms": 1587.878,
+      "x_floor": 465.712
+    },
+    "glow/tick": {
+      "ms": 5.809,
+      "x_floor": 1.704
+    },
+    "hello/load": {
+      "ms": 1523.22,
+      "x_floor": 446.748
+    },
+    "hello/tick": {
+      "ms": 5.969,
+      "x_floor": 1.751
+    },
+    "inputs/load": {
+      "ms": 1605.206,
+      "x_floor": 470.794
+    },
+    "inputs/tick": {
+      "ms": 6.221,
+      "x_floor": 1.824
+    },
+    "juice/load": {
+      "ms": 1616.778,
+      "x_floor": 474.188
+    },
+    "juice/tick": {
+      "ms": 6.317,
+      "x_floor": 1.853
+    },
+    "maze/load": {
+      "ms": 1675.981,
+      "x_floor": 491.551
+    },
+    "maze/tick": {
+      "ms": 6.7,
+      "x_floor": 1.965
+    },
+    "pixels/load": {
+      "ms": 1588.003,
+      "x_floor": 465.748
+    },
+    "pixels/tick": {
+      "ms": 7.751,
+      "x_floor": 2.273
+    },
+    "pong/load": {
+      "ms": 1637.997,
+      "x_floor": 480.411
+    },
+    "pong/tick": {
+      "ms": 6.398,
+      "x_floor": 1.877
+    },
+    "snake/load": {
+      "ms": 1597.857,
+      "x_floor": 468.638
+    },
+    "snake/tick": {
+      "ms": 6.025,
+      "x_floor": 1.767
+    },
+    "sparks/load": {
+      "ms": 1555.427,
+      "x_floor": 456.194
+    },
+    "sparks/tick": {
+      "ms": 8.786,
+      "x_floor": 2.577
+    },
+    "sprites/load": {
+      "ms": 1534.213,
+      "x_floor": 449.972
+    },
+    "sprites/tick": {
+      "ms": 5.932,
+      "x_floor": 1.74
+    },
+    "typeset/load": {
+      "ms": 1551.011,
+      "x_floor": 454.899
+    },
+    "typeset/tick": {
+      "ms": 8.165,
+      "x_floor": 2.395
+    },
+    "widgets/load": {
+      "ms": 1630.872,
+      "x_floor": 478.321
+    },
+    "widgets/tick": {
+      "ms": 6.248,
+      "x_floor": 1.833
+    }
+  },
+  "machine": {
+    "floor_ms": 3.41,
+    "libys": "libys.so.0.3.7",
+    "os": "linux x86_64",
+    "runs": 5,
+    "ticks": 120,
+    "warmup": 20
+  }
+}

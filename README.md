@@ -47,6 +47,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
+| `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
 
 While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
