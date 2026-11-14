@@ -53,6 +53,14 @@ defn ul-re(u): ui-list(u "l" [0 0 100 100] ul-items ["a"] {"row" 20 "drag" true 
 ul-o0 =: ul-frame(ui-new() ul-mouse(10 5 "pressed" "down") ul-re)
 ul-o1 =: ul-frame(ul-o0 ul-mouse(10 50 "down") ul-re)
 ul-o2 =: ul-frame(ul-o1 ul-mouse(10 75 "released") ul-re)
+# A finished drag doesn't come back on a later press (no drop on the bin).
+ul-g4 =: ul-frame(ul-g3 ul-mouse(300 300 "pressed" "down") ul-dd)
+ul-g5 =: ul-frame(ul-g4 ul-mouse(210 10 "released") ul-dd)
+# A drop below the last row lands at the end.
+defn ul-tall(u): ui-list(u "l" [0 0 100 200] ul-items ["a"] {"row" 20 "drag" true "drop" true})
+ul-o3 =: ul-frame(ui-new() ul-mouse(10 5 "pressed" "down") ul-tall)
+ul-o4 =: ul-frame(ul-o3 ul-mouse(10 50 "down") ul-tall)
+ul-o5 =: ul-frame(ul-o4 ul-mouse(10 150 "released") ul-tall)
 
 # Tree.
 ul-nodes =:: [{"id": "root", "children": [{"id": "a"}, {"id": "b", "children": [{"id": "b1"}]}]}, {"id": "z"}]
@@ -158,6 +166,8 @@ ul-sv =: undo-mark-saved(ul-u1)
   expect("the zone takes the drop" ui-dropped(ul-g3 "bin") {"from" "l" "items" ["b" "c"] "x" 210 "y" 10})
   expect("no drag after release" ui-dragging(ui-begin(ul-g3 {})) nil)
   expect("reorder drop" ui-dropped(ul-o2 "l") {"from" "l" "items" ["a"] "onto" "d" "where" "after" "index" 4})
+  expect("a finished drag stays finished" [ui-dragging(ul-g4) ui-dropped(ul-g5 "bin")] [nil nil])
+  expect("drop below the last row" get(ui-dropped(ul-o5 "l") "index") 5)
   expect("tree rows" ui-value(ul-t0 "t") ["b1"])
   expect("arrow closes b" [ui-tree-open?(ul-t1 "t" "b") ui-value(ul-t1 "t")] [false ["a"]])
   expect("arrow emits toggle" get(ui-event(ul-t1 "t" "toggle") "value") {"id" "b" "open" false})

@@ -57,7 +57,7 @@ defn ui-end(ui):
   m =: ui-impl-mouse(ui)
   in-popup =: ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y"))
   ui =: if((get(m "pressed") && not(get(ui "claimed") || in-popup)) assoc(ui "focus" nil) ui)
-  ui =: if(get(m "down") ui assoc(ui "active" nil))
+  ui =: if(get(m "down") ui dissoc(assoc(ui "active" nil) "drag"))
   ui =: assoc(ui "order" get(ui "next-order") "blocks" get(ui "next-blocks") "last-mouse" vector(get(m "x") get(m "y")))
   cur =: get(ui "next-cursor") || "default"
   ui =: if((cur == get(ui "cursor" "default")) ui ui-effect(assoc(ui "cursor" cur) hash-map("cursor" cur)))

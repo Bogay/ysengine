@@ -209,7 +209,7 @@ defn ui-impl-lists-drop(ui id r ids info where-fn):
       n =: count(ids)
       wh =: if((i < n) where-fn(i) "after")
       onto =: if((i < n) nth(ids i) last(ids))
-      v =: hash-map("from" get(drag "from") "items" get(drag "items") "onto" onto "where" wh "index" if((wh == "after") (i + 1) i))
+      v =: hash-map("from" get(drag "from") "items" get(drag "items") "onto" onto "where" wh "index" if((i < n) if((wh == "after") (i + 1) i) n))
       ui-impl-emit: ui id "drop" v
     else: ui
 
@@ -508,8 +508,8 @@ defn ui-drag-start(ui from items label):
   assoc: ui "drag" hash-map("from" from "items" vec(items) "label" str(label))
 
 # The drag in progress, {"from" "items" "label"}, or nil. A drag lasts while
-# the mouse button is down and through the frame it is released in (after
-# ui-end, until the frame it was released in).
+# the mouse button is down and through the frame it is released in; ui-end
+# lets go of it once the button is up.
 defn ui-dragging(ui):
   d =: get(ui "drag")
   m =: ui-impl-mouse(ui)
