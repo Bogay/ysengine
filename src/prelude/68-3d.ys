@@ -68,11 +68,11 @@ defn m4-from-quat(q):
   y =: q.1
   z =: q.2
   w =: q.3
-  row0 =: vector((1 - (2 * ((y * y) + (z * z)))) (2 * ((x * y) + (z * w))) (2 * ((x * z) - (y * w))) 0)
-  row1 =: vector((2 * ((x * y) - (z * w))) (1 - (2 * ((x * x) + (z * z)))) (2 * ((y * z) + (x * w))) 0)
-  row2 =: vector((2 * ((x * z) + (y * w))) (2 * ((y * z) - (x * w))) (1 - (2 * ((x * x) + (y * y)))) 0)
-  row3 =: vector(0 0 0 1)
-  =>: vec(concat(row0 row1 row2 row3))
+  col0 =: vector((1 - (2 * ((y * y) + (z * z)))) (2 * ((x * y) + (z * w))) (2 * ((x * z) - (y * w))) 0)
+  col1 =: vector((2 * ((x * y) - (z * w))) (1 - (2 * ((x * x) + (z * z)))) (2 * ((y * z) + (x * w))) 0)
+  col2 =: vector((2 * ((x * z) + (y * w))) (2 * ((y * z) - (x * w))) (1 - (2 * ((x * x) + (y * y)))) 0)
+  col3 =: vector(0 0 0 1)
+  =>: vec(concat(col0 col1 col2 col3))
 
 # A rotation as the engine's mesh `rot` takes it: a yaw, [x y z] or a quaternion.
 defn m4-rot(rot):
@@ -106,17 +106,22 @@ defn m4-apply4(m v):
 defn m4-transpose(m):
   vec: for([r range(4) c range(4)] get(m ((c * 4) + r)))
 
+# The unit sideways axis of a camera facing f; when f is along up, any
+# sideways axis (as the engine picks it in src/mesh.rs look_at).
+defn m4-impl-side(f up):
+  s =: v3-norm(v3-cross(f up))
+  =>: if(zero?(v3-len(s)) v3-norm(v3-cross(f if((abs(f.0) < 0.9) [1 0 0] [0 0 1]))) s)
+
 # The view matrix of a camera at eye looking at target.
 defn m4-look-at(eye target up=[0 1 0]):
   f =: v3-norm(v3-sub(target eye))
-  s0 =: v3-norm(v3-cross(f up))
-  s =: if(zero?(v3-len(s0)) v3-norm(v3-cross(f if((abs(f.0) < 0.9) [1 0 0] [0 0 1]))) s0)
+  s =: m4-impl-side(f up)
   u =: v3-cross(s f)
-  row0 =: vector(s.0 u.0 (0 - f.0) 0)
-  row1 =: vector(s.1 u.1 (0 - f.1) 0)
-  row2 =: vector(s.2 u.2 (0 - f.2) 0)
-  row3 =: vector((0 - v3-dot(s eye)) (0 - v3-dot(u eye)) v3-dot(f eye) 1)
-  =>: vec(concat(row0 row1 row2 row3))
+  col0 =: vector(s.0 u.0 (0 - f.0) 0)
+  col1 =: vector(s.1 u.1 (0 - f.1) 0)
+  col2 =: vector(s.2 u.2 (0 - f.2) 0)
+  col3 =: vector((0 - v3-dot(s eye)) (0 - v3-dot(u eye)) v3-dot(f eye) 1)
+  =>: vec(concat(col0 col1 col2 col3))
 
 # Perspective projection; fov is the vertical field of view in degrees.
 defn m4-perspective(fov aspect near far):
@@ -151,11 +156,11 @@ defn quat-mul(a b):
   by =: b.1
   bz =: b.2
   bw =: b.3
-  row0 =: vector((((aw * bx) + (ax * bw) + (ay * bz)) - (az * by)))
-  row1 =: vector((((aw * by) + (ay * bw) + (az * bx)) - (ax * bz)))
-  row2 =: vector((((aw * bz) + (az * bw) + (ax * by)) - (ay * bx)))
-  row3 =: vector(((aw * bw) - (ax * bx) - (ay * by) - (az * bz)))
-  =>: vec(concat(row0 row1 row2 row3))
+  x =: ((aw * bx) + (ax * bw) + (ay * bz)) - (az * by)
+  y =: ((aw * by) + (ay * bw) + (az * bx)) - (ax * bz)
+  z =: ((aw * bz) + (az * bw) + (ax * by)) - (ay * bx)
+  w =: (aw * bw) - (ax * bx) - (ay * by) - (az * bz)
+  =>: vector(x y z w)
 
 # The same rotation as rot [x y z]: Ry * Rx * Rz.
 defn quat-from-euler(r):
@@ -211,7 +216,7 @@ defn cam3-follow(cam goal offset rate dt):
 
 defn cam3-pos(cam): cam3-impl-get(cam "camera3d")
 defn cam3-forward(cam): v3-norm(v3-sub(cam3-impl-get(cam "target") cam3-pos(cam)))
-defn cam3-right(cam): v3-norm(v3-cross(cam3-forward(cam) cam3-impl-get(cam "up")))
+defn cam3-right(cam): m4-impl-side(cam3-forward(cam) cam3-impl-get(cam "up"))
 defn cam3-up(cam): v3-cross(cam3-right(cam) cam3-forward(cam))
 
 # Forward along the ground (y = 0), for walking where the camera faces.
