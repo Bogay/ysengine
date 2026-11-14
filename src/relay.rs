@@ -347,6 +347,12 @@ impl Room {
                 return Ok(self.reclaim(name, me, hello.from));
             }
         }
+        // A reconnecting player (`from` past the start) whose game this room
+        // no longer has, because the relay restarted or the game ended: say
+        // so, rather than seating them in a new game of the same name.
+        if !self.started && hello.from > 0 && !hello.rejoin.is_empty() {
+            return Err(error(format!("room {name} has no game to go back to; your seat there is gone")));
+        }
         // A seat freed by someone who left before the start is taken again.
         let free = self.seats.iter().position(|s| !s.taken());
         if self.started && !hello.rejoin.is_empty() {
@@ -575,7 +581,7 @@ impl Log {
         }
         self.bytes += text.len();
         if self.bytes > MAX_LOG_BYTES {
-            *self = Log { full: true, ..Log::default() };
+            self.give_up();
             return;
         }
         if self.next.len() <= player {
@@ -596,6 +602,18 @@ impl Log {
         self.entries.iter().filter(move |e| e.1 >= from).map(|e| e.2.as_str())
     }
 
+    /// The size of the logged messages, in bytes.
+    #[allow(dead_code)]
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Drop the log for good (a relay short of memory): from now on nobody
+    /// can rejoin this room.
+    pub fn give_up(&mut self) {
+        *self = Log { full: true, ..Log::default() };
+    }
+
     /// How many entries there are (for a relay that stores them in parts).
     #[allow(dead_code)]
     pub fn len(&self) -> usize {
@@ -607,6 +625,25 @@ impl Log {
     pub fn to_json(&self, from: usize) -> Value {
         let part: Vec<Value> = self.entries.get(from..).unwrap_or(&[]).iter().map(|(p, t, m)| json!([p, t, m])).collect();
         Value::Array(part)
+    }
+
+    /// Entries from `from` on, as `to_json` stores them, but only as many
+    /// as fit in about `max_bytes` (at least one): the part, and how many
+    /// entries it holds.
+    #[allow(dead_code)]
+    pub fn part(&self, from: usize, max_bytes: usize) -> (Value, usize) {
+        let rest = self.entries.get(from..).unwrap_or(&[]);
+        let mut size = 0;
+        let n = rest
+            .iter()
+            .take_while(|(_, _, m)| {
+                size += m.len() + 32;
+                size <= max_bytes
+            })
+            .count()
+            .max(rest.len().min(1));
+        let part: Vec<Value> = rest[..n].iter().map(|(p, t, m)| json!([p, t, m])).collect();
+        (Value::Array(part), n)
     }
 
     /// Add entries stored with `to_json`.
@@ -883,6 +920,14 @@ mod tests {
         assert!(!r.is_empty());
         assert_eq!(r.expire(1000).len(), 2);
         assert!(r.is_empty());
+        // A player reconnecting mid-game to a room that no longer has the
+        // game (the relay restarted) is told so, not seated in a new game.
+        let mut fresh = Room::new(&hello("G"));
+        let late = fresh.seat("r", &rejoining(json!("sa"), 120), || 1, secret).unwrap_err();
+        assert!(late["message"].as_str().unwrap().contains("no game to go back to"));
+        assert!(fresh.is_empty());
+        // Starting the engine again (from 0) with an old secret just joins.
+        assert!(fresh.seat("r", &rejoining(json!("sa"), 0), || 1, secret).is_ok());
         // Rooms stored before rejoining existed still load.
         let old = json!({"players": 2, "delay": 4, "game": "G", "started": true, "seats": [true, false]});
         let old = Room::from_json(&old).unwrap();
@@ -903,6 +948,16 @@ mod tests {
         copy.extend_json(&log.to_json(0));
         assert_eq!(copy, log);
         assert_eq!(log.to_json(10).as_array().unwrap().len(), 2);
+        // Stored in parts of a bounded size, which add up to the whole log.
+        let mut parts = Log::default();
+        let mut done = 0;
+        while done < log.len() {
+            let (part, n) = log.part(done, 80);
+            assert!(n >= 1 && n <= 2, "{n} entries in a part");
+            parts.extend_json(&part);
+            done += n;
+        }
+        assert_eq!(parts, log);
         let mut big = Log::default();
         big.record(0, 4, "x".repeat(MAX_LOG_BYTES + 1));
         assert!(big.full && big.replay(0).next().is_none());

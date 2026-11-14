@@ -119,6 +119,8 @@ const FLUSH_AFTER_MS: f64 = 2000.0;
 const NAME: &str = "name";
 /// The log's parts in storage: `log:000000`, `log:000001`, ...
 const LOG_PREFIX: &str = "log:";
+/// About how big a part of the log may be (a stored value is at most 128 KiB).
+const PART_BYTES: usize = 96 << 10;
 
 fn now_ms() -> u64 {
     Date::now().as_millis()
@@ -196,17 +198,19 @@ impl Room {
         Ok(())
     }
 
-    /// Store the log entries that are only in memory, as one more part.
+    /// Store the log entries that are only in memory, as more parts (each
+    /// under the storage's limit for one value).
     async fn flush(&self) -> Result<()> {
         self.flush_due.set(false);
-        let (done, parts) = self.stored.get();
-        let part = match &*self.log.borrow() {
-            Some(log) if log.len() > done => (log.to_json(done).to_string(), log.len()),
-            _ => return Ok(()),
-        };
-        self.state.storage().put(&format!("{LOG_PREFIX}{parts:06}"), part.0).await?;
-        self.stored.set((part.1, parts + 1));
-        Ok(())
+        loop {
+            let (done, parts) = self.stored.get();
+            let part = match &*self.log.borrow() {
+                Some(log) if log.len() > done => log.part(done, PART_BYTES),
+                _ => return Ok(()),
+            };
+            self.state.storage().put(&format!("{LOG_PREFIX}{parts:06}"), part.0.to_string()).await?;
+            self.stored.set((done + part.1, parts + 1));
+        }
     }
 
     /// Forget the log (the room is gone, so its name can start over).

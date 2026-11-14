@@ -596,6 +596,9 @@ export class Game {
         this.log(`player ${m.player + 1} is back`);
         n.away.delete(m.player);
       } else if (m.type === 'welcome' && m.rejoined) this.netReconnected(m);
+      // A plain welcome while reconnecting: the relay no longer has our
+      // game (it restarted) and seated us in a new room of the same name.
+      else if (m.type === 'welcome' && n.reconnect) this.netEnd('the relay lost the room');
       else if (m.type === 'leave') this.netEnd(`player ${m.player + 1} left the game`);
       else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
     }
