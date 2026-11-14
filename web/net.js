@@ -106,7 +106,7 @@ export const HASHES_KEPT = 10;
 export const MAX_STATE_BYTES = 512 * 1024;
 
 export class DesyncCheck {
-  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; }
+  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; this.matched = null; }
   static due(next) { return next > 0 && next % HASH_EVERY === 0; }
   static forget(tick) { const old = tick - HASH_EVERY * HASHES_KEPT; return old >= 0 ? old : null; }
   mine(tick, hash) {
@@ -132,6 +132,7 @@ export class DesyncCheck {
   }
   compare(tick, player, theirs) {
     const mine = this.mineAt.get(tick);
+    if (mine !== undefined && mine === theirs) this.matched = Math.max(this.matched ?? 0, tick);
     if (mine === undefined || mine === theirs || this.found) return null;
     this.found = { tick, player, mine, theirs };
     return this.found;
@@ -185,9 +186,13 @@ export class Lockstep {
     const s = this.inputs.get(this.next);
     return [...Array(this.players).keys()].filter((p) => !s || s[p] === undefined);
   }
-  /** Our input, sampled now, is for the tick `delay` ahead. Returns it. */
+  has(player, tick) { return this.inputs.get(tick)?.[player] !== undefined; }
+  /** Our input, sampled now, is for the tick `delay` ahead. Returns that
+   *  tick, or null when our input for it is already here (after rejoining,
+   *  our own inputs replay from the relay's log until we reach the present). */
   local(input) {
     const tick = this.next + this.delay;
+    if (this.has(this.me, tick)) return null;
     this.receive(this.me, tick, input);
     return tick;
   }
@@ -227,8 +232,10 @@ export class NetClient {
   close() { this.ws.close(); }
 }
 
-/** Join a room and wait until it starts: {client, start, me}. `say` reports progress. */
-export async function join(url, game, players, delay, say = () => {}) {
+/** Join a room and wait until it starts: {client, start, me, welcome}.
+ *  `say` reports progress. `rejoin` holds secrets of seats this browser
+ *  held in the room: the relay gives one back if its game is still on. */
+export async function join(url, game, players, delay, say = () => {}, rejoin = []) {
   const ws = new WebSocket(withoutQuery(url));
   const client = new NetClient(ws);
   await new Promise((ok, fail) => {
@@ -236,22 +243,50 @@ export async function join(url, game, players, delay, say = () => {}) {
     ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${withoutQuery(url)}`)), { once: true });
   });
   const room = roomOf(url);
-  client.send(credentials({ type: 'hello', room, players, delay, game, version: VERSION }, url));
-  let me = null;
+  const hello = credentials({ type: 'hello', room, players, delay, game, version: VERSION }, url);
+  if (rejoin.length) hello.rejoin = rejoin;
+  client.send(hello);
+  let welcome = null;
   for (;;) {
     const m = await client.next();
     if (m.type === 'welcome') {
-      me = m.player;
+      welcome = m;
       const who = m.account ? ` (${m.account.name})` : '';
-      say(`joined room ${room} as player ${me + 1} of ${m.players}${who}; waiting for the others…`);
+      say(m.rejoined ? `back in room ${room} as player ${m.player + 1}${who}; catching up…`
+        : `joined room ${room} as player ${m.player + 1} of ${m.players}${who}; waiting for the others…`);
     } else if (m.type === 'start') {
-      if (me == null) throw new Error('relay: start before welcome');
-      return { client, start: m, me };
+      if (welcome == null) throw new Error('relay: start before welcome');
+      return { client, start: m, me: welcome.player, welcome };
     } else if (m.type === 'error') {
       client.close();
       throw new Error(`relay: ${m.message}`);
     }
   }
+}
+
+/** The hello that takes our seat back over a new connection after the old
+ *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
+ *  need inputs for. */
+export function rejoinHello(url, game, secret, from) {
+  return credentials({ type: 'hello', room: roomOf(url), players: 0, delay: 0, game, version: VERSION, rejoin: secret, from }, url);
+}
+
+/** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
+ *  in localStorage, so reloading the page takes the seat back. */
+export class Secrets {
+  constructor(url, game) { this.key = `gay-engine-rejoin:${url.split(/[?#]/)[0]}\n${game}`; }
+  read() {
+    try { return JSON.parse(localStorage.getItem(this.key)) ?? {}; } catch { return {}; }
+  }
+  write(seats) {
+    try {
+      if (Object.keys(seats).length) localStorage.setItem(this.key, JSON.stringify(seats));
+      else localStorage.removeItem(this.key);
+    } catch { /* storage off: no rejoining after a reload */ }
+  }
+  all() { return Object.values(this.read()).filter((s) => typeof s === 'string'); }
+  keep(me, secret) { this.write({ ...this.read(), [me]: secret }); }
+  forget(me) { const seats = this.read(); delete seats[me]; this.write(seats); }
 }
 
 //--------------------------------------------------------------------- lobby
@@ -274,7 +309,7 @@ export function cleanRoom(name) {
 }
 
 /** Open a socket that never throws: failures arrive as client.closed. */
-function openClient(url) {
+export function openClient(url) {
   let ws;
   try { ws = new WebSocket(withoutQuery(url)); } catch (e) {
     const c = new NetClient({ readyState: 3, send() {}, close() {} });
@@ -350,11 +385,11 @@ export class Lobby {
     const j = this.joining;
     if (!j) return null;
     for (const m of j.client.drain()) {
-      if (m.type === 'welcome') { j.me = m.player; j.players = m.players ?? j.players; }
+      if (m.type === 'welcome') { j.me = m.player; j.players = m.players ?? j.players; j.welcome = m; }
       else if (m.type === 'start') {
         this.joining = null;
         if (j.me == null) { this.error = 'relay: start before welcome'; return null; }
-        return { client: j.client, start: m, me: j.me, room: j.room };
+        return { client: j.client, start: m, me: j.me, room: j.room, welcome: j.welcome };
       } else if (m.type === 'error') {
         this.error = m.message ?? 'error';
         this.leave();

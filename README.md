@@ -43,7 +43,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
-| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY]` | Run the relay that online players connect to. `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30]` | Run the relay that online players connect to. `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
@@ -87,6 +87,10 @@ The [net](docs/prelude/net.md) prelude module reads it all, and the same game
 still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
 the relay's lobby instead: the [lobby](docs/prelude/lobby.md) prelude module has a
 ready-made room browser built with the ui widgets, and `games/pong` uses it.
+A player who drops out mid-match (lost network, closed window or tab) has 30
+seconds to come back: the engine reconnects by itself, and starting it again
+with the same `--net` URL (or reloading the page) takes the seat back and
+replays the match up to now. See [Rejoining](docs/multiplayer.md#rejoining).
 See [docs/multiplayer.md](docs/multiplayer.md), and
 [docs/cloudflare.md](docs/cloudflare.md) to run the relay on Cloudflare Workers
 and host the game on Cloudflare Pages.

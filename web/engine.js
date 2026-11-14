@@ -123,6 +123,7 @@ export class Game {
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
+    this.quiet = false;       // replaying the past (catching up): no sounds
     this.lobby = null;        // the relay's lobby: see openLobby()
     this.lobbyEnv = null;     // env.lobby for init
     this.lastLobby = null;    // the last input.lobby, for turn-based games
@@ -289,7 +290,7 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx) this.audio.sound(fx);
+    if ('sound' in fx && !this.quiet) this.audio.sound(fx);
     if ('music' in fx) this.audio.music(fx);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx) this.save(fx);
@@ -452,15 +453,70 @@ export class Game {
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep. */
   async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
-    const { client, start, me } = await net.join(url, this.config.title ?? 'GAY Engine', players, delay, say);
-    const n = start.players ?? players;
-    this.net = {
-      client, lock: new net.Lockstep(me, n, start.delay ?? delay, net.NEUTRAL), gone: null, stalledAt: null,
-      check: new net.DesyncCheck(), desync: null, start,
+    const title = this.config.title ?? 'GAY Engine';
+    // A seat this browser held in the room (the tab closed or reloaded
+    // mid-game) is taken back.
+    const secrets = new net.Secrets(url, title);
+    const joined = await net.join(url, title, players, delay, say, secrets.all());
+    this.net = this.netPlay(joined, { url, secrets });
+    this.seed = joined.start.seed;
+    const n = this.net.lock;
+    if (this.catchingUp()) this.log(`back online as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
+    else this.log(`online: player ${n.me + 1} of ${n.players}, ${n.delay} ticks of input delay`);
+    await this.start(joined.start.seed);
+  }
+
+  /** The state of an online game (as src/main.rs NetPlay). */
+  netPlay({ client, start, me, welcome }, { url, room = null, secrets = null }) {
+    const secret = typeof welcome?.rejoin === 'string' ? welcome.rejoin : null;
+    if (secret && secrets) secrets.keep(me, secret);
+    return {
+      client, lock: new net.Lockstep(me, start.players ?? 2, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL),
+      gone: null, stalledAt: null, room, check: new net.DesyncCheck(), desync: null, start,
+      // To come back after a drop: the room, our seat's secret, and our
+      // recent inputs (to send again whatever the old connection lost).
+      url, title: this.config.title ?? 'GAY Engine', secret, secrets, sent: [],
+      // After rejoining: the first tick of ours the relay did not have;
+      // until then the game replays the relay's log, fast and silent.
+      confirmed: false,
+      catchUp: welcome?.rejoined ? (welcome.resume ?? 0) : 0,
+      away: new Map(), reconnect: null,
     };
-    this.seed = start.seed;
-    this.log(`online: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
-    await this.start(start.seed);
+  }
+
+  /** Replaying the relay's log after rejoining. */
+  catchingUp() {
+    const n = this.net;
+    return !!n && n.lock.next + n.lock.delay < n.catchUp;
+  }
+
+  /** The online game cannot go on: say why, and forget our seat. */
+  netEnd(why) {
+    const n = this.net;
+    if (n.gone) return;
+    n.secrets?.forget(n.lock.me);
+    n.gone = why;
+  }
+
+  /** Get our seat back over a new connection (the old one dropped). */
+  netReconnect() {
+    const n = this.net;
+    const now = performance.now();
+    const since = n.reconnect?.since ?? now;
+    if (now - since > 60000) { this.netEnd('lost the relay'); return; }
+    if (since === now) this.log('lost the relay; reconnecting');
+    n.reconnect = { since, next: now + 1000 };
+    n.client.close();
+    n.client = net.openClient(n.url);
+    n.client.send(net.rejoinHello(n.url, n.title, n.secret, n.lock.next));
+  }
+
+  /** Back in our seat: send again the inputs the relay never got. */
+  netReconnected(welcome) {
+    const n = this.net;
+    if (n.reconnect) this.log(`back in the room after ${((performance.now() - n.reconnect.since) / 1000).toFixed(1)} s`);
+    n.reconnect = null;
+    for (const [tick, input] of n.sent) if (tick >= (welcome.resume ?? 0)) n.client.send({ type: 'input', tick, input });
   }
 
   /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
@@ -483,16 +539,13 @@ export class Game {
   }
 
   /** The room the lobby joined started: restart the game online. */
-  async lobbyStarted({ client, start, me, room }) {
-    const n = start.players ?? 2;
+  async lobbyStarted(joined) {
+    const { start, me, room } = joined;
     this.lobby.close();
     this.lobbyEnv = this.lobby.env(room);
-    this.net = {
-      client, lock: new net.Lockstep(me, n, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL), gone: null, stalledAt: null, room,
-      check: new net.DesyncCheck(), desync: null, start,
-    };
+    this.net = this.netPlay(joined, { url: net.roomUrl(this.lobby.relay, room), room });
     this.seed = start.seed;
-    this.log(`room ${room} started: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
+    this.log(`room ${room} started: player ${me + 1} of ${this.net.lock.players}, ${this.net.lock.delay} ticks of input delay`);
     await this.startNow(start.seed);
   }
 
@@ -511,11 +564,19 @@ export class Game {
     const n = this.net;
     if (!n) return null;
     // "[net] " gives it the online heading in the GPU renderer's overlay.
+    const secs = (t) => ((performance.now() - t) / 1000).toFixed(0);
     if (n.gone) return `[net] ${n.gone}`;
     if (n.desync) return `[net] ${n.desync}`;
+    if (n.reconnect) return `[net] lost the relay; reconnecting (${secs(n.reconnect.since)} s)`;
+    if (this.catchingUp()) return `[net] catching up: tick ${n.lock.next} of ${n.catchUp}`;
     if (n.stalledAt == null || performance.now() - n.stalledAt < 500) return null;
-    const who = n.lock.waitingFor().map((p) => p + 1).join(', ');
-    return `[net] waiting for player ${who} (${((performance.now() - n.stalledAt) / 1000).toFixed(0)} s)`;
+    const waiting = n.lock.waitingFor();
+    const away = waiting.filter((p) => n.away.has(p));
+    if (away.length) {
+      const since = Math.min(...away.map((p) => n.away.get(p)));
+      return `[net] waiting for player ${away.map((p) => p + 1).join(', ')} to come back (${secs(since)} s)`;
+    }
+    return `[net] waiting for player ${waiting.map((p) => p + 1).join(', ')} (${secs(n.stalledAt)} s)`;
   }
 
   /** One network tick, if every player's input for it is here: send ours
@@ -528,10 +589,26 @@ export class Game {
         const d = n.check.theirs(m.player, m.tick, m.hash);
         if (d) await this.desyncFound(d);
       } else if (m.type === 'state') await this.theirState(m.player, m.tick, m.state);
-      else if (m.type === 'leave') n.gone ??= `player ${m.player + 1} left the game`;
-      else if (m.type === 'error') n.gone ??= `relay: ${m.message}`;
+      else if (m.type === 'away') {
+        this.log(`player ${m.player + 1} dropped out; the relay holds their seat for ${m.seconds} s`);
+        n.away.set(m.player, performance.now());
+      } else if (m.type === 'back') {
+        this.log(`player ${m.player + 1} is back`);
+        n.away.delete(m.player);
+      } else if (m.type === 'welcome' && m.rejoined) this.netReconnected(m);
+      else if (m.type === 'leave') this.netEnd(`player ${m.player + 1} left the game`);
+      else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
     }
-    if (n.client.closed) n.gone ??= `lost the relay: ${n.client.closed}`;
+    if (n.catchUp && !n.confirmed && n.check.matched != null && n.check.matched + n.lock.delay >= n.catchUp) {
+      n.confirmed = true;
+      this.log(`caught up: the state hash matches the others' at tick ${n.check.matched}`);
+    }
+    // A dropped connection: try to get our seat back (now, then once a
+    // second), playing on with the inputs that are here meanwhile.
+    if (!n.gone && n.client.closed) {
+      if (!n.secret) this.netEnd(`lost the relay: ${n.client.closed}`);
+      else if (!n.reconnect || performance.now() >= n.reconnect.next) this.netReconnect();
+    }
     if (this.error || !this.hasState) return false;
     // After a player leaves, the ticks whose inputs are all here still run,
     // so every machine sees the same last ticks (one of them may be
@@ -549,7 +626,12 @@ export class Game {
     const rate = this.config['tick-rate'];
     const mine = net.playerInput(this.takeInput(0));
     const tick = n.lock.local(mine);
-    n.client.send({ type: 'input', tick, input: mine });
+    if (tick != null) {
+      if (!n.reconnect) n.client.send({ type: 'input', tick, input: mine });
+      n.sent.push([tick, mine]);
+      if (n.sent.length > 600) n.sent.shift();
+    }
+    const catching = this.catchingUp();
     const players = n.lock.take();
     // Turn-based games update only when somebody pressed something.
     if (rate !== 0 || players.some(net.hasEdge)) {
@@ -558,7 +640,9 @@ export class Game {
         const input = { dt, players, tick: this.tick };
         const report = this.physics?.tick(dt);
         if (report) input.physics = JSON.parse(report);
-        await this.step('engine-tick', [input], 'update');
+        // A game catching up after rejoining plays no sounds from the past.
+        this.quiet = catching;
+        try { await this.step('engine-tick', [input], 'update'); } finally { this.quiet = false; }
         if (!this.error) this.tick++;
         if (n.leaving) await this.backToLobby();
       });
@@ -567,10 +651,12 @@ export class Game {
     // (unless that tick took the game back to the lobby).
     if (this.net !== n) return true;
     const t = n.lock.next;
-    if (net.DesyncCheck.due(t) && !n.desync && !this.error) {
+    // While the log replays, only the ticks the others still remember.
+    const recent = t + net.HASH_EVERY * net.HASHES_KEPT >= n.catchUp;
+    if (net.DesyncCheck.due(t) && !n.desync && !this.error && recent) {
       const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
       if (typeof r.data === 'number') {
-        n.client.send({ type: 'hash', tick: t, hash: r.data });
+        if (!n.reconnect) n.client.send({ type: 'hash', tick: t, hash: r.data });
         const d = n.check.mine(t, r.data);
         if (d) await this.desyncFound(d);
       } else if (r.error && !n.hashFailed) {
@@ -622,7 +708,13 @@ export class Game {
       const now = performance.now();
       if (now - due > 250) due = now;   // far behind: drop time rather than spiral
       let ran = false;
-      if (now >= due) {
+      if (this.catchingUp()) {
+        // After rejoining, the log replays as fast as the game runs, a bit
+        // at a time so the page stays responsive.
+        while (this.net && this.catchingUp() && performance.now() - now < 50 && await this.netTick()) ran = true;
+        due = performance.now();
+        this.render();
+      } else if (now >= due) {
         ran = await this.netTick();
         if (ran) {
           due += period;

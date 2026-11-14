@@ -17,16 +17,26 @@
 //! whenever a player sits down or leaves, and it answers `list` messages
 //! from what it was told.
 //!
+//! A started room keeps every input it forwards (`relay::Log`) so a player
+//! who drops out can come back and replay the game. The log lives in memory
+//! and goes to storage in parts (`log:000000`, ...): when a player drops out,
+//! and otherwise a couple of seconds after the last part (an alarm), so a
+//! room evicted from memory while it waits for a player still has it.
+//!
 //! Secrets and variables (see docs/cloudflare.md):
 //! - `RELAY_TOKEN` (secret, optional): players must send this token, like
 //!   `gay-engine serve --token`.
+//! - `REJOIN_TIMEOUT` (variable, optional): seconds a started room holds a
+//!   dropped player's seat, like `gay-engine serve --rejoin-timeout`
+//!   (default 30, 0 for none).
 //! - `JWT_KEY` (secret, optional): player accounts, like `gay-engine serve
 //!   --jwt-key`: players must send a login token signed by one of these keys
 //!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
 //!   are the `iss` and `aud` those tokens must name.
 
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use worker::wasm_bindgen::JsCast;
 use worker::*;
 
 #[path = "../../../src/relay.rs"]
@@ -90,14 +100,41 @@ pub struct Room {
     env: Env,
     /// The room, read from storage once after each wake-up.
     room: RefCell<Option<relay::Room>>,
+    /// The input log, read from storage once after each wake-up (None
+    /// until then).
+    log: RefCell<Option<relay::Log>>,
+    /// How many of the log's entries are in storage, and in how many parts.
+    stored: Cell<(usize, u64)>,
+    /// An alarm will store the rest of the log.
+    flush_due: Cell<bool>,
 }
 
 const KEY: &str = "room";
 /// How often a listed room tells the lobby it is still there. The lobby
 /// forgets rooms it has not heard from in `STALE_MS`.
 const HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long new log entries may stay in memory only.
+const FLUSH_AFTER_MS: f64 = 2000.0;
 /// The room's name, for telling the lobby about it.
 const NAME: &str = "name";
+/// The log's parts in storage: `log:000000`, `log:000001`, ...
+const LOG_PREFIX: &str = "log:";
+
+fn now_ms() -> u64 {
+    Date::now().as_millis()
+}
+
+/// A rejoin secret: 128 bits from the runtime's `crypto.getRandomValues`.
+fn secret() -> String {
+    let bytes = js_sys::Uint8Array::new_with_length(16);
+    let crypto = js_sys::Reflect::get(&js_sys::global(), &"crypto".into()).ok();
+    if let Some(crypto) = crypto {
+        if let Ok(f) = js_sys::Reflect::get(&crypto, &"getRandomValues".into()) {
+            let _ = f.unchecked_into::<js_sys::Function>().call1(&crypto, &bytes);
+        }
+    }
+    bytes.to_vec().iter().map(|b| format!("{b:02x}")).collect()
+}
 
 impl Room {
     async fn load(&self) -> Result<Option<relay::Room>> {
@@ -112,25 +149,103 @@ impl Room {
         };
         // Storage outlives the sockets: when the object restarts (a deploy,
         // or the runtime moving it), its sockets are dropped without a close
-        // event. A seat whose socket is gone is a ghost: free it and tell the
-        // others, as if that player had left. After a plain hibernation wake
-        // every seat still has its socket, and nothing changes.
+        // event. A seat whose socket is gone is a ghost: treat it as a
+        // player who dropped out (a started game holds their seat; one that
+        // has not started frees it). After a plain hibernation wake every
+        // seat still has its socket, and nothing changes.
         let seated = self.seated();
-        let ghosts: Vec<usize> =
-            (0..room.seats.len()).filter(|&i| room.seats[i] && !seated.iter().any(|(p, _)| *p == i)).collect();
+        let ghosts: Vec<usize> = (0..room.seats.len())
+            .filter(|&i| room.seats[i].connected && !seated.iter().any(|(p, _)| *p == i))
+            .collect();
         for i in &ghosts {
-            if let Some(leave) = room.leave(*i) {
+            if let Some(msg) = room.disconnect(*i, now_ms(), self.grace_ms()) {
                 for (_, other) in &seated {
-                    Self::send(other, &leave);
+                    Self::send(other, &msg);
                 }
             }
         }
         let room = (!room.is_empty()).then_some(room);
         if !ghosts.is_empty() {
             self.save(room.clone()).await?;
+            if let Some(r) = &room {
+                self.schedule(r).await?;
+            }
         }
         *self.room.borrow_mut() = room.clone();
         Ok(room)
+    }
+
+    /// The input log, read from storage after a wake-up.
+    async fn load_log(&self) -> Result<()> {
+        if self.log.borrow().is_some() {
+            return Ok(());
+        }
+        let parts = self.state.storage().list_with_options(ListOptions::new().prefix(LOG_PREFIX)).await?;
+        let mut log = relay::Log::default();
+        let mut count = 0;
+        // A Map lists its keys in storage order, which the zero-padded part
+        // numbers keep in log order.
+        parts.for_each(&mut |value, _key| {
+            if let Some(part) = value.as_string().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+                log.extend_json(&part);
+            }
+            count += 1;
+        });
+        self.stored.set((log.len(), count));
+        *self.log.borrow_mut() = Some(log);
+        Ok(())
+    }
+
+    /// Store the log entries that are only in memory, as one more part.
+    async fn flush(&self) -> Result<()> {
+        self.flush_due.set(false);
+        let (done, parts) = self.stored.get();
+        let part = match &*self.log.borrow() {
+            Some(log) if log.len() > done => (log.to_json(done).to_string(), log.len()),
+            _ => return Ok(()),
+        };
+        self.state.storage().put(&format!("{LOG_PREFIX}{parts:06}"), part.0).await?;
+        self.stored.set((part.1, parts + 1));
+        Ok(())
+    }
+
+    /// Forget the log (the room is gone, so its name can start over).
+    async fn drop_log(&self) -> Result<()> {
+        self.load_log().await?;
+        let (_, parts) = self.stored.get();
+        let keys: Vec<String> = (0..parts).map(|i| format!("{LOG_PREFIX}{i:06}")).collect();
+        for chunk in keys.chunks(128) {
+            self.state.storage().delete_multiple(chunk.to_vec()).await?;
+        }
+        *self.log.borrow_mut() = Some(relay::Log::default());
+        self.stored.set((0, 0));
+        Ok(())
+    }
+
+    /// Wake up when the log needs storing or a held seat runs out,
+    /// whichever comes first (or, for a listed room, for its heartbeat).
+    async fn schedule(&self, room: &relay::Room) -> Result<()> {
+        let flush = self.flush_due.get().then(|| now_ms() as f64 + FLUSH_AFTER_MS);
+        let deadline = room.next_deadline().map(|t| t as f64);
+        let at = match (flush, deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(at) = at {
+            let when = js_sys::Date::new(&at.into());
+            self.state.storage().set_alarm(ScheduledTime::new(when)).await?;
+        }
+        Ok(())
+    }
+
+    /// Seconds a started room holds a dropped player's seat, in ms (0 once
+    /// the log is too big to replay).
+    fn grace_ms(&self) -> u64 {
+        if self.log.borrow().as_ref().is_some_and(|l| l.full) {
+            return 0;
+        }
+        let secs = self.env.var("REJOIN_TIMEOUT").ok().and_then(|v| v.to_string().parse().ok());
+        secs.unwrap_or(relay::DEFAULT_REJOIN_TIMEOUT) * 1000
     }
 
     /// Remember the room, or forget it once everybody left (so the name can
@@ -141,6 +256,7 @@ impl Room {
             Some(r) => self.state.storage().put(KEY, r.to_json().to_string()).await?,
             None => {
                 self.state.storage().delete(KEY).await?;
+                self.drop_log().await?;
             }
         }
         // Update the cached room before telling the lobby: the input gate
@@ -206,44 +322,115 @@ impl Room {
         };
         let name = hello.room.clone();
         let mut room = self.load().await?.unwrap_or_else(|| relay::Room::new(&hello));
+        self.load_log().await?;
         let seed = || (js_sys::Math::random() * 2147483648.0) as u64;
-        let seated = match room.seat(&name, &hello, seed) {
+        let seated = match room.seat(&name, &hello, seed, secret) {
             Ok(s) => s,
             Err(refusal) => return Self::refuse(ws, &refusal),
         };
-        ws.serialize_attachment(seated.me)?;
-        self.state.storage().put(NAME, &name).await?;
-        self.save(Some(room)).await?;
-        Self::send(ws, &seated.welcome);
+        let me = seated.me;
+        // Everything a returning player must get (welcome, start, the log)
+        // goes out before the next await, so no live input slips in between.
+        if let Some(r) = &seated.rejoined {
+            if r.took_over {
+                for (p, old) in self.seated() {
+                    if p == me {
+                        old.serialize_attachment(Option::<usize>::None)?;
+                        let _ = old.close(Some(1000), Some("replaced by a new connection"));
+                    }
+                }
+            }
+        }
+        ws.serialize_attachment(me)?;
+        *self.room.borrow_mut() = Some(room.clone());
+        let mut welcome = seated.welcome;
+        if let Some(r) = &seated.rejoined {
+            let log = self.log.borrow();
+            let log = log.as_ref().expect("loaded above");
+            welcome["resume"] = log.resume(me, room.delay).into();
+            Self::send(ws, &welcome);
+            Self::send(ws, &r.start);
+            for text in log.replay(r.from) {
+                let _ = ws.send_with_str(text);
+            }
+            if let Some(back) = &r.back {
+                for (p, other) in self.seated() {
+                    if p != me {
+                        Self::send(&other, back);
+                    }
+                }
+            }
+            console_log!("room {name}: player {} is back", me + 1);
+        } else {
+            Self::send(ws, &welcome);
+        }
         if let Some(start) = &seated.start {
             for (_, other) in self.seated() {
                 Self::send(&other, start);
             }
             console_log!("room {name} started");
         }
+        self.state.storage().put(NAME, &name).await?;
+        self.save(Some(room.clone())).await?;
+        self.schedule(&room).await
+    }
+
+    /// A seated player's input (or hash, or state): pass it on, and log
+    /// inputs for players who come back.
+    async fn forward(&self, me: usize, text: &str) -> Result<()> {
+        let Some(out) = relay::forward(text, me) else { return Ok(()) };
+        for (p, other) in self.seated() {
+            if p != me {
+                let _ = other.send_with_str(&out.text);
+            }
+        }
+        let Some(tick) = out.input_tick else { return Ok(()) };
+        self.load_log().await?;
+        if let Some(log) = self.log.borrow_mut().as_mut() {
+            log.record(me, tick, out.text);
+        }
+        // While someone is away, every input goes to storage at once (they
+        // are few: the others are waiting); otherwise a couple of seconds on.
+        let Some(room) = self.load().await? else { return Ok(()) };
+        if room.next_deadline().is_some() {
+            self.flush().await?;
+        } else if !self.flush_due.get() {
+            self.flush_due.set(true);
+            self.schedule(&room).await?;
+        }
         Ok(())
     }
 
-    /// A player's socket went away: free their seat and tell the others.
+    /// A player's socket went away: hold their seat or free it, and tell
+    /// the others.
     async fn gone(&self, ws: &WebSocket) -> Result<()> {
         let Some(me) = ws.deserialize_attachment::<usize>().ok().flatten() else { return Ok(()) };
         // Only once per socket, whether it closed or failed.
         ws.serialize_attachment(Option::<usize>::None)?;
         let Some(mut room) = self.load().await? else { return Ok(()) };
-        if let Some(leave) = room.leave(me) {
+        self.load_log().await?;
+        if let Some(msg) = room.disconnect(me, now_ms(), self.grace_ms()) {
             for (p, other) in self.seated() {
                 if p != me {
-                    Self::send(&other, &leave);
+                    Self::send(&other, &msg);
                 }
             }
         }
-        self.save(if room.is_empty() { None } else { Some(room) }).await
+        if room.next_deadline().is_some() {
+            self.flush().await?;
+        }
+        let empty = room.is_empty();
+        self.save(if empty { None } else { Some(room.clone()) }).await?;
+        if !empty {
+            self.schedule(&room).await?;
+        }
+        Ok(())
     }
 }
 
 impl DurableObject for Room {
     fn new(state: State, env: Env) -> Self {
-        Room { state, env, room: RefCell::new(None) }
+        Room { state, env, room: RefCell::new(None), log: RefCell::new(None), stored: Cell::new((0, 0)), flush_due: Cell::new(false) }
     }
 
     /// A new player: accept their socket for hibernation and wait for hello.
@@ -257,16 +444,7 @@ impl DurableObject for Room {
         let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
         match ws.deserialize_attachment::<usize>()? {
             None => self.hello(&ws, &text).await,
-            Some(me) => {
-                if let Some(out) = relay::forward(&text, me) {
-                    for (p, other) in self.seated() {
-                        if p != me {
-                            let _ = other.send_with_str(&out);
-                        }
-                    }
-                }
-                Ok(())
-            }
+            Some(me) => self.forward(me, &text).await,
         }
     }
 
@@ -279,11 +457,28 @@ impl DurableObject for Room {
         self.gone(&ws).await
     }
 
-    /// The heartbeat of a listed room. Loading frees ghost seats (after a
-    /// restart every seat is one, and the room tells the lobby it is gone);
-    /// a room still listed reports again, which also sets the next alarm.
+    /// Loading frees ghost seats (after a restart every seat is one, and
+    /// the room tells the lobby it is gone). Then: a started room stores
+    /// its log and gives up on players who did not come back in time; a
+    /// room still listed reports again (its heartbeat), which also sets
+    /// the next alarm.
     async fn alarm(&self) -> Result<Response> {
-        if let Some(room) = self.load().await? {
+        let Some(mut room) = self.load().await? else { return Response::ok("") };
+        if room.started {
+            self.load_log().await?;
+            self.flush().await?;
+            let leaves = room.expire(now_ms());
+            if !leaves.is_empty() {
+                for (_, other) in self.seated() {
+                    for leave in &leaves {
+                        Self::send(&other, leave);
+                    }
+                }
+                let empty = room.is_empty();
+                self.save(if empty { None } else { Some(room.clone()) }).await?;
+            }
+            self.schedule(&room).await?;
+        } else {
             let name: Option<String> = self.state.storage().get(NAME).await?;
             if name.is_some_and(|n| room.listing(&n).is_some()) {
                 self.save(Some(room)).await?;
