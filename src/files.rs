@@ -1,0 +1,366 @@
+//! `fs` effects: list, read and write files inside one root folder.
+//!
+//! A game returns `{"fs" "read" "id" "lvl" "path" "scenes/level1.yaml" "as"
+//! "yaml"}` from `update` (or `init`), and the next update's input answers it
+//! in `input.fs` = `{"lvl": {"data" ...}}`. The operations:
+//!
+//! - `list` path → `{"entries" [{"name" n "dir" bool "size" n} ...]}`
+//! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`
+//! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
+//! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
+//! - any failure → `{"error" "message"}`
+//!
+//! Paths are relative and `/`-separated, with no `..`, inside the root: the
+//! game's folder under `run`, the folder given to `gay-engine edit <dir>`.
+//! Writes go to a temp file that is then renamed over the target. YAML is
+//! written by src/yaml_out.rs, the same bytes as in the browser.
+//!
+//! The answers are part of the input, so `--record` writes them and `replay`
+//! and `shot` play them back. Those never write: a request a recording does
+//! not answer is answered read-only (writes fail).
+
+use crate::yaml_out;
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Reads and writes (`run`, `edit`).
+    Write,
+    /// Reads only; writes fail (`replay`, `shot`, `test`).
+    Read,
+}
+
+#[derive(Debug, Clone)]
+pub struct Files {
+    pub root: PathBuf,
+    pub access: Access,
+}
+
+/// Is this effect an `fs` request?
+pub fn is_effect(e: &Value) -> bool {
+    e.get("fs").is_some_and(Value::is_string)
+}
+
+/// The id a request is answered under: a string as it is, anything else as
+/// JSON text, "fs" when there is none.
+pub fn request_id(e: &Value) -> String {
+    match e.get("id") {
+        None | Some(Value::Null) => "fs".into(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// A checked relative path: its parts, none of them empty, `.` or `..`.
+/// `""` and `"."` are the root itself.
+pub fn parse_path(p: &str) -> Result<Vec<&str>, String> {
+    if p.is_empty() || p == "." {
+        return Ok(Vec::new());
+    }
+    if p.starts_with('/') || p.contains('\\') || p.contains('\0') || (p.len() > 1 && p.as_bytes()[1] == b':') {
+        return Err(format!("{p:?}: paths are relative and use /"));
+    }
+    let parts: Vec<&str> = p.trim_end_matches('/').split('/').collect();
+    if parts.iter().any(|s| s.is_empty() || *s == "." || *s == "..") {
+        return Err(format!("{p:?}: no empty, . or .. parts in a path"));
+    }
+    Ok(parts)
+}
+
+impl Files {
+    pub fn new(root: &Path, access: Access) -> Files {
+        Files { root: root.to_path_buf(), access }
+    }
+
+    /// Answer requests, as the value of input.fs: `{id: answer}`. A later
+    /// request with the same id wins, as they run in order.
+    pub fn answer(&self, requests: &[Value]) -> Value {
+        let mut out = Map::new();
+        for r in requests {
+            let a = match self.run(r) {
+                Ok(v) => v,
+                Err(e) => json!({ "error": e }),
+            };
+            out.insert(request_id(r), a);
+        }
+        Value::Object(out)
+    }
+
+    /// Where a path is on disk. Refuses paths that leave the root, also
+    /// through a symlink.
+    fn resolve(&self, p: &str) -> Result<PathBuf, String> {
+        let parts = parse_path(p)?;
+        let full = parts.iter().fold(self.root.clone(), |acc, s| acc.join(s));
+        // The deepest part that exists must be inside the root.
+        let root = self.root.canonicalize().map_err(|e| format!("the folder {}: {e}", self.root.display()))?;
+        let mut probe = full.as_path();
+        loop {
+            if let Ok(real) = probe.canonicalize() {
+                if !real.starts_with(&root) {
+                    return Err(format!("{p:?} leaves the folder"));
+                }
+                break;
+            }
+            match probe.parent() {
+                Some(up) => probe = up,
+                None => break,
+            }
+        }
+        Ok(full)
+    }
+
+    fn writable(&self) -> Result<(), String> {
+        match self.access {
+            Access::Write => Ok(()),
+            Access::Read => Err("files are read-only here (replay, shot or test)".into()),
+        }
+    }
+
+    fn run(&self, r: &Value) -> Result<Value, String> {
+        let op = r.get("fs").and_then(Value::as_str).unwrap_or("");
+        let path = match r.get("path") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(s)) => s.as_str(),
+            Some(other) => return Err(format!("path must be a string, got {other}")),
+        };
+        let at = self.resolve(path)?;
+        let shown = if path.is_empty() { "." } else { path };
+        let io = |what: &str, e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::NotFound => format!("{what} {shown}: not found"),
+            _ => format!("{what} {shown}: {e}"),
+        };
+        match op {
+            "list" => {
+                let mut entries = Vec::new();
+                for e in std::fs::read_dir(&at).map_err(|e| io("list", e))? {
+                    let e = e.map_err(|e| io("list", e))?;
+                    let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+                    // Metadata follows symlinks, so a link to a folder lists as one.
+                    let meta = std::fs::metadata(e.path()).ok();
+                    let dir = meta.as_ref().is_some_and(|m| m.is_dir());
+                    let size = meta.filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0);
+                    entries.push((name, dir, size));
+                }
+                entries.sort();
+                let entries: Vec<Value> =
+                    entries.into_iter().map(|(name, dir, size)| json!({"name": name, "dir": dir, "size": size})).collect();
+                Ok(json!({ "entries": entries }))
+            }
+            "read" => {
+                let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
+                let text = String::from_utf8(bytes).map_err(|_| format!("read {shown}: not UTF-8 text"))?;
+                match r.get("as").and_then(Value::as_str).unwrap_or("text") {
+                    "text" => Ok(json!({ "text": text })),
+                    "yaml" => match crate::scenes::parse_yaml(&text) {
+                        Ok(d) => Ok(json!({ "data": d })),
+                        Err(e) => Err(format!("read {shown}: {e:#}")),
+                    },
+                    "json" => match serde_json::from_str::<Value>(&text) {
+                        Ok(d) => Ok(json!({ "data": d })),
+                        Err(e) => Err(format!("read {shown}: {e}")),
+                    },
+                    other => Err(format!("read: unknown \"as\" {other:?} (use text, yaml or json)")),
+                }
+            }
+            "write" => {
+                self.writable()?;
+                let text = if let Some(t) = r.get("text") {
+                    t.as_str().ok_or("write: text must be a string")?.to_string()
+                } else if let Some(d) = r.get("yaml") {
+                    yaml_out::to_yaml(d)
+                } else if let Some(d) = r.get("json") {
+                    yaml_out::to_json(d)
+                } else {
+                    return Err("write needs text, yaml or json".into());
+                };
+                if path.is_empty() {
+                    return Err("write needs a path".into());
+                }
+                write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
+                Ok(json!({ "ok": true }))
+            }
+            "rename" => {
+                self.writable()?;
+                let to = r.get("to").and_then(Value::as_str).ok_or("rename needs \"to\"")?;
+                let dest = self.resolve(to)?;
+                if path.is_empty() || parse_path(to)?.is_empty() {
+                    return Err("rename can't move the folder itself".into());
+                }
+                if dest.exists() {
+                    return Err(format!("rename: {to} already exists"));
+                }
+                if !at.exists() {
+                    return Err(format!("rename {shown}: not found"));
+                }
+                if let Some(up) = dest.parent() {
+                    std::fs::create_dir_all(up).map_err(|e| io("rename", e))?;
+                }
+                std::fs::rename(&at, &dest).map_err(|e| io("rename", e))?;
+                Ok(json!({ "ok": true }))
+            }
+            "delete" => {
+                self.writable()?;
+                if path.is_empty() {
+                    return Err("delete can't remove the folder itself".into());
+                }
+                let meta = std::fs::symlink_metadata(&at).map_err(|e| io("delete", e))?;
+                if meta.is_dir() {
+                    // Only empty folders: a slip in an editor shouldn't wipe a tree.
+                    std::fs::remove_dir(&at).map_err(|e| match e.kind() {
+                        std::io::ErrorKind::NotFound => io("delete", e),
+                        _ => format!("delete {shown}: the folder is not empty"),
+                    })?;
+                } else {
+                    std::fs::remove_file(&at).map_err(|e| io("delete", e))?;
+                }
+                Ok(json!({ "ok": true }))
+            }
+            "mkdir" => {
+                self.writable()?;
+                std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
+                Ok(json!({ "ok": true }))
+            }
+            other => Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir)")),
+        }
+    }
+}
+
+/// Write to a temp file beside `p`, then rename it over `p`, so a crash
+/// never leaves half a file. Missing parent folders are made.
+fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = p.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, p).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// Does the path start outside (an absolute path or a `..`)? For tests of
+/// parse_path against std's own idea.
+#[cfg(test)]
+fn escapes(p: &str) -> bool {
+    use std::path::Component;
+    Path::new(p).components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gay-engine-files-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn ask(f: &Files, reqs: Value) -> Value {
+        f.answer(reqs.as_array().unwrap())
+    }
+
+    #[test]
+    fn paths_stay_inside_the_root() {
+        for bad in ["/etc/passwd", "../x", "a/../../x", "a//b", "./a", "a\\b", "C:/x", "a/./b"] {
+            assert!(parse_path(bad).is_err(), "{bad}");
+        }
+        for good in ["", ".", "a", "a/b.yaml", "scenes/", "über/ß.txt", "..a", "a..b"] {
+            assert!(parse_path(good).is_ok(), "{good}");
+            assert!(!escapes(good), "{good}");
+        }
+    }
+
+    #[test]
+    fn list_read_write_rename_delete() {
+        let root = tmp("ops");
+        let f = Files::new(&root, Access::Write);
+        let a = ask(&f, json!([
+            {"fs": "write", "id": "w", "path": "scenes/one.yaml", "yaml": {"id": "x", "pos": [1.0, 2.5]}},
+            {"fs": "write", "id": "t", "path": "notes.txt", "text": "hi"},
+            {"fs": "write", "id": "j", "path": "d.json", "json": {"b": 1, "a": [true]}},
+            {"fs": "mkdir", "id": "m", "path": "empty/inner"},
+        ]));
+        assert_eq!(a, json!({"w": {"ok": true}, "t": {"ok": true}, "j": {"ok": true}, "m": {"ok": true}}));
+        assert_eq!(std::fs::read_to_string(root.join("scenes/one.yaml")).unwrap(), "id: x\npos: [1, 2.5]\n");
+        assert_eq!(std::fs::read_to_string(root.join("d.json")).unwrap(), "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n");
+        let a = ask(&f, json!([
+            {"fs": "list", "id": "root"},
+            {"fs": "read", "id": "y", "path": "scenes/one.yaml", "as": "yaml"},
+            {"fs": "read", "id": "t", "path": "notes.txt"},
+            {"fs": "read", "id": "j", "path": "d.json", "as": "json"},
+            {"fs": "read", "id": "gone", "path": "nope.txt"},
+        ]));
+        assert_eq!(a["root"]["entries"], json!([
+            {"name": "d.json", "dir": false, "size": 36},
+            {"name": "empty", "dir": true, "size": 0},
+            {"name": "notes.txt", "dir": false, "size": 2},
+            {"name": "scenes", "dir": true, "size": 0},
+        ]));
+        assert_eq!(a["y"], json!({"data": {"id": "x", "pos": [1, 2.5]}}));
+        assert_eq!(a["t"], json!({"text": "hi"}));
+        assert_eq!(a["j"], json!({"data": {"a": [true], "b": 1}}));
+        assert_eq!(a["gone"], json!({"error": "read nope.txt: not found"}));
+        let a = ask(&f, json!([
+            {"fs": "rename", "id": "r", "path": "notes.txt", "to": "old/notes.txt"},
+            {"fs": "rename", "id": "clash", "path": "d.json", "to": "scenes/one.yaml"},
+            {"fs": "delete", "id": "full", "path": "empty"},
+            {"fs": "delete", "id": "inner", "path": "empty/inner"},
+            {"fs": "delete", "id": "d", "path": "d.json"},
+            {"fs": "delete", "id": "root", "path": ""},
+        ]));
+        assert_eq!(a["r"], json!({"ok": true}));
+        assert!(root.join("old/notes.txt").exists() && !root.join("notes.txt").exists());
+        assert_eq!(a["clash"], json!({"error": "rename: scenes/one.yaml already exists"}));
+        assert_eq!(a["full"], json!({"error": "delete empty: the folder is not empty"}));
+        assert_eq!(a["inner"], json!({"ok": true}));
+        assert_eq!(a["d"], json!({"ok": true}));
+        assert!(a["root"]["error"].is_string());
+        // No temp files left behind.
+        let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, vec!["one.yaml"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn bad_requests_and_read_only_say_why() {
+        let root = tmp("bad");
+        std::fs::write(root.join("bad.yaml"), "a: [1").unwrap();
+        let f = Files::new(&root, Access::Read);
+        let a = ask(&f, json!([
+            {"fs": "write", "id": "w", "path": "x.txt", "text": "no"},
+            {"fs": "read", "id": "esc", "path": "../x"},
+            {"fs": "read", "id": "yaml", "path": "bad.yaml", "as": "yaml"},
+            {"fs": "read", "id": "as", "path": "bad.yaml", "as": "toml"},
+            {"fs": "frobnicate", "id": "op"},
+            {"fs": "list", "path": "bad.yaml"},
+        ]));
+        for id in ["w", "esc", "yaml", "as", "op", "fs"] {
+            assert!(a[id]["error"].is_string(), "{id}: {a}");
+        }
+        assert!(!root.join("x.txt").exists());
+        assert!(a["w"]["error"].as_str().unwrap().contains("read-only"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_out_of_the_root_are_refused() {
+        let root = tmp("link");
+        let outside = tmp("outside");
+        std::fs::write(outside.join("secret.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("out")).unwrap();
+        let f = Files::new(&root, Access::Write);
+        let a = ask(&f, json!([
+            {"fs": "read", "id": "r", "path": "out/secret.txt"},
+            {"fs": "write", "id": "w", "path": "out/new.txt", "text": "x"},
+        ]));
+        assert!(a["r"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+        assert!(a["w"]["error"].is_string());
+        assert!(!outside.join("new.txt").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
+    }
+}

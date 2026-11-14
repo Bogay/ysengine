@@ -1,0 +1,64 @@
+# ---- fs: list, read and write files (docs/prelude/fs.md) ----
+#
+# Effects that work on files in the game's folder (or, in the editor, the
+# folder being edited). Each has an id; the next update's input answers it
+# in input.fs, which fs-answer reads:
+#   defn init(env): fx({"level" nil} fs-read("level" "scenes/level1.yaml"))
+#   defn update(s in):
+#     got =: fs-data(in "level")
+#     =>: if(got assoc(s "level" got) s)
+
+# What a path's extension says to read or write it as: yaml for .yaml and
+# .yml, json for .json, text for anything else.
+defn fs-impl-kind(path):
+  p =: clojure::string/lower-case(str(path))
+  cond:
+    clojure::string/ends-with?(p ".yaml"): "yaml"
+    clojure::string/ends-with?(p ".yml"): "yaml"
+    clojure::string/ends-with?(p ".json"): "json"
+    else: "text"
+
+# The entries of a folder ("" is the root): {"entries" [{"name" "dir" "size"}]}.
+defn fs-list(id path=""):
+  =>: hash-map("fs" "list" "id" id "path" path)
+
+# Read a file as "text", "yaml" or "json" (by default from its extension):
+# the answer is {"text" s} or {"data" d}.
+defn fs-read(id path as=nil):
+  =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
+
+# Write a file. A string is written as it is; anything else as YAML, or as
+# JSON for a .json path (the engine's writer: stable key order, the same
+# bytes on the desktop and in the browser).
+defn fs-write(id path data):
+  as =: if(string?(data) "text" if((fs-impl-kind(path) == "json") "json" "yaml"))
+  =>: hash-map("fs" "write" "id" id "path" path as data)
+
+# Write data as YAML (or JSON) whatever the extension; text as it is.
+defn fs-write-yaml(id path data): hash-map("fs" "write" "id" id "path" path "yaml" data)
+defn fs-write-json(id path data): hash-map("fs" "write" "id" id "path" path "json" data)
+defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "text" str(text))
+
+defn fs-rename(id path to): hash-map("fs" "rename" "id" id "path" path "to" to)
+# Delete a file or an empty folder.
+defn fs-delete(id path): hash-map("fs" "delete" "id" id "path" path)
+# Make a folder (and its parents); fine if it is there already.
+defn fs-mkdir(id path): hash-map("fs" "mkdir" "id" id "path" path)
+
+# The answer to the request with this id, or nil when this input answers
+# no such request.
+defn fs-answer(in id): get-in(in ["fs" id])
+
+# Did that request succeed? nil while unanswered.
+defn fs-ok?(in id):
+  a =: fs-answer(in id)
+  when a: not(contains?(a "error"))
+
+# Its error message, or nil.
+defn fs-error(in id): get(fs-answer(in id) "error")
+
+# The data a yaml or json read gave, the text a text read gave, the entries
+# a list gave: nil when unanswered or failed.
+defn fs-data(in id): get(fs-answer(in id) "data")
+defn fs-text(in id): get(fs-answer(in id) "text")
+defn fs-entries(in id): get(fs-answer(in id) "entries")

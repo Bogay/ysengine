@@ -8,8 +8,39 @@ cross-origin isolated pages, which requires COOP/COEP headers.
 
 Browsers with WebAssembly JSPI (Chrome/Edge 137+) don't need the headers;
 --plain leaves them out, to test that path.
+
+/fs/<path> is the games/ folder for `fs` effects (web/fs.js): GET reads a
+file (?list lists a folder, ?stat says whether it exists), PUT writes one,
+and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
+"mkdir"} do the rest. The server only listens on 127.0.0.1.
 """
-import http.server, json, os, re, sys
+import http.server, json, os, re, sys, urllib.parse
+
+FS_ROOT = 'games'
+
+def fs_path(url_path):
+    """The file a /fs/ URL path names, inside games/, or raise ValueError."""
+    p = urllib.parse.unquote(url_path[len('/fs/'):])
+    parts = [] if p in ('', '.') else p.rstrip('/').split('/')
+    if p.startswith('/') or '\\' in p or '\0' in p or any(s in ('', '.', '..') for s in parts):
+        raise ValueError(f'{p!r}: paths are relative and use /, with no empty, . or .. parts')
+    full = os.path.join(FS_ROOT, *parts)
+    # The deepest part that exists must be inside games/ (no symlinks out).
+    root = os.path.realpath(FS_ROOT)
+    probe = full
+    while not os.path.lexists(probe) and probe != FS_ROOT:
+        probe = os.path.dirname(probe)
+    real = os.path.realpath(probe)
+    if real != root and not real.startswith(root + os.sep):
+        raise ValueError(f'{p!r} leaves the folder')
+    return full, parts
+
+def write_atomic(path, data):
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    tmp = os.path.join(os.path.dirname(path), f'.{os.path.basename(path)}.{os.getpid()}.tmp')
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    os.replace(tmp, path)
 
 def game_data(game_dir):
     d = os.path.join(game_dir, 'data')
@@ -41,7 +72,94 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       '.wasm': 'application/wasm', '.js': 'text/javascript',
                       '.ys': 'text/plain; charset=utf-8'}
 
+    def reply(self, code, body=b'', ctype='text/plain; charset=utf-8'):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def fs(self, method):
+        """The /fs/ endpoints (see the docstring at the top)."""
+        url = urllib.parse.urlsplit(self.path)
+        try:
+            full, parts = fs_path(url.path)
+        except ValueError as e:
+            return self.reply(400, str(e))
+        try:
+            if method == 'GET':
+                if url.query == 'stat':
+                    return self.reply(200 if os.path.lexists(full) else 404, '')
+                if url.query == 'list':
+                    if not os.path.isdir(full):
+                        return self.reply(404 if not os.path.exists(full) else 400, 'not a folder')
+                    entries = []
+                    for name in sorted(os.listdir(full)):
+                        f = os.path.join(full, name)
+                        d = os.path.isdir(f)
+                        entries.append({'name': name, 'dir': d, 'size': 0 if d or not os.path.isfile(f) else os.path.getsize(f)})
+                    return self.reply(200, json.dumps({'entries': entries}), 'application/json')
+                if not os.path.isfile(full):
+                    return self.reply(404, 'not found')
+                return self.reply(200, open(full, 'rb').read(), 'application/octet-stream')
+            if len(parts) < 2:
+                return self.reply(400, "can't change games/ or a game's folder itself")
+            if method == 'PUT':
+                if os.path.isdir(full):
+                    return self.reply(400, 'is a folder')
+                n = int(self.headers.get('Content-Length') or 0)
+                write_atomic(full, self.rfile.read(n))
+                return self.reply(200, '{"ok": true}', 'application/json')
+            n = int(self.headers.get('Content-Length') or 0)
+            req = json.loads(self.rfile.read(n) or b'{}')
+            op = req.get('op')
+            if op == 'mkdir':
+                os.makedirs(full, exist_ok=True)
+            elif op == 'delete':
+                if not os.path.lexists(full):
+                    return self.reply(404, 'not found')
+                if os.path.isdir(full) and not os.path.islink(full):
+                    if os.listdir(full):
+                        return self.reply(400, 'the folder is not empty')
+                    os.rmdir(full)
+                else:
+                    os.remove(full)
+            elif op == 'rename':
+                to = req.get('to')
+                if not isinstance(to, str) or not to.startswith('/fs/'):
+                    return self.reply(400, 'rename needs "to": "/fs/<path>"')
+                dest, dparts = fs_path(to)
+                if len(dparts) < 2 or dparts[0] != parts[0]:
+                    return self.reply(400, "rename stays inside the game's folder")
+                if os.path.lexists(dest):
+                    return self.reply(400, f'{to} already exists')
+                if not os.path.lexists(full):
+                    return self.reply(404, 'not found')
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                os.rename(full, dest)
+            else:
+                return self.reply(400, f'unknown op {op!r}')
+            return self.reply(200, '{"ok": true}', 'application/json')
+        except ValueError as e:
+            return self.reply(400, str(e))
+        except OSError as e:
+            return self.reply(500, e.strerror or str(e))
+
+    def do_PUT(self):
+        if self.path.startswith('/fs/'):
+            return self.fs('PUT')
+        self.send_error(405)
+
+    def do_POST(self):
+        if self.path.startswith('/fs/'):
+            return self.fs('POST')
+        self.send_error(405)
+
     def do_GET(self):
+        if self.path.startswith('/fs/'):
+            return self.fs('GET')
         # The prelude lives in src/prelude/*.ys; serve them joined in
         # file-name order, the same way build.rs does for the native engine.
         if self.path.split('?')[0] == '/src/prelude.ys':

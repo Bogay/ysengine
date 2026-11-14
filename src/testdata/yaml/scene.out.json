@@ -1,0 +1,106 @@
+{
+  "camera": {
+    "pos": [
+      320,
+      180
+    ]
+  },
+  "entities": [
+    {
+      "id": "crate1",
+      "body": {
+        "density": 0.002,
+        "shape": "box",
+        "size": [
+          26,
+          26
+        ]
+      },
+      "look": {
+        "color": "#b07a45",
+        "rect": [
+          26,
+          26
+        ]
+      },
+      "pos": [
+        600,
+        327.5
+      ],
+      "prefab": "crate",
+      "props": {
+        "name": "Crate",
+        "hp": 3,
+        "notes": null
+      },
+      "rot": 0,
+      "scale": 1,
+      "tags": [
+        "pushable"
+      ]
+    },
+    {
+      "id": "ground",
+      "look": {
+        "color": "#3a3a3a",
+        "poly": [
+          [
+            0,
+            0
+          ],
+          [
+            640,
+            0
+          ],
+          [
+            640,
+            20
+          ],
+          [
+            0,
+            20
+          ]
+        ]
+      },
+      "pos": [
+        320,
+        350
+      ],
+      "tags": []
+    }
+  ],
+  "joints": [
+    {
+      "id": "j1",
+      "a": "plank0",
+      "anchor-a": [
+        10,
+        0
+      ],
+      "anchor-b": [
+        -10,
+        0
+      ],
+      "b": "plank1"
+    }
+  ],
+  "layers": [
+    {
+      "legend": {
+        "#": "wall",
+        ".": "floor"
+      },
+      "rows": [
+        "####",
+        "#..#"
+      ],
+      "sheet": "tiles",
+      "tile": 16,
+      "tilemap": "ground"
+    }
+  ],
+  "size": [
+    640,
+    360
+  ]
+}

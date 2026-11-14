@@ -1,0 +1,104 @@
+# fs (`src/prelude/87-fs.ys`)
+
+List, read and write files: for tools like the scene editor, and for games that
+keep their own files (a level editor inside the game, a settings file).
+
+A game returns an `fs` effect with an `id`, and the **next** update's input
+answers it in `input.fs`, keyed by that id:
+
+```yaml
+defn init(env):
+  fx: {"level" nil} fs-read("level" "scenes/level1.yaml")
+
+defn update(s in):
+  s =: if(fs-data(in "level") assoc(s "level" fs-data(in "level")) s)
+  cond:
+    get-in(in ["pressed" "s"]): fx(s fs-write("saved" "scenes/level1.yaml" s.level))
+    fs-error(in "saved"): fx(s {"log" fs-error(in "saved")})
+    else: s
+```
+
+## Where files are
+
+Paths are relative and `/`-separated, with no `..` and no absolute paths. They
+are inside the **root**:
+
+- `gay-engine run <dir>`: the game's own folder.
+- `gay-engine edit <dir>`: `<dir>`, the folder being edited (the editor game
+  gets it as `env.edit.dir`).
+- In the browser: the game's folder through `python3 web/serve.py` (it serves
+  `games/` at `/fs/`, on this machine only); a folder the player picked with the
+  File System Access API (`game.useFolder(await HandleFolder.pick())`, Chrome and
+  Edge); or else the game's files kept in memory (static hosts, the artifact),
+  where `game.folder.download()` saves what was written.
+
+## Effects and answers
+
+| Effect | Answer |
+|---|---|
+| `{"fs" "list" "id" i "path" p}` | `{"entries" [{"name" n "dir" bool "size" bytes} ...]}`, sorted by name |
+| `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
+| `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
+| `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
+| `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
+| `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
+| `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
+| `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
+
+Any failure answers `{"error" "message"}` instead. Several requests can go out
+in one update; they run in order, and a later one with the same id wins.
+Writes make missing parent folders, and go to a temp file that is then renamed
+over the target, so a crash never leaves half a file. `rename` refuses to
+replace an existing file.
+
+## YAML out
+
+`"yaml"` writes go through one writer (`src/yaml_out.rs`), so scene files look
+the same whoever wrote them, and the desktop and the browser write the same bytes:
+
+```yaml
+entities:
+- id: crate1
+  body:
+    density: 0.002
+    shape: box
+    size: [26, 26]
+  look: {color: '#b07a45', rect: [26, 26]}
+  pos: [600, 327.5]
+```
+
+- Block style, two-space indent; a list under a key is not indented.
+- Keys sorted, except that `id` and then `name` come first.
+- A list or map of at most 8 plain values goes on one line (`[1, 2]`, `{a: 1}`).
+- Strings are quoted only when they would read back as something else
+  (`'yes'`, `'12'`, `'#fff'`, `''`).
+- Numbers print as JavaScript prints them, and a whole float as an integer
+  (`2.0` is written `2`): the browser can't tell the two apart.
+- Comments are not kept: files the editor writes are its own.
+
+`"json"` writes are indented JSON with the same key order and numbers.
+
+## Helpers
+
+- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
+  `fs-write-yaml`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
+  `fs-delete(id path)`, `fs-mkdir(id path)` make the effects. `fs-read` reads
+  `.yaml`/`.yml` as yaml, `.json` as json and anything else as text unless `as`
+  says otherwise; `fs-write` writes a string as it is, and other data as JSON for
+  a `.json` path, else as YAML.
+- `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
+  request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
+  `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when
+  it isn't there).
+
+## Notes
+
+- `input.fs` is part of the input, so `--record` writes the answers and `replay`
+  and `shot` play them back instead of touching the files again. When they meet a
+  request the recording doesn't answer, reads come from disk and writes fail
+  (they never write).
+- Requests from `init` are answered in the first update's input. Turn-based games
+  (`tick-rate: 0`) get an extra update for the answer.
+- Online games get no files: each machine's files differ, so the requests are
+  dropped with a note in the log.
+- `gay-engine test` and `shot` read but never write.
