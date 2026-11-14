@@ -1,0 +1,152 @@
+# ---- physics: rigid bodies with Rapier (docs/prelude/physics.md) ----
+# The world lives in the engine. Effects change it; each update gets what
+# moved as input.physics, and phys-sync keeps that in the state under
+# "physics", so view and the rest of update read bodies from the state.
+
+# --- effects: return them with fx(state effect...) from init or update
+
+# Start a new world (dropping the old one). opts: "dim" 2 or 3, "gravity",
+# "unit" (the size of a typical object), "iterations", "up".
+defn phys-world(opts): merge(opts {"physics" "world"})
+
+# Add a body (or replace the one with this id). opts: "type", "pos", "rot",
+# "vel", "spin", a shape ("shape" "box" "size" [w h], "shape" "ball"
+# "radius" r, ...) or "shapes", and material ("density", "friction", ...).
+defn phys-add(id opts): merge(opts {"physics" "add" "id" id})
+
+# Change a body: "pos", "rot", "vel", "spin", "type", "sleep", ...
+defn phys-set(id opts): merge(opts {"physics" "set" "id" id})
+
+defn phys-remove(id): hash-map("physics" "remove" "id" id)
+
+# An instant kick, optionally "at" a world point.
+defn phys-impulse(id v): hash-map("physics" "push" "id" id "impulse" v)
+
+# A force for the next step only (send it every update to keep pushing).
+defn phys-force(id v): hash-map("physics" "push" "id" id "force" v)
+
+# A spin kick (2D: a number; 3D: [x y z]).
+defn phys-spin(id t): hash-map("physics" "push" "id" id "spin" t)
+
+# Move a "character" body by v this update, sliding along walls and floors.
+# The next phys-sync tells whether it stands on something: phys-grounded?.
+defn phys-move(id v & more):
+  merge: first(more) hash-map("physics" "move" "id" id "by" v)
+
+# Join bodies a and b. opts: "kind" (hinge, fixed, slider, rope, spring,
+# ball), "anchor-a", "anchor-b", "limits", "motor-speed", ...
+defn phys-joint(id a b & more):
+  merge: first(more) hash-map("physics" "joint" "id" id "a" a "b" b)
+
+defn phys-unjoint(id): hash-map("physics" "unjoint" "id" id)
+
+# Cast a ray from one point to another. The answer comes with the next
+# update: phys-hit(s id). opts: "exclude" [body-id ...], "sensors" true.
+defn phys-ray(id from to & more):
+  merge: first(more) hash-map("physics" "ray" "id" id "from" from "to" to)
+
+# Which bodies overlap a shape at "pos"? Next update: phys-area-hits(s id).
+defn phys-area(id opts): merge(opts {"physics" "area" "id" id})
+
+# --- reading the world back
+
+defn phys-impl-body3(row)::
+  pos:: subvec(row 1 4)
+  rot:: subvec(row 4 8)
+  vel:: subvec(row 8 11)
+  spin:: subvec(row 11 14)
+
+defn phys-impl-body2(row)::
+  x:: nth(row 1)
+  y:: nth(row 2)
+  rot:: nth(row 3)
+  vx:: nth(row 4)
+  vy:: nth(row 5)
+  spin:: nth(row 6)
+
+defn phys-impl-body(dim row):
+  if (dim == 3): phys-impl-body3(row) phys-impl-body2(row)
+
+defn phys-impl-hit-map(row n)::
+  body:: nth(row 1)
+  point:: subvec(row 2 (2 + n))
+  normal:: subvec(row (2 + n) (2 + (2 * n)))
+  dist:: nth(row (2 + (2 * n)))
+
+defn phys-impl-hit(dim row):
+  when nth(row 1):
+    phys-impl-hit-map: row if((dim == 3) 3 2)
+
+defn phys-impl-rows(f rows):
+  reduce _ {} rows:
+    fn(m row): assoc(m first(row) f(row))
+
+defn phys-impl-sync(p dim bodies)::
+  dim:: dim
+  bodies:: bodies
+  contacts:: get(p "contacts" [])
+  ended:: get(p "ended" [])
+  hits:: phys-impl-rows(partial(phys-impl-hit dim) get(p "hits" []))
+  areas:: phys-impl-rows(second get(p "areas" []))
+  grounded:: phys-impl-rows(second get(p "moves" []))
+
+# Fold input.physics into the state, under "physics". Call it first in
+# update: s =: phys-sync(s in)
+defn phys-sync(s in):
+  p =: get(in "physics")
+  if p:
+    then:
+      dim =: get(p "dim" 2)
+      old =: get(get(s "physics" {}) "bodies" {})
+      kept =: apply(dissoc old get(p "gone" []))
+      bodies =: reduce(fn([m row] assoc(m first(row) phys-impl-body(dim row))) kept get(p "bodies" []))
+      assoc s "physics": phys-impl-sync(p dim bodies)
+    else: s
+
+# The body with this id: 2D {"x" "y" "rot" "vx" "vy" "spin"},
+# 3D {"pos" [x y z] "rot" [qx qy qz qw] "vel" [..] "spin" [..]}; nil if none.
+defn phys-body(s id): get(phys-bodies(s) id)
+
+# Every body, {id body}.
+defn phys-bodies(s): get(get(s "physics" {}) "bodies" {})
+
+# The answer to phys-ray id: {"body" "point" "normal" "dist"}, or nil.
+defn phys-hit(s id): get(get(get(s "physics" {}) "hits" {}) id)
+
+# The bodies phys-area id found.
+defn phys-area-hits(s id): get(get(get(s "physics" {}) "areas" {}) id [])
+
+# Did this character's last phys-move end on the ground?
+defn phys-grounded?(s id): true?(get(get(get(s "physics" {}) "grounded" {}) id))
+
+defn phys-impl-pairs(s k id):
+  pairs =: get(get(s "physics" {}) k [])
+  keep _ pairs:
+    fn(pair):
+      cond:
+        (first(pair) == id): second(pair)
+        (second(pair) == id): first(pair)
+        else: nil
+
+# The bodies that started touching id this step.
+defn phys-touched(s id): vec(phys-impl-pairs(s "contacts" id))
+
+# The bodies that stopped touching id this step.
+defn phys-parted(s id): vec(phys-impl-pairs(s "ended" id))
+
+# Did a and b start touching this step?
+defn phys-touched?(s a b): boolean(some(\(_1 == b) phys-touched(s a)))
+
+# --- drawing 2D bodies
+
+# A rect command for a w x h box body (merge in "color" and the rest).
+defn phys-rect(b w h)::
+  rect:: vector((b.x - (w / 2)) (b.y - (h / 2)) w h)
+  rot:: b.rot
+
+# A circle command for a ball body, with a line to show it turning.
+defn phys-circle(b r):
+  hash-map("circle" vector(b.x b.y r))
+
+defn phys-spoke(b r):
+  hash-map("line" vector(b.x b.y (b.x + (r * clojure::math/cos(b.rot))) (b.y + (r * clojure::math/sin(b.rot)))))

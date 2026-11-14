@@ -108,7 +108,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
   headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
   It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
-  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders.
+  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders. Games that use
+  physics also need `web/physics/pkg` (`scripts/build-web-physics.sh`), which it includes when built.
 
 ## Sample games
 
@@ -133,6 +134,12 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad.
+- **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
+  a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
+  with a click and blasts them with a right click (an area query).
+  `gay-engine replay games/tumble games/tumble/demo.jsonl` plays a recording.
+- **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
+  bodies' positions and quaternions; space tips the first one, a click throws a ball.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
@@ -238,6 +245,7 @@ repeat, typed text or wheel turn.
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
+| `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
 | `{"quit" true}` | exit |
 
@@ -465,6 +473,38 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2; the Canvas 2D fallback
   skips 3D commands and says so once in the log.
 
+### Physics
+
+Rigid bodies with [Rapier](https://rapier.rs), in 2D or 3D: boxes, balls, capsules, polygons
+and line terrain, joints (hinges, sliders, ropes, springs, welds), ray casts, area queries and
+a character mover for platformers. The world lives in the engine, keyed by ids you choose;
+`physics` effects change it, and each `update` gets what moved as `input.physics`:
+
+```yaml
+defn init(env):
+  world =: phys-world({"gravity" [0 900] "unit" 32})
+  floor =: phys-add("floor" {"type" "fixed" "pos" [320 340] "shape" "box" "size" [640 20]})
+  ball =: phys-add("ball" {"pos" [320 0] "shape" "ball" "radius" 12 "density" 0.002})
+  =>: fx({"seed" env.seed} world floor ball)
+
+defn update(s in):
+  s =: phys-sync(s in)                  # input.physics into the state
+  =>: if(in.pressed.space fx(s phys-impulse("ball" [0 -400])) s)
+
+defn view(s):
+  b =: phys-body(s "ball")              # {"x" "y" "rot" "vx" "vy" "spin"}
+  =>: if(b vector(phys-circle(b 12)) [])
+```
+
+- The engine applies a call's `physics` effects right after it, then steps the world by
+  `input.dt` before the next `update`. Queries (rays, areas) are answered in that next update.
+- The world is a deterministic function of the effects and the `dt`s (Rapier's
+  enhanced-determinism), so recordings, `shot` and the browser give the same bodies, and F2
+  time travel restores the world with the state.
+- The [physics](docs/prelude/physics.md) prelude module has the helpers and every option.
+  `games/tumble` (2D) and `games/dominoes` (3D) use them.
+- In the browser the same Rust code runs as wasm: build it with `scripts/build-web-physics.sh`.
+
 ### Prelude helpers
 
 Every game gets the prelude modules in `src/prelude/` (see its README for how
@@ -475,6 +515,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
+- [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
@@ -498,7 +539,8 @@ Games never read the clock or an outside random source. Time comes in as
 same seed plus the same inputs always gives the same game. That is what makes
 `--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
 work. Saves keep this: a game only sees them through `env` at `init`, and a
-recording carries the slots it started with. Time-travel debugging can be built the same way later.
+recording carries the slots it started with. Physics does too: the world only changes
+through effects and `input.dt`, so replaying the inputs rebuilds it.
 
 ## How it talks to libys
 

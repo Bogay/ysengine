@@ -1,0 +1,89 @@
+!ys-0
+
+# DOMINOES: 3D physics. A ring of dominoes on a table, drawn with mesh
+# commands straight from the bodies' positions and rotations.
+# Space: tip the first one. Click: throw a ball where you point.
+# Left/right: turn the camera. R: set them up again.
+
+W =: 640
+H =: 360
+COUNT =: 24
+SIZE =:: [0.16, 1, 0.5]
+HELP =:: 'space: tip   click: throw a ball   left/right: turn   r: reset'
+
+defn config()::
+  title: Dominoes
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1d2433'
+
+# Domino i stands on a spiral, turned to face along it.
+defn domino-at(i):
+  a =: i * 0.3
+  r =: 2.2 + (i * 0.06)
+  vector: vector((r * clojure::math/cos(a)) 0.5 (r * clojure::math/sin(a))) ((0 - a) - (clojure::math/PI / 2))
+
+defn domino(i):
+  p =: domino-at(i)
+  =>: phys-add(i {"shape" "box" "size" SIZE "pos" first(p) "rot" second(p) "friction" 0.6})
+
+defn setup():
+  table =: phys-add("table" {"type" "fixed" "shape" "box" "size" [12 1 12] "pos" [0 -0.5 0] "friction" 0.8})
+  =>: concat(vector(phys-world({"dim" 3 "gravity" [0 -9.81 0]}) table) map(domino range(COUNT)))
+
+defn fresh(seed yaw)::
+  seed:: seed
+  yaw:: yaw
+  balls: 0
+  shots: []
+
+defn init(env):
+  apply: fx fresh(env.seed 0.6) setup()
+
+defn cam(s): assoc(cam3-orbit([0 0.3 0] s.yaw 0.75 8) "fov" 50)
+
+# Click: a ball from the camera along the ray under the mouse.
+defn throw-ball(s in):
+  ray =: cam3-ray(cam(s) in.mouse.x in.mouse.y W H)
+  id =: str("ball" s.balls)
+  ball =: phys-add(id {"shape" "ball" "radius" 0.2 "pos" ray.origin "vel" v3-scale(ray.dir 14) "density" 3})
+  =>: vector(merge(s {"balls" (s.balls + 1) "shots" conj(s.shots id)}) ball)
+
+# Space: a push on the top of the first domino.
+defn tip(s):
+  b =: phys-body(s 0)
+  at =: v3-add(b.pos [0 0.4 0])
+  =>: hash-map("physics" "push" "id" 0 "impulse" [0 0 0.4] "at" at)
+
+defn update(s in):
+  s =: phys-sync(s in)
+  turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
+  s =: assoc(s "yaw" (s.yaw + turn))
+  cond:
+    get(in.pressed "r"): apply(fx fresh(s.seed s.yaw) setup())
+    get(in.pressed "space"): fx(s tip(s))
+    get(in.pressed "mouse-left"): apply(fx throw-ball(s in))
+    else: s
+
+defn domino-view(s i):
+  b =: phys-body(s i)
+  when b:
+    =>: hash-map("mesh" "cube" "pos" b.pos "rot" b.rot "scale" SIZE "color" if(even?(i) "#f2efe6" "#e05a6a"))
+
+defn ball-view(s id):
+  b =: phys-body(s id)
+  when b:
+    hash-map("mesh" "sphere" "pos" b.pos "rot" b.rot "scale" 0.4 "color" "#5ab0e0")
+
+defn down?(s i):
+  b =: phys-body(s i)
+  =>: b && (b.pos.1 < 0.3)
+
+defn view(s):
+  fallen =: count(filter(partial(down? s) range(COUNT)))
+  scene =: vector(cam(s) {"light3d" [-0.4 -1 -0.3] "ambient" "#505a70"}
+    {"mesh" "cube" "pos" [0 -0.5 0] "scale" [12 1 12] "color" "#3f6d5a"})
+  hud =: vector({"text" str(fallen " / " COUNT " down") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+    {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
+  =>: concat(scene keep(partial(domino-view s) range(COUNT)) keep(partial(ball-view s) s.shots) hud)

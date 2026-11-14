@@ -72,6 +72,19 @@ export function cssColor(v, fallback = 'white') {
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
 }
 
+// Physics (src/physics compiled to wasm by scripts/build-web-physics.sh),
+// loaded the first time a game returns a `physics` effect.
+let physicsModule = null;
+async function newPhysicsWorld() {
+  physicsModule ??= import('./physics/pkg/gay_physics_web.js').then(async (m) => { await m.default(); return m; });
+  try {
+    return new (await physicsModule).World();
+  } catch (e) {
+    physicsModule = null;
+    throw new Error('web/physics is not built (scripts/build-web-physics.sh)');
+  }
+}
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -105,6 +118,8 @@ export class Game {
     this.running = false;
     this.lock = Promise.resolve();
     this.stats = { lastMs: 0 };
+    this.physics = null;      // the Rapier world, once the game uses physics
+    this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
@@ -220,6 +235,8 @@ export class Game {
       saves: this.net ? {} : this.saves(), data: this.data,
     };
     if (this.net) env.net = { me: this.net.lock.me, players: this.net.lock.players };
+    this.physics?.reset();
+    this.physicsFx = [];
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -237,6 +254,21 @@ export class Game {
     const r = await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
+    await this.applyPhysics();
+  }
+
+  /** Apply the physics effects the last step returned, as src/game.rs does. */
+  async applyPhysics() {
+    if (!this.physicsFx.length) return;
+    const fx = this.physicsFx;
+    this.physicsFx = [];
+    try {
+      this.physics ??= await newPhysicsWorld();
+    } catch (e) {
+      this.error = `physics: ${e.message}`;
+      return;
+    }
+    for (const p of this.physics.apply(JSON.stringify(fx))) this.log(p);
   }
 
   /** Take the {view, fx} a driver step returned. */
@@ -245,7 +277,10 @@ export class Game {
     const d = r.data || {};
     this.hasState = true;
     this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
-    for (const fx of d.fx || []) this.effect(fx);
+    for (const fx of d.fx || []) {
+      if (typeof fx.physics === 'string') this.physicsFx.push(fx);
+      else this.effect(fx);
+    }
   }
 
   effect(fx) {
@@ -400,6 +435,9 @@ export class Game {
   async update(dt) {
     if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
+    // Physics steps first, and update sees the result (see src/physics/mod.rs).
+    const report = this.physics?.tick(dt);
+    if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
   }
@@ -449,7 +487,10 @@ export class Game {
     if (rate === 0 && !players.some(net.hasEdge)) return true;
     const dt = rate > 0 ? 1 / rate : 0;
     await this.exclusive(async () => {
-      await this.step('engine-tick', [{ dt, players, tick: this.tick }], 'update');
+      const input = { dt, players, tick: this.tick };
+      const report = this.physics?.tick(dt);
+      if (report) input.physics = JSON.parse(report);
+      await this.step('engine-tick', [input], 'update');
       if (!this.error) this.tick++;
     });
     return true;

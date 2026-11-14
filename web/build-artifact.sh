@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, the wgpu renderer (web/render/pkg), ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
+# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 set -euo pipefail
@@ -15,6 +15,12 @@ if [ -d web/render/pkg ] || scripts/build-web-render.sh; then
   mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
 else
   echo "note: web/render not built; the bundle draws with Canvas 2D (no shaders)" >&2
+fi
+# The physics, when it is built (games that use physics need it).
+if [ -d web/physics/pkg ] || scripts/build-web-physics.sh; then
+  mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
+else
+  echo "note: web/physics not built; games that use physics will not run" >&2
 fi
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.

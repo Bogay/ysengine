@@ -1,0 +1,730 @@
+// The physics world, shared by dim2.rs and dim3.rs: each includes this file
+// after `use rapier2d as rapier` (or rapier3d) and its own `mod dim`, so the
+// same code builds against both crates. See src/physics/mod.rs for the
+// effect format and the order things happen in.
+
+use self::rapier::parry::query::ShapeCastOptions;
+use self::rapier::prelude::*;
+use super::{arr, id_key, num, Out};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+
+type Key = (u32, u32);
+
+fn key(h: RigidBodyHandle) -> Key {
+    h.into_raw_parts()
+}
+
+/// Collects the step's collision events, in the order Rapier reports them.
+#[derive(Default)]
+struct Events(Mutex<Vec<(bool, ColliderHandle, ColliderHandle)>>);
+
+impl EventHandler for Events {
+    fn handle_collision_event(&self, _: &RigidBodySet, _: &ColliderSet, e: CollisionEvent, _: Option<&ContactPair>) {
+        self.0.lock().unwrap().push((e.started(), e.collider1(), e.collider2()));
+    }
+    fn handle_contact_force_event(&self, _: Real, _: &RigidBodySet, _: &ColliderSet, _: &ContactPair, _: Real) {}
+    fn handle_soft_body_tear_event(&self, _: &SoftBodySet, _: &SoftBodyTearEvent) {}
+}
+
+pub struct World {
+    pw: PhysicsWorld,
+    /// Which way is up for `move` (characters).
+    up: Vector,
+    /// Body id (as JSON text) -> handle, and back.
+    bodies: BTreeMap<String, RigidBodyHandle>,
+    ids: BTreeMap<Key, Value>,
+    joints: BTreeMap<String, ImpulseJointHandle>,
+    /// Bodies added or set since the last report: reported even if asleep or fixed.
+    changed: BTreeSet<Key>,
+    /// Bodies that were awake at the last report: reported once more when they fall asleep.
+    awake: BTreeSet<Key>,
+    /// Bodies with a force or torque for the next step only.
+    forced: BTreeSet<Key>,
+    /// Ids removed since the last report.
+    gone: Vec<Value>,
+    /// `move` effects, run before the next step.
+    moves: Vec<Map<String, Value>>,
+    /// `ray` and `area` queries, answered after the next step.
+    queries: Vec<Map<String, Value>>,
+}
+
+impl Clone for World {
+    /// A copy that steps on exactly as the original would. The pipelines
+    /// are scratch space, so the copy gets fresh ones.
+    fn clone(&self) -> World {
+        let p = &self.pw;
+        World {
+            pw: PhysicsWorld {
+                gravity: p.gravity,
+                integration_parameters: p.integration_parameters,
+                physics_pipeline: PhysicsPipeline::new(),
+                collision_pipeline: CollisionPipeline::new(),
+                islands: p.islands.clone(),
+                broad_phase: p.broad_phase.clone(),
+                narrow_phase: p.narrow_phase.clone(),
+                bodies: p.bodies.clone(),
+                colliders: p.colliders.clone(),
+                impulse_joints: p.impulse_joints.clone(),
+                multibody_joints: p.multibody_joints.clone(),
+                soft_bodies: p.soft_bodies.clone(),
+                ccd_solver: CCDSolver::new(),
+            },
+            up: self.up,
+            bodies: self.bodies.clone(),
+            ids: self.ids.clone(),
+            joints: self.joints.clone(),
+            changed: self.changed.clone(),
+            awake: self.awake.clone(),
+            forced: self.forced.clone(),
+            gone: self.gone.clone(),
+            moves: self.moves.clone(),
+            queries: self.queries.clone(),
+        }
+    }
+}
+
+fn get<'a>(m: &'a Map<String, Value>, k: &str) -> Option<&'a Value> {
+    m.get(k).filter(|v| !v.is_null())
+}
+
+fn flag(m: &Map<String, Value>, k: &str) -> Option<bool> {
+    m.get(k).and_then(Value::as_bool)
+}
+
+/// `[0 3]` -> the bits of collision layers 0 and 3.
+fn layers(v: Option<&Value>) -> Result<Option<Group>, String> {
+    let Some(v) = v else { return Ok(None) };
+    let a = arr(v).ok_or("layers and mask are lists of layer numbers 0-31")?;
+    let mut bits = 0u32;
+    for l in a {
+        match l.as_u64() {
+            Some(n) if n < 32 => bits |= 1 << n,
+            _ => return Err(format!("bad layer {l} (use 0-31)")),
+        }
+    }
+    Ok(Some(Group::from_bits_truncate(bits)))
+}
+
+impl World {
+    /// A new world from a `world` effect.
+    pub fn new(m: &Map<String, Value>) -> Result<World, String> {
+        let mut pw = PhysicsWorld::new();
+        pw.gravity = match get(m, "gravity") {
+            Some(g) => dim::vec(g).ok_or("gravity is a vector")?,
+            None => Vector::ZERO,
+        };
+        if let Some(u) = get(m, "unit") {
+            pw.integration_parameters.length_unit = num(u).filter(|u| *u > 0.0).ok_or("unit is a positive number")?;
+        }
+        if let Some(n) = get(m, "iterations").and_then(Value::as_u64) {
+            pw.integration_parameters.num_solver_iterations = (n as usize).clamp(1, 64);
+        }
+        let up = match get(m, "up") {
+            Some(u) => dim::vec(u).and_then(|u| u.try_normalize()).ok_or("up is a vector")?,
+            None => (-pw.gravity).try_normalize().unwrap_or_else(dim::default_up),
+        };
+        Ok(World {
+            pw,
+            up,
+            bodies: BTreeMap::new(),
+            ids: BTreeMap::new(),
+            joints: BTreeMap::new(),
+            changed: BTreeSet::new(),
+            awake: BTreeSet::new(),
+            forced: BTreeSet::new(),
+            gone: Vec::new(),
+            moves: Vec::new(),
+            queries: Vec::new(),
+        })
+    }
+
+    fn handle(&self, m: &Map<String, Value>) -> Result<RigidBodyHandle, String> {
+        let id = m.get("id").ok_or("needs an id")?;
+        self.bodies.get(&id_key(id)).copied().ok_or_else(|| format!("no body {id}"))
+    }
+
+    fn id_of_collider(&self, c: ColliderHandle) -> Option<&Value> {
+        let parent = self.pw.colliders.get(c)?.parent()?;
+        self.ids.get(&key(parent))
+    }
+
+    /// Apply one effect (everything but `world`, which makes a new World).
+    pub fn apply(&mut self, op: &str, m: &Map<String, Value>) -> Result<(), String> {
+        match op {
+            "add" => self.add(m),
+            "set" => self.set(m),
+            "push" => self.push(m),
+            "remove" => {
+                let ids = match get(m, "ids").and_then(arr) {
+                    Some(a) => a.clone(),
+                    None => vec![m.get("id").cloned().ok_or("needs an id")?],
+                };
+                for id in ids {
+                    self.remove(&id);
+                }
+                Ok(())
+            }
+            "joint" => self.joint(m),
+            "unjoint" => {
+                let id = m.get("id").ok_or("needs an id")?;
+                if let Some(j) = self.joints.remove(&id_key(id)) {
+                    self.pw.remove_impulse_joint(j);
+                }
+                Ok(())
+            }
+            "move" => {
+                self.handle(m)?;
+                self.moves.push(m.clone());
+                Ok(())
+            }
+            "ray" | "area" => {
+                m.get("id").ok_or("a query needs an id, to find its answer by")?;
+                if op == "ray" {
+                    get(m, "from").and_then(dim::vec).ok_or("a ray needs from")?;
+                    get(m, "to").and_then(dim::vec).ok_or("a ray needs to")?;
+                } else {
+                    dim::shape(m)?;
+                }
+                self.queries.push(m.clone());
+                Ok(())
+            }
+            other => Err(format!("unknown physics effect {other:?}")),
+        }
+    }
+
+    fn remove(&mut self, id: &Value) {
+        if let Some(h) = self.bodies.remove(&id_key(id)) {
+            self.pw.remove_body(h);
+            let k = key(h);
+            self.ids.remove(&k);
+            self.changed.remove(&k);
+            self.awake.remove(&k);
+            self.forced.remove(&k);
+            self.gone.push(id.clone());
+            // Rapier dropped the body's joints with it.
+            let joints = &self.pw.impulse_joints;
+            self.joints.retain(|_, j| joints.get(*j).is_some());
+        }
+    }
+
+    fn add(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let id = m.get("id").filter(|v| !v.is_null()).ok_or("needs an id")?.clone();
+        let mut b = match get(m, "type").and_then(Value::as_str).unwrap_or("dynamic") {
+            "dynamic" => RigidBodyBuilder::dynamic(),
+            "fixed" | "static" => RigidBodyBuilder::fixed(),
+            "kinematic" => RigidBodyBuilder::kinematic_velocity_based(),
+            "character" => RigidBodyBuilder::kinematic_position_based(),
+            other => return Err(format!("unknown body type {other:?} (dynamic, fixed, kinematic, character)")),
+        };
+        if let Some(p) = get(m, "pos") {
+            b = b.translation(dim::vec(p).ok_or("bad pos")?);
+        }
+        if let Some(v) = get(m, "vel") {
+            b = b.linvel(dim::vec(v).ok_or("bad vel")?);
+        }
+        if let Some(s) = get(m, "spin") {
+            b = b.angvel(dim::ang(s).ok_or("bad spin")?);
+        }
+        let n = |k: &str| get(m, k).and_then(num);
+        if let Some(d) = n("damping") {
+            b = b.linear_damping(d);
+        }
+        if let Some(d) = n("angular-damping") {
+            b = b.angular_damping(d);
+        }
+        if let Some(g) = n("gravity-scale") {
+            b = b.gravity_scale(g);
+        }
+        if flag(m, "lock-rotation") == Some(true) {
+            b = b.lock_rotations();
+        }
+        if let Some(c) = flag(m, "ccd") {
+            b = b.ccd_enabled(c);
+        }
+        if let Some(s) = flag(m, "can-sleep") {
+            b = b.can_sleep(s);
+        }
+        let mut rb = b.build();
+        if let Some(r) = get(m, "rot") {
+            rb.set_rotation(dim::rot(r).ok_or("bad rot")?, false);
+        }
+        // Colliders: the body map is one shape, or "shapes" lists several,
+        // each taking the body's material where it names none.
+        let mut colliders = Vec::new();
+        let parts: Vec<Map<String, Value>> = match get(m, "shapes").and_then(arr) {
+            Some(list) => list
+                .iter()
+                .map(|s| {
+                    let mut part = m.clone();
+                    part.remove("shapes");
+                    part.extend(s.as_object().cloned().unwrap_or_default());
+                    part
+                })
+                .collect(),
+            None if get(m, "shape").is_some() || get(m, "size").is_some() || get(m, "radius").is_some() => vec![m.clone()],
+            None => vec![],
+        };
+        for p in &parts {
+            colliders.push(self.collider(p)?);
+        }
+        // Replace a body that has this id.
+        self.remove(&id);
+        if let Some(i) = self.gone.iter().rposition(|g| *g == id) {
+            self.gone.remove(i);
+        }
+        let h = self.pw.bodies.insert(rb);
+        for c in colliders {
+            self.pw.colliders.insert_with_parent(c, h, &mut self.pw.bodies);
+        }
+        self.bodies.insert(id_key(&id), h);
+        self.ids.insert(key(h), id);
+        self.changed.insert(key(h));
+        Ok(())
+    }
+
+    fn collider(&self, m: &Map<String, Value>) -> Result<Collider, String> {
+        let mut c = ColliderBuilder::new(dim::shape(m)?).active_events(ActiveEvents::COLLISION_EVENTS);
+        let offset = match get(m, "offset") {
+            Some(o) => Some(dim::vec(o).ok_or("bad offset")?),
+            None => None,
+        };
+        let angle = match get(m, "angle") {
+            Some(a) => Some(dim::rot(a).ok_or("bad angle")?),
+            None => None,
+        };
+        if offset.is_some() || angle.is_some() {
+            c = c.position(Pose::from_parts(offset.unwrap_or(Vector::ZERO), angle.unwrap_or(Rotation::IDENTITY)));
+        }
+        let n = |k: &str| get(m, k).and_then(num);
+        if let Some(d) = n("density") {
+            c = c.density(d);
+        }
+        if let Some(d) = n("mass") {
+            c = c.mass(d);
+        }
+        if let Some(f) = n("friction") {
+            c = c.friction(f);
+        }
+        if let Some(r) = n("restitution").or(n("bounce")) {
+            c = c.restitution(r);
+        }
+        if let Some(s) = flag(m, "sensor") {
+            c = c.sensor(s);
+        }
+        let member = layers(get(m, "layers"))?;
+        let filter = layers(get(m, "mask"))?;
+        if member.is_some() || filter.is_some() {
+            c = c.collision_groups(InteractionGroups::new(
+                member.unwrap_or(Group::ALL),
+                filter.unwrap_or(Group::ALL),
+                InteractionTestMode::And,
+            ));
+        }
+        Ok(c.build())
+    }
+
+    fn set(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let h = self.handle(m)?;
+        let rb = &mut self.pw.bodies[h];
+        if let Some(t) = get(m, "type").and_then(Value::as_str) {
+            let t = match t {
+                "dynamic" => RigidBodyType::Dynamic,
+                "fixed" | "static" => RigidBodyType::Fixed,
+                "kinematic" => RigidBodyType::KinematicVelocityBased,
+                "character" => RigidBodyType::KinematicPositionBased,
+                other => return Err(format!("unknown body type {other:?}")),
+            };
+            rb.set_body_type(t, true);
+        }
+        if let Some(p) = get(m, "pos") {
+            rb.set_translation(dim::vec(p).ok_or("bad pos")?, true);
+        }
+        if let Some(r) = get(m, "rot") {
+            rb.set_rotation(dim::rot(r).ok_or("bad rot")?, true);
+        }
+        if let Some(v) = get(m, "vel") {
+            rb.set_linvel(dim::vec(v).ok_or("bad vel")?, true);
+        }
+        if let Some(s) = get(m, "spin") {
+            rb.set_angvel(dim::ang(s).ok_or("bad spin")?, true);
+        }
+        let n = |k: &str| get(m, k).and_then(num);
+        if let Some(d) = n("damping") {
+            rb.set_linear_damping(d);
+        }
+        if let Some(d) = n("angular-damping") {
+            rb.set_angular_damping(d);
+        }
+        if let Some(g) = n("gravity-scale") {
+            rb.set_gravity_scale(g, true);
+        }
+        if let Some(e) = flag(m, "enabled") {
+            rb.set_enabled(e);
+        }
+        match flag(m, "sleep") {
+            Some(true) => rb.sleep(),
+            Some(false) => rb.wake_up(true),
+            None => {}
+        }
+        self.changed.insert(key(h));
+        Ok(())
+    }
+
+    fn push(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let h = self.handle(m)?;
+        let rb = &mut self.pw.bodies[h];
+        if let Some(i) = get(m, "impulse") {
+            let i = dim::vec(i).ok_or("bad impulse")?;
+            match get(m, "at") {
+                Some(at) => rb.apply_impulse_at_point(i, dim::vec(at).ok_or("bad at")?, true),
+                None => rb.apply_impulse(i, true),
+            }
+        }
+        if let Some(t) = get(m, "spin") {
+            rb.apply_torque_impulse(dim::ang(t).ok_or("bad spin")?, true);
+        }
+        if let Some(f) = get(m, "force") {
+            let f = dim::vec(f).ok_or("bad force")?;
+            match get(m, "at") {
+                Some(at) => rb.add_force_at_point(f, dim::vec(at).ok_or("bad at")?, true),
+                None => rb.add_force(f, true),
+            }
+            self.forced.insert(key(h));
+        }
+        if let Some(t) = get(m, "torque") {
+            rb.add_torque(dim::ang(t).ok_or("bad torque")?, true);
+            self.forced.insert(key(h));
+        }
+        Ok(())
+    }
+
+    fn joint(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let id = m.get("id").filter(|v| !v.is_null()).ok_or("needs an id")?;
+        let body = |k: &str| -> Result<RigidBodyHandle, String> {
+            let v = m.get(k).ok_or_else(|| format!("a joint needs {k}"))?;
+            self.bodies.get(&id_key(v)).copied().ok_or_else(|| format!("no body {v}"))
+        };
+        let (a, b) = (body("a")?, body("b")?);
+        let n = |k: &str| get(m, k).and_then(num);
+        let kind = get(m, "kind").and_then(Value::as_str).unwrap_or("hinge");
+        // The axis the limits and motor act on.
+        let (mut j, axis) = match kind {
+            "hinge" | "revolute" => (dim::hinge(m), Some(JointAxis::AngX)),
+            "fixed" | "weld" => (FixedJointBuilder::new().build().into(), None),
+            "slider" | "prismatic" => {
+                let ax = get(m, "axis").and_then(dim::vec).and_then(|v| v.try_normalize()).ok_or("a slider needs axis")?;
+                (dim::slider(ax), Some(JointAxis::LinX))
+            }
+            "rope" => (RopeJointBuilder::new(n("length").ok_or("a rope needs length")?).build().into(), None),
+            "spring" => (
+                SpringJointBuilder::new(
+                    n("length").ok_or("a spring needs length")?,
+                    n("stiffness").unwrap_or(100.0),
+                    n("damping").unwrap_or(1.0),
+                )
+                .build()
+                .into(),
+                None,
+            ),
+            "ball" => (dim::ball_joint().ok_or("ball joints are 3D only; use hinge")?, None),
+            other => return Err(format!("unknown joint kind {other:?} (hinge, fixed, slider, rope, spring, ball)")),
+        };
+        if let Some(p) = get(m, "anchor-a") {
+            j.set_local_anchor1(dim::vec(p).ok_or("bad anchor-a")?);
+        }
+        if let Some(p) = get(m, "anchor-b") {
+            j.set_local_anchor2(dim::vec(p).ok_or("bad anchor-b")?);
+        }
+        j.set_contacts_enabled(flag(m, "collide").unwrap_or(false));
+        if let Some(ax) = axis {
+            if let Some(l) = get(m, "limits").and_then(arr) {
+                let (lo, hi) = (l.first().and_then(num), l.get(1).and_then(num));
+                j.set_limits(ax, [lo.ok_or("bad limits")?, hi.ok_or("bad limits")?]);
+            }
+            let damping = n("motor-damping").unwrap_or(1.0);
+            if let Some(t) = n("motor-target") {
+                j.set_motor_position(ax, t, n("motor-stiffness").unwrap_or(100.0), damping);
+            } else if let Some(s) = n("motor-speed") {
+                j.set_motor_velocity(ax, s, damping);
+            }
+            if let Some(f) = n("motor-force") {
+                j.set_motor_max_force(ax, f);
+            }
+        }
+        if let Some(old) = self.joints.remove(&id_key(id)) {
+            self.pw.remove_impulse_joint(old);
+        }
+        let h = self.pw.insert_impulse_joint(a, b, j);
+        self.joints.insert(id_key(id), h);
+        Ok(())
+    }
+
+    /// Run the queued `move`s, step by dt (not when it is 0), answer the
+    /// queued queries, and write what changed as JSON for `input.physics`.
+    pub fn tick(&mut self, dt: f32) -> String {
+        let events = Events::default();
+        let moves = std::mem::take(&mut self.moves);
+        let mut grounded = Vec::new();
+        for m in &moves {
+            if let Ok(h) = self.handle(m) {
+                let g = self.character_move(h, m, dt);
+                grounded.push(Out::row(|o| {
+                    o.raw(&m["id"].to_string());
+                    o.raw(if g { "true" } else { "false" });
+                }));
+            }
+        }
+        if dt > 0.0 {
+            self.pw.integration_parameters.dt = dt;
+            self.pw.step_with_events(&(), &events);
+        }
+        for k in std::mem::take(&mut self.forced) {
+            if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
+                rb.reset_forces(false);
+                rb.reset_torques(false);
+            }
+        }
+        let queries = std::mem::take(&mut self.queries);
+        let (mut contacts, mut ended) = (Vec::new(), Vec::new());
+        for (started, c1, c2) in events.0.into_inner().unwrap() {
+            if let (Some(a), Some(b)) = (self.id_of_collider(c1), self.id_of_collider(c2)) {
+                let pair = format!("[{a},{b}]");
+                if started { contacts.push(pair) } else { ended.push(pair) }
+            }
+        }
+        let (mut hits, mut areas) = (Vec::new(), Vec::new());
+        for q in queries {
+            if q.contains_key("from") {
+                hits.push(self.ray(&q));
+            } else {
+                areas.push(self.area(&q));
+            }
+        }
+        let mut bodies = Vec::new();
+        let mut awake = BTreeSet::new();
+        for (h, rb) in self.pw.bodies.iter() {
+            let k = key(h);
+            let moving = !rb.is_fixed() && !rb.is_sleeping();
+            if moving {
+                awake.insert(k);
+            }
+            if moving || self.changed.contains(&k) || self.awake.contains(&k) {
+                if let Some(id) = self.ids.get(&k) {
+                    bodies.push(Out::row(|o| {
+                        o.raw(&id.to_string());
+                        dim::write_body(o, rb);
+                    }));
+                }
+            }
+        }
+        self.awake = awake;
+        self.changed.clear();
+        let gone: Vec<String> = std::mem::take(&mut self.gone).iter().map(Value::to_string).collect();
+        let mut out = format!("{{\"dim\":{}", dim::DIM);
+        for (name, list) in [
+            ("bodies", bodies),
+            ("gone", gone),
+            ("contacts", contacts),
+            ("ended", ended),
+            ("hits", hits),
+            ("areas", areas),
+            ("moves", grounded),
+        ] {
+            if !list.is_empty() {
+                out.push_str(&format!(",\"{name}\":[{}]", list.join(",")));
+            }
+        }
+        out.push('}');
+        out
+    }
+
+    /// The colliders a query looks at, in a fixed order: not those of its
+    /// `exclude` bodies, and no sensors unless it asks with `sensors: true`.
+    ///
+    /// Queries test every collider rather than going through the broad
+    /// phase, whose boxes only catch up with the bodies at the next step
+    /// (and refreshing it between steps would hide new bodies from the
+    /// solver). For the few hundred bodies of a game this costs little.
+    fn query_colliders<'a>(&'a self, q: &Map<String, Value>) -> impl Iterator<Item = (ColliderHandle, &'a Collider)> + 'a {
+        let skip: BTreeSet<Key> = get(q, "exclude")
+            .and_then(arr)
+            .map(|a| a.iter().filter_map(|id| self.bodies.get(&id_key(id)).map(|h| key(*h))).collect())
+            .unwrap_or_default();
+        let sensors = flag(q, "sensors") == Some(true);
+        self.pw.colliders.iter().filter(move |(_, c)| {
+            c.is_enabled() && (sensors || !c.is_sensor()) && c.parent().is_some_and(|p| !skip.contains(&key(p)))
+        })
+    }
+
+    /// `[query-id body-id point.. normal.. distance]`, or `[query-id null]`.
+    fn ray(&self, q: &Map<String, Value>) -> String {
+        let qid = q["id"].to_string();
+        let from = dim::vec(&q["from"]).unwrap_or(Vector::ZERO);
+        let to = dim::vec(&q["to"]).unwrap_or(Vector::ZERO);
+        let len = (to - from).length();
+        let mut best: Option<(ColliderHandle, RayIntersection)> = None;
+        if let Some(dir) = (to - from).try_normalize() {
+            let ray = Ray::new(from, dir);
+            for (h, c) in self.query_colliders(q) {
+                if let Some(i) = c.shape().cast_ray_and_get_normal(c.position(), &ray, len, true) {
+                    if best.as_ref().is_none_or(|(_, b)| i.time_of_impact < b.time_of_impact) {
+                        best = Some((h, i));
+                    }
+                }
+            }
+        }
+        match best.and_then(|(c, i)| Some((self.id_of_collider(c)?, i))) {
+            Some((id, i)) => Out::row(|o| {
+                o.raw(&qid);
+                o.raw(&id.to_string());
+                dim::write_vec(o, from + (to - from).normalize() * i.time_of_impact);
+                dim::write_vec(o, i.normal);
+                o.nums(&[i.time_of_impact]);
+            }),
+            None => format!("[{qid},null]"),
+        }
+    }
+
+    /// `[query-id [body-id ...]]`: the bodies overlapping a shape at `pos`.
+    fn area(&self, q: &Map<String, Value>) -> String {
+        let qid = q["id"].to_string();
+        let Ok(shape) = dim::shape(q) else { return format!("[{qid},[]]") };
+        let pos = get(q, "pos").and_then(dim::vec).unwrap_or(Vector::ZERO);
+        let rot = get(q, "rot").and_then(dim::rot).unwrap_or(Rotation::IDENTITY);
+        let at = Pose::from_parts(pos, rot);
+        let dispatcher = self.pw.narrow_phase.query_dispatcher();
+        let mut found = BTreeSet::new();
+        let mut ids = Vec::new();
+        for (_, c) in self.query_colliders(q) {
+            let pos12 = at.inv_mul(c.position());
+            if dispatcher.intersection_test(&pos12, shape.as_ref(), c.shape()).is_ok_and(|hit| hit.intersecting) {
+                let p = c.parent().unwrap();
+                if found.insert(key(p)) {
+                    if let Some(id) = self.ids.get(&key(p)) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+        }
+        format!("[{qid},[{}]]", ids.join(","))
+    }
+
+    /// Move a body by `by` this tick, sliding along what it runs into
+    /// (collide and slide). Returns whether it ends standing on a floor: a
+    /// surface less steep than `slope` (radians from flat, default 0.8).
+    ///
+    /// Rapier has a character controller, but its 2D version measures slope
+    /// angles with a sign, so it sticks to walls on one side; this one treats
+    /// both dimensions and both sides alike.
+    fn character_move(&mut self, h: RigidBodyHandle, m: &Map<String, Value>, dt: f32) -> bool {
+        let Some(by) = get(m, "by").and_then(dim::vec) else { return false };
+        let rb = &self.pw.bodies[h];
+        let Some(&c) = rb.colliders().first() else { return false };
+        let col = &self.pw.colliders[c];
+        let (shape, start) = (col.shared_shape().clone(), *col.position());
+        let n = |k: &str| get(m, k).and_then(num);
+        let up = self.up;
+        let unit = self.pw.integration_parameters.length_unit;
+        let floor_cos = n("slope").unwrap_or(0.8).cos();
+        // Keep this gap to everything, so the next cast starts clear.
+        let skin = 0.01 * unit;
+        let height = shape.compute_local_aabb().half_extents().dot(up.abs()) * 2.0;
+        let snap = match get(m, "snap") {
+            Some(Value::Bool(false)) => 0.0,
+            Some(v) => num(v).unwrap_or(0.0),
+            None => 0.2 * height,
+        };
+        let cast = |from: Vector, dir: Vector, dist: Real, ignore: &[ColliderHandle]| {
+            let skip = |ch: ColliderHandle, _: &Collider| !ignore.contains(&ch);
+            let filter = QueryFilter::default().exclude_rigid_body(h).exclude_sensors().predicate(&skip);
+            let opts = ShapeCastOptions {
+                target_distance: skin,
+                stop_at_penetration: false,
+                max_time_of_impact: dist,
+                compute_impact_geometry_on_penetration: true,
+            };
+            let at = Pose::from_parts(from, start.rotation);
+            self.pw.query_pipeline_with_filter(filter).cast_shape(&at, dir, shape.as_ref(), opts)
+        };
+        // A hit we are not moving into (touching it, moving along or away)
+        // is skipped, or sliding along a floor would stop at every step.
+        let first_hit = |from: Vector, dir: Vector, dist: Real| {
+            let mut ignore = Vec::new();
+            for _ in 0..4 {
+                let (ch, hit) = cast(from, dir, dist, &ignore)?;
+                let mut normal = hit.normal1;
+                if normal.dot(dir) > 0.0 {
+                    normal = -normal;
+                }
+                if hit.time_of_impact > 0.0 || normal.dot(dir) < -1.0e-3 {
+                    return Some((ch, hit.time_of_impact, normal));
+                }
+                ignore.push(ch);
+            }
+            None
+        };
+        let on_floor = |at: Vector| first_hit(at, -up, 2.0 * skin).is_some_and(|(_, _, n)| n.dot(up) >= floor_cos);
+        let was_grounded = on_floor(start.translation);
+        let mut pos = start.translation;
+        let mut remaining = by;
+        let mut grounded = false;
+        let mut pushed = Vec::new();
+        for _ in 0..4 {
+            let len = remaining.length();
+            if len < 1.0e-5 * unit {
+                break;
+            }
+            let dir = remaining / len;
+            let Some((ch, toi, normal)) = first_hit(pos, dir, len) else {
+                pos += remaining;
+                break;
+            };
+            pos += dir * toi;
+            remaining -= dir * toi;
+            pushed.push((ch, normal, remaining));
+            if normal.dot(up) >= floor_cos {
+                // A floor: keep going sideways, along its slope.
+                grounded = true;
+                let side = remaining - up * remaining.dot(up);
+                remaining = side - normal * side.dot(normal);
+            } else {
+                // A wall or a ceiling: slide along it, but a wall never lifts.
+                let mut slide = remaining - normal * remaining.dot(normal);
+                if normal.dot(up) > -0.1 && slide.dot(up) > 0.0 && by.dot(up) <= 0.0 {
+                    slide -= up * slide.dot(up);
+                }
+                remaining = slide;
+            }
+        }
+        // Stick to the ground when walking off a small drop or down a slope.
+        if was_grounded && !grounded && by.dot(up) <= 0.0 && snap > 0.0 {
+            if let Some((_, toi, normal)) = first_hit(pos, -up, snap) {
+                if normal.dot(up) >= floor_cos {
+                    pos -= up * toi;
+                    grounded = true;
+                }
+            }
+        }
+        grounded = grounded || on_floor(pos);
+        // With "push" (the character's mass), it shoves dynamic bodies it runs into.
+        if let Some(mass) = n("push").filter(|m| *m > 0.0) {
+            for (ch, normal, left) in pushed {
+                let Some(parent) = self.pw.colliders.get(ch).and_then(|c| c.parent()) else { continue };
+                let into = left.dot(-normal).max(0.0) / dt.max(1.0 / 240.0);
+                if let Some(other) = self.pw.bodies.get_mut(parent).filter(|b| b.is_dynamic()) {
+                    other.apply_impulse(-normal * (mass * into), true);
+                }
+            }
+        }
+        let rb = &mut self.pw.bodies[h];
+        if rb.body_type() == RigidBodyType::KinematicPositionBased {
+            rb.set_next_kinematic_translation(pos);
+        } else {
+            rb.set_translation(pos, true);
+        }
+        self.changed.insert(key(h));
+        grounded
+    }
+}
