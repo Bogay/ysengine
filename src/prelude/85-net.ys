@@ -1,0 +1,54 @@
+# ---- net: online multiplayer (docs/prelude/net.md) ----
+#
+# In an online game (`gay-engine run --net URL`) every machine runs the same
+# game on the same inputs: update gets {"dt" "tick" "players" [input ...]},
+# one input per player in player order, and init gets env.net = {"me" n
+# "players" n}. These read both, and also work offline, where the input is
+# the local player's and every other player is idle, so one game can be
+# played online and alone (with a computer opponent) without two code paths.
+
+# An input where nothing is held or pressed: what a player who is not there
+# (offline) sends.
+net-impl-idle =::
+  keys: {}
+  pressed: {}
+  released: {}
+  repeated: {}
+  mouse: {x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, wheel-x: 0}
+  text: ''
+  pads: []
+
+# true when this env (from init) or input (from update) is an online game's.
+defn net-online?(x):
+  boolean: (map?(x) && (map?(get(x "net")) || sequential?(get(x "players"))))
+
+# The player this machine controls, counting from 0: env.net.me (0 offline).
+# Keep it in the state from init; view uses it to say which side is "you".
+# It is the only thing that differs between the machines, so never let it
+# change what update does.
+defn net-me(env):
+  get-in: env ["net" "me"] 0
+
+# How many players: from an input's players, or env.net.players (1 offline).
+defn net-count(x):
+  ps =: get(x "players")
+  cond:
+    sequential?(ps): count(ps)
+    get-in(x ["net" "players"]): get-in(x ["net" "players"])
+    else: 1
+
+# Player p's input for this update, with the shared dt and tick, so every
+# input helper (input-actions, input-axis, ...) works on it. Offline,
+# player 0 is the local input and the others are idle.
+#   p2 =: net-input(in 1)   if p2.keys.up: ...
+defn net-input(in p):
+  ps =: get(in "players")
+  shared =: select-keys(in ["dt" "tick"])
+  cond:
+    sequential?(ps): merge(get(vec(ps) p net-impl-idle) shared)
+    p == 0: in
+    else: merge(net-impl-idle shared)
+
+# Every player's input, in player order (offline: just the local one).
+defn net-inputs(in):
+  mapv: \(net-input(in _1)) range(net-count(in))

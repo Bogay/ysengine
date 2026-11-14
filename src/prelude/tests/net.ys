@@ -1,0 +1,33 @@
+# Tests for 85-net.ys.
+
+net-test-env =:: {"seed": 1, "net": {"me": 1, "players": 2}}
+net-test-in =::
+  dt: 0.5
+  tick: 7
+  players:
+  - keys: {up: true}
+  - keys: {down: true}
+
+net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
+
+=>: check(
+  expect("online env" net-online?(net-test-env) true)
+  expect("online input" net-online?(net-test-in) true)
+  expect("offline input" net-online?(net-test-local) false)
+  expect("offline env" net-online?({"seed" 1}) false)
+  expect("offline state with net nil" net-online?({"seed" 1 "net" nil}) false)
+  expect("me" net-me(net-test-env) 1)
+  expect("me offline" net-me({"seed" 1}) 0)
+  expect("count from env" net-count(net-test-env) 2)
+  expect("count from input" net-count(net-test-in) 2)
+  expect("count offline" net-count(net-test-local) 1)
+  expect("player 0" net-input(net-test-in 0) {"keys" {"up" true} "dt" 0.5 "tick" 7})
+  expect("player 1" get-in(net-input(net-test-in 1) ["keys" "down"]) true)
+  expect("missing player is idle" get-in(net-input(net-test-in 5) ["keys"]) {})
+  expect("offline player 0 is the input" net-input(net-test-local 0) net-test-local)
+  expect("offline player 1 is idle" get(net-input(net-test-local 1) "pressed") {})
+  expect("offline player 1 keeps dt" get(net-input(net-test-local 1) "dt") 0.5)
+  expect("inputs" count(net-inputs(net-test-in)) 2)
+  expect("inputs offline" net-inputs(net-test-local) [net-test-local])
+  expect("input helpers work per player"
+    action-held?(net-input(net-test-in 1) {"go" ["down"]} "go") true))

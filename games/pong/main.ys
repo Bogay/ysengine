@@ -2,6 +2,11 @@
 
 # YS Pong: a complete game written only in YAMLScript.
 # The engine calls config(), init(env), update(state input) and view(state).
+#
+# Alone, you play the left paddle against the computer. Online, two players
+# share the game (see docs/multiplayer.md):
+#   gay-engine serve
+#   gay-engine run games/pong --net ws://localhost:7878/pong   # on both machines
 
 W =: 800
 H =: 600
@@ -19,8 +24,11 @@ defn config()::
   tick-rate: 60
   background: '#0f1420'
 
+# Online, net holds {"me" n "players" 2} (see the net prelude module);
+# init(s) on a restart keeps it, since the state has it too.
 defn init(env)::
   seed:: env.seed
+  net:: get(env "net")
   mode: serve
   winner: null
   p1:: (H - PH) / 2
@@ -39,27 +47,43 @@ defn center-ball()::
 defn update(s in):
   cond:
     s.mode == 'over':
-      if in.pressed.space: init(s) s
+      if space?(in): init(s) s
     s.mode == 'serve':
       s =: move-paddles(s in)
-      if in.pressed.space: serve(s) s
+      if space?(in): serve(s) s
     else:
       step-ball(move-paddles(s in) in)
 
+# Any player pressed space. net-inputs is every player's input online, and
+# just the local one offline.
+defn space?(in):
+  boolean: some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))
+
+# -1 up, 1 down or 0, from one player's input.
+defn paddle-dir(in):
+  cond:
+    in.keys.up || in.keys.w: -1
+    in.keys.down || in.keys.s: 1
+    else: 0
+
+defn move-paddle(y in):
+  clamp: (y + (paddle-dir(in) * P-SPEED * in.dt)) 0 (H - PH)
+
 defn move-paddles(s in):
-  dir =:
-    cond:
-      in.keys.up || in.keys.w: -1
-      in.keys.down || in.keys.s: 1
-      else: 0
-  p1 =: clamp((s.p1 + (dir * P-SPEED * in.dt)) 0 (H - PH))
-  # AI follows the ball's centre, at a limited speed.
-  target =: (s.ball.y + (BS / 2)) - (PH / 2)
-  step =: clamp((target - s.p2) (- (AI-SPEED * in.dt)) (AI-SPEED * in.dt))
-  p2 =: clamp((s.p2 + step) 0 (H - PH))
+  p1 =: move-paddle(s.p1 net-input(in 0))
+  p2 =:
+    if net-online?(s):
+      move-paddle(s.p2 net-input(in 1))
+      ai-paddle(s in.dt)
   merge s::
     p1:: p1
     p2:: p2
+
+# The computer follows the ball's centre, at a limited speed.
+defn ai-paddle(s dt):
+  target =: (s.ball.y + (BS / 2)) - (PH / 2)
+  step =: clamp((target - s.p2) (- (AI-SPEED * dt)) (AI-SPEED * dt))
+  clamp: (s.p2 + step) 0 (H - PH)
 
 defn serve(s):
   r1 s =: roll(s)
@@ -125,11 +149,11 @@ defn point(s who):
 
 defn view(s):
   concat:
-    net()
+    center-line()
     paddles(s)
     hud(s)
 
-defn net():
+defn center-line():
   for i range(0 H 30)::
     rect:: vector(((W / 2) - 2) (i + 5) 4 18)
     color: '#2a3550'
@@ -143,13 +167,26 @@ defn paddles(s)::
     color: '#ffffff'
 
 defn hud(s):
+  online =: net-online?(s)
+  me =: net-me(s)
+  result =:
+    cond:
+      online: if((s.winner == me) 'YOU WIN' 'YOU LOSE')
+      s.winner == 0: 'YOU WIN'
+      else: 'CPU WINS'
   msg =:
     cond:
       s.mode == 'serve': 'PRESS SPACE TO SERVE'
-      s.mode == 'over':
-        str: if((s.winner == 0) 'YOU WIN' 'CPU WINS') ' - SPACE TO RESTART'
+      s.mode == 'over': str(result ' - SPACE TO RESTART')
       else: ''
-  vector:
-    hash-map("text" str(s.score.0) "x" ((W / 2) - 80) "y" 30 "size" 4 "color" "#7fdbff")
-    hash-map("text" str(s.score.1) "x" ((W / 2) + 50) "y" 30 "size" 4 "color" "#ff7f9f")
-    hash-map("text" msg "x" ((W / 2) - (count(msg) * 8)) "y" (H - 60) "size" 2 "color" "#c8d0e0")
+  # Online, "YOU" over your own paddle: the only part of the game that
+  # differs between the two machines.
+  you-x =: if((me == 0) 30 (W - 30 - PW))
+  you-y =: if((me == 0) s.p1 s.p2)
+  concat:
+    vector:
+      hash-map("text" str(s.score.0) "x" ((W / 2) - 80) "y" 30 "size" 4 "color" "#7fdbff")
+      hash-map("text" str(s.score.1) "x" ((W / 2) + 50) "y" 30 "size" 4 "color" "#ff7f9f")
+      hash-map("text" msg "x" ((W / 2) - (count(msg) * 8)) "y" (H - 60) "size" 2 "color" "#c8d0e0")
+    when online:
+      vector: hash-map("text" "YOU" "x" (you-x + (PW / 2)) "y" (you-y - 20) "size" 2 "align" "center" "color" "#c8d0e0")

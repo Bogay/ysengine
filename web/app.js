@@ -61,7 +61,7 @@ setInterval(status, 250);
 const ABOUT = {
   hello: 'The smallest game: arrow keys move a square. Edit SPEED, or recolor it from the REPL.',
   snake: 'Arrow keys steer, edges wrap, space restarts. Try :set assoc(S "step" 0.05) in the REPL.',
-  pong: 'Up/down (or W/S) move your paddle, space serves. First to 5 wins.',
+  pong: 'Up/down (or W/S) move your paddle, space serves. First to 5 wins. Online: play.html?net=ws://HOST:7878/ROOM#pong.',
   delve: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.',
   sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
