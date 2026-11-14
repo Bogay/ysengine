@@ -1,10 +1,13 @@
 !ys-0
 
-# WIDGETS: the ui prelude module (78-ui.ys) on a title menu and a settings page.
+# WIDGETS: the ui prelude modules (78-ui.ys, 79-ui-layout.ys) on a title
+# menu, a settings page and an editor-like layout page.
 #   Mouse          click, drag the sliders, scroll the wheel over a slider
 #   Up/down, tab   move the focus (a menu keeps up/down for its rows)
 #   Enter, space   press; left/right flip toggles and move sliders
 #   Gamepad        d-pad or left stick to move, A to press
+#   Layout page    drag the dividers, scroll the list, click the tabs, the
+#                  entities and the panel title bars
 # The bottom line shows the last few ui events.
 # Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
 
@@ -30,6 +33,13 @@ defn init(env)::
   shake: false
   name: Player
   log: []
+  tab: 0
+  side: 200
+  bottom: 110
+  scroll: [0, 0]
+  tree: true
+  inspector: true
+  picked: 0
 
 defn update(s in):
   ui =: ui-begin(s.ui in)
@@ -37,32 +47,45 @@ defn update(s in):
     cond:
       (s.page == "title"): title-ui(s ui)
       (s.page == "play"): play-ui(s ui)
+      (s.page == "layout"): layout-ui(s ui)
       else: settings-ui(s ui)
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui "log" vec(take-last(3 into(s.log map(event-line ui-events(ui))))))
+  s2 =:
+    cond:
+      (s.page == "title"): title-update(s ui)
+      (s.page == "play"): play-update(s ui)
+      (s.page == "layout"): layout-update(s ui)
+      else: settings-update(s ui)
+  with-ui-effects: s2 ui
+
+# Add the effects the widgets asked for (cursor shapes) to update's result.
+defn with-ui-effects(r ui):
+  e =: ui-effects(ui)
   cond:
-    (s.page == "title"): title-update(s ui)
-    (s.page == "play"): play-update(s ui)
-    else: settings-update(s ui)
+    empty?(e): r
+    contains?(r "__fx"): update-in(r ["__fx"] into e)
+    else: apply(fx r e)
 
 defn event-line(e):
   str: e.id " " e.type if((e.type == "click") "" str(" " e.value))
 
 # ---- title ----
 
-title-items =:: [Play, Settings, Quit]
+title-items =:: [Play, Settings, Layout, Quit]
 
 defn title-ui(s ui):
   ui =: ui-label(ui "Widgets" (W / 2) 70 {"size" 48 "align" "center" "color" "#ffd166"})
   ui =: ui-label(ui str("Hello, " s.name) (W / 2) 130 {"align" "center" "color" "#7a8197"})
-  ui-menu: ui "menu" [220 180 200 120] title-items {"align" "center" "size" 24}
+  ui-menu: ui "menu" [220 170 200 160] title-items {"align" "center" "size" 24}
 
 defn title-update(s ui):
   c =: ui-chosen(ui "menu")
   cond:
     (c == 0): assoc(s "page" "play" "ui" ui-focus(ui "done"))
     (c == 1): assoc(s "page" "settings" "ui" ui-focus(ui "volume"))
-    (c == 2): fx(s {"quit" true})
+    (c == 2): assoc(s "page" "layout" "ui" ui-focus(ui "tabs"))
+    (c == 3): fx(s {"quit" true})
     else: s
 
 # ---- play: there is no game here, only the settings it would use ----
@@ -74,6 +97,72 @@ defn play-ui(s ui):
 
 defn play-update(s ui):
   if ui-clicked?(ui "done"):
+    then: assoc(s "page" "title" "ui" ui-focus(ui "menu"))
+    else: s
+
+# ---- layout: split panes, panels, tabs, a scroll view, a status bar ----
+
+layout-tabs =:: [Scene, Assets, Settings]
+layout-count =: 40
+layout-small =:: {"font": "outfit", "size": 16}
+
+defn layout-ui(s ui):
+  rows =: ui-rows([0 0 W H] [30 "*" 24])
+  top =: ui-cut(rows.0 "right" 70)
+  ui =: ui-tabs(ui "tabs" top.1 layout-tabs s.tab layout-small)
+  ui =: ui-button(ui "back" ui-inset(top.0 [4 3]) "Back" layout-small)
+  ui =: ui-split(ui "side" rows.1 s.side {"min" 120 "min-end" 200})
+  panes =: ui-panes(ui "side")
+  ui =: ui-panel(ui "tree" panes.0 "Hierarchy" merge(layout-small {"collapsible" true "open" s.tree}))
+  ui =: layout-list(s ui ui-body(ui "tree"))
+  ui =: ui-split(ui "dock" panes.1 s.bottom {"axis" "y" "from" "end" "min" 60 "min-end" 40})
+  right =: ui-panes(ui "dock")
+  ui =: ui-panel(ui "view" right.0 nth(layout-tabs s.tab) layout-small)
+  ui =: layout-viewport(s ui ui-body(ui "view"))
+  ui =: ui-panel(ui "insp" right.1 "Inspector" merge(layout-small {"closable" true}))
+  ui =: layout-inspector(s ui ui-body(ui "insp"))
+  ui-status-bar: ui "status" rows.2 vector(str("Entity " s.picked) str(layout-count " entities")) merge(layout-small {"right" vector(str("side " s.side "px") str("dock " s.bottom "px"))})
+
+# The hierarchy: a scroll view of one button per entity.
+defn layout-list(s ui body):
+  if (body.3 > 0):
+    then:
+      ui =: ui-scroll-begin(ui "list" body s.scroll {"content" (layout-count * 26)})
+      vis =: ui-body(ui "list")
+      ui =: reduce(partial(layout-row s vis) ui range(layout-count))
+      ui-scroll-end: ui
+    else: ui
+
+defn layout-row(s vis ui i):
+  r =: vector(4 (i * 26) (vis.2 - 8) 24)
+  ui-button: ui str("ent/" i) r str("Entity " i) merge(layout-small {"color" if((i == s.picked) "#363c59" "#1c2031")})
+
+defn layout-cell(s i c):
+  =>: hash-map("rect" c "color" if((i == mod(s.picked 12)) "#ffd166" "#2a2f45"))
+
+defn layout-viewport(s ui b):
+  cells =: ui-grid(ui-inset(b 12) 4 3 8)
+  apply ui-draw: ui map-indexed(partial(layout-cell s) cells)
+
+defn layout-inspector(s ui b):
+  if (s.inspector && (b.3 > 0)):
+    then:
+      ui =: ui-label(ui str("Entity " s.picked) (b.0 + 10) (b.1 + 8) layout-small)
+      ui-toggle: ui "visible" vector((b.0 + 6) (b.1 + 30) 160 26) "Visible" true layout-small
+    else: ui
+
+defn layout-update(s ui):
+  picked =: first(keep(fn([e] when(((e.type == "click") && clojure::string/starts-with?(e.id "ent/")) parse-long(subs(e.id 4)))) ui-events(ui)))
+  s =:
+    merge s::
+      tab:: ui-value(ui "tabs" s.tab)
+      side:: ui-value(ui "side" s.side)
+      bottom:: ui-value(ui "dock" s.bottom)
+      scroll:: ui-value(ui "list" s.scroll)
+      tree:: ui-value(ui "tree" s.tree)
+      inspector:: boolean(picked) || (s.inspector && not(ui-event(ui "insp" "close")))
+      picked:: picked || s.picked
+  if ui-clicked?(ui "back"):
     then: assoc(s "page" "title" "ui" ui-focus(ui "menu"))
     else: s
 
@@ -109,4 +198,5 @@ defn settings-update(s ui):
 
 defn view(s):
   log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 24) "size" 1 "color" "#5c6378")
-  =>: conj(vec(ui-view(s.ui)) log)
+  # The layout page has its own status bar where the log would go.
+  =>: if((s.page == "layout") ui-view(s.ui) conj(vec(ui-view(s.ui)) log))

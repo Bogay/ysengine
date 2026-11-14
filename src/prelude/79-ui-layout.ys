@@ -1,0 +1,512 @@
+# ---- ui-layout: panes, panels, tabs, scroll views (see docs/prelude/ui-layout.md) ----
+# Builds on 78-ui.ys: the same ui map, ui-begin / ui-end, ids and events.
+#   rows =: ui-rows([0 0 W H] [28 "*" 22])      cut a rect into rows
+#   ui =: ui-split(ui "side" rows.1 s.side)      two panes, drag the divider
+#   panes =: ui-panes(ui "side")                 their rects this frame
+#   ui =: ui-panel(ui "tree" panes.0 "Scene")    a title bar over a body
+#   ui =: ui-scroll-begin(ui "list" ui-body(ui "tree") s.scroll {"content" [200 900]})
+#   ... widgets in content coordinates ...
+#   ui =: ui-scroll-end(ui)
+# Internals start with ui-impl-layout-.
+
+# ---- rect helpers (pure) ----
+
+# A size's share of the leftover space: "*" is 1, "2*" is 2, nil is 1.
+defn ui-impl-layout-share(sz):
+  cond:
+    nil?(sz): 1
+    number?(sz): nil
+    (sz == "*"): 1
+    clojure::string/ends-with?(sz "*"): parse-double(subs(sz 0 (count(sz) - 1)))
+    else: nil
+
+# A size's fixed part: a number of px, or "25%" of total.
+defn ui-impl-layout-fixed(sz total):
+  cond:
+    number?(sz): sz
+    (string?(sz) && clojure::string/ends-with?(sz "%")): ((total * parse-double(subs(sz 0 (count(sz) - 1)))) / 100)
+    else: 0
+
+defn ui-impl-layout-gap(opts):
+  if number?(opts): opts get(opts "gap" 0)
+
+# The lengths of sizes along total, with gap px between them.
+defn ui-impl-layout-sizes(total sizes gap):
+  n =: count(sizes)
+  avail =: total - (gap * max(0 (n - 1)))
+  fixed =: mapv(fn([sz] ui-impl-layout-fixed(sz avail)) sizes)
+  shares =: mapv(ui-impl-layout-share sizes)
+  left =: max(0 (avail - reduce(+ 0 fixed)))
+  all =: reduce(+ 0 remove(nil? shares))
+  mapv: fn([f sh] ui-impl-layout-whole(if(sh if(pos?(all) ((left * sh) / all) 0) f))) fixed shares
+
+# 30.0 as 30, so rects of whole sizes stay whole numbers.
+defn ui-impl-layout-whole(x):
+  if (float?(x) && (x == clojure::math/floor(x))): long(x) x
+
+defn ui-impl-layout-starts(start lens gap):
+  vec: butlast(reductions(fn([p l] ((p + l) + gap)) start lens))
+
+# Cut r into rows, top to bottom. Each size is px (24), a percent ("25%"),
+# or a share of what is left ("*", "2*"). opts: the gap in px, or {"gap" n}.
+#   ui-rows([0 0 640 400] [30 "*" 20])  =>  [[0 0 640 30] [0 30 640 350] [0 380 640 20]]
+defn ui-rows:
+  (r sizes): ui-rows(r sizes 0)
+  (r sizes opts):
+    gap =: ui-impl-layout-gap(opts)
+    hs =: ui-impl-layout-sizes(r.3 sizes gap)
+    mapv: fn([y h] vector(r.0 y r.2 h)) ui-impl-layout-starts(r.1 hs gap) hs
+
+# Cut r into columns, left to right, sized like ui-rows.
+defn ui-cols:
+  (r sizes): ui-cols(r sizes 0)
+  (r sizes opts):
+    gap =: ui-impl-layout-gap(opts)
+    ws =: ui-impl-layout-sizes(r.2 sizes gap)
+    mapv: fn([x w] vector(x r.1 w r.3)) ui-impl-layout-starts(r.0 ws gap) ws
+
+# A grid of cells, row by row. cols and rows are counts (equal sizes) or
+# size lists as in ui-rows.
+defn ui-grid:
+  (r cols rows): ui-grid(r cols rows 0)
+  (r cols rows opts):
+    cs =: if(number?(cols) vec(repeat(cols "*")) cols)
+    rs =: if(number?(rows) vec(repeat(rows "*")) rows)
+    =>: vec(mapcat(fn([row] ui-cols(row cs opts)) ui-rows(r rs opts)))
+
+# r shrunk by pad on every side: a number, [x y] or [left top right bottom].
+defn ui-inset(r pad):
+  p =:
+    cond:
+      number?(pad): vector(pad pad pad pad)
+      (count(pad) == 2): vector(pad.0 pad.1 pad.0 pad.1)
+      else: pad
+  vector: (r.0 + p.0) (r.1 + p.1) max(0 ((r.2 - p.0) - p.2)) max(0 ((r.3 - p.1) - p.3))
+
+# Cut n px off one side ("top", "bottom", "left" or "right") of r. Returns
+# [piece rest], with gap px dropped between them.
+defn ui-cut:
+  (r side n): ui-cut(r side n 0)
+  (r side n gap):
+    cond:
+      (side == "top"): vector(vector(r.0 r.1 r.2 n) vector(r.0 (r.1 + n + gap) r.2 max(0 ((r.3 - n) - gap))))
+      (side == "bottom"): vector(vector(r.0 ((r.1 + r.3) - n) r.2 n) vector(r.0 r.1 r.2 max(0 ((r.3 - n) - gap))))
+      (side == "left"): vector(vector(r.0 r.1 n r.3) vector((r.0 + n + gap) r.1 max(0 ((r.2 - n) - gap)) r.3))
+      else: vector(vector(((r.0 + r.2) - n) r.1 n r.3) vector(r.0 r.1 max(0 ((r.2 - n) - gap)) r.3))
+
+# A w x h rect centered in r.
+defn ui-center(r w h):
+  vector: (r.0 + ((r.2 - w) / 2)) (r.1 + ((r.3 - h) / 2)) w h
+
+# ---- shared internals ----
+
+# A theme color that the theme may not have yet ("panel", "divider"), with a
+# ui-theme key to fall back to.
+defn ui-impl-layout-color(ui k fallback):
+  get(get(ui "theme") k) || ui-impl-color(ui fallback)
+
+# Mouse press and drag handling for parts that are not in the focus order
+# (dividers, scroll bars, close buttons). Returns [ui w] with "over", "held",
+# "start" (pressed on it this frame), "click" (pressed and released on it) and
+# "grab" (where in r it was pressed).
+defn ui-impl-layout-drag(ui id r):
+  m =: ui-impl-mouse(ui)
+  over =: ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
+  start =: over && get(m "pressed")
+  ui =:
+    if start:
+      then: assoc-in(assoc(ui "active" id "claimed" true) ["mem" id "grab"] vector((get(m "x") - r.0) (get(m "y") - r.1)))
+      else: ui
+  mine =: (get(ui "active") == id)
+  release =: mine && get(m "released")
+  held =: mine && get(m "down") && not(release)
+  ui =: if(release assoc(ui "active" nil) ui)
+  =>: vector(ui hash-map("over" boolean(over) "held" boolean(held) "start" boolean(start) "click" boolean(release && over) "grab" get-in(ui ["mem" id "grab"] [0 0])))
+
+# ---- split pane ----
+
+# The [a b] rects of a split of r at value (see ui-split), pure.
+defn ui-split-rects:
+  (r value): ui-split-rects(r value {})
+  (r value opts):
+    y =: (get(opts "axis" "x") == "y")
+    len =: if(y r.3 r.2)
+    bar =: get(opts "bar" 6)
+    lo =: get(opts "min" 32)
+    hi =: (len - bar) - get(opts "min-end" lo)
+    raw =: if((get(opts "from") == "end") ((len - bar) - value) value)
+    pos =: max(0 min(max(raw lo) hi))
+    if y:
+      then: vector(vector(r.0 r.1 r.2 pos) vector(r.0 (r.1 + pos + bar) r.2 ((len - pos) - bar)))
+      else: vector(vector(r.0 r.1 pos r.3) vector((r.0 + pos + bar) r.1 ((len - pos) - bar) r.3))
+
+# Two panes side by side (or stacked with "axis" "y") and a divider between
+# them that the mouse drags. value is the first pane's size in px, or the
+# second's with "from" "end" (a sidebar on the right keeps its width when the
+# window grows). opts: "axis" ("x"), "from" ("start"), "bar" (divider
+# thickness, 6), "min" (smallest first pane, 32), "min-end" (smallest second
+# pane, "min"). Emits "change" with the new size while dragging; read the
+# panes back with ui-panes.
+defn ui-split:
+  (ui id r value): ui-split(ui id r value {})
+  (ui id r value opts):
+    y =: (get(opts "axis" "x") == "y")
+    end =: (get(opts "from") == "end")
+    len =: if(y r.3 r.2)
+    bar =: get(opts "bar" 6)
+    ab =: ui-split-rects(r value opts)
+    pos =: if(y ab.0.3 ab.0.2)
+    br =: if(y vector(r.0 (r.1 + pos) r.2 bar) vector((r.0 + pos) r.1 bar r.3))
+    grip =: if(y vector(br.0 (br.1 - 2) br.2 (bar + 4)) vector((br.0 - 2) br.1 (bar + 4) br.3))
+    res =: if(get(opts "disabled") vector(ui {}) ui-impl-layout-drag(ui id grip))
+    ui =: res.0
+    w =: res.1
+    m =: ui-impl-mouse(ui)
+    dragged =:
+      when w.held:
+        p =: if(y ((get(m "y") - r.1) - (w.grab.1 - 2)) ((get(m "x") - r.0) - (w.grab.0 - 2)))
+        =>: clojure::math/round(double(if(end ((len - bar) - p) p)))
+    v =: if(w.held ui-impl-layout-clamp-split(dragged r opts) value)
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui =: assoc-in(ui ["mem" id "panes"] ui-split-rects(r v opts))
+    ui =: if((w.over || w.held) ui-cursor(ui if(y "ns-resize" "ew-resize")) ui)
+    k =:
+      cond:
+        w.held: "accent"
+        w.over: "hover"
+        else: "bg"
+    ui-impl-draw: ui ui-impl-rect(br get(opts "color" ui-impl-layout-color(ui if((k == "bg") "divider" k) k)))
+
+# A dragged split size kept inside the pane limits, as the size ui-split
+# reports.
+defn ui-impl-layout-clamp-split(v r opts):
+  y =: (get(opts "axis" "x") == "y")
+  len =: if(y r.3 r.2)
+  bar =: get(opts "bar" 6)
+  ab =: ui-split-rects(r v opts)
+  pos =: if(y ab.0.3 ab.0.2)
+  =>: if((get(opts "from") == "end") ((len - bar) - pos) pos)
+
+# The [a b] pane rects of split id this frame (after ui-split).
+defn ui-panes(ui id): get-in(ui ["mem" id "panes"])
+
+# ---- panel ----
+
+# The height of a panel's title bar: opts "bar", or the text height plus 12.
+defn ui-impl-layout-bar(ui opts):
+  get: opts "bar" (text-height("Ag" ui-impl-text-opts(ui opts)) + 12)
+
+# A panel: a title bar with the title over a body. opts: "open" (true; a
+# closed panel is only its title bar), "collapsible" (click the title bar,
+# or confirm while it has the focus, to open or close it: emits "change"
+# with the new open value), "closable" (an x button that emits "close"),
+# "bar" (title bar height), "color" (the body). Read the body's rect with
+# ui-body, then draw the panel's contents after it.
+defn ui-panel:
+  (ui id r title): ui-panel(ui id r title {})
+  (ui id r title opts):
+    open =: get(opts "open" true)
+    bh =: min(r.3 ui-impl-layout-bar(ui opts))
+    bar =: vector(r.0 r.1 r.2 bh)
+    xw =: if(get(opts "closable") bh 0)
+    coll =: get(opts "collapsible")
+    hit =: vector(r.0 r.1 (r.2 - xw) bh)
+    res =: if(coll ui-impl-widget(ui id "panel" hit opts) vector(ui hash-map("off" true)))
+    ui =: res.0
+    w =: res.1
+    flip =: coll && (w.click || (w.keys && (ui-impl-hit?(ui "confirm") || ui-impl-hit?(ui if(open "left" "right")))))
+    v =: if(flip not(open) boolean(open))
+    ui =: if(coll ui-impl-set(ui id v) ui)
+    ui =: if(flip ui-impl-emit(ui id "change" v) ui)
+    body =: if(v vector(r.0 (r.1 + bh) r.2 max(0 (r.3 - bh))) vector(r.0 (r.1 + bh) r.2 0))
+    ui =: assoc-in(ui ["mem" id "body"] body)
+    ui =: if(v ui-impl-draw(ui ui-impl-rect(body get(opts "color" ui-impl-layout-color(ui "panel" "press")))) ui)
+    ui =: ui-impl-draw(ui ui-impl-rect(bar ui-impl-color(ui if((coll && (w.held || w.over)) "hover" "bg"))))
+    ui =: if(coll ui-impl-focus-ring(ui hit w) ui)
+    ui =: if(coll ui-impl-draw(ui ui-impl-layout-arrow(ui bar v)) ui)
+    tx =: if(coll (r.0 + bh) r.0)
+    ui =: ui-impl-draw(ui ui-impl-text-in(ui title vector(tx r.1 ((r.2 - xw) - (tx - r.0)) bh) opts ui-impl-color(ui "text") "left"))
+    if get(opts "closable"):
+      then: ui-impl-layout-close(ui id vector(((r.0 + r.2) - xw) r.1 xw bh) "close" nil opts)
+      else: ui
+
+# The open / closed triangle at the left of a collapsible title bar.
+defn ui-impl-layout-arrow(ui bar open):
+  s =: bar.3 / 4
+  cx =: bar.0 + (bar.3 / 2)
+  cy =: bar.1 + (bar.3 / 2)
+  pts =:
+    if open:
+      then: vector(vector((cx - s) (cy - (s / 2))) vector((cx + s) (cy - (s / 2))) vector(cx (cy + (s / 2))))
+      else: vector(vector((cx - (s / 2)) (cy - s)) vector((cx + (s / 2)) cy) vector((cx - (s / 2)) (cy + s)))
+  =>: hash-map("poly" pts "color" ui-impl-color(ui "dim"))
+
+# A small x button in r that emits type (with value) for id when clicked.
+defn ui-impl-layout-close(ui id r type value opts):
+  bid =: str(id "/" type if(nil?(value) "" str("/" value)))
+  res =: ui-impl-layout-drag(ui bid r)
+  ui =: res.0
+  w =: res.1
+  ui =: if(w.click ui-impl-emit(ui id type value) ui)
+  ui =: if(w.over ui-impl-draw(ui ui-impl-rect(ui-inset(r 3) ui-impl-color(ui if(w.held "press" "hover")))) ui)
+  s =: r.3 / 5
+  cx =: r.0 + (r.2 / 2)
+  cy =: r.1 + (r.3 / 2)
+  col =: ui-impl-color(ui if(w.over "text" "dim"))
+  ui-impl-draw: ui
+    hash-map("line" vector((cx - s) (cy - s) (cx + s) (cy + s)) "color" col "width" 2)
+    hash-map("line" vector((cx - s) (cy + s) (cx + s) (cy - s)) "color" col "width" 2)
+
+# The body rect of panel id this frame (after ui-panel), or the visible part
+# of scroll view id in its content coordinates (after ui-scroll-begin).
+defn ui-body(ui id): get-in(ui ["mem" id "body"])
+
+# ---- tabs ----
+
+# The tab rects of a tab strip in r, sized to their labels or opts "width".
+defn ui-impl-layout-tab-rects(ui r labels opts):
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 12)
+  xw =: if(get(opts "closable") r.3 0)
+  ws =: mapv(fn([l] get(opts "width" ((text-width(str(l) to) + (2 * pad)) + xw))) labels)
+  mapv: fn([x w] vector(x r.1 w r.3)) ui-impl-layout-starts(r.0 ws 2) ws
+
+# A row of tabs in r; value is the selected index. Click a tab, or press
+# left / right while the strip has the focus, to select it ("change" with the
+# index). opts: "width" (every tab's width; else fitted to the label),
+# "closable" (an x on each tab that emits "close" with its index), "pad" (12).
+# Draw the selected page under it yourself.
+defn ui-tabs:
+  (ui id r labels value): ui-tabs(ui id r labels value {})
+  (ui id r labels value opts):
+    n =: count(labels)
+    rects =: ui-impl-layout-tab-rects(ui r labels opts)
+    xw =: if(get(opts "closable") r.3 0)
+    res =: ui-impl-widget(ui id "tabs" r opts)
+    ui =: res.0
+    w =: res.1
+    m =: ui-impl-mouse(ui)
+    under =:
+      when w.over:
+        first: keep-indexed(fn([i t] when(ui-impl-inside?(vector(t.0 t.1 (t.2 - xw) t.3) get(m "x") get(m "y")) i)) rects)
+    dir =:
+      if w.keys:
+        then: (if(ui-impl-hit?(ui "right") 1 0) - if(ui-impl-hit?(ui "left") 1 0))
+        else: 0
+    old =: if(pos?(n) clamp((value || 0) 0 (n - 1)) value)
+    v =:
+      cond:
+        zero?(n): value
+        (under && get(m "pressed")): under
+        not(zero?(dir)): clamp((old + dir) 0 (n - 1))
+        else: old
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui =: ui-impl-draw(ui ui-impl-rect(r ui-impl-layout-color(ui "panel" "press")))
+    ui =: reduce(partial(ui-impl-layout-tab id rects labels v w xw opts) ui range(n))
+    ui-impl-focus-ring: ui r w
+
+defn ui-impl-layout-tab(id rects labels sel w xw opts u i):
+  t =: nth(rects i)
+  on =: (i == sel)
+  m =: ui-impl-mouse(u)
+  over =: w.over && ui-impl-inside?(t get(m "x") get(m "y"))
+  u =: ui-impl-draw(u ui-impl-rect(t ui-impl-color(u if(on "bg" if(over "hover" "press")))))
+  u =: if(on ui-impl-draw(u ui-impl-rect(vector(t.0 ((t.1 + t.3) - 2) t.2 2) ui-impl-color(u "accent"))) u)
+  u =: ui-impl-draw(u ui-impl-text-in(u nth(labels i) vector(t.0 t.1 (t.2 - xw) t.3) assoc(opts "pad" get(opts "pad" 12)) ui-impl-color(u if(w.off "dim" if(on "text" "dim"))) "left"))
+  if pos?(xw):
+    then: ui-impl-layout-close(u id vector(((t.0 + t.2) - xw) t.1 xw t.3) "close" i opts)
+    else: u
+
+# ---- status bar ----
+
+# A strip of text along r, usually the bottom of the window. items are
+# strings shown left to right; opts "right" are strings shown from the right
+# edge. opts: "color" (the strip), "gap" (24 px between items), "font", "size".
+defn ui-status-bar:
+  (ui id r items): ui-status-bar(ui id r items {})
+  (ui id r items opts):
+    to =: ui-impl-text-opts(ui opts)
+    gap =: get(opts "gap" 24)
+    pad =: get(opts "pad" 8)
+    items =: if(string?(items) vector(items) vec(items))
+    right =: vec(get(opts "right" []))
+    ui =: ui-impl-draw(ui
+      ui-impl-rect(r get(opts "color" ui-impl-layout-color(ui "panel" "press")))
+      ui-impl-rect(vector(r.0 r.1 r.2 1) ui-impl-layout-color(ui "divider" "bg")))
+    lx =: ui-impl-layout-starts((r.0 + pad) mapv(fn([t] text-width(str(t) to)) items) gap)
+    ui =: reduce(fn([u [t x]] ui-impl-draw(u ui-impl-text-in(u t vector(x r.1 0 r.3) assoc(opts "pad" 0) ui-impl-color(u if((x == first(lx)) "text" "dim")) "left"))) ui map(vector items lx))
+    rws =: mapv(fn([t] text-width(str(t) to)) right)
+    rw =: reduce(+ 0 rws) + (gap * max(0 (count(right) - 1)))
+    rx =: ui-impl-layout-starts((((r.0 + r.2) - pad) - rw) rws gap)
+    reduce: fn([u [t x]] ui-impl-draw(u ui-impl-text-in(u t vector(x r.1 0 r.3) assoc(opts "pad" 0) ui-impl-color(u "dim") "left"))) ui map(vector right rx)
+
+# ---- scroll view ----
+
+# The size of a scroll view's visible area and its scroll limits:
+# {"view" [w h] "max" [x y] "bars" [x? y?]}.
+defn ui-impl-layout-scroll-dims(r content bar):
+  fit =: number?(content)
+  ch =: if(fit content content.1)
+  cw =: if(fit 0 content.0)
+  nx0 =: (cw > r.2)
+  ny =: (ch > (r.3 - if(nx0 bar 0)))
+  nx =: (cw > (r.2 - if(ny bar 0)))
+  vw =: r.2 - if(ny bar 0)
+  vh =: r.3 - if(nx bar 0)
+  =>: hash-map("view" vector(vw vh) "content" vector(if(fit vw cw) ch) "max" vector(max(0 (cw - vw)) max(0 (ch - vh))) "bars" vector(nx ny))
+
+# The thumb rect of a scroll bar track (along axis 0 = x, 1 = y).
+defn ui-impl-layout-thumb(track axis view content off mx):
+  tl =: if(zero?(axis) track.2 track.3)
+  len =: max(16 min(tl ((tl * view) / max(1 content))))
+  p =: if(pos?(mx) (((tl - len) * off) / mx) 0)
+  if zero?(axis):
+    then: vector((track.0 + p) track.1 len track.3)
+    else: vector(track.0 (track.1 + p) track.2 len)
+
+# One scroll bar: drag its thumb, or press the track to jump there. Returns
+# [ui offset].
+defn ui-impl-layout-scrollbar(ui id axis track view content off mx):
+  thumb =: ui-impl-layout-thumb(track axis view content off mx)
+  bid =: str(id "/" if(zero?(axis) "x" "y"))
+  res =: ui-impl-layout-drag(ui bid track)
+  ui =: res.0
+  w =: res.1
+  m =: ui-impl-mouse(ui)
+  hx =: zero?(axis)
+  tl =: if(hx track.2 track.3)
+  len =: if(hx thumb.2 thumb.3)
+  at =: if(hx ((get(m "x") || 0) - track.0) ((get(m "y") || 0) - track.1))
+  t0 =: if(hx (thumb.0 - track.0) (thumb.1 - track.1))
+  on =: (t0 <= at) && (at < (t0 + len))
+  # Pressed on the thumb: keep the grab point; on the track: center there.
+  ui =: if(w.start assoc-in(ui ["mem" bid "g"] if(on (at - t0) (len / 2))) ui)
+  g =: get-in(ui ["mem" bid "g"] 0)
+  off =: if((w.held && (tl > len)) clojure::math/round(double(((at - g) * mx) / (tl - len))) off)
+  =>: vector(ui clamp(off 0 mx))
+
+# Start a scroll view in rect r. value is the scroll offset [x y]; opts
+# "content" is the size [w h] of what you draw inside (r's size when left
+# out), or just its height, as wide as the view. Between ui-scroll-begin and ui-scroll-end, draw and lay out in
+# content coordinates: [0 0] is the content's top left. The mouse is mapped
+# the same way, and does not reach the content outside r. The wheel scrolls
+# it (shift-wheel or a sideways wheel scrolls across), and scroll bars appear
+# when the content is bigger than r. Emits "change" with the new offset.
+# opts: "content", "step" (px per wheel line, 32), "bar" (scroll bar width,
+# 10), "color" (a background, none by default). Scroll views nest.
+defn ui-scroll-begin:
+  (ui id r value): ui-scroll-begin(ui id r value {})
+  (ui id r value opts):
+    bw =: get(opts "bar" 10)
+    d =: ui-impl-layout-scroll-dims(r get(opts "content" vector(r.2 r.3)) bw)
+    content =: d.content
+    vw =: d.view.0
+    vh =: d.view.1
+    mx =: d.max.0
+    my =: d.max.1
+    old =: value || [0 0]
+    m =: ui-impl-mouse(ui)
+    over =: ui-impl-inside?(vector(r.0 r.1 vw vh) get(m "x") get(m "y"))
+    shift =: get-in(ui-impl-in(ui) ["keys" "shift"])
+    wy =: if(over get(m "wheel" 0) 0)
+    wx =: if(over get(m "wheel-x" 0) 0)
+    step =: get(opts "step" 32)
+    dx =: if(shift ((wx + wy) * step) (wx * step))
+    dy =: if(shift 0 (wy * step))
+    sx =: clamp((old.0 + dx) 0 mx)
+    sy =: clamp((old.1 + dy) 0 my)
+    rx =: if(d.bars.0 ui-impl-layout-scrollbar(ui id 0 vector(r.0 (r.1 + vh) vw bw) vw content.0 sx mx) vector(ui sx))
+    ui =: rx.0
+    ry =: if(d.bars.1 ui-impl-layout-scrollbar(ui id 1 vector((r.0 + vw) r.1 bw vh) vh content.1 sy my) vector(ui sy))
+    ui =: ry.0
+    v =: vector(rx.1 ry.1)
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != old) ui-impl-emit(ui id "change" v) ui)
+    ui =: assoc-in(ui ["mem" id "body"] vector(v.0 v.1 vw vh))
+    used =: (pos?(mx) && not(zero?(dx))) || (pos?(my) && not(zero?(dy)))
+    frame =: hash-map("id" id "r" r "view" d.view "max" d.max "bars" d.bars "content" content "value" v "opts" opts "draw" get(ui "draw") "in" get(ui "in") "last-mouse" get(ui "last-mouse") "blocks" get(ui "blocks") "overlay" count(get(ui "overlay")) "next-blocks" count(get(ui "next-blocks")))
+    ui =: assoc(ui "ui-impl-layout-scrolls" conj(vec(get(ui "ui-impl-layout-scrolls")) frame))
+    # Popups of the last frame, in content coordinates like the mouse.
+    blocks =: mapv(fn([b] vector(b.0 ui-impl-layout-shift(b.1 (v.0 - r.0) (v.1 - r.1)))) get(ui "blocks"))
+    in-popup =: ui-impl-in-block?(blocks ((get(m "x") || 0) + (v.0 - r.0)) ((get(m "y") || 0) + (v.1 - r.1)))
+    keep =: over || get(ui "active") || in-popup
+    in =: ui-impl-layout-scroll-in(ui-impl-in(ui) r v keep used)
+    lm =: get(ui "last-mouse")
+    lm =: if((lm && number?(lm.0) && number?(lm.1)) vector(((lm.0 - r.0) + v.0) ((lm.1 - r.1) + v.1)) lm)
+    assoc: ui "draw" vector() "in" in "last-mouse" lm "blocks" blocks
+
+defn ui-impl-layout-shift(r dx dy):
+  vector: (r.0 + dx) (r.1 + dy) r.2 r.3
+
+# The input as the content sees it: the mouse moved into content
+# coordinates, far away when it is outside the view (unless something is
+# being dragged or it is over a popup), and the wheel taken when the view
+# used it.
+defn ui-impl-layout-scroll-in(in r v keep used):
+  m =: get(in "mouse") || hash-map()
+  x =: get(m "x")
+  y =: get(m "y")
+  m =:
+    if (number?(x) && number?(y)):
+      then: assoc(m "x" ((x - r.0) + v.0) "y" ((y - r.1) + v.1))
+      else: m
+  m =: if(keep m assoc(m "pressed" false "x" -1000000 "y" -1000000))
+  m =: if(used assoc(m "wheel" 0 "wheel-x" 0) m)
+  assoc: in "mouse" m
+
+# End the innermost scroll view: its draw commands become one group, moved
+# by the offset and clipped to the view, followed by its scroll bars.
+defn ui-scroll-end(ui):
+  st =: get(ui "ui-impl-layout-scrolls")
+  f =: last(st)
+  r =: f.r
+  v =: f.value
+  vw =: f.view.0
+  vh =: f.view.1
+  opts =: f.opts
+  inner =: get(ui "draw")
+  dx =: r.0 - v.0
+  dy =: r.1 - v.1
+  pops =: vec(drop(get(f "overlay") get(ui "overlay")))
+  nb =: get(ui "next-blocks")
+  moved =: mapv(fn([b] vector(b.0 ui-impl-layout-shift(b.1 dx dy))) drop(get(f "next-blocks") nb))
+  ui =: assoc(ui "draw" f.draw "in" f.in "last-mouse" get(f "last-mouse") "blocks" f.blocks "ui-impl-layout-scrolls" vec(butlast(st)))
+  # Popups opened inside escape the clip but scroll with the content, and
+  # their mouse blocks go back to the parent's coordinates.
+  ui =: assoc(ui "next-blocks" into(vec(take(get(f "next-blocks") nb)) moved))
+  ui =: if(empty?(pops) ui assoc(ui "overlay" conj(vec(take(get(f "overlay") get(ui "overlay"))) hash-map("group" pops "x" dx "y" dy))))
+  ui =: if(empty?(get(ui "ui-impl-layout-scrolls")) dissoc(ui "ui-impl-layout-scrolls") ui)
+  ui =: if(get(opts "color") ui-impl-draw(ui ui-impl-rect(vector(r.0 r.1 vw vh) get(opts "color"))) ui)
+  ui =: ui-impl-draw(ui hash-map("group" inner "x" dx "y" dy "clip" vector(r.0 r.1 vw vh)))
+  bw =: get(opts "bar" 10)
+  ui =: if(f.bars.0 ui-impl-layout-draw-bar(ui f.id 0 vector(r.0 (r.1 + vh) vw bw) vw f.content.0 v.0 f.max.0) ui)
+  =>: if(f.bars.1 ui-impl-layout-draw-bar(ui f.id 1 vector((r.0 + vw) r.1 bw vh) vh f.content.1 v.1 f.max.1) ui)
+
+defn ui-impl-layout-draw-bar(ui id axis track view content off mx):
+  thumb =: ui-impl-layout-thumb(track axis view content off mx)
+  held =: (get(ui "active") == str(id "/" if(zero?(axis) "x" "y")))
+  m =: ui-impl-mouse(ui)
+  over =: ui-impl-inside?(thumb get(m "x") get(m "y"))
+  ui-impl-draw: ui
+    ui-impl-rect(track ui-impl-layout-color(ui "panel" "press"))
+    ui-impl-rect(ui-inset(thumb 2) ui-impl-color(ui if(held "accent" if(over "dim" "bg"))))
+
+# The scroll offset that brings rect cr (in content coordinates) into view
+# of scroll view id, moving as little as possible. Use it to follow the
+# keyboard focus or a selection.
+defn ui-scroll-into(ui id cr):
+  b =: ui-body(ui id)
+  if b:
+    then:
+      sx =: ui-impl-layout-reveal(b.0 b.2 cr.0 cr.2)
+      sy =: ui-impl-layout-reveal(b.1 b.3 cr.1 cr.3)
+      =>: vector(sx sy)
+    else: nil
+
+defn ui-impl-layout-reveal(off view at len):
+  cond:
+    (at < off): at
+    ((at + len) > (off + view)): max(0 ((at + len) - view))
+    else: off
