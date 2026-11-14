@@ -376,10 +376,16 @@ export class Hosts {
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 
-  /** The hosting game wrote .ys files: every hosted game whose folder is
-   *  inside the hosting game's fs folder reloads its code. */
+  /** The hosting game wrote .ys files: every hosted game reloads its code
+   *  (unchanged code reloads too, which is harmless). */
   sourcesChanged() {
-    for (const h of this.games.values()) h.reload();
+    for (const [id, h] of this.games) {
+      // ys.wasm doesn't give memory back: after a few loads the runtime
+      // runs out (4 GB) and exits. Then the game starts again in a new one.
+      h.reload().then(() => {
+        if (this.games.get(id) === h && h.game?.ys.dead) this.effect({ game: 'restart', id });
+      });
+    }
   }
 
   /** {id: {size, scale}} for viewports(). */

@@ -613,15 +613,15 @@ impl Game {
         self.scene_edit.take()
     }
 
-    /// Hot reload: if main.ys or a `src/*.ys` file changed (or one was
-    /// added or removed), recompile and keep the current state. Returns true
-    /// when a reload happened.
     /// The last load of the source failed (a YS or data error): a restart
     /// keeps that error rather than running the old code.
     pub fn load_failed(&self) -> bool {
         self.stamp != self.good_stamp
     }
 
+    /// Hot reload: if main.ys or a `src/*.ys` file changed (or one was
+    /// added or removed), recompile and keep the current state. Returns true
+    /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
         if stamp(&sources(&self.dir)) == self.stamp {
             return false;

@@ -158,6 +158,9 @@ under **Game error** and the game stays stopped until the file is fixed.
 
 In the browser this works under `serve.py`. On a static host the saves stay
 in the tab, and the game keeps running the code it was served.
+The browser's YS runtime (ys.wasm) never gives memory back, so after about
+five reloads it runs out; the game then starts again from the scene in a
+new runtime (it loses its play state, and that reload takes longer).
 
 ## What saving does
 

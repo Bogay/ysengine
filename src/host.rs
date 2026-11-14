@@ -174,7 +174,8 @@ impl Child_ {
             "restart" => {
                 // A restart runs the code as it is now (an editor saved it),
                 // and a load error stays until the code is fixed.
-                self.last_reload_check -= std::time::Duration::from_secs(1);
+                let now = std::time::Instant::now();
+                self.last_reload_check = now.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(now);
                 self.poll_reload(&mut extra);
                 let g = self.game.as_mut().unwrap();
                 g.scene_overrides = overrides(req, &g.scene_overrides);
