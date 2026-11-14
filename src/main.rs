@@ -6,8 +6,10 @@
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
+//!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
 
 mod audio;
+mod bench;
 mod bundle;
 mod devtools;
 mod draw;
@@ -487,14 +489,14 @@ impl ApplicationHandler for App {
 /// one input per update. "saves" holds the save slots the game started with.
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
-struct Recording {
-    seed: u64,
-    saves: Saves,
-    net: Value,
-    inputs: VecDeque<Value>,
+pub(crate) struct Recording {
+    pub seed: u64,
+    pub saves: Saves,
+    pub net: Value,
+    pub inputs: VecDeque<Value>,
 }
 
-fn read_recording(path: &Path) -> Result<Recording> {
+pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let head: Value = serde_json::from_str(&lines.next().context("empty recording")??)?;
@@ -535,7 +537,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY };
@@ -576,6 +578,9 @@ fn main() -> Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some("serve") {
         return net::serve(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("bench") {
+        return bench::run(std::env::args().skip(2));
     }
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
@@ -666,6 +671,31 @@ fn run_window(args: Args) -> Result<()> {
     Ok(())
 }
 
+/// Fill in what a recorded or hand-written input leaves out (`dt`, the key
+/// sets, every mouse field, `text`, `pads`), so it has the shape of a live
+/// run's input. `tick` is always set to the game's.
+pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
+    if let Value::Object(m) = input {
+        m.entry("dt").or_insert(json!(dt));
+        m.insert("tick".into(), json!(tick));
+        for k in ["keys", "pressed", "released", "repeated"] {
+            m.entry(k).or_insert(json!({}));
+        }
+        // Fill each missing mouse field, so hand-written and older input
+        // files have the same shape as a live run.
+        let mouse = m.entry("mouse").or_insert(json!({}));
+        if let Value::Object(mm) = mouse {
+            for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
+                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0))]
+            {
+                mm.entry(k).or_insert(v);
+            }
+        }
+        m.entry("text").or_insert(json!(""));
+        m.entry("pads").or_insert(json!([]));
+    }
+}
+
 /// Headless: run the game on recorded (or empty) input and save PNG frames.
 fn shot(args: Args) -> Result<()> {
     let (seed, mut saves, net_env, mut inputs) = match &args.input {
@@ -710,25 +740,7 @@ fn shot(args: Args) -> Result<()> {
             break;
         }
         let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
-        if let Value::Object(m) = &mut input {
-            m.entry("dt").or_insert(json!(dt));
-            m.insert("tick".into(), json!(game.tick));
-            for k in ["keys", "pressed", "released", "repeated"] {
-                m.entry(k).or_insert(json!({}));
-            }
-            // Fill each missing mouse field, so hand-written and older input
-            // files have the same shape as a live run.
-            let mouse = m.entry("mouse").or_insert(json!({}));
-            if let Value::Object(mm) = mouse {
-                for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
-                    ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0))]
-                {
-                    mm.entry(k).or_insert(v);
-                }
-            }
-            m.entry("text").or_insert(json!(""));
-            m.entry("pads").or_insert(json!([]));
-        }
+        fill_input(&mut input, dt, game.tick);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             size = s; // a resizable game renders at the size its input saw
         }
