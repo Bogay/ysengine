@@ -157,6 +157,9 @@ pub struct Gpu {
     /// Uploaded meshes, and the id (or why not) for each name asked for.
     meshes: Vec<GpuMesh>,
     mesh_names: HashMap<String, Result<u32, String>>,
+    /// Physical pixels per logical pixel in the last frame drawn, so picking
+    /// lays out TTF text at the size already cached.
+    last_scale: f32,
 }
 
 struct Three {
@@ -170,6 +173,8 @@ struct GpuMesh {
     /// None for a mesh without triangles.
     buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     count: u32,
+    /// Model-space (min, max), for picking.
+    bounds: ([f32; 3], [f32; 3]),
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
@@ -441,6 +446,7 @@ impl Gpu {
             three: None,
             meshes: Vec::new(),
             mesh_names: HashMap::new(),
+            last_scale: 1.0,
         };
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
@@ -551,6 +557,7 @@ impl Gpu {
         let mut problems = Vec::new();
         let [_, _, vw, vh] = viewport(target_size, logical, self.scaling);
         let scale = vw / logical.0.max(1) as f32;
+        self.last_scale = scale;
         let (scene, posts, scene3d) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
@@ -609,6 +616,13 @@ impl Gpu {
         }
         self.scaling = saved;
         problems
+    }
+
+    /// Answer `pick` effects against `view` drawn at `logical` size: which
+    /// ids are under each point (see draw::pick_view). Needs no GPU work.
+    pub fn pick(&mut self, view: &[serde_json::Value], logical: (u32, u32), picks: &[serde_json::Value]) -> serde_json::Value {
+        let scale = self.last_scale;
+        draw::pick_view(self, view, scale, logical, picks)
     }
 
     /// Two offscreen frames of `size` pixels for post passes.
@@ -1102,6 +1116,10 @@ impl Textures for Gpu {
         self.shader_names.get(name).cloned()
     }
 
+    fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
+        self.meshes.get(mesh as usize).map(|m| m.bounds)
+    }
+
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
         use crate::mesh;
         if let Some(r) = self.mesh_names.get(name) {
@@ -1153,7 +1171,7 @@ impl Textures for Gpu {
                     }),
                 )
             });
-            self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32 });
+            self.meshes.push(GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds() });
             (self.meshes.len() - 1) as u32
         });
         if let Err(e) = &r {

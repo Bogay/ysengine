@@ -89,6 +89,21 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
     keep
 }
 
+/// Answer the last update's `pick` effects (see draw::pick_view) as
+/// input.picks, against the view as drawn at `logical` size. An input that
+/// already has picks (a replay) keeps them. Online games (and their
+/// replays) get no picks: each machine's view and mouse differ, so an answer
+/// in the shared input would desync the players.
+fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value) {
+    if game.picks.is_empty() || !game.net.is_null() || input.get("picks").is_some() || !input.is_object() {
+        return;
+    }
+    input["picks"] = match gpu {
+        Some(g) => g.pick(&game.view, logical, &game.picks),
+        None => draw::pick_view(&mut draw::NoTextures, &game.view, 1.0, logical, &game.picks),
+    };
+}
+
 fn set_fullscreen(w: &Window, on: bool) {
     w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
 }
@@ -371,7 +386,9 @@ impl App {
         }
     }
 
-    fn tick_once(&mut self, input: Value) {
+    fn tick_once(&mut self, mut input: Value) {
+        let logical = self.logical();
+        answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input);
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
         }
@@ -550,9 +567,9 @@ impl App {
             return;
         }
         if rate == 0 {
-            // Turn-based: one update per input event.
+            // Turn-based: one update per input event, and one to answer picks.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            if self.input.has_edge() || lobby_moved || self.game.has_scene_edit() {
+            if self.input.has_edge() || lobby_moved || self.game.has_scene_edit() || !self.game.picks.is_empty() {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
@@ -1193,6 +1210,7 @@ fn shot(args: Args) -> Result<()> {
         }
         let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
         fill_input(&mut input, dt, game.tick);
+        answer_picks(&game, Some(&mut gpu), size, &mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             size = s; // a resizable game renders at the size its input saw
         }

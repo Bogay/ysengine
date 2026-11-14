@@ -1,0 +1,17 @@
+# Tests for 32-pick.ys.
+
+pick-test-in =:: {"picks": {"pick": ["a", "b"], "hover": []}, "mouse": {"x": 3, "y": 4}}
+
+=>: check(
+  expect("pick-at" pick-at(10 20) {"pick" [10 20] "tag" "pick"})
+  expect("pick-at tag" pick-at(1 2 "hover") {"pick" [1 2] "tag" "hover"})
+  expect("pick-mouse" pick-mouse(pick-test-in "hover") {"pick" [3 4] "tag" "hover"})
+  expect("pick-mouse without a mouse" pick-mouse({}) {"pick" [0 0] "tag" "pick"})
+  expect("picked" picked(pick-test-in) ["a" "b"])
+  expect("picked nothing there" picked(pick-test-in "hover") [])
+  expect("picked unanswered" picked(pick-test-in "other") nil)
+  expect("picked no picks" picked({}) nil)
+  expect("picked-top" picked-top(pick-test-in) "a")
+  expect("picked-top empty" picked-top(pick-test-in "hover") nil)
+  expect("fx with a pick" fx({"a" 1} pick-at(1 2))
+    {"__state" {"a" 1} "__fx" [{"pick" [1 2] "tag" "pick"}]}))

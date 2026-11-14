@@ -1,0 +1,57 @@
+!ys-0
+
+# PICKING: draw commands with an `id`, and the `pick` effect that asks which
+# ids are under a point. Move the mouse to see what is under it (topmost
+# first); click to select. The 3D cubes are picked by their bounding boxes
+# projected through the camera.
+
+W =: 640
+H =: 360
+
+defn config()::
+  title: Picking
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#14161f'
+
+defn init(env)::
+  tick: 0
+  under: []
+  hover: null
+  selected: null
+
+defn update(s in):
+  under =: picked(in "hover")
+  s =: merge(s {"tick" inc(s.tick)} if(nil?(under) {} {"under" under "hover" first(under)}))
+  s =: if(in.mouse.pressed assoc(s "selected" s.hover) s)
+  # Ask again every update: the answer comes with the next input.
+  fx: s pick-mouse(in "hover")
+
+# Hovered ids light up, the selected one turns orange.
+defn col(s id base):
+  =>: if((s.selected == id) "#ff9f43" if((s.hover == id) "#ffffff" base))
+
+defn label(s):
+  =>: str("under the mouse, top first\n  " if(empty?(s.under) "nothing" clojure::string/join(" > " s.under))
+    "\nselected\n  " or(s.selected "nothing (click something)"))
+
+defn view(s):
+  turn =: s.tick * 0.03
+  =>: vector(
+    {"rect" [20 20 280 320] "color" col(s "panel" "#232838") "id" "panel"}
+    {"rect" [50 50 90 60] "color" col(s "box" "#4b7bec") "id" "box"}
+    {"rect" [160 50 90 60] "rot" 0.5 "color" col(s "tilted" "#20bf6b") "id" "tilted"}
+    {"circle" [95 170 35] "color" col(s "ball" "#eb3b5a") "id" "ball"}
+    {"circle" [205 170 35] "fill" false "line" 4 "color" col(s "ring" "#f7b731") "id" "ring"}
+    {"line" [50 240 270 270] "width" 6 "color" col(s "wire" "#a55eea") "id" "wire"}
+    {"poly" [[60 320] [110 280] [140 320]] "color" col(s "tri" "#45aaf2") "id" "tri"}
+    {"text" "a label" "x" 160 "y" 290 "size" 2 "color" col(s "label" "#d1d8e0") "id" "label"}
+    {"group" [{"rect" [-50 -6 100 12] "color" col(s "arm-a" "#fd9644") "id" "arm-a"}
+              {"rect" [-6 -50 12 100] "color" col(s "arm-b" "#fc5c65") "id" "arm-b"}]
+     "x" 400 "y" 270 "rot" turn "id" "spinner"}
+    {"camera3d" [0 1.5 6] "target" [0 0 0] "fov" 50}
+    {"light3d" [-0.4 -1 -0.6]}
+    {"mesh" "cube" "pos" [1.2 0.6 -1] "rot" [0 turn 0] "color" col(s "cube-near" "#26de81") "id" "cube-near"}
+    {"mesh" "cube" "pos" [2.6 0.6 -3] "rot" [turn 0 0] "scale" 1.4 "color" col(s "cube-far" "#4b7bec") "id" "cube-far"}
+    {"text" label(s) "x" 330 "y" 16 "size" 1.25 "color" "#d1d8e0"})

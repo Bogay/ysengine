@@ -129,6 +129,7 @@ export class Game {
     this.lobby = null;        // the relay's lobby: see openLobby()
     this.lobbyEnv = null;     // env.lobby for init
     this.lastLobby = null;    // the last input.lobby, for turn-based games
+    this.picks = [];          // the last update's pick effects, answered in the next input
   }
 
   async init() {
@@ -277,6 +278,7 @@ export class Game {
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     this.physics?.reset();
     this.physicsFx = [];
+    this.picks = [];
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -319,6 +321,9 @@ export class Game {
     this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
     for (const fx of d.fx || []) {
       if (typeof fx.physics === 'string') this.physicsFx.push(fx);
+      // Picks from update are answered in the next input (as on the desktop,
+      // not from init).
+      else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
       else this.effect(fx);
     }
   }
@@ -473,9 +478,29 @@ export class Game {
     return input;
   }
 
+  /** Answer the last update's pick effects as input.picks: which draw ids
+   *  are under each point, topmost first. The wgpu renderer runs the
+   *  desktop's code (src/draw.rs); Canvas 2D has its own copy (pick2d). */
+  answerPicks(input) {
+    if (!this.picks.length) return;
+    const picks = this.picks;
+    this.picks = [];
+    if (this.renderer) {
+      const { width, height } = this.logical();
+      try {
+        input.picks = JSON.parse(this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
+        return;
+      } catch (e) {
+        this.log(`pick: ${e.message ?? e}`);
+      }
+    }
+    input.picks = answerPicks(this.idShapes(), picks);
+  }
+
   async update(dt) {
     if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
+    this.answerPicks(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -676,6 +701,9 @@ export class Game {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
         const input = { dt, players, tick: this.tick };
+        // Online, picks go unanswered: each machine's view and mouse differ,
+        // so an answer in the shared input would desync the players.
+        this.picks = [];
         const report = this.physics?.tick(dt);
         if (report) input.physics = JSON.parse(report);
         // A game catching up after rejoining plays no sounds from the past.
@@ -792,7 +820,7 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved)) {
+      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved || this.picks.length)) {
         await this.exclusive(() => this.update(0));
         this.render();
       }
@@ -1136,6 +1164,122 @@ export class Game {
     });
   }
 
+  /** Where the view's commands with an `id` land, bottom first, as
+   *  [{id, hull}] in logical pixels: the same shapes as Builder in
+   *  src/draw.rs makes, for Canvas 2D (which draws no 3D, so no meshes). */
+  idShapes() {
+    const out = [];
+    const top = (cmd, m) => {
+      if (!cmd || typeof cmd !== 'object') return [];
+      const id = typeof cmd.id === 'string' ? cmd.id : null;
+      const slot = id == null ? -1 : out.push(null) - 1;   // a group comes below its children
+      let pts = [];
+      try { pts = this.cmdPoints(cmd, m, top); } catch { pts = []; }
+      if (slot >= 0) out[slot] = { id, hull: convexHull(pts) };
+      return pts;
+    };
+    for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0]);
+    return out.filter((s) => s.hull.length);
+  }
+
+  /** The points a command draws (after the transform m), as src/draw.rs;
+   *  a group's children go through `top`, which records their ids. */
+  cmdPoints(cmd, m, top) {
+    const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+    const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(ap);
+    const quad = (a, b, w) => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const len = Math.max(Math.hypot(dx, dy), 1e-6);
+      const [nx, ny] = [-dy / len * w / 2, dx / len * w / 2];
+      return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
+    };
+    const outline = (pts, w) => pts.flatMap((p, i) => quad(p, pts[(i + 1) % pts.length], w));
+    const pivoted = ([ax, ay], [w, h], [px, py], rot) => {
+      const [s, c] = [Math.sin(rot), Math.cos(rot)];
+      const [l, t] = [-px * w, -py * h];
+      return [[l, t], [l + w, t], [l + w, t + h], [l, t + h]].map(([dx, dy]) => [ax + dx * c - dy * s, ay + dx * s + dy * c]);
+    };
+    const fill = cmd.fill ?? true;
+    const lw = cmd.line ?? 2;
+    const rot = cmd.rot ?? 0;
+    if ('group' in cmd) {
+      if (!Array.isArray(cmd.group)) return [];
+      const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
+      const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
+      const [s, c] = [Math.sin(rot), Math.cos(rot)];
+      const [a, b, cc, d] = [c * sx, s * sx, -s * sy, c * sy];
+      const [tx, ty] = [(cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy];
+      const g = [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)];
+      const mm = [m[0] * g[0] + m[2] * g[1], m[1] * g[0] + m[3] * g[1], m[0] * g[2] + m[2] * g[3],
+        m[1] * g[2] + m[3] * g[3], m[0] * g[4] + m[2] * g[5] + m[4], m[1] * g[4] + m[3] * g[5] + m[5]];
+      return cmd.group.flatMap((c) => top(c, mm));
+    }
+    if (cmd.rect) {
+      const [x, y, w, h] = cmd.rect;
+      const pts = pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot);
+      return (fill ? pts : outline(pts, lw)).map(ap);
+    }
+    if (cmd.circle) {
+      const [x, y, r] = cmd.circle;
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      const n = Math.min(64, Math.max(12, Math.trunc(r * k * 0.8)));
+      const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
+      return (fill ? pts : outline(pts, lw)).map(ap);
+    }
+    if (cmd.line) {
+      const [x1, y1, x2, y2] = cmd.line;
+      return quad([x1, y1], [x2, y2], cmd.width ?? 2).map(ap);
+    }
+    if (cmd.poly) {
+      const pts = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
+      if (pts.length < 2) return [];
+      return (fill && pts.length >= 3 ? pts : outline(pts, lw)).map(ap);
+    }
+    if ('text' in cmd) {
+      const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
+      const lines = s.split('\n');
+      let [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
+      let width, height;
+      if (cmd.font != null) {
+        const f = this.fonts.get(String(cmd.font));
+        if (!f) return [];
+        const size = cmd.size ?? 16;
+        width = Math.max(...lines.map((l) => [...l].reduce((w, c) => w + (f.adv[c] ?? f.missing) * size, 0)));
+        height = lines.length * f.line * size;
+      } else {
+        const g = 8 * (cmd.size ?? 2);
+        width = Math.max(...lines.map((l) => [...l].length)) * g;
+        height = g * (1 + 1.25 * (lines.length - 1));
+      }
+      if (cmd.align === 'center') x -= width / 2;
+      else if (cmd.align === 'right') x -= width;
+      return box(x, y, width, height);
+    }
+    if (cmd.tilemap) {
+      if (!this.sprite(cmd.sheet) || !Array.isArray(cmd.tilemap)) return [];
+      const pair = (v) => (Array.isArray(v) ? v : v == null ? null : [v, v]);
+      const cell = pair(cmd.size) ?? pair(cmd.tile);
+      if (!cell) return [];
+      const cols = Math.max(0, ...cmd.tilemap.map((r) => (Array.isArray(r) ? r.length : 0)));
+      return box(cmd.x ?? 0, cmd.y ?? 0, cols * cell[0], cmd.tilemap.length * cell[1]);
+    }
+    if (cmd.sprite) {
+      const img = this.sprite(cmd.sprite);
+      if (!img) return [];
+      let region = { rect: [0, 0, img.naturalWidth, img.naturalHeight], pivot: null };
+      if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
+      if (!region) return [];
+      const [w, h] = [cmd.w ?? region.rect[2], cmd.h ?? region.rect[3]];
+      const [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
+      const pivot = cmd.pivot ?? region.pivot;
+      if (!pivot) return pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot).map(ap);
+      const px = cmd['flip-x'] ? 1 - pivot[0] : pivot[0];
+      const py = cmd['flip-y'] ? 1 - pivot[1] : pivot[1];
+      return pivoted([x, y], [w, h], [px, py], rot).map(ap);
+    }
+    return [];
+  }
+
   overlay(msg) {
     const { ctx, canvas } = this;
     ctx.fillStyle = 'rgba(20,0,0,0.85)';
@@ -1149,6 +1293,59 @@ export class Game {
 }
 
 const fontFamily = (name) => `gay-font-${name}`;
+
+// Picking, the same as src/draw.rs: convex hulls of what each id drew.
+export function convexHull(pts) {
+  pts = pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const hull = [];
+  for (const seq of [pts, [...pts].reverse()]) {
+    const start = hull.length;
+    for (const p of seq) {
+      while (hull.length >= start + 2 && cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) hull.pop();
+      hull.push(p);
+    }
+    hull.pop();
+  }
+  return hull;
+}
+
+export function hullContains(hull, [px, py]) {
+  const near = (a, b) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((px - a[0]) * dx + (py - a[1]) * dy) / len2)) : 0;
+    return (a[0] + t * dx - px) ** 2 + (a[1] + t * dy - py) ** 2 <= 0.25;
+  };
+  if (hull.length === 0) return false;
+  if (hull.length === 1) return near(hull[0], hull[0]);
+  if (hull.length === 2) return near(hull[0], hull[1]);
+  return hull.every((a, i) => {
+    const b = hull[(i + 1) % hull.length];
+    return (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]) >= -1e-3;
+  });
+}
+
+/** {tag: [id ...]} for pick effects, topmost first, each id once. */
+export function answerPicks(shapes, picks) {
+  const out = {};
+  for (const e of picks) {
+    const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
+    const ids = [];
+    const p = e.pick;
+    if (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number')) {
+      for (let i = shapes.length - 1; i >= 0; i--) {
+        const s = shapes[i];
+        if (!ids.includes(s.id) && hullContains(s.hull, p)) ids.push(s.id);
+      }
+    }
+    out[tag] = ids;
+  }
+  return out;
+}
 
 // Per-em metrics in the shape src/fonts.rs gives the prelude, read from the
 // font file the way ab_glyph reads it: vertical metrics from hhea (or OS/2
