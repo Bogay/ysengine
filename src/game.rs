@@ -467,6 +467,10 @@ mod tests {
                 continue;
             }
             for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                // Skip comments: whole-line ones and the tail after " #".
+                if line.trim_start().starts_with('#') {
+                    continue;
+                }
                 let code = line.split(" #").next().unwrap_or("");
                 assert!(!code.contains("Math/"), "{name}:{}: use clojure::math/ instead of Math/", n + 1);
             }
