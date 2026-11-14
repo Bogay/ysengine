@@ -27,6 +27,8 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
     ("net.js", include_str!("../web/net.js")),
+    ("fs.js", include_str!("../web/fs.js")),
+    ("yaml-out.js", include_str!("../web/yaml-out.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];

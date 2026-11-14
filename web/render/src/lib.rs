@@ -17,6 +17,8 @@ mod mesh;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
+#[path = "../../../src/yaml_out.rs"]
+mod yaml_out;
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -47,6 +49,21 @@ impl gpu::Assets for WebAssets {
             }
         }
     }
+}
+
+/// The engine's YAML writer (src/yaml_out.rs) for `fs` write effects, so
+/// the browser writes the same bytes as the desktop. Takes and gives text.
+#[wasm_bindgen(js_name = yamlDump)]
+pub fn yaml_dump(json: &str) -> Result<String, JsError> {
+    let v: Value = serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(yaml_out::to_yaml(&v))
+}
+
+/// The same for JSON (src/yaml_out.rs's indented JSON).
+#[wasm_bindgen(js_name = jsonDump)]
+pub fn json_dump(json: &str) -> Result<String, JsError> {
+    let v: Value = serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(yaml_out::to_json(&v))
 }
 
 #[wasm_bindgen]

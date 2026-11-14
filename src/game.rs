@@ -3,7 +3,8 @@
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom)
-//!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data")
+//!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data",
+//!                                             "scenes", "prefabs"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -128,6 +129,15 @@ pub struct Game {
     /// The last update's `pick` effects, answered in the next input as
     /// input.picks (see `answer_picks` in main.rs and draw::pick_view).
     pub picks: Vec<Value>,
+    /// The folder `fs` effects work in (see src/files.rs). Read-only until
+    /// `run` or `edit` makes it writable.
+    pub files: crate::files::Files,
+    /// The last update's (or init's) `fs` effects, answered in the next
+    /// input as input.fs (see `answer_fs`).
+    pub fs_requests: Vec<Value>,
+    /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
+    /// env.edit. Null otherwise.
+    pub edit: Value,
 }
 
 impl Game {
@@ -137,9 +147,31 @@ impl Game {
 
     /// Open a game for online play: init sees `net` as env.net.
     pub fn open_net(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
+        let mut game = Game::new(dir, seed, saves, net)?;
+        game.load_source().context("loading game")?;
+        if game.error.is_none() {
+            game.start();
+        }
+        Ok(game)
+    }
+
+    /// Open the editor game in `dir` for `gay-engine edit <root>`: its `fs`
+    /// effects work in `root` (writable), and init sees env.edit.
+    pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
+        let mut game = Game::new(dir, seed, saves, Value::Null)?;
+        game.files = crate::files::Files::new(root, crate::files::Access::Write);
+        game.edit = json!({ "dir": root.to_string_lossy() });
+        game.load_source().context("loading the editor")?;
+        if game.error.is_none() {
+            game.start();
+        }
+        Ok(game)
+    }
+
+    fn new(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
         let ys = Ys::open()?;
         let main_path = dir.join("main.ys");
-        let mut game = Game {
+        let game = Game {
             ys,
             dir: dir.to_path_buf(),
             main_path,
@@ -168,11 +200,10 @@ impl Game {
             physics: Physics::default(),
             physics_history: physics::History::default(),
             picks: Vec::new(),
+            files: crate::files::Files::new(dir, crate::files::Access::Read),
+            fs_requests: Vec::new(),
+            edit: Value::Null,
         };
-        game.load_source().context("loading game")?;
-        if game.error.is_none() {
-            game.start();
-        }
         Ok(game)
     }
 
@@ -259,14 +290,20 @@ impl Game {
         if !self.lobby.is_null() {
             env["lobby"] = self.lobby.clone();
         }
+        if !self.edit.is_null() {
+            env["edit"] = self.edit.clone();
+        }
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         self.physics.reset();
         self.picks.clear();
+        self.fs_requests.clear();
         match self.run_step(&src, "init") {
-            // Only save and physics effects are honoured from init (the web
-            // build applies all of them; saves and physics must match so
-            // both keep the same slots and the same world).
+            // Only save, physics and fs effects are honoured from init (the
+            // web build applies all of them; saves and physics must match so
+            // both keep the same slots and the same world). fs requests are
+            // answered in the first update's input.
             Ok(fx) => {
+                let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
                 self.apply_physics(&fx);
             }
@@ -297,13 +334,16 @@ impl Game {
             None => format!("engine-tick({arg})"),
         };
         let src = format!("!ys-0\nengine-input =:: {input}\n{bind}=>: {call}\n");
-        // This input answered the last update's picks.
+        // This input answered the last update's picks and fs requests (or,
+        // online, they go unanswered: see answer_fs).
         self.picks.clear();
+        self.fs_requests.clear();
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
+                let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
                 let pfx = self.apply_physics(&fx);
                 if let Some(id) = keep {
@@ -319,6 +359,35 @@ impl Game {
                 self.error = Some(e.0);
                 Vec::new()
             }
+        }
+    }
+
+    /// Keep the `fs` effects among fx for the next input; returns the rest.
+    fn take_fs(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::files::is_effect);
+        if !reqs.is_empty() && !self.net.is_null() {
+            eprintln!("[fs] files are off in online games: {} request(s) dropped", reqs.len());
+            return rest;
+        }
+        self.fs_requests = reqs;
+        rest
+    }
+
+    /// Are `fs` requests waiting for the next input?
+    pub fn has_fs_requests(&self) -> bool {
+        !self.fs_requests.is_empty()
+    }
+
+    /// Answer the waiting `fs` requests as input.fs. An input that already
+    /// has fs (a replay) keeps its recorded answers: replays never touch
+    /// the files again.
+    pub fn answer_fs(&mut self, input: &mut Value) {
+        if self.fs_requests.is_empty() || !input.is_object() {
+            return;
+        }
+        let reqs = std::mem::take(&mut self.fs_requests);
+        if input.get("fs").is_none() {
+            input["fs"] = self.files.answer(&reqs);
         }
     }
 
@@ -552,6 +621,7 @@ impl Game {
     pub fn restore(&mut self, kept: u64, tick: u64) {
         self.tick = tick;
         self.picks.clear();
+        self.fs_requests.clear();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }
@@ -802,6 +872,60 @@ mod tests {
         assert_eq!(game.state()["hover"], "ball");
         game.start();
         assert!(game.picks.is_empty());
+    }
+
+    /// fs requests (from init too) wait for the next input, which answers
+    /// them in input.fs; a recorded answer is kept and the files are not
+    /// touched again; read-only folders refuse writes.
+    #[test]
+    fn fs_requests_are_answered_in_the_next_input() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/files");
+        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scenes")).unwrap();
+        std::fs::write(root.join("notes.txt"), "x").unwrap();
+        let mut game = Game::open_edit(&src, &root, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["edit"], json!({"dir": root.to_string_lossy()}));
+        assert!(game.has_fs_requests(), "init's fs-list waits");
+        let input = |pressed: &str| json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {pressed: true}, "released": {}});
+        let mut i = input("w");
+        game.answer_fs(&mut i);
+        assert_eq!(i["fs"]["ls"]["entries"].as_array().unwrap().len(), 2);
+        game.update(&i);
+        assert_eq!(game.state()["listed"], json!(["notes.txt", "scenes"]));
+        assert!(game.has_fs_requests(), "the write waits for the next input");
+        let mut i = input("r");
+        game.answer_fs(&mut i);
+        assert_eq!(i["fs"], json!({"w": {"ok": true}}));
+        assert_eq!(std::fs::read_to_string(root.join("scenes/new.yaml")).unwrap(), "id: a\npos: [1, 2]\n");
+        game.update(&i);
+        assert_eq!(game.state()["wrote"], true);
+        // A replayed input keeps its recorded answer.
+        let mut i = input("");
+        i["fs"] = json!({"r": {"data": "recorded"}});
+        game.answer_fs(&mut i);
+        assert_eq!(i["fs"], json!({"r": {"data": "recorded"}}));
+        game.update(&i);
+        assert_eq!(game.state()["read"], "recorded");
+        // Read-only (replay, shot): writes fail and nothing is written.
+        std::fs::remove_file(root.join("scenes/new.yaml")).unwrap();
+        game.files.access = crate::files::Access::Read;
+        game.update(&input("w"));
+        let mut i = input("");
+        game.answer_fs(&mut i);
+        assert!(i["fs"]["w"]["error"].is_string(), "{i}");
+        assert!(!root.join("scenes/new.yaml").exists());
+        // Online games drop fs requests.
+        game.net = json!({"me": 0, "players": 2});
+        game.update(&input("w"));
+        assert!(!game.has_fs_requests());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Floats come back from YS with every bit. serde_json's default float

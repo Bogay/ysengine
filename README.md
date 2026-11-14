@@ -45,6 +45,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
+| `gay-engine edit <dir> [--editor DIR]` | Open the scene editor on the folder `<dir>` (for now a stub that browses its files). `--editor` runs the editor game from DIR instead of the built-in one. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
@@ -206,6 +207,8 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 - `data`: every `data/<name>.json` in the game folder, `{name: data}`.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
+- `edit`: only for the editor game under `gay-engine edit <dir>`: `{"dir" "<dir>"}`,
+  the folder its [fs](docs/prelude/fs.md) effects work in.
 
 It returns the initial state: any JSON-able data (maps, vectors, strings,
 numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
@@ -302,6 +305,7 @@ repeat, typed text or wheel turn.
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"quit" true}` | exit |
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` in
@@ -583,6 +587,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
+- [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)

@@ -1,0 +1,22 @@
+!ys-0
+
+# A game that lists its folder at init and writes a scene on update: for
+# the fs tests in src/game.rs.
+
+defn config():: {tick-rate: 0}
+
+defn init(env):
+  s =: hash-map("listed" nil "wrote" nil "read" nil "edit" get(env "edit"))
+  fx: s fs-list("ls")
+
+defn update(s in):
+  s =: merge(s
+    if(fs-answer(in "ls") {"listed" map(\(get(_1 "name")) fs-entries(in "ls"))} {})
+    if(fs-answer(in "w") {"wrote" fs-ok?(in "w")} {})
+    if(fs-answer(in "r") {"read" fs-data(in "r")} {}))
+  cond:
+    get-in(in ["pressed" "w"]): fx(s fs-write("w" "scenes/new.yaml" {"id" "a" "pos" [1.0 2]}))
+    get-in(in ["pressed" "r"]): fx(s fs-read("r" "scenes/new.yaml"))
+    else: s
+
+defn view(s): vector()

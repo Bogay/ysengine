@@ -8,6 +8,8 @@
 import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
+import { MemoryFolder, ServerFolder } from './fs.js';
+import { toJson, toYaml } from './yaml-out.js';
 
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
@@ -93,7 +95,7 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto' }) {
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null }) {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer });
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
     // size scaled up by the browser. "auto" picks the screen's unless the
@@ -130,6 +132,8 @@ export class Game {
     this.lobbyEnv = null;     // env.lobby for init
     this.lastLobby = null;    // the last input.lobby, for turn-based games
     this.picks = [];          // the last update's pick effects, answered in the next input
+    this.fsRequests = [];     // the last update's (or init's) fs effects, answered in the next input
+    this.folder = folder;     // where fs effects work (see fs.js); found on first use
   }
 
   async init() {
@@ -162,6 +166,7 @@ export class Game {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
       const got = r.ok ? await r.json() : none;
+      this.sceneTexts = got.yaml ?? null;   // for the in-memory folder (see fs.js)
       if (!got.yaml) {
         this.scenes = { ...none, ...got };
         return;
@@ -226,6 +231,7 @@ export class Game {
   load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
 
   async loadNow(text, { keepState = true } = {}) {
+    this.sourceText = text;
     const body = text.replace(/^﻿?\s*!ys[^\n]*\n/, '');
     const offset = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
     const t0 = performance.now();
@@ -279,6 +285,7 @@ export class Game {
     this.physics?.reset();
     this.physicsFx = [];
     this.picks = [];
+    this.fsRequests = [];
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -324,6 +331,8 @@ export class Game {
       // Picks from update are answered in the next input (as on the desktop,
       // not from init).
       else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
+      // fs requests, from init too, are answered in the next input.
+      else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
       else this.effect(fx);
     }
   }
@@ -497,10 +506,55 @@ export class Game {
     input.picks = answerPicks(this.idShapes(), picks);
   }
 
+  /** Where fs effects work: the folder given to the constructor or to
+   *  useFolder, else the game's folder through serve.py, else the game's
+   *  files in memory. */
+  async getFolder() {
+    if (!this.folder) {
+      this.folder = await ServerFolder.probe(this.gameUrl);
+      if (!this.folder) {
+        this.folder = new MemoryFolder(this.memoryFiles());
+        this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
+      }
+    }
+    return this.folder;
+  }
+
+  /** fs effects work in this folder from now on (see fs.js). */
+  useFolder(folder) { this.folder = folder; }
+
+  /** The game's files as the page has them, for an in-memory folder. */
+  memoryFiles() {
+    const files = {};
+    if (this.sourceText != null) files['main.ys'] = this.sourceText;
+    for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
+    for (const kind of ['scenes', 'prefabs']) {
+      for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
+        files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
+      }
+    }
+    return files;
+  }
+
+  /** Answer the last update's fs requests as input.fs. The update waits
+   *  for them, so the answer comes with the very next input, as on the
+   *  desktop. */
+  async answerFs(input) {
+    if (!this.fsRequests.length) return;
+    const reqs = this.fsRequests;
+    this.fsRequests = [];
+    try {
+      input.fs = await (await this.getFolder()).answer(reqs);
+    } catch (e) {
+      input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
+    }
+  }
+
   async update(dt) {
     if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
     this.answerPicks(input);
+    await this.answerFs(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -704,6 +758,10 @@ export class Game {
         // Online, picks go unanswered: each machine's view and mouse differ,
         // so an answer in the shared input would desync the players.
         this.picks = [];
+        if (this.fsRequests.length) {
+          this.log(`fs: files are off in online games: ${this.fsRequests.length} request(s) dropped`);
+          this.fsRequests = [];
+        }
         const report = this.physics?.tick(dt);
         if (report) input.physics = JSON.parse(report);
         // A game catching up after rejoining plays no sounds from the past.
@@ -820,7 +878,7 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved || this.picks.length)) {
+      } else if (rate === 0 && (this.pollPads(), this.hasEdge() || lobbyMoved || this.picks.length || this.fsRequests.length)) {
         await this.exclusive(() => this.update(0));
         this.render();
       }

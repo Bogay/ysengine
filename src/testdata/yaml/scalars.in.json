@@ -1,0 +1,9 @@
+{"empty": "", "yes": "yes", "no-word": "no", "null-word": "null", "tilde": "~", "num-text": "12", "date": "2026-11-14",
+ "float-text": "1.5", "plus": "+1", "dot": ".5", "hash": "#fff", "colon": "a: b", "colon-end": "end:", "mid-hash": "a #b",
+ "comma": "a, b", "quote": "it's", "dquote": "say \"hi\"", "newline": "two\nlines", "tab": "a\tb", "ctrl": "bell\u0007",
+ "lead-space": " x", "trail-space": "x ", "unicode": "日本語 ünï", "star": "*ref", "bang": "!tag", "dash": "-x", "q": "?x",
+ "pct": "%x", "at": "@x", "tick": "`x", "pipe": "|x", "gt": ">x", "amp": "&x", "brace": "{x}", "true": true, "false": false,
+ "nothing": null, "int": 7, "neg": -3, "big": 12345678901234, "half": 0.5, "whole": 2.0, "tiny": 1e-7, "small": 0.000001,
+ "huge": 1e21, "ugly": 0.30000000000000004, "flow": ["a b", "a,b", "a:b", "[x]", "", "yes", 1, null],
+ "flowmap": {"k,1": "v", "k": "v:w", "z": true}, "1": "numeric key", "id": "first", "name": "second", "": "empty key",
+ "Zed": 1, "émile": 2, "a": 3}
