@@ -1,0 +1,4 @@
+# One plank of the hanging bridge; joints link them.
+body: {shape: box, size: [20, 6], density: 0.002, friction: 0.9}
+look: {rect: [20, 6], color: '#b07a45'}
+tags: [plank]

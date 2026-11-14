@@ -10,8 +10,6 @@
 W =: 640
 H =: 360
 HELP =:: 'arrows: run   space: jump   click: drop   right click: blast   r: reset'
-STONE =:: '#3a4157'
-WOOD =:: '#b07a45'
 HERO =:: '#f0e6d2'
 
 defn config()::
@@ -21,81 +19,17 @@ defn config()::
   tick-rate: 60
   background: '#14161f'
 
-# --- the level. Each body is [id options look]: the options go to
-# phys-add, and the look (kept in the state) says how to draw it.
+# --- the level lives in scenes/level.yaml (with prefabs/*.yaml): every
+# body, its look and the joints. scene-spawn adds the bodies and joints;
+# saving the file while the game runs moves them (scene-edited, prelude).
 
-defn look(kind color dyn more):
-  merge: more hash-map("kind" kind "color" color "dyn" dyn)
-
-defn fixed-box(id x y w h):
-  vector: id hash-map("type" "fixed" "pos" vector(x y) "shape" "box" "size" vector(w h)) look("box" STONE false {"w" w "h" h})
-
-defn crate-opts(x y size)::
-  pos:: vector(x y)
-  shape: box
-  size:: vector(size size)
-  density: 0.002
-  friction: 0.7
-
-defn crate(id x y size):
-  vector: id crate-opts(x y size) look("box" WOOD true {"w" size "h" size})
-
-defn ball-opts(x y r)::
-  pos:: vector(x y)
-  shape: ball
-  radius:: r
-  density: 0.002
-  restitution: 0.5
-
-defn ball(id x y r color):
-  vector: id ball-opts(x y r) look("ball" color true {"r" r})
-
-defn plank-opts(i)::
-  pos:: vector((250 + (20 * i)) 262)
-  shape: box
-  size: [20, 6]
-  density: 0.002
-  friction: 0.9
-
-defn plank(i):
-  vector: str("plank" i) plank-opts(i) look("box" WOOD true {"w" 20 "h" 6})
-
-RAMP =:: [[-60, 0], [60, 0], [60, -40]]
-
-defn level-bodies():
-  walls =: vector(fixed-box("floor" (W / 2) 350 W 20) fixed-box("wall-l" 5 (H / 2) 10 H)
-    fixed-box("wall-r" (W - 5) (H / 2) 10 H) fixed-box("ledge" 110 220 140 12)
-    fixed-box("post-a" 230 300 20 80) fixed-box("post-b" 430 300 20 80))
-  ramp =: vector("ramp" {"type" "fixed" "pos" [500 340] "shape" "poly" "points" RAMP} look("poly" STONE false {"points" RAMP}))
-  pin =: vector("pin" {"type" "fixed" "pos" [560 24] "shape" "ball" "radius" 4 "sensor" true} look("ball" STONE false {"r" 4}))
-  balls =: vector(ball("bob" 460 24 14 "#e05a6a") ball("b1" 70 200 10 "#5ab0e0")
-    ball("b2" 100 200 10 "#5ae0a0") ball("b3" 130 200 10 "#e0d05a"))
-  crates =: map(fn([i] crate(str("crate" i) 600 (327 - (26 * i)) 26)) range(4))
-  =>: concat(walls [ramp pin] balls map(plank range(9)) crates)
-
-defn link(i):
-  phys-joint: str("j" i) str("plank" i) str("plank" (i + 1)) {"anchor-a" [10 0] "anchor-b" [-10 0]}
-
-# The bridge hangs from hinges between post-a, the planks and post-b; the
-# pendulum is a hinge 100 pixels from its pin.
-defn level-joints():
-  ends =: vector(phys-joint("j-a" "post-a" "plank0" {"anchor-a" [10 -38] "anchor-b" [-10 0]})
-    phys-joint("j-b" "plank8" "post-b" {"anchor-a" [10 0] "anchor-b" [-10 -38]})
-    phys-joint("rod" "pin" "bob" {"anchor-b" [100 0]}))
-  =>: concat(ends map(link range(8)))
-
-defn level-fx():
+defn level(s env-or-state):
   world =: phys-world({"gravity" [0 900] "unit" 32})
-  hero =: phys-add("hero" {"type" "character" "pos" [60 300] "shape" "box" "size" [16 28]})
-  adds =: map(fn([b] phys-add(nth(b 0) nth(b 1))) level-bodies())
-  =>: concat([world hero] adds level-joints())
-
-defn level-looks():
-  =>: into({} map(fn([b] vector(nth(b 0) nth(b 2))) level-bodies()))
+  r =: engine-split(scene-spawn(s scene-file(env-or-state "level")))
+  apply fx: r.0 world r.1
 
 defn fresh(seed)::
   seed:: seed
-  looks:: level-looks()
   vy: 0
   next: 1
   blast: null
@@ -103,8 +37,7 @@ defn fresh(seed)::
   boom: 0
   flash: {}
 
-defn init(env):
-  apply: fx fresh(env.seed) level-fx()
+defn init(env): level(fresh(env.seed) env)
 
 # --- update
 
@@ -132,13 +65,20 @@ defn aim(s in):
     to =: vector((h.x + ((dx / d) * 500)) (h.y + ((dy / d) * 500)))
     =>: phys-ray("aim" vector(h.x h.y) to {"exclude" ["hero"]})
 
+# A dropped crate or ball: an entity like the ones in the scene file.
+defn dropped(id x y):
+  crate =: even?(id)
+  body =: if(crate {"shape" "box" "size" [22 22] "density" 0.002 "friction" 0.7}
+    {"shape" "ball" "radius" 9 "density" 0.002 "restitution" 0.5})
+  look =: if(crate {"rect" [22 22] "color" "#b07a45"} {"circle" 9 "color" "#c08ae0"})
+  =>: hash-map("id" id "pos" vector(x y) "body" body "look" look)
+
 # Click: a crate or a ball, taking turns, with a number for an id.
 defn spawn(s in):
   id =: s.next
-  m =: in.mouse
-  b =: if(even?(id) crate(id m.x m.y 22) ball(id m.x m.y 9 "#c08ae0"))
-  s2 =: merge(s {"next" (id + 1) "looks" assoc(s.looks id nth(b 2))})
-  =>: vector(s2 phys-add(id nth(b 1)))
+  e =: dropped(id in.mouse.x in.mouse.y)
+  s2 =: merge(s {"next" (id + 1) "entities" assoc(s.entities id e)})
+  =>: vector(s2 phys-add(id assoc(e.body "pos" e.pos)))
 
 # Right click asks which bodies are near; the next update kicks them away.
 defn blast-ask(s in):
@@ -155,7 +95,10 @@ defn kick(s id):
   k =: 700 * max((1 - (d / 110)) 0.2)
   =>: phys-set(id {"vel" vector((b.vx + ((dx / d) * k)) (b.vy + ((dy / d) * k)))})
 
-defn dynamic?(s id): get(get(s.looks id) "dyn")
+# Bodies without a type are dynamic (fixed walls and the hero are not).
+defn dynamic?(s id):
+  e =: scene-entity(s id)
+  =>: boolean(e && nil?(get-in(e ["body" "type"])))
 
 defn blast-kicks(s):
   if s.blast:
@@ -199,7 +142,8 @@ defn play(s in):
 
 defn update(s in):
   s =: phys-sync(s in)
-  if press?(net-input(in 0) "r"): apply(fx fresh(s.seed) level-fx()) play(s in)
+  # R starts over from the scene file as it is now (live edits included).
+  if press?(net-input(in 0) "r"): level(fresh(s.seed) s) play(s in)
 
 # --- view
 
@@ -208,25 +152,26 @@ defn turn(b p):
   sn =: clojure::math/sin(b.rot)
   =>: vector((b.x + ((p.0 * c) - (p.1 * sn))) (b.y + ((p.0 * sn) + (p.1 * c))))
 
-defn draw-ball(b lk color):
-  vector: merge(phys-circle(b lk.r) {"color" color}) merge(phys-spoke(b lk.r) {"color" "#00000060" "width" 2})
+defn draw-ball(b r color):
+  vector: merge(phys-circle(b r) {"color" color}) merge(phys-spoke(b r) {"color" "#00000060" "width" 2})
 
 # A box with a darker inset, so stacked crates read as separate.
-defn draw-box(b lk color):
-  inset =: if(lk.dyn 3 0)
-  =>: vector(merge(phys-rect(b lk.w lk.h) {"color" color})
-        merge(phys-rect(b (lk.w - (2 * inset)) (lk.h - (2 * inset))) {"color" "#00000030"}))
+defn draw-box(b w h dyn color):
+  inset =: if(dyn 3 0)
+  =>: vector(merge(phys-rect(b w h) {"color" color})
+        merge(phys-rect(b (w - (2 * inset)) (h - (2 * inset))) {"color" "#00000030"}))
 
+# An entity's look (rect, circle or poly) drawn where its body is now.
 defn draw-body(s entry):
   id =: first(entry)
-  lk =: second(entry)
+  lk =: get(second(entry) "look")
   b =: phys-body(s id)
-  color =: if(get(s.flash id) "#ffffff" lk.color)
-  when b:
+  color =: if(get(s.flash id) "#ffffff" get(lk "color"))
+  when (b && lk):
     cond:
-      (lk.kind == "box"): draw-box(b lk color)
-      (lk.kind == "ball"): draw-ball(b lk color)
-      else: vector({"poly" mapv(partial(turn b) lk.points) "color" color})
+      get(lk "rect"): draw-box(b lk.rect.0 lk.rect.1 dynamic?(s id) color)
+      get(lk "circle"): draw-ball(b lk.circle color)
+      else: vector({"poly" mapv(partial(turn b) lk.poly) "color" color})
 
 defn hero-view(s):
   h =: phys-body(s "hero")
@@ -255,4 +200,4 @@ defn view(s):
   n =: count(phys-bodies(s))
   info =: hash-map("text" str(n " bodies") "x" 16 "y" 12 "size" 1.5 "color" "#8a91a3")
   help =: hash-map("text" HELP "x" 16 "y" 34 "size" 1 "color" "#8a91a3")
-  =>: concat(rod-view(s) mapcat(partial(draw-body s) s.looks) hero-view(s) aim-view(s) boom-view(s) [info help])
+  =>: concat(rod-view(s) mapcat(partial(draw-body s) s.entities) hero-view(s) aim-view(s) boom-view(s) [info help])

@@ -1,0 +1,3 @@
+body: {shape: box, size: [26, 26], density: 0.002, friction: 0.7}
+look: {rect: [26, 26], color: '#b07a45'}
+tags: [crate]

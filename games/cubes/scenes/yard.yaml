@@ -1,0 +1,9 @@
+# The crates in the yard of games/cubes. Each one blocks the walk (box3-push)
+# and keeps gems from spawning inside it. Move one while the game runs and
+# it moves at once.
+entities:
+- {id: crate1, pos: [-3, 0.5, -2], look: {mesh: crate}, tags: [crate]}
+- {id: crate2, pos: [2.5, 0.5, -3.5], look: {mesh: crate}, tags: [crate]}
+- {id: crate3, pos: [3, 0.5, 2], look: {mesh: crate}, tags: [crate]}
+- {id: crate4, pos: [-2, 0.5, 3], look: {mesh: crate}, tags: [crate]}
+- {id: crate5, pos: [0, 0.5, -5.5], look: {mesh: crate}, tags: [crate]}
