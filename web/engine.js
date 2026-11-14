@@ -237,7 +237,7 @@ export class Game {
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net ? {} : this.saves(), data: this.data,
     };
-    if (this.net) env.net = { me: this.net.lock.me, players: this.net.lock.players };
+    if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     this.physics?.reset();
     this.physicsFx = [];
@@ -456,7 +456,7 @@ export class Game {
     const n = start.players ?? players;
     this.net = {
       client, lock: new net.Lockstep(me, n, start.delay ?? delay, net.NEUTRAL), gone: null, stalledAt: null,
-      check: new net.DesyncCheck(), desync: null,
+      check: new net.DesyncCheck(), desync: null, start,
     };
     this.seed = start.seed;
     this.log(`online: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
@@ -489,7 +489,7 @@ export class Game {
     this.lobbyEnv = this.lobby.env(room);
     this.net = {
       client, lock: new net.Lockstep(me, n, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL), gone: null, stalledAt: null, room,
-      check: new net.DesyncCheck(), desync: null,
+      check: new net.DesyncCheck(), desync: null, start,
     };
     this.seed = start.seed;
     this.log(`room ${room} started: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);

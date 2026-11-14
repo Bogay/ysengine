@@ -93,6 +93,26 @@ checks the copy in the first message. The URL's query string travels inside the
 TLS connection too, but Cloudflare may record request URLs in the Worker's logs,
 so treat anyone who can read those logs as knowing the token.
 
+### Accounts (optional)
+
+Like `gay-engine serve --jwt-key`, the relay can seat only players with a login
+token signed by a key it trusts (see [Player accounts](multiplayer.md#player-accounts)):
+
+```bash
+gay-engine token keygen                  # prints ed25519-secret:... and ed25519:...
+npx wrangler secret put JWT_KEY          # paste the ed25519:... (public) line
+```
+
+Keep the `ed25519-secret:` line wherever login tokens are issued
+(`gay-engine token new --key ...`, or a login service); the Worker never needs it.
+To also require an issuer or audience, set `JWT_ISSUER` and `JWT_AUDIENCE` as
+variables (`[vars]` in wrangler.toml) or secrets. Players add `?login=<token>` to
+the relay URL. A `JWT_KEY` that does not parse refuses everyone (and the Worker's
+log says why) rather than letting everyone in.
+
+For `wrangler dev`, put the variables in `relay/cloudflare/.dev.vars`
+(`JWT_KEY=hs256:...`), which wrangler reads instead of secrets.
+
 ### A custom domain (optional)
 
 In the Cloudflare dashboard, open the Worker, then **Settings > Domains & Routes >

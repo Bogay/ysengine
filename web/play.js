@@ -3,6 +3,7 @@
 import { Ys } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer } from './gpu.js';
+import { setLogin } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
@@ -67,6 +68,21 @@ try {
   // ?net=ws://host:7878/room plays online (see docs/multiplayer.md);
   // &players=N and &delay=N are for the first player in the room.
   const params = new URLSearchParams(location.search);
+  // ?login=<login token> signs in on a relay with accounts. It is kept for
+  // this tab (session storage) and taken out of the address bar, so it does
+  // not end up in bookmarks or shared links.
+  let login = params.get('login');
+  try {
+    if (login) sessionStorage.setItem('gay-login', login);
+    else login = sessionStorage.getItem('gay-login');
+  } catch { /* no storage: the URL's login still works */ }
+  if (login) setLogin(login);
+  if (params.has('login')) {
+    const clean = new URLSearchParams(params);
+    clean.delete('login');
+    const q = clean.toString();
+    history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+  }
   const relay = params.get('net');
   if (relay && !game.error) {
     say(`connecting to ${relay}…`);

@@ -44,6 +44,33 @@ export function tokenOf(url) {
   return q?.split('&').find((kv) => kv.startsWith('token='))?.slice(6) ?? null;
 }
 
+/** The login token for a relay with accounts (src/auth.rs): the `login`
+ *  query parameter of its URL, or else the one given to setLogin (the play
+ *  page takes it from its own ?login=). */
+let defaultLogin = null;
+export function setLogin(token) { defaultLogin = token || null; }
+export function loginOf(url) {
+  const q = url.split('?')[1]?.split('#')[0];
+  return q?.split('&').find((kv) => kv.startsWith('login='))?.slice(6) || defaultLogin;
+}
+
+/** A hello or list with the relay's token and our login token, if any. */
+function credentials(msg, url) {
+  const token = tokenOf(url);
+  if (token) msg.token = token;
+  const login = loginOf(url);
+  if (login) msg.login = login;
+  return msg;
+}
+
+/** What init sees as env.net (src/net.rs net_env): me, players, and with
+ *  accounts, every player's {id, name} from the start message. */
+export function netEnv(me, players, start) {
+  const env = { me, players };
+  if (Array.isArray(start?.accounts)) env.accounts = start.accounts;
+  return env;
+}
+
 /** One player's input as it travels: without dt and tick, and through the
  *  wire format, so every machine hands YS exactly the same values. */
 export function playerInput(input) {
@@ -205,16 +232,14 @@ export async function join(url, game, players, delay, say = () => {}) {
     ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${url}`)), { once: true });
   });
   const room = roomOf(url);
-  const hello = { type: 'hello', room, players, delay, game, version: VERSION };
-  const token = tokenOf(url);
-  if (token) hello.token = token;
-  client.send(hello);
+  client.send(credentials({ type: 'hello', room, players, delay, game, version: VERSION }, url));
   let me = null;
   for (;;) {
     const m = await client.next();
     if (m.type === 'welcome') {
       me = m.player;
-      say(`joined room ${room} as player ${me + 1} of ${m.players}; waiting for the others…`);
+      const who = m.account ? ` (${m.account.name})` : '';
+      say(`joined room ${room} as player ${me + 1} of ${m.players}${who}; waiting for the others…`);
     } else if (m.type === 'start') {
       if (me == null) throw new Error('relay: start before welcome');
       return { client, start: m, me };
@@ -265,7 +290,7 @@ function openClient(url) {
  *  effects (list, join, leave) and sees it as input.lobby. */
 export class Lobby {
   constructor(relay, game) {
-    Object.assign(this, { relay, game, lister: null, rooms: null, joining: null, error: null, notice: null, made: 0 });
+    Object.assign(this, { relay, game, lister: null, rooms: null, account: null, joining: null, error: null, notice: null, made: 0 });
   }
   shownRelay() { return this.relay.split(/[?#]/)[0].replace(/\/+$/, ''); }
   effect(fx) {
@@ -284,17 +309,12 @@ export class Lobby {
   }
   list() {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
-    const msg = { type: 'list', game: this.game, version: VERSION };
-    const token = tokenOf(this.relay);
-    if (token) msg.token = token;
-    this.lister.send(msg);
+    this.lister.send(credentials({ type: 'list', game: this.game, version: VERSION }, this.relay));
   }
   join(room, players, delay, priv, password) {
     this.leave();
     const client = openClient(roomUrl(this.relay, room));
-    const hello = { type: 'hello', room, players, delay, game: this.game, version: VERSION };
-    const token = tokenOf(this.relay);
-    if (token) hello.token = token;
+    const hello = credentials({ type: 'hello', room, players, delay, game: this.game, version: VERSION }, this.relay);
     if (priv) hello.private = true;
     if (password) hello.password = password;
     client.send(hello);
@@ -311,7 +331,11 @@ export class Lobby {
     const l = this.lister;
     if (l) {
       for (const m of l.drain()) {
-        if (m.type === 'rooms') { this.rooms = m.rooms ?? []; if (!this.joining) this.error = null; }
+        if (m.type === 'rooms') {
+          this.rooms = m.rooms ?? [];
+          this.account = m.account ?? null;
+          if (!this.joining) this.error = null;
+        }
         else if (m.type === 'error') this.error = m.message;
       }
       if (l.closed) {
@@ -339,6 +363,7 @@ export class Lobby {
   /** What the game sees as input.lobby. */
   snapshot() {
     const v = { relay: this.shownRelay(), rooms: this.rooms };
+    if (this.account) v.account = this.account;
     const j = this.joining;
     if (j) {
       Object.assign(v, { status: j.me == null ? 'joining' : 'waiting', room: j.room, players: j.players, delay: j.delay });

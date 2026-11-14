@@ -19,6 +19,7 @@
 //! game: YS Pong        # every client in a room must run the same game
 //! version: 1
 //! token: secret        # only when the relay runs with --token
+//! login: eyJhbGci...   # a login token, only on a relay with accounts
 //! ---
 //! type: input          # my input for a tick
 //! tick: 120
@@ -36,11 +37,14 @@
 //! type: welcome        # you are player 1 of 2; waiting for the others
 //! player: 1
 //! players: 2
+//! account: {id: github:42, name: Ann}   # with accounts: who you are
 //! ---
 //! type: start          # everyone is here: the shared seed and settings
 //! seed: 12345
 //! players: 2
 //! delay: 4
+//! accounts: [{id: github:7, name: Bob}, {id: github:42, name: Ann}]
+//!                      # with accounts: every player's, by number
 //! ---
 //! type: input          # another player's input, with their number
 //! player: 0
@@ -71,7 +75,13 @@
 //! ---
 //! type: rooms          # relay -> client
 //! rooms: [{room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}]
+//! account: {id: github:42, name: Ann}   # with accounts: who asked
 //! ```
+//!
+//! A relay with accounts (`serve --jwt-key`) seats only players whose
+//! `login` it can verify (src/auth.rs), and adds the accounts above; a
+//! listed room then also has `names`, the names of the players waiting in
+//! it. Without accounts, none of these appear.
 //!
 //! A game started with a relay but no room plays through `Lobby` (below).
 //!
@@ -81,7 +91,8 @@
 //! background thread holding the socket) and `Lockstep` (which inputs are
 //! here, and which tick may run next).
 
-use crate::relay::{self, Hello};
+use crate::auth::{self, Account};
+use crate::relay::{self, Gate, Hello};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -121,6 +132,33 @@ pub fn room_of(url: &str) -> String {
 pub fn token_of(url: &str) -> Option<String> {
     let query = url.split_once('?')?.1.split('#').next()?;
     query.split('&').find_map(|kv| kv.strip_prefix("token=")).map(str::to_string)
+}
+
+/// The login token to send to a relay: the `login` query parameter of its
+/// URL (`ws://host/room?login=JWT`), or else the `GAY_LOGIN` environment
+/// variable. Only relays with accounts need one; others ignore it.
+pub fn login_of(url: &str) -> Option<String> {
+    let query = url.split_once('?').and_then(|(_, q)| q.split('#').next());
+    query
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("login=")).map(str::to_string))
+        .or_else(|| std::env::var("GAY_LOGIN").ok())
+        .filter(|t| !t.is_empty())
+}
+
+/// What init sees as env.net: `{"me" n "players" n}`, plus `accounts`
+/// (`[{"id" "name"} ...]` by player number) when the relay has accounts.
+/// Every machine gets the same `accounts` from `start`.
+pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
+    let mut env = json!({"me": me, "players": players});
+    if let Some(a) = start.get("accounts").filter(|a| a.is_array()) {
+        env["accounts"] = a.clone();
+    }
+    env
+}
+
+/// Seconds since 1970, for checking login tokens.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// One player's input as it travels: the input map without `dt` and `tick`,
@@ -470,7 +508,7 @@ fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<V
 pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<(Client, Value, usize)> {
     let client = Client::connect(url)?;
     let room = room_of(url);
-    client.send(hello(&room, game, players, delay, token_of(url)));
+    client.send(hello(&room, game, players, delay, url));
     let mut me = None;
     loop {
         match client.wait() {
@@ -479,7 +517,12 @@ pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<(Client
                 Some("welcome") => {
                     let p = m.get("player").and_then(Value::as_u64).context("welcome without a player")?;
                     let n = m.get("players").and_then(Value::as_u64).unwrap_or(players as u64);
-                    println!("[net] joined room {room} as player {} of {n}; waiting for the others", p + 1);
+                    let who = m.get("account").and_then(Account::from_json).map(|a| format!(" ({})", a.name));
+                    println!(
+                        "[net] joined room {room} as player {} of {n}{}; waiting for the others",
+                        p + 1,
+                        who.unwrap_or_default()
+                    );
                     me = Some(p as usize);
                 }
                 Some("start") => {
@@ -537,6 +580,8 @@ pub struct Lobby {
     pub game: String,
     lister: Option<Client>,
     rooms: Value,
+    /// Who the relay says we are (from its `rooms` answer), with accounts.
+    account: Option<Value>,
     joining: Option<Joining>,
     error: Option<String>,
     /// Why the last online game ended, shown until the next join.
@@ -555,7 +600,7 @@ struct Joining {
 
 impl Lobby {
     pub fn new(relay: &str, game: &str) -> Lobby {
-        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, joining: None, error: None, notice: None, made: 0 }
+        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0 }
     }
 
     /// The relay URL without its token, for the game to show.
@@ -594,13 +639,16 @@ impl Lobby {
         if let Some(t) = token_of(&self.relay) {
             msg["token"] = json!(t);
         }
+        if let Some(l) = login_of(&self.relay) {
+            msg["login"] = json!(l);
+        }
         lister.send(msg);
     }
 
     /// Sit in a room (leaving any other one).
     pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str) {
         let client = Client::open(&room_url(&self.relay, room));
-        let mut h = hello(room, &self.game, players, delay, token_of(&self.relay));
+        let mut h = hello(room, &self.game, players, delay, &self.relay);
         if private {
             h["private"] = json!(true);
         }
@@ -621,6 +669,7 @@ impl Lobby {
                 match ev {
                     Event::Message(m) if m["type"] == "rooms" => {
                         self.rooms = m.get("rooms").cloned().unwrap_or(json!([]));
+                        self.account = m.get("account").cloned();
                         if self.joining.is_none() {
                             self.error = None;
                         }
@@ -677,6 +726,9 @@ impl Lobby {
     /// What the game sees as `input.lobby`.
     pub fn snapshot(&self) -> Value {
         let mut v = json!({"relay": self.shown_relay(), "rooms": self.rooms});
+        if let Some(a) = &self.account {
+            v["account"] = a.clone();
+        }
         match &self.joining {
             Some(j) => {
                 v["status"] = json!(if j.me.is_some() { "waiting" } else { "joining" });
@@ -718,12 +770,15 @@ impl Lobby {
     }
 }
 
-/// A `hello` for a room.
-fn hello(room: &str, game: &str, players: usize, delay: u64, token: Option<String>) -> Value {
+/// A `hello` for a room, with the token and login token for the relay at `url`.
+fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
     let mut hello = json!({"type": "hello", "room": room, "players": players, "delay": delay,
         "game": game, "version": VERSION});
-    if let Some(t) = token {
+    if let Some(t) = token_of(url) {
         hello["token"] = json!(t);
+    }
+    if let Some(l) = login_of(url) {
+        hello["login"] = json!(l);
     }
     hello
 }
@@ -739,42 +794,149 @@ struct Room {
 
 type Rooms = Arc<Mutex<HashMap<String, Room>>>;
 
-/// What every connection shares: the rooms, and the token players must
-/// present when the relay has one.
+/// What every connection shares: the rooms, and who may come in.
 #[derive(Clone, Default)]
 struct Relay {
     rooms: Rooms,
-    token: Option<Arc<str>>,
+    gate: Arc<Gate>,
 }
 
-/// `gay-engine serve [--port N] [--host ADDR] [--token T]`: the relay. It
-/// pairs players into rooms and forwards each one's inputs to the others; it
-/// never runs a game. With `--token`, only clients that send that token in
-/// their hello (`?token=T` in their URL) get a seat.
+const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
+    [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]";
+
+/// A key list given on the command line: the text itself, or a file that
+/// holds it.
+pub fn read_keys(arg: &str) -> Result<String> {
+    if !arg.contains(':') || std::path::Path::new(arg).is_file() {
+        return std::fs::read_to_string(arg).with_context(|| format!("reading the key file {arg}"));
+    }
+    Ok(arg.to_string())
+}
+
+/// `gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]`:
+/// the relay. It pairs players into rooms and forwards each one's inputs to
+/// the others; it never runs a game. With `--token`, only clients that send
+/// that token in their hello (`?token=T` in their URL) get a seat. With
+/// `--jwt-key`, only players with a login token signed by that key do, and
+/// every player in a room learns the others' accounts (see src/auth.rs).
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
-    let mut token = std::env::var("GAY_RELAY_TOKEN").ok().filter(|t| !t.is_empty());
+    let env = |k: &str| std::env::var(k).ok().filter(|t| !t.is_empty());
+    let mut token = env("GAY_RELAY_TOKEN");
+    let (mut keys, mut issuer, mut audience) = (env("GAY_JWT_KEY"), env("GAY_JWT_ISSUER"), env("GAY_JWT_AUDIENCE"));
     let mut it = args;
     while let Some(a) = it.next() {
+        let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
         match a.as_str() {
-            "--port" => port = it.next().context("--port needs a value")?.parse()?,
-            "--host" => host = it.next().context("--host needs a value")?,
-            "--token" => token = Some(it.next().context("--token needs a value")?),
-            other => bail!("unknown argument {other}\nusage: gay-engine serve [--port N] [--host ADDR] [--token T]"),
+            "--port" => port = val()?.parse()?,
+            "--host" => host = val()?,
+            "--token" => token = Some(val()?),
+            "--jwt-key" => keys = Some(val()?),
+            "--jwt-issuer" => issuer = Some(val()?),
+            "--jwt-audience" => audience = Some(val()?),
+            other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
     }
+    let accounts = match keys {
+        Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience).map_err(anyhow::Error::msg)?),
+        None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
+        None => None,
+    };
     let listener = TcpListener::bind((host.as_str(), port)).with_context(|| format!("listening on {host}:{port}"))?;
-    println!(
-        "GAY Engine relay on ws://{host}:{port}/<room>{}",
-        if token.is_some() { "?token=<token> (players need the token)" } else { "" }
-    );
-    serve_on(listener, token)
+    let mut query = vec![];
+    if token.is_some() {
+        query.push("token=<token>");
+    }
+    if accounts.is_some() {
+        query.push("login=<login token>");
+    }
+    let query = if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) };
+    println!("GAY Engine relay on ws://{host}:{port}/<room>{query}");
+    if let Some(v) = &accounts {
+        let kinds: Vec<&str> = v.keys.iter().map(auth::Key::alg).collect();
+        println!("[relay] accounts: login tokens signed with {} key(s) ({})", kinds.len(), kinds.join(", "));
+    }
+    serve_on(listener, Gate { token, accounts })
+}
+
+const TOKEN_USAGE: &str = "usage:
+  gay-engine token keygen [--hs256]
+  gay-engine token new --id ID [--name NAME] [--hours N] [--key KEY|FILE] [--issuer ISS] [--audience AUD]
+  gay-engine token check TOKEN [--key KEY|FILE] [--issuer ISS] [--audience AUD]
+(--key defaults to GAY_JWT_KEY)";
+
+/// `gay-engine token`: make signing keys and login tokens, for testing a
+/// relay with accounts or running one yourself (see src/auth.rs). A login
+/// service would do the same as `new` once a player has signed in.
+pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
+    let mut it = args;
+    let cmd = it.next().context(TOKEN_USAGE)?;
+    let mut opt: HashMap<String, String> = HashMap::new();
+    let mut hs256 = false;
+    let mut positional = vec![];
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--hs256" => hs256 = true,
+            "--key" | "--id" | "--name" | "--hours" | "--issuer" | "--audience" => {
+                let v = it.next().with_context(|| format!("{a} needs a value\n{TOKEN_USAGE}"))?;
+                opt.insert(a[2..].to_string(), v);
+            }
+            other if !other.starts_with("--") => positional.push(other.to_string()),
+            other => bail!("unknown argument {other}\n{TOKEN_USAGE}"),
+        }
+    }
+    let key = || -> Result<String> {
+        let k = opt.get("key").cloned().or_else(|| std::env::var("GAY_JWT_KEY").ok().filter(|k| !k.is_empty()));
+        read_keys(&k.context("give the signing key with --key KEY|FILE or GAY_JWT_KEY (gay-engine token keygen makes one)")?)
+    };
+    match cmd.as_str() {
+        "keygen" => {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+            use base64::Engine;
+            let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+            let secret = if hs256 { format!("hs256:{b64}") } else { format!("ed25519-secret:{b64}") };
+            let public = auth::Key::parse(&secret).map_err(anyhow::Error::msg)?.public_text();
+            println!("# Signs login tokens (gay-engine token new --key, or a login service). Keep it secret.");
+            println!("{secret}");
+            if hs256 {
+                println!("# An hs256 secret also checks tokens: the relay needs this same text as --jwt-key.");
+            } else {
+                println!("# Checks login tokens: give this to the relay (serve --jwt-key, or the Worker's JWT_KEY).");
+                println!("{public}");
+            }
+        }
+        "new" => {
+            let keys = auth::parse_keys(&key()?).map_err(anyhow::Error::msg)?;
+            let id = opt.get("id").context("give the account id with --id (unique per player, such as test:ann)")?;
+            let name = opt.get("name").cloned().unwrap_or_else(|| id.clone());
+            let hours: f64 = opt.get("hours").map_or(Ok(24.0), |h| h.parse())?;
+            let account = Account { id: id.clone(), name: auth::clean_name(&name) };
+            let claims = auth::claims(
+                &account,
+                now_secs(),
+                (hours * 3600.0) as u64,
+                opt.get("issuer").map(String::as_str),
+                opt.get("audience").map(String::as_str),
+            );
+            println!("{}", auth::issue(&keys[0], &claims).map_err(anyhow::Error::msg)?);
+        }
+        "check" => {
+            let token = positional.first().context(TOKEN_USAGE)?;
+            let v = auth::Verifier::new(&key()?, opt.get("issuer").cloned(), opt.get("audience").cloned())
+                .map_err(anyhow::Error::msg)?;
+            let a = v.verify(token, now_secs()).map_err(anyhow::Error::msg)?;
+            println!("ok: account {:?}, name {:?}", a.id, a.name);
+        }
+        other => bail!("unknown token command {other}\n{TOKEN_USAGE}"),
+    }
+    Ok(())
 }
 
 /// Accept connections forever (tests start this on a thread).
-pub fn serve_on(listener: TcpListener, token: Option<String>) -> Result<()> {
-    let relay = Relay { rooms: Arc::default(), token: token.map(Into::into) };
+pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate) };
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let relay = relay.clone();
@@ -813,16 +975,16 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         if msg.get("type").and_then(Value::as_str) != Some("list") {
             break msg;
         }
-        let answer = match relay::check_list(&msg, relay.token.as_deref()) {
-            Ok(game) => {
+        let answer = match relay::check_list(&msg, &relay.gate, now_secs()) {
+            Ok(list) => {
                 let rooms = rooms.lock().unwrap();
-                relay::rooms_message(rooms.iter().filter_map(|(name, r)| r.state.listing(name)), &game)
+                relay::rooms_message(rooms.iter().filter_map(|(name, r)| r.state.listing(name)), &list)
             }
             Err(refusal) => return send_text(&mut ws, &refusal),
         };
         send_text(&mut ws, &answer)?;
     };
-    let hello: Hello = match relay::check_hello(&hello, relay.token.as_deref()) {
+    let hello: Hello = match relay::check_hello(&hello, &relay.gate, now_secs()) {
         Ok(h) => h,
         Err(refusal) => return send_text(&mut ws, &refusal),
     };
@@ -855,7 +1017,8 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         }
         me
     };
-    println!("[relay] {peer} is player {} in room {room_name}", me + 1);
+    let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
+    println!("[relay] {peer}{who} is player {} in room {room_name}", me + 1);
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
     let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me);
@@ -1007,7 +1170,7 @@ mod tests {
         assert_eq!(token_of("ws://h:1/room"), None);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || serve_on(listener, Some("sesame".into())));
+        std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
         let refused = join(&format!("ws://{addr}/r"), "Test", 1, 2);
         assert!(refused.is_err_and(|e| e.to_string().contains("token")));
         let (_c, start, me) = join(&format!("ws://{addr}/r?token=sesame"), "Test", 1, 2).unwrap();
@@ -1215,12 +1378,80 @@ mod tests {
     fn the_relay_follows_the_protocol() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, None));
+        std::thread::spawn(move || serve_on(listener, Gate::default()));
         relay_conformance(&base, None, "native");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, Some("sesame".into())));
+        std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
         relay_conformance(&base, Some("sesame"), "native-token");
+    }
+
+    /// A relay with accounts (signing with `key`, which it trusts): logins
+    /// are checked, and every player learns everyone's account.
+    fn accounts_conformance(base: &str, key: &auth::Key, tag: &str) {
+        let now = now_secs();
+        let login = |id: &str, name: &str, ttl: u64| {
+            let who = Account { id: format!("{id}-{tag}"), name: name.into() };
+            auth::issue(key, &auth::claims(&who, now, ttl, None, None)).unwrap()
+        };
+        let room = format!("{base}/acc-{tag}");
+        // No login, an expired one, or one signed by another key: refused.
+        assert!(join(&room, "Test", 2, 2).is_err_and(|e| e.to_string().contains("needs an account")));
+        let old = auth::issue(key, &json!({"sub": "old", "exp": now - 3600})).unwrap();
+        assert!(join(&format!("{room}?login={old}"), "Test", 2, 2).is_err_and(|e| e.to_string().contains("expired")));
+        let other = auth::Key::parse(&format!("ed25519-secret:{}", "A".repeat(43))).unwrap();
+        let forged = auth::issue(&other, &json!({"sub": "x", "exp": now + 60})).unwrap();
+        assert!(join(&format!("{room}?login={forged}"), "Test", 2, 2).is_err_and(|e| e.to_string().contains("signature")));
+
+        // The lobby says who we are and who waits in a room.
+        let ann = login("ann", "Ann", 600);
+        let bob = login("bob", "Bob", 600);
+        let mut lobby = Lobby::new(&format!("{base}?login={bob}"), "Test");
+        lobby.list();
+        settle(&mut lobby, "the account", |s| s["account"]["name"] == "Bob");
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| join(&format!("{room}?login={ann}"), "Test", 2, 2).unwrap());
+            let waiting = |s: &Value| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["names"] == json!(["Ann"])));
+            for _ in 0..100 {
+                lobby.list();
+                std::thread::sleep(Duration::from_millis(50));
+                lobby.poll();
+                if waiting(&lobby.snapshot()) {
+                    break;
+                }
+            }
+            assert!(waiting(&lobby.snapshot()), "Ann never showed in the lobby: {}", lobby.snapshot());
+            let b = join(&format!("{room}?login={bob}"), "Test", 2, 2).unwrap();
+            (a.join().unwrap(), b)
+        });
+        let want = json!([{"id": format!("ann-{tag}"), "name": "Ann"}, {"id": format!("bob-{tag}"), "name": "Bob"}]);
+        assert_eq!((a.2, b.2), (0, 1));
+        assert_eq!(a.1["accounts"], want);
+        assert_eq!(b.1["accounts"], want);
+        assert_eq!(net_env(b.2, 2, &b.1), json!({"me": 1, "players": 2, "accounts": want}));
+    }
+
+    #[test]
+    fn logins_come_from_the_url_and_reach_every_player() {
+        assert_eq!(login_of("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(), Some("abc.def.ghi"));
+        assert_eq!(net_env(0, 2, &json!({"type": "start"})), json!({"me": 0, "players": 2}));
+        let key = auth::Key::parse("hs256:a-test-secret-that-is-long-enough!").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let gate = Gate { token: None, accounts: Some(auth::Verifier::new(&key.public_text(), None, None).unwrap()) };
+        std::thread::spawn(move || serve_on(listener, gate));
+        accounts_conformance(&base, &key, "native");
+    }
+
+    /// `external_relay_follows_the_protocol` for a relay with accounts:
+    /// `GAY_RELAY_URL=ws://127.0.0.1:8787 GAY_JWT_KEY=<its signing key> cargo test -- --ignored external_relay_accounts`
+    #[test]
+    #[ignore = "needs a running relay with accounts in GAY_RELAY_URL and its signing key in GAY_JWT_KEY"]
+    fn external_relay_accounts() {
+        let base = std::env::var("GAY_RELAY_URL").expect("set GAY_RELAY_URL to ws://host:port");
+        let key = auth::Key::parse(&std::env::var("GAY_JWT_KEY").expect("set GAY_JWT_KEY")).unwrap();
+        let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+        accounts_conformance(base.trim_end_matches('/'), &key, &tag);
     }
 
     /// The same checks against another relay, such as the Cloudflare Worker

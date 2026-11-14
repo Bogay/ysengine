@@ -20,6 +20,10 @@
 //! Secrets and variables (see docs/cloudflare.md):
 //! - `RELAY_TOKEN` (secret, optional): players must send this token, like
 //!   `gay-engine serve --token`.
+//! - `JWT_KEY` (secret, optional): player accounts, like `gay-engine serve
+//!   --jwt-key`: players must send a login token signed by one of these keys
+//!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
+//!   are the `iss` and `aud` those tokens must name.
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -27,6 +31,30 @@ use worker::*;
 
 #[path = "../../../src/relay.rs"]
 mod relay;
+#[path = "../../../src/auth.rs"]
+mod auth;
+
+/// Who may come in: the token and account keys from the Worker's secrets.
+/// A bad `JWT_KEY` lets nobody in (and says why in the log), rather than
+/// letting everybody in.
+fn gate(env: &Env) -> std::result::Result<relay::Gate, String> {
+    let get = |k: &str| {
+        env.secret(k).map(|s| s.to_string()).or_else(|_| env.var(k).map(|v| v.to_string())).ok().filter(|t| !t.trim().is_empty())
+    };
+    let accounts = match get("JWT_KEY") {
+        Some(keys) => Some(auth::Verifier::new(&keys, get("JWT_ISSUER"), get("JWT_AUDIENCE")).map_err(|e| {
+            console_log!("JWT_KEY: {e}");
+            format!("this relay's account keys are broken: {e}")
+        })?),
+        None => None,
+    };
+    Ok(relay::Gate { token: get("RELAY_TOKEN"), accounts })
+}
+
+/// Seconds since 1970.
+fn now_secs() -> u64 {
+    (Date::now().as_millis() / 1000) as u64
+}
 
 /// The Worker: route `/<room>` to that room's Durable Object.
 #[event(fetch)]
@@ -142,10 +170,6 @@ impl Room {
         Ok(())
     }
 
-    fn token(&self) -> Option<String> {
-        self.env.secret("RELAY_TOKEN").ok().map(|s| s.to_string()).filter(|t| !t.is_empty())
-    }
-
     /// Every seated player's socket, with their number.
     fn seated(&self) -> Vec<(usize, WebSocket)> {
         self.state
@@ -172,7 +196,11 @@ impl Room {
             Ok(h) => h,
             Err(e) => return Self::refuse(ws, &relay::error(e)),
         };
-        let hello = match relay::check_hello(&hello, self.token().as_deref()) {
+        let gate = match gate(&self.env) {
+            Ok(g) => g,
+            Err(e) => return Self::refuse(ws, &relay::error(e)),
+        };
+        let hello = match relay::check_hello(&hello, &gate, now_secs()) {
             Ok(h) => h,
             Err(refusal) => return Self::refuse(ws, &refusal),
         };
@@ -285,13 +313,16 @@ impl Lobby {
     }
 
     async fn answer(&self, ws: &WebSocket, text: &str) -> Result<()> {
-        let token = self.env.secret("RELAY_TOKEN").ok().map(|s| s.to_string()).filter(|t| !t.is_empty());
+        let gate = match gate(&self.env) {
+            Ok(g) => g,
+            Err(e) => return Room::refuse(ws, &relay::error(e)),
+        };
         let list = match relay::decode(text) {
             Ok(l) => l,
             Err(e) => return Room::refuse(ws, &relay::error(e)),
         };
-        let game = match relay::check_list(&list, token.as_deref()) {
-            Ok(g) => g,
+        let list = match relay::check_list(&list, &gate, now_secs()) {
+            Ok(l) => l,
             Err(refusal) => return Room::refuse(ws, &refusal),
         };
         let now = Date::now().as_millis() as f64;
@@ -302,7 +333,7 @@ impl Lobby {
             self.state.storage().put(ROOMS, Value::Object(rooms.clone()).to_string()).await?;
         }
         let listed = rooms.values().filter_map(|r| r.get("listing").cloned());
-        Room::send(ws, &relay::rooms_message(listed, &game));
+        Room::send(ws, &relay::rooms_message(listed, &list));
         Ok(())
     }
 }

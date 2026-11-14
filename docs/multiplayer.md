@@ -96,7 +96,9 @@ never runs the game, so one small relay serves any number of games and rooms.
 ### What a game sees
 
 - `init(env)`: `env.net` is `{"me" n "players" n}`. Online games start with no save
-  slots, so every machine's `env` is the same apart from `me`.
+  slots, so every machine's `env` is the same apart from `me`. On a relay with
+  [accounts](#player-accounts), `env.net.accounts` lists every player's
+  `{"id" "name"}` by player number, the same on every machine.
 - `update(state input)`: `{"dt" "tick" "players" [input ...]}`, where each player's
   input is the usual input map (`keys`, `pressed`, `mouse`, `pads`, ...) without
   `dt` and `tick`.
@@ -174,6 +176,7 @@ delay: 4
 game: YS Pong          # config().title; all players in a room must match
 version: 1             # protocol version
 token: secret          # only for relays started with --token
+login: eyJhbGciOi...   # a login token, only for relays with accounts
 private: true          # optional, for the first player: leave the room out of the lobby
 password: hunter2      # optional: the first player sets it, the others must send it
 ---
@@ -194,11 +197,15 @@ state: {...}
 type: welcome          # you are player 1 (from 0) of 2; waiting for the others
 player: 1
 players: 2
+account: {id: test:ann, name: Ann}   # with accounts: who the relay says you are
 ---
 type: start            # the room is full: the shared settings
 seed: 12345
 players: 2
 delay: 4
+accounts:              # with accounts: every player's, by player number
+- {id: test:bob, name: Bob}
+- {id: test:ann, name: Ann}
 ---
 type: input            # another player's input
 player: 0
@@ -226,12 +233,18 @@ type: list
 game: YS Pong          # only this game's rooms ("" or none: every game's)
 version: 1
 token: secret          # only for relays started with --token
+login: eyJhbGciOi...   # only for relays with accounts
 # relay -> client
 ---
 type: rooms
 rooms:                 # by name, at most 100
 - {room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}
+account: {id: test:ann, name: Ann}   # with accounts: who asked
 ```
+
+On a relay with accounts, a listed room also has `names`: the names of the
+players waiting in it. A relay without accounts sends none of `account`,
+`accounts` or `names`, exactly as before, so the protocol version stays 1.
 
 The relay pings players waiting in a room every 15 seconds, so a long wait in the
 lobby does not look like a player who went away. All of this is new and optional:
@@ -249,9 +262,8 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
 
 - **Tokens.** `serve --token T` (or the `GAY_RELAY_TOKEN` environment variable)
   only seats players who send that token: `ws://host:7878/room?token=T`. This is
-  a shared password for a private relay, not user accounts. The relay checks the
-  `hello` message, so real accounts (for example a signed login token) could be
-  checked in the same place later.
+  a shared password for a private relay, not user accounts; for those, see
+  [Player accounts](#player-accounts). A relay can use both.
 - **Pages served over HTTPS** can only open `wss://` sockets. Put the relay behind a
   TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room`. The
   desktop engine speaks `wss://` too; it checks the relay's certificate against
@@ -263,6 +275,73 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   forwarded). `cargo test` checks `serve` against them, and the same checks run
   against any other relay with
   `GAY_RELAY_URL=ws://host:port cargo test -- --ignored external_relay`.
+
+## Player accounts
+
+A relay can seat only players who sign in, and tell every player who the others
+are. A player signs in with a **login token**: a JWT that says who they are
+(`sub`, their account id, and `name`, what the others see) and until when
+(`exp`), signed by someone the relay trusts. The relay keeps no accounts of its
+own: it only holds the key that checks the signature (`src/auth.rs`).
+
+```bash
+# Once: a key pair. The secret half signs login tokens; the relay gets the public half.
+gay-engine token keygen > keys.txt        # ed25519-secret:...  and  ed25519:...
+grep '^ed25519:' keys.txt > relay.key
+grep '^ed25519-secret:' keys.txt > signing.key
+
+# The relay: only players with a login token signed by that key get a seat.
+gay-engine serve --jwt-key relay.key
+
+# A login token for each player (24 hours unless --hours says otherwise).
+gay-engine token new --key signing.key --id test:ann --name Ann
+gay-engine run games/pong --net "ws://localhost:7878/pong?login=<Ann's token>"
+GAY_LOGIN=<Bob's token> gay-engine run games/pong --relay ws://localhost:7878
+# in a browser: web/play.html?login=<token>&net=ws://localhost:7878/pong#pong
+```
+
+- **Keys.** `--jwt-key` (or `GAY_JWT_KEY`) takes a key, or a file holding one:
+  `ed25519:<public key>` (from `keygen`), or `hs256:<secret>`, a shared secret of
+  at least 32 characters that both signs and checks (`keygen --hs256`). Several keys,
+  separated by commas or new lines, let a relay trust several issuers or roll a key
+  over. `--jwt-issuer ISS` and `--jwt-audience AUD` (`GAY_JWT_ISSUER`,
+  `GAY_JWT_AUDIENCE`) also require tokens to name that `iss` and `aud`.
+- **What is checked.** The signature (`alg` HS256 or EdDSA, matching the key;
+  `none` never works), `exp` (required, with a minute's leeway for clocks), `nbf`
+  if present, and `iss` and `aud` when the relay sets them. A refused player gets
+  an `error` that says why: `login refused: the login token has expired; sign in
+  again`. The lobby's `list` needs a login too.
+- **Who is who.** The account id is the token's `sub`, unique for its issuer; use a
+  prefix per provider, such as `github:16890663`. The name is `name` (or
+  `preferred_username`), cut to 32 characters, and the id when there is neither.
+  One account can hold one seat in a room at a time.
+- **What the game sees.** `env.net.accounts` (see [What a game sees](#what-a-game-sees)),
+  `input.lobby.account` once the lobby has listed rooms, and `names` in each listed
+  room. The [net prelude](prelude/net.md) has `net-name(env p)` ("Player 2" without
+  accounts) and `net-id(env p)`. Names are the same on every machine, but like
+  `net-me`, use them in `view` only.
+- **Clients.** The desktop sends the relay URL's `login=` query parameter, or else
+  `GAY_LOGIN`. The browser player page takes `?login=`, keeps it in the tab's
+  session storage and drops it from the address bar; a relay URL's own `login=`
+  works too.
+- **Cloudflare.** The Worker reads the same keys from its `JWT_KEY` secret (and the
+  `JWT_ISSUER`, `JWT_AUDIENCE` variables); see [cloudflare.md](cloudflare.md#accounts-optional).
+- **Testing a relay.** `GAY_RELAY_URL=ws://host:port GAY_JWT_KEY=<its signing key>
+  cargo test -- --ignored external_relay_accounts` runs the account checks against
+  any relay, such as the Worker under `wrangler dev`.
+
+### Signing players in
+
+`gay-engine token new` is for testing and for running a relay among friends: whoever
+holds the signing key hands out tokens. A public relay needs a **login service**
+that signs a player in (with GitHub, say) and then issues them a login token the
+same way: `auth::claims` and `auth::issue` in `src/auth.rs`, or any JWT library
+with the same claims. The relay does not change: give it the service's public key
+(an Ed25519 key keeps the secret half on the service alone). Keep provider secrets
+(OAuth client secrets) in the service, never in the engine or a game. Login
+tokens should be short-lived (hours): the relay cannot revoke one before `exp`.
+
+No login service ships yet; GitHub sign-in is the plan (#43).
 
 ## Limits and next steps
 

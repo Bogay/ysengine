@@ -8,6 +8,10 @@ net-test-in =::
   - keys: {up: true}
   - keys: {down: true}
 
+net-test-accounts =::
+  seed: 1
+  net: {me: 0, players: 2, accounts: [{id: "test:ann", name: Ann}, {id: "test:bob", name: Bob}]}
+
 net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
 
 =>: check(
@@ -19,6 +23,11 @@ net-test-local =:: {"dt": 0.5, "tick": 3, "keys": {"w": true}}
   expect("me" net-me(net-test-env) 1)
   expect("me offline" net-me({"seed" 1}) 0)
   expect("count from env" net-count(net-test-env) 2)
+  expect("name with accounts" net-name(net-test-accounts 1) "Bob")
+  expect("name without accounts" net-name(net-test-env 1) "Player 2")
+  expect("name offline" net-name({"seed" 1} 0) "Player 1")
+  expect("id with accounts" net-id(net-test-accounts 0) "test:ann")
+  expect("id without accounts" net-id(net-test-env 0) nil)
   expect("count from input" net-count(net-test-in) 2)
   expect("count offline" net-count(net-test-local) 1)
   expect("player 0" net-input(net-test-in 0) {"keys" {"up" true} "dt" 0.5 "tick" 7})
