@@ -101,11 +101,11 @@ impl NetPlay {
     /// What to show over the game, if anything.
     fn problem(&self) -> Option<String> {
         if let Some(g) = &self.gone {
-            return Some(g.clone());
+            return Some(format!("[net] {g}"));
         }
         let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
         let who: Vec<String> = self.lock.waiting_for().iter().map(|p| (p + 1).to_string()).collect();
-        Some(format!("waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
+        Some(format!("[net] waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
     }
 }
 

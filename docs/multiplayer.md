@@ -37,7 +37,7 @@ never runs the game, so one small relay serves any number of games and rooms.
 | room | the URL's path: `ws://host:7878/pong-1` is room `pong-1` |
 | players, delay | set by the first player to join (`--players N`, `--delay N`; `&players=N&delay=N` in the browser); default 2 and 4 |
 | seed | picked by the relay when the room fills, so every machine starts the same |
-| who is who | players are numbered in the order they joined; `env.net.me` |
+| who is who | players are numbered in the order they joined (a seat left before the start goes to the next to join); `env.net.me` |
 | leaving | when a player disconnects, the others stop and show "player N left the game" |
 | full rooms | a room that is full or already playing turns new players away; use another name |
 | same game | every player in a room must run a game with the same `config().title` |

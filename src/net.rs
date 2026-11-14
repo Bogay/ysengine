@@ -205,8 +205,10 @@ impl Lockstep {
 
 /// The input `update` gets in an online game: one input per player, in
 /// player order, the same on every machine.
+/// `dt` goes through `canon` like everything else (a whole dt, such as the
+/// 0 of a turn-based game, is an integer in the browser too).
 pub fn merged_input(dt: f64, tick: u64, players: Vec<Value>) -> Value {
-    json!({"dt": dt, "tick": tick, "players": players})
+    canon(json!({"dt": dt, "tick": tick, "players": players}))
 }
 
 //-------------------------------------------------------------------- client
@@ -449,7 +451,9 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
             started: false,
             members: Vec::new(),
         });
-        let refuse = if room.started || room.members.len() >= room.players {
+        // A seat freed by someone who left before the start is taken again.
+        let free = room.members.iter().position(Option::is_none);
+        let refuse = if room.started || (free.is_none() && room.members.len() >= room.players) {
             Some(format!("room {room_name} is full or already playing; pick another room name"))
         } else if room.game != s("game") {
             Some(format!("room {room_name} is playing {:?}, not {:?}", room.game, s("game")))
@@ -460,11 +464,19 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
             drop(rooms);
             return send_text(&mut ws, &json!({"type": "error", "message": message}));
         }
-        let me = room.members.len();
-        room.members.push(Some(tx));
+        let me = match free {
+            Some(i) => {
+                room.members[i] = Some(tx);
+                i
+            }
+            None => {
+                room.members.push(Some(tx));
+                room.members.len() - 1
+            }
+        };
         let welcome = json!({"type": "welcome", "player": me, "players": room.players, "room": room_name});
         let _ = room.members[me].as_ref().unwrap().send(encode(&welcome));
-        if room.members.len() == room.players {
+        if room.members.iter().flatten().count() == room.players {
             room.started = true;
             let start = encode(&json!({"type": "start", "seed": seed(), "players": room.players, "delay": room.delay}));
             for m in room.members.iter().flatten() {
@@ -611,6 +623,37 @@ mod tests {
         assert_eq!(l.take(), vec![json!({"me": 0}), json!({"them": 2})]);
         l.receive(1, 0, json!("late")); // already run: dropped
         assert_eq!(l.take(), vec![json!({"me": 1}), json!({"them": 3})]);
+    }
+
+    /// A player who leaves before the room starts frees their seat, so the
+    /// room still fills and starts with every seat taken.
+    #[test]
+    fn a_seat_left_before_the_start_is_taken_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/early", listener.local_addr().unwrap());
+        std::thread::spawn(move || serve_on(listener, None));
+        let quitter = Client::connect(&url).unwrap();
+        quitter.send(json!({"type": "hello", "room": "early", "players": 2, "game": "Test", "version": VERSION}));
+        match quitter.wait() {
+            Event::Message(m) => assert_eq!(m["type"], json!("welcome")),
+            Event::Closed(why) => panic!("closed: {why}"),
+        }
+        drop(quitter);
+        std::thread::sleep(Duration::from_millis(100));
+        let u2 = url.clone();
+        let second = std::thread::spawn(move || join(&u2, "Test", 2, 3).unwrap());
+        let (_a, start_a, me_a) = join(&url, "Test", 2, 3).unwrap();
+        let (_b, start_b, me_b) = second.join().unwrap();
+        assert_eq!(start_a["seed"], start_b["seed"]);
+        let mut seats = [me_a, me_b];
+        seats.sort();
+        assert_eq!(seats, [0, 1]);
+    }
+
+    #[test]
+    fn merged_dt_is_canonical() {
+        assert_eq!(merged_input(0.0, 5, vec![])["dt"], json!(0));
+        assert_eq!(merged_input(1.0 / 60.0, 5, vec![])["dt"], json!(1.0 / 60.0));
     }
 
     #[test]

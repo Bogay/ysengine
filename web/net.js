@@ -11,10 +11,22 @@ export const TURN_RATE = 20;
 /** A message as one YAML document. */
 export const encode = (v) => dump(v, { noRefs: true });
 
-/** Parse a message (YAML, so JSON works too). */
+/** Parse a message (YAML, so JSON works too). Keys come back sorted, as
+ *  the desktop engine's maps are, so YS sees every input's keys in the same
+ *  order on every machine. */
 export function decode(text) {
   const v = load(text);
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('a message must be a map');
+  return canon(v);
+}
+
+/** Objects with their keys sorted (by code unit, which for the ASCII key
+ *  names of an input is the byte order serde_json's maps use). */
+export function canon(v) {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
+  }
   return v;
 }
 
@@ -42,11 +54,11 @@ export function playerInput(input) {
 /** The input of the first `delay` ticks, for everybody: nothing held or
  *  pressed. Every machine must build exactly this (src/input.rs's
  *  Input::default() through player_input on the desktop). */
-export const NEUTRAL = Object.freeze({
+export const NEUTRAL = Object.freeze(canon({
   keys: {}, pressed: {}, released: {}, repeated: {},
   mouse: { x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0 },
   text: '', pads: [],
-});
+}));
 
 /** What a turn-based game updates on, in one player's input. */
 export function hasEdge(p) {
