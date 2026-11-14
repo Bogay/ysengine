@@ -8,7 +8,8 @@
 //!   {text: "hi", x, y, size: 2, color, align: left|center|right}
 //!   {text: "hi", font: "name", size: 24, ...}          (assets/name.ttf, size in px)
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
-//!    region: "run-1", flip-x, flip-y, pivot: [px py]}  (assets/name.atlas.json)
+//!    region: "run-1", flip-x, flip-y, pivot: [px py],  (assets/name.atlas.json)
+//!    fit: true}     keep the image's shape inside w x h, centred in that box
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
 //!    size: [w h], x, y, color}     cells: sheet index, region name, or nil
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
@@ -1045,17 +1046,25 @@ impl<'a> Builder<'a> {
                 None => None,
             };
             let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
-            let (w, h) = (num(cmd, "w", rw), num(cmd, "h", rh));
+            let (mut w, mut h) = (num(cmd, "w", rw), num(cmd, "h", rh));
             let flip = |k: &str| cmd.get(k).and_then(Value::as_bool).unwrap_or(false);
             let (fx, fy) = (flip("flip-x"), flip("flip-y"));
-            let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
+            let (mut x, mut y) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
+            // fit: the image keeps its shape inside the w x h box, centred
+            // (x y is the box's top left; the pivot doesn't apply).
+            let fit = flip("fit") && rw > 0.0 && rh > 0.0;
+            if fit {
+                let k = (w / rw).min(h / rh);
+                (x, y) = (x + (w - rw * k) / 2.0, y + (h - rh * k) / 2.0);
+                (w, h) = (rw * k, rh * k);
+            }
+            let pivot = match cmd.get("pivot").filter(|p| !p.is_null() && !fit) {
                 Some(p) => match nums(Some(p))[..] {
                     [px, py] => Some([px, py]),
                     _ => return Err("sprite pivot needs [px py]".into()),
                 },
-                None => region.and_then(|r| r.pivot),
+                None => region.and_then(|r| r.pivot).filter(|_| !fit),
             };
-            let (x, y) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
             let pts = match pivot {
                 // Flipping mirrors the image around its pivot, so the pivot
                 // stays on the same pixel of the art.
@@ -1512,6 +1521,13 @@ mod tests {
         let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 100, "y": 100, "pivot": null}));
         assert_eq!(p[0], [96.0, 68.0]);
         assert!(NoTex.region("x", "y").unwrap_err().contains("assets/x.atlas.json"));
+
+        // fit: the 64x32 sheet in a 40x40 box is 40x20, centred; a region
+        // fits the same way and its pivot doesn't move it.
+        let (p, _) = quad_of(json!({"sprite": "hero", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
+        assert_eq!(p, vec![[0.0, 10.0], [40.0, 10.0], [40.0, 30.0], [0.0, 30.0]]);
+        let (p, _) = quad_of(json!({"sprite": "hero", "region": "run-1", "x": 0, "y": 0, "w": 40, "h": 40, "fit": true}));
+        assert_eq!(p, vec![[10.0, 0.0], [30.0, 0.0], [30.0, 40.0], [10.0, 40.0]]);
     }
 
     #[test]

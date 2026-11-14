@@ -452,7 +452,8 @@ defn ui-tree-set-open(ui id nid open):
 
 # A scrolling grid of items in rect r, each a "cell" (opts, 80) wide square
 # with its picture above its label. Items are maps with "id", "label" and one
-# of "image" (a sprite name, fit into the picture), "color" (a swatch) or
+# of "image" (a sprite name, and "region" for one of its atlas regions,
+# fitted into the picture keeping its shape), "color" (a swatch) or
 # "draw" (draw commands in the picture's own coordinates, 0..cell). value is
 # the selection, as in ui-list (same opts and events); the arrows move the
 # cursor in two directions.
@@ -493,7 +494,7 @@ defn ui-impl-lists-thumb-cell(r items info cell lh opts u i):
 
 defn ui-impl-lists-picture(item x y side):
   cond:
-    get(item "image"): hash-map("sprite" get(item "image") "x" x "y" y "w" side "h" side)
+    get(item "image"): merge(select-keys(item ["region"]) hash-map("sprite" get(item "image") "x" x "y" y "w" side "h" side "fit" true))
     get(item "draw"): hash-map("group" vec(get(item "draw")) "x" x "y" y "scale" (side / get(item "size" side)))
     else: hash-map("rect" vector(x y side side) "color" get(item "color" "#444a60"))
 

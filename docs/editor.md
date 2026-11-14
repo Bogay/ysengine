@@ -48,6 +48,36 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or
   one of the prefabs, in the middle of the view.
 
+## Assets and prefabs
+
+Pick **assets** in the toolbar's Tool menu. The right panel then shows the
+game's files in place of the inspector (clicking and dragging in the view
+still selects and moves things):
+
+- **Files**: a thumbnail of every image in `assets/` and of each region of
+  its atlas (`<name>.atlas.json`), and the meshes (`.glb`, `.gltf`, `.obj`),
+  fonts (`.ttf`, `.otf`) and sounds. Drag one into the view
+  to add an entity that shows it where you let go: an image or a region is a
+  `look` `sprite` (centred on `pos`, unless the region has a pivot of its
+  own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
+  font. Ctrl-click picks several, which land a little apart. Sounds can't be
+  dropped. Refresh reads the folder again.
+- **Prefabs**: a thumbnail of every prefab in `prefabs/`. Drag one into the
+  view to add an entity that uses it (as Add does). Click one to edit it
+  below: rotation, scale, colour and tags, with what else it has listed
+  under them. The game shows each change at once (with the scene as edited);
+  **Save** writes `prefabs/<name>.yaml` and **Revert** goes back to the file.
+  Save or revert before opening another prefab.
+- **New from selected** makes a prefab from the selected entity: everything
+  it has but its id, position, rotation and scale (its own prefab's fields
+  included) goes into `prefabs/<name>.yaml`, named after its id without the
+  trailing number (`crate3` makes `crate`, or `crate2` when that is taken).
+  The entity then uses the new prefab and keeps only its id, place and
+  prefab: one undo step, though the prefab file stays.
+
+The thumbnails are drawn from the game's own files with `host-asset` (see
+[host](prelude/host.md)).
+
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
 duplicates, delete deletes, escape deselects (cmd on macOS).
 
@@ -62,8 +92,9 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 - 3D scenes open and play, but their entities have no dots in the view: select
   them in the list and edit their position in the inspector.
-- Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
-  picks the change up.
+- Prefabs can't be renamed or deleted from the editor, and only their
+  rotation, scale, colour and tags are fields (edit the rest of
+  `prefabs/*.yaml` by hand; a running game picks the change up).
 - No new scenes, layers, joints or cameras from the editor.
 
 ## Working on the editor
@@ -84,6 +115,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `5x-<tool>.ys` | One file per tool. |
 
 ### Writing a tool

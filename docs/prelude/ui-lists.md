@@ -41,8 +41,9 @@ s =: assoc(s "picked" ui-value(ui "files" s.picked))
   `ui-tree-open?(ui id node-id)` and `ui-tree-set-open(ui id node-id open)`
   read and set it.
 - **Thumbnails.** A grid of square cells `"cell"` px wide (80), the picture
-  above the label. An item's picture is `"image"` (a sprite name, fit to the
-  cell), `"color"` (a swatch) or `"draw"` (draw commands in the picture's own
+  above the label. An item's picture is `"image"` (a sprite name, with
+  `"region"` for one of its atlas regions, fitted into the cell keeping its
+  shape), `"color"` (a swatch) or `"draw"` (draw commands in the picture's own
   coordinates; give `"size"` to scale them from that size to the cell). The
   arrows move in both directions.
 

@@ -64,6 +64,18 @@ const NAMED = {
   green: [0.2, 0.8, 0.3, 1], blue: [0.25, 0.45, 0.95, 1], yellow: [0.95, 0.85, 0.2, 1],
   gray: [0.5, 0.5, 0.5, 1], grey: [0.5, 0.5, 0.5, 1], transparent: [0, 0, 0, 0],
 };
+/** A sprite's [x y w h] before its pivot: w h default to the image's (or
+ *  region's) size sw sh; with fit, the image keeps its shape inside the
+ *  w x h box, centred, as in src/draw.rs. */
+export function fitSprite(cmd, sw, sh) {
+  let [x, y, w, h] = [cmd.x ?? 0, cmd.y ?? 0, cmd.w ?? sw, cmd.h ?? sh];
+  if (cmd.fit && sw > 0 && sh > 0) {
+    const k = Math.min(w / sw, h / sh);
+    [x, y, w, h] = [x + (w - sw * k) / 2, y + (h - sh * k) / 2, sw * k, sh * k];
+  }
+  return [x, y, w, h];
+}
+
 export function cssColor(v, fallback = 'white') {
   let c = null;
   if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
@@ -1317,14 +1329,14 @@ export class Game {
       if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
       if (img && region) {
         const [sx, sy, sw, sh] = region.rect;
-        const [w, h] = [cmd.w ?? sw, cmd.h ?? sh];
         const [fx, fy] = [!!cmd['flip-x'], !!cmd['flip-y']];
-        let [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
+        let [x, y, w, h] = fitSprite(cmd, sw, sh);
         // Same placement as src/draw.rs: x y is where the pivot lands, and
-        // flipping mirrors around the pivot. No pivot: x y is the top-left
-        // corner and rot turns around the centre.
-        let [px, py] = cmd.pivot ?? region.pivot ?? [0.5, 0.5];
-        if (!(cmd.pivot ?? region.pivot)) { x += w / 2; y += h / 2; }
+        // flipping mirrors around the pivot. No pivot (or fit): x y is the
+        // top-left corner and rot turns around the centre.
+        const pivot = cmd.fit ? null : cmd.pivot ?? region.pivot;
+        let [px, py] = pivot ?? [0.5, 0.5];
+        if (!pivot) { x += w / 2; y += h / 2; }
         if (fx) px = 1 - px;
         if (fy) py = 1 - py;
         ctx.translate(x, y);
@@ -1593,9 +1605,8 @@ export class Game {
       let region = { rect: [0, 0, img.naturalWidth, img.naturalHeight], pivot: null };
       if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
       if (!region) return [];
-      const [w, h] = [cmd.w ?? region.rect[2], cmd.h ?? region.rect[3]];
-      const [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
-      const pivot = cmd.pivot ?? region.pivot;
+      const [x, y, w, h] = fitSprite(cmd, region.rect[2], region.rect[3]);
+      const pivot = cmd.fit ? null : cmd.pivot ?? region.pivot;
       if (!pivot) return pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot).map(ap);
       const px = cmd['flip-x'] ? 1 - pivot[0] : pivot[0];
       const py = cmd['flip-y'] ? 1 - pivot[1] : pivot[1];
