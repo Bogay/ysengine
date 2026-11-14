@@ -15,6 +15,20 @@ files with [fs](prelude/fs.md) effects, runs the game with
 ([ui](prelude/ui.md), [ui fields](prelude/ui-fields.md),
 [ui lists](prelude/ui-lists.md)). So anything it does, your own tools can do.
 
+## In a browser
+
+```bash
+python3 web/serve.py   # then open http://localhost:8000/web/edit.html#tumble
+```
+
+`web/edit.html#<game>` runs the same editor on `games/<game>/`: the editor in
+one worker, the game in a second (see [host](prelude/host.md)). Under
+`serve.py`, Save writes the game's scene files through its `/fs/` endpoints.
+On a static host (`web/build-artifact.sh` puts `edit.html` in the bundle) the
+saves stay in the tab, and **Download saved files** keeps them. Games that use
+physics need `scripts/build-web-physics.sh`, and 3D games and shaders need the
+wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
+
 ## Using it
 
 - **Scenes** (top left): the scenes in `scenes/`. Click one to open it. Save or
@@ -51,7 +65,6 @@ first save of a hand-written scene is a bigger diff than later ones.
 - Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
   picks the change up.
 - No new scenes, layers, joints or cameras from the editor.
-- In the browser, the editor waits for hosted games to run there.
 
 ## Working on the editor
 

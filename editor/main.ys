@@ -68,7 +68,7 @@ defn ed-add-entity(s lay):
   c =: ed-to-game(s r vector((r.0 + (r.2 / 2)) (r.1 + (r.3 / 2))))
   what =: nth(ed-add-items(s) get(s "add" 0))
   pos =: vector(ed-snap(8 c.0) ed-snap(8 c.1))
-  e =: if((get(s "add" 0) == 0) hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"}) hash-map("id" what "prefab" what "pos" pos))
+  e =: if((get(s "add" 0) == 0) hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"}) ed-sized(get(s "prefabs" {}) hash-map("id" what "prefab" what "pos" pos)))
   res =: ed-add(s.scene ed-doc(s) e)
   =>: assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1)
 

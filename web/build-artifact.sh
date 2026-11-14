@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ys.wasm.gz, src/{prelude,driver}.ys and games/*/main.ys.
+# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ys.wasm.gz, src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 set -euo pipefail
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 # The wgpu renderer, when it is built (else the page draws with Canvas 2D).
 if [ -d web/render/pkg ] || scripts/build-web-render.sh; then
@@ -28,7 +28,8 @@ cp web/ys.wasm.gz "$out/ys-gz.wasm"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp src/driver.ys "$out/src/"
-for g in games/*/; do
+# editor/ is the scene editor game, for edit.html#<game>.
+for g in games/*/ editor/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
   # src/*.ys load before main.ys, in name order; sources.json lists them.
@@ -57,5 +58,12 @@ head = '\n'.join(l for l in head.strip().splitlines()
                  if 'charset' not in l and 'name="viewport"' not in l)
 head += '\n<meta name="claude:viewport-fit-sides" content="cover">\n<meta name="ysweb-root" content="./">\n<meta name="ysweb-wasm" content="ys-gz.wasm">'
 open(sys.argv[1], 'w').write(head + '\n' + body.strip() + '\n')
+PY
+# The scene editor page (edit.html#tumble), a whole page of its own.
+python3 - "$out/edit.html" <<'PY'
+import sys
+html = open('web/edit.html').read()
+html = html.replace('</title>', '</title>\n<meta name="ysweb-root" content="./">\n<meta name="ysweb-wasm" content="ys-gz.wasm">', 1)
+open(sys.argv[1], 'w').write(html)
 PY
 find "$out" -type f | sort

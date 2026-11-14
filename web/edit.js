@@ -1,0 +1,97 @@
+// The scene editor in a browser: web/edit.html#<game> runs the editor game
+// (editor/ in the repo, the same YAMLScript as `gay-engine edit`) with the
+// game in games/<game>/ as the folder it edits. The edited game runs beside
+// it in a second worker (host.js), and saves go through serve.py's /fs/
+// endpoints, or stay in this tab (with a download button) on a static host.
+import { Ys } from './ys.js';
+import { Game, attachInput } from './engine.js';
+import { makeRenderer } from './gpu.js';
+import { MemoryFolder, ServerFolder } from './fs.js';
+
+const $ = (id) => document.getElementById(id);
+const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
+const status = $('status');
+const say = (text, err = false) => { status.textContent = text; status.classList.toggle('err', err); };
+
+// Where src/ (prelude and driver), editor/ and games/ live, relative to this file.
+const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
+const name = (location.hash.slice(1) || new URLSearchParams(location.search).get('game') || 'tumble')
+  .replace(/[^\w-]/g, '');
+const editedUrl = new URL(`games/${name}/`, root);
+const wasm = meta('ysweb-wasm');
+
+let ys;
+try {
+  ys = new Ys(wasm ? new URL(wasm, import.meta.url).href : undefined);
+} catch (e) {
+  say(e.message, true);
+  throw e;
+}
+ys.onStderr = (t) => console.error(t);
+ys.onProgress = (got, total) => {
+  const mb = (n) => (n / 1e6).toFixed(1);
+  say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
+};
+
+const { renderer, canvas, note } = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+console.log(`[gay-engine] drawing with ${note}`);
+
+/** The edited game's folder: games/<name>/ through serve.py, else its
+ *  scene files in memory (read from its scenes.json). */
+async function folderFor(url) {
+  const server = await ServerFolder.probe(url);
+  if (server) return server;
+  const files = {};
+  try {
+    const r = await fetch(new URL('scenes.json', url));
+    const got = r.ok ? await r.json() : {};
+    for (const kind of ['scenes', 'prefabs']) {
+      for (const [n, text] of Object.entries(got.yaml?.[kind] ?? {})) files[`${kind}/${n}.yaml`] = text;
+    }
+  } catch (e) {
+    console.warn(`scenes.json: ${e.message}`);
+  }
+  const folder = new MemoryFolder(files);
+  $('download').style.display = 'inline-block';
+  $('download').onclick = () => folder.download();
+  return folder;
+}
+
+const game = new Game({
+  ys, canvas, name: 'editor', renderer,
+  gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
+  rootUrl: editedUrl, folder: await folderFor(editedUrl), edit: { dir: name },
+  res: new URLSearchParams(location.search).get('res') ?? 'auto',
+  log: (t) => console.log(`[editor] ${t}`),
+});
+window.game = game;
+
+// The editor is resizable: it fills the page above the status line.
+function fit() {
+  game.layout(innerWidth, innerHeight - $('bar').offsetHeight);
+}
+addEventListener('resize', fit);
+fit();
+
+attachInput(canvas, () => game);
+
+try {
+  const src = fetch(new URL('editor/main.ys', root)).then((r) => {
+    if (!r.ok) throw new Error(`editor/main.ys: HTTP ${r.status}`);
+    return r.text();
+  });
+  await Promise.all([game.init(), ys.ready]);
+  say(`opening games/${name}…`);
+  await game.load(await src, { keepState: false });
+  document.title = `${name} - GAY Engine editor`;
+  fit();
+  if (game.error) say(game.error, true);
+  else say(game.folder.kind === 'server'
+    ? `editing games/${name}: Save writes its scene files`
+    : `editing games/${name}: saves stay in this tab; Download saved files keeps them`);
+  game.run();
+  canvas.focus();
+} catch (e) {
+  say(String(e.message ?? e), true);
+  throw e;
+}
