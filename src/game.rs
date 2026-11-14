@@ -1039,7 +1039,7 @@ mod tests {
         // A bad rate is reported and changes nothing.
         game.update(&json!({"dt": 0.0, "want": -1}));
         assert_eq!(game.config.tick_rate, 30);
-        game.mtime = None;
+        game.stamp.clear();
         assert!(game.poll_reload());
         assert_eq!(game.config.tick_rate, 30, "a hot reload keeps the rate");
         game.update(&json!({"dt": 0.0, "want": 0}));
