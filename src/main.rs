@@ -658,7 +658,9 @@ impl App {
             // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
             let asked = !self.game.picks.is_empty() || self.game.has_fs_requests();
-            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || asked {
+            // A hosted game answering counts too (see Hosts::has_news).
+            let hosted = self.hosts.used && self.hosts.has_news();
+            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || asked || hosted {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);

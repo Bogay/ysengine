@@ -280,7 +280,7 @@ class HostedGame {
     this.game.sceneOverrides = out;
   }
 
-  changed() { this.version++; this.hosts.dirty = true; }
+  changed() { this.version++; this.hosts.dirty = true; this.hosts.news = true; }
 
   async update(inputs) {
     const g = this.game;
@@ -334,6 +334,7 @@ export class Hosts {
     this.games = new Map();
     this.used = false;
     this.dirty = false;
+    this.news = false;             // see hasNews
     this.mute = false;
     this.sent = new Map();         // id -> version given to the renderer
     // Wait for every request (as replays and shots do on the desktop). The
@@ -347,8 +348,18 @@ export class Hosts {
     this.games.clear();
   }
 
+  /** Whether a hosted game answered since the hosting game last saw
+   *  input.games: a turn-based hosting game (the editor) updates then, so
+   *  what it shows of it (tick, config, view) is not left stale
+   *  (src/host.rs has_news). */
+  hasNews() {
+    for (const h of this.games.values()) h.poll();
+    return this.news;
+  }
+
   status() {
     for (const h of this.games.values()) h.poll();
+    this.news = false;
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 

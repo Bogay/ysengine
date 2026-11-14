@@ -1044,7 +1044,8 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length)) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length
+                 || (this.hosts.used && this.hosts.hasNews()))) {
         await this.exclusive(() => this.update(0));
         this.render();
       }

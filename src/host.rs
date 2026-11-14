@@ -332,6 +332,9 @@ pub struct Hosts {
     pub used: bool,
     /// Something the renderer shows changed (views, mounts, shaders).
     dirty: bool,
+    /// A hosted game answered (or its note changed) since the last
+    /// `status`: a turn-based hosting game updates to see it (`has_news`).
+    news: bool,
     /// What `sync` last gave the renderer.
     views: draw::Hosted,
     /// A hosted game reloaded its assets: the renderer should too.
@@ -665,6 +668,7 @@ impl Hosts {
             wait: false,
             used: false,
             dirty: false,
+            news: false,
             views: draw::Hosted::new(),
             reload_assets: false,
             mounted: BTreeMap::new(),
@@ -679,13 +683,25 @@ impl Hosts {
     /// Take the hosted games' answers that came since the last look.
     fn poll(&mut self) {
         for h in self.games.values_mut() {
-            self.dirty |= h.poll();
+            let changed = h.poll();
+            self.dirty |= changed;
+            self.news |= changed;
         }
+    }
+
+    /// Whether a hosted game answered since the hosting game last saw
+    /// `input.games`. A turn-based hosting game (the editor) updates then,
+    /// so what it shows of a hosted game (its tick, config, view) is not
+    /// left as it was when the request went out.
+    pub fn has_news(&mut self) -> bool {
+        self.poll();
+        self.news
     }
 
     /// `input.games`, for the next input of the hosting game.
     pub fn status(&mut self) -> Value {
         self.poll();
+        self.news = false;
         Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
     }
 

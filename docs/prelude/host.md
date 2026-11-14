@@ -86,6 +86,10 @@ last view, and after 2 seconds its viewport says it is not answering
 (opening gets 30 seconds). Closing it ends its process at once, and
 restarting it starts a new process (its kept states go with the old one).
 
+A turn-based hosting game (`tick-rate: 0`, like the editor) also updates
+when a hosted game answers, so its `input.games` and what it draws around
+the viewport catch up without waiting for the next key or click.
+
 Replays, shots and `--record` runs do wait for every answer, so hosted games
 advance the same way each time and a recording replays them as they were.
 
