@@ -80,8 +80,10 @@ Players add it to the relay URL: `wss://gay-relay.<you>.workers.dev/pong?token=T
 Without the secret, anyone with the address can play. To remove it again:
 `npx wrangler secret delete RELAY_TOKEN`.
 
-The token is a shared password for a private relay, not user accounts. It travels
-in the first message, inside the TLS connection, not in a header.
+The token is a shared password for a private relay, not user accounts. The relay
+checks the copy in the first message. The URL's query string travels inside the
+TLS connection too, but Cloudflare may record request URLs in the Worker's logs,
+so treat anyone who can read those logs as knowing the token.
 
 ### A custom domain (optional)
 
@@ -185,6 +187,10 @@ To test `wss://` locally, give `wrangler dev` a certificate
   exchange input 20 times a second instead.
 - **Rooms end** when the last player leaves: the object deletes its storage, and
   the next player to use the name opens a new room with their own settings.
+- **Restarts.** A deploy (or Cloudflare moving the object) drops its sockets
+  without a close event, but its storage stays. When the object next wakes, it
+  frees every stored seat that no longer has a socket and announces it as a
+  `leave`, so a room is never stuck waiting for players who are gone.
 
 ## Limits
 
