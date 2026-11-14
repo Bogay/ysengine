@@ -13,6 +13,7 @@ mod audio;
 mod auth;
 mod bench;
 mod bundle;
+mod clipboard;
 mod devtools;
 mod draw;
 mod fonts;
@@ -56,8 +57,10 @@ fn input_screen(input: &Value) -> Option<(u32, u32)> {
 
 //----------------------------------------------------------------- effects
 
-/// Perform effects returned by update. Returns false if the game asked to quit.
-fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bool {
+/// Perform effects returned by update. Returns false if the game asked to
+/// quit. Without a clipboard (shot, replays) `copy` does nothing.
+fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio, clip: Option<&mut clipboard::Clipboard>) -> bool {
+    let mut clip = clip;
     let mut keep = true;
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
@@ -77,6 +80,19 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
                     _ => w.fullscreen().is_none(), // "toggle" (or anything else)
                 };
                 set_fullscreen(w, on);
+            }
+        } else if let Some(t) = e.get("copy") {
+            if let Some(c) = clip.as_deref_mut() {
+                c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
+            }
+        } else if let Some(c) = e.get("cursor") {
+            match c.as_str().and_then(input::cursor_icon) {
+                Some(icon) => {
+                    if let Some(w) = window {
+                        w.set_cursor(icon);
+                    }
+                }
+                None => eprintln!("unknown cursor {c} (use default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed)"),
             }
         } else if e.get("save").is_some() || e.get("lobby").is_some() {
             // Game::update handles saves, and App::tick_once the lobby.
@@ -359,6 +375,10 @@ struct App {
     last_lobby: Value,
     /// The tick being run replays the past (catching up after rejoining).
     quiet: bool,
+    /// For the `copy` effect and Ctrl+V / Cmd+V (input.paste).
+    clipboard: clipboard::Clipboard,
+    /// Modifier keys held, for Ctrl+V / Cmd+V.
+    mods: winit::keyboard::ModifiersState,
 }
 
 impl App {
@@ -405,7 +425,9 @@ impl App {
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         // A game catching up after rejoining plays no sounds from the past.
         let fx: Vec<Value> = if self.quiet { fx.into_iter().filter(|e| e.get("sound").is_none()).collect() } else { fx };
-        if !apply_effects(&fx, window, &mut self.audio) {
+        // A replay leaves the clipboard alone.
+        let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
+        if !apply_effects(&fx, window, &mut self.audio, clip) {
             std::process::exit(0);
         }
         // Replays only show what the lobby did.
@@ -569,7 +591,7 @@ impl App {
         if rate == 0 {
             // Turn-based: one update per input event, and one to answer picks.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            if self.input.has_edge() || lobby_moved || self.game.has_scene_edit() || !self.game.picks.is_empty() {
+            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || !self.game.picks.is_empty() {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
@@ -830,6 +852,7 @@ impl ApplicationHandler for App {
                 self.update_screen();
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.
@@ -849,8 +872,13 @@ impl ApplicationHandler for App {
                     }
                 }
                 if event.state == ElementState::Pressed {
-                    if let Some(t) = &event.text {
+                    // Cmd+letter is a shortcut, not typing (Ctrl+letter is a control character).
+                    if let (Some(t), false) = (&event.text, self.mods.super_key()) {
                         self.input.type_text(t);
+                    }
+                    let paste_key = event.physical_key == PhysicalKey::Code(KeyCode::KeyV);
+                    if paste_key && !event.repeat && (self.mods.control_key() || self.mods.super_key()) {
+                        self.input.paste += &self.clipboard.paste();
                     }
                 }
                 if let Some(k) = match event.physical_key {
@@ -870,7 +898,7 @@ impl ApplicationHandler for App {
                     let logical = self.logical();
                     let size = (w.surface_config.width, w.surface_config.height);
                     let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
-                    self.input.mouse = (
+                    self.input.move_mouse(
                         (position.x as f32 - vx) / vw * logical.0 as f32,
                         (position.y as f32 - vy) / vh * logical.1 as f32,
                     );
@@ -878,7 +906,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
                 if let Some(b) = input::mouse_button_name(button) {
-                    self.input.key(b.into(), state == ElementState::Pressed);
+                    self.input.mouse_button(b, state == ElementState::Pressed, Instant::now());
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if !self.dev.paused => {
@@ -1132,6 +1160,8 @@ fn run_window(args: Args) -> Result<()> {
         offline_saves: None,
         last_lobby: Value::Null,
         quiet: false,
+        clipboard: Default::default(),
+        mods: Default::default(),
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
@@ -1154,7 +1184,7 @@ pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
         let mouse = m.entry("mouse").or_insert(json!({}));
         if let Value::Object(mm) = mouse {
             for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
-                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0))]
+                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0))]
             {
                 mm.entry(k).or_insert(v);
             }
@@ -1185,7 +1215,6 @@ fn shot(args: Args) -> Result<()> {
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
     let mut size = (game.config.width, game.config.height);
     let ticks = args.ticks.unwrap_or(inputs.len() as u64);
-    let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
     let save = |gpu: &mut gpu::Gpu, game: &Game, size: (u32, u32), path: &Path| -> Result<()> {
         for p in gpu.set_shaders(&game.shaders) {
             eprintln!("{p}");
@@ -1209,13 +1238,15 @@ fn shot(args: Args) -> Result<()> {
             break;
         }
         let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
+        // The rate may change (a tick-rate effect); recorded inputs carry their dt.
+        let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         fill_input(&mut input, dt, game.tick);
         answer_picks(&game, Some(&mut gpu), size, &mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             size = s; // a resizable game renders at the size its input saw
         }
         let fx = game.update(&input);
-        apply_effects(&fx, None, &mut audio);
+        apply_effects(&fx, None, &mut audio, None);
         if args.at.contains(&t) {
             save(&mut gpu, &game, size, &numbered(t))?;
         }

@@ -9,11 +9,19 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
+use winit::window::CursorIcon;
 
 /// A stick past this far in one direction holds `pad-lstick-left` and friends.
 const STICK_KEY_AT: f32 = 0.5;
+
+/// Presses of the same mouse button this close together (in time, and in
+/// logical pixels) count as a double or triple click. winit can't ask the OS
+/// for its double-click time, so this is the browser build's value too.
+pub const CLICK_TIME: Duration = Duration::from_millis(500);
+pub const CLICK_SLOP: f32 = 4.0;
 
 /// Gamepad axes, in the order of `Pad::axes`.
 pub const AXES: [&str; 6] = ["lx", "ly", "rx", "ry", "lt", "rt"];
@@ -105,6 +113,15 @@ pub struct Input {
     pub screen: Option<(u32, u32)>,
     /// The screen size changed since the last update.
     pub resized: bool,
+    /// The mouse moved since the last update (for config `wake: [mouse-move]`).
+    pub moved: bool,
+    /// Clipboard text pasted (Ctrl+V / Cmd+V) since the last update.
+    pub paste: String,
+    /// input.mouse.clicks: 1, 2 or 3 when a mouse button was pressed since
+    /// the last update (a single, double or triple click), else 0.
+    pub clicks: u8,
+    /// The last mouse press: button, when, where, and its click count.
+    last_click: Option<(String, Instant, (f32, f32), u8)>,
 }
 
 impl Input {
@@ -133,12 +150,16 @@ impl Input {
                 "released": self.released.contains("mouse-left"),
                 "wheel": self.wheel.1,
                 "wheel-x": self.wheel.0,
+                "clicks": self.clicks,
             },
             "text": self.text,
             "pads": self.pads.iter().map(|(id, p)| p.to_json(*id)).collect::<Vec<_>>(),
         });
         if let Some((w, h)) = self.screen {
             v["screen"] = json!({"width": w, "height": h});
+        }
+        if !self.paste.is_empty() {
+            v["paste"] = json!(self.paste);
         }
         v
     }
@@ -148,8 +169,45 @@ impl Input {
         !self.pressed.is_empty()
             || !self.repeated.is_empty()
             || !self.text.is_empty()
+            || !self.paste.is_empty()
             || self.pads.values().any(|p| !p.pressed.is_empty())
             || self.resized
+    }
+
+    /// What a turn-based game updates on, with config `wake: [mouse-move]`
+    /// (`mouse_move`) also the mouse moving or a mouse button let go.
+    pub fn wakes(&self, mouse_move: bool) -> bool {
+        self.has_edge() || mouse_move && (self.moved || self.released.iter().any(|k| k.starts_with("mouse-")))
+    }
+
+    /// The mouse moved to (x, y), in canvas coordinates.
+    pub fn move_mouse(&mut self, x: f32, y: f32) {
+        if (x, y) != self.mouse {
+            self.mouse = (x, y);
+            self.moved = true;
+        }
+    }
+
+    /// A mouse button went down or up at `now`. A press counts its clicks:
+    /// a press of the same button within CLICK_TIME and CLICK_SLOP of the
+    /// last is the next click of a double or triple click.
+    pub fn mouse_button(&mut self, name: &str, down: bool, now: Instant) {
+        if down && !self.held.contains(name) {
+            let n = match &self.last_click {
+                Some((b, t, (x, y), n))
+                    if b == name
+                        && now.duration_since(*t) <= CLICK_TIME
+                        && (self.mouse.0 - x).abs() <= CLICK_SLOP
+                        && (self.mouse.1 - y).abs() <= CLICK_SLOP =>
+                {
+                    (n + 1).min(3)
+                }
+                _ => 1,
+            };
+            self.last_click = Some((name.to_string(), now, self.mouse, n));
+            self.clicks = n;
+        }
+        self.key(name.to_string(), down);
     }
 
     pub fn clear_edges(&mut self) {
@@ -159,6 +217,9 @@ impl Input {
         self.wheel = (0.0, 0.0);
         self.text.clear();
         self.resized = false;
+        self.moved = false;
+        self.paste.clear();
+        self.clicks = 0;
         for p in self.pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
@@ -220,6 +281,23 @@ impl Input {
         }
         *self = Input { mouse: self.mouse, pads, screen: self.screen, resized: self.resized, ..Input::default() };
     }
+}
+
+/// The cursor shapes of the `cursor` effect (CSS cursor names).
+pub fn cursor_icon(name: &str) -> Option<CursorIcon> {
+    Some(match name {
+        "default" => CursorIcon::Default,
+        "pointer" => CursorIcon::Pointer,
+        "text" => CursorIcon::Text,
+        "move" => CursorIcon::Move,
+        "grab" => CursorIcon::Grab,
+        "grabbing" => CursorIcon::Grabbing,
+        "crosshair" => CursorIcon::Crosshair,
+        "ew-resize" => CursorIcon::EwResize,
+        "ns-resize" => CursorIcon::NsResize,
+        "not-allowed" => CursorIcon::NotAllowed,
+        _ => return None,
+    })
 }
 
 pub fn mouse_button_name(b: MouseButton) -> Option<&'static str> {
@@ -317,6 +395,62 @@ mod tests {
         assert_eq!(j["repeated"]["backspace"], true);
         assert!(j["pressed"].as_object().unwrap().is_empty());
         assert_eq!(j["keys"]["backspace"], true);
+    }
+
+    #[test]
+    fn clicks_count_double_and_triple() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut i = Input::default();
+        let mut click = |i: &mut Input, b: &str, at| {
+            i.mouse_button(b, true, at);
+            let n = i.to_json(0.0, 0)["mouse"]["clicks"].clone();
+            i.mouse_button(b, false, at);
+            i.clear_edges();
+            n
+        };
+        assert_eq!(click(&mut i, "mouse-left", ms(0)), 1);
+        assert_eq!(click(&mut i, "mouse-left", ms(300)), 2);
+        assert_eq!(click(&mut i, "mouse-left", ms(600)), 3);
+        assert_eq!(click(&mut i, "mouse-left", ms(900)), 3);
+        assert_eq!(click(&mut i, "mouse-left", ms(1500)), 1);
+        // Another button, or a press too far away, starts again.
+        assert_eq!(click(&mut i, "mouse-right", ms(1600)), 1);
+        assert_eq!(click(&mut i, "mouse-left", ms(1700)), 1);
+        i.move_mouse(10.0, 0.0);
+        assert_eq!(click(&mut i, "mouse-left", ms(1800)), 1);
+        assert_eq!(i.to_json(0.0, 0)["mouse"]["clicks"], 0);
+    }
+
+    #[test]
+    fn wake_on_mouse_move_and_paste() {
+        let mut i = Input::default();
+        i.move_mouse(0.0, 0.0);
+        assert!(!i.wakes(true));
+        i.move_mouse(3.0, 4.0);
+        assert!(!i.wakes(false));
+        assert!(i.wakes(true));
+        i.clear_edges();
+        i.key("mouse-left".into(), true);
+        i.clear_edges();
+        i.key("mouse-left".into(), false);
+        assert!(!i.wakes(false));
+        assert!(i.wakes(true));
+        i.clear_edges();
+        assert!(i.to_json(0.0, 0).get("paste").is_none());
+        i.paste = "hi".into();
+        assert!(i.wakes(false));
+        assert_eq!(i.to_json(0.0, 0)["paste"], "hi");
+        i.clear_edges();
+        assert!(!i.wakes(true));
+    }
+
+    #[test]
+    fn cursor_names() {
+        for n in ["default", "pointer", "text", "move", "grab", "grabbing", "crosshair", "ew-resize", "ns-resize", "not-allowed"] {
+            assert!(cursor_icon(n).is_some(), "{n}");
+        }
+        assert!(cursor_icon("wait").is_none());
     }
 
     #[test]

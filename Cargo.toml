@@ -8,6 +8,8 @@ license = "MIT"
 [dependencies]
 ab_glyph = "0.2"
 anyhow = "1"
+# The system clipboard: the copy effect and input.paste (src/clipboard.rs).
+arboard = { version = "3", optional = true, default-features = false }
 # Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (src/auth.rs,
 # shared with the Cloudflare relay, so pure Rust that builds for wasm32).
 base64 = "0.22"
@@ -51,9 +53,10 @@ winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 
 [features]
-default = ["audio", "gamepad"]
+default = ["audio", "gamepad", "clipboard"]
 audio = ["dep:rodio"]
 gamepad = ["dep:gilrs"]
+clipboard = ["dep:arboard"]
 
 [profile.dev.package."*"]
 opt-level = 2

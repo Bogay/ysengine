@@ -47,6 +47,10 @@ pub struct Config {
     pub zoom: f64,
     /// The relay whose lobby the game starts in (`--relay` wins).
     pub relay: Option<String>,
+    /// `wake: [mouse-move]`: a turn-based game also updates when the mouse
+    /// moves (once a frame at most) or a mouse button is let go. (`resize`
+    /// is accepted too; a resize always wakes a resizable game.)
+    pub wake_mouse: bool,
 }
 
 impl Config {
@@ -72,8 +76,26 @@ impl Config {
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
+            wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
         }
     }
+}
+
+/// The names in config `wake`, saying once which ones are unknown.
+fn wake_list(v: Option<&Value>) -> Vec<&str> {
+    let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    for n in &names {
+        if !matches!(*n, "mouse-move" | "resize") {
+            eprintln!("config: unknown wake {n:?} (use mouse-move or resize)");
+        }
+    }
+    names
+}
+
+/// The rate a `{"tick-rate" n}` effect asks for, if it is one.
+pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
+    let n = e.get("tick-rate")?;
+    Some(n.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0 && *n <= 1000.0).map(|n| n as u32))
 }
 
 pub struct Game {
@@ -128,6 +150,10 @@ pub struct Game {
     /// The last update's `pick` effects, answered in the next input as
     /// input.picks (see `answer_picks` in main.rs and draw::pick_view).
     pub picks: Vec<Value>,
+    /// The tick rate a `tick-rate` effect set, which outlasts a hot reload
+    /// (until the next init); `config_rate` is the one config() gives.
+    rate_override: Option<u32>,
+    config_rate: u32,
 }
 
 impl Game {
@@ -168,6 +194,8 @@ impl Game {
             physics: Physics::default(),
             physics_history: physics::History::default(),
             picks: Vec::new(),
+            rate_override: None,
+            config_rate: 60,
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -202,7 +230,13 @@ impl Game {
                 self.error = None;
                 let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
                 match cfg {
-                    Ok(v) => self.config = Config::from_json(&v),
+                    Ok(v) => {
+                        self.config = Config::from_json(&v);
+                        self.config_rate = self.config.tick_rate;
+                        if let Some(r) = self.rate_override {
+                            self.config.tick_rate = r;
+                        }
+                    }
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
                 match self.ys.eval("!ys-0\n=>: deref(engine-shaders)\n") {
@@ -262,6 +296,9 @@ impl Game {
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         self.physics.reset();
         self.picks.clear();
+        if self.rate_override.take().is_some() {
+            self.config.tick_rate = self.config_rate;
+        }
         match self.run_step(&src, "init") {
             // Only save and physics effects are honoured from init (the web
             // build applies all of them; saves and physics must match so
@@ -272,6 +309,26 @@ impl Game {
             }
             Err(e) => self.error = Some(e.0),
         }
+    }
+
+    /// Take `tick-rate` effects out of fx and change the rate (0 is
+    /// turn-based). The next update's dt follows it; recordings keep working
+    /// because each input carries its dt.
+    fn apply_tick_rate(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        fx.into_iter()
+            .filter(|e| match tick_rate_effect(e) {
+                None => true,
+                Some(Some(r)) => {
+                    self.rate_override = Some(r);
+                    self.config.tick_rate = r;
+                    false
+                }
+                Some(None) => {
+                    eprintln!("tick-rate wants a whole number from 0 to 1000: {e}");
+                    false
+                }
+            })
+            .collect()
     }
 
     /// Run one update. Returns the effects the game asked for.
@@ -305,6 +362,7 @@ impl Game {
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.apply_saves(fx);
+                let fx = self.apply_tick_rate(fx);
                 let pfx = self.apply_physics(&fx);
                 if let Some(id) = keep {
                     self.kept_now(id);
@@ -778,6 +836,45 @@ mod tests {
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
         assert_eq!(game.state()["n"], 3);
+    }
+
+    /// A `tick-rate` effect changes the rate until the next init, through a
+    /// hot reload; config `wake` turns on mouse-move updates.
+    #[test]
+    fn tick_rate_effect_and_wake() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\n\
+             defn config()::\n  tick-rate: 0\n  wake: [mouse-move]\n\
+             defn init(env): hash-map()\n\
+             defn update(s in): fx(s hash-map(\"tick-rate\" get(in \"want\")))\n\
+             defn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.tick_rate, 0);
+        assert!(game.config.wake_mouse);
+        let fx = game.update(&json!({"dt": 0.0, "want": 30}));
+        assert!(fx.is_empty(), "{fx:?}");
+        assert_eq!(game.config.tick_rate, 30);
+        // A bad rate is reported and changes nothing.
+        game.update(&json!({"dt": 0.0, "want": -1}));
+        assert_eq!(game.config.tick_rate, 30);
+        game.mtime = None;
+        assert!(game.poll_reload());
+        assert_eq!(game.config.tick_rate, 30, "a hot reload keeps the rate");
+        game.update(&json!({"dt": 0.0, "want": 0}));
+        assert_eq!(game.config.tick_rate, 0);
+        game.update(&json!({"dt": 0.0, "want": 60}));
+        game.start();
+        assert_eq!(game.config.tick_rate, 0, "init goes back to config's rate");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Pick effects stay with the game until the next input answers them,
