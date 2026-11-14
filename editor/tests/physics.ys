@@ -1,0 +1,91 @@
+!ys-0
+# The physics tool (src/51-physics.ys): colliders, handles and joints.
+
+doc =::
+  entities:
+  - {id: floor, pos: [100, 200], body: {type: fixed, size: [200, 20]}, look: {rect: [200, 20]}}
+  - {id: bob, pos: [60, 100], body: {shape: ball, radius: 10}, look: {circle: 10}}
+  - {id: crate, prefab: crate, pos: [140, 100]}
+  - {id: sign, pos: [20, 20], look: {rect: [16, 8]}}
+  joints:
+  - {id: j1, a: floor, b: bob, anchor-a: [-40, 0]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: [{name: crate.yaml, dir: false, size: 10}]}}}
+crate =:: {body: {shape: box, size: [26, 26], density: 0.002}, look: {rect: [26, 26]}}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "prefab:crate" {"data" crate}}})
+ph =: assoc(s2 "tool" "physics")
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+r =: lay.view
+at =: \(ed-from-game(ph r _))
+click =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "pressed" true "down" true}))
+hold =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "down" true}))
+up =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "released" true}))
+body =: \(get(ed-entity("level" ed-doc(_1) _2) "body"))
+look =: \(get(ed-entity("level" ed-doc(_1) _2) "look"))
+joints =: \(get(ed-doc(_) "joints"))
+lines =: \(count(filter(\(get(_ "line")) test-view(_))))
+
+# Click inside the floor's collider, away from its pos: selects it.
+on-floor =: test-step(ph click(at([30 205])))
+# Drag the floor's bottom right corner handle to (250, 220).
+corner =: at(ed-ph-to-world(ed-entity("level" ed-doc(on-floor) "floor") [100 10]))
+grab =: test-step(on-floor click(corner))
+dragged =: test-step(grab hold(at([260 215])))
+let-go =: test-step(dragged up(at([260 215])))
+undone =: test-step(let-go {"pressed" ["z"] "keys" ["ctrl"]})
+# The crate's body comes from its prefab: resizing writes the entity's own.
+on-crate =: test-step(ph click(at([140 100])))
+crate-big =: ed-ph-resize(on-crate "crate" {"size" [40 40]} "Resize crate" nil)
+# Add a body to the sign, shaped like its look; then make it a ball.
+sign =: assoc(ph "sel" "sign")
+added =: ed-ph-add-body(sign "sign")
+ball =: ed-ph-reshape(added "sign" "ball")
+# A new joint: New joint, click the bob, click the crate.
+linking =: ed-ph-toggle-link(ph)
+first-a =: test-step(linking click(at([60 100])))
+second-b =: test-step(first-a click(at([140 100])))
+new-j =: last(joints(second-b))
+# Drag j1's anchor on the floor to near its top left corner: it snaps there.
+anchor =: at(ed-ph-anchor(ph ed-doc(ph) first(joints(ph)) "a"))
+grab-a =: test-step(ph click(anchor))
+moved-a =: test-step(grab-a hold(at([2 192])))
+# A click on a handle or an anchor without moving changes nothing.
+off =: vector((corner.0 + 3) (corner.1 + 2))
+still =: test-step(test-step(on-floor click(off)) hold(off))
+still-a =: test-step(grab-a hold(anchor))
+# Removing the floor's body drops j1, which holds it.
+no-floor =: ed-ph-remove-body(assoc(ph "sel" "floor") "floor")
+rope =: ed-ph-set-kind(ph 0 "rope")
+gone =: ed-ph-del-joint(ed-ph-set(ph "joint" 0) 0)
+
+=>: check(
+  expect("physics is a tool" some(\(_ == "physics") ED-TOOLS) true)
+  expect("colliders are drawn" (lines(ph) > lines(s2)) true)
+  expect("the panel is the physics panel" boolean(some(\(_ == "Physics") map(\(get(_ "text")) ui-view(on-floor.ui)))) true)
+  expect("a click inside a collider selects it" on-floor.sel "floor")
+  expect("the corner handle grabs" get-in(grab ["tools" "physics" "drag" "handle" "kind"]) 2)
+  expect("dragging it resizes the box around its pos" get(body(dragged "floor") "size") [320 30])
+  expect("and the look of the same size" get(look(dragged "floor") "rect") [320 30])
+  expect("letting go ends the drag" get-in(let-go ["tools" "physics" "drag"]) nil)
+  expect("the resize is one undo step" get(body(undone "floor") "size") [200 20])
+  expect("the crate is selected through its prefab's collider" on-crate.sel "crate")
+  expect("its own body gets the size" body(crate-big "crate") {"size" [40 40]})
+  expect("its own look follows" look(crate-big "crate") {"rect" [40 40]})
+  expect("a new body is shaped like the look" body(added "sign") {"shape" "box" "size" [16 8]})
+  expect("a new shape keeps the size" body(ball "sign") {"shape" "ball" "radius" 8})
+  expect("the first click picks body a" get-in(first-a ["tools" "physics" "link" "a"]) "bob")
+  expect("the second makes the joint" select-keys(new-j ["id" "a" "b"]) {"id" "joint" "a" "bob" "b" "crate"})
+  expect("anchored where b was clicked" [get(new-j "anchor-a") get(new-j "anchor-b")] [[80 0] [0 0]])
+  expect("and selects it" get-in(second-b ["tools" "physics" "joint"]) 1)
+  expect("an anchor grabs and selects its joint" get-in(grab-a ["tools" "physics" "joint"]) 0)
+  expect("it snaps to the corner" get(first(joints(moved-a)) "anchor-a") [-100 -10])
+  expect("a click on a handle doesn't resize" body(still "floor") body(ph "floor"))
+  expect("a click on an anchor doesn't move it" get(first(joints(still-a)) "anchor-a") [-40 0])
+  expect("removing a body drops its joints" [body(no-floor "floor") joints(no-floor)] [nil []])
+  expect("a rope gets its length" select-keys(first(joints(rope)) ["kind" "length"]) {"kind" "rope" "length" 100})
+  expect("delete removes the joint" joints(gone) [])
+  expect("the anchors draw" (count(filter(\(get(_ "circle")) ed-physics-overlay(ph r))) >= 2) true)
+  )

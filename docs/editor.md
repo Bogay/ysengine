@@ -76,6 +76,37 @@ right panel becomes the tile panel:
 The view shows the layer's grid, the cell under the mouse with the brush on
 it, and the rectangle being dragged. `games/maze` is a scene to try it on.
 
+### Physics tool
+
+Pick **physics** in the Tool menu (the toolbar's right end) to see and edit
+colliders and joints. Every entity's collider (its `body`, merged with its
+prefab's) is drawn over the view: blue for dynamic, grey for fixed, purple for
+kinematic, green for character bodies, faint for sensors. Orange dots and lines
+are the joints' anchors. Click a body to select it (the smallest collider
+under the mouse wins), empty space to deselect.
+
+- **Body** tab: the selected entity's body type, shape (box, ball, capsule,
+  poly), size or radius and height, density, friction, bounce and sensor. Add
+  body gives an entity without one a collider shaped like its look; a new
+  shape keeps the old one's size. White squares on the selected collider
+  resize it: box corners (around its pos), the radius of a ball or capsule,
+  the height of a capsule, each point of a poly. A look of the same size as
+  the collider (`rect`, `circle` or `poly`) is resized with it. Edits go to
+  the entity's own `body`, so its prefab's keys stay under it; a body that
+  comes from the prefab can't be removed here, and removing a body also
+  removes the joints that hold it. A body with several `shapes`
+  is drawn but only its material is edited.
+- **Joints** tab: the scene's joints. New joint, then click two bodies: they
+  are joined at the second click (both anchors there), as a hinge. Drag an
+  anchor to move it; it snaps to the body's centre, corners and edge middles
+  when near one. Pick a joint in the list or click one of its anchors to edit
+  its kind (hinge, fixed, slider, rope, spring), anchors, whether A and B
+  collide, and the slider's axis, rope or spring length, spring stiffness and
+  damping. Delete removes it. Escape stops a new joint.
+
+Note that the Delete key still deletes the selected entity (and its joints)
+in this tool; delete a joint with its Delete button.
+
 ## What saving does
 
 The scene is written with the engine's YAML writer: keys sorted with `id`
@@ -89,8 +120,9 @@ first save of a hand-written scene is a bigger diff than later ones.
   them in the list and edit their position in the inspector.
 - Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
   picks the change up.
-- No new scenes, joints or cameras from the editor, and no layers besides
-  tilemaps.
+- No new scenes or cameras from the editor, and no layers besides tilemaps.
+  Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
+  in the YAML.
 
 ## Working on the editor
 
