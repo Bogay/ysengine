@@ -29,6 +29,16 @@ defn net-online?(x):
 defn net-me(env):
   get-in: env ["net" "me"] 0
 
+# Player p's name on a relay with accounts (env.net.accounts), else
+# "Player 1", "Player 2", ... Every machine sees the same names; like
+# net-me, they are for view, not for update. Reads a state that kept env.net.
+defn net-name(env p):
+  or: get-in(env ["net" "accounts" p "name"]) str("Player " inc(p))
+
+# Player p's account id on a relay with accounts (nil without accounts).
+defn net-id(env p):
+  get-in: env ["net" "accounts" p "id"]
+
 # How many players: from an input's players, or env.net.players (1 offline).
 defn net-count(x):
   ps =: get(x "players")

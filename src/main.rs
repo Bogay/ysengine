@@ -1,7 +1,8 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
-//!   gay-engine serve [--port N] [--host ADDR] [--token T]
+//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]]
+//!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
@@ -9,6 +10,7 @@
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
 
 mod audio;
+mod auth;
 mod bench;
 mod bundle;
 mod devtools;
@@ -305,7 +307,7 @@ impl App {
         }
         self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
         self.game.seed = seed;
-        self.game.net = json!({"me": me, "players": players});
+        self.game.net = net::net_env(me, players, &start);
         self.game.start();
         let neutral = net::player_input(Input::default().to_json(0.0, 0));
         println!("[net] room {room} started: player {} of {players}, {delay} ticks of input delay", me + 1);
@@ -748,7 +750,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
@@ -790,6 +792,9 @@ fn main() -> Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some("serve") {
         return net::serve(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("token") {
+        return net::token(std::env::args().skip(2));
     }
     if std::env::args().nth(1).as_deref() == Some("bench") {
         return bench::run(std::env::args().skip(2));
@@ -838,7 +843,7 @@ fn run_window(args: Args) -> Result<()> {
         let players = start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
         let delay = start.get("delay").and_then(Value::as_u64).unwrap_or(args.delay);
         game.seed = start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
-        game.net = json!({"me": me, "players": players});
+        game.net = net::net_env(me, players, &start);
         game.start();
         let neutral = net::player_input(Input::default().to_json(0.0, 0));
         println!("[net] go: player {} of {players}, {delay} ticks of input delay", me + 1);
