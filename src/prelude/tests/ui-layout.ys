@@ -82,6 +82,12 @@ defn ui-lt-ss(u):
   ui-scroll-end: u
 ui-lt-ss0 =: ui-lt-frame(ui-new() ui-lt-mouse(40 15 "pressed" "down") ui-lt-ss)
 ui-lt-ss1 =: ui-lt-frame(ui-lt-ss0 ui-lt-mouse(40 150 "down") ui-lt-ss)
+# A press below the view that a widget outside takes first: the hidden
+# button at content y 100..120 (screen y 100..120 at offset 0) stays untouched.
+defn ui-lt-under(u):
+  u =: ui-button(u "out" [0 100 50 20] "Out")
+  =>: ui-lt-sc2([0 0] u)
+ui-lt-cunder =: ui-lt-frame(ui-new() ui-lt-mouse(10 110 "pressed" "down") ui-lt-under)
 
 =>: check(
   expect("rows" ui-lt-rows [[0 0 640 30] [0 30 640 350] [0 380 640 20]])
@@ -130,6 +136,7 @@ ui-lt-ss1 =: ui-lt-frame(ui-lt-ss0 ui-lt-mouse(40 150 "down") ui-lt-ss)
   expect("scroll change" ui-changed?(ui-lt-c0 "sc") true)
   expect("scroll click inside" ui-clicked?(ui-lt-cclick "b") true)
   expect("scroll click outside" ui-clicked?(ui-lt-cout "b") false)
+  expect("press taken outside stays outside" ui-lt-cunder.active "out")
   expect("scroll clamp" ui-value(ui-lt-cclamp "sc") [0 200])
   expect("scroll body" ui-body(ui-lt-cclick "sc") [0 64 90 100])
   expect("scroll group" dissoc(ui-lt-cgroup "group") {"x" 0 "y" -64 "clip" [0 0 90 100]})

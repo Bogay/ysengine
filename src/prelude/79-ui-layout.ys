@@ -431,7 +431,10 @@ defn ui-scroll-begin:
     # Popups of the last frame, in content coordinates like the mouse.
     blocks =: mapv(fn([b] vector(b.0 ui-impl-layout-shift(b.1 (v.0 - r.0) (v.1 - r.1)))) get(ui "blocks"))
     in-popup =: ui-impl-in-block?(blocks ((get(m "x") || 0) + (v.0 - r.0)) ((get(m "y") || 0) + (v.1 - r.1)))
-    keep =: over || get(ui "active") || in-popup
+    # A drag that started before keeps the mouse; a new press outside the
+    # view never reaches the content, even when a widget outside took it.
+    pressed =: get(m "pressed")
+    keep =: over || in-popup || (get(ui "active") && not(pressed))
     in =: ui-impl-layout-scroll-in(ui-impl-in(ui) r v keep used)
     lm =: get(ui "last-mouse")
     lm =: if((lm && number?(lm.0) && number?(lm.1)) vector(((lm.0 - r.0) + v.0) ((lm.1 - r.1) + v.1)) lm)
