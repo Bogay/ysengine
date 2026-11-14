@@ -164,8 +164,9 @@ pub struct Gpu {
 
 struct Three {
     pipeline: wgpu::RenderPipeline,
-    uniform: wgpu::Buffer,
-    bind: wgpu::BindGroup,
+    /// Each scene gets its own uniforms (camera and light), since a frame
+    /// may draw several.
+    layout: wgpu::BindGroupLayout,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
@@ -558,7 +559,7 @@ impl Gpu {
         let [_, _, vw, vh] = viewport(target_size, logical, self.scaling);
         let scale = vw / logical.0.max(1) as f32;
         self.last_scale = scale;
-        let (scene, posts, scene3d) = {
+        let (scene, posts, scenes3d) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             for cmd in view {
@@ -566,7 +567,9 @@ impl Gpu {
                     problems.push(e);
                 }
             }
-            (b.batches, b.posts, b.scene)
+            let mut scenes3d = vec![b.scene];
+            scenes3d.append(&mut b.clipped);
+            (b.batches, b.posts, scenes3d)
         };
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -585,7 +588,7 @@ impl Gpu {
         if posts.is_empty() {
             let mut all = scene;
             all.extend(over);
-            self.draw_batches(target, target_size, logical, background, &all, Some(&scene3d));
+            self.draw_batches(target, target_size, logical, background, &all, &scenes3d);
             return problems;
         }
         // Render to texture: draw the scene offscreen at the size the canvas
@@ -602,17 +605,17 @@ impl Gpu {
             self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
         let saved = self.scaling;
         self.scaling = Scaling::Stretch;
-        self.draw_batches(&views[0], px, logical, background, &scene, Some(&scene3d));
+        self.draw_batches(&views[0], px, logical, background, &scene, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
-            let batch = Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone() };
+            let batch = Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
                 all.extend(over);
-                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, None);
+                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &[]);
                 break;
             }
-            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], None);
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], &[]);
         }
         self.scaling = saved;
         problems
@@ -673,7 +676,7 @@ impl Gpu {
         logical: (u32, u32),
         bg: [f32; 4],
         batches: &[Batch],
-        scene3d: Option<&draw::Scene3d>,
+        scenes3d: &[draw::Scene3d],
     ) {
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
@@ -709,11 +712,19 @@ impl Gpu {
                 }),
             }],
         });
-        // 2D batches drawn behind the 3D scene, then the scene, then the rest.
-        let split = scene3d.filter(|s| !s.draws.is_empty()).and_then(|s| s.split).map(|k| k.min(batches.len()));
-        if split.is_some() {
+        // Each 3D scene draws between the 2D batches before and after its
+        // split: 2D behind it, the scene, 2D on top (up to the next scene).
+        let mut scenes: Vec<(usize, &draw::Scene3d)> = scenes3d
+            .iter()
+            .filter(|s| !s.draws.is_empty())
+            .filter_map(|s| s.split.map(|k| (k.min(batches.len()), s)))
+            .collect();
+        scenes.sort_by_key(|&(k, s)| (k, s.order));
+        if !scenes.is_empty() {
             self.prepare_3d(target_size);
         }
+        let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
+        let scissor = clip_scissor(target_size, logical, [vx, vy, vw, vh]);
         let mut starts = Vec::with_capacity(batches.len() + 1);
         starts.push(0u32);
         for b in batches {
@@ -726,15 +737,20 @@ impl Gpu {
             }
             pass.set_bind_group(0, &self.uniform_bind, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
+            let mut clip = None;
             for i in range {
                 let b = &batches[i];
+                let Some([sx, sy, sw, sh]) = scissor(b.clip) else { continue };
+                if clip != Some(b.clip) {
+                    pass.set_scissor_rect(sx, sy, sw, sh);
+                    clip = Some(b.clip);
+                }
                 pass.set_pipeline(&self.pipelines[b.shader as usize]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
-        let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             // Clear the whole target to black (letterbox), then the canvas to bg.
@@ -765,10 +781,16 @@ impl Gpu {
             pass.set_bind_group(1, &self.textures[0].bind, &[]);
             pass.set_vertex_buffer(0, bgbuf.slice(..));
             pass.draw(0..6, 0..1);
-            draw_range(&mut pass, 0..split.unwrap_or(batches.len()));
+            draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
         }
-        if let (Some(split), Some(scene)) = (split, scene3d) {
-            self.draw_3d(&mut enc, target, [vx, vy, vw, vh], logical, scene);
+        for (n, &(split, scene)) in scenes.iter().enumerate() {
+            if let Some(rect) = scissor(scene.clip) {
+                self.draw_3d(&mut enc, target, [vx, vy, vw, vh], rect, logical, scene);
+            }
+            let end = scenes.get(n + 1).map_or(batches.len(), |s| s.0);
+            if end == split {
+                continue;
+            }
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -780,7 +802,7 @@ impl Gpu {
                 ..Default::default()
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
-            draw_range(&mut pass, split..batches.len());
+            draw_range(&mut pass, split..end);
         }
         self.queue.submit([enc.finish()]);
     }
@@ -801,17 +823,6 @@ impl Gpu {
                     },
                     count: None,
                 }],
-            });
-            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("3d"),
-                size: 112,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("3d"),
-                layout: &layout,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
             });
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d"),
@@ -868,7 +879,7 @@ impl Gpu {
                 multiview_mask: None,
                 cache: None,
             });
-            self.three = Some(Three { pipeline, uniform, bind, depth: None });
+            self.three = Some(Three { pipeline, layout, depth: None });
         }
         self.three.as_mut().unwrap()
     }
@@ -892,18 +903,18 @@ impl Gpu {
         }
     }
 
-    /// Draw the view's meshes over `target` with a fresh depth buffer
-    /// (after `prepare_3d`).
+    /// Draw a scene's meshes over `target` with a fresh depth buffer (after
+    /// `prepare_3d`), inside the `scissor` box (physical pixels).
     fn draw_3d(
         &self,
         enc: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         [vx, vy, vw, vh]: [f32; 4],
+        [sx, sy, sw, sh]: [u32; 4],
         logical: (u32, u32),
         scene: &draw::Scene3d,
     ) {
-        let aspect = logical.0.max(1) as f32 / logical.1.max(1) as f32;
-        let vp = scene.camera.view_proj(aspect);
+        let vp = scene.view_proj(logical);
         let l = &scene.light;
         let mut u = [0.0f32; 28];
         u[..16].copy_from_slice(&vp);
@@ -924,8 +935,17 @@ impl Gpu {
             contents: bytemuck::cast_slice(&instances),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.queue.write_buffer(&self.three.as_ref().unwrap().uniform, 0, bytemuck::cast_slice(&u));
         let three = self.three.as_ref().unwrap();
+        let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d"),
+            contents: bytemuck::cast_slice(&u),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("3d"),
+            layout: &three.layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+        });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -942,8 +962,9 @@ impl Gpu {
             ..Default::default()
         });
         pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
+        pass.set_scissor_rect(sx, sy, sw, sh);
         pass.set_pipeline(&three.pipeline);
-        pass.set_bind_group(0, &three.bind, &[]);
+        pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
         for (i, d) in scene.draws.iter().enumerate() {
             let m = &self.meshes[d.mesh as usize];
@@ -1012,6 +1033,20 @@ impl Gpu {
 }
 
 const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4) as u64;
+
+/// Turns a batch's or scene's clip (x0 y0 x1 y1, logical pixels) into a
+/// scissor box x y w h in the target's pixels, edges rounded so that clips
+/// sharing an edge neither overlap nor leave a gap. None: nothing is left.
+fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32; 4]) -> impl Fn(Option<[f32; 4]>) -> Option<[u32; 4]> {
+    let (kx, ky) = (vw / logical.0.max(1) as f32, vh / logical.1.max(1) as f32);
+    move |clip| {
+        let Some([x0, y0, x1, y1]) = clip else { return Some([0, 0, target.0, target.1]) };
+        let px = |v: f32, k: f32, o: f32, max: u32| ((o + v * k).round().max(0.0) as u32).min(max);
+        let (a, b) = (px(x0, kx, vx, target.0), px(y0, ky, vy, target.1));
+        let (c, d) = (px(x1, kx, vx, target.0), px(y1, ky, vy, target.1));
+        (c > a && d > b).then_some([a, b, c - a, d - b])
+    }
+}
 
 fn make_pipeline(
     device: &wgpu::Device,
@@ -1382,5 +1417,35 @@ mod tests {
         // A plane turned to face the camera, lit head on by the sun: full white.
         assert_eq!(img.get_pixel(16, 16).0, [255, 255, 255, 255]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn group_clips_and_clipped_3d() {
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let (red, green, blue, white) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]);
+        let view = serde_json::json!([
+            // A full red rect cut to the left half's top quarter.
+            {"group": [{"rect": [0, 0, 64, 32], "color": [1, 0, 0, 1]}], "clip": [0, 0, 32, 8]},
+            // A cube filling the screen in the view's scene, and a clipped
+            // group on the right with its own camera, far back: its square
+            // view shows a small cube in the middle of its rect.
+            {"camera3d": [0, 0, 1.2]},
+            {"mesh": "cube", "color": [0, 1, 0, 1], "unlit": true},
+            {"group": [
+                {"rect": [0, 0, 32, 32], "color": [1, 1, 1, 1]},
+                {"camera3d": [0, 0, 6]},
+                {"mesh": "cube", "color": [0, 0, 1, 1], "unlit": true}
+            ], "clip": [32, 0, 32, 32], "x": 32},
+        ]);
+        let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        assert_eq!(img.get_pixel(1, 1).0, red, "inside the clip");
+        assert_eq!(img.get_pixel(20, 12).0, green, "below the clip: the view's cube");
+        assert_eq!(img.get_pixel(48, 16).0, blue, "the clipped scene's cube, in the middle of its rect");
+        assert_eq!(img.get_pixel(34, 2).0, white, "its own 2D behind it, over the view's scene");
+        assert_eq!(img.get_pixel(30, 16).0, green, "the clipped group draws nothing left of its rect");
     }
 }

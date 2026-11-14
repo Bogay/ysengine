@@ -161,6 +161,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
+- **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
+  thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
 
 ## The game API
 
@@ -356,7 +358,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below) |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color` (see below) |
-| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`). Groups nest. |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
@@ -366,6 +368,13 @@ A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The
 [juice](docs/prelude/juice.md) prelude module builds these for you
 (`camera-view`, `juice-view`).
+
+`clip: [x y w h]` on a group draws its commands only inside that rect, given in
+the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
+moves its children with `y` and keeps `clip` still. Under a rotated or scaled
+parent the clip is the screen box around the turned rect; nested clips
+intersect. `pick` ignores what is clipped away. A clipped group that holds 3D
+commands gets its own 3D view: see [3D](#3d).
 
 ### Sprite sheets
 
@@ -554,6 +563,12 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
 - 2D commands before the first 3D command (`camera3d`, `light3d` or `mesh`) draw behind
   the scene; everything after it draws on top. `post` shaders run over both. `group`
   transforms do not move meshes.
+- A `group` with `clip` that holds 3D commands gets its own 3D view in its clip rect: its
+  own camera (default `[0 2 6]` looking at the origin), light and depth buffer, with the
+  projection's aspect taken from the rect. It draws where its first 3D command is, between
+  the 2D before and after it, like the view's own scene. 3D commands outside any clipped
+  group make up the view's own scene as before. This is how thumbnails and several 3D
+  views in one frame work.
 - In the browser the wgpu renderer draws 3D on WebGPU and WebGL2; the Canvas 2D fallback
   skips 3D commands and says so once in the log.
 

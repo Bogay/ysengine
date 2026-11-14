@@ -1193,12 +1193,22 @@ export class Game {
   }
 
   // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).
+  // `clip: [x y w h]` (parent coordinates) clips to that rect's screen box.
   group(cmd) {
     const { ctx } = this;
     if (!Array.isArray(cmd.group)) return;
     const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
     const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
     ctx.save();
+    if (Array.isArray(cmd.clip) && cmd.clip.length === 4) {
+      const m = ctx.getTransform();
+      const [x0, y0, x1, y1] = clipBox([m.a, m.b, m.c, m.d, m.e, m.f], cmd.clip, null);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.beginPath();
+      ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.clip();
+      ctx.setTransform(m);
+    }
     ctx.translate((cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy);
     ctx.rotate(cmd.rot ?? 0);
     ctx.scale(sx, sy);
@@ -1257,22 +1267,23 @@ export class Game {
    *  src/draw.rs makes, for Canvas 2D (which draws no 3D, so no meshes). */
   idShapes() {
     const out = [];
-    const top = (cmd, m) => {
+    // clip: the enclosing groups' clip box [x0 y0 x1 y1], or null.
+    const top = (cmd, m, clip) => {
       if (!cmd || typeof cmd !== 'object') return [];
       const id = typeof cmd.id === 'string' ? cmd.id : null;
       const slot = id == null ? -1 : out.push(null) - 1;   // a group comes below its children
       let pts = [];
-      try { pts = this.cmdPoints(cmd, m, top); } catch { pts = []; }
-      if (slot >= 0) out[slot] = { id, hull: convexHull(pts) };
+      try { pts = this.cmdPoints(cmd, m, top, clip); } catch { pts = []; }
+      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip) };
       return pts;
     };
-    for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0]);
+    for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0], null);
     return out.filter((s) => s.hull.length);
   }
 
   /** The points a command draws (after the transform m), as src/draw.rs;
    *  a group's children go through `top`, which records their ids. */
-  cmdPoints(cmd, m, top) {
+  cmdPoints(cmd, m, top, clip) {
     const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
     const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(ap);
     const quad = (a, b, w) => {
@@ -1300,7 +1311,12 @@ export class Game {
       const g = [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)];
       const mm = [m[0] * g[0] + m[2] * g[1], m[1] * g[0] + m[3] * g[1], m[0] * g[2] + m[2] * g[3],
         m[1] * g[2] + m[3] * g[3], m[0] * g[4] + m[2] * g[5] + m[4], m[1] * g[4] + m[3] * g[5] + m[5]];
-      return cmd.group.flatMap((c) => top(c, mm));
+      if (Array.isArray(cmd.clip) && cmd.clip.length === 4) {
+        // What a clipped group draws is cut to its clip box.
+        const inner = clipBox(m, cmd.clip, clip);
+        return clipHull(convexHull(cmd.group.flatMap((c) => top(c, mm, inner))), inner);
+      }
+      return cmd.group.flatMap((c) => top(c, mm, clip));
     }
     if (cmd.rect) {
       const [x, y, w, h] = cmd.rect;
@@ -1381,6 +1397,44 @@ export class Game {
 }
 
 const fontFamily = (name) => `gay-font-${name}`;
+
+/** The clip box [x0 y0 x1 y1] of a group's `clip: [x y w h]` under the
+ *  parent transform m, within `outer` (a box or null), as src/draw.rs. */
+export function clipBox(m, [x, y, w, h], outer) {
+  const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+    .map(([px, py]) => [m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5]]);
+  let b = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])),
+    Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+  if (outer) b = [Math.max(b[0], outer[0]), Math.max(b[1], outer[1]), Math.min(b[2], outer[2]), Math.min(b[3], outer[3])];
+  return [b[0], b[1], Math.max(b[0], b[2]), Math.max(b[1], b[3])];
+}
+
+/** A convex hull cut to a clip box (null: as it is), as clip_hull in src/draw.rs. */
+export function clipHull(hull, clip) {
+  if (!clip) return hull;
+  const [x0, y0, x1, y1] = clip;
+  if (x1 <= x0 || y1 <= y0) return [];
+  let pts = hull;
+  for (const [axis, bound, below] of [[0, x0, false], [0, x1, true], [1, y0, false], [1, y1, true]]) {
+    if (!pts.length) break;
+    const inside = (p) => (below ? p[axis] <= bound : p[axis] >= bound);
+    const cut = (a, b) => {
+      const t = (bound - a[axis]) / (b[axis] - a[axis]);
+      const p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+      p[axis] = bound;
+      return p;
+    };
+    const out = [];
+    pts.forEach((cur, i) => {
+      const prev = pts[(i + pts.length - 1) % pts.length];
+      if (inside(prev) && inside(cur)) out.push(cur);
+      else if (inside(prev)) out.push(cut(prev, cur));
+      else if (inside(cur)) out.push(cut(prev, cur), cur);
+    });
+    pts = out;
+  }
+  return convexHull(pts);
+}
 
 // Picking, the same as src/draw.rs: convex hulls of what each id drew.
 export function convexHull(pts) {

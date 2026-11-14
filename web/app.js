@@ -73,6 +73,7 @@ const ABOUT = {
   pixels: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.',
   cubes: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.',
   picking: 'Draw ids and the pick effect: move the mouse to see which ids are under it, topmost first; click to select.',
+  clipping: 'Group clip: a scrolling list cut to its panel and four 3D thumbnails, each with its own camera. Wheel or arrows scroll; hover to pick.',
   widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
   dominoes: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.',
