@@ -9,6 +9,10 @@
 import { Ys } from './ys.js';
 
 const MAX_STEPS = 5;
+// How long a hosted game may take to answer before its viewport says it is
+// not answering (src/host.rs SLOW and SLOW_OPEN).
+const SLOW_MS = 2000;
+const SLOW_OPEN_MS = 30000;
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 const SCENE_KINDS = ['scenes', 'prefabs'];
 
@@ -125,6 +129,25 @@ export function withoutEdges(input) {
   return i;
 }
 
+/** Input that came while a hosted game was busy, and the input after it,
+ *  as one (src/host.rs gather). */
+export function gather(old, input) {
+  const out = structuredClone(input);
+  for (const k of ['pressed', 'released', 'repeated']) {
+    if (old[k] && typeof old[k] === 'object') out[k] = { ...old[k], ...(out[k] ?? {}) };
+  }
+  for (const k of ['text', 'paste']) {
+    if (typeof old[k] === 'string' && old[k]) out[k] = old[k] + (out[k] ?? '');
+  }
+  const om = old.mouse, m = out.mouse;
+  if (om && m) {
+    for (const k of ['pressed', 'released']) if (om[k] === true) m[k] = true;
+    for (const k of ['wheel', 'wheel-x']) if (om[k]) m[k] = om[k] + (m[k] ?? 0);
+    if ((om.clicks ?? 0) > (m.clicks ?? 0)) m.clicks = om.clicks;
+  }
+  return out;
+}
+
 export function hasEdge(input) {
   const nonempty = (k) => input[k] && typeof input[k] === 'object' && Object.keys(input[k]).length > 0;
   return nonempty('pressed') || nonempty('repeated') || (typeof input.text === 'string' && input.text !== '');
@@ -174,12 +197,47 @@ class HostedGame {
     this.sceneEdit = null;
     this.kept = new Map();     // name -> {id, tick, physics}
     this.version = 0;          // bumps when the view changes
+    // Requests run one after another in this chain, and the host doesn't
+    // wait for them: a game that is loading, slow or stuck never stalls it.
+    this.queue = Promise.resolve();
+    this.waiting = [];         // ops sent and not done: [{op, at}]
+    this.held = null;          // input that came while it was busy
+    this.opened = null;        // the open effect, to start it again
+    this.slow = 0;             // whole seconds it has not answered for, as shown
+  }
+
+  get busy() { return this.waiting.length > 0; }
+  get waited() { return this.busy ? performance.now() - this.waiting[0].at : 0; }
+  get patience() { return this.waiting[0]?.op === 'open' ? SLOW_OPEN_MS : SLOW_MS; }
+  get stuck() { return this.busy && this.waited >= this.patience; }
+
+  /** Run fn after the requests before it; the promise is for waiters. */
+  send(op, fn) {
+    const w = { op, at: performance.now() };
+    this.waiting.push(w);
+    const run = async () => {
+      try { await fn(); } catch (e) { this.error = e.message ?? String(e); }
+      const i = this.waiting.indexOf(w);
+      if (i >= 0) this.waiting.splice(i, 1);
+      this.slow = 0;
+      this.changed();
+    };
+    this.queue = this.queue.then(run);
+    return this.queue;
+  }
+
+  /** Say on its viewport when it has not answered for a while. */
+  poll() {
+    if (!this.stuck) return;
+    const secs = Math.floor(this.waited / 1000);
+    if (secs !== this.slow) { this.slow = secs; this.changed(); }
   }
 
   get tick() { return this.game?.tick ?? 0; }
   get config() { return this.game?.hasConfig ? this.game.config : {}; }
   get rate() { return this.game?.config['tick-rate'] ?? 60; }
   get problem() { return this.error ?? this.game?.error ?? null; }
+  get note() { return this.problem ?? (this.slow ? `not answering for ${this.slow} s` : null); }
 
   async open(effect) {
     const parent = this.hosts.parent;
@@ -239,6 +297,7 @@ class HostedGame {
     const problem = this.problem;
     const s = { status: problem ? 'error' : this.playing ? 'playing' : 'paused', tick: this.tick, config: this.config };
     if (problem) s.error = problem;
+    if (this.busy) s.busy = true;
     if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
     return s;
   }
@@ -249,14 +308,17 @@ class HostedGame {
     return {
       view: this.game?.view ?? [], size: [c.width ?? 800, c.height ?? 600],
       scale: typeof c.scale === 'string' ? c.scale : 'fit',
-      background: c.background ?? [0.2478, 0.2478, 0.3133, 1], error: this.problem,
+      background: c.background ?? [0.2478, 0.2478, 0.3133, 1], error: this.note,
     };
   }
 
   close() {
+    // Ends a stuck worker too (Ys.stop); its pending requests are dropped.
     const g = this.game;
     this.game = null;
     this.playing = false;
+    this.waiting = [];
+    this.closed = true;
     if (!g) return;
     g.ys.stop('hosted game closed');
     g.audio?.close();
@@ -274,6 +336,9 @@ export class Hosts {
     this.dirty = false;
     this.mute = false;
     this.sent = new Map();         // id -> version given to the renderer
+    // Wait for every request (as replays and shots do on the desktop). The
+    // page doesn't: requests run in each game's own queue.
+    this.wait = false;
   }
 
   /** Close every hosted game (the page is switching to another game). */
@@ -283,6 +348,7 @@ export class Hosts {
   }
 
   status() {
+    for (const h of this.games.values()) h.poll();
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 
@@ -304,39 +370,62 @@ export class Hosts {
       const h = new HostedGame(this, id, rel);
       this.games.set(id, h);
       this.dirty = true;
+      h.opened = e;
       if (!rel || rel.startsWith('/') || /^[a-z]+:/i.test(rel) || rel.split('/').includes('..')) {
         h.error = `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;
         return;
       }
-      await h.open(e);
+      const done = h.send('open', () => h.open(e));
+      if (this.wait) await done;
       return;
     }
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
-    const g = h.game;
     this.dirty = true;
+    if (e.game === 'restart' && (h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
+      // Stuck, or its runtime crashed: a new worker, opened the way it was,
+      // with this restart's scenes (else the ones it had). Its kept states
+      // go with the old one.
+      const again = { ...h.opened };
+      const old = h.game?.sceneOverrides ?? {};
+      for (const k of SCENE_KINDS) again[k] = k in e ? e[k] : old[k] ?? again[k];
+      const playing = h.playing;
+      await this.effect({ ...again, game: 'open', id });
+      this.games.get(id).playing = playing;
+      return;
+    }
+    // Everything else runs after the requests before it (see send).
+    const local = { play: 1, pause: 1, 'scene-edit': 1, close: 1 };
+    if (!(e.game in local)) {
+      const done = h.send(e.game, () => this.request(h, e));
+      if (this.wait) await done;
+      return;
+    }
+    switch (e.game) {
+      case 'play': h.playing = !h.error; break;
+      case 'pause': h.playing = false; h.acc = 0; h.held = null; break;
+      case 'scene-edit':
+        h.sceneEdit = mergeEdits(h.sceneEdit ?? {}, e.edit);
+        break;
+      case 'close':
+        h.close();
+        this.games.delete(id);
+        break;
+    }
+  }
+
+  /** Carry out a request effect, in the game's queue. */
+  async request(h, e) {
+    const g = h.game;
+    if (h.closed) return;
     switch (e.game) {
       case 'restart':
         if (!g) break;
-        if (g.ys.dead) {
-          // Its runtime crashed: start it again in a new worker, with the
-          // same overrides unless new ones came.
-          const fresh = new HostedGame(this, id, h.dir);
-          fresh.playing = h.playing;
-          this.games.set(id, fresh);
-          const old = g.sceneOverrides ?? {};
-          h.close();
-          await fresh.open({ ...e, scenes: e.scenes ?? old.scenes, prefabs: e.prefabs ?? old.prefabs });
-          break;
-        }
         h.setOverrides(e, g.sceneOverrides);
-        h.acc = 0; h.sceneEdit = null;
+        h.acc = 0; h.sceneEdit = null; h.held = null;
         g.error = null;
         await g.startNow(g.seed);
-        h.changed();
         break;
-      case 'play': h.playing = !!g && !h.error; break;
-      case 'pause': h.playing = false; h.acc = 0; break;
       case 'step': {
         const n = Math.min(10000, Math.max(0, Math.trunc(e.ticks ?? 1)));
         const dt = h.rate ? 1 / h.rate : 0;
@@ -366,22 +455,15 @@ export class Hosts {
         g.picks = [];
         g.physics?.free?.();
         g.physics = k.physics ? k.physics.copy() : null;
+        h.held = null;
         await g.step('engine-recall', [k.id], 'view');
-        h.changed();
         break;
       }
       case 'state':
         h.state = g ? await g.getState() : null;
         break;
       case 'set-state':
-        if (g) { await g.step('engine-set-state', [e.state ?? null], 'view'); h.changed(); }
-        break;
-      case 'scene-edit':
-        h.sceneEdit = mergeEdits(h.sceneEdit ?? {}, e.edit);
-        break;
-      case 'close':
-        h.close();
-        this.games.delete(id);
+        if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
         break;
       default:
         this.parent.log(`[host] unknown game effect "${e.game}"`);
@@ -391,12 +473,21 @@ export class Hosts {
   /** Advance the playing games by one update of the host (see
    *  Hosts::advance in src/host.rs). pick(id, picks) answers a game's own picks. */
   async advance(input, dt, places, pick) {
+    const waits = [];
     for (const [id, h] of this.games) {
       const g = h.game;
-      if (!h.playing || !g || h.problem) continue;
+      if (!h.playing || h.problem) continue;
       const rate = h.rate;
       const place = [...places].reverse().find((p) => p.id === id && p.input);
-      const first = routed(input, place);
+      let first = routed(input, place);
+      if (h.held) { first = gather(h.held, first); h.held = null; }
+      if (h.busy || !g) {
+        // Still on its last request: keep the input, and the time up to
+        // MAX_STEPS updates' worth, for when it is done.
+        h.held = first;
+        if (rate > 0) h.acc = Math.min(h.acc + dt, MAX_STEPS / rate);
+        continue;
+      }
       const inputs = [];
       if (rate === 0) {
         if (hasEdge(first) || h.sceneEdit || g.picks.length) inputs.push(first);
@@ -410,12 +501,14 @@ export class Hosts {
           inputs.push(i);
         }
         if (inputs.length === MAX_STEPS) h.acc = 0;
+        if (!inputs.length && hasEdge(first)) h.held = first;
       }
       if (!inputs.length) continue;
       if (h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
       if (g.picks.length) { inputs[0].picks = pick(id, g.picks); g.picks = []; }
-      await h.update(inputs);
+      waits.push(h.send('update', () => h.update(inputs)));
     }
+    if (this.wait) await Promise.all(waits);
   }
 
   /** Give the wgpu renderer the views that changed. */
