@@ -125,6 +125,9 @@ pub struct Game {
     pub physics: Physics,
     /// Physics snapshots that go with the kept states, for time travel.
     physics_history: physics::History,
+    /// The last update's `pick` effects, answered in the next input as
+    /// input.picks (see `answer_picks` in main.rs and draw::pick_view).
+    pub picks: Vec<Value>,
 }
 
 impl Game {
@@ -164,6 +167,7 @@ impl Game {
             lobby: Value::Null,
             physics: Physics::default(),
             physics_history: physics::History::default(),
+            picks: Vec::new(),
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -257,6 +261,7 @@ impl Game {
         }
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         self.physics.reset();
+        self.picks.clear();
         match self.run_step(&src, "init") {
             // Only save and physics effects are honoured from init (the web
             // build applies all of them; saves and physics must match so
@@ -292,9 +297,13 @@ impl Game {
             None => format!("engine-tick({arg})"),
         };
         let src = format!("!ys-0\nengine-input =:: {input}\n{bind}=>: {call}\n");
+        // This input answered the last update's picks.
+        self.picks.clear();
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
+                let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
+                self.picks = picks;
                 let fx = self.apply_saves(fx);
                 let pfx = self.apply_physics(&fx);
                 if let Some(id) = keep {
@@ -542,6 +551,7 @@ impl Game {
     /// and render it with view(). No effects run.
     pub fn restore(&mut self, kept: u64, tick: u64) {
         self.tick = tick;
+        self.picks.clear();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }
@@ -768,6 +778,30 @@ mod tests {
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
         assert_eq!(game.state()["n"], 3);
+    }
+
+    /// Pick effects stay with the game until the next input answers them,
+    /// and the answer reaches update as input.picks.
+    #[test]
+    fn picks_wait_for_the_next_input() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/picking");
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        let mut input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 95, "y": 170}});
+        let fx = game.update(&input);
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert!(fx.iter().all(|e| !crate::draw::is_pick(e)), "{fx:?}");
+        assert_eq!(game.picks, vec![json!({"pick": [95, 170], "tag": "hover"})]);
+        input["picks"] = crate::draw::pick_view(&mut crate::draw::NoTextures, &game.view, 1.0, (640, 360), &game.picks);
+        assert_eq!(input["picks"], json!({"hover": ["ball", "panel"]}));
+        game.update(&input);
+        assert_eq!(game.state()["hover"], "ball");
+        game.start();
+        assert!(game.picks.is_empty());
     }
 
     /// Floats come back from YS with every bit. serde_json's default float

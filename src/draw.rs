@@ -23,6 +23,9 @@
 //!     3D, see src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
+//!
+//! Any command may carry `id: "name"`. Drawing ignores it; picking
+//! (`pick_view`) uses it: the `pick` effect asks which ids are under a point.
 
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
@@ -210,6 +213,20 @@ pub trait Textures {
     fn mesh(&mut self, _name: &str) -> Result<u32, String> {
         Err("3D meshes need the GPU renderer".into())
     }
+    /// The (min, max) model-space bounds of a mesh `mesh()` returned.
+    fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
+        None
+    }
+}
+
+/// Textures for when there are none: sprites, fonts and meshes are unknown,
+/// so only shapes and bitmap text have a size.
+pub struct NoTextures;
+
+impl Textures for NoTextures {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
 }
 
 /// One `mesh` command, ready to draw.
@@ -251,6 +268,32 @@ pub struct Builder<'a> {
     /// full-screen pass run over the finished frame.
     pub posts: Vec<(u32, [f32; MAX_PARAMS])>,
     pub scene: Scene3d,
+    /// Where commands with an `id` were drawn, in draw order (Some: record
+    /// them, see `record_ids`).
+    ids: Option<Vec<IdRecord>>,
+    /// Corners of the measured boxes of text and tilemaps (when recording
+    /// ids), so a text's id covers its spaces and line gaps too.
+    extra: Vec<[f32; 2]>,
+    /// Meshes with an id: (index in ids, mesh, model matrix). Projected once
+    /// the camera is known, in `take_ids`.
+    id_meshes: Vec<(usize, u32, crate::mesh::Mat4)>,
+}
+
+/// Where a command with an `id` was drawn: the convex hull of everything it
+/// drew, in logical pixels, after group transforms (for a mesh, its bounding
+/// box projected through the camera).
+#[derive(Clone, Debug, PartialEq)]
+pub struct IdShape {
+    pub id: String,
+    pub hull: Vec<[f32; 2]>,
+}
+
+struct IdRecord {
+    shape: IdShape,
+    /// 0: 2D behind the 3D scene, 1: a mesh, 2: 2D on top of the 3D scene.
+    layer: u8,
+    /// For meshes: depth (bigger is farther).
+    depth: f32,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -297,7 +340,86 @@ pub const WHITE_TEXTURE: u32 = 1;
 
 impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
-        Builder { batches: Vec::new(), textures, shader: 0, params: [0.0; MAX_PARAMS], bbox: None, xf: IDENTITY, scale: 1.0, posts: Vec::new(), scene: Scene3d::default() }
+        Builder {
+            batches: Vec::new(),
+            textures,
+            shader: 0,
+            params: [0.0; MAX_PARAMS],
+            bbox: None,
+            xf: IDENTITY,
+            scale: 1.0,
+            posts: Vec::new(),
+            scene: Scene3d::default(),
+            ids: None,
+            extra: Vec::new(),
+            id_meshes: Vec::new(),
+        }
+    }
+
+    /// Record where commands with an `id` are drawn (see `take_ids`).
+    pub fn record_ids(&mut self) {
+        self.ids = Some(Vec::new());
+    }
+
+    /// The shapes of the ids drawn so far, bottom first: 2D drawn before the
+    /// first 3D command, then meshes far to near, then the 2D drawn after.
+    /// `logical` is the canvas size, for projecting meshes.
+    pub fn take_ids(&mut self, logical: (u32, u32)) -> Vec<IdShape> {
+        let Some(mut recs) = self.ids.take() else { return Vec::new() };
+        let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
+        let vp = self.scene.camera.view_proj(w / h);
+        for (i, mesh, model) in std::mem::take(&mut self.id_meshes) {
+            let Some((lo, hi)) = self.textures.mesh_bounds(mesh) else { continue };
+            let m = crate::mesh::mul(&vp, &model);
+            let clip = |p: [f32; 3]| {
+                let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+                let cw = c(3);
+                // Corners behind the camera are left out.
+                (cw > 1e-6).then(|| [(c(0) / cw + 1.0) / 2.0 * w, (1.0 - c(1) / cw) / 2.0 * h, c(2) / cw])
+            };
+            let mut pts = Vec::new();
+            for k in 0..8 {
+                let p = [
+                    if k & 1 == 0 { lo[0] } else { hi[0] },
+                    if k & 2 == 0 { lo[1] } else { hi[1] },
+                    if k & 4 == 0 { lo[2] } else { hi[2] },
+                ];
+                if let Some(q) = clip(p) {
+                    pts.push([q[0], q[1]]);
+                }
+            }
+            let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
+            recs[i].depth = clip(mid).map_or(f32::MAX, |q| q[2]);
+            recs[i].shape.hull = convex_hull(pts);
+        }
+        // Stable: 2D keeps its draw order.
+        recs.sort_by(|a, b| {
+            a.layer.cmp(&b.layer).then(if a.layer == 1 { b.depth.total_cmp(&a.depth) } else { std::cmp::Ordering::Equal })
+        });
+        recs.into_iter().map(|r| r.shape).filter(|s| !s.hull.is_empty()).collect()
+    }
+
+    /// Where the vertex stream is now, for `points_since`.
+    fn mark(&self) -> (usize, usize, usize) {
+        (self.batches.len(), self.batches.last().map_or(0, |b| b.verts.len()), self.extra.len())
+    }
+
+    /// Every point drawn since `mark` (vertices and measured boxes).
+    fn points_since(&self, (nb, nv, ne): (usize, usize, usize)) -> Vec<[f32; 2]> {
+        let mut pts: Vec<[f32; 2]> = self.extra[ne..].to_vec();
+        for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
+            let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
+            pts.extend(b.verts[from..].iter().map(|v| v.pos));
+        }
+        pts
+    }
+
+    /// Note a measured box (x y w h, before the group transform) for ids.
+    fn measured(&mut self, [x, y, w, h]: [f32; 4]) {
+        if self.ids.is_some() {
+            let xf = self.xf;
+            self.extra.extend([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(xf, p)));
+        }
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
@@ -425,6 +547,7 @@ impl<'a> Builder<'a> {
             Some("right") => x - width,
             _ => x,
         };
+        self.measured([x, y, width, lines.len() as f32 * line_h * size]);
         // Snap pen positions and baselines to physical pixels, unless a group
         // rotates, skews or mirrors the text.
         let snap = xf[1] == 0.0 && xf[2] == 0.0 && xf[0] > 0.0 && xf[3] > 0.0;
@@ -475,6 +598,9 @@ impl<'a> Builder<'a> {
         let [cw, ch] = pair("size")?.or(tile).ok_or("tilemap needs tile: [w h] or size: [w h]")?;
         let cols = tile.map(|[tw, _]| (sw / tw).floor().max(1.0) as i64);
         let (x0, y0) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
+        // Its id covers the whole grid, empty cells too.
+        let cols_drawn = rows.iter().filter_map(Value::as_array).map(Vec::len).max().unwrap_or(0);
+        self.measured([x0, y0, cols_drawn as f32 * cw, rows.len() as f32 * ch]);
         let mut problem = Ok(());
         for (r, row) in rows.iter().enumerate() {
             let Value::Array(row) = row else {
@@ -523,6 +649,29 @@ impl<'a> Builder<'a> {
 
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
+        let id = match (&self.ids, cmd.get("id")) {
+            (Some(_), Some(Value::String(id))) => id.clone(),
+            _ => return self.draw_command(cmd),
+        };
+        if cmd.get("mesh").is_some() {
+            // Its shape is known once the camera is (see take_ids).
+            return self.draw_command(cmd);
+        }
+        let layer = if self.scene.split.is_some() { 2 } else { 0 };
+        let ids = self.ids.as_mut().unwrap();
+        // The slot is taken before drawing, so a group comes below its children.
+        let slot = ids.len();
+        ids.push(IdRecord { shape: IdShape { id, hull: Vec::new() }, layer, depth: 0.0 });
+        let mark = self.mark();
+        let r = self.draw_command(cmd);
+        let hull = convex_hull(self.points_since(mark));
+        if let Some(ids) = &mut self.ids {
+            ids[slot].shape.hull = hull;
+        }
+        r
+    }
+
+    fn draw_command(&mut self, cmd: &Value) -> Result<(), String> {
         if let Some(g) = cmd.get("group") {
             let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
             let outer = self.xf;
@@ -591,6 +740,11 @@ impl<'a> Builder<'a> {
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(Value::as_bool).unwrap_or(false);
             let id = self.textures.mesh(name)?;
+            if let (Some(ids), Some(Value::String(name))) = (&mut self.ids, cmd.get("id")) {
+                self.id_meshes.push((ids.len(), id, model));
+                let shape = IdShape { id: name.clone(), hull: Vec::new() };
+                ids.push(IdRecord { shape, layer: 1, depth: 0.0 });
+            }
             self.scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
         }
         Ok(())
@@ -683,6 +837,8 @@ impl<'a> Builder<'a> {
                 Some("right") => x -= width,
                 _ => {}
             }
+            let rows = s.split('\n').count() as f32;
+            self.measured([x, num(cmd, "y", 0.0), width, 8.0 * size * (1.0 + 1.25 * (rows - 1.0))]);
             self.text(&s, x, num(cmd, "y", 0.0), size, color);
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
@@ -731,6 +887,105 @@ impl<'a> Builder<'a> {
         }
         Ok(())
     }
+}
+
+/// The convex hull of `pts`, counter-clockwise in screen coordinates (y
+/// down), without repeated points. Non-finite points are dropped.
+pub fn convex_hull(mut pts: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    pts.retain(|p| p[0].is_finite() && p[1].is_finite());
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut hull: Vec<[f32; 2]> = Vec::with_capacity(pts.len() + 1);
+    for pass in 0..2 {
+        let start = hull.len();
+        let it: Box<dyn Iterator<Item = &[f32; 2]>> = if pass == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        for &p in it {
+            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
+/// Is `p` inside (or on the edge of) a convex hull? A hull of one or two
+/// points (a dot, a zero-width line) counts within half a pixel.
+pub fn hull_contains(hull: &[[f32; 2]], p: [f32; 2]) -> bool {
+    let near_segment = |a: [f32; 2], b: [f32; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let (ex, ey) = (a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+        ex * ex + ey * ey <= 0.25
+    };
+    match hull.len() {
+        0 => false,
+        1 => near_segment(hull[0], hull[0]),
+        2 => near_segment(hull[0], hull[1]),
+        n => (0..n).all(|i| {
+            let (a, b) = (hull[i], hull[(i + 1) % n]);
+            (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-3
+        }),
+    }
+}
+
+/// The ids under `p`, topmost first, each once.
+pub fn pick(shapes: &[IdShape], p: [f32; 2]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in shapes.iter().rev() {
+        if !out.contains(&s.id) && hull_contains(&s.hull, p) {
+            out.push(s.id.clone());
+        }
+    }
+    out
+}
+
+/// The tag a `pick` effect is answered under: its `tag`, or "pick".
+fn pick_tag(e: &Value) -> String {
+    match e.get("tag") {
+        None | Some(Value::Null) => "pick".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+    }
+}
+
+/// Answer `pick` effects (`{"pick" [x y] "tag" t}`) against the shapes:
+/// `{t: [id ...]}`, topmost first. A later effect with the same tag wins.
+pub fn answer_picks(shapes: &[IdShape], picks: &[Value]) -> Value {
+    let mut out = serde_json::Map::new();
+    for e in picks {
+        let ids = match nums(e.get("pick"))[..] {
+            [x, y] => pick(shapes, [x, y]),
+            _ => Vec::new(),
+        };
+        out.insert(pick_tag(e), Value::from(ids));
+    }
+    Value::Object(out)
+}
+
+/// Draw `view` without a GPU, only to see where its ids land, and answer
+/// `picks` against it (see `answer_picks`). `scale` is the renderer's
+/// physical pixels per logical pixel (TTF glyphs are cached per size).
+pub fn pick_view(textures: &mut dyn Textures, view: &[Value], scale: f32, logical: (u32, u32), picks: &[Value]) -> Value {
+    let mut b = Builder::new(textures);
+    b.scale = scale;
+    b.record_ids();
+    for cmd in view {
+        let _ = b.command(cmd);
+    }
+    let shapes = b.take_ids(logical);
+    answer_picks(&shapes, picks)
+}
+
+/// Is this effect a `pick` (answered by the engine in the next input)?
+pub fn is_pick(e: &Value) -> bool {
+    e.get("pick").is_some()
 }
 
 fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
@@ -1010,5 +1265,127 @@ mod tests {
         // The next shape is back on the built-in shader.
         b.command(&json!({"rect": [0, 0, 1, 1]})).unwrap();
         assert_eq!(b.batches.last().unwrap().shader, 0);
+    }
+
+    fn picks_of(t: &mut dyn Textures, view: Value, at: [f32; 2]) -> Vec<String> {
+        let view = view.as_array().unwrap().clone();
+        let a = pick_view(t, &view, 1.0, (200, 100), &[json!({"pick": at, "tag": "t"})]);
+        serde_json::from_value(a["t"].clone()).unwrap()
+    }
+
+    #[test]
+    fn ids_pick_topmost_first() {
+        let mut t = NoTex;
+        let view = json!([
+            {"rect": [0, 0, 100, 100], "id": "back"},
+            {"rect": [40, 40, 10, 10], "id": "front", "color": "red"},
+            {"rect": [60, 60, 10, 10]},
+            {"circle": [80, 20, 10], "id": "ring", "fill": false},
+            {"line": [0, 90, 100, 90], "width": 4, "id": "line"},
+            {"text": "a b", "x": 120, "y": 10, "id": "label"},
+            {"group": [{"rect": [0, 0, 10, 10], "id": "child"}], "x": 150, "y": 50, "scale": 2, "id": "parent"},
+            {"rect": [0, 0, 10, 10], "id": "back"},
+        ]);
+        assert_eq!(picks_of(&mut t, view.clone(), [45.0, 45.0]), ["front", "back"]);
+        // Each id once, at its topmost: the later "back" is drawn last.
+        assert_eq!(picks_of(&mut t, view.clone(), [5.0, 5.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [65.0, 65.0]), ["back"]);
+        // An outlined circle's hull is the whole disc.
+        assert_eq!(picks_of(&mut t, view.clone(), [80.0, 20.0]), ["ring", "back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [50.0, 91.5]), ["line", "back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [50.0, 93.0]), ["back"]);
+        // Text by its measured box: the space between "a" and "b" too.
+        assert_eq!(picks_of(&mut t, view.clone(), [140.0, 15.0]), ["label"]);
+        assert!(picks_of(&mut t, view.clone(), [170.0, 15.0]).is_empty());
+        // A group's id covers its children, and comes below them.
+        assert_eq!(picks_of(&mut t, view.clone(), [165.0, 65.0]), ["child", "parent"]);
+        assert!(picks_of(&mut t, view.clone(), [149.0, 65.0]).is_empty());
+        assert!(picks_of(&mut t, view, [300.0, 300.0]).is_empty());
+    }
+
+    #[test]
+    fn pick_rotated_sprites_and_tilemaps() {
+        let mut t = Sheet;
+        // A 16x32 region turned a quarter around its top-left pivot covers
+        // x -32..0, y 0..16 from (100, 100).
+        let view = json!([
+            {"sprite": "hero", "region": "idle", "x": 100, "y": 100, "pivot": [0, 0],
+             "rot": std::f32::consts::FRAC_PI_2, "id": "hero"},
+            {"tilemap": [[0, null, null], [null]], "sheet": "hero", "tile": 16, "x": 0, "y": 0, "id": "map"},
+        ]);
+        assert_eq!(picks_of(&mut t, view.clone(), [80.0, 110.0]), ["hero"]);
+        assert!(picks_of(&mut t, view.clone(), [105.0, 110.0]).is_empty());
+        // The whole grid, empty cells too: 3 columns by 2 rows of 16.
+        assert_eq!(picks_of(&mut t, view.clone(), [40.0, 20.0]), ["map"]);
+        assert!(picks_of(&mut t, view, [50.0, 20.0]).is_empty());
+    }
+
+    #[test]
+    fn several_picks_and_bad_ones() {
+        let mut t = NoTex;
+        let view = vec![json!({"rect": [0, 0, 10, 10], "id": "a"})];
+        let a = pick_view(&mut t, &view, 1.0, (100, 100), &[
+            json!({"pick": [5, 5]}),
+            json!({"pick": [50, 50], "tag": "miss"}),
+            json!({"pick": "nope", "tag": "bad"}),
+        ]);
+        assert_eq!(a, json!({"pick": ["a"], "miss": [], "bad": []}));
+        // Ids are only recorded when asked for, and only strings count.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 1, 1], "id": "x"})).unwrap();
+        assert!(b.take_ids((10, 10)).is_empty());
+        let mut b = Builder::new(&mut t);
+        b.record_ids();
+        b.command(&json!({"rect": [0, 0, 1, 1], "id": 3})).unwrap();
+        assert!(b.take_ids((10, 10)).is_empty());
+    }
+
+    #[test]
+    fn hulls() {
+        let h = convex_hull(vec![[0.0, 0.0], [10.0, 0.0], [5.0, 5.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]);
+        assert_eq!(h.len(), 4);
+        assert!(hull_contains(&h, [5.0, 5.0]) && hull_contains(&h, [10.0, 5.0]));
+        assert!(!hull_contains(&h, [10.5, 5.0]));
+        assert!(hull_contains(&[[0.0, 0.0], [10.0, 0.0]], [5.0, 0.4]));
+        assert!(!hull_contains(&[[0.0, 0.0], [10.0, 0.0]], [5.0, 1.0]));
+        assert!(!hull_contains(&[], [0.0, 0.0]));
+    }
+
+    /// One unit cube, as the GPU's Textures would give it.
+    struct Cube;
+    impl Textures for Cube {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+        fn mesh_bounds(&mut self, _: u32) -> Option<([f32; 3], [f32; 3])> {
+            Some(([-0.5; 3], [0.5; 3]))
+        }
+    }
+
+    #[test]
+    fn pick_meshes_through_the_camera() {
+        let mut t = Cube;
+        // Looking down -z from z 5: a cube at the origin is in the middle,
+        // one nearer (z 2) in front of it, one to the right at x 3.
+        let view = json!([
+            {"rect": [0, 0, 200, 100], "id": "sky"},
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0], "fov": 60},
+            {"mesh": "cube", "pos": [0, 0, 2], "id": "near"},
+            {"mesh": "cube", "pos": [0, 0, 0], "id": "far"},
+            {"mesh": "cube", "pos": [3, 0, 0], "id": "right"},
+            {"mesh": "cube", "pos": [0, 0, 9], "id": "behind"},
+            {"rect": [0, 0, 20, 20], "id": "hud"},
+        ]);
+        assert_eq!(picks_of(&mut t, view.clone(), [100.0, 50.0]), ["near", "far", "sky"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [10.0, 10.0]), ["hud", "sky"]);
+        let right = picks_of(&mut t, view.clone(), [100.0 + 3.0 / 5.0 / (30f32.to_radians().tan()) * 50.0, 50.0]);
+        assert_eq!(right, ["right", "sky"]);
+        // The near cube's front face, 2.5 away, reaches about 17 px from the
+        // middle; a cube behind the camera is never picked.
+        assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
+        assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
     }
 }

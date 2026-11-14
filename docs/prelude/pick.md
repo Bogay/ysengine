@@ -1,0 +1,62 @@
+# pick (`src/prelude/32-pick.ys`)
+
+Which draw commands are under a point: for mouse hover, clicking on things
+that are drawn rather than kept as rectangles in the state, and tools like the
+scene editor.
+
+Any draw command may carry an `id` (a string). Renderers ignore it. A `pick`
+effect asks which ids are under a canvas point, and the **next** update's input
+answers it in `input.picks`, keyed by the pick's tag, topmost first:
+
+```yaml
+defn update(s in):
+  s =: if(in.mouse.pressed assoc(s "selected" picked-top(in "hover")) s)
+  fx: assoc(s "hover" picked-top(in "hover")) pick-mouse(in "hover")
+
+defn view(s):
+  =>: vector(
+    {"rect" [40 40 80 60] "color" "#4b7bec" "id" "crate1"}
+    {"sprite" "hero" "x" s.x "y" s.y "id" "hero"})
+```
+
+`games/picking` shows every kind of command, 3D meshes included.
+
+## Helpers
+
+- `pick-at(x y [tag])` is the effect `{"pick" [x y] "tag" tag}`. The tag
+  defaults to `"pick"`. Several picks with different tags can go out in one
+  update; they are answered together. A later pick with the same tag wins.
+- `pick-mouse(in [tag])` picks at the mouse.
+- `picked(in [tag])` is the answer: the ids under the point, topmost first,
+  each once. `[]` means nothing with an id was there; `nil` means this input
+  answers no pick with that tag (none was asked for in the last update).
+- `picked-top(in [tag])` is the topmost id, or nil.
+
+## What counts as under the point
+
+The bounds are those of the view the last update returned, as drawn, after
+`group` transforms. Each id covers the convex hull of what it drew:
+
+- rects (rotated too), circles, outlines, lines (with their width), polygons;
+- sprites by their quad (pivot, rotation and flips included);
+- text by its measured box (all lines, spaces too), bitmap font or TTF;
+- tilemaps by their whole grid, empty cells too;
+- a `group` with an id by the hull of all its children (so a rotated cross
+  also covers the corners between its arms). Its children's own ids come first;
+- 3D meshes by their bounding box projected through the camera. Meshes are
+  ordered near to far, between the 2D drawn before the first 3D command
+  (below them) and the 2D drawn after it (above).
+
+The same id on several commands is listed once, at its topmost.
+
+## Notes
+
+- Picks are answered by the engine from `src/draw.rs` on the CPU, the same
+  code on the desktop, in `shot` and in the browser's wgpu renderer; the
+  browser's Canvas 2D fallback has a JavaScript copy (and draws no 3D, so it
+  picks no meshes). `input.picks` is part of the input, so `--record` writes it
+  and `replay` and `shot` play it back.
+- A sprite or font that has not loaded yet has no bounds until it has.
+- Turn-based games (`tick-rate: 0`) get an extra update to answer a pick. A
+  game that picks on every update then updates every frame.
+- Picks from `init` are ignored: return them from `update`.

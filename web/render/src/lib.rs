@@ -180,6 +180,23 @@ impl Renderer {
         self.gpu.scaling = gpu::Scaling::parse(mode).unwrap_or_default();
     }
 
+    /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
+    /// against a view (JSON) at the logical size `width` x `height`: which
+    /// draw ids are under each point, as JSON `{t: [id ...]}`, topmost first.
+    /// The same code as the desktop's (src/draw.rs); nothing is drawn.
+    pub fn pick(&mut self, view: &str, width: u32, height: u32, picks: &str) -> String {
+        let view: Vec<Value> = match serde_json::from_str(view) {
+            Ok(Value::Array(a)) => a,
+            Ok(Value::Null) | Err(_) => Vec::new(),
+            Ok(v) => vec![v],
+        };
+        let picks: Vec<Value> = match serde_json::from_str(picks) {
+            Ok(Value::Array(a)) => a,
+            _ => Vec::new(),
+        };
+        self.gpu.pick(&view, (width.max(1), height.max(1)), &picks).to_string()
+    }
+
     /// Draw a view (a JSON list of draw commands) at the logical size
     /// `width` x `height` into a `target_width` x `target_height` drawing
     /// buffer (the canvas in device pixels, so text, shapes and shaders are

@@ -1,0 +1,27 @@
+# ---- pick: which draw commands are under a point (docs/prelude/pick.md) ----
+#
+# Give draw commands an id ({"rect" [...] "id" "crate1"}), return a pick
+# effect from update, and the next update's input says which ids were under
+# the point, topmost first:
+#   defn update(s in):
+#     hover =: picked-top(in "hover")
+#     fx: assoc(s "hover" hover) pick-mouse(in "hover")
+
+# Ask which ids are under canvas point x y; the next update's input answers
+# under tag (picked reads it). Several picks with different tags can go out
+# in one update.
+defn pick-at(x y tag="pick"):
+  =>: hash-map("pick" vector(x y) "tag" tag)
+
+# pick-at the mouse.
+defn pick-mouse(in tag="pick"):
+  pick-at: get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0) tag
+
+# The ids under the point of the last pick with this tag, topmost first:
+# [] when there was nothing there, nil when this input answers no such pick.
+defn picked(in tag="pick"):
+  get: get(in "picks") tag
+
+# The topmost id under that point, or nil.
+defn picked-top(in tag="pick"):
+  first: picked(in tag)
