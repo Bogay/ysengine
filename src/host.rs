@@ -60,6 +60,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
             other => bail!("unknown argument {other}\n{usage}"),
         }
     }
+    die_with_parent();
     let mut out = protocol_out();
     let mut child = Child_::new(dir, seed, mute);
     let stdin = std::io::stdin();
@@ -84,6 +85,21 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
         out.flush()?;
     }
     Ok(())
+}
+
+/// On Linux, end this process when the engine that started it ends, even
+/// if the hosted game is stuck in a long update and never reads its closed
+/// stdin. (Elsewhere, and in the usual case, the closed stdin ends it.)
+fn die_with_parent() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        extern "C" {
+            fn prctl(option: i32, ...) -> i32;
+        }
+        const PR_SET_PDEATHSIG: i32 = 1;
+        const SIGKILL: i32 = 9;
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+    }
 }
 
 /// The replies' channel: the real stdout. Fd 1 itself is pointed at stderr,
@@ -324,6 +340,8 @@ struct Host {
     picks: Vec<Value>,
     /// A scene edit for its next update.
     scene_edit: Option<Value>,
+    /// It hot-reloaded: the renderer should reload its assets.
+    reloaded: bool,
 }
 
 struct Proc {
@@ -388,6 +406,9 @@ impl Host {
             self.config = c.clone();
         }
         self.error = r.get("error").and_then(Value::as_str).map(str::to_string);
+        if r.get("reloaded") == Some(&Value::Bool(true)) {
+            self.reloaded = true;
+        }
         if let Some(p) = r.get("problem").and_then(Value::as_str) {
             eprintln!("[host] {p}");
         }
@@ -410,6 +431,22 @@ impl Host {
             v.error = self.error.clone();
             self.view = Arc::new(v);
         }
+    }
+
+    /// Notice a process that ended between requests (a crash while paused)
+    /// and reap it, so it doesn't linger as a zombie.
+    fn check_alive(&mut self) -> bool {
+        let Some(p) = &mut self.proc else { return false };
+        if matches!(p.child.try_wait(), Ok(Some(_)) | Err(_)) {
+            self.error = Some("the hosted game's process stopped (see its messages above)".into());
+            self.proc = None;
+            self.playing = false;
+            let mut v = (*self.view).clone();
+            v.error = self.error.clone();
+            self.view = Arc::new(v);
+            return true;
+        }
+        false
     }
 
     fn status(&mut self) -> Value {
@@ -453,6 +490,10 @@ impl Hosts {
 
     /// `input.games`, for the next input of the hosting game.
     pub fn status(&mut self) -> Value {
+        // A game whose process ended shows its error in the viewport.
+        for h in self.games.values_mut() {
+            self.dirty |= h.check_alive();
+        }
         Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
     }
 
@@ -553,6 +594,7 @@ impl Hosts {
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
+            reloaded: false,
         };
         if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
             h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
@@ -625,6 +667,9 @@ impl Hosts {
 
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
+        for h in self.games.values_mut() {
+            self.reload_assets |= std::mem::take(&mut h.reloaded);
+        }
         for (id, h) in &self.games {
             if self.mounted.get(id) != Some(&h.dir) {
                 gpu.mount(id, h.dir.join("assets"));
@@ -796,6 +841,43 @@ mod tests {
         assert_eq!(later["mouse"]["down"], true);
         assert!(!has_edge(&later));
         assert!(has_edge(&routed(&input, Some(&place()))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_ends_while_paused_is_reaped() {
+        let mut child = Command::new("true").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut hosts = Hosts::new(1);
+        let mut h = Host {
+            dir: PathBuf::from("."),
+            proc: Some(Proc { child, stdin, stdout }),
+            playing: false,
+            tick: 0,
+            config: json!({}),
+            error: None,
+            state: None,
+            view: Arc::new(HostedView::default()),
+            shaders: Value::Null,
+            acc: 0.0,
+            picks: Vec::new(),
+            scene_edit: None,
+            reloaded: false,
+        };
+        for _ in 0..200 {
+            if let Some(p) = &mut h.proc {
+                if p.child.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        hosts.games.insert("g".into(), h);
+        let st = hosts.status();
+        assert_eq!(st["g"]["status"], "error");
+        assert!(hosts.games["g"].proc.is_none());
+        assert!(hosts.views()["g"].error.is_some());
     }
 
     #[test]
