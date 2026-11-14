@@ -43,7 +43,11 @@
 //! A lost datagram is covered by the next one, and the WebSocket copy covers
 //! a longer loss, so the game never waits on a TCP resend while datagrams
 //! get through. Inputs arrive more than once; `Lockstep::receive` stores the
-//! same input again, which changes nothing. If WebTransport cannot be opened
+//! same input again, which changes nothing.
+//! The relay also passes each input on over
+//! the WebSockets (and into its log for rejoining players) the first time
+//! it hears it by either path, so an input that only went out as a datagram
+//! (from a connection that died just after) reaches everyone all the same. If WebTransport cannot be opened
 //! (no UDP, an old relay, a browser without it), the client just keeps
 //! using the WebSocket. One room can mix both kinds of client.
 
@@ -190,10 +194,16 @@ fn digest(hex: &str) -> Option<Sha256Digest> {
 /// Seats with a WebTransport offer, by room and player number.
 struct Seat {
     key: String,
+    /// The seat's WebSocket connection, by the relay's count.
+    ws: u64,
     conn: Option<Connection>,
 }
 
 type Seats = Arc<Mutex<HashMap<String, HashMap<usize, Seat>>>>;
+
+/// What the relay does with the inputs of a datagram: room, player, their
+/// WebSocket connection, and the inputs (tick and input, newest first).
+type OnInputs = Arc<Mutex<Option<Arc<dyn Fn(&str, usize, u64, &[(u64, Value)]) + Send + Sync>>>>;
 
 /// The relay's WebTransport side, next to its WebSockets (see `net::serve`).
 /// It knows each seat's key, and forwards `inputs` datagrams between the
@@ -201,6 +211,7 @@ type Seats = Arc<Mutex<HashMap<String, HashMap<usize, Seat>>>>;
 #[derive(Clone)]
 pub struct WtRelay {
     seats: Seats,
+    on_inputs: OnInputs,
     /// The UDP port, as offered in `welcome`.
     port: u16,
     /// The self-signed certificate's hash (empty with a real certificate).
@@ -246,9 +257,9 @@ impl WtRelay {
                 loop {
                     tokio::select! {
                         incoming = endpoint.accept() => {
-                            let seats = relay.seats.clone();
+                            let (seats, on_inputs) = (relay.seats.clone(), relay.on_inputs.clone());
                             tokio::spawn(async move {
-                                if let Err(e) = session(incoming, seats).await {
+                                if let Err(e) = session(incoming, seats, on_inputs).await {
                                     eprintln!("[relay] WebTransport: {e:#}");
                                 }
                             });
@@ -274,11 +285,18 @@ impl WtRelay {
         self.port
     }
 
-    /// A player sat down: the `webtransport` offer for their `welcome`.
-    pub fn seat(&self, room: &str, me: usize) -> Value {
+    /// Hand the inputs of every datagram to `f` too (the relay passes them
+    /// on over the WebSockets when they came by datagram first).
+    pub fn on_inputs(&self, f: impl Fn(&str, usize, u64, &[(u64, Value)]) + Send + Sync + 'static) {
+        *self.on_inputs.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    /// A player sat down (over WebSocket connection `ws`): the
+    /// `webtransport` offer for their `welcome`.
+    pub fn seat(&self, room: &str, me: usize, ws: u64) -> Value {
         let key = random_key();
         let mut seats = self.seats.lock().unwrap();
-        let old = seats.entry(room.into()).or_default().insert(me, Seat { key: key.clone(), conn: None });
+        let old = seats.entry(room.into()).or_default().insert(me, Seat { key: key.clone(), ws, conn: None });
         if let Some(Seat { conn: Some(c), .. }) = old {
             c.close(0u32.into(), b"seat taken");
         }
@@ -371,12 +389,12 @@ async fn listen(host: &str, port: u16, cert: &Cert) -> Result<(Endpoint<wtranspo
     };
     let dual = wildcard && endpoint.local_addr()?.is_ipv6();
     let port = endpoint.local_addr()?.port();
-    Ok((endpoint, WtRelay { seats: Arc::default(), port, hashes: Arc::new(Mutex::new(hashes)), dual }))
+    Ok((endpoint, WtRelay { seats: Arc::default(), on_inputs: Arc::default(), port, hashes: Arc::new(Mutex::new(hashes)), dual }))
 }
 
 /// One WebTransport session: check its `attach`, then forward its datagrams
 /// to the room's other sessions.
-async fn session(incoming: IncomingSession, seats: Seats) -> Result<()> {
+async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -> Result<()> {
     let request = incoming.await?;
     let conn = request.accept().await?;
     let (room, me) = match tokio::time::timeout(ATTACH_TIMEOUT, attach_seat(&conn, &seats)).await {
@@ -401,18 +419,24 @@ async fn session(incoming: IncomingSession, seats: Seats) -> Result<()> {
             continue;
         }
         let inputs = entries(&msg);
-        let seats = seats.lock().unwrap();
-        let Some(r) = seats.get(&room) else { break };
-        // Only while this session still holds the seat.
-        if !r.get(&me).and_then(|s| s.conn.as_ref()).is_some_and(|c| c.stable_id() == id) {
-            break;
-        }
-        let others: Vec<&Connection> = r.iter().filter(|(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
-        let max = others.iter().filter_map(|c| c.max_datagram_size()).min().unwrap_or(DATAGRAM_BYTES);
-        if let Some(out) = pack(&inputs, Some(me), max) {
-            for c in others {
-                let _ = c.send_datagram(out.as_bytes());
+        let ws = {
+            let seats = seats.lock().unwrap();
+            let Some(r) = seats.get(&room) else { break };
+            // Only while this session still holds the seat.
+            let Some(seat) = r.get(&me).filter(|s| s.conn.as_ref().is_some_and(|c| c.stable_id() == id)) else { break };
+            let others: Vec<&Connection> = r.iter().filter(|(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
+            let max = others.iter().filter_map(|c| c.max_datagram_size()).min().unwrap_or(DATAGRAM_BYTES);
+            if let Some(out) = pack(&inputs, Some(me), max) {
+                for c in others {
+                    let _ = c.send_datagram(out.as_bytes());
+                }
             }
+            seat.ws
+        };
+        // Not under the seats' lock: the relay takes its rooms' lock first.
+        let f = on_inputs.lock().unwrap().clone();
+        if let Some(f) = f {
+            f(&room, me, ws, &inputs);
         }
     }
     Ok(())

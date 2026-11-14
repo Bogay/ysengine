@@ -19,6 +19,14 @@ use serde_json::{json, Value};
 pub const VERSION: u64 = 1;
 /// Ticks of input delay when the command line does not choose.
 pub const DEFAULT_DELAY: u64 = 4;
+/// How long a started room holds a disconnected player's seat for them to
+/// come back (`serve --rejoin-timeout`), in seconds.
+pub const DEFAULT_REJOIN_TIMEOUT: u64 = 30;
+/// A room stops keeping its input log past this size, and from then on a
+/// disconnect ends the game as it did before rejoining existed. At about
+/// 150 bytes an input, that is over an hour of a two-player game at 60
+/// ticks a second.
+pub const MAX_LOG_BYTES: usize = 64 << 20;
 
 //------------------------------------------------------------------ messages
 
@@ -119,6 +127,13 @@ pub struct Hello {
     pub private: bool,
     /// Set by the player who opens the room; everyone after must send it.
     pub password: String,
+    /// Rejoin secrets this player holds (from earlier `welcome`s): a hello
+    /// with one of a started room's secrets takes that seat back. A hello
+    /// may send one secret or a list of them.
+    pub rejoin: Vec<String>,
+    /// When rejoining: the first tick whose inputs the player still needs
+    /// (0, the whole log, for a player starting over).
+    pub from: u64,
     /// The player's account, on a relay with accounts.
     pub account: Option<Account>,
 }
@@ -147,6 +162,12 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         game: s("game"),
         private: hello.get("private").and_then(Value::as_bool).unwrap_or(false),
         password: s("password"),
+        rejoin: match hello.get("rejoin") {
+            Some(Value::String(r)) => vec![r.clone()],
+            Some(Value::Array(rs)) => rs.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+            _ => vec![],
+        },
+        from: n("from", 0),
         account,
     })
 }
@@ -196,20 +217,51 @@ pub fn rooms_message(listed: impl IntoIterator<Item = Value>, list: &List) -> Va
 
 //---------------------------------------------------------------------- room
 
+/// One seat in a room.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Seat {
+    /// The player's socket is open.
+    pub connected: bool,
+    /// The secret that takes this seat back after a disconnect (`rejoin`
+    /// in `welcome`). Every seat gets a new one.
+    pub secret: String,
+    /// While a started game holds the seat for a player who went away: when
+    /// it gives up on them (milliseconds, on the relay's clock).
+    pub away_until: Option<u64>,
+}
+
+impl Seat {
+    /// Somebody sits here, or may come back to.
+    pub fn taken(&self) -> bool {
+        self.connected || self.away_until.is_some()
+    }
+
+    /// Whether this hello may take the seat back: on a relay with accounts,
+    /// the account the seat was played with (`account`), and everywhere the
+    /// seat's secret (the only way on a relay without accounts).
+    pub fn claimed_by(&self, hello: &Hello, account: Option<&Account>) -> bool {
+        let by_account = account.zip(hello.account.as_ref()).is_some_and(|(a, b)| a.id == b.id);
+        let by_secret = !self.secret.is_empty() && hello.rejoin.iter().any(|r| *r == self.secret);
+        by_account || by_secret
+    }
+}
+
 /// One room: its settings (from the first player in), whether it started,
-/// and which seats are taken.
+/// and who sits where.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Room {
     pub players: usize,
     pub delay: u64,
     pub game: String,
     pub started: bool,
-    /// By player number: true while that player is connected.
-    pub seats: Vec<bool>,
+    /// By player number.
+    pub seats: Vec<Seat>,
     /// Not in the lobby's list (see `Hello`).
     pub private: bool,
     /// What every player after the first must send ("" for none).
     pub password: String,
+    /// The seed the room started with, for players who rejoin.
+    pub seed: Option<u64>,
     /// By player number: who sits (or sat) there, on a relay with accounts.
     /// A seat freed before the start forgets its account; after the start
     /// it remembers who played it.
@@ -223,6 +275,24 @@ pub struct Seated {
     pub me: usize,
     pub welcome: Value,
     pub start: Option<Value>,
+    /// Set when the player took their seat back in a started game.
+    pub rejoined: Option<Rejoined>,
+}
+
+/// A player came back to a started game. The relay sends them `welcome`,
+/// then `start` (for them alone), then the room's logged inputs from
+/// `from` on, and tells the others `back`.
+#[derive(Debug)]
+pub struct Rejoined {
+    pub start: Value,
+    /// For the others; None when the old connection had not closed yet
+    /// (the others never heard it was away).
+    pub back: Option<Value>,
+    /// The seat's old connection is still open: close it, it is stale.
+    /// (The native relay replaces it by seat, without asking.)
+    #[allow(dead_code)]
+    pub took_over: bool,
+    pub from: u64,
 }
 
 impl Room {
@@ -236,15 +306,58 @@ impl Room {
             seats: vec![],
             private: hello.private,
             password: hello.password.clone(),
+            seed: None,
             accounts: vec![],
         }
     }
 
+    fn start_message(&self) -> Value {
+        let mut start = json!({"type": "start", "seed": self.seed.unwrap_or(0), "players": self.players, "delay": self.delay});
+        if let Some(accounts) = self.accounts_json() {
+            start["accounts"] = accounts;
+        }
+        start
+    }
+
+    /// Somebody left a started game for good: it cannot go on.
+    pub fn over(&self) -> bool {
+        self.started && self.seats.iter().any(|s| !s.taken())
+    }
+
     /// Seat a player, or say why not (`Err` is the `error` message). When
-    /// the room fills, it starts with `seed()`.
-    pub fn seat(&mut self, name: &str, hello: &Hello, seed: impl FnOnce() -> u64) -> Result<Seated, Value> {
+    /// the room fills, it starts with `seed()`. Each seat gets a rejoin
+    /// secret from `secret()`. A hello holding the secret of a seat in a
+    /// started game takes that seat back (preferring a seat that is away
+    /// over one whose connection still looks open).
+    pub fn seat(
+        &mut self,
+        name: &str,
+        hello: &Hello,
+        seed: impl FnOnce() -> u64,
+        secret: impl FnOnce() -> String,
+    ) -> Result<Seated, Value> {
+        if self.started && !self.over() && self.game == hello.game {
+            let claimed = |away: bool| {
+                (0..self.seats.len()).find(|&i| {
+                    let s = &self.seats[i];
+                    s.claimed_by(hello, self.accounts.get(i).and_then(Option::as_ref)) && (s.away_until.is_some() == away)
+                })
+            };
+            if let Some(me) = claimed(true).or_else(|| claimed(false)) {
+                return Ok(self.reclaim(name, me, hello.from));
+            }
+        }
+        // A reconnecting player (`from` past the start) whose game this room
+        // no longer has, because the relay restarted or the game ended: say
+        // so, rather than seating them in a new game of the same name.
+        if !self.started && hello.from > 0 && !hello.rejoin.is_empty() {
+            return Err(error(format!("room {name} has no game to go back to; your seat there is gone")));
+        }
         // A seat freed by someone who left before the start is taken again.
-        let free = self.seats.iter().position(|&s| !s);
+        let free = self.seats.iter().position(|s| !s.taken());
+        if self.started && !hello.rejoin.is_empty() {
+            return Err(error(format!("room {name} is full or already playing, and your seat there is gone")));
+        }
         if self.started || (free.is_none() && self.seats.len() >= self.players) {
             return Err(error(format!("room {name} is full or already playing; pick another room name")));
         }
@@ -256,42 +369,95 @@ impl Room {
             return Err(error(format!("room {name} {why}")));
         }
         if let Some(a) = &hello.account {
-            if self.seats.iter().zip(&self.accounts).any(|(&s, b)| s && b.as_ref().is_some_and(|b| b.id == a.id)) {
+            if self.seats.iter().zip(&self.accounts).any(|(s, b)| s.connected && b.as_ref().is_some_and(|b| b.id == a.id)) {
                 return Err(error(format!("{} is already in room {name}", a.name)));
             }
         }
+        let seat = Seat { connected: true, secret: secret(), away_until: None };
         let me = match free {
-            Some(i) => {
-                self.seats[i] = true;
-                i
-            }
+            Some(i) => i,
             None => {
-                self.seats.push(true);
+                self.seats.push(Seat::default());
                 self.seats.len() - 1
             }
         };
+        self.seats[me] = seat;
         self.accounts.resize(self.seats.len(), None);
         self.accounts[me] = hello.account.clone();
-        let mut welcome = json!({"type": "welcome", "player": me, "players": self.players, "room": name});
+        let mut welcome = json!({"type": "welcome", "player": me, "players": self.players, "room": name,
+            "rejoin": self.seats[me].secret});
         if let Some(a) = &hello.account {
             welcome["account"] = a.to_json();
         }
         let start = (self.seated() == self.players).then(|| {
             self.started = true;
-            let mut start =
-                json!({"type": "start", "seed": seed() % 2147483648, "players": self.players, "delay": self.delay});
-            if let Some(accounts) = self.accounts_json() {
-                start["accounts"] = accounts;
-            }
-            start
+            self.seed = Some(seed() % 2147483648);
+            self.start_message()
         });
-        Ok(Seated { me, welcome, start })
+        Ok(Seated { me, welcome, start, rejoined: None })
+    }
+
+    fn reclaim(&mut self, name: &str, me: usize, from: u64) -> Seated {
+        let seat = &mut self.seats[me];
+        let took_over = seat.connected;
+        seat.connected = true;
+        seat.away_until = None;
+        let mut welcome = json!({"type": "welcome", "player": me, "players": self.players, "room": name,
+            "rejoin": seat.secret, "rejoined": true});
+        if let Some(a) = self.accounts.get(me).and_then(Option::as_ref) {
+            welcome["account"] = a.to_json();
+        }
+        let back = (!took_over).then(|| json!({"type": "back", "player": me}));
+        let rejoined = Rejoined { start: self.start_message(), back, took_over, from };
+        Seated { me, welcome, start: None, rejoined: Some(rejoined) }
+    }
+
+    /// A player's connection closed. In a started game that can still go
+    /// on, the seat is held for `grace_ms` and the others hear `away`;
+    /// otherwise (or with a grace of 0) the player left, and the others hear
+    /// `leave`. None when there is nobody to tell about.
+    pub fn disconnect(&mut self, me: usize, now_ms: u64, grace_ms: u64) -> Option<Value> {
+        let hold = self.started && grace_ms > 0 && !self.over();
+        let seat = self.seats.get_mut(me).filter(|s| s.connected)?;
+        if !hold {
+            return self.leave(me);
+        }
+        seat.connected = false;
+        seat.away_until = Some(now_ms + grace_ms);
+        Some(json!({"type": "away", "player": me, "seconds": grace_ms.div_ceil(1000)}))
+    }
+
+    /// Give up on players who did not come back in time: the `leave`
+    /// messages for the others. Once one player is gone the game is over,
+    /// so every other away seat goes too.
+    pub fn expire(&mut self, now_ms: u64) -> Vec<Value> {
+        let mut out = vec![];
+        for i in 0..self.seats.len() {
+            if self.seats[i].away_until.is_some_and(|t| t <= now_ms) {
+                out.extend(self.leave(i));
+            }
+        }
+        if !out.is_empty() {
+            for i in 0..self.seats.len() {
+                if self.seats[i].away_until.is_some() {
+                    out.extend(self.leave(i));
+                }
+            }
+        }
+        out
+    }
+
+    /// When the next held seat runs out, if any is held (for a relay that
+    /// sets an alarm; the native relay starts a timer per seat).
+    #[allow(dead_code)]
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.seats.iter().filter_map(|s| s.away_until).min()
     }
 
     /// A player left: free their seat and return the `leave` for the others.
     pub fn leave(&mut self, me: usize) -> Option<Value> {
-        let seat = self.seats.get_mut(me).filter(|s| **s)?;
-        *seat = false;
+        let seat = self.seats.get_mut(me).filter(|s| s.taken())?;
+        *seat = Seat::default();
         if !self.started {
             if let Some(a) = self.accounts.get_mut(me) {
                 *a = None;
@@ -315,21 +481,21 @@ impl Room {
 
     /// How many players are connected.
     pub fn seated(&self) -> usize {
-        self.seats.iter().filter(|&&s| s).count()
+        self.seats.iter().filter(|s| s.connected).count()
     }
 
     /// The room as the lobby lists it, or None when it is not listed: it
     /// started, it is private, or nobody is in it.
     /// `locked` says the room needs a password.
     pub fn listing(&self, name: &str) -> Option<Value> {
-        if self.started || self.private || self.is_empty() {
+        if self.started || self.private || self.seated() == 0 {
             return None;
         }
         let mut l = json!({"room": name, "game": self.game, "players": self.players, "seated": self.seated(),
             "delay": self.delay, "locked": !self.password.is_empty()});
         // On a relay with accounts: who is waiting there.
         let names: Vec<Value> = (0..self.seats.len())
-            .filter(|&i| self.seats[i])
+            .filter(|&i| self.seats[i].connected)
             .filter_map(|i| self.accounts.get(i).cloned().flatten().map(|a| json!(a.name)))
             .collect();
         if !names.is_empty() {
@@ -338,9 +504,9 @@ impl Room {
         Some(l)
     }
 
-    /// Nobody is left: the room can go.
+    /// Nobody is left, or coming back: the room can go.
     pub fn is_empty(&self) -> bool {
-        self.seated() == 0
+        !self.seats.iter().any(Seat::taken)
     }
 
     /// The room as JSON, for a relay that must store it (a Durable Object
@@ -348,8 +514,13 @@ impl Room {
     /// rooms in memory and does not need these.
     #[allow(dead_code)]
     pub fn to_json(&self) -> Value {
-        let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game,
-            "started": self.started, "seats": self.seats, "private": self.private, "password": self.password});
+        let seats: Vec<Value> = self
+            .seats
+            .iter()
+            .map(|s| json!({"connected": s.connected, "secret": s.secret, "away_until": s.away_until}))
+            .collect();
+        let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game, "started": self.started,
+            "seats": seats, "private": self.private, "password": self.password, "seed": self.seed});
         if let Some(a) = self.accounts_json() {
             v["accounts"] = a;
         }
@@ -358,15 +529,25 @@ impl Room {
 
     #[allow(dead_code)]
     pub fn from_json(v: &Value) -> Option<Room> {
+        let seat = |s: &Value| match s {
+            // Rooms stored before rejoining: whether the seat was taken.
+            Value::Bool(b) => Seat { connected: *b, ..Seat::default() },
+            _ => Seat {
+                connected: s.get("connected").and_then(Value::as_bool).unwrap_or(false),
+                secret: s.get("secret").and_then(Value::as_str).unwrap_or("").to_string(),
+                away_until: s.get("away_until").and_then(Value::as_u64),
+            },
+        };
         Some(Room {
             players: v.get("players")?.as_u64()? as usize,
             delay: v.get("delay")?.as_u64()?,
             game: v.get("game")?.as_str()?.to_string(),
             started: v.get("started")?.as_bool()?,
-            seats: v.get("seats")?.as_array()?.iter().map(|s| s.as_bool().unwrap_or(false)).collect(),
+            seats: v.get("seats")?.as_array()?.iter().map(seat).collect(),
             // Rooms stored before the lobby have neither.
             private: v.get("private").and_then(Value::as_bool).unwrap_or(false),
             password: v.get("password").and_then(Value::as_str).unwrap_or("").to_string(),
+            seed: v.get("seed").and_then(Value::as_u64),
             // Nor do rooms on a relay without accounts.
             accounts: match v.get("accounts").and_then(Value::as_array) {
                 Some(a) => a.iter().map(Account::from_json).collect(),
@@ -376,22 +557,131 @@ impl Room {
     }
 }
 
+//----------------------------------------------------------------------- log
+
+/// Every input a started room forwarded, in order, so a player who comes
+/// back can replay the game from the start (games are deterministic, so
+/// the inputs are all it takes). Each entry is the forwarded message as
+/// sent, with its sender and tick.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Log {
+    entries: Vec<(usize, u64, String)>,
+    bytes: usize,
+    /// By player: one past the tick of their last logged input.
+    next: Vec<u64>,
+    /// It grew past `MAX_LOG_BYTES` and was dropped: nobody can rejoin.
+    pub full: bool,
+}
+
+impl Log {
+    /// Keep a forwarded input.
+    pub fn record(&mut self, player: usize, tick: u64, text: String) {
+        if self.full {
+            return;
+        }
+        self.bytes += text.len();
+        if self.bytes > MAX_LOG_BYTES {
+            self.give_up();
+            return;
+        }
+        if self.next.len() <= player {
+            self.next.resize(player + 1, 0);
+        }
+        self.next[player] = self.next[player].max(tick + 1);
+        self.entries.push((player, tick, text));
+    }
+
+    /// The first tick whose input the relay still needs from `player` (the
+    /// first `delay` ticks are nobody's: everyone starts with nothing pressed).
+    pub fn resume(&self, player: usize, delay: u64) -> u64 {
+        self.next.get(player).copied().unwrap_or(0).max(delay)
+    }
+
+    /// The logged messages for ticks from `from` on, oldest first.
+    pub fn replay(&self, from: u64) -> impl Iterator<Item = &str> {
+        self.entries.iter().filter(move |e| e.1 >= from).map(|e| e.2.as_str())
+    }
+
+    /// The size of the logged messages, in bytes.
+    #[allow(dead_code)]
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Drop the log for good (a relay short of memory): from now on nobody
+    /// can rejoin this room.
+    pub fn give_up(&mut self) {
+        *self = Log { full: true, ..Log::default() };
+    }
+
+    /// How many entries there are (for a relay that stores them in parts).
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Entries `from..` as JSON, `[[player, tick, text], ...]`, to store.
+    #[allow(dead_code)]
+    pub fn to_json(&self, from: usize) -> Value {
+        let part: Vec<Value> = self.entries.get(from..).unwrap_or(&[]).iter().map(|(p, t, m)| json!([p, t, m])).collect();
+        Value::Array(part)
+    }
+
+    /// Entries from `from` on, as `to_json` stores them, but only as many
+    /// as fit in about `max_bytes` (at least one): the part, and how many
+    /// entries it holds.
+    #[allow(dead_code)]
+    pub fn part(&self, from: usize, max_bytes: usize) -> (Value, usize) {
+        let rest = self.entries.get(from..).unwrap_or(&[]);
+        let mut size = 0;
+        let n = rest
+            .iter()
+            .take_while(|(_, _, m)| {
+                size += m.len() + 32;
+                size <= max_bytes
+            })
+            .count()
+            .max(rest.len().min(1));
+        let part: Vec<Value> = rest[..n].iter().map(|(p, t, m)| json!([p, t, m])).collect();
+        (Value::Array(part), n)
+    }
+
+    /// Add entries stored with `to_json`.
+    #[allow(dead_code)]
+    pub fn extend_json(&mut self, part: &Value) {
+        for e in part.as_array().into_iter().flatten() {
+            if let (Some(p), Some(t), Some(m)) = (e[0].as_u64(), e[1].as_u64(), e[2].as_str()) {
+                self.record(p as usize, t, m.to_string());
+            }
+        }
+    }
+}
+
+//------------------------------------------------------------------- forward
+
 /// The messages players send each other through the relay: inputs, and the
 /// desync check's state hashes (and, on a mismatch, the states themselves).
 /// Clients ignore types they do not know, and relays from before `hash` and
 /// `state` drop them, so the check is simply off there.
 pub const FORWARDED: [&str; 3] = ["input", "hash", "state"];
 
+/// A message to pass on to the other players.
+#[derive(Debug, PartialEq)]
+pub struct Forward {
+    pub text: String,
+    /// For an `input`: its tick, so the relay can log it.
+    pub input_tick: Option<u64>,
+}
+
 /// What the relay does with a message from a seated player: an `input`,
 /// `hash` or `state` goes to everyone else, stamped with the sender's
 /// number; anything else is dropped (`None`).
-pub fn forward(text: &str, me: usize) -> Option<String> {
+pub fn forward(text: &str, me: usize) -> Option<Forward> {
     let mut m = decode(text).ok()?;
-    if !m.get("type").and_then(Value::as_str).is_some_and(|t| FORWARDED.contains(&t)) {
-        return None;
-    }
+    let kind = m.get("type").and_then(Value::as_str).filter(|t| FORWARDED.contains(t))?.to_string();
     m["player"] = json!(me);
-    Some(encode(&m))
+    let input_tick = if kind == "input" { m.get("tick").and_then(Value::as_u64) } else { None };
+    Some(Forward { text: encode(&m), input_tick })
 }
 
 #[cfg(test)]
@@ -403,6 +693,10 @@ mod tests {
             .unwrap()
     }
 
+    fn secret() -> String {
+        "s".into()
+    }
+
     fn all_of(game: &str) -> List {
         List { game: game.into(), account: None }
     }
@@ -410,7 +704,7 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0 };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));
@@ -424,17 +718,17 @@ mod tests {
     #[test]
     fn rooms_seat_start_and_refuse() {
         let mut r = Room::new(&hello("G"));
-        let a = r.seat("r", &hello("G"), || 1).unwrap();
+        let a = r.seat("r", &hello("G"), || 1, secret).unwrap();
         assert_eq!((a.me, a.start.is_none()), (0, true));
-        assert!(r.seat("r", &hello("Other"), || 1).unwrap_err()["message"].as_str().unwrap().contains("Other"));
+        assert!(r.seat("r", &hello("Other"), || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("Other"));
         // Leaving before the start frees the seat for the next player.
         assert_eq!(r.leave(0).unwrap()["player"], json!(0));
         assert_eq!(r.leave(0), None);
-        let a = r.seat("r", &hello("G"), || 1).unwrap();
-        let b = r.seat("r", &hello("G"), || 2147483648 + 7).unwrap();
+        let a = r.seat("r", &hello("G"), || 1, secret).unwrap();
+        let b = r.seat("r", &hello("G"), || 2147483648 + 7, secret).unwrap();
         assert_eq!((a.me, b.me), (0, 1));
         assert_eq!(b.start.unwrap(), json!({"type": "start", "seed": 7, "players": 2, "delay": 3}));
-        assert!(r.seat("r", &hello("G"), || 1).unwrap_err()["message"].as_str().unwrap().contains("full"));
+        assert!(r.seat("r", &hello("G"), || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("full"));
         assert_eq!(Room::from_json(&r.to_json()), Some(r.clone()));
         r.leave(0);
         assert!(!r.is_empty());
@@ -457,13 +751,13 @@ mod tests {
         };
         let mut open = Room::new(&hello("G"));
         assert_eq!(open.listing("a"), None, "an empty room is not listed");
-        open.seat("a", &hello("G"), || 1).unwrap();
+        open.seat("a", &hello("G"), || 1, secret).unwrap();
         let mut locked = Room::new(&with(json!({"password": "pw"})));
-        locked.seat("b", &with(json!({"password": "pw"})), || 1).unwrap();
+        locked.seat("b", &with(json!({"password": "pw"})), || 1, secret).unwrap();
         let mut private = Room::new(&with(json!({"private": true})));
-        private.seat("c", &with(json!({"private": true})), || 1).unwrap();
+        private.seat("c", &with(json!({"private": true})), || 1, secret).unwrap();
         let mut other = Room::new(&hello("H"));
-        other.seat("d", &hello("H"), || 1).unwrap();
+        other.seat("d", &hello("H"), || 1, secret).unwrap();
         assert_eq!(private.listing("c"), None);
         let all = [open.listing("a"), locked.listing("b"), private.listing("c"), other.listing("d")];
         let listed = rooms_message(all.iter().rev().flatten().cloned(), &all_of("G"));
@@ -474,12 +768,12 @@ mod tests {
         assert_eq!(rooms_message(all.iter().flatten().cloned(), &all_of(""))["rooms"].as_array().unwrap().len(), 3);
 
         // The password keeps others out; a private room is joined by name.
-        let refused = locked.seat("b", &hello("G"), || 1).unwrap_err();
+        let refused = locked.seat("b", &hello("G"), || 1, secret).unwrap_err();
         assert!(refused["message"].as_str().unwrap().contains("needs a password"));
-        assert!(locked.seat("b", &with(json!({"password": "no"})), || 1).is_err());
-        assert!(locked.seat("b", &with(json!({"password": "pw"})), || 1).unwrap().start.is_some());
+        assert!(locked.seat("b", &with(json!({"password": "no"})), || 1, secret).is_err());
+        assert!(locked.seat("b", &with(json!({"password": "pw"})), || 1, secret).unwrap().start.is_some());
         assert_eq!(locked.listing("b"), None, "a started room is not listed");
-        assert!(private.seat("c", &with(json!({"private": true})), || 1).is_ok());
+        assert!(private.seat("c", &with(json!({"private": true})), || 1, secret).is_ok());
         assert_eq!(Room::from_json(&locked.to_json()), Some(locked.clone()));
         // Rooms stored before the lobby existed still load.
         let old = json!({"players": 2, "delay": 4, "game": "G", "started": false, "seats": [true]});
@@ -517,26 +811,36 @@ mod tests {
         let bob = check_hello(&hi(&login("b", "Bob")), &gate, NOW).unwrap();
         assert_eq!(ann.account, Some(Account { id: "a".into(), name: "Ann".into() }));
         let mut r = Room::new(&ann);
-        let a = r.seat("r", &ann, || 1).unwrap();
+        let a = r.seat("r", &ann, || 1, || "s".into()).unwrap();
         assert_eq!(a.welcome["account"], json!({"id": "a", "name": "Ann"}));
         assert_eq!(r.listing("r").unwrap()["names"], json!(["Ann"]));
         // One account, one seat.
-        let again = r.seat("r", &ann, || 1).unwrap_err();
+        let again = r.seat("r", &ann, || 1, || "s".into()).unwrap_err();
         assert!(again["message"].as_str().unwrap().contains("Ann is already in room r"));
         // A seat left before the start forgets who sat there.
         r.leave(0);
         assert_eq!(r.accounts_json(), None);
-        r.seat("r", &bob, || 1).unwrap();
-        let start = r.seat("r", &ann, || 5).unwrap().start.unwrap();
+        r.seat("r", &bob, || 1, || "s".into()).unwrap();
+        let start = r.seat("r", &ann, || 5, || "s".into()).unwrap().start.unwrap();
         assert_eq!(start["accounts"], json!([{"id": "b", "name": "Bob"}, {"id": "a", "name": "Ann"}]));
         assert_eq!(Room::from_json(&r.to_json()), Some(r.clone()));
-        // After the start, a seat remembers its player (for rejoining).
+        // After the start, a dropped player's account takes their seat back,
+        // without the secret; another account only finds its own seat.
+        r.disconnect(1, 0, 30_000);
+        let bob_again = r.seat("r", &bob, || 1, || "s".into()).unwrap();
+        assert!(bob_again.me == 0 && bob_again.rejoined.is_some_and(|r| r.took_over));
+        let carl = check_hello(&hi(&login("c", "Carl")), &gate, NOW).unwrap();
+        assert!(r.seat("r", &carl, || 1, || "s".into()).is_err());
+        let back = r.seat("r", &ann, || 1, || "s".into()).unwrap();
+        assert_eq!((back.me, back.welcome["account"]["id"].clone()), (1, json!("a")));
+        assert!(back.rejoined.is_some_and(|r| r.start["accounts"].is_array()));
+        // After the start, a seat remembers its player.
         r.leave(1);
         assert_eq!(r.accounts[1].as_ref().unwrap().id, "a");
         // Relays without accounts send what they always did.
         let mut plain = Room::new(&hello("G"));
-        plain.seat("r", &hello("G"), || 1).unwrap();
-        let s = plain.seat("r", &hello("G"), || 1).unwrap();
+        plain.seat("r", &hello("G"), || 1, || "s".into()).unwrap();
+        let s = plain.seat("r", &hello("G"), || 1, || "s".into()).unwrap();
         assert_eq!(s.welcome.get("account"), None);
         assert_eq!(s.start.unwrap().get("accounts"), None);
         assert_eq!(plain.to_json().get("accounts"), None);
@@ -545,11 +849,117 @@ mod tests {
     #[test]
     fn only_player_messages_are_forwarded() {
         let out = forward("{type: input, tick: 3, player: 9, input: {x: 1.0}}", 1).unwrap();
-        assert_eq!(decode(&out).unwrap(), json!({"type": "input", "tick": 3, "player": 1, "input": {"x": 1}}));
+        assert_eq!(out.input_tick, Some(3));
+        assert_eq!(decode(&out.text).unwrap(), json!({"type": "input", "tick": 3, "player": 1, "input": {"x": 1}}));
         let out = forward("{type: hash, tick: 60, hash: 2113240371}", 0).unwrap();
-        assert_eq!(decode(&out).unwrap(), json!({"type": "hash", "tick": 60, "hash": 2113240371u64, "player": 0}));
+        assert_eq!(out.input_tick, None);
+        assert_eq!(decode(&out.text).unwrap(), json!({"type": "hash", "tick": 60, "hash": 2113240371u64, "player": 0}));
         assert!(forward("{type: state, tick: 60, state: {a: 1}}", 0).is_some());
         assert_eq!(forward("{type: hello}", 1), None);
         assert_eq!(forward("not: [yaml", 1), None);
+    }
+
+    fn rejoining(secrets: Value, from: u64) -> Hello {
+        let h = json!({"type": "hello", "room": "r", "players": 2, "delay": 3, "game": "G", "version": VERSION,
+            "rejoin": secrets, "from": from});
+        check_hello(&h, &Gate::default(), 0).unwrap()
+    }
+
+    #[test]
+    fn a_started_room_holds_a_seat_for_its_player() {
+        let mut r = Room::new(&hello("G"));
+        let a = r.seat("r", &hello("G"), || 5, || "sa".into()).unwrap();
+        assert_eq!(a.welcome["rejoin"], json!("sa"));
+        let b = r.seat("r", &hello("G"), || 5, || "sb".into()).unwrap();
+        assert!(b.start.is_some());
+
+        // Player 0 drops: their seat is held, and the others hear `away`.
+        assert_eq!(r.disconnect(0, 1000, 30_000).unwrap(), json!({"type": "away", "player": 0, "seconds": 30}));
+        assert_eq!((r.seated(), r.is_empty(), r.next_deadline()), (1, false, Some(31_000)));
+        assert_eq!(Room::from_json(&r.to_json()), Some(r.clone()));
+        // A stranger, or a wrong secret, cannot take it.
+        assert!(r.seat("r", &hello("G"), || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("playing"));
+        assert!(r.seat("r", &rejoining(json!("nope"), 0), || 1, secret).is_err());
+        // The secret takes it back: welcome, a start for them alone, and
+        // `back` for the others. A list of secrets prefers the away seat.
+        let back = r.seat("r", &rejoining(json!(["sb", "sa"]), 7), || 1, secret).unwrap();
+        assert_eq!((back.me, back.start.is_none()), (0, true));
+        assert_eq!(back.welcome["rejoined"], json!(true));
+        let rj = back.rejoined.unwrap();
+        assert_eq!(rj.start, json!({"type": "start", "seed": 5, "players": 2, "delay": 3}));
+        assert_eq!((rj.back, rj.took_over, rj.from), (Some(json!({"type": "back", "player": 0})), false, 7));
+        assert_eq!(r.next_deadline(), None);
+        // Coming back over a connection that still looks open replaces it.
+        let again = r.seat("r", &rejoining(json!("sb"), 0), || 1, secret).unwrap();
+        assert_eq!(again.me, 1);
+        assert!(again.rejoined.as_ref().is_some_and(|r| r.took_over && r.back.is_none()));
+
+        // Not back in time: everybody hears `leave`, and the game is over.
+        r.disconnect(1, 2000, 30_000);
+        assert!(r.expire(31_999).is_empty());
+        assert_eq!(r.expire(32_000), vec![json!({"type": "leave", "player": 1})]);
+        assert!(r.over());
+        assert!(r.seat("r", &rejoining(json!("sb"), 0), || 1, secret).is_err());
+        assert_eq!(r.disconnect(0, 3000, 30_000), Some(json!({"type": "leave", "player": 0})));
+        assert!(r.is_empty());
+
+        // Before the start, or with no grace, a disconnect is a leave.
+        let mut r = Room::new(&hello("G"));
+        r.seat("r", &hello("G"), || 5, secret).unwrap();
+        assert_eq!(r.disconnect(0, 0, 30_000), Some(json!({"type": "leave", "player": 0})));
+        r.seat("r", &hello("G"), || 5, secret).unwrap();
+        r.seat("r", &hello("G"), || 5, secret).unwrap();
+        assert_eq!(r.disconnect(1, 0, 0), Some(json!({"type": "leave", "player": 1})));
+        // When everyone is away, the room waits for them; one running out
+        // ends it for the rest.
+        let mut r = Room::new(&hello("G"));
+        r.seat("r", &hello("G"), || 5, secret).unwrap();
+        r.seat("r", &hello("G"), || 5, secret).unwrap();
+        r.disconnect(0, 0, 1000);
+        r.disconnect(1, 500, 1000);
+        assert!(!r.is_empty());
+        assert_eq!(r.expire(1000).len(), 2);
+        assert!(r.is_empty());
+        // A player reconnecting mid-game to a room that no longer has the
+        // game (the relay restarted) is told so, not seated in a new game.
+        let mut fresh = Room::new(&hello("G"));
+        let late = fresh.seat("r", &rejoining(json!("sa"), 120), || 1, secret).unwrap_err();
+        assert!(late["message"].as_str().unwrap().contains("no game to go back to"));
+        assert!(fresh.is_empty());
+        // Starting the engine again (from 0) with an old secret just joins.
+        assert!(fresh.seat("r", &rejoining(json!("sa"), 0), || 1, secret).is_ok());
+        // Rooms stored before rejoining existed still load.
+        let old = json!({"players": 2, "delay": 4, "game": "G", "started": true, "seats": [true, false]});
+        let old = Room::from_json(&old).unwrap();
+        assert_eq!((old.seated(), old.seed), (1, None));
+    }
+
+    #[test]
+    fn the_log_replays_inputs_and_knows_who_is_behind() {
+        let mut log = Log::default();
+        assert_eq!(log.resume(0, 4), 4);
+        for t in 4..10 {
+            log.record(0, t, format!("a{t}"));
+            log.record(1, t + 1, format!("b{t}"));
+        }
+        assert_eq!((log.resume(0, 4), log.resume(1, 4), log.resume(2, 4)), (10, 11, 4));
+        assert_eq!(log.replay(9).collect::<Vec<_>>(), vec!["b8", "a9", "b9"]);
+        let mut copy = Log::default();
+        copy.extend_json(&log.to_json(0));
+        assert_eq!(copy, log);
+        assert_eq!(log.to_json(10).as_array().unwrap().len(), 2);
+        // Stored in parts of a bounded size, which add up to the whole log.
+        let mut parts = Log::default();
+        let mut done = 0;
+        while done < log.len() {
+            let (part, n) = log.part(done, 80);
+            assert!(n >= 1 && n <= 2, "{n} entries in a part");
+            parts.extend_json(&part);
+            done += n;
+        }
+        assert_eq!(parts, log);
+        let mut big = Log::default();
+        big.record(0, 4, "x".repeat(MAX_LOG_BYTES + 1));
+        assert!(big.full && big.replay(0).next().is_none());
     }
 }

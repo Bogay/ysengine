@@ -1,7 +1,7 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
-//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]]
+//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
@@ -111,9 +111,121 @@ struct NetPlay {
     room: Option<String>,
     /// When `gone` was set.
     gone_at: Option<Instant>,
+    /// The room's URL and the game's title, to come back after a drop.
+    url: String,
+    title: String,
+    /// Our seat's rejoin secret (None from a relay that has no rejoining).
+    secret: Option<String>,
+    /// Where the secret is kept on disk (`--net` games), so starting the
+    /// engine again with the same URL takes the seat back.
+    secrets: Option<net::Secrets>,
+    /// Our recent inputs, to send again over a new connection whatever the
+    /// old one lost.
+    sent: VecDeque<(u64, Value)>,
+    /// After rejoining: the first tick of ours the relay did not have.
+    /// Until our input is due for it, the game replays the relay's log
+    /// as fast as it can, without sound.
+    catch_up: u64,
+    /// Players the relay says dropped out, and since when.
+    away: std::collections::BTreeMap<usize, Instant>,
+    /// While we are getting our own seat back over a new connection: since
+    /// when, and when to try again.
+    reconnect: Option<(Instant, Instant)>,
+    /// After rejoining, the desync check confirmed we match the others.
+    confirmed: bool,
 }
 
+/// How many of our own inputs to keep for sending again (10 s at 60 ticks/s).
+const SENT_KEPT: usize = 600;
+/// How long to keep trying to get back to the relay after a drop.
+const RECONNECT_FOR: Duration = Duration::from_secs(60);
+
 impl NetPlay {
+    fn new(j: net::Joined, url: String, title: String, room: Option<String>, secrets: Option<net::Secrets>) -> NetPlay {
+        let players = j.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let delay = j.start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
+        let neutral = net::player_input(Input::default().to_json(0.0, 0));
+        let secret = j.secret();
+        if let (Some(s), Some(store)) = (&secret, &secrets) {
+            store.keep(j.me, s);
+        }
+        NetPlay {
+            lock: net::Lockstep::new(j.me, players, delay, &neutral),
+            gone: None,
+            stalled: None,
+            check: net::DesyncCheck::default(),
+            desync: None,
+            room,
+            gone_at: None,
+            url,
+            title,
+            secret,
+            secrets,
+            sent: VecDeque::new(),
+            catch_up: j.resume().unwrap_or(0),
+            away: Default::default(),
+            reconnect: None,
+            confirmed: false,
+            client: j.client,
+        }
+    }
+
+    /// Replaying the relay's log after rejoining: our next input is one
+    /// the log already had.
+    fn catching_up(&self) -> bool {
+        self.lock.next + self.lock.delay < self.catch_up
+    }
+
+    /// The game cannot go on: say why, and forget our seat.
+    fn end(&mut self, why: String) {
+        if self.gone.is_none() {
+            if let Some(s) = &self.secrets {
+                s.forget(self.lock.me);
+            }
+            self.gone = Some(why);
+        }
+    }
+
+    /// Get our seat back over a new connection (the old one dropped).
+    fn reconnect(&mut self) {
+        let Some(secret) = &self.secret else { return };
+        let now = Instant::now();
+        let since = self.reconnect.map_or(now, |r| r.0);
+        if now - since > RECONNECT_FOR {
+            self.end("lost the relay".into());
+            return;
+        }
+        if since == now {
+            println!("[net] lost the relay; reconnecting");
+        }
+        self.reconnect = Some((since, now + Duration::from_secs(1)));
+        self.client = net::Client::open(&self.url);
+        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.lock.next));
+    }
+
+    /// Back in our seat over the new connection: send again the inputs the
+    /// relay never got.
+    fn reconnected(&mut self, welcome: &Value) {
+        let resume = welcome.get("resume").and_then(Value::as_u64).unwrap_or(0);
+        if let Some((since, _)) = self.reconnect.take() {
+            println!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
+        }
+        for (tick, input) in self.sent.iter().filter(|(t, _)| *t >= resume) {
+            self.client.send(json!({"type": "input", "tick": tick, "input": input}));
+        }
+    }
+
+    /// Send our input for a tick (kept, in case the connection drops).
+    fn send_input(&mut self, tick: u64, input: Value) {
+        if self.reconnect.is_none() {
+            self.client.send(json!({"type": "input", "tick": tick, "input": input}));
+        }
+        self.sent.push_back((tick, input));
+        if self.sent.len() > SENT_KEPT {
+            self.sent.pop_front();
+        }
+    }
+
     /// What to show over the game, if anything.
     fn problem(&self) -> Option<String> {
         if let Some(g) = &self.gone {
@@ -122,8 +234,23 @@ impl NetPlay {
         if let Some(d) = &self.desync {
             return Some(format!("[net] {d}"));
         }
+        if let Some((since, _)) = self.reconnect {
+            return Some(format!("[net] lost the relay; reconnecting ({:.0} s)", since.elapsed().as_secs_f64()));
+        }
+        if self.catching_up() {
+            return Some(format!("[net] catching up: tick {} of {}", self.lock.next, self.catch_up));
+        }
         let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
-        let who: Vec<String> = self.lock.waiting_for().iter().map(|p| (p + 1).to_string()).collect();
+        let who = self.lock.waiting_for();
+        if let Some(t) = who.iter().filter_map(|p| self.away.get(p)).min() {
+            let names: Vec<String> = who.iter().filter(|p| self.away.contains_key(p)).map(|p| (p + 1).to_string()).collect();
+            return Some(format!(
+                "[net] waiting for player {} to come back ({:.0} s)",
+                names.join(", "),
+                t.elapsed().as_secs_f64()
+            ));
+        }
+        let who: Vec<String> = who.iter().map(|p| (p + 1).to_string()).collect();
         Some(format!("[net] waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
     }
 }
@@ -214,6 +341,8 @@ struct App {
     offline_saves: Option<Saves>,
     /// The last input.lobby, so a turn-based game updates when it changes.
     last_lobby: Value,
+    /// The tick being run replays the past (catching up after rejoining).
+    quiet: bool,
 }
 
 impl App {
@@ -256,6 +385,8 @@ impl App {
             self.dev_snapshot(Some(input));
         }
         let window = self.win.as_ref().map(|w| w.window.as_ref());
+        // A game catching up after rejoining plays no sounds from the past.
+        let fx: Vec<Value> = if self.quiet { fx.into_iter().filter(|e| e.get("sound").is_none()).collect() } else { fx };
         if !apply_effects(&fx, window, &mut self.audio) {
             std::process::exit(0);
         }
@@ -294,33 +425,33 @@ impl App {
     }
 
     /// A room the lobby joined has started: restart the game online.
-    fn go_online(&mut self, client: net::Client, start: Value, me: usize, room: String) {
-        let players = start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
-        let delay = start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
-        let Some(seed) = start.get("seed").and_then(Value::as_u64) else {
+    fn go_online(&mut self, joined: net::Joined, room: String) {
+        let Some(seed) = joined.start.get("seed").and_then(Value::as_u64) else {
             eprintln!("[net] start without a seed");
             return;
+        };
+        let url = match &self.lobby {
+            Some(l) => net::room_url(&l.relay, &room),
+            None => return,
         };
         if let Some(l) = &mut self.lobby {
             l.close();
             self.game.lobby = l.env(Some(&room));
         }
         self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let net_env = net::net_env(joined.me, players, &joined.start);
+        let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None);
         self.game.seed = seed;
-        self.game.net = net::net_env(me, players, &start);
+        self.game.net = net_env;
         self.game.start();
-        let neutral = net::player_input(Input::default().to_json(0.0, 0));
-        println!("[net] room {room} started: player {} of {players}, {delay} ticks of input delay", me + 1);
-        self.net = Some(NetPlay {
-            client,
-            lock: net::Lockstep::new(me, players, delay, &neutral),
-            gone: None,
-            stalled: None,
-            check: net::DesyncCheck::default(),
-            desync: None,
-            room: Some(room),
-            gone_at: None,
-        });
+        println!(
+            "[net] room {room} started: player {} of {}, {} ticks of input delay",
+            np.lock.me + 1,
+            np.lock.players,
+            np.lock.delay
+        );
+        self.net = Some(np);
         self.restarted();
     }
 
@@ -390,9 +521,8 @@ impl App {
         }
 
         if self.net.is_none() {
-            if let Some(started) = self.lobby.as_mut().and_then(net::Lobby::poll) {
-                let (client, start, me, room) = started;
-                self.go_online(client, start, me, room);
+            if let Some((joined, room)) = self.lobby.as_mut().and_then(net::Lobby::poll) {
+                self.go_online(joined, room);
             }
         }
         if self.net.is_some() {
@@ -442,49 +572,83 @@ impl App {
     /// is here; until then the game waits (and keeps collecting our input).
     fn net_step(&mut self, elapsed: f64) {
         let Some(np) = &mut self.net else { return };
+        let mut dropped = false;
         while let Some(ev) = np.client.poll() {
             match ev {
-                net::Event::Message(m) => match m.get("type").and_then(Value::as_str) {
-                    Some("input") => {
-                        let p = m.get("player").and_then(Value::as_u64);
-                        let t = m.get("tick").and_then(Value::as_u64);
-                        if let (Some(p), Some(t), Some(i)) = (p, t, m.get("input")) {
-                            np.lock.receive(p as usize, t, i.clone());
-                        }
-                    }
-                    Some("hash") => {
-                        let p = m.get("player").and_then(Value::as_u64);
-                        let t = m.get("tick").and_then(Value::as_u64);
-                        if let (Some(p), Some(t), Some(h)) = (p, t, m.get("hash").and_then(Value::as_i64)) {
-                            if let Some(d) = np.check.theirs(p as usize, t, h) {
-                                desync_found(np, &self.game, d);
+                net::Event::Message(m) => {
+                    let player = m.get("player").and_then(Value::as_u64).map(|p| p as usize);
+                    match m.get("type").and_then(Value::as_str) {
+                        Some("input") => {
+                            let t = m.get("tick").and_then(Value::as_u64);
+                            if let (Some(p), Some(t), Some(i)) = (player, t, m.get("input")) {
+                                np.lock.receive(p, t, i.clone());
                             }
                         }
+                        Some("hash") => {
+                            let t = m.get("tick").and_then(Value::as_u64);
+                            if let (Some(p), Some(t), Some(h)) = (player, t, m.get("hash").and_then(Value::as_i64)) {
+                                if let Some(d) = np.check.theirs(p, t, h) {
+                                    desync_found(np, &self.game, d);
+                                }
+                            }
+                        }
+                        Some("state") => {
+                            let t = m.get("tick").and_then(Value::as_u64).unwrap_or(0);
+                            let theirs = m.get("state").cloned().unwrap_or(Value::Null);
+                            their_state(&self.game, player.unwrap_or(0), t, &theirs);
+                        }
+                        Some("away") => {
+                            let p = player.unwrap_or(0);
+                            let secs = m.get("seconds").and_then(Value::as_u64).unwrap_or(0);
+                            println!("[net] player {} dropped out; the relay holds their seat for {secs} s", p + 1);
+                            np.away.insert(p, Instant::now());
+                        }
+                        Some("back") => {
+                            let p = player.unwrap_or(0);
+                            println!("[net] player {} is back", p + 1);
+                            np.away.remove(&p);
+                        }
+                        // Our seat, back over a new connection.
+                        Some("welcome") if m["rejoined"] == true => np.reconnected(&m),
+                        // A plain welcome while reconnecting: the relay no
+                        // longer has our game (it restarted), so it seated us
+                        // in a new room of the same name.
+                        Some("welcome") if np.reconnect.is_some() => np.end("the relay lost the room".into()),
+                        Some("leave") => {
+                            np.end(format!("player {} left the game", player.unwrap_or(0) + 1));
+                        }
+                        Some("error") => {
+                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("error");
+                            np.end(format!("relay: {msg}"));
+                        }
+                        _ => {}
                     }
-                    Some("state") => {
-                        let p = m.get("player").and_then(Value::as_u64).unwrap_or(0) as usize;
-                        let t = m.get("tick").and_then(Value::as_u64).unwrap_or(0);
-                        let theirs = m.get("state").cloned().unwrap_or(Value::Null);
-                        their_state(&self.game, p, t, &theirs);
-                    }
-                    Some("leave") => {
-                        let p = m.get("player").and_then(Value::as_u64).unwrap_or(0) + 1;
-                        np.gone.get_or_insert(format!("player {p} left the game"));
-                    }
-                    Some("error") => {
-                        let msg = m.get("message").and_then(Value::as_str).unwrap_or("error");
-                        np.gone.get_or_insert(format!("relay: {msg}"));
-                    }
-                    _ => {}
-                },
+                }
                 net::Event::Closed(why) => {
-                    np.gone.get_or_insert(format!("lost the relay: {why}"));
+                    if np.secret.is_some() && np.gone.is_none() {
+                        dropped = true;
+                    } else {
+                        np.end(format!("lost the relay: {why}"));
+                    }
+                    break;
                 }
             }
+        }
+        // A dropped connection: try to get our seat back (now, then once a
+        // second), playing on with the inputs that are here meanwhile. A
+        // retry that fails waits for its turn rather than dialing again
+        // every frame.
+        let due = np.reconnect.is_none_or(|(_, next)| Instant::now() >= next);
+        if np.gone.is_none() && (dropped || np.reconnect.is_some()) && due {
+            np.reconnect();
         }
         // After a player leaves, the ticks whose inputs are all here still
         // run, so every machine sees the same last ticks (one of them may
         // be everybody going back to the lobby).
+        if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.lock.delay >= np.catch_up) {
+            np.confirmed = true;
+            println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
+        }
         if np.gone.is_some() && !np.lock.ready() {
             // A game from the lobby goes back there after a moment.
             let since = *np.gone_at.get_or_insert_with(Instant::now);
@@ -499,9 +663,21 @@ impl App {
         let dt = 1.0 / if turns { net::TURN_RATE } else { rate } as f64;
         self.acc += elapsed;
         let mut steps = 0;
-        while self.acc >= dt && steps < 5 {
+        let began = Instant::now();
+        loop {
             // The game may have gone back to the lobby in the last tick.
             let Some(np) = self.net.as_mut() else { return };
+            // After rejoining, the log replays as fast as the game runs
+            // (a bit each frame, so the window stays responsive).
+            let catching = np.catching_up();
+            if catching {
+                self.acc = 0.0;
+                if began.elapsed() > Duration::from_millis(50) {
+                    return;
+                }
+            } else if self.acc < dt || steps >= 5 {
+                break;
+            }
             if !np.lock.ready() {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
@@ -511,27 +687,37 @@ impl App {
             }
             np.stalled = None;
             // Our input goes through the wire format too, so every machine
-            // hands YS the same values.
+            // hands YS the same values. While the log replays, our input is
+            // already in it.
             let mine = net::player_input(self.input.to_json(0.0, 0));
             let mine = net::decode(&net::encode(&mine)).unwrap_or(mine);
-            self.input.clear_edges();
-            let tick = np.lock.local(mine.clone());
-            np.client.send(json!({"type": "input", "tick": tick, "input": mine}));
+            if let Some(tick) = np.lock.local(mine.clone()) {
+                self.input.clear_edges();
+                np.send_input(tick, mine);
+            }
             let players = np.lock.take();
-            self.acc -= dt;
-            steps += 1;
+            if !catching {
+                self.acc -= dt;
+                steps += 1;
+            }
             // Turn-based games update only when somebody pressed something.
             if !turns || players.iter().any(net::has_edge) {
                 let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
+                self.quiet = catching;
                 self.tick_once(inp);
+                self.quiet = false;
             }
             // Every HASH_EVERY ticks, compare state hashes with the others
-            // (unless that tick took the game back to the lobby).
+            // (unless that tick took the game back to the lobby). While the
+            // log replays, only the ticks the others still remember.
             let Some(np) = self.net.as_mut() else { return };
             let t = np.lock.next;
-            if net::DesyncCheck::due(t) && np.desync.is_none() {
+            let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
+            if net::DesyncCheck::due(t) && np.desync.is_none() && recent {
                 if let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
-                    np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
+                    if np.reconnect.is_none() {
+                        np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
+                    }
                     if let Some(d) = np.check.mine(t, h) {
                         desync_found(np, &self.game, d);
                     }
@@ -839,24 +1025,21 @@ fn run_window(args: Args) -> Result<()> {
         if let Some(e) = &game.error {
             bail!("the game does not load: {e}");
         }
-        let (client, start, me) = net::join(url, &game.config.title, args.players, args.delay)?;
-        let players = start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
-        let delay = start.get("delay").and_then(Value::as_u64).unwrap_or(args.delay);
-        game.seed = start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
-        game.net = net::net_env(me, players, &start);
+        // A seat this machine held in the room (the engine closed, or
+        // crashed, mid-game) is taken back.
+        let secrets = net::Secrets::for_room(url, &game.config.title);
+        let joined = net::join_with(url, &game.config.title, args.players, args.delay, &secrets.all())?;
+        game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
+        game.net = net::net_env(joined.me, players, &joined.start);
+        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets));
         game.start();
-        let neutral = net::player_input(Input::default().to_json(0.0, 0));
-        println!("[net] go: player {} of {players}, {delay} ticks of input delay", me + 1);
-        net_play = Some(NetPlay {
-            client,
-            lock: net::Lockstep::new(me, players, delay, &neutral),
-            gone: None,
-            stalled: None,
-            check: net::DesyncCheck::default(),
-            desync: None,
-            room: None,
-            gone_at: None,
-        });
+        if np.catching_up() {
+            println!("[net] back as player {}: catching up to tick {}", np.lock.me + 1, np.catch_up);
+        } else {
+            println!("[net] go: player {} of {}, {} ticks of input delay", np.lock.me + 1, np.lock.players, np.lock.delay);
+        }
+        net_play = Some(np);
     }
     // A relay without a room: the game starts in the relay's lobby.
     let relay = args.relay.clone().or_else(|| game.config.relay.clone()).filter(|_| args.net.is_none() && args.cmd == "run");
@@ -901,6 +1084,7 @@ fn run_window(args: Args) -> Result<()> {
         lobby,
         offline_saves: None,
         last_lobby: Value::Null,
+        quiet: false,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
