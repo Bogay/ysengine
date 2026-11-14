@@ -28,3 +28,339 @@ defn scene-update(state input table):
 defn scene-view(state table):
   f =: scene-impl-pick(table state "view")
   f: state
+
+# ---- scene files: games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
+# init gets every file raw as env.scenes {name scene} and env.prefabs
+# {name prefab}. scene-file merges an entity's prefab under it; scene-spawn
+# puts the entities into s["entities"] by id (with their physics bodies and
+# joints) and keeps the file in s["scene-files"], so scene-draw can draw it
+# and scene-edited can apply live edits to it.
+
+# The scene file `name`, with each entity's prefab merged under it (maps such
+# as look and body are merged key by key). src is env, or a state: a state
+# answers with a spawned file (s["scene-files"]), or from "scenes" and
+# "prefabs" it kept itself. Entities without an id get "<name>/<index>".
+# The file also carries "name", its raw "source" and the "prefabs" it used.
+defn scene-file(src name):
+  kept =: get(get(src "scene-files" {}) name)
+  if kept: kept scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}))
+
+# The file's entities, prefabs merged, in file order.
+defn scene-entities(file): get(file "entities" [])
+
+# Put a file's entities into s["entities"] ({id entity}, added to what is
+# there) and keep the file in s["scene-files"]. Returns fx(s effects...):
+# phys-add for each entity with a body (at its pos and rot), then phys-joint
+# for each joint. Start the physics world yourself (phys-world) first.
+defn scene-spawn(s file):
+  name =: get(file "name")
+  ents =: scene-entities(file)
+  live =: reduce(fn([m e] assoc(m get(e "id") e)) get(s "entities" {}) ents)
+  kept =: assoc(get(s "scene-files" {}) name file)
+  adds =: keep(scene-impl-add-fx ents)
+  joints =: map(scene-impl-joint-fx get(file "joints" []))
+  apply fx: assoc(s "entities" live "scene-files" kept) concat(adds joints)
+
+# Take a spawned file's entities, bodies and joints out again (a level is
+# over). Returns fx(s effects...).
+defn scene-despawn(s name):
+  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil))
+  apply fx: r.0 r.1
+
+# The entity with this id, or nil.
+defn scene-entity(s id): get(get(s "entities" {}) id)
+
+# Every entity whose "tags" hold tag, sorted by id.
+defn scene-find(s tag):
+  ents =: filter(partial(scene-impl-tagged? tag) vals(get(s "entities" {})))
+  vec: sort-by(scene-impl-sort-key ents)
+
+# Draw commands for the spawned files: their tilemap layers first, then
+# every entity's look, in file order (a look's "z" sorts it, default 0).
+# Bodies are drawn where physics has them. Each command carries "id", the
+# entity id or the layer name.
+defn scene-draw(s):
+  files =: scene-impl-files(s)
+  tiles =: map(\(get(_ "draw")) mapcat(scene-tilemaps files))
+  ents =: scene-impl-zsort(scene-impl-draw-order(s files))
+  vec: concat(tiles mapcat(partial(scene-impl-look-draws s) ents))
+
+# The file's tilemap layers (layers with "tilemap": name), in order, each
+# with "grid" (rows of cells: legend[char], or the char when the legend has
+# none; a nil cell is empty), "size" (the cell size, default "tile") and
+# "draw" (a tilemap command). Use grid and size with tilemap-move and
+# tile-at; they assume the layer's x and y are 0.
+defn scene-tilemaps(file):
+  vec: keep(scene-impl-tilemap get(file "layers" []))
+
+# Live edits. The engine calls scene-edited(s edit) before update when scene
+# or prefab files change while the game runs; edit is {"scenes" {name
+# scene-or-nil} "prefabs" {name prefab-or-nil}} with only the changed files
+# (nil: deleted). This default refreshes the "scenes" and "prefabs" the
+# state keeps, rebuilds every spawned file, and changes s["entities"] by
+# id: new entities are spawned, deleted ones removed, and only the fields
+# that changed in the file are written into a live entity (so state the
+# game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
+# rebuilt or removed to match, joints too. A game can define its own.
+defn scene-edited(s edit):
+  sc =: get(edit "scenes" {})
+  pc =: get(edit "prefabs" {})
+  s1 =: scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc)
+  names =: sort(keys(get(s1 "scene-files" {})))
+  r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc)) vector(s1 []) names)
+  if empty?(r.1): r.0 apply(fx r.0 r.1)
+
+#---------------------------------------------------------------- internals
+
+defn scene-impl-raw(src name):
+  scenes =: get(src "scenes" {})
+  raw =: get(scenes name)
+  when-not raw:
+    known =: pr-str(vec(sort(keys(scenes))))
+    throw: ex-info(str("no scene file " pr-str(name) "; scenes are " known) {})
+  =>: raw
+
+defn scene-impl-build(name raw prefabs):
+  ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
+  joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
+  layers =: vec(map(scene-impl-layer get(raw "layers" [])))
+  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "entities" ents "joints" joints "layers" layers)
+
+# Maps merge key by key; anything else (vectors too) is replaced.
+defn scene-impl-merge(a b):
+  if((map?(a) && map?(b)) merge-with(scene-impl-merge a b) b)
+
+defn scene-impl-entity(name prefabs i e):
+  pf =: get(e "prefab")
+  base =: if(pf scene-impl-prefab(name prefabs pf e) {})
+  id =: get(e "id" str(name "/" i))
+  assoc: scene-impl-merge(base e) "id" id
+
+defn scene-impl-prefab(name prefabs pf e):
+  p =: get(prefabs pf)
+  when-not p:
+    throw: ex-info(str("scene " pr-str(name) " entity " pr-str(get(e "id")) " uses prefab " pr-str(pf) ", which is not in prefabs/") {})
+  =>: p
+
+defn scene-impl-joint(name i j):
+  assoc: j "id" get(j "id" str(name "/joint/" i))
+
+defn scene-impl-layer(layer):
+  if contains?(layer "tilemap"): scene-impl-tilemap-layer(layer) layer
+
+defn scene-impl-tilemap(layer):
+  when contains?(layer "tilemap"):
+    if contains?(layer "draw"): layer scene-impl-tilemap-layer(layer)
+
+defn scene-impl-cells(legend row):
+  cells =: if(string?(row) map(str row) row)
+  vec: map(\(get(legend _ _)) cells)
+
+defn scene-impl-tilemap-layer(layer):
+  rows =: get(layer "rows" [])
+  rows2 =: if(string?(rows) remove(blank? lines(rows)) rows)
+  grid =: vec(map(partial(scene-impl-cells get(layer "legend" {})) rows2))
+  size =: get(layer "size" get(layer "tile"))
+  opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles"])
+  cmd =: assoc(tilemap-view(grid opts) "id" get(layer "tilemap"))
+  assoc: layer "grid" grid "size" size "draw" cmd
+
+defn scene-impl-place(e): select-keys(e ["pos" "rot"])
+
+defn scene-impl-add-fx(e):
+  b =: get(e "body")
+  when b:
+    phys-add: get(e "id") merge(b scene-impl-place(e))
+
+defn scene-impl-joint-fx(j):
+  phys-joint: get(j "id") get(j "a") get(j "b") dissoc(j "id" "a" "b")
+
+defn scene-impl-tagged?(tag e):
+  boolean: some(\(_ == tag) get(e "tags" []))
+
+defn scene-impl-sort-key(e): str(get(e "id"))
+
+defn scene-impl-files(s):
+  files =: get(s "scene-files" {})
+  map: partial(get files) sort(keys(files))
+
+# Live entities in file order, then the ones from no file, by id.
+defn scene-impl-draw-order(s files):
+  live =: get(s "entities" {})
+  ids =: distinct(map(\(get(_ "id")) mapcat(scene-entities files)))
+  from-files =: keep(partial(get live) ids)
+  idset =: set(ids)
+  others =: remove(\(contains?(idset get(_ "id"))) vals(live))
+  concat: from-files sort-by(scene-impl-sort-key others)
+
+defn scene-impl-z(e):
+  look =: get(e "look")
+  if map?(look): get(look "z" 0) 0
+
+defn scene-impl-zsort(ents):
+  keyed =: map-indexed(\(vector(scene-impl-z(_2) _1 _2)) ents)
+  map: \(nth(_ 2)) sort-by(\(vector(nth(_ 0) nth(_ 1))) keyed)
+
+# Where an entity is now: its body's pose when physics has one.
+defn scene-impl-pose(s e):
+  b =: phys-body(s get(e "id"))
+  cond:
+    not(b): vector(get(e "pos" [0 0]) get(e "rot" 0))
+    contains?(b "x"): vector(vector(b.x b.y) b.rot)
+    else: vector(b.pos b.rot)
+
+defn scene-impl-look-draws(s e):
+  look =: get(e "look")
+  pose =: scene-impl-pose(s e)
+  scale =: get(e "scale" 1)
+  looks =: if(sequential?(look) look if(look vector(look) []))
+  map: \(scene-impl-cmd(_ pose.0 pose.1 scale get(e "id"))) looks
+
+defn scene-impl-scale2(scale):
+  if number?(scale): vector(scale scale) vector(nth(scale 0) nth(scale 1))
+
+# A point of a look, relative to the entity, turned and scaled into place.
+defn scene-impl-xform(p x y rot sx sy):
+  c =: clojure::math/cos(rot)
+  n =: clojure::math/sin(rot)
+  px =: nth(p 0) * sx
+  py =: nth(p 1) * sy
+  vector: (x + ((px * c) - (py * n))) (y + ((px * n) + (py * c)))
+
+defn scene-impl-cmd(look pos rot scale id):
+  base =: assoc(dissoc(look "z") "id" id)
+  x =: nth(pos 0)
+  y =: nth(pos 1)
+  r =: if(number?(rot) rot 0)
+  sxy =: scene-impl-scale2(if(contains?(look "mesh") 1 scale))
+  sx =: sxy.0
+  sy =: sxy.1
+  cond:
+    contains?(look "mesh"): merge(base hash-map("pos" pos "rot" rot "scale" scale))
+    contains?(look "rect"): scene-impl-rect(base x y r sx sy)
+    contains?(look "circle"): assoc(base "circle" vector(x y (get(look "circle") * sx)))
+    contains?(look "poly"): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
+    contains?(look "line"): scene-impl-line(base x y r sx sy)
+    contains?(look "sprite"): scene-impl-sprite(base x y r sx sy)
+    contains?(look "text"): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
+    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, line, sprite, text or mesh") {}))
+
+defn scene-impl-rect(base x y r sx sy):
+  w =: nth(get(base "rect") 0) * sx
+  h =: nth(get(base "rect") 1) * sy
+  assoc: base "rect" vector((x - (w / 2)) (y - (h / 2)) w h) "rot" r
+
+defn scene-impl-line(base x y r sx sy):
+  l =: get(base "line")
+  a =: scene-impl-xform(vector(nth(l 0) nth(l 1)) x y r sx sy)
+  b =: scene-impl-xform(vector(nth(l 2) nth(l 3)) x y r sx sy)
+  assoc: base "line" vector(a.0 a.1 b.0 b.1)
+
+# A sprite's x y is where its pivot lands (the top left without one). A
+# sprite without w and h is scaled with a group around it.
+defn scene-impl-sprite(base x y r sx sy):
+  sized =: contains?(base "w") && contains?(base "h")
+  if (sized || ((sx == 1) && (sy == 1))):
+    then: scene-impl-sprite-at(base x y r sx sy)
+    else: hash-map("group" vector(assoc(base "x" 0 "y" 0)) "x" x "y" y "rot" r "scale" vector(sx sy))
+
+defn scene-impl-sprite-at(base x y r sx sy):
+  s1 =: assoc(base "x" x "y" y "rot" r)
+  if contains?(base "w"):
+    then: assoc(s1 "w" (get(base "w") * sx) "h" (get(base "h") * sy))
+    else: s1
+
+# ---- live edits
+
+defn scene-impl-refresh(s k changes):
+  if (contains?(s k) && seq(changes)):
+    then: assoc(s k scene-impl-changed(get(s k) changes))
+    else: s
+
+defn scene-impl-changed(m changes):
+  reduce-kv _ m changes:
+    fn(acc k v): if(nil?(v) dissoc(acc k) assoc(acc k v))
+
+defn scene-impl-by-id(xs):
+  reduce(fn([m x] assoc(m get(x "id") x)) {} xs)
+
+# One spawned file: acc is [state effects]. Rebuild it with the changed
+# prefabs and scene (sc[name] nil: the file is gone), then diff old and new.
+defn scene-impl-edit-file(acc name pc sc):
+  s fxs =: acc
+  old =: get(get(s "scene-files" {}) name)
+  prefabs =: scene-impl-changed(get(old "prefabs" {}) pc)
+  raw =: if(contains?(sc name) get(sc name) get(old "source"))
+  new =: if(raw scene-impl-build(name raw prefabs) nil)
+  r =: scene-impl-diff(s scene-entities(old) scene-entities(new))
+  rebuilt =: set(r.2)
+  jfx =: scene-impl-joint-diff(get(old "joints" []) get(new "joints" []) rebuilt)
+  files =: get(r.0 "scene-files" {})
+  files2 =: if(new assoc(files name new) dissoc(files name))
+  vector: assoc(r.0 "scene-files" files2) vec(concat(fxs r.1 jfx))
+
+# Returns [state effects rebuilt-body-ids].
+defn scene-impl-diff(s olds news):
+  om =: scene-impl-by-id(olds)
+  nm =: scene-impl-by-id(news)
+  gone =: remove(\(contains?(nm get(_ "id"))) olds)
+  r0 =: vector(s [] [])
+  r1 =: reduce(scene-impl-gone r0 gone)
+  reduce _ r1 news:
+    fn(acc e): scene-impl-new-or-changed(acc get(om get(e "id")) e)
+
+defn scene-impl-gone(acc e):
+  s fxs rb =: acc
+  id =: get(e "id")
+  s2 =: assoc(s "entities" dissoc(get(s "entities" {}) id))
+  more =: if(get(e "body") vector(phys-remove(id)) [])
+  vector: s2 vec(concat(fxs more)) rb
+
+defn scene-impl-new-or-changed(acc old e):
+  s fxs rb =: acc
+  id =: get(e "id")
+  live =: get(get(s "entities" {}) id)
+  cond:
+    nil?(old): scene-impl-put(s fxs rb id e keep(identity vector(scene-impl-add-fx(e))) [])
+    (old == e) || nil?(live): acc
+    else: scene-impl-put(s fxs rb id scene-impl-patch(live old e) scene-impl-body-fx(old e) scene-impl-rebuilt(old e))
+
+defn scene-impl-put(s fxs rb id e more rebuilt):
+  vector: assoc(s "entities" assoc(get(s "entities" {}) id e)) vec(concat(fxs more)) vec(concat(rb rebuilt))
+
+# Write only the fields that changed in the file into the live entity.
+defn scene-impl-patch(live old e):
+  ks =: distinct(concat(keys(old) keys(e)))
+  reduce _ live ks:
+    fn(m k):
+      cond:
+        (get(old k) == get(e k)): m
+        contains?(e k): assoc(m k get(e k))
+        else: dissoc(m k)
+
+defn scene-impl-rebuilt(old e):
+  b =: get(e "body")
+  if (b && not(b == get(old "body"))): vector(get(e "id")) []
+
+defn scene-impl-body-fx(old e):
+  ob =: get(old "body")
+  nb =: get(e "body")
+  id =: get(e "id")
+  place =: scene-impl-place(e)
+  cond:
+    nil?(nb): if(ob vector(phys-remove(id)) [])
+    not(nb == ob): vector(scene-impl-add-fx(e))
+    not(place == scene-impl-place(old)): vector(phys-set(id place))
+    else: vector()
+
+# Unjoint removed joints, (re)join new and changed ones and the ones that
+# touch a rebuilt body (Rapier drops a body's joints with it).
+defn scene-impl-joint-diff(olds news rebuilt):
+  om =: scene-impl-by-id(olds)
+  nm =: scene-impl-by-id(news)
+  gone =: remove(\(contains?(nm get(_ "id"))) olds)
+  redo =: filter(partial(scene-impl-redo? om rebuilt) news)
+  concat: map(\(phys-unjoint(get(_ "id"))) gone) map(scene-impl-joint-fx redo)
+
+defn scene-impl-redo?(om rebuilt j):
+  not(get(om get(j "id")) == j) || contains?(rebuilt get(j "a")) || contains?(rebuilt get(j "b"))

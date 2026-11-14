@@ -20,6 +20,92 @@ sc-s2 =: scene-update(sc-s1 {} sc-ups)
 sc-want-err =: "no view for scene \"nope\"; scenes are [\"play\" \"title\"]"
 sc-bad =: try(scene-view({"scene" "nope"} sc-views) catch(Exception e ex-message(e)))
 
+# ---- scene files
+
+sf-env =::
+  seed: 1
+  scenes:
+    level1:
+      size: [640, 360]
+      layers:
+      - tilemap: ground
+        sheet: tiles
+        tile: 16
+        rows: ['#.#', '##']
+        legend: {'#': wall, '.': null}
+      - {name: sky}
+      entities:
+      - id: crate1
+        prefab: crate
+        pos: [100, 50]
+        look: {color: red}
+        tags: [pushable]
+      - id: crate2
+        prefab: crate
+        pos: [130, 50]
+      - id: hero
+        pos: [10, 20]
+        scale: 2
+        look: {circle: 5, z: 1}
+        tags: [player, pushable]
+      - pos: [0, 0]
+        look: {poly: [[0, 0], [10, 0], [0, 10]]}
+      joints:
+      - {id: j1, a: crate1, b: crate2, kind: fixed}
+    level2:
+      entities:
+      - {id: ghost, prefab: nope}
+  prefabs:
+    crate:
+      look: {rect: [20, 10], color: brown}
+      body: {shape: box, size: [20, 10]}
+      tags: [box]
+
+sf-file =: scene-file(sf-env "level1")
+sf-c1 =: scene-entities(sf-file).0
+sf-spawned =: engine-split(scene-spawn({"seed" 1} sf-file))
+sf-s =: sf-spawned.0
+sf-draw =: scene-draw(sf-s)
+sf-moved =: assoc(sf-s "physics" {"bodies" {"crate1" {"x" 5 "y" 6 "rot" 0.5}}})
+sf-err1 =: try(scene-file(sf-env "nope") catch(Exception e ex-message(e)))
+sf-err2 =: try(scene-file(sf-env "level2") catch(Exception e ex-message(e)))
+sf-tm =: scene-tilemaps(sf-file).0
+
+sf-edit-scene =::
+  layers: []
+  entities:
+  - id: crate1
+    prefab: crate
+    pos: [200, 50]
+    look: {color: blue}
+    tags: [pushable]
+  - id: crate2
+    prefab: crate
+    pos: [130, 50]
+  - id: coin
+    pos: [5, 5]
+    look: {circle: 3}
+  joints:
+  - {id: j1, a: crate1, b: crate2, kind: fixed}
+
+sf-hp =: assoc-in(assoc(sf-s "scenes" get(sf-env "scenes")) ["entities" "crate1" "hp"] 3)
+sf-e1 =: engine-split(scene-edited(sf-hp {"scenes" {"level1" sf-edit-scene}}))
+sf-e1s =: sf-e1.0
+sf-crate-pf =:: {"look": {"rect": [30, 10]}, "body": {"shape": "box", "size": [30, 10]}}
+sf-e2 =: engine-split(scene-edited(sf-s {"prefabs" {"crate" sf-crate-pf}}))
+sf-e3 =: engine-split(scene-edited(sf-s {"scenes" {"level1" nil}}))
+sf-gone =: engine-split(scene-despawn(sf-s "level1"))
+
+sf-looks =::
+  - {id: l, pos: [10, 10], rot: 0, look: {line: [0, 0, 5, 0]}}
+  - {id: s, pos: [10, 10], look: {sprite: hero, region: idle}}
+  - {id: sw, pos: [10, 10], scale: 2, look: {sprite: hero, w: 16, h: 8}}
+  - {id: sg, pos: [10, 10], scale: 2, look: {sprite: hero}}
+  - {id: t, pos: [10, 10], look: {text: hi}}
+  - {id: m, pos: [1, 2, 3], rot: [0, 1, 0], scale: 2, look: {mesh: cube}}
+  - {id: two, pos: [0, 0], look: [{circle: 1}, {circle: 2}]}
+sf-ldraw =: scene-draw(engine-split(scene-spawn({} {"name" "looks" "entities" sf-looks})).0)
+
 =>: check(
   expect("stays on title" scene-update(sc-s0 {} sc-ups) sc-s0)
   expect("go switches" sc-s1.scene "play")
@@ -28,4 +114,52 @@ sc-bad =: try(scene-view({"scene" "nope"} sc-views) catch(Exception e ex-message
   expect("routes update, passes fx through" sc-s2 fx(assoc(sc-s1 "score" 1) {"log" "tick"}))
   expect("routes view" scene-view(sc-s0 sc-views) [{"text" {"text" "TITLE"}}])
   expect("view of play" scene-view(sc-s1 sc-views) [{"text" {"text" "0"}}])
-  expect("unknown scene" subs(sc-bad 0 count(sc-want-err)) sc-want-err))
+  expect("unknown scene" subs(sc-bad 0 count(sc-want-err)) sc-want-err)
+  expect("prefab merged under entity" get(sf-c1 "look") {"rect" [20 10] "color" "red"})
+  expect("prefab body" get(sf-c1 "body") {"shape" "box" "size" [20 10]})
+  expect("entity tags replace prefab tags" get(sf-c1 "tags") ["pushable"])
+  expect("generated id" get(scene-entities(sf-file).3 "id") "level1/3")
+  expect("file name" get(sf-file "name") "level1")
+  expect("unknown scene" first(lines(sf-err1)) "no scene file \"nope\"; scenes are [\"level1\" \"level2\"]")
+  expect("unknown prefab" first(lines(sf-err2)) "scene \"level2\" entity \"ghost\" uses prefab \"nope\", which is not in prefabs/")
+  expect("spawn entities" sort(keys(get(sf-s "entities"))) ["crate1" "crate2" "hero" "level1/3"])
+  expect("spawn keeps the file" get(get(sf-s "scene-files") "level1") sf-file)
+  expect("state answers scene-file" scene-file(sf-s "level1") sf-file)
+  expect("spawn effects" sf-spawned.1 [{"physics" "add" "id" "crate1" "shape" "box" "size" [20 10] "pos" [100 50]} {"physics" "add" "id" "crate2" "shape" "box" "size" [20 10] "pos" [130 50]} {"physics" "joint" "id" "j1" "a" "crate1" "b" "crate2" "kind" "fixed"}])
+  expect("scene-entity" get(scene-entity(sf-s "hero") "scale") 2)
+  expect("scene-find" map(\(get(_ "id")) scene-find(sf-s "pushable")) ["crate1" "hero"])
+  expect("scene-find none" scene-find(sf-s "nothing") [])
+  expect("tilemap grid" get(sf-tm "grid") [["wall" nil "wall"] ["wall" "wall"]])
+  expect("tilemap size" get(sf-tm "size") 16)
+  expect("tilemaps skip other layers" count(scene-tilemaps(sf-file)) 1)
+  expect("draw tilemap first" sf-draw.0 {"tilemap" [["wall" nil "wall"] ["wall" "wall"]] "sheet" "tiles" "tile" 16 "id" "ground"})
+  near("draw rect centred" get(sf-draw.1 "rect") [90 45 20 10])
+  expect("draw rect fields" dissoc(sf-draw.1 "rect") {"color" "red" "rot" 0 "id" "crate1"})
+  expect("draw order, z last" map(\(get(_ "id")) sf-draw) ["ground" "crate1" "crate2" "level1/3" "hero"])
+  near("draw poly" get(sf-draw.3 "poly") [[0 0] [10 0] [0 10]])
+  near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
+  expect("z is not drawn" contains?(sf-draw.4 "z") false)
+  near("draw at body pose" get(scene-draw(sf-moved).1 "rect") [-5 1 20 10])
+  near("body rot" get(scene-draw(sf-moved).1 "rot") 0.5)
+  expect("edit moves" get(get(sf-e1s "entities") "crate1") assoc(sf-c1 "pos" [200 50] "look" {"rect" [20 10] "color" "blue"} "hp" 3))
+  expect("edit removes" contains?(get(sf-e1s "entities") "hero") false)
+  expect("edit adds" get(get(sf-e1s "entities") "coin") {"id" "coin" "pos" [5 5] "look" {"circle" 3}})
+  expect("edit effects" sf-e1.1 [{"physics" "set" "id" "crate1" "pos" [200 50]}])
+  expect("edit refreshes kept scenes" get(get(sf-e1s "scenes") "level1") sf-edit-scene)
+  expect("edit refreshes the kept file" get(scene-file(sf-e1s "level1") "source") sf-edit-scene)
+  expect("edit drops tilemaps" scene-tilemaps(scene-file(sf-e1s "level1")) [])
+  expect("prefab edit rebuilds bodies and joints" map(\(get(_ "physics")) sf-e2.1) ["add" "add" "joint"])
+  expect("prefab edit size" get(sf-e2.1.0 "size") [30 10])
+  expect("prefab edit look" get(get(scene-entity(sf-e2.0 "crate2") "look") "rect") [30 10])
+  expect("deleted scene" get(sf-e3.0 "entities") {})
+  expect("deleted scene effects" sf-e3.1 [{"physics" "remove" "id" "crate1"} {"physics" "remove" "id" "crate2"} {"physics" "unjoint" "id" "j1"}])
+  expect("deleted scene file" get(sf-e3.0 "scene-files") {})
+  expect("despawn" sf-gone sf-e3)
+  expect("no spawned files" scene-edited({"a" 1} {"scenes" {"x" {}}}) {"a" 1})
+  near("line turned into place" get(sf-ldraw.0 "line") [10 10 15 10])
+  expect("sprite at pos" sf-ldraw.1 {"sprite" "hero" "region" "idle" "x" 10 "y" 10 "rot" 0 "id" "s"})
+  expect("sprite scaled by w h" sf-ldraw.2 {"sprite" "hero" "x" 10 "y" 10 "rot" 0 "w" 32 "h" 16 "id" "sw"})
+  expect("sprite scaled by a group" sf-ldraw.3 {"group" [{"sprite" "hero" "x" 0 "y" 0 "id" "sg"}] "x" 10 "y" 10 "rot" 0 "scale" [2 2]})
+  expect("text" sf-ldraw.4 {"text" "hi" "x" 10 "y" 10 "size" 2 "id" "t"})
+  expect("mesh" sf-ldraw.5 {"mesh" "cube" "pos" [1 2 3] "rot" [0 1 0] "scale" 2 "id" "m"})
+  expect("a list of looks" map(\(get(_ "circle")) drop(6 sf-ldraw)) [[0 0 1] [0 0 2]]))
