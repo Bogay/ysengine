@@ -93,7 +93,10 @@ async function openGame(name) {
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
   const renderer = await rendering;
-  game = new Game({ ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log') });
+  game = new Game({
+    ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log'),
+    res: new URLSearchParams(location.search).get('res') ?? 'auto',
+  });
   game.audio.setMuted(muted);
   window.game = game;
   await game.init();
