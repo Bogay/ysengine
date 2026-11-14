@@ -657,7 +657,7 @@ impl App {
             // Turn-based: one update per input event, and one to answer picks
             // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            let asked = !self.game.picks.is_empty() || self.game.has_fs_requests();
+            let asked = !self.game.picks.is_empty() || self.game.has_fs_requests() || (self.hosts.used && self.hosts.answered());
             if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || asked {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();

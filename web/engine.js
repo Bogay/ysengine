@@ -1042,8 +1042,12 @@ export class Game {
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length)) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length || (this.hosts.used && this.hosts.answered()))) {
         await this.exclusive(() => this.update(0));
+        this.render();
+      } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {
+        // A hosted game's answer came after the last update (they don't
+        // wait for each other): show its new view.
         this.render();
       }
       const wait = Math.max(0, period - (performance.now() - now));
@@ -1196,6 +1200,7 @@ export class Game {
 
   render() {
     if (this.headless) return;
+    this.hosts.dirty = false;
     if (this.renderer) return this.renderGpu();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);

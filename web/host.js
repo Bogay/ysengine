@@ -204,6 +204,7 @@ class HostedGame {
     this.held = null;          // input that came while it was busy
     this.opened = null;        // the open effect, to start it again
     this.slow = 0;             // whole seconds it has not answered for, as shown
+    this.news = false;         // an effect was answered since the host's last input
   }
 
   get busy() { return this.waiting.length > 0; }
@@ -217,6 +218,7 @@ class HostedGame {
     this.waiting.push(w);
     const run = async () => {
       try { await fn(); } catch (e) { this.error = e.message ?? String(e); }
+      if (op !== 'update') this.news = true;
       const i = this.waiting.indexOf(w);
       if (i >= 0) this.waiting.splice(i, 1);
       this.slow = 0;
@@ -298,6 +300,7 @@ class HostedGame {
     const s = { status: problem ? 'error' : this.playing ? 'playing' : 'paused', tick: this.tick, config: this.config };
     if (problem) s.error = problem;
     if (this.busy) s.busy = true;
+    this.news = false;
     if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
     return s;
   }
@@ -345,6 +348,12 @@ export class Hosts {
   closeAll() {
     for (const h of this.games.values()) h.close();
     this.games.clear();
+  }
+
+  /** A hosted game answered one of the hosting game's effects since its
+   *  last input: a turn-based host takes an update to see it (src/host.rs). */
+  answered() {
+    return [...this.games.values()].some((h) => h.news);
   }
 
   status() {

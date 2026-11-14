@@ -373,6 +373,9 @@ struct Host {
     held: Option<Value>,
     /// Whole seconds it has not answered for, as its viewport says.
     slow: u64,
+    /// An effect of the hosting game was answered (or the game died) since
+    /// the hosting game's last input: a turn-based host updates to see it.
+    news: bool,
 }
 
 /// A hosted game's process. Requests go through a writer thread and
@@ -470,6 +473,7 @@ impl Host {
             opened,
             held: None,
             slow: 0,
+            news: false,
         }
     }
 
@@ -499,8 +503,14 @@ impl Host {
     /// Send a request; its answer is taken by `receive` (at once when
     /// waiting).
     fn send(&mut self, req: Value) {
-        let Some(p) = &self.proc else { return };
         let op = req.get("op").and_then(Value::as_str).unwrap_or("").to_string();
+        self.send_as(op, req);
+    }
+
+    /// `send`, with the label its answer is known by ("update" only for the
+    /// updates `advance` makes; a `step` is labelled "step").
+    fn send_as(&mut self, op: String, req: Value) {
+        let Some(p) = &self.proc else { return };
         if !p.tx.as_ref().is_some_and(|tx| tx.send(req.to_string()).is_ok()) {
             self.died();
             return;
@@ -526,15 +536,17 @@ impl Host {
                     Err(mpsc::TryRecvError::Empty) => Answer::None,
                 }
             };
-            got = true;
             match answer {
-                Answer::None => return false,
+                Answer::None => break,
                 Answer::Dead => {
+                    got = true;
                     self.died();
                     break;
                 }
                 Answer::Line(line) => {
+                    got = true;
                     let op = self.sent.pop_front().map(|(op, _)| op).unwrap_or_default();
+                    self.news |= op != "update";
                     match serde_json::from_str::<Value>(&line) {
                         Ok(v) => {
                             self.take(&v);
@@ -557,6 +569,7 @@ impl Host {
         self.playing = false;
         self.sent.clear();
         self.held = None;
+        self.news = true;
         self.note(self.error.clone());
     }
 
@@ -683,9 +696,19 @@ impl Hosts {
         }
     }
 
+    /// A hosted game answered one of the hosting game's effects (or ended)
+    /// since its last input: a turn-based host takes an update to see it.
+    pub fn answered(&mut self) -> bool {
+        self.poll();
+        self.games.values().any(|h| h.news)
+    }
+
     /// `input.games`, for the next input of the hosting game.
     pub fn status(&mut self) -> Value {
         self.poll();
+        for h in self.games.values_mut() {
+            h.news = false;
+        }
         Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
     }
 
@@ -754,7 +777,7 @@ impl Hosts {
                     }
                 }
                 if n > 0 {
-                    h.send(json!({"op": "update", "inputs": inputs}));
+                    h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
                 }
             }
             "keep" => {
@@ -1143,6 +1166,37 @@ mod tests {
         let t = Instant::now();
         hosts.effect(&json!({"game": "close", "id": "g"}));
         assert!(t.elapsed() < Duration::from_millis(100));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_is_taken_while_another_is_pending() {
+        // Answers the first request (by echoing it) and then nothing.
+        let child = Command::new("sh")
+            .args(["-c", "read l; echo \"$l\"; sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut hosts = Hosts::new(1);
+        let mut h = Host::new(PathBuf::from("."), false, json!({}));
+        h.proc = Some(Proc::new(child).unwrap());
+        hosts.games.insert("g".into(), h);
+        hosts.effect(&json!({"game": "state", "id": "g"}));
+        hosts.effect(&json!({"game": "step", "id": "g"}));
+        hosts.status();
+        hosts.views();
+        let t = Instant::now();
+        while !hosts.answered() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The state's answer came: a turn-based host updates to see it, and
+        // the view is handed on even though the step is still pending.
+        assert!(hosts.dirty);
+        let st = hosts.status();
+        assert_eq!(st["g"]["busy"], true);
+        assert!(st["g"].get("state").is_some());
+        assert!(!hosts.answered());
     }
 
     #[test]
