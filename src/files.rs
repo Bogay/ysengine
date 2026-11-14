@@ -65,6 +65,14 @@ pub fn parse_path(p: &str) -> Result<Vec<&str>, String> {
     if parts.iter().any(|s| s.is_empty() || *s == "." || *s == "..") {
         return Err(format!("{p:?}: no empty, . or .. parts in a path"));
     }
+    // Each part must stay one plain name to the OS too: on Windows a part
+    // like "C:x" is a drive, and joining it would leave the root.
+    if parts.iter().any(|s| {
+        let mut c = Path::new(s).components();
+        !matches!((c.next(), c.next()), (Some(std::path::Component::Normal(n)), None) if n == *s)
+    }) {
+        return Err(format!("{p:?}: paths are relative and use /"));
+    }
     Ok(parts)
 }
 

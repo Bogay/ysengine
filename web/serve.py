@@ -22,7 +22,8 @@ def fs_path(url_path):
     """The file a /fs/ URL path names, inside games/, or raise ValueError."""
     p = urllib.parse.unquote(url_path[len('/fs/'):])
     parts = [] if p in ('', '.') else p.rstrip('/').split('/')
-    if p.startswith('/') or '\\' in p or '\0' in p or any(s in ('', '.', '..') for s in parts):
+    # A drive ("C:x") in any part would leave games/ on Windows.
+    if p.startswith('/') or '\\' in p or '\0' in p or any(s in ('', '.', '..') or re.match(r'[A-Za-z]:', s) for s in parts):
         raise ValueError(f'{p!r}: paths are relative and use /, with no empty, . or .. parts')
     full = os.path.join(FS_ROOT, *parts)
     # The deepest part that exists must be inside games/ (no symlinks out).
@@ -81,8 +82,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def fs_same_origin(self):
+        """Only this page may use /fs/: other sites open in the browser can
+        send it simple POSTs, and DNS rebinding can point another name at
+        127.0.0.1, so the Host must be local and an Origin must match it."""
+        host = self.headers.get('Host', '')
+        name = host.rsplit(':', 1)[0] if not host.endswith(']') else host
+        if name not in ('127.0.0.1', 'localhost', '[::1]'):
+            return False
+        origin = self.headers.get('Origin')
+        if origin is not None and origin != f'http://{host}':
+            return False
+        return self.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none')
+
     def fs(self, method):
         """The /fs/ endpoints (see the docstring at the top)."""
+        if not self.fs_same_origin():
+            return self.reply(403, 'fs: only pages served from this server may use /fs/')
         url = urllib.parse.urlsplit(self.path)
         try:
             full, parts = fs_path(url.path)
