@@ -1153,26 +1153,30 @@ fn main() -> Result<()> {
 }
 
 /// The editor game's folder for `gay-engine edit`: `--editor DIR`, or the
-/// editor built into the binary, written out to a temp folder.
+/// editor built into the binary, written out to a temp folder named by a
+/// hash of its files.
 fn editor_dir(args: &Args) -> Result<PathBuf> {
     if let Some(d) = &args.editor {
         return Ok(d.clone());
     }
-    let src = EDITOR_MAIN;
     let dir = std::env::temp_dir().join(format!("gay-engine-editor-{:016x}", {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        src.hash(&mut h);
+        EDITOR_FILES.hash(&mut h);
         h.finish()
     }));
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    std::fs::write(dir.join("main.ys"), src).with_context(|| format!("writing {}", dir.display()))?;
+    for (name, text) in EDITOR_FILES {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        }
+        std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
+    }
     Ok(dir)
 }
 
-/// The editor game (editor/main.ys). For now a stub that browses the
-/// folder; the real editor is item 13 of the scene editor plan.
-const EDITOR_MAIN: &str = include_str!("../editor/main.ys");
+/// The editor game (editor/main.ys, editor/src/*.ys and editor/assets/; see build.rs).
+const EDITOR_FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/editor_files.rs"));
 
 fn run_window(mut args: Args) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.

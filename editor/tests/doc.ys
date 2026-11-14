@@ -1,0 +1,42 @@
+!ys-0
+# Pure scene edits: `gay-engine test editor`.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20], tags: [crate]}
+  - {pos: [100, 100]}
+  - {id: b, prefab: box, pos: [50, 50]}
+  joints:
+  - {id: j, a: a, b: b}
+prefabs =:: {box: {look: {color: '#ff0000', rect: [8, 8]}}}
+
+moved =: ed-set("lvl" doc "b" "pos" [60 70])
+added =: ed-add("lvl" doc {"id" "a" "pos" [1 1]})
+dup =: ed-duplicate("lvl" doc "a")
+gone =: ed-delete("lvl" doc "b")
+renamed =: ed-rename("lvl" doc "a" "hero")
+clash =: ed-rename("lvl" doc "a" "b")
+painted =: ed-set-color("lvl" doc "b" "#00ff00")
+
+=>: check(
+  expect("ids, with the scene module's default" map(first ed-entries("lvl" doc)) ["a" "lvl/1" "b"])
+  expect("find by default id" get(ed-entity("lvl" doc "lvl/1") "pos") [100 100])
+  expect("set a field" get(ed-entity("lvl" moved "b") "pos") [60 70])
+  expect("unknown ids change nothing" ed-set("lvl" doc "nope" "pos" [0 0]) doc)
+  expect("add takes a fresh id" added.1 "a2")
+  expect("duplicate moves the copy" get(ed-entity("lvl" dup.0 dup.1) "pos") [26 36])
+  expect("duplicate id" dup.1 "a-copy")
+  expect("delete drops the entity" count(ed-ents(gone)) 2)
+  expect("delete drops its joints" get(gone "joints") [])
+  expect("rename" renamed.1 true)
+  expect("rename fixes joints" get-in(renamed.0 ["joints" 0 "a"]) "hero")
+  expect("rename to a taken id fails" clash.1 false)
+  expect("prefab colour shows" ed-color(prefabs ed-entity("lvl" doc "b")) "#ff0000")
+  expect("own colour wins" ed-color(prefabs ed-entity("lvl" painted "b")) "#00ff00")
+  expect("own colour keeps the prefab's rect" get-in(ed-merged(prefabs ed-entity("lvl" painted "b")) ["look" "rect"]) [8 8])
+  expect("tags parse" ed-parse-tags(" a, b  c ") ["a" "b" "c"])
+  expect("no tags" ed-parse-tags("  ") nil)
+  expect("snap" ed-snap(8 13) 16)
+  expect("no snap rounds" ed-snap(nil 13.4) 13)
+  expect("nearest" ed-nearest("lvl" doc 52 49 10) "b")
+  expect("nothing near" ed-nearest("lvl" doc 300 300 10) nil))

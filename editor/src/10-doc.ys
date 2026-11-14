@@ -1,0 +1,105 @@
+!ys-0
+
+# The scene being edited, as plain data (the YAML of scenes/<name>.yaml), and
+# pure edits on it. Entities are found by their id; one without an id has the
+# id the scene prelude module gives it, "<scene>/<index>" (45-scene.ys).
+
+defn ed-ents(doc): vec(get(doc "entities" []))
+
+defn ed-eid(scene i e): get(e "id" str(scene "/" i))
+
+# [id entity] for each entity, in file order.
+defn ed-entries(scene doc):
+  map-indexed: \(vector(ed-eid(scene _1 _2) _2)) ed-ents(doc)
+
+defn ed-index(scene doc id):
+  first: keep-indexed(\(when((ed-eid(scene _1 _2) == id) _1)) ed-ents(doc))
+
+defn ed-entity(scene doc id):
+  i =: ed-index(scene doc id)
+  when i: nth(ed-ents(doc) i)
+
+# Change one entity with f(entity); unknown ids leave the doc alone.
+defn ed-change(scene doc id f):
+  i =: ed-index(scene doc id)
+  if i: assoc(doc "entities" assoc(ed-ents(doc) i f(nth(ed-ents(doc) i)))) doc
+
+defn ed-set(scene doc id key value):
+  ed-change: scene doc id \(if(nil?(value) dissoc(_1 key) assoc(_1 key value)))
+
+# An id not used yet: base, base2, base3, ...
+defn ed-fresh-id(scene doc base):
+  used =: set(map(first ed-entries(scene doc)))
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+defn ed-add(scene doc e):
+  id =: ed-fresh-id(scene doc get(e "id" "entity"))
+  =>: vector(assoc(doc "entities" conj(ed-ents(doc) assoc(e "id" id))) id)
+
+# A copy of an entity, moved a little, with a fresh id.
+defn ed-duplicate(scene doc id):
+  e =: ed-entity(scene doc id)
+  if e:
+    then:
+      p =: get(e "pos")
+      moved =: if(ed-pos2?(p) assoc(e "pos" vector((p.0 + 16) (p.1 + 16))) e)
+      =>: ed-add(scene doc assoc(moved "id" str(id "-copy")))
+    else: vector(doc nil)
+
+# Remove an entity and the joints that hold it.
+defn ed-delete(scene doc id):
+  i =: ed-index(scene doc id)
+  if i:
+    then:
+      ents =: ed-ents(doc)
+      kept =: vec(concat(subvec(ents 0 i) subvec(ents (i + 1))))
+      joints =: vec(remove(\((get(_ "a") == id) || (get(_ "b") == id)) get(doc "joints" [])))
+      d =: assoc(doc "entities" kept)
+      =>: if(contains?(doc "joints") assoc(d "joints" joints) d)
+    else: doc
+
+# Rename an entity, and the joints that name it. Taken or empty names fail:
+# returns [doc ok].
+defn ed-rename(scene doc id new):
+  taken =: some(\(_ == new) map(first ed-entries(scene doc)))
+  cond:
+    (blank?(new) || (new == id)): vector(doc false)
+    taken: vector(doc false)
+    else:
+      d =: ed-set(scene doc id "id" new)
+      fix =: \(merge(_1 if((get(_1 "a") == id) {"a" new} {}) if((get(_1 "b") == id) {"b" new} {})))
+      =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
+
+# The entity with its prefab merged under it, as the scene module does
+# (maps key by key, anything else replaced), for showing defaults.
+defn ed-merged(prefabs e):
+  p =: get(prefabs get(e "prefab")) || {}
+  =>: merge-with(\(if((map?(_1) && map?(_2)) merge(_1 _2) _2)) p e)
+
+# The colour an entity's look draws in (its own, else its prefab's).
+defn ed-color(prefabs e):
+  look =: get(ed-merged(prefabs e) "look")
+  =>: if(map?(look) get(look "color") nil)
+
+defn ed-set-color(scene doc id color):
+  ed-change: scene doc id \(assoc(_1 "look" assoc((get(_1 "look") || {}) "color" color)))
+
+# "a, b c" -> ["a" "b" "c"]; empty -> nil (no tags key).
+defn ed-parse-tags(text):
+  tags =: vec(remove(blank? clojure::string/split(clojure::string/trim((text || "")) re-pattern("[, ]+"))))
+  =>: if(empty?(tags) nil tags)
+
+defn ed-tags-text(e): clojure::string/join(", " get(e "tags" []))
+
+# Snap a number to the grid (nil grid: as it is), keeping whole numbers whole.
+defn ed-snap(grid v):
+  if grid: (clojure::math/round(v / grid) * grid) clojure::math/round(v)
+
+# The entity nearest a game point among those with a 2D pos, within r.
+defn ed-pos2?(p): vector?(p) && (count(p) == 2) && every?(number? p)
+
+defn ed-nearest(scene doc x y r):
+  d2 =: fn([p] (((p.0 - x) * (p.0 - x)) + ((p.1 - y) * (p.1 - y))))
+  pos =: \(get(second(_) "pos"))
+  hits =: filter(\(ed-pos2?(pos(_)) && (d2(pos(_)) <= (r * r))) ed-entries(scene doc))
+  =>: first(first(sort-by(\(d2(pos(_))) hits)))

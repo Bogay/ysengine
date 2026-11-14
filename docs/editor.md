@@ -1,0 +1,72 @@
+# The scene editor
+
+```bash
+gay-engine edit games/tumble
+```
+
+opens the scene editor on a game folder. It edits the game's
+[scene files](../README.md#scene-files) (`scenes/*.yaml`, with the prefabs in
+`prefabs/*.yaml`) while the game itself runs in the middle of the window.
+
+The editor is a GAY Engine game too, written in YAMLScript like any other
+(`editor/` in this repository, built into the binary). It reads and writes the
+files with [fs](prelude/fs.md) effects, runs the game with
+[host](prelude/host.md) effects, and its panels are the ui kit
+([ui](prelude/ui.md), [ui fields](prelude/ui-fields.md),
+[ui lists](prelude/ui-lists.md)). So anything it does, your own tools can do.
+
+## Using it
+
+- **Scenes** (top left): the scenes in `scenes/`. Click one to open it. Save or
+  undo your changes first; the editor won't drop unsaved work.
+- **Entities** (left): the open scene's entities by id. Click one to select it.
+- **The view** (middle): the game, paused, as the scene sets it up. A dot marks
+  each entity; click near one to select it and drag to move it. Right or middle
+  drag pans; the wheel zooms. Every change restarts the game from the edited
+  scene, so what you see is what `init` makes of it.
+- **Inspector** (right): the selected entity's id, prefab, position, rotation,
+  scale, colour and tags. Dragging a number or the colour is one undo step.
+  Enter keeps a new id or tag list; renaming an entity fixes the joints that
+  name it. Below the fields, a summary of what the entity has that the
+  inspector doesn't edit (`look`, `body`, `props`).
+- **Toolbar**: Play runs the game with your keys and mouse (with the scene as
+  edited, saved or not), and Stop goes back to the scene. Save writes the scene
+  file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or
+  one of the prefabs, in the middle of the view.
+
+Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
+duplicates, delete deletes, escape deselects (cmd on macOS).
+
+## What saving does
+
+The scene is written with the engine's YAML writer: keys sorted with `id`
+first, short lists on one line, the same bytes every time. Comments in a
+hand-written file are not kept, and its keys are put in that order, so the
+first save of a hand-written scene is a bigger diff than later ones.
+
+## Not yet
+
+- 3D scenes open and play, but their entities have no dots in the view: select
+  them in the list and edit their position in the inspector.
+- Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
+  picks the change up.
+- No new scenes, layers, joints or cameras from the editor.
+- In the browser, the editor waits for hosted games to run there.
+
+## Working on the editor
+
+```bash
+gay-engine edit games/tumble --editor editor
+```
+
+runs the editor from the `editor/` folder instead of the built-in copy, so
+saving one of its files hot reloads it like any game. Its tests are
+`gay-engine test editor`. The code is split over `editor/src/*.ys`, loaded in
+name order before `main.ys`:
+
+| File | What it does |
+|---|---|
+| `10-doc.ys` | Pure edits on the scene data: set, add, duplicate, delete, rename. |
+| `20-files.ys` | The scene list, open, save, prefabs, and keeping the hosted game in step. |
+| `30-panels.ys` | Toolbar, lists, inspector, status bar. |
+| `40-view.ys` | The viewport: camera, select, drag, markers. |

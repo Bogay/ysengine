@@ -1,0 +1,104 @@
+!ys-0
+
+# Files and the hosted game: the scene list, reading and saving a scene,
+# the prefabs (for their defaults), and keeping the game in the viewport in
+# step with the scene being edited (88-host.ys, 87-fs.ys).
+
+GAME =: "game"
+
+defn ed-yaml?(name):
+  clojure::string/ends-with?(name ".yaml") || clojure::string/ends-with?(name ".yml")
+
+defn ed-stem(name): clojure::string/replace(name re-pattern("\\.ya?ml$") "")
+
+# The scene and prefab files in a folder's listing: [{"name" "path"}].
+defn ed-yaml-files(dir entries):
+  files =: filter(\(ed-yaml?(get(_ "name")) && not(get(_ "dir"))) (entries || []))
+  =>: mapv(\(hash-map("name" ed-stem(get(_ "name")) "path" str(dir "/" get(_ "name")))) files)
+
+defn ed-scene-path(s name):
+  f =: first(filter(\(get(_ "name") == name) s.scenes))
+  =>: if(f get(f "path") str("scenes/" name ".yaml"))
+
+defn ed-doc(s): if(s.hist undo-doc(s.hist) nil)
+
+# Start editing a scene: a fresh history, nothing selected.
+defn ed-start-scene(s name doc):
+  d =: if(map?(doc) doc {"entities" []})
+  =>: merge(s {"scene" name "hist" undo-new(d) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
+
+defn ed-open-scene(s name):
+  vector: assoc(s "loading" name "msg" str("opening " name)) vector(fs-read("open" ed-scene-path(s name)))
+
+# The scene list arrived: open the first scene, or start a new one when the
+# game has none (Save writes scenes/main.yaml).
+defn ed-on-scenes(s in):
+  a =: fs-answer(in "scenes")
+  if a:
+    then:
+      scenes =: ed-yaml-files("scenes" fs-entries(in "scenes"))
+      s =: assoc(s "scenes" scenes)
+      cond:
+        s.scene: vector(s [])
+        seq(scenes): ed-open-scene(s get(first(scenes) "name"))
+        else: vector(assoc(ed-start-scene(s "main" nil) "msg" "no scenes yet - Save writes scenes/main.yaml") [])
+    else: vector(s [])
+
+# Prefabs: list the folder, then read each one.
+defn ed-on-prefabs(s in):
+  if fs-answer(in "prefabs"):
+    then:
+      files =: ed-yaml-files("prefabs" fs-entries(in "prefabs"))
+      =>: vector(assoc(s "prefab-names" mapv(\(get(_ "name")) files)) mapv(\(fs-read(str("prefab:" get(_ "name")) get(_ "path"))) files))
+    else: vector(s [])
+
+defn ed-on-prefab-data(s in):
+  answers =: filter(\(clojure::string/starts-with?(str(key(_)) "prefab:")) get(in "fs" {}))
+  =>: reduce(fn([s a] assoc-in(s ["prefabs" subs(key(a) 7)] get(val(a) "data"))) s answers)
+
+defn ed-on-open(s in):
+  cond:
+    fs-error(in "open"): merge(s {"loading" nil "msg" fs-error(in "open")})
+    fs-answer(in "open"): assoc(ed-start-scene(s s.loading fs-data(in "open")) "msg" str("editing " s.loading))
+    else: s
+
+defn ed-saved(s):
+  known =: some(\(get(_ "name") == s.scene) s.scenes)
+  scenes =: if(known s.scenes conj(vec(s.scenes) hash-map("name" s.scene "path" ed-scene-path(s s.scene))))
+  =>: merge(s {"hist" undo-mark-saved(s.hist) "scenes" scenes "msg" str("saved " ed-scene-path(s s.scene))})
+
+defn ed-on-save(s in):
+  cond:
+    fs-error(in "save"): assoc(s "msg" str("not saved - " fs-error(in "save")))
+    fs-ok?(in "save"): ed-saved(s)
+    else: s
+
+# Everything the engine answered this update. Returns [s effects].
+defn ed-answers(s in):
+  r1 =: ed-on-scenes(s in)
+  r2 =: ed-on-prefabs(r1.0 in)
+  s =: ed-on-save(ed-on-open(ed-on-prefab-data(r2.0 in) in) in)
+  =>: vector(s vec(concat(r1.1 r2.1)))
+
+defn ed-save(s):
+  if s.hist:
+    then: vector(assoc(s "msg" "saving...") vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))))
+    else: vector(s [])
+
+# The scene changed (an edit, undo, or a newly opened scene): show it in the
+# game. Edit mode restarts the game from it; while playing, the game gets it
+# as a live edit (its scene-edited applies it).
+defn ed-sync(s before):
+  doc =: ed-doc(s)
+  cond:
+    (nil?(doc) || (doc == before)): vector()
+    (s.mode == "play"): vector(host-scene-edit(GAME {"scenes" hash-map(s.scene doc) "prefabs" {}}))
+    else: vector(host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-step(GAME))
+
+defn ed-play(s):
+  vector: merge(s {"mode" "play" "drag" nil "msg" "playing - Stop goes back to the scene"}) vector(host-play(GAME) {"tick-rate" 60})
+
+defn ed-stop(s):
+  doc =: ed-doc(s)
+  restart =: if(doc host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-restart(GAME))
+  =>: vector(merge(s {"mode" "edit" "msg" "stopped"}) vector(host-pause(GAME) restart host-step(GAME) {"tick-rate" 0}))

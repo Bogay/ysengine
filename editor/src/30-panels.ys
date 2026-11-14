@@ -1,0 +1,110 @@
+!ys-0
+
+# The editor's panels, built from the ui kit (78-ui, 79-ui-layout,
+# 79-ui-fields, 79-ui-lists): the toolbar, the scene and entity lists, the
+# inspector and the status bar. Each takes and returns the ui; what the
+# widgets reported is read after ui-end (see main.ys).
+
+TOP =: 40
+LEFT =: 220
+RIGHT =: 300
+BOTTOM =: 26
+ROWH =: 34
+LABELW =: 64
+
+# Where everything goes for a window of w x h.
+defn ed-layout(w h)::
+  top:: vector(0 0 w TOP)
+  left:: vector(0 TOP LEFT (h - TOP - BOTTOM))
+  right:: vector((w - RIGHT) TOP RIGHT (h - TOP - BOTTOM))
+  status:: vector(0 (h - BOTTOM) w BOTTOM)
+  view:: vector(LEFT TOP (w - LEFT - RIGHT) (h - TOP - BOTTOM))
+
+defn ed-add-items(s): vec(cons("plain box" get(s "prefab-names" [])))
+
+defn ed-toolbar(ui s r):
+  x =: r.0 + 8
+  y =: r.1 + 6
+  dirty =: s.hist && undo-dirty?(s.hist)
+  ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play"))
+  ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
+  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not(s.hist && undo-can-undo?(s.hist))})
+  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not(s.hist && undo-can-redo?(s.hist))})
+  ui =: ui-toggle(ui "snap" [(x + 300) y 110 28] "Snap 8" boolean(s.snap))
+  ui =: ui-dropdown(ui "add-what" [(x + 420) y 150 28] ed-add-items(s) get(s "add" 0))
+  =>: ui-button(ui "add" [(x + 578) y 60 28] "Add" {"disabled" nil?(s.hist)})
+
+defn ed-left(ui s r):
+  halves =: ui-cut(r "top" 150)
+  ui =: ui-panel(ui "scenes-panel" halves.0 "Scenes")
+  names =: mapv(\(get(_ "name")) s.scenes)
+  shown =: if((s.scene && not(some(\(_ == s.scene) names))) conj(names s.scene) names)
+  ui =: ui-list(ui "scene-list" ui-inset(ui-body(ui "scenes-panel") 4) shown if(s.scene vector(s.scene) []))
+  ui =: ui-panel(ui "ents-panel" halves.1 "Entities")
+  ids =: if(s.hist mapv(first ed-entries(s.scene ed-doc(s))) [])
+  =>: ui-list(ui "ent-list" ui-inset(ui-body(ui "ents-panel") 4) ids if(s.sel vector(s.sel) []))
+
+defn ed-field-label(ui text x y):
+  ui-label: ui text x (y + 8) {"color" "#7a8197"}
+
+# The inspector for the selected entity.
+defn ed-inspector(ui s r):
+  ui =: ui-panel(ui "insp-panel" r "Inspector")
+  b =: ui-inset(ui-body(ui "insp-panel") 8)
+  e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
+  if e:
+    then: ed-fields(ui s e b)
+    else: ui-label(ui if(s.hist "Click a thing in the view or a name\non the left to edit it." "Loading...") b.0 (b.1 + 6) {"color" "#7a8197"})
+
+defn ed-row(b i): vector((b.0 + LABELW) (b.1 + (i * ROWH)) (b.2 - LABELW) 28)
+
+defn ed-prefab-index(s e):
+  i =: first(keep-indexed(\(when((_2 == get(e "prefab")) _1)) get(s "prefab-names" [])))
+  =>: if(i (i + 1) 0)
+
+defn ed-fields(ui s e b):
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  pos =: get(e "pos")
+  rot =: get(e "rot")
+  sc =: get(e "scale")
+  color =: ed-color(get(s "prefabs" {}) e) || "#ffffff"
+  ui =: ed-field-label(ui "Id" x y(0))
+  ui =: ui-text-field(ui "f-id" ed-row(b 0) (s.id-draft || s.sel) {"max" 40})
+  ui =: ed-field-label(ui "Prefab" x y(1))
+  ui =: ui-dropdown(ui "f-prefab" ed-row(b 1) vec(cons("(none)" get(s "prefab-names" []))) ed-prefab-index(s e))
+  ui =:
+    if (vector?(pos) && every?(number? pos)):
+      then: ui-vector(ed-field-label(ui "Pos" x y(2)) "f-pos" ed-row(b 2) pos {"decimals" 2})
+      else: ed-field-label(ui "Pos -" x y(2))
+  ui =:
+    if (nil?(rot) || number?(rot)):
+      then: ui-number(ed-field-label(ui "Rot" x y(3)) "f-rot" ed-row(b 3) (rot || 0) {"step" 0.05 "decimals" 2})
+      else: ed-field-label(ui "Rot -" x y(3))
+  ui =:
+    if (nil?(sc) || number?(sc)):
+      then: ui-number(ed-field-label(ui "Scale" x y(4)) "f-scale" ed-row(b 4) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2})
+      else: ed-field-label(ui "Scale -" x y(4))
+  ui =: ed-field-label(ui "Colour" x y(5))
+  ui =: ui-color(ui "f-color" ed-row(b 5) color)
+  ui =: ed-field-label(ui "Tags" x y(6))
+  ui =: ui-text-field(ui "f-tags" ed-row(b 6) (s.tags-draft || ed-tags-text(e)) {"placeholder" "tag, tag"})
+  ui =: ui-button(ui "dup" [x y(7) 100 28] "Duplicate")
+  ui =: ui-button(ui "del" [(x + 108) y(7) 80 28] "Delete")
+  =>: ed-summary(ui s e x y(8))
+
+# The rest of the entity (look, body, props), read only for now: edit the
+# YAML for those.
+defn ed-summary(ui s e x y):
+  m =: ed-merged(get(s "prefabs" {}) e)
+  lines =: keep(\(when(get(m _) str(_ " = " pr-str(get(m _))))) ["look" "body" "props"])
+  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y {"color" "#7a8197" "size" 13})
+
+defn ed-clip(text n): if((count(text) > n) str(subs(text 0 (n - 3)) "...") text)
+
+defn ed-status(ui s r in):
+  st =: host-status(in GAME) || {}
+  err =: host-error(in GAME)
+  left =: vector((s.msg || "") str("scene " (s.scene || "-")))
+  right =: vector(if(err str("game error - " ed-clip(err 60)) str("game " get(st "status" "starting") ", tick " get(st "tick" 0))) str("mode " s.mode))
+  =>: ui-status-bar(ui "status" r left {"right" right})
