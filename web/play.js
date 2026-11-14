@@ -35,6 +35,7 @@ console.log(`[gay-engine] drawing with ${note}`);
 
 const game = new Game({
   ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root),
+  res: new URLSearchParams(location.search).get('res') ?? 'auto',
   log: (t) => console.log(`[${name}] ${t}`),
 });
 window.game = game;

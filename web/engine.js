@@ -78,8 +78,12 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null }) {
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto' }) {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer });
+    // Draw at the screen's resolution (wgpu renderer only), or at the game's
+    // size scaled up by the browser. "auto" picks the screen's unless the
+    // browser draws on the CPU (no GPU), where every pixel costs frame rate.
+    this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
     this.ctx = renderer ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
@@ -189,8 +193,12 @@ export class Game {
       this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
-    this.canvas.width = this.config.resizable && this.screen ? this.screen.width : this.config.width;
-    this.canvas.height = this.config.resizable && this.screen ? this.screen.height : this.config.height;
+    this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
+    if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
+    else {
+      this.canvas.width = this.logical().width;
+      this.canvas.height = this.logical().height;
+    }
     if (keepState && this.hasState && !this.error) {
       await this.step('engine-redraw', [], 'view');
     } else if (!this.error) {
@@ -258,9 +266,25 @@ export class Game {
     }
   }
 
+  /** The game's own size: config width x height, or the screen size a
+   *  resizable game was given. */
+  logical() {
+    return this.config.resizable && this.screen ? this.screen
+      : { width: this.config.width, height: this.config.height };
+  }
+
   /** Size the canvas for `aw` x `ah` CSS pixels of room, following config
-   *  `scale` (fit, integer or stretch) and `resizable`. */
-  layout(aw, ah) {
+   *  `scale` (fit, integer or stretch) and `resizable`. With no arguments it
+   *  lays out again in the room it was last given.
+   *
+   *  The wgpu renderer draws into a buffer of the canvas's size in device
+   *  pixels, as the desktop engine draws into its window, so text, CRT
+   *  scanlines and shapes stay sharp at any zoom (nativeRes). Canvas 2D,
+   *  and wgpu with ?res=game, draw at the game's size and let the browser
+   *  scale it up. */
+  layout(aw = this.room?.[0], ah = this.room?.[1]) {
+    if (aw === undefined) return;
+    this.room = [aw, ah];
     const cfg = this.config;
     const mode = cfg.scale === 'pixel' || cfg.scale === 'pixel-perfect' ? 'integer' : cfg.scale;
     aw = Math.max(1, Math.floor(aw)); ah = Math.max(1, Math.floor(ah));
@@ -271,12 +295,13 @@ export class Game {
         this.screen = { width: w, height: h };
         this.resized = true;
       }
-      if (this.canvas.width !== w || this.canvas.height !== h) {
+      if (!this.nativeRes && (this.canvas.width !== w || this.canvas.height !== h)) {
         this.canvas.width = w; this.canvas.height = h;
         this.render();
       }
     }
-    const { width: lw, height: lh } = this.canvas;
+    const { width: lw, height: lh } = this.logical();
+    if (this.nativeRes) return this.layoutDevice(aw, ah, lw, lh, mode);
     let sw = aw / lw, sh = ah / lh;
     if (mode !== 'stretch') {
       sw = sh = Math.min(sw, sh);
@@ -284,6 +309,26 @@ export class Game {
     }
     this.canvas.style.width = `${Math.max(1, Math.floor(lw * sw))}px`;
     this.canvas.style.height = `${Math.max(1, Math.floor(lh * sh))}px`;
+  }
+
+  /** layout() for the wgpu renderer: size the drawing buffer in device
+   *  pixels. Integer zoom is a whole number of device pixels per game pixel,
+   *  as on the desktop, so pixel art stays crisp on a 1.5x display too. */
+  layoutDevice(aw, ah, lw, lh, mode) {
+    const dpr = globalThis.devicePixelRatio || 1;
+    const dw = Math.max(1, Math.floor(aw * dpr)), dh = Math.max(1, Math.floor(ah * dpr));
+    let w = dw, h = dh;
+    if (mode !== 'stretch') {
+      let k = Math.min(dw / lw, dh / lh);
+      if (mode === 'integer' && k >= 1) k = Math.floor(k);
+      w = Math.max(1, Math.round(lw * k)); h = Math.max(1, Math.round(lh * k));
+    }
+    this.canvas.style.width = `${w / dpr}px`;
+    this.canvas.style.height = `${h / dpr}px`;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w; this.canvas.height = h;
+      this.render();
+    }
   }
 
   /** Read the gamepads (the browser has no gamepad events for buttons). */
@@ -405,8 +450,9 @@ export class Game {
   }
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
-    this.mouse.x = (e.clientX - r.left) * this.canvas.width / r.width;
-    this.mouse.y = (e.clientY - r.top) * this.canvas.height / r.height;
+    const { width: lw, height: lh } = this.logical();
+    this.mouse.x = (e.clientX - r.left) * lw / r.width;
+    this.mouse.y = (e.clientY - r.top) * lh / r.height;
     const b = MOUSE_BUTTONS[e.button];
     if (down === undefined || !b) return;
     if (down) {
@@ -522,7 +568,8 @@ export class Game {
     const { renderer, canvas } = this;
     let problems = [];
     try {
-      problems = renderer.render(JSON.stringify(this.view), canvas.width, canvas.height,
+      const { width: lw, height: lh } = this.logical();
+      problems = renderer.render(JSON.stringify(this.view), lw, lh, canvas.width, canvas.height,
         JSON.stringify(this.config.background ?? null), this.time(), this.error ?? undefined);
     } catch (e) {
       problems = [String(e?.message ?? e)];

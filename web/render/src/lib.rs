@@ -56,6 +56,8 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     files: WebAssets,
     backend: String,
+    adapter: String,
+    software: bool,
 }
 
 /// Create a renderer on `canvas`, preferring WebGPU and falling back to
@@ -109,6 +111,11 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         config,
         files,
         backend: format!("{:?}", adapter.get_info().backend),
+        adapter: adapter.get_info().name,
+        // SwiftShader and other CPU rasterisers (no GPU, or a blocked one).
+        software: adapter.get_info().device_type == wgpu::DeviceType::Cpu
+            || adapter.get_info().name.to_lowercase().contains("swiftshader")
+            || adapter.get_info().name.to_lowercase().contains("llvmpipe"),
     };
     r.surface.configure(&r.gpu.device, &r.config);
     Ok(r)
@@ -120,6 +127,19 @@ impl Renderer {
     #[wasm_bindgen(getter)]
     pub fn backend(&self) -> String {
         self.backend.clone()
+    }
+
+    /// The adapter's name, as the browser reports it.
+    #[wasm_bindgen(getter)]
+    pub fn adapter(&self) -> String {
+        self.adapter.clone()
+    }
+
+    /// True when the browser draws on the CPU (SwiftShader, llvmpipe), where
+    /// every extra pixel costs frame rate.
+    #[wasm_bindgen(getter)]
+    pub fn software(&self) -> bool {
+        self.software
     }
 
     /// Build pipelines for the game's `defshader` table (JSON). Returns one
@@ -153,15 +173,27 @@ impl Renderer {
         self.gpu.reload_assets();
     }
 
+    /// How the logical canvas fills the drawing buffer: the game's `scale`
+    /// config ("fit", "integer" or "stretch"; anything else is "fit").
+    #[wasm_bindgen(js_name = setScaling)]
+    pub fn set_scaling(&mut self, mode: &str) {
+        self.gpu.scaling = gpu::Scaling::parse(mode).unwrap_or_default();
+    }
+
     /// Draw a view (a JSON list of draw commands) at the logical size
-    /// `width` x `height`, with `background` (a JSON colour), shader time
-    /// `time`, and an error message drawn on top when `overlay` is set.
+    /// `width` x `height` into a `target_width` x `target_height` drawing
+    /// buffer (the canvas in device pixels, so text, shapes and shaders are
+    /// as sharp as on the desktop), with `background` (a JSON colour), shader
+    /// time `time`, and an error message drawn on top when `overlay` is set.
     /// Returns messages for commands that could not be drawn.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         view: &str,
         width: u32,
         height: u32,
+        target_width: u32,
+        target_height: u32,
         background: &str,
         time: f32,
         overlay: Option<String>,
@@ -177,9 +209,10 @@ impl Renderer {
             .and_then(|v| draw::parse_color(&v))
             .unwrap_or([0.05, 0.05, 0.08, 1.0]);
         let (w, h) = (width.max(1), height.max(1));
-        if (self.config.width, self.config.height) != (w, h) {
-            self.config.width = w;
-            self.config.height = h;
+        let (tw, th) = (target_width.max(1), target_height.max(1));
+        if (self.config.width, self.config.height) != (tw, th) {
+            self.config.width = tw;
+            self.config.height = th;
             self.surface.configure(&self.gpu.device, &self.config);
         }
         let frame = match self.surface.get_current_texture() {
@@ -194,7 +227,7 @@ impl Renderer {
             ..Default::default()
         });
         self.gpu.time = time;
-        let mut problems = self.gpu.render(&target, (w, h), (w, h), bg, &view, overlay.as_deref());
+        let mut problems = self.gpu.render(&target, (tw, th), (w, h), bg, &view, overlay.as_deref());
         self.gpu.queue.present(frame);
         // Not problems yet: the page is fetching those files and draws again.
         let files = self.files.0.borrow();

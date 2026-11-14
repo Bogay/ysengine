@@ -4,7 +4,8 @@
 // browser has it and on WebGL2 otherwise. Without a build, or when neither
 // works, the page keeps its Canvas 2D renderer (no shaders).
 //
-// ?renderer=webgpu|webgl|canvas in the page URL picks one by hand.
+// ?renderer=webgpu|webgl|canvas in the page URL picks one by hand, and
+// ?res=native|game whether wgpu draws at the screen's resolution or the game's.
 
 /** Resolves to {renderer, canvas, note}. renderer is null for Canvas 2D.
  *  canvas may be a fresh element: a canvas keeps the first kind of
@@ -20,7 +21,9 @@ export async function makeRenderer(canvas, choice = 'auto') {
   }
   try {
     const renderer = await mod.createRenderer(canvas, choice !== 'webgl');
-    return { renderer, canvas, note: renderer.backend === 'Gl' ? 'wgpu on WebGL2' : 'wgpu on WebGPU' };
+    const api = renderer.backend === 'Gl' ? 'wgpu on WebGL2' : 'wgpu on WebGPU';
+    // Software rendering draws at the game's size (see Game's res option).
+    return { renderer, canvas, note: renderer.software ? `${api}, software rendering (game resolution; ?res=native overrides)` : api };
   } catch (e) {
     const fresh = canvas.cloneNode(true);
     canvas.replaceWith(fresh);
