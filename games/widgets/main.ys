@@ -69,7 +69,7 @@ defn title-update(s ui):
 
 defn play-ui(s ui):
   ui =: ui-label(ui str("Playing as " s.name) (W / 2) 120 {"size" 32 "align" "center"})
-  ui =: ui-label(ui str("volume " int(Math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) (W / 2) 170 {"align" "center" "color" "#7a8197"})
+  ui =: ui-label(ui str("volume " int(clojure::math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) (W / 2) 170 {"align" "center" "color" "#7a8197"})
   =>: ui-button(ui "done" [250 230 140 40] "Done")
 
 defn play-update(s ui):
@@ -83,7 +83,7 @@ defn settings-ui(s ui):
   ui =: ui-label(ui "Settings" 40 30 {"size" 32})
   ui =: ui-label(ui "Volume" 40 92)
   ui =: ui-slider(ui "volume" [200 90 260 24] s.volume)
-  ui =: ui-label(ui str(int(Math/round(double(s.volume * 100))) "%") 480 92)
+  ui =: ui-label(ui str(int(clojure::math/round(double(s.volume * 100))) "%") 480 92)
   ui =: ui-label(ui "Speed" 40 132)
   ui =: ui-slider(ui "speed" [200 130 260 24] s.speed {"min" 1 "max" 5 "step" 1})
   ui =: ui-label(ui str(s.speed) 480 132)

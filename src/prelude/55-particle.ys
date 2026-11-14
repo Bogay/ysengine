@@ -40,10 +40,19 @@ defn particle-impl-pick(v r):
 defn particle-impl-stops(v):
   if sequential?(v): vec(v) vector(v)
 
+# Called for every particle on every frame, so it uses add/sub/mul and
+# explicit indexes: the + - * operators and mapv with a fn cost several
+# times more, most of all in the browser's ys.wasm (docs/performance.md).
 defn particle-impl-mix(a b f):
   if sequential?(a):
-    mapv(\(_1 + ((_2 - _1) * f)) a b)
-    (a + ((b - a) * f))
+    if (count(a) == 4):
+      vector:
+        add: nth(a 0) mul(sub(nth(b 0) nth(a 0)) f)
+        add: nth(a 1) mul(sub(nth(b 1) nth(a 1)) f)
+        add: nth(a 2) mul(sub(nth(b 2) nth(a 2)) f)
+        add: nth(a 3) mul(sub(nth(b 3) nth(a 3)) f)
+      mapv: fn([x y] add(x mul(sub(y x) f))) a b
+    add: a mul(sub(b a) f)
 
 # Value at u in 0..1 along evenly spaced stops (numbers or [r g b a]).
 defn particle-impl-along(stops u):
@@ -51,9 +60,9 @@ defn particle-impl-along(stops u):
   if (n < 2):
     then: first(stops)
     else:
-      seg =: clamp(u 0 1) * (n - 1)
-      i =: min(int(Math/floor(seg)) (n - 2))
-      =>: particle-impl-mix(nth(stops i) nth(stops inc(i)) (seg - i))
+      seg =: mul(clamp(u 0 1) dec(n))
+      i =: min(int(seg) (n - 2))
+      =>: particle-impl-mix(nth(stops i) nth(stops inc(i)) sub(seg i))
 
 defn particle-impl-unit(c):
   v =: color-rgba(c)
@@ -72,7 +81,7 @@ defn particle-impl-spawn(em x y):
   a =: em.angle + ((ra - 0.5) * em.spread)
   sp =: particle-impl-pick(em.speed rs)
   p =: vector((x + ((rx - 0.5) * em.area.0)) (y + ((ry - 0.5) * em.area.1))
-    (Math/cos(a) * sp) (Math/sin(a) * sp) 0 particle-impl-pick(em.life rl))
+    (clojure::math/cos(a) * sp) (clojure::math/sin(a) * sp) 0 particle-impl-pick(em.life rl))
   =>: assoc(e5 "parts" conj(vec(em.parts) p))
 
 # Keep only the newest `max` particles.
@@ -99,10 +108,11 @@ defn particle-burst(em n):
 defn particle-emitter(settings):
   particle-impl-of: settings
 
+# Runs for every particle on every tick: add/mul/nth for speed (see mix).
 defn particle-impl-move(p g k dt):
-  vx =: (p.2 + (g.0 * dt)) * k
-  vy =: (p.3 + (g.1 * dt)) * k
-  vector: (p.0 + (vx * dt)) (p.1 + (vy * dt)) vx vy (p.4 + dt) p.5
+  vx =: mul(add(nth(p 2) mul(nth(g 0) dt)) k)
+  vy =: mul(add(nth(p 3) mul(nth(g 1) dt)) k)
+  vector: add(nth(p 0) mul(vx dt)) add(nth(p 1) mul(vy dt)) vx vy add(nth(p 4) dt) nth(p 5)
 
 defn particle-impl-emitting?(e):
   e.on && (e.rate > 0) && (nil?(e.duration) || (e.age < e.duration))
@@ -112,12 +122,12 @@ defn particle-impl-emitting?(e):
 defn particle-step(em dt):
   e =: particle-impl-of(em)
   g =: particle-impl-gravity(e.gravity)
-  k =: Math/exp((- e.drag) * dt)
+  k =: clojure::math/exp((- e.drag) * dt)
   alive =: fn([p] (p.4 < p.5))
   parts =: vec(filter(alive map(fn([p] particle-impl-move(p g k dt)) e.parts)))
   acc =: if(particle-impl-emitting?(e) (e.acc + (e.rate * dt)) 0)
   # A hair of slack, so 60 ticks of 1/60 at rate 60 make 60 particles.
-  n =: int(Math/floor(acc + 0.000000001))
+  n =: int(clojure::math/floor(acc + 0.000000001))
   e2 =: assoc(e "parts" parts "age" (e.age + dt) "acc" max(0 (acc - n)))
   =>: particle-burst-at(e2 e2.x e2.y n)
 
@@ -153,12 +163,16 @@ defn particle-view(em):
   draw =:
     fn(p):
       # A particle born with life 0 is already dead: skip it (and the 0 / 0).
-      when (p.4 < p.5):
-        u =: p.4 / p.5
+      # add/sub/mul/nth for speed: this runs for every particle (see mix).
+      age =: nth(p 4)
+      life =: nth(p 5)
+      when (age < life):
+        u =: div(age life)
         s =: particle-impl-along(sizes u)
         c =: particle-impl-along(colors u)
         when (s > 0):
+          r =: mul(s 0.5)
           if rect?:
-            hash-map("rect" vector((p.0 - (s / 2)) (p.1 - (s / 2)) s s) "color" c)
-            hash-map("circle" vector(p.0 p.1 (s / 2)) "color" c)
+            hash-map("rect" vector(sub(nth(p 0) r) sub(nth(p 1) r) s s) "color" c)
+            hash-map("circle" vector(nth(p 0) nth(p 1) r) "color" c)
   =>: vec(keep(draw e.parts))

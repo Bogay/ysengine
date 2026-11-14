@@ -37,7 +37,7 @@ defn tilemap-find(grid want):
 # The cell containing world point (x, y).
 defn world-to-cell(x y size):
   w h =: tilemap-impl-size(size)
-  vector: int(Math/floor(x / w)) int(Math/floor(y / h))
+  vector: int(clojure::math/floor(x / w)) int(clojure::math/floor(y / h))
 
 # The world position of a cell's top-left corner, and of its center.
 defn cell-to-world(cx cy size):
@@ -128,15 +128,15 @@ defn tilemap-impl-inside?(grid cx cy):
 # First and last column and row that rect r covers (touching edges excluded).
 defn tilemap-impl-span(r w h):
   vector:
-    int: Math/floor(r.x / w)
-    int: Math/ceil((r.x + r.w) / w) - 1
-    int: Math/floor(r.y / h)
-    int: Math/ceil((r.y + r.h) / h) - 1
+    int: clojure::math/floor(r.x / w)
+    int: clojure::math/ceil((r.x + r.w) / w) - 1
+    int: clojure::math/floor(r.y / h)
+    int: clojure::math/ceil((r.y + r.h) / h) - 1
 
 # Move r along one axis (k is "x" or "y", ks its size key "w" or "h", t the
 # tile size on that axis) in steps of at most one tile.
 defn tilemap-impl-axis(r k ks t d grid size solid):
-  n =: max(1 int(Math/ceil(abs(d) / t)))
+  n =: max(1 int(clojure::math/ceil(abs(d) / t)))
   hit =: str("hit-" k)
   =>: (loop [r (assoc r hit false) i 0]
     (if (or (>= i n) (get r hit))
@@ -149,17 +149,17 @@ defn tilemap-impl-step(r k ks t d grid size solid):
     zero?(d): r
     not(tilemap-hit?(moved grid size solid)): moved
     d > 0:
-      edge =: int(Math/ceil((get(moved k) + get(r ks)) / t)) - 1
+      edge =: int(clojure::math/ceil((get(moved k) + get(r ks)) / t)) - 1
       merge: moved {k ((edge * t) - get(r ks)) str("hit-" k) true}
     else:
-      edge =: int(Math/floor(get(moved k) / t)) + 1
+      edge =: int(clojure::math/floor(get(moved k) / t)) + 1
       merge: moved {k (edge * t) str("hit-" k) true}
 
 defn tilemap-impl-h(a b diagonal):
   dx =: abs(a.0 - b.0)
   dy =: abs(a.1 - b.1)
   if diagonal:
-    then: (max(dx dy) + ((Math/sqrt(2) - 1) * min(dx dy)))
+    then: (max(dx dy) + ((clojure::math/sqrt(2) - 1) * min(dx dy)))
     else: (dx + dy)
 
 defn tilemap-impl-steps(c open? diagonal):
@@ -169,7 +169,7 @@ defn tilemap-impl-steps(c open? diagonal):
     when diagonal:
       (for [[dx dy] [[1 -1] [1 1] [-1 1] [-1 -1]]
             :when (and (open? [(+ x dx) (+ y dy)]) (open? [(+ x dx) y]) (open? [x (+ y dy)]))]
-        [[(+ x dx) (+ y dy)] (Math/sqrt 2)])
+        [[(+ x dx) (+ y dy)] (clojure::math/sqrt 2)])
   concat: map(\(vector(_ 1)) straight) corners
 
 defn tilemap-impl-trace(came c):

@@ -46,3 +46,42 @@ new state in `engine-kept` as part of the same call, persistent data structures
 share most of their structure between ticks, and scrubbing recalls a state by id.
 Only the F1 overlay's state view fetches the state, at most 4 times a second while
 the game runs.
+
+## Inside YS: what is slow in the browser
+
+`ys.wasm` (YAMLScript 0.3.7) is Glojure, a Clojure interpreter written in Go and
+built for WASI, so game code is interpreted. Desktop libys 0.3.7 is the same
+interpreter compiled natively. Most operations cost 3 to 7 times more in the
+browser than on desktop, but a few cost far more. Microseconds per call, measured
+in a 20 000-iteration loop (Node 22 runs ys.wasm, Python's ctypes runs libys):
+
+| expression | ys.wasm | libys |
+|---|---:|---:|
+| `Math/floor(2.5)`, `Math/sin(x)`, even `Math/PI` | 170–200 | 0.9 |
+| `clojure::math/floor(2.5)`, `floor(2.5)` | 2 | 0.45 |
+| `a + b` (`add+`) | 3 | 0.45 |
+| `add(a b)` | 0.3–1 | 0.2 |
+| `p.2` on a vector (`get+`) | 2–3 | 0.2 |
+| `nth(p 2)` | 0.7–2 | 0.1 |
+| `mapv(fn([a b] (a + ((b - a) * 0.5))) p q)`, 6 items | 40 | 6 |
+| the same as six explicit `add(...)` calls | 6 | 0.8 |
+| `json/dump` of 200 draw commands | 5000 | |
+
+So:
+
+- **Never write `Math/...` in game code.** Use `clojure::math/sin`, `clojure::math/PI`
+  and so on, which return the same values. This alone took sparks from 99 to 26 ms
+  a tick in ys.wasm, and cubes from 33 to 7 ms. (`defshader` bodies are translated to
+  WGSL, not run, so `Math/` is fine there.)
+- In code that runs for every particle or entity on every tick, `add`/`sub`/`mul`/`div`
+  and `nth` beat the `+ - * /` operators and `p.0`, and an explicit vector beats `mapv`
+  with a `fn`. The particle module does this; sparks went on from 26 to about 15 ms.
+  Elsewhere, write whatever reads best.
+
+Measure with a loop like this in the browser REPL:
+
+```yaml
+t0 =: System/nanoTime()
+dotimes [_ 1000]: clojure::math/sin(1)
+=>: (System/nanoTime() - t0) / 1000000.0   # µs per call
+```

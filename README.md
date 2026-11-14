@@ -515,8 +515,11 @@ The engine reads the state back only when it needs it (`shot --state`).
 - Multi-line `if` branches need `then:` / `else:`.
 - Don't use `update` (Clojure's) inside a game: the game's `update` shadows it.
   Use `assoc`, `assoc-in` or `update-in`.
-- Use the JVM-style `Math/sin`, `Math/sqrt` and so on. Keys that come from JSON or data mode
-  are strings, and `s.x` works on them.
+- Use `clojure::math/sin`, `clojure::math/sqrt`, `clojure::math/PI` and so on (or YS's own
+  `floor`, `sqrt`, `pow`, `abs`). The JVM-style `Math/sin` gives the same answers, but in the
+  browser each `Math/...` costs about 170 µs, against 2 µs for `clojure::math/...` (see
+  [docs/performance.md](docs/performance.md)). Inside `defshader`, `Math/sin` is fine.
+  Keys that come from JSON or data mode are strings, and `s.x` works on them.
 
 ## Roadmap
 

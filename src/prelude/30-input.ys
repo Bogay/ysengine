@@ -95,7 +95,7 @@ defn input-stick(in side):
       vector: (xy.0 * k) (xy.1 * k)
     else: vector(0 0)
 
-defn input-impl-len(v): Math/sqrt((v.0 * v.0) + (v.1 * v.1))
+defn input-impl-len(v): clojure::math/sqrt((v.0 * v.0) + (v.1 * v.1))
 
 # How far a trigger ("left" or "right") is pulled, 0..1, on any pad.
 defn input-trigger(in side):

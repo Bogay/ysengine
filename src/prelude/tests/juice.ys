@@ -10,7 +10,7 @@ slow =: juice-slowmo({} 0.25 1)
 cam =:: {"x": 5, "y": 5, "zoom": 2, "rot": 1}
 w =: camera-to-world(cam 100 100 70 20)
 viewed =: juice-view(juice-tick(flashed 0.5) 10 20 [{"rect" [0 0 1 1]}])
-followed =: camera-follow({"x" 0 "y" 0} 10 20 Math/log(2) 1)
+followed =: camera-follow({"x" 0 "y" 0} 10 20 clojure::math/log(2) 1)
 tick60 =: fn([s] juice-tick(s (1 / 60.0)))
 short-stop =: tick60(tick60(tick60(juice-hitstop({} 0.05))))
 in-range =: every?(fn([v] (abs(v) <= 2.5)) juice-shake-offset(half))

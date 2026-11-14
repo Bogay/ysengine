@@ -1,7 +1,8 @@
 # math (`src/prelude/10-math.ys`)
 
 Scalar helpers and 2D vectors. YS already has `round`, `floor`, `abs`,
-`sqrt` and `pow`; use `Math/sin`, `Math/cos`, `Math/atan2` and `Math/PI` for trig.
+`sqrt` and `pow`; use `clojure::math/sin`, `clojure::math/cos`, `clojure::math/atan2`
+and `clojure::math/PI` for trig (`Math/sin` works too, but is about 80 times slower in the browser).
 
 ## Numbers
 
@@ -24,7 +25,7 @@ with `x y =: pos`.
 - `v-len(a)`, `v-dist(a b)`
 - `v-norm(a)`: unit vector in the direction of `a`. `[0 0]` stays `[0 0]`.
 - `v-from-angle(angle len=1)`: a vector at `angle` radians. 0 points right,
-  and since y grows down, `Math/PI / 2` points down.
+  and since y grows down, `clojure::math/PI / 2` points down.
 
 ```yaml
 defn update(s input):
