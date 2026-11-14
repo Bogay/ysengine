@@ -22,8 +22,14 @@ export async function makeRenderer(canvas, choice = 'auto') {
   try {
     const renderer = await mod.createRenderer(canvas, choice !== 'webgl');
     const api = renderer.backend === 'Gl' ? 'wgpu on WebGL2' : 'wgpu on WebGPU';
-    // Software rendering draws at the game's size (see Game's res option).
-    return { renderer, canvas, note: renderer.software ? `${api}, software rendering (game resolution; ?res=native overrides)` : api };
+    // Software rendering draws at the game's size unless ?res says otherwise
+    // (see Game's res option); say which resolution is in use.
+    const res = new URLSearchParams(globalThis.location?.search ?? '').get('res');
+    const at = res === 'native' ? 'screen resolution (?res=native)'
+      : res === 'game' ? 'game resolution (?res=game)'
+      : renderer.software ? 'game resolution; ?res=native overrides' : null;
+    const sw = renderer.software ? 'software rendering, ' : '';
+    return { renderer, canvas, note: at ? `${api} (${sw}${at})` : api };
   } catch (e) {
     const fresh = canvas.cloneNode(true);
     canvas.replaceWith(fresh);
