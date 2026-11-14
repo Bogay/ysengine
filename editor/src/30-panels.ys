@@ -32,7 +32,9 @@ defn ed-toolbar(ui s r):
   ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not(s.hist && undo-can-redo?(s.hist))})
   ui =: ui-toggle(ui "snap" [(x + 300) y 110 28] "Snap 8" boolean(s.snap))
   ui =: ui-dropdown(ui "add-what" [(x + 420) y 150 28] ed-add-items(s) get(s "add" 0))
-  =>: ui-button(ui "add" [(x + 578) y 60 28] "Add" {"disabled" nil?(s.hist)})
+  ui =: ui-button(ui "add" [(x + 578) y 60 28] "Add" {"disabled" nil?(s.hist)})
+  # The Tool menu, once there is more than the Select tool (25-tools.ys).
+  =>: if((count(ED-TOOLS) > 1) ui-dropdown(ui "tool" [(x + 650) y 130 28] ED-TOOLS ed-tool-index(s)) ui)
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 150)

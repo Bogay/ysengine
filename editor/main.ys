@@ -7,6 +7,7 @@
 # are the ui kit. The code is split over src/*.ys:
 #   10-doc     pure edits on the scene data
 #   20-files   scene list, open, save, prefabs, the hosted game
+#   25-tools   tools: the hooks a tool (50-*.ys and on) may define
 #   30-panels  toolbar, lists, inspector, status bar
 #   40-view    the viewport: camera, select, drag, markers
 #
@@ -43,6 +44,8 @@ defn init(env):
     add: 0
     msg: loading...
     game-config: {}
+    tool: select
+    tools: {}
   fx: s fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".")
 
 defn ed-screen(s in):
@@ -53,7 +56,7 @@ defn ed-frame(ui s in lay):
   ui =: ui-begin(ui in)
   ui =: ed-toolbar(ui s lay.top)
   ui =: ed-left(ui s lay.left)
-  ui =: ed-inspector(ui s lay.right)
+  ui =: if(ed-tool-has?(s "panel") ed-tool-call(s "panel" [ui s lay.right] ui) ed-inspector(ui s lay.right))
   ui =: ed-status(ui s lay.status in)
   =>: ui-end(ui)
 
@@ -122,6 +125,7 @@ defn ed-commands(s ui in lay):
   s =: if(((ui-clicked?(ui "redo") || get(keys "redo")) && s.hist) assoc(s "hist" undo-redo(s.hist)) s)
   s =: if(ui-changed?(ui "snap") assoc(s "snap" ui-value(ui "snap" false)) s)
   s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)
+  s =: if(ui-changed?(ui "tool") ed-pick-tool(s ui-value(ui "tool" 0)) s)
   s =: if((ui-clicked?(ui "add") && s.hist) ed-add-entity(s lay) s)
   s =: if((sel? && (ui-clicked?(ui "dup") || get(keys "duplicate"))) ed-duplicate-sel(s) s)
   s =: if((sel? && (ui-clicked?(ui "del") || get(keys "delete"))) ed-delete-sel(s) s)
@@ -137,13 +141,14 @@ defn ed-commands(s ui in lay):
       not(ui-clicked?(ui "play")): vector(s [])
       (s.mode == "play"): ed-stop(s)
       else: ed-play(s)
-  =>: vector(play.0 vec(concat(scene.1 save.1 play.1)))
+  tool =: ed-tool-call(play.0 "edits" [play.0 ui in lay] vector(play.0 []))
+  =>: vector(tool.0 vec(concat(scene.1 save.1 play.1 tool.1)))
 
 # What the panels show. The ui above was built before the buttons, shortcuts
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [hist, sel, mode, msg, snap, add, scene, id-draft, tags-draft]
+ED-SHOWN =:: [hist, sel, mode, msg, snap, add, scene, id-draft, tags-draft, tool, tools]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -175,5 +180,6 @@ defn view(s):
   vec:
     concat:
       vector(hash-map("rect" r "color" "#06070a") ed-viewport(s r))
-      ed-markers(s r)
+      if(ed-tool-call(s "markers?" [s] true) ed-markers(s r) [])
+      if((s.mode == "play") [] ed-tool-call(s "overlay" [s r] []))
       ui-view(s.ui)

@@ -1,0 +1,63 @@
+!ys-0
+
+# Tools: what a click in the view does and what the right panel shows. The
+# Select tool (the default) is the rest of the editor: select, drag, the
+# inspector. Each other tool lives in a file of its own (editor/src/5x-*.ys)
+# and is listed in ED-TOOLS; the toolbar's Tool menu picks one (s.tool).
+#
+# A tool named t may define any of these; whatever it leaves out stays as
+# the Select tool has it (they are looked up by name, so the files can come
+# in any order):
+#
+#   ed-t-panel(ui s r) -> ui           the right panel, in place of the
+#                                      inspector (r is the whole panel)
+#   ed-t-edits(s ui in lay) -> [s fx]  read its widgets after the frame
+#   ed-t-view-input(s ui r in) -> [s fx]
+#                                      the mouse in edit mode, in place of
+#                                      select and drag (pan with the right or
+#                                      middle button and the wheel's zoom stay
+#                                      the editor's). It runs wherever the
+#                                      mouse is, so a drag can leave the view;
+#                                      ed-in-view?(ui r m) says if m is over
+#                                      the view and not under a popup
+#   ed-t-camera?(s) -> bool            false gives the right and middle
+#                                      buttons and the wheel to view-input
+#                                      too (the 3D tool's orbit camera)
+#   ed-t-overlay(s r) -> [draw...]     drawn over the view, after the
+#                                      entity markers
+#   ed-t-markers?(s) -> bool           false hides the entity markers
+#   ed-t-viewport(s r) -> {opts}       merged into the view's host-viewport
+#                                      options ("camera3d", "camera")
+#
+# A tool keeps its own state in s.tools.t (ed-tool-state, ed-tool-set), and
+# changes the scene with ed-edit(s doc label merge-key), one undo step each
+# (steps with the same merge key join until the mouse is let go).
+
+ED-TOOLS =:: [select]
+
+# The hook fn of tool for part, or nil.
+defn ed-tool-fn(tool part):
+  v =: resolve(symbol(str("ed-" tool "-" part)))
+  when v: deref(v)
+
+# Call the current tool's hook with args, or return default without one.
+defn ed-tool-call(s part args default):
+  f =: ed-tool-fn(get(s "tool" "select") part)
+  if f: apply(f args) default
+
+defn ed-tool-has?(s part): boolean(ed-tool-fn(get(s "tool" "select") part))
+
+defn ed-tool-state(s): get-in(s ["tools" get(s "tool" "select")] {})
+
+defn ed-tool-set(s st): assoc-in(s ["tools" get(s "tool" "select")] st)
+
+# The current tool's place in ED-TOOLS (0 if it is not listed). No .indexOf:
+# the engine's Clojure has no Java interop.
+defn ed-tool-index(s):
+  t =: get(s "tool" "select")
+  i =: first(keep-indexed(fn([i x] when((x == t) i)) ED-TOOLS))
+  =>: i || 0
+
+defn ed-pick-tool(s i):
+  t =: nth(ED-TOOLS i "select")
+  =>: merge(s {"tool" t "drag" nil "pan" nil "msg" str("tool - " t)})
