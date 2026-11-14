@@ -63,20 +63,26 @@ defn ed-drag(s r m):
   doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
   =>: assoc(s "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)}))
 
+# Is the mouse at m over the view, and not over a popup? Tools use it too.
+defn ed-in-view?(ui r m):
+  ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1))
+
 # Mouse work in the view, in edit mode. Returns [s effects]. Pan and zoom
-# are the editor's; a tool with a view-input hook gets the rest.
+# are the editor's unless the tool's camera? hook says no; a tool with a
+# view-input hook gets the rest.
 defn ed-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
   p =: get(in "pressed" {})
   held =: get(in "keys" {})
-  inside =: ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1))
+  inside =: ed-in-view?(ui r m)
   wheel =: get-in(in ["mouse" "wheel"] 0)
+  cam =: ed-tool-call(s "camera?" [s] true)
   cond:
     (s.mode == "play"): vector(s [])
-    (s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
-    s.pan: vector(assoc(s "pan" nil) [])
-    (inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
-    (inside && not(zero?(wheel))): vector(ed-zoom(s wheel) [])
+    (cam && s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
+    (cam && s.pan): vector(assoc(s "pan" nil) [])
+    (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
+    (cam && inside && not(zero?(wheel))): vector(ed-zoom(s wheel) [])
     ed-tool-has?(s "view-input"): ed-tool-call(s "view-input" [s ui r in] vector(s []))
     (s.drag && get-in(in ["mouse" "down"])): vector(ed-drag(s r m) [])
     s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])

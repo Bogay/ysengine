@@ -98,7 +98,8 @@ the Select tool has it:
 |---|---|---|
 | `ed-t-panel(ui s r)` | ui | The right panel, in place of the inspector. |
 | `ed-t-edits(s ui in lay)` | `[s fx]` | Read its widgets after the frame, every update. |
-| `ed-t-view-input(s ui r in)` | `[s fx]` | The mouse in the view in edit mode, in place of select and drag. Pan and zoom stay the editor's. |
+| `ed-t-view-input(s ui r in)` | `[s fx]` | The mouse in edit mode, in place of select and drag. Pan and zoom stay the editor's. It runs wherever the mouse is (a drag may leave the view); `ed-in-view?(ui r m)` says whether `m` is over the view and not under a popup. |
+| `ed-t-camera?(s)` | bool | false hands the right and middle buttons and the wheel to `view-input` too (an orbit camera). |
 | `ed-t-overlay(s r)` | draw commands | Drawn over the view, after the entity markers. |
 | `ed-t-markers?(s)` | bool | false hides the entity markers. |
 | `ed-t-viewport(s r)` | map | Options merged into the view's `host-viewport` (`camera3d`, `camera`). |

@@ -14,6 +14,9 @@ defn ed-zz-view-input(s ui r in):
   if get-in(in ["mouse" "pressed"]):
     then: vector(ed-tool-set(s {"clicks" (get(ed-tool-state(s) "clicks" 0) + 1)}) [])
     else: vector(s [])
+defn ed-yy-camera?(s): false
+defn ed-yy-view-input(s ui r in):
+  vector(ed-tool-set(s {"wheel" get-in(in ["mouse" "wheel"] 0)}) [])
 defn ed-zz-edits(s ui in lay): vector(s [{"log" "zz edits"}])
 defn ed-zz-viewport(s r): hash-map("camera3d" [0 5 10])
 
@@ -27,10 +30,16 @@ click =: hash-map("mouse" {"x" at.0 "y" at.1 "pressed" true "down" true})
 selected =: test-step(s2 click)
 clicked =: test-step(zz click)
 texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+wheel-at =: hash-map("mouse" {"x" at.0 "y" at.1 "wheel" 1})
+zoomed =: test-step(zz wheel-at)
+yy =: test-step(assoc(s2 "tool" "yy") wheel-at)
 port =: \(first(filter(\(get(_ "viewport")) test-view(_))))
 
 =>: check(
-  expect("select is the only tool so far" ED-TOOLS ["select"])
+  expect("select is the first tool" first(ED-TOOLS) "select")
+  expect("the Tool menu shows select" ed-tool-index(s2) 0)
+  expect("a tool not listed shows as select" ed-tool-index(assoc(s2 "tool" "qq")) 0)
+  expect("picking from the menu" ed-pick-tool(s2 0).tool "select")
   expect("the tool's overlay is drawn" contains?(texts(zz) "zz") true)
   expect("no overlay with Select" contains?(texts(s2) "zz") false)
   expect("the tool's panel replaces the inspector" contains?(texts(clicked) "zz panel") true)
@@ -40,6 +49,9 @@ port =: \(first(filter(\(get(_ "viewport")) test-view(_))))
   expect("view input goes to the tool" get-in(clicked ["tools" "zz" "clicks"]) 1)
   expect("and not to select" clicked.sel nil)
   expect("Select still selects" selected.sel "a")
+  expect("the wheel zooms the editor's camera" (zoomed.cam == zz.cam) false)
+  expect("not with camera? false" yy.cam s2.cam)
+  expect("which hands the wheel to the tool" get-in(yy ["tools" "yy" "wheel"]) 1)
   expect("edits run each update" some(\(_ == {"log" "zz edits"}) test-effects(zz {})) true)
   expect("viewport options" get(port(zz) "camera3d") [0 5 10])
   )
