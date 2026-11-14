@@ -1,0 +1,362 @@
+// `fs` effects in the browser (src/files.rs is the desktop's): list, read and
+// write files inside one folder, answered in the next update's input.fs.
+// Three kinds of folder:
+//
+// - ServerFolder: the game's folder through `python3 web/serve.py`, which
+//   serves GET/PUT/POST /fs/<path> under the repo's games/ (local only).
+// - HandleFolder: a folder the player picked with the File System Access API
+//   (Chrome, Edge), or the page's private storage (navigator.storage).
+// - MemoryFolder: the game's own files as the page knows them, kept in
+//   memory, with downloads for what was written. Static hosts and the
+//   artifact use this.
+//
+// YAML and JSON are written by the engine's Rust writer (src/yaml_out.rs)
+// when web/render is built, else by its copy in yaml-out.js: the same bytes
+// on the desktop and in the browser either way.
+
+import { toYaml, toJson, cmpCodePoints } from './yaml-out.js';
+import { load as loadYaml } from './vendor/js-yaml.mjs';
+
+/** The parts of a relative, /-separated path, as src/files.rs checks it. */
+export function parsePath(p) {
+  if (p == null || p === '' || p === '.') return [];
+  if (typeof p !== 'string') throw new Error(`path must be a string, got ${JSON.stringify(p)}`);
+  if (p.startsWith('/') || p.includes('\\') || p.includes('\0') || p[1] === ':') {
+    throw new Error(`${JSON.stringify(p)}: paths are relative and use /`);
+  }
+  const parts = p.replace(/\/+$/, '').split('/');
+  if (parts.some((s) => s === '' || s === '.' || s === '..')) {
+    throw new Error(`${JSON.stringify(p)}: no empty, . or .. parts in a path`);
+  }
+  return parts;
+}
+
+let rustWriters = null;
+/** {yaml, json}: the Rust writer from web/render when it loads, else the JS copy. */
+export async function writers() {
+  if (rustWriters === null) {
+    try {
+      const m = await import('./render/pkg/gay_render_web.js');
+      await m.default();
+      rustWriters = m.yamlDump && m.jsonDump ? { yaml: (v) => m.yamlDump(JSON.stringify(v)), json: (v) => m.jsonDump(JSON.stringify(v)) } : false;
+    } catch {
+      rustWriters = false;
+    }
+  }
+  return rustWriters || { yaml: toYaml, json: toJson };
+}
+
+class NotFound extends Error {}
+
+/** What every folder shares: running requests. Subclasses implement
+ *  list(parts) -> [{name, dir, size}], read(parts) -> text, write(parts,
+ *  text), rename(parts, to), remove(parts), mkdir(parts), exists(parts). */
+export class Folder {
+  /** Answer requests as input.fs: {id: answer}. They run in order; a later
+   *  request with the same id wins. */
+  async answer(requests) {
+    const out = {};
+    for (const r of requests) {
+      const id = r.id == null ? 'fs' : typeof r.id === 'string' ? r.id : JSON.stringify(r.id);
+      try {
+        out[id] = await this.run(r);
+      } catch (e) {
+        out[id] = { error: e.message ?? String(e) };
+      }
+    }
+    return out;
+  }
+
+  async run(r) {
+    const op = r.fs;
+    const path = r.path ?? '';
+    const parts = parsePath(path);
+    const shown = parts.length ? parts.join('/') : '.';
+    const io = async (what, f) => {
+      try {
+        return await f();
+      } catch (e) {
+        if (e instanceof NotFound || e?.name === 'NotFoundError') throw new Error(`${what} ${shown}: not found`);
+        throw new Error(`${what} ${shown}: ${e.message ?? e}`);
+      }
+    };
+    switch (op) {
+      case 'list': {
+        const entries = await io('list', () => this.list(parts));
+        entries.sort((a, b) => cmpCodePoints(a.name, b.name));
+        return { entries };
+      }
+      case 'read': {
+        const text = await io('read', () => this.read(parts));
+        const as = r.as ?? 'text';
+        if (as === 'text') return { text };
+        if (as === 'yaml') {
+          try { return { data: loadYaml(text) ?? null }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
+        }
+        if (as === 'json') {
+          try { return { data: JSON.parse(text) }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
+        }
+        throw new Error(`read: unknown "as" ${JSON.stringify(as)} (use text, yaml or json)`);
+      }
+      case 'write': {
+        let text;
+        if ('text' in r) {
+          if (typeof r.text !== 'string') throw new Error('write: text must be a string');
+          text = r.text;
+        } else if ('yaml' in r) text = (await writers()).yaml(r.yaml);
+        else if ('json' in r) text = (await writers()).json(r.json);
+        else throw new Error('write needs text, yaml or json');
+        if (!parts.length) throw new Error('write needs a path');
+        await io('write', () => this.write(parts, text));
+        return { ok: true };
+      }
+      case 'rename': {
+        if (typeof r.to !== 'string') throw new Error('rename needs "to"');
+        const to = parsePath(r.to);
+        if (!parts.length || !to.length) throw new Error("rename can't move the folder itself");
+        if (await this.exists(to)) throw new Error(`rename: ${r.to} already exists`);
+        if (!await this.exists(parts)) throw new Error(`rename ${shown}: not found`);
+        await io('rename', () => this.rename(parts, to));
+        return { ok: true };
+      }
+      case 'delete': {
+        if (!parts.length) throw new Error("delete can't remove the folder itself");
+        await io('delete', () => this.remove(parts));
+        return { ok: true };
+      }
+      case 'mkdir':
+        await io('mkdir', () => this.mkdir(parts));
+        return { ok: true };
+      default:
+        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir)`);
+    }
+  }
+}
+
+/** The game's folder through serve.py's /fs/ endpoints. `base` is the URL
+ *  of the folder, ending in /. */
+export class ServerFolder extends Folder {
+  constructor(base) {
+    super();
+    this.base = base;
+    this.kind = 'server';
+  }
+
+  url(parts, query = '') { return new URL(parts.map(encodeURIComponent).join('/') + query, this.base); }
+
+  async call(parts, init, query) {
+    const r = await fetch(this.url(parts, query), init);
+    if (r.status === 404) throw new NotFound();
+    if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+    return r;
+  }
+
+  async list(parts) { return (await (await this.call(parts, {}, '?list')).json()).entries; }
+  async read(parts) { return (await this.call(parts, {})).text(); }
+  async write(parts, text) { await this.call(parts, { method: 'PUT', body: text }); }
+  async exists(parts) { return (await fetch(this.url(parts, '?stat'))).ok; }
+  post(parts, body) { return this.call(parts, { method: 'POST', body: JSON.stringify(body) }); }
+  rename(parts, to) { return this.post(parts, { op: 'rename', to: this.url(to).pathname }); }
+  remove(parts) { return this.post(parts, { op: 'delete' }); }
+  mkdir(parts) { return this.post(parts, { op: 'mkdir' }); }
+
+  /** The /fs/ folder of a game served by serve.py, or null when the page
+   *  is not served by it (or the game is not under games/). */
+  static async probe(gameUrl) {
+    const u = new URL(gameUrl);
+    const m = u.pathname.match(/^\/games\/([\w-]+)\/$/);
+    if (!m) return null;
+    const base = new URL(`/fs/${m[1]}/`, u);
+    try {
+      const r = await fetch(new URL('?list', base));
+      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) return new ServerFolder(base);
+    } catch {}
+    return null;
+  }
+}
+
+/** A FileSystemDirectoryHandle: a folder the player picked
+ *  (showDirectoryPicker) or the page's own storage (navigator.storage). */
+export class HandleFolder extends Folder {
+  constructor(handle) {
+    super();
+    this.handle = handle;
+    this.kind = 'handle';
+  }
+
+  async dir(parts, create = false) {
+    let d = this.handle;
+    for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+    return d;
+  }
+
+  /** The handle at parts (a file or a folder), or null. */
+  async entry(parts) {
+    if (!parts.length) return this.handle;
+    let up;
+    try { up = await this.dir(parts.slice(0, -1)); } catch { return null; }
+    const name = parts[parts.length - 1];
+    for (const kind of ['getFileHandle', 'getDirectoryHandle']) {
+      try { return await up[kind](name); } catch {}
+    }
+    return null;
+  }
+
+  async list(parts) {
+    const out = [];
+    for await (const [name, h] of (await this.dir(parts)).entries()) {
+      const dir = h.kind === 'directory';
+      out.push({ name, dir, size: dir ? 0 : (await h.getFile()).size });
+    }
+    return out;
+  }
+
+  async read(parts) {
+    const up = await this.dir(parts.slice(0, -1));
+    const f = await up.getFileHandle(parts[parts.length - 1]);
+    return (await f.getFile()).text();
+  }
+
+  /** createWritable writes to a swap file and swaps it in on close, the
+   *  browser's own write-then-rename. */
+  async write(parts, text) {
+    const up = await this.dir(parts.slice(0, -1), true);
+    const f = await up.getFileHandle(parts[parts.length - 1], { create: true });
+    const w = await f.createWritable();
+    await w.write(text);
+    await w.close();
+  }
+
+  async exists(parts) { return !!await this.entry(parts); }
+
+  async rename(parts, to) {
+    const h = await this.entry(parts);
+    const dest = await this.dir(to.slice(0, -1), true);
+    if (h.move) {
+      await h.move(dest, to[to.length - 1]);
+      return;
+    }
+    if (h.kind === 'directory') throw new Error('this browser cannot rename folders');
+    await this.write(to, await (await h.getFile()).text());
+    await this.remove(parts);
+  }
+
+  async remove(parts) {
+    const up = await this.dir(parts.slice(0, -1));
+    try {
+      await up.removeEntry(parts[parts.length - 1]);
+    } catch (e) {
+      if (e?.name === 'InvalidModificationError') throw new Error('the folder is not empty');
+      throw e;
+    }
+  }
+
+  async mkdir(parts) { await this.dir(parts, true); }
+
+  /** Ask the player for a folder (needs a click or key press first). */
+  static async pick() {
+    return new HandleFolder(await window.showDirectoryPicker({ mode: 'readwrite' }));
+  }
+}
+
+/** Files kept in memory: {path: text}. Folders are implied by the paths
+ *  (plus the empty ones mkdir made). What was written can be downloaded. */
+export class MemoryFolder extends Folder {
+  constructor(files = {}) {
+    super();
+    this.files = new Map(Object.entries(files));
+    this.dirs = new Set();
+    this.changed = new Set();
+    this.kind = 'memory';
+  }
+
+  isDir(path) {
+    if (path === '') return true;
+    if (this.dirs.has(path)) return true;
+    const pre = `${path}/`;
+    for (const k of this.files.keys()) if (k.startsWith(pre)) return true;
+    for (const k of this.dirs) if (k.startsWith(pre)) return true;
+    return false;
+  }
+
+  async list(parts) {
+    const path = parts.join('/');
+    if (this.files.has(path) || !this.isDir(path)) throw new NotFound();
+    const pre = path ? `${path}/` : '';
+    const out = new Map();
+    for (const [k, text] of this.files) {
+      if (!k.startsWith(pre)) continue;
+      const [name, ...rest] = k.slice(pre.length).split('/');
+      if (!out.has(name)) out.set(name, rest.length ? { name, dir: true, size: 0 } : { name, dir: false, size: new TextEncoder().encode(text).length });
+    }
+    for (const k of this.dirs) {
+      if (!k.startsWith(pre)) continue;
+      const name = k.slice(pre.length).split('/')[0];
+      if (name && !out.has(name)) out.set(name, { name, dir: true, size: 0 });
+    }
+    return [...out.values()];
+  }
+
+  async read(parts) {
+    const path = parts.join('/');
+    if (!this.files.has(path)) throw new NotFound();
+    return this.files.get(path);
+  }
+
+  async write(parts, text) {
+    const path = parts.join('/');
+    if (this.isDir(path)) throw new Error('is a folder');
+    this.files.set(path, text);
+    this.changed.add(path);
+  }
+
+  async exists(parts) {
+    const path = parts.join('/');
+    return this.files.has(path) || (parts.length > 0 && this.isDir(path));
+  }
+
+  async rename(parts, to) {
+    const from = parts.join('/'), dest = to.join('/');
+    if (this.files.has(from)) {
+      this.files.set(dest, this.files.get(from));
+      this.files.delete(from);
+      this.changed.delete(from);
+      this.changed.add(dest);
+      return;
+    }
+    const move = (k) => (k === from || k.startsWith(`${from}/`) ? dest + k.slice(from.length) : k);
+    this.files = new Map([...this.files].map(([k, v]) => [move(k), v]));
+    this.dirs = new Set([...this.dirs].map(move));
+    this.changed = new Set([...this.changed].map(move));
+  }
+
+  async remove(parts) {
+    const path = parts.join('/');
+    if (this.files.delete(path)) {
+      this.changed.delete(path);
+      return;
+    }
+    if (!this.isDir(path)) throw new NotFound();
+    const pre = `${path}/`;
+    if ([...this.files.keys(), ...this.dirs].some((k) => k.startsWith(pre))) throw new Error('the folder is not empty');
+    this.dirs.delete(path);
+  }
+
+  async mkdir(parts) {
+    const path = parts.join('/');
+    if (this.files.has(path)) throw new Error('a file is in the way');
+    for (let i = 1; i <= parts.length; i++) this.dirs.add(parts.slice(0, i).join('/'));
+  }
+
+  /** Save one file (by default every file written so far) as downloads. */
+  download(path = null) {
+    for (const p of path == null ? [...this.changed] : [path]) {
+      if (!this.files.has(p)) continue;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([this.files.get(p)], { type: 'text/plain' }));
+      a.download = p.split('/').pop();
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+  }
+}

@@ -1,0 +1,92 @@
+!ys-0
+
+# The scene editor, built into the engine and started by
+# `gay-engine edit <dir>`. For now a stub: it browses <dir> with `fs`
+# effects (87-fs.ys) and shows a file's text. The real editor (dock layout,
+# scene tree, inspector, gizmos, play/stop) replaces it.
+#
+# Keys: up/down pick, enter or right opens, left or backspace goes up,
+# r lists the folder again.
+
+defn config()::
+  title: GAY Engine editor
+  width: 960
+  height: 600
+  resizable: true
+  tick-rate: 0
+  background: '#15171f'
+
+ROW =: 18
+TOP =: 64
+
+defn init(env):
+  s =:: {"dir": "", "path": "", "entries": [], "sel": 0, "file": null, "text": null, "msg": "listing..."}
+  fx: assoc(s "dir" get-in(env ["edit" "dir"] ".")) fs-list("ls" "")
+
+defn ed-join(path name):
+  if empty?(path): name str(path "/" name)
+
+defn ed-parent(path):
+  i =: clojure::string/last-index-of(path "/")
+  if i: subs(path 0 i) ""
+
+defn ed-list(s path):
+  fx: merge(s {"path" path "sel" 0 "msg" "listing..."}) fs-list("ls" path)
+
+# Open the picked entry: a folder lists, a file is read as text.
+defn ed-open(s):
+  e =: get(s.entries s.sel)
+  cond:
+    nil?(e): s
+    e.dir: ed-list(s ed-join(s.path e.name))
+    else:
+      path =: ed-join(s.path e.name)
+      fx: merge(s {"file" path "text" nil "msg" str("reading " path)}) fs-read("open" path "text")
+
+# Answers from the engine: the folder's entries and the file's text.
+defn ed-answers(s in):
+  s =:
+    cond:
+      fs-error(in "ls"): merge(s {"entries" [] "msg" fs-error(in "ls")})
+      fs-entries(in "ls"): merge(s {"entries" fs-entries(in "ls") "msg" nil})
+      else: s
+  cond:
+    fs-error(in "open"): merge(s {"text" nil "msg" fs-error(in "open")})
+    fs-text(in "open"): merge(s {"text" fs-text(in "open") "msg" nil})
+    else: s
+
+defn ed-click(s in):
+  y =: get-in(in ["mouse" "y"] 0)
+  i =: int(quot((y - TOP) ROW))
+  hit =: in.mouse.pressed && (y >= TOP) && (i < count(s.entries)) && (get-in(in ["mouse" "x"] 0) < 320)
+  if hit: ed-open(assoc(s "sel" i)) s
+
+defn update(s in):
+  s =: ed-answers(s in)
+  p =: get(in "pressed") || {}
+  n =: count(s.entries)
+  cond:
+    p.down: assoc(s "sel" min((s.sel + 1) max(0 (n - 1))))
+    p.up: assoc(s "sel" max(0 (s.sel - 1)))
+    (p.enter || p.right): ed-open(s)
+    ((p.left || p.backspace) && not(empty?(s.path))): ed-list(s ed-parent(s.path))
+    p.r: ed-list(s s.path)
+    else: ed-click(s in)
+
+defn ed-row(s i e):
+  y =: TOP + (i * ROW)
+  label =: str(if(e.dir "> " "  ") e.name if(e.dir "/" ""))
+  =>: vector(
+    {"rect" [8 y 304 ROW] "color" if((i == s.sel) "#2d3550" "#00000000")}
+    {"text" label "x" 14 "y" (y + 3) "size" 1.5 "color" if(e.dir "#8fb6ff" "#d8dbe5")})
+
+defn view(s):
+  lines =: take(30 clojure::string/split-lines(s.text || ""))
+  head =: vector(
+    {"text" "GAY Engine editor (stub)" "x" 8 "y" 8 "size" 2 "color" "#ffffff"}
+    {"text" str(s.dir " / " s.path) "x" 8 "y" 34 "size" 1.5 "color" "#9aa0b4"}
+    {"rect" [320 TOP 632 (30 * ROW)] "color" "#1c1f2a"}
+    {"text" str(s.file || "pick a file") "x" 328 "y" (TOP + 4) "size" 1.5 "color" "#9aa0b4"}
+    {"text" clojure::string/join("\n" lines) "x" 328 "y" (TOP + 26) "size" 1.5 "color" "#d8dbe5"}
+    {"text" str(s.msg || "") "x" 8 "y" (TOP + (31 * ROW)) "size" 1.5 "color" "#f7b731"})
+  =>: concat(head mapcat(\(ed-row(s _1 _2)) range() s.entries))
