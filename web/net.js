@@ -273,7 +273,10 @@ export class NetClient {
   }
   wake() { for (const w of this.waiters.splice(0)) w(); }
   send(msg) {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+    // Nothing once the WebSocket is closing (the game is over), so no input
+    // goes out as a datagram alone.
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(encode(msg));
     if (msg.type === 'input' && this.datagrams) {
       this.recent.unshift([msg.tick, msg.input]);
       this.recent.length = Math.min(this.recent.length, REPEAT);

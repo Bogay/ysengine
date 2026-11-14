@@ -367,6 +367,12 @@ all) over WebSockets alone, and never with WebTransport. The test
   modified client can see everything (fog of war, the other player's cards). It
   cannot move another player's paddle. Games with secrets would need the relay to
   run the game itself.
+- **A player who drops, in rooms of three or more.** Inputs that arrived as
+  datagrams can run before their WebSocket copy is here. When a player's
+  connection dies, a few of their last datagrams may have reached some
+  players and not others, so the remaining players can end the game a tick
+  or two apart. The game stops there anyway; rejoining (#41) needs the relay
+  to name the last tick everyone runs.
 - **Packet loss on WebSocket-only clients.** A player that can't use
   WebTransport (see above) still stalls on lost packets, and so does everyone
   waiting for their input.

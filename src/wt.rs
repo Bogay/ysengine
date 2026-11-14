@@ -549,11 +549,28 @@ impl WtClient {
     }
 }
 
+/// The certificates a relay's own certificate (`serve --cert`) may chain
+/// to: the system's (SSL_CERT_FILE and SSL_CERT_DIR count, as for `wss://`)
+/// and the Mozilla roots. Loaded here rather than with wtransport's
+/// `with_native_certs`, which ignores those variables by unsetting them for
+/// a moment, a race with the game thread reading the environment.
+fn roots() -> wtransport::tls::rustls::RootCertStore {
+    let mut store = wtransport::tls::rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    for c in rustls_native_certs::load_native_certs().certs {
+        let _ = store.add(c);
+    }
+    store
+}
+
 async fn connect(url: &str, v6: bool, hashes: Vec<Sha256Digest>, attach: &Value) -> Result<Connection> {
     // Bind to the family the WebSocket used (a machine may have no IPv6).
     let any: IpAddr = if v6 { "::".parse()? } else { "0.0.0.0".parse()? };
     let builder = ClientConfig::builder().with_bind_address(SocketAddr::new(any, 0));
-    let builder = if hashes.is_empty() { builder.with_native_certs() } else { builder.with_server_certificate_hashes(hashes) };
+    let builder = if hashes.is_empty() {
+        builder.with_custom_tls(wtransport::tls::client::build_default_tls_config(Arc::new(roots()), None))
+    } else {
+        builder.with_server_certificate_hashes(hashes)
+    };
     let config = builder.keep_alive_interval(Some(Duration::from_secs(5))).build();
     let conn = Endpoint::client(config)?.connect(url).await.with_context(|| format!("connecting to {url}"))?;
     let (mut send, mut recv) = conn.open_bi().await?.await?;
