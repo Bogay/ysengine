@@ -254,8 +254,15 @@ class HostedGame {
   }
 
   close() {
-    this.game?.ys.worker?.terminate();
+    const g = this.game;
     this.game = null;
+    this.playing = false;
+    if (!g) return;
+    g.ys.stop('hosted game closed');
+    g.audio?.close();
+    g.physics?.free?.();
+    for (const k of this.kept.values()) k.physics?.free?.();
+    this.kept.clear();
   }
 }
 
@@ -267,6 +274,12 @@ export class Hosts {
     this.dirty = false;
     this.mute = false;
     this.sent = new Map();         // id -> version given to the renderer
+  }
+
+  /** Close every hosted game (the page is switching to another game). */
+  closeAll() {
+    for (const h of this.games.values()) h.close();
+    this.games.clear();
   }
 
   status() {
@@ -305,6 +318,17 @@ export class Hosts {
     switch (e.game) {
       case 'restart':
         if (!g) break;
+        if (g.ys.dead) {
+          // Its runtime crashed: start it again in a new worker, with the
+          // same overrides unless new ones came.
+          const fresh = new HostedGame(this, id, h.dir);
+          fresh.playing = h.playing;
+          this.games.set(id, fresh);
+          const old = g.sceneOverrides ?? {};
+          h.close();
+          await fresh.open({ ...e, scenes: e.scenes ?? old.scenes, prefabs: e.prefabs ?? old.prefabs });
+          break;
+        }
         h.setOverrides(e, g.sceneOverrides);
         h.acc = 0; h.sceneEdit = null;
         g.error = null;
@@ -328,7 +352,10 @@ export class Hosts {
         const kid = old?.id ?? 2 ** 40 + h.kept.size + 1;
         const r = await g.ys.call('engine-keep', kid, null, null);
         if (r.error) this.parent.log(`[host] keep: ${r.error}`);
-        else h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null });
+        else {
+          old?.physics?.free?.();
+          h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null });
+        }
         break;
       }
       case 'recall': {
@@ -337,6 +364,7 @@ export class Hosts {
         h.acc = 0;
         g.tick = k.tick;
         g.picks = [];
+        g.physics?.free?.();
         g.physics = k.physics ? k.physics.copy() : null;
         await g.step('engine-recall', [k.id], 'view');
         h.changed();
