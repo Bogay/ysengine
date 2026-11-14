@@ -151,6 +151,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
 - **`games/inspector`**: an entity inspector built from the [ui fields](docs/prelude/ui-fields.md):
   number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
+- **`games/outliner`**: a level outline built from the [ui lists](docs/prelude/ui-lists.md) widgets:
+  a tree with drag and drop, a colour grid, a context menu, dialogs, toasts, undo and shortcuts.
 - **`games/tumble`**: 2D physics. A character runs and jumps (`phys-move`), pushes crates, crosses
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
@@ -635,6 +637,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
+- [ui lists](docs/prelude/ui-lists.md): lists, trees and thumbnail grids, context menus, dialogs, tooltips, toasts, drag and drop, undo history (`undo-`) and shortcut tables
 - [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
 - [lobby](docs/prelude/lobby.md): the relay's room browser: list, join and open rooms (`lobby-list`, `lobby-join`, `lobby-create`, `lobby-leave`) and a ready-made lobby screen (`lobby-new`, `lobby-update`, `lobby-view`)
 - [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
