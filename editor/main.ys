@@ -8,6 +8,7 @@
 #   10-doc     pure edits on the scene data
 #   20-files   scene list, open, save, prefabs, the hosted game
 #   25-tools   tools: the hooks a tool (50-*.ys and on) may define
+#   54-code    the Code tool: the game's YAMLScript, saved and hot reloaded
 #   30-panels  toolbar, lists, inspector, status bar
 #   40-view    the viewport: camera, select, drag, markers
 #
@@ -24,7 +25,7 @@ defn config()::
   tick-rate: 0
   wake: [mouse-move]
   background: '#101218'
-  fonts: [outfit]
+  fonts: [outfit, mono]
 
 defn init(env):
   s =::
@@ -46,7 +47,13 @@ defn init(env):
     game-config: {}
     tool: select
     tools: {}
-  fx: s fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".")
+  # Without env.edit this editor is not running under `gay-engine edit`:
+  # it is hosted by another editor (editing editor/ itself) or run as a
+  # plain game, so it has no folder and no game of its own; it shows its
+  # panels as a preview.
+  if get(env "edit"):
+    then: fx(s fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME "."))
+    else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
   sc =: get(in "screen")
@@ -120,6 +127,9 @@ defn ed-field-edits(s ui id doc):
 # Buttons, lists and shortcuts. Returns [s effects].
 defn ed-commands(s ui in lay):
   keys =: ui-shortcuts(ui in ui-shortcut-defaults)
+  # While a text field or the code has the focus, its own keys win: ctrl+z
+  # and ctrl+d don't reach the scene.
+  keys =: if((ui-impl-focus-kind(ui) == "text") dissoc(keys "undo" "redo" "duplicate") keys)
   sel? =: boolean(s.sel && s.hist && ed-entity(s.scene ed-doc(s) s.sel))
   s =: if(((ui-clicked?(ui "undo") || get(keys "undo")) && s.hist) assoc(s "hist" undo-undo(s.hist)) s)
   s =: if(((ui-clicked?(ui "redo") || get(keys "redo")) && s.hist) assoc(s "hist" undo-redo(s.hist)) s)
@@ -134,7 +144,9 @@ defn ed-commands(s ui in lay):
   s =: if((get-in(in ["mouse" "released"]) && s.hist) assoc(s "hist" undo-seal(s.hist)) s)
   scene =: if(ui-changed?(ui "scene-list") ed-pick-scene(s first(ui-value(ui "scene-list" []))) vector(s []))
   s =: scene.0
-  save =: if((ui-clicked?(ui "save") || get(keys "save")) ed-save(s) vector(s []))
+  # The Code tool takes ctrl+s for the file it shows (54-code.ys).
+  save-key =: get(keys "save") && (get(s "tool") != "code")
+  save =: if((ui-clicked?(ui "save") || save-key) ed-save(s) vector(s []))
   s =: save.0
   play =:
     cond:
@@ -164,7 +176,7 @@ defn update(s in):
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
   a =: ed-answers(s in)
   s =: ed-on-pick(a.0 in)
-  lay =: ed-layout(s.screen.0 s.screen.1)
+  lay =: ed-lay(s)
   ui =: assoc(ed-frame(s.ui s in lay) "ed-shown" select-keys(s ED-SHOWN))
   s =: assoc(ed-inspector-edits(s ui) "ui" ui)
   c =: ed-commands(s ui in lay)
@@ -175,7 +187,7 @@ defn update(s in):
   apply fx: s vec(concat(a.1 c.1 v.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 defn view(s):
-  lay =: ed-layout(s.screen.0 s.screen.1)
+  lay =: ed-lay(s)
   r =: lay.view
   vec:
     concat:

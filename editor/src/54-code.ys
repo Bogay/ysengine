@@ -1,0 +1,119 @@
+!ys-0
+
+# The Code tool: the game's YAMLScript (main.ys and src/*.ys) in a text
+# area under the view. Saving writes the file; the game in the view hot
+# reloads it and keeps its state, as `gay-engine run` does, and its YS
+# error shows in the panel until the file is fixed. Pointed at editor/
+# (`gay-engine edit editor`), it edits the editor itself.
+#
+# State (s.tools.code): files (paths), file (the one shown), text (as
+# edited), saved (as on disk), opening and saving (requests on their way),
+# listed (the src/ listing was asked for), err (the game's error), msg.
+
+CODE-OPTS =:: {font: mono, size: 14}
+
+# The view keeps the top 40%; the code gets the rest.
+defn ed-code-layout(s lay):
+  r =: lay.view
+  gh =: max(120 int((r.3 * 0.4)))
+  =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 gh) "code" vector(r.0 (r.1 + gh) r.2 (r.3 - gh))))
+
+defn ed-code-dirty?(st): boolean(get(st "file") && (get(st "text") != get(st "saved")))
+
+defn ed-code-src?(e): clojure::string/ends-with?(get(e "name" "") ".ys") && not(get(e "dir"))
+
+# The files: main.ys, then src/*.ys in the order they load.
+defn ed-code-files(entries):
+  vec: cons("main.ys" sort(map(\(str("src/" get(_ "name"))) filter(ed-code-src? (entries || [])))))
+
+# Ask for a file, unless the shown one has unsaved changes. Returns [st fx].
+defn ed-code-open(st path):
+  cond:
+    (path == get(st "file")): vector(st [])
+    ed-code-dirty?(st): vector(assoc(st "msg" str("save " get(st "file") " first (ctrl+s)")) [])
+    else: vector(merge(st {"opening" path "msg" str("opening " path)}) vector(fs-read("code-open" path "text")))
+
+# The src/ listing (a game without src/ answers with an error: only main.ys).
+defn ed-code-on-list(st in):
+  if fs-answer(in "code-src"):
+    then:
+      st =: assoc(st "files" ed-code-files(fs-entries(in "code-src")))
+      =>: if(get(st "file") vector(st []) ed-code-open(st "main.ys"))
+    else: vector(st [])
+
+defn ed-code-on-open(st in):
+  cond:
+    fs-error(in "code-open"): merge(st {"opening" nil "msg" fs-error(in "code-open")})
+    fs-answer(in "code-open"):
+      t =: fs-text(in "code-open") || ""
+      =>: merge(st {"file" get(st "opening") "opening" nil "text" t "saved" t "msg" nil})
+    else: st
+
+defn ed-code-on-save(st in):
+  cond:
+    fs-error(in "code-save"): merge(st {"saving" nil "msg" str("not saved - " fs-error(in "code-save"))})
+    fs-ok?(in "code-save"): merge(st {"saved" get(st "saving") "saving" nil "msg" str("saved " get(st "file") " - the game reloads it")})
+    else: st
+
+# After a save: a playing game reloads the code by itself (its files are
+# watched while it runs) and keeps its state. A paused one starts again
+# from the scene, and a restart runs the code as saved, as every edit
+# does in edit mode; a YS error in it stays until the code is fixed.
+defn ed-code-reload(s):
+  doc =: ed-doc(s)
+  cond:
+    (s.mode == "play"): vector()
+    doc: vector(host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-step(GAME))
+    else: vector(host-restart(GAME) host-step(GAME))
+
+defn ed-code-save(st):
+  if ed-code-dirty?(st):
+    then: vector(assoc(st "saving" get(st "text")) vector(fs-write("code-save" get(st "file") get(st "text"))))
+    else: vector(st [])
+
+defn ed-code-text-id(st): str("code:" get(st "file"))
+
+# Every update while the tool is on: answers, then the widgets.
+defn ed-code-edits(s ui in lay):
+  st =: ed-tool-state(s)
+  ask =: if(get(st "listed") [] vector(fs-list("code-src" "src")))
+  st =: assoc(st "listed" true "err" host-error(in GAME))
+  l =: ed-code-on-list(st in)
+  st =: ed-code-on-save(ed-code-on-open(l.0 in) in)
+  id =: ed-code-text-id(st)
+  st =: if((get(st "file") && ui-changed?(ui id)) assoc(st "text" ui-value(ui id get(st "text"))) st)
+  pick =: if(ui-changed?(ui "code-files") first(ui-value(ui "code-files" [])) nil)
+  o =: if(pick ed-code-open(st pick) vector(st []))
+  keys =: ui-shortcuts(ui in ui-shortcut-defaults)
+  sv =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
+  reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
+  =>: vector(ed-tool-set(s sv.0) vec(concat(ask l.1 o.1 sv.1 reload)))
+
+# The right panel (files, Save, the game's error) and the text area in the
+# code part of the layout.
+defn ed-code-panel(ui s r):
+  st =: ed-tool-state(s)
+  lay =: ed-lay(s)
+  ui =: ui-panel(ui "code-panel" r "Code")
+  b =: ui-inset(ui-body(ui "code-panel") 8)
+  files =: get(st "files" [])
+  lh =: min(220 (34 + (24 * count(files))))
+  ui =: ui-list(ui "code-files" [b.0 b.1 b.2 lh] files if(get(st "file") vector(get(st "file")) []))
+  y =: b.1 + lh + 8
+  dirty =: ed-code-dirty?(st)
+  ui =: ui-button(ui "code-save" [b.0 y 120 28] if(dirty "Save code*" "Save code") {"disabled" not(dirty)})
+  note =: get(st "msg") || if(get(st "file") str("editing " get(st "file")) "loading the files...")
+  ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "#7a8197" "size" 13})
+  err =: get(st "err")
+  ui =: if(err ed-code-error(ui err b (y + 80)) ui)
+  =>: ed-code-area(ui st lay.code)
+
+defn ed-code-error(ui err b y):
+  lines =: take(14 clojure::string/split-lines(text-wrap(str(err) b.2 {"font" "mono" "size" 12})))
+  ui =: ui-label(ui "Game error" b.0 y {"color" "#ff8a8a"})
+  =>: ui-label(ui clojure::string/join("\n" lines) b.0 (y + 22) {"font" "mono" "size" 12 "color" "#ffb0b0"})
+
+defn ed-code-area(ui st r):
+  if get(st "file"):
+    then: ui-text-area(ui ed-code-text-id(st) r get(st "text" "") CODE-OPTS)
+    else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "#7a8197"})

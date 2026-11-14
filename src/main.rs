@@ -441,6 +441,8 @@ struct App {
     mods: winit::keyboard::ModifiersState,
     /// The games this game hosts (`game` effects, `viewport` commands).
     hosts: host::Hosts,
+    /// Draw problems already printed: each is printed once, not every frame.
+    reported_draw: std::collections::HashSet<String>,
 }
 
 impl App {
@@ -606,6 +608,7 @@ impl App {
             }
             if self.game.poll_reload() {
                 println!("[reload] code");
+                self.reported_draw.clear(); // report again after an edit
                 self.audio.reload();
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
@@ -876,8 +879,10 @@ impl App {
             &self.game.view,
             self.game.error.as_deref().or(net_problem.as_deref()),
         );
-        for p in problems.iter().take(3) {
-            eprintln!("draw: {p}");
+        for p in problems.into_iter().take(3) {
+            if self.reported_draw.insert(p.clone()) {
+                eprintln!("draw: {p}");
+            }
         }
         w.gpu.queue.present(frame);
     }
@@ -1291,6 +1296,7 @@ fn run_window(mut args: Args) -> Result<()> {
         clipboard: Default::default(),
         mods: Default::default(),
         hosts,
+        reported_draw: Default::default(),
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);

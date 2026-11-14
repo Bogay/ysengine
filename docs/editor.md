@@ -145,6 +145,20 @@ under the mouse wins), empty space to deselect.
 Note that the Delete key still deletes the selected entity (and its joints)
 in this tool; delete a joint with its Delete button.
 
+## Code
+
+Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
+`src/*.ys`. The view keeps the top of the window and the code takes the rest,
+in a mono text area. The right panel lists the files (switching asks you to
+save first); **Save code** or ctrl+s writes the file shown (in this tool,
+ctrl+s saves the code, not the scene). The game then reloads it: while it
+plays it keeps its state, as under `gay-engine run`; in edit mode it starts
+again from the scene with the new code. A YS error in the saved code shows
+under **Game error** and the game stays stopped until the file is fixed.
+
+In the browser this works under `serve.py`. On a static host the saves stay
+in the tab, and the game keeps running the code it was served.
+
 ## What saving does
 
 The scene is written with the engine's YAML writer: keys sorted with `id`
@@ -169,7 +183,18 @@ gay-engine edit games/tumble --editor editor
 ```
 
 runs the editor from the `editor/` folder instead of the built-in copy, so
-saving one of its files hot reloads it like any game. Its tests are
+saving one of its files hot reloads it like any game.
+
+The editor can edit itself:
+
+```bash
+gay-engine edit editor --editor editor
+```
+
+opens `editor/` as the game. The inner editor runs as a preview (it has no
+folder or game of its own there), and the Code tool edits its files; the outer
+editor, run from the same folder, hot reloads each save too and keeps its
+state. This is desktop only: the browser editor edits `games/<name>/`. Its tests are
 `gay-engine test editor`. The code is split over `editor/src/*.ys`, loaded in
 name order before `main.ys`:
 
@@ -183,6 +208,7 @@ name order before `main.ys`:
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
+| `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
 | `5x-<tool>.ys` | One file per tool. |
 
 ### Writing a tool
@@ -202,6 +228,7 @@ the Select tool has it:
 | `ed-t-overlay(s r)` | draw commands | Drawn over the view, after the entity markers. |
 | `ed-t-markers?(s)` | bool | false hides the entity markers. |
 | `ed-t-viewport(s r)` | map | Options merged into the view's `host-viewport` (`camera3d`, `camera`). |
+| `ed-t-layout(s lay)` | layout | Changes the window's layout (`view`, `left`, `right`, ...), as the Code tool does to make room. |
 
 A tool keeps its own state in `s.tools.t` (`ed-tool-state(s)`,
 `ed-tool-set(s st)`) and changes the scene with `ed-edit(s doc label

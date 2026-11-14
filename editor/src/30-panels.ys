@@ -20,6 +20,11 @@ defn ed-layout(w h)::
   status:: vector(0 (h - BOTTOM) w BOTTOM)
   view:: vector(LEFT TOP (w - LEFT - RIGHT) (h - TOP - BOTTOM))
 
+# The layout as the current tool has it (its layout hook may split the view).
+defn ed-lay(s):
+  lay =: ed-layout(s.screen.0 s.screen.1)
+  =>: ed-tool-call(s "layout" [s lay] lay)
+
 defn ed-add-items(s): vec(cons("plain box" get(s "prefab-names" [])))
 
 defn ed-toolbar(ui s r):
@@ -49,6 +54,13 @@ defn ed-left(ui s r):
 defn ed-field-label(ui text x y):
   ui-label: ui text x (y + 8) {"color" "#7a8197"}
 
+# The inspector's text with nothing selected.
+defn ed-hint(s):
+  cond:
+    s.hist: "Click a thing in the view or a name\non the left to edit it."
+    get(s "preview"): "A preview - this editor has no\nfolder or game of its own."
+    else: "Loading..."
+
 # The inspector for the selected entity.
 defn ed-inspector(ui s r):
   ui =: ui-panel(ui "insp-panel" r "Inspector")
@@ -56,7 +68,7 @@ defn ed-inspector(ui s r):
   e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
   if e:
     then: ed-fields(ui s e b)
-    else: ui-label(ui if(s.hist "Click a thing in the view or a name\non the left to edit it." "Loading...") b.0 (b.1 + 6) {"color" "#7a8197"})
+    else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "#7a8197"})
 
 defn ed-row(b i): vector((b.0 + LABELW) (b.1 + (i * ROWH)) (b.2 - LABELW) 28)
 

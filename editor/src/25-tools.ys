@@ -28,12 +28,15 @@
 #   ed-t-markers?(s) -> bool           false hides the entity markers
 #   ed-t-viewport(s r) -> {opts}       merged into the view's host-viewport
 #                                      options ("camera3d", "camera")
+#   ed-t-layout(s lay) -> lay          change the window's layout (the Code
+#                                      tool splits the view); everything
+#                                      reads it through ed-lay(s)
 #
 # A tool keeps its own state in s.tools.t (ed-tool-state, ed-tool-set), and
 # changes the scene with ed-edit(s doc label merge-key), one undo step each
 # (steps with the same merge key join until the mouse is let go).
 
-ED-TOOLS =:: [select, tiles, physics, 3d, assets]
+ED-TOOLS =:: [select, tiles, physics, 3d, assets, code]
 
 # The hook fn of tool for part, or nil.
 defn ed-tool-fn(tool part):
