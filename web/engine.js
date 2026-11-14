@@ -1130,7 +1130,17 @@ export class Game {
     return true;
   }
 
+  /** A host's own command may name a hosted game's asset as "id:name"
+   *  (prelude host-asset, Builder::sc in src/draw.rs): [that game, name]. */
+  hostedAsset(name) {
+    const i = typeof name === 'string' ? name.indexOf(':') : -1;
+    const g = i > 0 ? this.hosts?.games.get(name.slice(0, i))?.game : null;
+    return g ? [g, name.slice(i + 1)] : null;
+  }
+
   sprite(name) {
+    const h = this.hostedAsset(name);
+    if (h) return h[0].sprite(h[1]);
     let s = this.sprites.get(name);
     if (!s) {
       s = new Image();
@@ -1144,6 +1154,8 @@ export class Game {
   /** The parsed regions of assets/<name>.atlas.json: a Map, null while
    *  loading, or an Error. Same format as parse_atlas in src/draw.rs. */
   atlas(name) {
+    const h = this.hostedAsset(name);
+    if (h) return h[0].atlas(h[1]);
     if (!this.atlases.has(name)) {
       this.atlases.set(name, null);
       fetch(new URL(`assets/${name}.atlas.json`, this.gameUrl))
