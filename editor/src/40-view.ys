@@ -4,8 +4,10 @@
 # camera (pan with the right or middle button, zoom with the wheel), click to
 # select, drag to move, and a marker on every entity.
 
+# The current tool may add host-viewport options (25-tools.ys).
 defn ed-viewport(s r):
-  host-viewport: GAME r hash-map("camera" s.cam "input" (s.mode == "play"))
+  opts =: hash-map("camera" s.cam "input" (s.mode == "play"))
+  =>: host-viewport(GAME r merge(opts ed-tool-call(s "viewport" [s r] {})))
 
 defn ed-inside?(r x y):
   (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
@@ -61,7 +63,8 @@ defn ed-drag(s r m):
   doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
   =>: assoc(s "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)}))
 
-# Mouse work in the view, in edit mode. Returns [s effects].
+# Mouse work in the view, in edit mode. Returns [s effects]. Pan and zoom
+# are the editor's; a tool with a view-input hook gets the rest.
 defn ed-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
   p =: get(in "pressed" {})
@@ -72,11 +75,12 @@ defn ed-view-input(s ui r in):
     (s.mode == "play"): vector(s [])
     (s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
     s.pan: vector(assoc(s "pan" nil) [])
+    (inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
+    (inside && not(zero?(wheel))): vector(ed-zoom(s wheel) [])
+    ed-tool-has?(s "view-input"): ed-tool-call(s "view-input" [s ui r in] vector(s []))
     (s.drag && get-in(in ["mouse" "down"])): vector(ed-drag(s r m) [])
     s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
     not(inside): vector(s [])
-    (get(p "mouse-right") || get(p "mouse-middle")): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
-    not(zero?(wheel)): vector(ed-zoom(s wheel) [])
     get-in(in ["mouse" "pressed"]): ed-press(s r m)
     else: vector(s [])
 

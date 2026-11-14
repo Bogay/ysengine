@@ -81,5 +81,31 @@ name order before `main.ys`:
 |---|---|
 | `10-doc.ys` | Pure edits on the scene data: set, add, duplicate, delete, rename. |
 | `20-files.ys` | The scene list, open, save, prefabs, and keeping the hosted game in step. |
+| `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `5x-<tool>.ys` | One file per tool. |
+
+### Writing a tool
+
+A tool decides what a click in the view does and what the right panel shows;
+the toolbar's **Tool** menu (there once a tool besides Select exists) picks
+one. A tool `t` is a file `editor/src/5x-t.ys`, its name in `ED-TOOLS`
+(`25-tools.ys`), and any of these functions; whatever it leaves out stays as
+the Select tool has it:
+
+| Hook | Returns | What for |
+|---|---|---|
+| `ed-t-panel(ui s r)` | ui | The right panel, in place of the inspector. |
+| `ed-t-edits(s ui in lay)` | `[s fx]` | Read its widgets after the frame, every update. |
+| `ed-t-view-input(s ui r in)` | `[s fx]` | The mouse in the view in edit mode, in place of select and drag. Pan and zoom stay the editor's. |
+| `ed-t-overlay(s r)` | draw commands | Drawn over the view, after the entity markers. |
+| `ed-t-markers?(s)` | bool | false hides the entity markers. |
+| `ed-t-viewport(s r)` | map | Options merged into the view's `host-viewport` (`camera3d`, `camera`). |
+
+A tool keeps its own state in `s.tools.t` (`ed-tool-state(s)`,
+`ed-tool-set(s st)`) and changes the scene with `ed-edit(s doc label
+merge-key)`: one undo step, joined with the next ones that have the same
+merge key until the mouse is let go. `ed-to-game(s r [x y])` and
+`ed-from-game(s r [x y])` convert between the window and the game's canvas.
+`editor/tests/tools.ys` shows each hook on a test tool.
