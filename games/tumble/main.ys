@@ -168,10 +168,13 @@ defn draw-body(s entry):
   b =: phys-body(s id)
   color =: if(get(s.flash id) "#ffffff" get(lk "color"))
   when (b && lk):
-    cond:
-      get(lk "rect"): draw-box(b lk.rect.0 lk.rect.1 dynamic?(s id) color)
-      get(lk "circle"): draw-ball(b lk.circle color)
-      else: vector({"poly" mapv(partial(turn b) lk.poly) "color" color})
+    cmds =:
+      cond:
+        get(lk "rect"): draw-box(b lk.rect.0 lk.rect.1 dynamic?(s id) color)
+        get(lk "circle"): draw-ball(b lk.circle color)
+        else: vector({"poly" mapv(partial(turn b) lk.poly) "color" color})
+    # The entity's id, so picks (an editor's too) can tell what is where.
+    mapv: \(assoc(_1 "id" id)) cmds
 
 defn hero-view(s):
   h =: phys-body(s "hero")

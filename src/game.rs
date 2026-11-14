@@ -109,6 +109,11 @@ pub struct Game {
     /// error without a line number may be in.
     good_stamp: Vec<(PathBuf, Option<SystemTime>)>,
     pub config: Config,
+    /// What config() returned, as it returned it.
+    pub raw_config: Value,
+    /// Scene and prefab files that init sees in place of the ones on disk:
+    /// `{"scenes": {name: scene}, "prefabs": {name: prefab}}` or null.
+    pub scene_overrides: Value,
     /// The state as last fetched from YS; None when it is stale or unknown.
     state_cache: Option<Value>,
     /// init() has produced a state (so a hot reload keeps it).
@@ -159,6 +164,9 @@ pub struct Game {
     /// (until the next init); `config_rate` is the one config() gives.
     rate_override: Option<u32>,
     config_rate: u32,
+    /// init's `game` effects (hosted games, src/host.rs), for the engine to
+    /// carry out before the next update.
+    pub init_games: Vec<Value>,
     /// The folder `fs` effects work in (see src/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
@@ -177,7 +185,15 @@ impl Game {
 
     /// Open a game for online play: init sees `net` as env.net.
     pub fn open_net(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
+        Game::open_with(dir, seed, saves, net, Value::Null)
+    }
+
+    /// Open a game whose init sees `overrides` (`{"scenes": {...},
+    /// "prefabs": {...}}`) in place of the files of the same names: a game
+    /// hosted by an editor, started from its unsaved scene (src/host.rs).
+    pub fn open_with(dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
         let mut game = Game::new(dir, seed, saves, net)?;
+        game.scene_overrides = overrides;
         game.load_source().context("loading game")?;
         if game.error.is_none() {
             game.start();
@@ -206,6 +222,8 @@ impl Game {
             stamp: Vec::new(),
             good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
+            raw_config: json!({}),
+            scene_overrides: Value::Null,
             state_cache: None,
             has_state: false,
             history: 0,
@@ -231,6 +249,7 @@ impl Game {
             picks: Vec::new(),
             rate_override: None,
             config_rate: 60,
+            init_games: Vec::new(),
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             edit: Value::Null,
@@ -277,6 +296,7 @@ impl Game {
                         if let Some(r) = self.rate_override {
                             self.config.tick_rate = r;
                         }
+                        self.raw_config = if v.is_object() { v } else { json!({}) };
                     }
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
@@ -348,8 +368,8 @@ impl Game {
             "height": self.config.height,
             "saves": self.saves.slots,
             "data": self.data,
-            "scenes": self.scenes.get("scenes"),
-            "prefabs": self.scenes.get("prefabs"),
+            "scenes": self.env_scenes("scenes"),
+            "prefabs": self.env_scenes("prefabs"),
         });
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
@@ -370,14 +390,15 @@ impl Game {
         }
         self.fs_requests.clear();
         match self.run_step(&src, "init") {
-            // Only save, physics and fs effects are honoured from init (the
-            // web build applies all of them; saves and physics must match so
-            // both keep the same slots and the same world). fs requests are
-            // answered in the first update's input.
+            // Only save, physics, fs and game effects are honoured from init
+            // (the web build applies all of them; saves and physics must
+            // match so both keep the same slots and the same world). fs
+            // requests are answered in the first update's input.
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
                 self.apply_physics(&fx);
+                self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
         }
@@ -401,6 +422,16 @@ impl Game {
                 }
             })
             .collect()
+    }
+
+    /// env.scenes or env.prefabs: the files, with `scene_overrides` in place
+    /// of the ones of the same names.
+    fn env_scenes(&self, kind: &str) -> Value {
+        let mut m = self.scenes.get(kind).clone();
+        if let Some(o) = self.scene_overrides.get(kind).and_then(Value::as_object) {
+            m.extend(o.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        Value::Object(m)
     }
 
     /// Run one update. Returns the effects the game asked for.
@@ -720,6 +751,24 @@ impl Game {
             self.physics = p;
         }
         if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({kept})\n"), "view") {
+            self.error = Some(e.0);
+        }
+    }
+
+    /// Keep the current state inside YS under `id`, outside the time-travel
+    /// history (a hosted game's Play/Stop); `recall` goes back to it. The
+    /// caller keeps the physics world and tick that go with it.
+    pub fn keep_as(&mut self, id: u64) -> Result<(), YsError> {
+        self.ys.eval(&format!("!ys-0\n=>: engine-keep({id} nil nil)\n")).map(|_| ())
+    }
+
+    /// Make the state kept with `keep_as(id)` current again, with the
+    /// physics world and tick kept with it, and render it with view().
+    pub fn recall(&mut self, id: u64, tick: u64, physics: Physics) {
+        self.tick = tick;
+        self.picks.clear();
+        self.physics = physics;
+        if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({id})\n"), "view") {
             self.error = Some(e.0);
         }
     }

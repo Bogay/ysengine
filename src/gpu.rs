@@ -24,6 +24,26 @@ impl Assets for PathBuf {
     }
 }
 
+/// The game's assets plus the folders of the games it hosts: a name made
+/// with `draw::scope_prefix(id)` reads from game `id`'s assets (see
+/// `Gpu::mount`).
+struct Mounts {
+    own: Box<dyn Assets>,
+    hosted: HashMap<String, Box<dyn Assets>>,
+}
+
+impl Assets for Mounts {
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
+        match draw::unscope(file) {
+            Some((id, file)) => match self.hosted.get_mut(id) {
+                Some(a) => a.read(file),
+                None => Err(format!("no hosted game {id:?}")),
+            },
+            None => self.own.read(file),
+        }
+    }
+}
+
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = r#"
 struct U { size: vec2<f32>, time: f32, _pad: f32 };
@@ -142,11 +162,13 @@ pub struct Gpu {
     by_name: HashMap<String, Option<u32>>,
     /// Parsed `assets/<sheet>.atlas.json` files, or why one could not be read.
     atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
-    assets: Box<dyn Assets>,
+    assets: Mounts,
     fonts: HashMap<String, Option<FontArc>>,
     glyphs: GlyphAtlas,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
     pub hud: Vec<serde_json::Value>,
+    /// The hosted games that `viewport` commands show (see src/host.rs).
+    pub hosted: draw::Hosted,
     /// How the logical canvas is placed in the render target.
     pub scaling: Scaling,
     /// Offscreen frames for `post` passes (ping-pong), with their size.
@@ -437,10 +459,11 @@ impl Gpu {
             textures: Vec::new(),
             by_name: HashMap::new(),
             atlases: HashMap::new(),
-            assets: Box::new(assets),
+            assets: Mounts { own: Box::new(assets), hosted: HashMap::new() },
             fonts: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             hud: Vec::new(),
+            hosted: HashMap::new(),
             scaling: Scaling::Fit,
             post_targets: Vec::new(),
             post_size: (0, 0),
@@ -505,6 +528,16 @@ impl Gpu {
         problems
     }
 
+    /// Read hosted game `id`'s assets (sprites, fonts, atlases, meshes) from
+    /// `assets`, for its `viewport`. Mounting again (a game reopened from
+    /// another folder) forgets what was loaded.
+    pub fn mount(&mut self, id: &str, assets: impl Assets + 'static) {
+        let again = self.assets.hosted.insert(id.to_string(), Box::new(assets)).is_some();
+        if again {
+            self.reload_assets();
+        }
+    }
+
     /// Forget loaded sprites and fonts so changed asset files are picked up.
     pub fn reload_assets(&mut self) {
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
@@ -559,9 +592,11 @@ impl Gpu {
         let [_, _, vw, vh] = viewport(target_size, logical, self.scaling);
         let scale = vw / logical.0.max(1) as f32;
         self.last_scale = scale;
+        let hosted = self.hosted.clone();
         let (scene, posts, scenes3d) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
+            b.hosted = hosted;
             for cmd in view {
                 if let Err(e) = b.command(cmd) {
                     problems.push(e);
@@ -625,7 +660,15 @@ impl Gpu {
     /// ids are under each point (see draw::pick_view). Needs no GPU work.
     pub fn pick(&mut self, view: &[serde_json::Value], logical: (u32, u32), picks: &[serde_json::Value]) -> serde_json::Value {
         let scale = self.last_scale;
-        draw::pick_view(self, view, scale, logical, picks)
+        let hosted = self.hosted.clone();
+        draw::pick_view_with(self, view, scale, logical, picks, &hosted)
+    }
+
+    /// Answer a hosted game's own `pick` effects against its view.
+    pub fn pick_hosted(&mut self, id: &str, picks: &[serde_json::Value]) -> serde_json::Value {
+        let Some(game) = self.hosted.get(id).cloned() else { return serde_json::json!({}) };
+        let scale = self.last_scale;
+        draw::pick_hosted(self, &game, id, scale, picks)
     }
 
     /// Two offscreen frames of `size` pixels for post passes.
@@ -1160,6 +1203,12 @@ impl Textures for Gpu {
         if let Some(r) = self.mesh_names.get(name) {
             return r.clone();
         }
+        let full = name;
+        // A hosted game's mesh: built-in by its own name, else its files.
+        let (prefix, name) = match draw::unscope(full) {
+            Some((id, bare)) => (draw::scope_prefix(id), bare),
+            None => (String::new(), full),
+        };
         let loaded = match mesh::builtin(name) {
             Some(m) => Ok(m),
             None => {
@@ -1168,7 +1217,7 @@ impl Textures for Gpu {
                 let files: Vec<String> =
                     if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
                 let assets = &mut self.assets;
-                let mut read = |f: &str| assets.read(f);
+                let mut read = |f: &str| assets.read(&format!("{prefix}{f}"));
                 let mut result = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
                 for f in &files {
                     match read(f) {
@@ -1212,7 +1261,7 @@ impl Textures for Gpu {
         if let Err(e) = &r {
             eprintln!("mesh {e}");
         }
-        self.mesh_names.insert(name.to_string(), r.clone());
+        self.mesh_names.insert(full.to_string(), r.clone());
         r
     }
 

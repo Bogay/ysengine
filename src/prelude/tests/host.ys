@@ -1,0 +1,43 @@
+# Tests for 88-host.ys.
+
+host-test-in =:: {"games": {"edit": {"status": "playing", "tick": 7, "config": {"width": 400, "height": 200}, "state": {"a": 1}}, "bad": {"status": "error", "tick": 0, "config": {}, "error": "boom"}}}
+
+host-test-cfg =:: {"width": 400, "height": 200}
+host-test-vp =: host-viewport("edit" [0 0 200 200])
+host-test-zoom =: host-viewport("edit" [0 0 200 200] {"camera" {"zoom" 2 "x" 100 "y" 0}})
+
+=>: check(
+  expect("open" host-open("edit" "games/tumble") {"game" "open" "id" "edit" "dir" "games/tumble"})
+  expect("open with scenes" host-open("edit" "games/t" {"scenes" {"a" {}}})
+    {"game" "open" "id" "edit" "dir" "games/t" "scenes" {"a" {}}})
+  expect("restart" host-restart("edit") {"game" "restart" "id" "edit"})
+  expect("play" host-play("edit") {"game" "play" "id" "edit"})
+  expect("pause" host-pause("edit") {"game" "pause" "id" "edit"})
+  expect("step" host-step("edit") {"game" "step" "id" "edit" "ticks" 1})
+  expect("step 5" host-step("edit" 5) {"game" "step" "id" "edit" "ticks" 5})
+  expect("keep" host-keep("edit" "play") {"game" "keep" "id" "edit" "as" "play"})
+  expect("recall" host-recall("edit") {"game" "recall" "id" "edit" "as" "kept"})
+  expect("state" host-state("edit") {"game" "state" "id" "edit"})
+  expect("set-state" host-set-state("edit" {"x" 1}) {"game" "set-state" "id" "edit" "state" {"x" 1}})
+  expect("scene-edit" host-scene-edit("edit" {"scenes" {}}) {"game" "scene-edit" "id" "edit" "edit" {"scenes" {}}})
+  expect("close" host-close("edit") {"game" "close" "id" "edit"})
+  expect("status" get(host-status(host-test-in "edit") "tick") 7)
+  expect("status unknown" host-status(host-test-in "nope") nil)
+  expect("status no games" host-status({} "edit") nil)
+  expect("playing?" host-playing?(host-test-in "edit") true)
+  expect("playing? not" host-playing?(host-test-in "bad") false)
+  expect("error" host-error(host-test-in "bad") "boom")
+  expect("tick" host-tick(host-test-in "edit") 7)
+  expect("tick unknown" host-tick(host-test-in "nope") 0)
+  expect("config" host-config(host-test-in "edit") {"width" 400 "height" 200})
+  expect("state-of" host-state-of(host-test-in "edit") {"a" 1})
+  expect("viewport" host-test-vp {"viewport" "edit" "rect" [0 0 200 200]})
+  expect("viewport opts" host-viewport("edit" [0 0 1 1] {"input" true}) {"viewport" "edit" "rect" [0 0 1 1] "input" true})
+  expect("pick-at" host-pick-at("edit" 3 4 "t") {"pick" [3 4] "tag" "t" "viewport" "edit"})
+  near("to-game fit" host-to-game(host-test-vp host-test-cfg [100 100]) [200 100])
+  near("to-game corner" host-to-game(host-test-vp host-test-cfg [0 50]) [0 0])
+  near("from-game" host-from-game(host-test-vp host-test-cfg [400 200]) [200 150])
+  near("to-game zoomed" host-to-game(host-test-zoom host-test-cfg [100 100]) [300 100])
+  near("from-game zoomed" host-from-game(host-test-zoom host-test-cfg [350 100]) [150 100])
+  near("stretch" host-to-game(host-test-vp {"width" 400 "height" 200 "scale" "stretch"} [100 100]) [200 100])
+  near("integer" host-from-game(host-viewport("e" [0 0 900 500]) {"width" 400 "height" 200 "scale" "integer"} [400 200]) [850 450]))
