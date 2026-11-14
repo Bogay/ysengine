@@ -72,6 +72,11 @@ defn host-state-of(in id): get(host-status(in id) "state")
 defn host-viewport(id rect opts={}):
   merge: opts hash-map("viewport" id "rect" rect)
 
+# The name its asset `name` (a sprite sheet, a tilemap's sheet) has in your
+# own draw commands, for palettes and thumbnails of its art:
+#   {"sprite" host-asset("edit" "tiles") "region" "wall" "x" 0 "y" 0}
+defn host-asset(id name): str(id ":" name)
+
 # A pick among its draw ids, at a point of this game's canvas.
 defn host-pick-at(id x y tag="pick"):
   hash-map("pick" vector(x y) "tag" tag "viewport" id)
