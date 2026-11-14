@@ -26,7 +26,8 @@ impl Assets for PathBuf {
 
 /// The game's assets plus the folders of the games it hosts: a name made
 /// with `draw::scope_prefix(id)` reads from game `id`'s assets (see
-/// `Gpu::mount`).
+/// `Gpu::mount`), or, for a game not mounted, goes to the game's own reader
+/// as it is.
 struct Mounts {
     own: Box<dyn Assets>,
     hosted: HashMap<String, Box<dyn Assets>>,
@@ -35,9 +36,11 @@ struct Mounts {
 impl Assets for Mounts {
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
         match draw::unscope(file) {
-            Some((id, file)) => match self.hosted.get_mut(id) {
-                Some(a) => a.read(file),
-                None => Err(format!("no hosted game {id:?}")),
+            Some((id, bare)) => match self.hosted.get_mut(id) {
+                Some(a) => a.read(bare),
+                // Not mounted: the game's own reader gets the scoped name
+                // (the browser's page fetches it from the hosted game).
+                None => self.own.read(file),
             },
             None => self.own.read(file),
         }

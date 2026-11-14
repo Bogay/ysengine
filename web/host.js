@@ -1,0 +1,452 @@
+// Hosted games in the browser: the same contract as src/host.rs. A game's
+// `game` effects open other games, each in a second Web Worker with its own
+// ys.wasm (one YS namespace per runtime, so the games' names can't clash),
+// and its `viewport` draw commands show them. Hosted games advance inside
+// the hosting game's updates by its dt, so they behave the same as on the
+// desktop. The renderer gets their views directly (Renderer.setHosted); the
+// hosting game's YS never sees their draw commands.
+
+import { Ys } from './ys.js';
+
+const MAX_STEPS = 5;
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+const SCENE_KINDS = ['scenes', 'prefabs'];
+
+// --- the viewport's geometry: the same as src/draw.rs ---
+
+export const applyXf = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+export const compose = (o, i) => [
+  o[0] * i[0] + o[2] * i[1], o[1] * i[0] + o[3] * i[1],
+  o[0] * i[2] + o[2] * i[3], o[1] * i[2] + o[3] * i[3],
+  o[0] * i[4] + o[2] * i[5] + o[4], o[1] * i[4] + o[3] * i[5] + o[5],
+];
+
+export function invert(m) {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(det) < 1e-12) return null;
+  const [a, b, c, d] = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+}
+
+export function groupTransform(cmd) {
+  const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
+  const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
+  const rot = cmd.rot ?? 0;
+  const [s, c] = [Math.sin(rot), Math.cos(rot)];
+  const [a, b, cc, d] = [c * sx, s * sx, -s * sy, c * sy];
+  const [tx, ty] = [(cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy];
+  return [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)];
+}
+
+/** draw::viewport_transform: a hosted game's canvas (size [w h], config
+ *  scale) fitted into rect, then the camera {x y zoom}. */
+export function viewportTransform([x, y, w, h], [gw0, gh0], scale, camera) {
+  const gw = Math.max(1, gw0), gh = Math.max(1, gh0);
+  const fit = Math.min(w / gw, h / gh);
+  let sx = fit, sy = fit;
+  if (scale === 'stretch') { sx = w / gw; sy = h / gh; }
+  else if (['integer', 'pixel', 'pixel-perfect'].includes(scale) && fit >= 1) sx = sy = Math.floor(fit);
+  const num = (k, d) => (typeof camera?.[k] === 'number' ? camera[k] : d);
+  const z = num('zoom', 1);
+  const zoom = z > 0 ? z : 1;
+  const [px, py] = [num('x', 0), num('y', 0)];
+  const [cx, cy] = [x + w / 2, y + h / 2];
+  const [a, d] = [zoom * sx, zoom * sy];
+  return [a, 0, 0, d, cx - a * (gw / 2 + px), cy - d * (gh / 2 + py)];
+}
+
+/** draw::viewports: where a view's viewport commands land. `hosted` maps
+ *  an id to {size, scale}. */
+export function viewports(view, hosted) {
+  const out = [];
+  const walk = (cmds, xf) => {
+    for (const c of cmds) {
+      if (!c || typeof c !== 'object') continue;
+      if (Array.isArray(c.group)) walk(c.group, compose(xf, groupTransform(c)));
+      else if (typeof c.viewport === 'string') {
+        const g = hosted.get(c.viewport);
+        if (!g || !Array.isArray(c.rect) || c.rect.length !== 4) continue;
+        const m = viewportTransform(c.rect, g.size, g.scale, c.camera);
+        out.push({ id: c.viewport, rect: c.rect, outer: xf, game: compose(xf, m), input: c.input === true });
+      }
+    }
+  };
+  walk(view, IDENTITY);
+  return out;
+}
+
+export function placementContains(p, pt) {
+  const inv = invert(p.outer);
+  if (!inv) return false;
+  const [x, y] = applyXf(inv, pt);
+  const [rx, ry, rw, rh] = p.rect;
+  return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+}
+
+export function toGame(p, pt) {
+  const inv = invert(p.game);
+  return inv ? applyXf(inv, pt) : pt;
+}
+
+// --- input routing: the same as src/host.rs ---
+
+export function routed(input, place) {
+  if (!place) return {};
+  const out = {};
+  for (const k of ['keys', 'pressed', 'released', 'repeated', 'text', 'paste', 'pads']) {
+    if (k in input) out[k] = structuredClone(input[k]);
+  }
+  const m = input.mouse ?? {};
+  const at = [m.x ?? 0, m.y ?? 0];
+  const [gx, gy] = toGame(place, at);
+  const mouse = { x: gx, y: gy };
+  if (placementContains(place, at)) {
+    for (const k of ['down', 'pressed', 'released', 'wheel', 'wheel-x', 'clicks']) if (k in m) mouse[k] = m[k];
+  } else {
+    for (const k of ['keys', 'pressed', 'released', 'repeated']) {
+      const set = out[k];
+      if (set && typeof set === 'object') for (const name of Object.keys(set)) if (name.startsWith('mouse-')) delete set[name];
+    }
+  }
+  out.mouse = mouse;
+  return out;
+}
+
+export function withoutEdges(input) {
+  const i = structuredClone(input);
+  for (const k of ['pressed', 'released', 'repeated']) i[k] = {};
+  i.text = '';
+  delete i.paste;
+  if (i.mouse) {
+    for (const k of ['pressed', 'released']) if (k in i.mouse) i.mouse[k] = false;
+    for (const k of ['wheel', 'wheel-x', 'clicks']) if (k in i.mouse) i.mouse[k] = 0;
+  }
+  return i;
+}
+
+export function hasEdge(input) {
+  const nonempty = (k) => input[k] && typeof input[k] === 'object' && Object.keys(input[k]).length > 0;
+  return nonempty('pressed') || nonempty('repeated') || (typeof input.text === 'string' && input.text !== '');
+}
+
+/** main.rs fill_input: give a partial input the shape of a live one. */
+export function fillInput(input, dt, tick) {
+  input.dt ??= dt;
+  input.tick = tick;
+  for (const k of ['keys', 'pressed', 'released', 'repeated']) input[k] ??= {};
+  input.mouse ??= {};
+  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0], ['clicks', 0]]) {
+    input.mouse[k] ??= v;
+  }
+  input.text ??= '';
+  input.pads ??= [];
+  return input;
+}
+
+/** scenes::merge_edits: a newer scene edit over an older one. */
+function mergeEdits(older, newer) {
+  for (const k of SCENE_KINDS) older[k] = { ...(older[k] ?? {}), ...(newer?.[k] ?? {}) };
+  return older;
+}
+
+/** What a hosted game's sprites, atlases and fonts are called inside the
+ *  renderer: draw::scope_prefix. */
+export const scopePrefix = (id) => `\u0001${id}\u0001`;
+
+/** Split a scoped asset name into [id, file], or null. */
+export function unscope(name) {
+  if (!name.startsWith('\u0001')) return null;
+  const i = name.indexOf('\u0001', 1);
+  return i < 0 ? null : [name.slice(1, i), name.slice(i + 1)];
+}
+
+// --- the hosted games ---
+
+class HostedGame {
+  constructor(hosts, id, dir) {
+    Object.assign(this, { hosts, id, dir });
+    this.game = null;          // a headless engine.js Game in its own worker
+    this.error = null;
+    this.playing = false;
+    this.acc = 0;
+    this.state = undefined;    // the answer to a state request
+    this.sceneEdit = null;
+    this.kept = new Map();     // name -> {id, tick, physics}
+    this.version = 0;          // bumps when the view changes
+  }
+
+  get tick() { return this.game?.tick ?? 0; }
+  get config() { return this.game?.hasConfig ? this.game.config : {}; }
+  get rate() { return this.game?.config['tick-rate'] ?? 60; }
+  get problem() { return this.error ?? this.game?.error ?? null; }
+
+  async open(effect) {
+    const parent = this.hosts.parent;
+    const { Game } = await import('./engine.js');
+    const gameUrl = new URL(`${this.dir.replace(/\/*$/, '')}/`, parent.rootUrl);
+    let ys;
+    try {
+      ys = new Ys(parent.ys.wasmUrl);
+    } catch (e) {
+      this.error = `starting the hosted game: ${e.message}`;
+      return;
+    }
+    ys.onStderr = (t) => console.warn(`[ys ${this.id}]`, t);
+    this.game = new Game({
+      ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
+      name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
+    });
+    this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
+    this.game.muted = this.hosts.mute;
+    this.game.onAsset = () => parent.render();
+    this.setOverrides(effect, {});
+    try {
+      await this.game.init();
+      const r = await fetch(new URL('main.ys', gameUrl));
+      if (!r.ok) throw new Error(`no game at ${this.dir} (main.ys: HTTP ${r.status})`);
+      await this.game.loadNow(await r.text(), { keepState: false });
+    } catch (e) {
+      this.error = e.message ?? String(e);
+    }
+    this.changed();
+  }
+
+  setOverrides(effect, old) {
+    const out = { scenes: {}, prefabs: {} };
+    for (const k of SCENE_KINDS) {
+      const v = effect[k];
+      if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
+      else if (v == null && old?.[k]) out[k] = old[k];
+    }
+    this.game.sceneOverrides = out;
+  }
+
+  changed() { this.version++; this.hosts.dirty = true; }
+
+  async update(inputs) {
+    const g = this.game;
+    if (!g) return;
+    const dt = g.config['tick-rate'] ? 1 / g.config['tick-rate'] : 0;
+    for (const input of inputs) {
+      if (g.error || !g.hasState) break;
+      await g.hostedUpdate(fillInput(input, dt, g.tick));
+    }
+    this.changed();
+  }
+
+  status() {
+    const problem = this.problem;
+    const s = { status: problem ? 'error' : this.playing ? 'playing' : 'paused', tick: this.tick, config: this.config };
+    if (problem) s.error = problem;
+    if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
+    return s;
+  }
+
+  /** For Renderer.setHosted and the Canvas 2D viewport. */
+  hostedView() {
+    const c = this.game?.config ?? {};
+    return {
+      view: this.game?.view ?? [], size: [c.width ?? 800, c.height ?? 600],
+      scale: typeof c.scale === 'string' ? c.scale : 'fit',
+      background: c.background ?? [0.2478, 0.2478, 0.3133, 1], error: this.problem,
+    };
+  }
+
+  close() {
+    const g = this.game;
+    this.game = null;
+    this.playing = false;
+    if (!g) return;
+    g.ys.stop('hosted game closed');
+    g.audio?.close();
+    g.physics?.free?.();
+    for (const k of this.kept.values()) k.physics?.free?.();
+    this.kept.clear();
+  }
+}
+
+export class Hosts {
+  constructor(parent) {
+    this.parent = parent;          // the hosting engine.js Game
+    this.games = new Map();
+    this.used = false;
+    this.dirty = false;
+    this.mute = false;
+    this.sent = new Map();         // id -> version given to the renderer
+  }
+
+  /** Close every hosted game (the page is switching to another game). */
+  closeAll() {
+    for (const h of this.games.values()) h.close();
+    this.games.clear();
+  }
+
+  status() {
+    return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
+  }
+
+  /** {id: {size, scale}} for viewports(). */
+  shapes() {
+    return new Map([...this.games].map(([id, h]) => {
+      const v = h.hostedView();
+      return [id, { size: v.size, scale: v.scale }];
+    }));
+  }
+
+  async effect(e) {
+    this.used = true;
+    const id = e.id;
+    if (typeof id !== 'string') { this.parent.log(`[host] a game effect needs an id: ${JSON.stringify(e)}`); return; }
+    if (e.game === 'open') {
+      this.games.get(id)?.close();
+      const rel = typeof e.dir === 'string' ? e.dir : '';
+      const h = new HostedGame(this, id, rel);
+      this.games.set(id, h);
+      this.dirty = true;
+      if (!rel || rel.startsWith('/') || /^[a-z]+:/i.test(rel) || rel.split('/').includes('..')) {
+        h.error = `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;
+        return;
+      }
+      await h.open(e);
+      return;
+    }
+    const h = this.games.get(id);
+    if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
+    const g = h.game;
+    this.dirty = true;
+    switch (e.game) {
+      case 'restart':
+        if (!g) break;
+        if (g.ys.dead) {
+          // Its runtime crashed: start it again in a new worker, with the
+          // same overrides unless new ones came.
+          const fresh = new HostedGame(this, id, h.dir);
+          fresh.playing = h.playing;
+          this.games.set(id, fresh);
+          const old = g.sceneOverrides ?? {};
+          h.close();
+          await fresh.open({ ...e, scenes: e.scenes ?? old.scenes, prefabs: e.prefabs ?? old.prefabs });
+          break;
+        }
+        h.setOverrides(e, g.sceneOverrides);
+        h.acc = 0; h.sceneEdit = null;
+        g.error = null;
+        await g.startNow(g.seed);
+        h.changed();
+        break;
+      case 'play': h.playing = !!g && !h.error; break;
+      case 'pause': h.playing = false; h.acc = 0; break;
+      case 'step': {
+        const n = Math.min(10000, Math.max(0, Math.trunc(e.ticks ?? 1)));
+        const dt = h.rate ? 1 / h.rate : 0;
+        const inputs = Array.from({ length: n }, () => ({ dt }));
+        if (inputs.length && h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
+        await h.update(inputs);
+        break;
+      }
+      case 'keep': {
+        if (!g?.hasState) break;
+        const name = keyName(e.as);
+        const old = h.kept.get(name);
+        const kid = old?.id ?? 2 ** 40 + h.kept.size + 1;
+        const r = await g.ys.call('engine-keep', kid, null, null);
+        if (r.error) this.parent.log(`[host] keep: ${r.error}`);
+        else {
+          old?.physics?.free?.();
+          h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null });
+        }
+        break;
+      }
+      case 'recall': {
+        const k = h.kept.get(keyName(e.as));
+        if (!g || !k) { this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`); break; }
+        h.acc = 0;
+        g.tick = k.tick;
+        g.picks = [];
+        g.physics?.free?.();
+        g.physics = k.physics ? k.physics.copy() : null;
+        await g.step('engine-recall', [k.id], 'view');
+        h.changed();
+        break;
+      }
+      case 'state':
+        h.state = g ? await g.getState() : null;
+        break;
+      case 'set-state':
+        if (g) { await g.step('engine-set-state', [e.state ?? null], 'view'); h.changed(); }
+        break;
+      case 'scene-edit':
+        h.sceneEdit = mergeEdits(h.sceneEdit ?? {}, e.edit);
+        break;
+      case 'close':
+        h.close();
+        this.games.delete(id);
+        break;
+      default:
+        this.parent.log(`[host] unknown game effect "${e.game}"`);
+    }
+  }
+
+  /** Advance the playing games by one update of the host (see
+   *  Hosts::advance in src/host.rs). pick(id, picks) answers a game's own picks. */
+  async advance(input, dt, places, pick) {
+    for (const [id, h] of this.games) {
+      const g = h.game;
+      if (!h.playing || !g || h.problem) continue;
+      const rate = h.rate;
+      const place = [...places].reverse().find((p) => p.id === id && p.input);
+      const first = routed(input, place);
+      const inputs = [];
+      if (rate === 0) {
+        if (hasEdge(first) || h.sceneEdit || g.picks.length) inputs.push(first);
+      } else {
+        const hdt = 1 / rate;
+        h.acc += dt;
+        while (h.acc + 1e-9 >= hdt && inputs.length < MAX_STEPS) {
+          h.acc -= hdt;
+          const i = inputs.length ? withoutEdges(first) : structuredClone(first);
+          i.dt = hdt;
+          inputs.push(i);
+        }
+        if (inputs.length === MAX_STEPS) h.acc = 0;
+      }
+      if (!inputs.length) continue;
+      if (h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
+      if (g.picks.length) { inputs[0].picks = pick(id, g.picks); g.picks = []; }
+      await h.update(inputs);
+    }
+  }
+
+  /** Give the wgpu renderer the views that changed. */
+  syncRenderer(renderer) {
+    for (const [id, h] of this.games) {
+      if (this.sent.get(id) === h.version) continue;
+      renderer.setHosted(id, JSON.stringify(h.hostedView()));
+      this.sent.set(id, h.version);
+    }
+    for (const id of [...this.sent.keys()]) {
+      if (!this.games.has(id)) { renderer.setHosted(id, 'null'); this.sent.delete(id); }
+    }
+  }
+
+  /** The host's shaders with every hosted game's, under scoped names. */
+  shaders(own) {
+    const out = { ...(own ?? {}) };
+    for (const [id, h] of this.games) {
+      for (const [k, v] of Object.entries(h.game?.shaders ?? {})) out[`${scopePrefix(id)}${k}`] = v;
+    }
+    return out;
+  }
+
+  /** The URL of a hosted game's asset (a scoped name), or null. */
+  assetUrl(scoped) {
+    const u = unscope(scoped);
+    const g = u && this.games.get(u[0])?.game;
+    return g ? new URL(`assets/${u[1]}`, g.gameUrl) : null;
+  }
+}
+
+function keyName(v) {
+  return v == null ? 'kept' : typeof v === 'string' ? v : JSON.stringify(v);
+}

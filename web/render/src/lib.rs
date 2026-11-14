@@ -214,6 +214,39 @@ impl Renderer {
         self.gpu.pick(&view, (width.max(1), height.max(1)), &picks).to_string()
     }
 
+    /// Show hosted game `id` in `viewport` commands (src/host.rs): `json`
+    /// is `{"view" [...], "size" [w h], "scale" s, "background" c, "error"
+    /// e}`, or null to forget the game. Its assets are asked for by
+    /// `takeWanted` with their names scoped (`\u{1}id\u{1}file`).
+    #[wasm_bindgen(js_name = setHosted)]
+    pub fn set_hosted(&mut self, id: &str, json: &str) {
+        let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+        if v.is_null() {
+            self.gpu.hosted.remove(id);
+            return;
+        }
+        let num = |i: usize| v["size"].get(i).and_then(Value::as_u64).unwrap_or(1) as u32;
+        let game = draw::HostedView {
+            view: v.get("view").and_then(Value::as_array).cloned().unwrap_or_default(),
+            size: (num(0), num(1)),
+            scale: v.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
+            background: v.get("background").cloned().unwrap_or(Value::Null),
+            error: v.get("error").and_then(Value::as_str).map(str::to_string),
+        };
+        self.gpu.hosted.insert(id.to_string(), std::sync::Arc::new(game));
+    }
+
+    /// Answer a hosted game's own `pick` effects (JSON list) against its
+    /// view, as JSON `{tag: [id ...]}`.
+    #[wasm_bindgen(js_name = pickHosted)]
+    pub fn pick_hosted(&mut self, id: &str, picks: &str) -> String {
+        let picks: Vec<Value> = match serde_json::from_str(picks) {
+            Ok(Value::Array(a)) => a,
+            _ => Vec::new(),
+        };
+        self.gpu.pick_hosted(id, &picks).to_string()
+    }
+
     /// Draw a view (a JSON list of draw commands) at the logical size
     /// `width` x `height` into a `target_width` x `target_height` drawing
     /// buffer (the canvas in device pixels, so text, shapes and shaders are
@@ -266,7 +299,11 @@ impl Renderer {
         // Not problems yet: the page is fetching those files and draws again.
         let files = self.files.0.borrow();
         problems.retain(|p| {
-            !files.wanted.iter().any(|f| p.contains(f.as_str()) || p.contains(f.rsplit_once('.').map_or(f.as_str(), |x| x.0)))
+            !files.wanted.iter().any(|f| {
+                // A hosted game's file is asked for by its scoped name.
+                let f = draw::unscope(f).map_or(f.as_str(), |x| x.1);
+                p.contains(f) || p.contains(f.rsplit_once('.').map_or(f, |x| x.0))
+            })
         });
         Ok(problems)
     }

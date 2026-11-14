@@ -7,6 +7,7 @@
 
 import { GameAudio } from './audio.js';
 import * as net from './net.js';
+import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { MemoryFolder, ServerFolder } from './fs.js';
 import { toJson, toYaml } from './yaml-out.js';
@@ -102,15 +103,22 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null }) {
-    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer });
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null }) {
+    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
+    // Where a hosted game's `dir` starts from (web/host.js): the folder
+    // holding games/, like the desktop's current directory.
+    this.rootUrl = rootUrl ?? new URL('../../', gameUrl);
+    this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
+    this.gameFx = [];               // game effects not carried out yet
+    this.sceneOverrides = null;     // a hosted game's scenes from its editor
+    this.memorySaves = {};          // a hosted game's saves (never stored)
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
     // size scaled up by the browser. "auto" picks the screen's unless the
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
     this.scenes = { scenes: {}, prefabs: {} };   // see loadScenes
-    this.ctx = renderer ? null : canvas.getContext('2d');
+    this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
@@ -284,14 +292,23 @@ export class Game {
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else {
       this.config = { ...this.config, ...cfg.data };
+      this.hasConfig = true;
       this.configRate = this.config['tick-rate'];
       // A tick-rate effect outlasts a reload, as on the desktop.
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
     }
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
     const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
+    this.shaders = sh.data ?? {};
+    this.sentShaders = null;
+    if (this.headless) {
+      // A hosted game: its host's renderer draws it (see web/host.js).
+      if (!this.error) await this.loadFonts();
+      if (!this.error) await (keepState && this.hasState ? this.step('engine-redraw', [], 'view') : this.startNow());
+      return !this.error;
+    }
     if (this.renderer) {
-      for (const p of this.renderer.setShaders(JSON.stringify(sh.data ?? {}))) this.log(p);
+      this.syncShaders();
     } else if (shaders) {
       this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
@@ -318,8 +335,9 @@ export class Game {
     const env = {
       seed: seed % 2147483648, width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
-      saves: this.net ? {} : this.saves(), data: this.data,
-      scenes: this.scenes.scenes, prefabs: this.scenes.prefabs,
+      saves: this.net || this.headless ? {} : this.saves(), data: this.data,
+      scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
+      prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
@@ -378,24 +396,28 @@ export class Game {
       else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
+      else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
     }
   }
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx && !this.quiet) this.audio.sound(fx);
-    if ('music' in fx) this.audio.music(fx);
-    if ('title' in fx) document.title = fx.title;
-    if ('save' in fx) this.save(fx);
-    if ('quit' in fx) { this.running = false; this.log('quit'); }
-    if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
-    if ('lobby' in fx) this.lobbyEffect(fx);
+    if ('sound' in fx && !this.quiet && !this.muted) this.audio.sound(fx);
+    if ('music' in fx && !this.muted) this.audio.music(fx);
     if ('tick-rate' in fx) {
       const n = fx['tick-rate'];
       if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
       else this.log(`tick-rate wants a whole number from 0 to 1000: ${JSON.stringify(fx)}`);
     }
+    // A hosted game can't retitle, save to, quit or fullscreen its host's
+    // page, or change its clipboard or cursor.
+    if (this.headless) return;
+    if ('title' in fx) document.title = fx.title;
+    if ('save' in fx) this.save(fx);
+    if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
+    if ('lobby' in fx) this.lobbyEffect(fx);
     if ('copy' in fx) {
       const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
@@ -565,6 +587,7 @@ export class Game {
     this.picks = [];
     if (this.renderer) {
       const { width, height } = this.logical();
+      if (this.hosts.used) this.hosts.syncRenderer(this.renderer);
       try {
         input.picks = JSON.parse(this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
         return;
@@ -572,7 +595,19 @@ export class Game {
         this.log(`pick: ${e.message ?? e}`);
       }
     }
-    input.picks = answerPicks(this.idShapes(), picks);
+    // Canvas 2D: picks through a viewport ask the hosted game's own shapes.
+    const through = picks.filter((e) => typeof e.viewport === 'string');
+    input.picks = answerPicks(this.idShapes(), picks.filter((e) => typeof e.viewport !== 'string'));
+    if (!through.length) return;
+    const places = viewports(this.view, this.hosts.shapes());
+    for (const e of through) {
+      const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
+      const place = [...places].reverse().find((p) => p.id === e.viewport);
+      const g = this.hosts.games.get(e.viewport)?.game;
+      const at = Array.isArray(e.pick) && e.pick.length === 2 ? e.pick : null;
+      input.picks[tag] = place && g && at && placementContains(place, at)
+        ? answerPicks(g.idShapes(), [{ pick: toGame(place, at) }]).pick ?? [] : [];
+    }
   }
 
   /** Where fs effects work: the folder given to the constructor or to
@@ -623,6 +658,7 @@ export class Game {
   async update(dt) {
     if (this.error || !this.hasState) return;
     const input = this.takeInput(dt);
+    const places = await this.hostBefore(input);
     this.answerPicks(input);
     await this.answerFs(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
@@ -631,6 +667,62 @@ export class Game {
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+    await this.hostAfter(input, dt, places);
+  }
+
+  /** Before an update (main.rs host_before): carry out init's game
+   *  effects, put input.games in the input, and say where the view on
+   *  screen shows each hosted game. */
+  async hostBefore(input) {
+    if (this.gameFx.length && !this.net) {
+      const fx = this.gameFx;
+      this.gameFx = [];
+      for (const e of fx) await this.hosts.effect(e);
+    }
+    if (!this.hosts.used) return [];
+    input.games ??= this.hosts.status();
+    return viewports(this.view, this.hosts.shapes());
+  }
+
+  /** After it: its game effects, then the playing games advance by dt. */
+  async hostAfter(input, dt, places) {
+    const fx = this.gameFx;
+    this.gameFx = [];
+    if (fx.length && this.net) { this.log('[host] online games can\'t host games'); return; }
+    for (const e of fx) await this.hosts.effect(e);
+    if (!this.hosts.used) return;
+    await this.hosts.advance(input, dt, places, (id, picks) => this.pickHosted(id, picks));
+    if (this.renderer) this.syncShaders();
+  }
+
+  /** One update of a hosted game, on the input its host routed to it
+   *  (web/host.js; Game.update takes the page's input instead). */
+  async hostedUpdate(input) {
+    if (this.error || !this.hasState) return;
+    const report = this.physics?.tick(input.dt);
+    if (report) input.physics = JSON.parse(report);
+    await this.step('engine-tick', [input], 'update');
+    if (!this.error) this.tick++;
+  }
+
+  /** The renderer's shaders: this game's and its hosted games' (scoped). */
+  syncShaders() {
+    if (!this.renderer) return;
+    const all = this.hosts.used ? this.hosts.shaders(this.shaders) : this.shaders ?? {};
+    const json = JSON.stringify(all);
+    if (json === this.sentShaders) return;
+    this.sentShaders = json;
+    for (const p of this.renderer.setShaders(json)) this.log(p);
+  }
+
+  /** A hosted game's own picks, against its view (draw::pick_hosted). */
+  pickHosted(id, picks) {
+    if (this.renderer) {
+      this.hosts.syncRenderer(this.renderer);
+      try { return JSON.parse(this.renderer.pickHosted(id, JSON.stringify(picks))); } catch (e) { this.log(`pick: ${e.message ?? e}`); }
+    }
+    const g = this.hosts.games.get(id)?.game;
+    return g ? answerPicks(g.idShapes(), picks) : {};
   }
 
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
@@ -1036,7 +1128,7 @@ export class Game {
     let s = this.sprites.get(name);
     if (!s) {
       s = new Image();
-      s.onload = () => this.render();
+      s.onload = () => (this.onAsset ? this.onAsset() : this.render());
       s.src = new URL(`assets/${name}.png`, this.gameUrl).href;
       this.sprites.set(name, s);
     }
@@ -1061,7 +1153,7 @@ export class Game {
           return m;
         })
         .catch((e) => { this.log?.(`sprite ${name}: ${e.message}`); return e; })
-        .then((v) => { this.atlases.set(name, v); this.render(); });
+        .then((v) => { this.atlases.set(name, v); this.onAsset ? this.onAsset() : this.render(); });
     }
     const a = this.atlases.get(name);
     return a instanceof Map ? a : null;
@@ -1103,6 +1195,7 @@ export class Game {
   }
 
   render() {
+    if (this.headless) return;
     if (this.renderer) return this.renderGpu();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1126,6 +1219,7 @@ export class Game {
     let problems = [];
     try {
       const { width: lw, height: lh } = this.logical();
+      if (this.hosts.used) this.hosts.syncRenderer(renderer);
       problems = renderer.render(JSON.stringify(this.view), lw, lh, canvas.width, canvas.height,
         JSON.stringify(this.config.background ?? null), this.time(), this.error ?? this.netProblem() ?? undefined);
     } catch (e) {
@@ -1143,7 +1237,8 @@ export class Game {
     for (const file of renderer.takeWanted()) {
       if (this.fetching.has(file)) continue;
       this.fetching.add(file);
-      fetch(new URL(`assets/${file}`, this.gameUrl))
+      // A hosted game's asset (a scoped name) comes from its own folder.
+      fetch(this.hosts.assetUrl(file) ?? new URL(`assets/${file}`, this.gameUrl))
         .then(async (r) => (r.ok ? renderer.addFile(file, new Uint8Array(await r.arrayBuffer())) : renderer.addMissing(file)))
         .catch(() => renderer.addMissing(file))
         .finally(() => { this.fetching.delete(file); this.render(); });
@@ -1154,6 +1249,7 @@ export class Game {
   // group, a leaked save would make the group's restore pop the wrong state.
   draw(cmd) {
     if ('group' in cmd) return this.group(cmd);
+    if ('viewport' in cmd) return this.viewport(cmd);
     this.ctx.save();
     try { this.shape(cmd); } finally { this.ctx.restore(); }
   }
@@ -1278,6 +1374,46 @@ export class Game {
     ctx.restore();
   }
 
+  // A hosted game's last view in a rect, clipped to it (Builder::viewport in
+  // src/draw.rs). The hosted game draws with its own sprites and fonts.
+  viewport(cmd) {
+    const { ctx } = this;
+    const h = this.hosts.games.get(cmd.viewport);
+    if (!h || !Array.isArray(cmd.rect) || cmd.rect.length !== 4) return;
+    const v = h.hostedView();
+    const [x, y, w, hh] = cmd.rect;
+    const m = viewportTransform(cmd.rect, v.size, v.scale, cmd.camera);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, hh);
+    ctx.clip();
+    ctx.transform(...m);
+    ctx.fillStyle = cssColor(v.background, '#0d0d14');
+    ctx.fillRect(0, 0, v.size[0], v.size[1]);
+    const g = h.game;
+    if (g) {
+      const own = g.ctx;
+      g.ctx = ctx;
+      try {
+        for (const c of v.view) {
+          if (!c || typeof c !== 'object' || 'mesh' in c || 'camera3d' in c || 'light3d' in c || 'post' in c) continue;
+          try { g.draw(c); } catch { /* skip a bad command */ }
+        }
+      } finally { g.ctx = own; }
+    }
+    ctx.restore();
+    if (v.error) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(153,5,5,0.9)';
+      ctx.fillRect(x, y, w, 14);
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = 'white';
+      this.text(String(v.error).split('\n')[0].slice(0, Math.max(0, Math.floor((w - 8) / 8))), x + 4, y + 3, 1);
+      ctx.restore();
+    }
+  }
+
   // Same metrics as the 8x8 bitmap font in src/draw.rs: 8*size px per glyph.
   text(s, x, y, size, align) {
     const { ctx } = this;
@@ -1376,6 +1512,12 @@ export class Game {
         return clipHull(convexHull(cmd.group.flatMap((c) => top(c, mm, inner))), inner);
       }
       return cmd.group.flatMap((c) => top(c, mm, clip));
+    }
+    if (typeof cmd.viewport === 'string') {
+      // Its own id covers the rect, if the game is open (src/draw.rs).
+      if (!this.hosts.games.has(cmd.viewport) || !Array.isArray(cmd.rect)) return [];
+      const [x, y, w, h] = cmd.rect;
+      return box(x, y, w, h);
     }
     if (cmd.rect) {
       const [x, y, w, h] = cmd.rect;

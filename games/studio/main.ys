@@ -5,7 +5,7 @@
 # what the scene editor does with the game it edits.
 #
 # Run it from the repository's root (hosted games' folders are relative to
-# the current directory for now):
+# the current directory; under `gay-engine edit` they start from the edited folder):
 #   gay-engine run games/studio
 #
 # Tumble, on the left, starts paused: P plays or pauses it, S steps it, K

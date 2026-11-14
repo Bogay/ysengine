@@ -76,6 +76,7 @@ const ABOUT = {
   clipping: 'Group clip: a scrolling list cut to its panel and four 3D thumbnails, each with its own camera. Wheel or arrows scroll; hover to pick.',
   widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
   outliner: 'UI lists: drag shapes between folders, drag a colour onto the canvas, right click for a menu, Ctrl+Z/Ctrl+Y undo and redo.',
+  studio: 'Hosted games: Tumble, Sprites and Picking, each in its own worker. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
   dominoes: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.',
 };
@@ -92,7 +93,7 @@ addEventListener('resize', fit);
 document.addEventListener('fullscreenchange', fit);
 
 async function openGame(name) {
-  if (game) { game.running = false; game.audio.close(); }
+  if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
   $('about').textContent = ABOUT[name] || '';
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const gameUrl = new URL(`games/${name}/`, ROOT);
