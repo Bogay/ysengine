@@ -26,6 +26,7 @@ mod relay;
 mod wt;
 mod physics;
 mod save;
+mod scenes;
 mod testrun;
 mod ys;
 
@@ -421,6 +422,9 @@ impl App {
             self.last_lobby = l.snapshot();
             inp["lobby"] = self.last_lobby.clone();
         }
+        if let Some(edit) = self.game.take_scene_edit() {
+            inp["scene-edit"] = edit;
+        }
         inp
     }
 
@@ -475,7 +479,7 @@ impl App {
     /// for the input and the clock.
     fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
-            let mut head = json!({"seed": self.game.seed, "saves": self.game.saves.slots});
+            let mut head = json!({"seed": self.game.seed, "saves": self.game.saves.slots, "scenes": self.game.scenes.hash()});
             if !self.game.net.is_null() {
                 head["net"] = self.game.net.clone();
             }
@@ -493,6 +497,9 @@ impl App {
 
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
+            if self.game.poll_scenes() {
+                println!("[reload] scenes");
+            }
             if self.game.poll_reload() {
                 println!("[reload] main.ys");
                 self.audio.reload();
@@ -545,7 +552,7 @@ impl App {
         if rate == 0 {
             // Turn-based: one update per input event.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            if self.input.has_edge() || lobby_moved {
+            if self.input.has_edge() || lobby_moved || self.game.has_scene_edit() {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
@@ -882,8 +889,9 @@ impl ApplicationHandler for App {
 
 //--------------------------------------------------------------- recording
 
-/// Recording format (JSON lines): first line {"seed": N, "saves": {...}}, then
-/// one input per update. "saves" holds the save slots the game started with.
+/// Recording format (JSON lines): first line {"seed": N, "saves": {...},
+/// "scenes": "hash"}, then one input per update. "saves" holds the save slots
+/// the game started with, "scenes" a hash of its scene and prefab files.
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
 pub(crate) struct Recording {
@@ -891,6 +899,21 @@ pub(crate) struct Recording {
     pub saves: Saves,
     pub net: Value,
     pub inputs: VecDeque<Value>,
+    /// Hash of the scene and prefab files the recording started with (see
+    /// src/scenes.rs). Older recordings don't have one.
+    pub scenes: Option<String>,
+}
+
+impl Recording {
+    /// Say so when the game's scene files are not the ones recorded with:
+    /// the replay starts from today's files, so it may play out differently.
+    pub fn check_scenes(&self, game: &Game) {
+        if let Some(h) = &self.scenes {
+            if *h != game.scenes.hash() {
+                eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+            }
+        }
+    }
 }
 
 pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
@@ -907,7 +930,8 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
         }
     }
     let net = head.get("net").cloned().unwrap_or(Value::Null);
-    Ok(Recording { seed, saves, net, inputs })
+    let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
+    Ok(Recording { seed, saves, net, inputs, scenes })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -1007,10 +1031,13 @@ fn main() -> Result<()> {
 }
 
 fn run_window(args: Args) -> Result<()> {
+    let mut recording = None;
     let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
             let r = read_recording(p)?;
-            (r.seed, r.saves, r.net, Some(r.inputs))
+            let out = (r.seed, r.saves.clone(), r.net.clone(), Some(r.inputs.clone()));
+            recording = Some(r);
+            out
         }
         ("replay", None) => bail!("replay needs a recording file"),
         // Online games start from the slots of nobody's disk, so every
@@ -1020,6 +1047,9 @@ fn run_window(args: Args) -> Result<()> {
     };
     let start_saves = saves.slots.clone();
     let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
+    if let Some(r) = &recording {
+        r.check_scenes(&game);
+    }
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -1054,7 +1084,7 @@ fn run_window(args: Args) -> Result<()> {
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            let mut head = json!({"seed": seed, "saves": start_saves});
+            let mut head = json!({"seed": seed, "saves": start_saves, "scenes": game.scenes.hash()});
             if !game.net.is_null() {
                 head["net"] = game.net.clone();
             }
@@ -1119,11 +1149,9 @@ pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
 
 /// Headless: run the game on recorded (or empty) input and save PNG frames.
 fn shot(args: Args) -> Result<()> {
-    let (seed, mut saves, net_env, mut inputs) = match &args.input {
-        Some(p) => {
-            let r = read_recording(p)?;
-            (r.seed, r.saves, r.net, r.inputs)
-        }
+    let recording = args.input.as_deref().map(read_recording).transpose()?;
+    let (seed, mut saves, net_env, mut inputs) = match &recording {
+        Some(r) => (r.seed, r.saves.clone(), r.net.clone(), r.inputs.clone()),
         None => (args.seed.unwrap_or(1), Saves::default(), Value::Null, VecDeque::new()),
     };
     let seed = args.seed.unwrap_or(seed);
@@ -1132,6 +1160,9 @@ fn shot(args: Args) -> Result<()> {
     }
     let out = args.out.clone().context("shot needs --out FILE.png")?;
     let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
+    if let Some(r) = &recording {
+        r.check_scenes(&game);
+    }
     let mut audio = Audio::silent();
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;

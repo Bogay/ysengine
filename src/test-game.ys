@@ -3,7 +3,7 @@
 # engine-env and engine-test-dt are set by the test runner.
 
 # The state init returns for this seed (the env otherwise matches the engine's:
-# config size, data/*.json, and no save slots).
+# config size, data/*.json, scenes/ and prefabs/, and no save slots).
 defn test-init(seed): engine-split(init(assoc(engine-env "seed" seed))).0
 
 defn test-key-set(ks):
@@ -41,6 +41,19 @@ defn test-effects(s in): test-update(s in).1
 
 # The state after running every input in order.
 defn test-run(s inputs): reduce(test-step s inputs)
+
+# Scene files changed, the way the engine delivers it (input.scene-edit):
+# scene-edited(s edit), then update with input built from opts as test-input
+# builds it. Returns [new-state effects], the effects of both in order.
+#   test-edit-update(s {"scenes" {"level1" file}} {})
+defn test-edit-update(s edit opts):
+  hook =: resolve(quote(scene-edited))
+  a =: engine-split(if(hook hook(s edit) s))
+  b =: engine-split(update(a.0 assoc(test-input(opts) "scene-edit" edit)))
+  =>: vector(b.0 vec(concat(a.1 b.1)))
+
+# The state after a scene edit and one update with no keys held.
+defn test-edit(s edit): test-edit-update(s edit {}).0
 
 # The state after n ticks with no keys held.
 defn test-idle(s n): test-run(s repeat(n {}))

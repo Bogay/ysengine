@@ -7,6 +7,7 @@
 
 import { GameAudio } from './audio.js';
 import * as net from './net.js';
+import { load as loadYaml } from './vendor/js-yaml.mjs';
 
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
@@ -99,6 +100,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
+    this.scenes = { scenes: {}, prefabs: {} };   // see loadScenes
     this.ctx = renderer ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -132,7 +134,7 @@ export class Game {
   async init() {
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
-    await this.loadData();
+    await Promise.all([this.loadData(), this.loadScenes()]);
   }
 
   /** data/*.json, joined into one data.json by serve.py and build-artifact.sh. */
@@ -145,6 +147,38 @@ export class Game {
     } catch (e) {
       this.data = {};
       this.log(`data.json: ${e.message}`);
+    }
+  }
+
+  /**
+   * scenes/*.yaml and prefabs/*.yaml (src/scenes.rs), as one scenes.json:
+   * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
+   * serve.py and build-artifact.sh, parsed here.
+   */
+  async loadScenes() {
+    const none = { scenes: {}, prefabs: {} };
+    try {
+      const r = await fetch(new URL('scenes.json', this.gameUrl));
+      if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
+      const got = r.ok ? await r.json() : none;
+      if (!got.yaml) {
+        this.scenes = { ...none, ...got };
+        return;
+      }
+      const out = { scenes: {}, prefabs: {} };
+      for (const kind of ['scenes', 'prefabs']) {
+        for (const [name, text] of Object.entries(got.yaml[kind] ?? {})) {
+          try {
+            out[kind][name] = loadYaml(text) ?? null;
+          } catch (e) {
+            throw new Error(`${kind}/${name}.yaml: ${e.message}`);
+          }
+        }
+      }
+      this.scenes = out;
+    } catch (e) {
+      this.scenes = none;
+      this.log(`scenes.json: ${e.message}`);
     }
   }
 
@@ -237,6 +271,7 @@ export class Game {
       seed: seed % 2147483648, width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net ? {} : this.saves(), data: this.data,
+      scenes: this.scenes.scenes, prefabs: this.scenes.prefabs,
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;

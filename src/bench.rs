@@ -136,12 +136,12 @@ fn recording(dir: &Path) -> Result<(Recording, Option<String>)> {
             return Ok((crate::read_recording(&p)?, Some(name.to_string())));
         }
     }
-    Ok((Recording { seed: 1, saves: Saves::default(), net: Value::Null, inputs: VecDeque::new() }, None))
+    Ok((Recording { seed: 1, saves: Saves::default(), net: Value::Null, inputs: VecDeque::new(), scenes: None }, None))
 }
 
 /// One run of a game: returns (load ms, median tick ms).
 fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
-    let (Recording { seed, saves, net, mut inputs }, _) = recording(dir)?;
+    let (Recording { seed, saves, net, mut inputs, .. }, _) = recording(dir)?;
     let t = Instant::now();
     let mut game = Game::open_net(dir, seed, saves, net)?;
     let load = ms_since(t);
