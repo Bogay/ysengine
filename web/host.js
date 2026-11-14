@@ -94,7 +94,7 @@ export function toGame(p, pt) {
 export function routed(input, place) {
   if (!place) return {};
   const out = {};
-  for (const k of ['keys', 'pressed', 'released', 'repeated', 'text', 'pads']) {
+  for (const k of ['keys', 'pressed', 'released', 'repeated', 'text', 'paste', 'pads']) {
     if (k in input) out[k] = structuredClone(input[k]);
   }
   const m = input.mouse ?? {};
@@ -102,7 +102,7 @@ export function routed(input, place) {
   const [gx, gy] = toGame(place, at);
   const mouse = { x: gx, y: gy };
   if (placementContains(place, at)) {
-    for (const k of ['down', 'pressed', 'released', 'wheel', 'wheel-x']) if (k in m) mouse[k] = m[k];
+    for (const k of ['down', 'pressed', 'released', 'wheel', 'wheel-x', 'clicks']) if (k in m) mouse[k] = m[k];
   } else {
     for (const k of ['keys', 'pressed', 'released', 'repeated']) {
       const set = out[k];
@@ -117,9 +117,10 @@ export function withoutEdges(input) {
   const i = structuredClone(input);
   for (const k of ['pressed', 'released', 'repeated']) i[k] = {};
   i.text = '';
+  delete i.paste;
   if (i.mouse) {
     for (const k of ['pressed', 'released']) if (k in i.mouse) i.mouse[k] = false;
-    for (const k of ['wheel', 'wheel-x']) if (k in i.mouse) i.mouse[k] = 0;
+    for (const k of ['wheel', 'wheel-x', 'clicks']) if (k in i.mouse) i.mouse[k] = 0;
   }
   return i;
 }
@@ -135,7 +136,7 @@ export function fillInput(input, dt, tick) {
   input.tick = tick;
   for (const k of ['keys', 'pressed', 'released', 'repeated']) input[k] ??= {};
   input.mouse ??= {};
-  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0]]) {
+  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0], ['clicks', 0]]) {
     input.mouse[k] ??= v;
   }
   input.text ??= '';
