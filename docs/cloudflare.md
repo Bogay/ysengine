@@ -253,8 +253,10 @@ locally.
 
 ## Limits
 
-- **WebSocket only.** Workers can't accept WebTransport, so a future
-  WebTransport transport would need another relay for players who use it.
+- **WebSocket only.** Workers can't accept WebTransport, so this relay offers
+  none, and its players stall on lost packets as WebSockets do. For
+  WebTransport (inputs as datagrams), host `gay-engine serve`; see
+  [WebTransport](multiplayer.md#webtransport).
 - **No authoritative server.** The relay only forwards inputs. A server that runs
   the game itself (to hide information or stop cheating) would need the YS
   runtime and the engine's game loop inside the Worker, which this does not do.

@@ -104,6 +104,10 @@
 //! (relay/cloudflare) shares. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
 //! here, and which tick may run next).
+//!
+//! A relay may also offer WebTransport in `welcome`; the client then sends
+//! inputs as datagrams too, so a lost packet does not stall the game. That
+//! is all inside `Client` (see src/wt.rs).
 
 use crate::auth::{self, Account};
 use crate::relay::{self, Gate, Hello};
@@ -113,9 +117,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
+use crate::wt::{WtClient, WtRelay};
 
 pub use crate::relay::{canon, encode, DEFAULT_DELAY, VERSION};
 /// Turn-based games (tick-rate 0) exchange input at this rate, and update
@@ -417,19 +423,46 @@ pub enum Event {
 
 /// A connection to the relay. A background thread owns the socket; the game
 /// loop sends and receives through channels and never blocks on the network.
+/// When the relay offers WebTransport (in `welcome`), inputs also go out as
+/// datagrams (see src/wt.rs); nothing else changes for the caller.
 pub struct Client {
     tx: Sender<Value>,
     rx: Receiver<Event>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    datagrams: Arc<AtomicBool>,
+}
+
+/// How a client uses the relay's transports.
+#[derive(Clone, Copy)]
+pub struct Transports {
+    /// Take the relay's WebTransport offer (off with GAY_NO_WEBTRANSPORT=1).
+    pub webtransport: bool,
+    /// Also send inputs over the WebSocket once datagrams flow. Always on,
+    /// except in tests that check the datagrams alone get through.
+    pub ws_inputs: bool,
+}
+
+impl Default for Transports {
+    fn default() -> Transports {
+        let off = std::env::var("GAY_NO_WEBTRANSPORT").is_ok_and(|v| !v.is_empty() && v != "0");
+        Transports { webtransport: !off, ws_inputs: true }
+    }
 }
 
 impl Client {
     /// Connect, waiting for the handshake.
     pub fn connect(url: &str) -> Result<Client> {
+        Client::connect_with(url, Transports::default())
+    }
+
+    pub fn connect_with(url: &str, how: Transports) -> Result<Client> {
         let socket = dial(url)?;
         let (tx, out_rx) = channel::<Value>();
         let (in_tx, rx) = channel::<Event>();
-        std::thread::spawn(move || pump(socket, out_rx, in_tx));
-        Ok(Client { tx, rx })
+        let datagrams = Arc::new(AtomicBool::new(false));
+        let link = Link::new(url, &socket, how, datagrams.clone());
+        std::thread::spawn(move || pump(socket, out_rx, in_tx, link));
+        Ok(Client { tx, rx, datagrams })
     }
 
     /// Connect in the background, so a running game never waits for the
@@ -438,14 +471,19 @@ impl Client {
     pub fn open(url: &str) -> Client {
         let (tx, out_rx) = channel::<Value>();
         let (in_tx, rx) = channel::<Event>();
+        let datagrams = Arc::new(AtomicBool::new(false));
+        let up = datagrams.clone();
         let url = url.to_string();
         std::thread::spawn(move || match dial(&url) {
-            Ok(socket) => pump(socket, out_rx, in_tx),
+            Ok(socket) => {
+                let link = Link::new(&url, &socket, Transports::default(), up);
+                pump(socket, out_rx, in_tx, link)
+            }
             Err(e) => {
                 let _ = in_tx.send(Event::Closed(format!("{e:#}")));
             }
         });
-        Client { tx, rx }
+        Client { tx, rx, datagrams }
     }
 
     pub fn send(&self, msg: Value) {
@@ -465,9 +503,23 @@ impl Client {
     pub fn wait(&self) -> Event {
         self.rx.recv().unwrap_or_else(|_| Event::Closed("connection closed".into()))
     }
+
+    /// Inputs also travel as WebTransport datagrams.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn datagrams(&self) -> bool {
+        self.datagrams.load(Ordering::Relaxed)
+    }
 }
 
 type ClientSocket = WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
+
+fn tcp_of(socket: &ClientSocket) -> Option<&TcpStream> {
+    match socket.get_ref() {
+        tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
+        tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(s.get_ref()),
+        _ => None,
+    }
+}
 
 /// Open a socket to the relay. Reads time out quickly so the socket thread
 /// can also send.
@@ -481,12 +533,7 @@ pub fn without_query(url: &str) -> &str {
 fn dial(url: &str) -> Result<ClientSocket> {
     let url = without_query(url);
     let (socket, _) = tungstenite::connect(url).with_context(|| format!("connecting to {url}"))?;
-    let tcp = match socket.get_ref() {
-        tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
-        tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(s.get_ref()),
-        _ => None,
-    };
-    if let Some(s) = tcp {
+    if let Some(s) = tcp_of(&socket) {
         s.set_nodelay(true)?;
         s.set_read_timeout(Some(Duration::from_millis(2)))?;
     }
@@ -497,13 +544,47 @@ fn would_block(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(io) if matches!(io.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }
 
+/// What the socket thread needs to take a WebTransport offer: where the
+/// relay is, and whether to.
+struct Link {
+    how: Transports,
+    relay_ip: Option<std::net::IpAddr>,
+    host: String,
+    up: Arc<AtomicBool>,
+}
+
+impl Link {
+    fn new(url: &str, socket: &ClientSocket, how: Transports, up: Arc<AtomicBool>) -> Link {
+        let relay_ip = tcp_of(socket).and_then(|s| s.peer_addr().ok()).map(|a| a.ip());
+        let rest = url.split_once("://").map_or(url, |(_, r)| r);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = match authority.strip_prefix('[') {
+            Some(v6) => format!("[{}]", v6.split(']').next().unwrap_or("")),
+            None => authority.split(':').next().unwrap_or("").to_string(),
+        };
+        Link { how, relay_ip, host, up }
+    }
+}
+
 /// The client socket thread: write what the game sends, read what the relay
 /// sends, until either side goes away.
-fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<Value>, inbox: Sender<Event>) {
+fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<Value>, inbox: Sender<Event>, link: Link) {
+    let mut wt: Option<WtClient> = None;
     loop {
         loop {
             match out.try_recv() {
                 Ok(m) => {
+                    if m["type"] == "input" {
+                        if let (Some(w), Some(tick), Some(input)) = (&wt, m["tick"].as_u64(), m.get("input")) {
+                            if !w.send(tick, input.clone()) {
+                                wt = None;
+                                link.up.store(false, Ordering::Relaxed);
+                            }
+                        }
+                        if !link.how.ws_inputs && link.up.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                    }
                     if let Err(e) = ws.send(Message::text(encode(&m))) {
                         let _ = inbox.send(Event::Closed(e.to_string()));
                         return;
@@ -520,6 +601,10 @@ fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<V
         match ws.read() {
             Ok(Message::Text(t)) => match decode(&t) {
                 Ok(v) => {
+                    // The relay offers WebTransport: open it alongside.
+                    if v["type"] == "welcome" && link.how.webtransport {
+                        wt = WtClient::open(&v, link.relay_ip, &link.host, inbox.clone(), link.up.clone()).or(wt);
+                    }
                     if inbox.send(Event::Message(v)).is_err() {
                         return;
                     }
@@ -941,6 +1026,11 @@ struct Room {
     state: relay::Room,
     members: Vec<Option<Member>>,
     log: relay::Log,
+    /// By seat, for WebTransport (see `heard`): the newest tick whose input
+    /// came over the WebSocket, and the ticks after it already passed on
+    /// because their datagram came first.
+    ws_tick: Vec<Option<u64>>,
+    ahead: Vec<std::collections::BTreeSet<u64>>,
 }
 
 /// A seated player's connection: its number among all connections (so a
@@ -981,6 +1071,37 @@ impl Room {
         }
     }
 
+    /// A seated player's input for `tick`, over the WebSocket or (`datagram`)
+    /// as a WebTransport datagram: pass it on over everyone's WebSocket and
+    /// log it, the first time only. Every player then gets each input over
+    /// the WebSocket even when it came by datagram alone (a player whose
+    /// connection died just after sending it), so they all run the same
+    /// ticks, and a rejoining player resumes after it.
+    fn heard(&mut self, me: usize, conn: u64, tick: u64, text: String, datagram: bool) {
+        // A stale connection (replaced by a newer one) is not heard.
+        if !self.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
+            return;
+        }
+        if self.ws_tick.len() <= me {
+            self.ws_tick.resize(me + 1, None);
+            self.ahead.resize_with(me + 1, Default::default);
+        }
+        let ahead = &mut self.ahead[me];
+        let new = if datagram {
+            self.ws_tick[me].is_none_or(|t| tick > t) && ahead.insert(tick)
+        } else {
+            // A player's WebSocket inputs come in tick order.
+            self.ws_tick[me] = Some(tick);
+            let new = !ahead.remove(&tick);
+            ahead.retain(|&t| t > tick);
+            new
+        };
+        if new {
+            self.tell_others(Some(me), &text);
+            self.record(me, tick, text);
+        }
+    }
+
     /// Send a message to every connected player but `except`.
     fn tell_others(&self, except: Option<usize>, text: &str) {
         for (i, m) in self.members.iter().enumerate() {
@@ -1007,10 +1128,13 @@ struct Relay {
     gate: Arc<Gate>,
     grace: Duration,
     conns: Arc<std::sync::atomic::AtomicU64>,
+    /// The WebTransport side, when the relay offers it (see src/wt.rs).
+    wt: Option<WtRelay>,
 }
 
 const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
-    [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS]";
+    [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
+    [--wt-port N] [--cert PEM --key PEM] [--no-wt]";
 
 /// A key list given on the command line: the text itself, or a file that
 /// holds it.
@@ -1022,20 +1146,24 @@ pub fn read_keys(arg: &str) -> Result<String> {
 }
 
 /// `gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]
-/// [--rejoin-timeout S]`: the relay. It pairs players into rooms and
-/// forwards each one's inputs to the others; it never runs a game. With
-/// `--token`, only clients that send that token in their hello (`?token=T`
-/// in their URL) get a seat. With `--jwt-key`, only players with a login
-/// token signed by that key do, and every player in a room learns the
-/// others' accounts (see src/auth.rs). A player who drops out of a started
-/// game has `--rejoin-timeout` seconds (30 by default, 0 for none) to come
-/// back.
+/// [--rejoin-timeout S] [--wt-port N] [--cert PEM --key PEM] [--no-wt]`:
+/// the relay. It pairs players into rooms and forwards each one's inputs
+/// to the others; it never runs a game. With `--token`, only clients that
+/// send that token in their hello (`?token=T` in their URL) get a seat.
+/// With `--jwt-key`, only players with a login token signed by that key
+/// do, and every player in a room learns the others' accounts (see
+/// src/auth.rs). A player who drops out of a started game has
+/// `--rejoin-timeout` seconds (30 by default, 0 for none) to come back.
+/// It also offers WebTransport on UDP (the same port number by default),
+/// with a self-signed certificate unless `--cert` and `--key` give one;
+/// see src/wt.rs.
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
     let env = |k: &str| std::env::var(k).ok().filter(|t| !t.is_empty());
     let mut token = env("GAY_RELAY_TOKEN");
     let (mut keys, mut issuer, mut audience) = (env("GAY_JWT_KEY"), env("GAY_JWT_ISSUER"), env("GAY_JWT_AUDIENCE"));
+    let (mut wt_port, mut cert, mut key, mut no_wt) = (None, None, None, false);
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
     let mut it = args;
     while let Some(a) = it.next() {
@@ -1047,6 +1175,10 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             "--jwt-key" => keys = Some(val()?),
             "--jwt-issuer" => issuer = Some(val()?),
             "--jwt-audience" => audience = Some(val()?),
+            "--wt-port" => wt_port = Some(val()?.parse::<u16>()?),
+            "--cert" => cert = Some(val()?),
+            "--key" => key = Some(val()?),
+            "--no-wt" => no_wt = true,
             "--rejoin-timeout" => grace = val()?.parse()?,
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
@@ -1055,6 +1187,11 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience).map_err(anyhow::Error::msg)?),
         None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
         None => None,
+    };
+    let cert = match (cert, key) {
+        (Some(c), Some(k)) => crate::wt::Cert::Files(c, k),
+        (None, None) => crate::wt::Cert::SelfSigned,
+        _ => bail!("--cert and --key go together\n{SERVE_USAGE}"),
     };
     let listener = TcpListener::bind((host.as_str(), port)).with_context(|| format!("listening on {host}:{port}"))?;
     let mut query = vec![];
@@ -1070,7 +1207,24 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         let kinds: Vec<&str> = v.keys.iter().map(auth::Key::alg).collect();
         println!("[relay] accounts: login tokens signed with {} key(s) ({})", kinds.len(), kinds.join(", "));
     }
-    serve_with(listener, Gate { token, accounts }, Duration::from_secs(grace))
+    let wt = if no_wt {
+        None
+    } else {
+        // Without UDP, the relay still works: clients use the WebSocket.
+        let self_signed = matches!(cert, crate::wt::Cert::SelfSigned);
+        match WtRelay::start(&host, wt_port.unwrap_or(port), cert) {
+            Ok(w) => {
+                let how = if self_signed { "a self-signed certificate, trusted by its hash" } else { "your certificate" };
+                println!("WebTransport on UDP port {} ({how})", w.port());
+                Some(w)
+            }
+            Err(e) => {
+                eprintln!("[relay] no WebTransport: {e:#}; clients use the WebSocket");
+                None
+            }
+        }
+    };
+    serve_with(listener, Gate { token, accounts }, Duration::from_secs(grace), wt)
 }
 
 const TOKEN_USAGE: &str = "usage:
@@ -1150,12 +1304,26 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
 /// Accept connections forever (tests start this on a thread).
 #[allow(dead_code)]
 pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
-    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT))
+    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), None)
 }
 
-/// `serve_on` with a rejoin timeout.
-pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration) -> Result<()> {
-    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default() };
+/// `serve_on` with a rejoin timeout, offering WebTransport too.
+pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>) -> Result<()> {
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt };
+    if let Some(wt) = &relay.wt {
+        // Inputs that come as datagrams first also go to everyone over
+        // their WebSockets, and into the log (see Room::heard).
+        let rooms = relay.rooms.clone();
+        wt.on_inputs(move |room, me, conn, inputs| {
+            let mut rooms = rooms.lock().unwrap();
+            if let Some(r) = rooms.get_mut(room) {
+                for (tick, input) in inputs.iter().rev() {
+                    let text = encode(&json!({"type": "input", "player": me, "tick": tick, "input": input}));
+                    r.heard(me, conn, *tick, text, true);
+                }
+            }
+        });
+    }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let relay = relay.clone();
@@ -1235,7 +1403,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let mut rooms = rooms.lock().unwrap();
         let room = rooms
             .entry(room_name.clone())
-            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default() });
+            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![] });
         let seated = match room.state.seat(&room_name, &hello, seed, secret) {
             Ok(s) => s,
             Err(refusal) => {
@@ -1256,6 +1424,9 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let mut welcome = seated.welcome;
         if seated.rejoined.is_some() {
             welcome["resume"] = json!(room.log.resume(me, room.state.delay));
+        }
+        if let Some(wt) = &relay.wt {
+            welcome["webtransport"] = wt.seat(&room_name, me, conn);
         }
         let _ = tx.send(encode(&welcome));
         if let Some(start) = seated.start {
@@ -1287,6 +1458,9 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     if let Some(room) = rooms.get_mut(&room_name) {
         if room.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
             room.members[me] = None;
+            if let Some(wt) = &relay.wt {
+                wt.unseat(&room_name, me);
+            }
             let grace = if room.log.full { 0 } else { relay.grace.as_millis() as u64 };
             if let Some(msg) = room.state.disconnect(me, now_ms(), grace) {
                 room.tell_others(Some(me), &encode(&msg));
@@ -1360,9 +1534,9 @@ fn relay_loop(
                     if !r.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
                         continue;
                     }
-                    r.tell_others(Some(me), &fwd.text);
-                    if let Some(tick) = fwd.input_tick {
-                        r.record(me, tick, fwd.text);
+                    match fwd.input_tick {
+                        Some(tick) => r.heard(me, conn, tick, fwd.text, false),
+                        None => r.tell_others(Some(me), &fwd.text),
                     }
                 }
             }
@@ -1795,7 +1969,7 @@ mod tests {
     fn a_held_seat_runs_out() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("ws://{}/short", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300)));
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300), None));
         let u = url.clone();
         let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
         std::thread::sleep(Duration::from_millis(200));
@@ -1845,6 +2019,269 @@ mod tests {
         let base = format!("ws://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
         relay_conformance(&base, Some("sesame"), "native-token");
+    }
+
+    /// A relay on 127.0.0.1 with WebTransport: its WebSocket URL, and its
+    /// WebTransport side.
+    fn wt_relay(port: u16) -> (String, WtRelay) {
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
+        let w = wt.clone();
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(w)));
+        (base, wt)
+    }
+
+    /// Seat `how`-clients in a new room and wait for the start (and for
+    /// those that take WebTransport to attach).
+    fn seat_all(url: &str, hows: &[Transports]) -> Vec<(Client, usize)> {
+        let mut clients = vec![];
+        for (i, how) in hows.iter().enumerate() {
+            let c = Client::connect_with(url, *how).unwrap();
+            c.send(hello(&room_of(url), "Test", hows.len(), 2, url));
+            let me = expect(&c, "welcome")["player"].as_u64().unwrap() as usize;
+            assert_eq!(me, i);
+            clients.push((c, me));
+        }
+        for (c, _) in &clients {
+            expect(c, "start");
+        }
+        let t = Instant::now();
+        while clients.iter().zip(hows).any(|((c, _), h)| h.webtransport && !c.datagrams()) {
+            assert!(t.elapsed() < Duration::from_secs(5), "WebTransport did not come up");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        clients
+    }
+
+    /// Collect `input` messages until every tick in `ticks` from `player`
+    /// is here; returns how many messages that took.
+    fn inputs_from(c: &Client, player: usize, ticks: std::ops::Range<u64>) -> usize {
+        let mut want: std::collections::BTreeSet<u64> = ticks.collect();
+        let mut seen = 0;
+        let t = Instant::now();
+        while !want.is_empty() {
+            assert!(t.elapsed() < Duration::from_secs(5), "inputs for ticks {want:?} never came");
+            match c.poll() {
+                Some(Event::Message(m)) if m["type"] == "input" => {
+                    assert_eq!(m["player"], json!(player));
+                    let tick = m["tick"].as_u64().unwrap();
+                    assert_eq!(m["input"], json!({"n": tick}), "tick {tick}");
+                    want.remove(&tick);
+                    seen += 1;
+                }
+                Some(Event::Closed(why)) => panic!("closed: {why}"),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn webtransport_carries_inputs_and_mixes_with_websockets() {
+        let (base, wt) = wt_relay(0);
+        // Everything else works as before with WebTransport on.
+        relay_conformance(&base, None, "wt");
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let ws = Transports { webtransport: false, ws_inputs: true };
+
+        // Inputs sent as datagrams alone get through, repeated.
+        let url = format!("{base}/datagrams");
+        let pair = seat_all(&url, &[dg, dg]);
+        assert_eq!(wt.attached("datagrams"), 2);
+        for t in 2..40 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let seen = inputs_from(&pair[1].0, 0, 2..40);
+        assert!(seen > 38, "each datagram repeats the last inputs ({seen} messages)");
+        // Leaving closes the session too.
+        drop(pair);
+        let t = Instant::now();
+        while wt.attached("datagrams") > 0 {
+            assert!(t.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        // A room can mix a WebTransport client with a WebSocket-only one
+        // (an old engine, or a browser without WebTransport).
+        let url = format!("{base}/mixed");
+        let mixed = seat_all(&url, &[Transports { webtransport: true, ws_inputs: true }, ws]);
+        assert!(mixed[0].0.datagrams() && !mixed[1].0.datagrams());
+        for t in 2..20 {
+            mixed[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            mixed[1].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+        }
+        inputs_from(&mixed[1].0, 0, 2..20);
+        inputs_from(&mixed[0].0, 1, 2..20);
+
+        // An input that only ever went out as a datagram (its WebSocket copy
+        // lost with a dying connection) still reaches a WebSocket-only
+        // player: the relay passes it on over their WebSocket, once.
+        let url = format!("{base}/dg-only");
+        let pair = seat_all(&url, &[dg, ws]);
+        for t in 2..30 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(inputs_from(&pair[1].0, 0, 2..30), 28, "each input over the WebSocket exactly once");
+    }
+
+    #[test]
+    fn a_failed_webtransport_falls_back_to_the_websocket() {
+        let (_, wt) = wt_relay(0);
+        // A wrong key is refused, and a port nobody answers on times out:
+        // both leave the client on its WebSocket.
+        let (inbox, _rx) = channel();
+        let mut welcome = json!({"type": "welcome", "player": 0, "players": 2, "room": "r",
+            "webtransport": wt.seat("r", 0, 0)});
+        welcome["webtransport"]["key"] = json!("wrong");
+        let refused = Arc::new(AtomicBool::new(false));
+        let ip = Some("127.0.0.1".parse().unwrap());
+        WtClient::open(&welcome, ip, "127.0.0.1", inbox.clone(), refused.clone()).unwrap();
+        let silent = UdpSocketHold::new();
+        welcome["webtransport"]["port"] = json!(silent.port());
+        let timed_out = Arc::new(AtomicBool::new(false));
+        let w = WtClient::open(&welcome, ip, "127.0.0.1", inbox, timed_out.clone()).unwrap();
+        std::thread::sleep(Duration::from_millis(5500));
+        assert!(!refused.load(Ordering::Relaxed) && !timed_out.load(Ordering::Relaxed));
+        assert!(!w.send(1, json!({})), "the session is gone");
+        assert_eq!(wt.attached("r"), 0);
+
+        // A relay whose WebTransport nobody can reach (UDP blocked, say):
+        // its clients play over the WebSocket, even one set to send inputs
+        // as datagrams only once they flow.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let blocked = wt.offering(silent.port());
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(blocked)));
+        let url = format!("{base}/fallback");
+        let a = Client::connect_with(&url, Transports { webtransport: true, ws_inputs: false }).unwrap();
+        let b = Client::connect(&url).unwrap();
+        a.send(hello("fallback", "Test", 2, 2, &url));
+        assert!(expect(&a, "welcome").get("webtransport").is_some(), "the relay offers WebTransport");
+        b.send(hello("fallback", "Test", 2, 2, &url));
+        expect(&a, "start");
+        expect(&b, "start");
+        for t in 2..10 {
+            a.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            b.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+        }
+        inputs_from(&b, 0, 2..10);
+        inputs_from(&a, 1, 2..10);
+        std::thread::sleep(Duration::from_millis(5500));
+        assert!(!a.datagrams() && !b.datagrams());
+        a.send(json!({"type": "input", "tick": 10, "input": {"n": 10}}));
+        inputs_from(&b, 0, 10..11);
+    }
+
+    /// A UDP port that takes packets and never answers.
+    struct UdpSocketHold(std::net::UdpSocket);
+    impl UdpSocketHold {
+        fn new() -> Self {
+            UdpSocketHold(std::net::UdpSocket::bind("127.0.0.1:0").unwrap())
+        }
+        fn port(&self) -> u16 {
+            self.0.local_addr().unwrap().port()
+        }
+    }
+
+    /// Stalls of a two-player lockstep match at 60 ticks/s, over WebSockets
+    /// alone and then with WebTransport. To see packet loss, drop packets
+    /// to and from the relay's port first, for example 5% of them:
+    ///
+    /// ```sh
+    /// for d in --dport --sport; do for p in tcp udp; do
+    ///   iptables -A INPUT -i lo -p $p $d 7979 -m statistic --mode random --probability 0.05 -j DROP
+    /// done; done
+    /// GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture stalls_under_loss
+    /// iptables -F INPUT
+    /// ```
+    #[test]
+    #[ignore = "a measurement; see its comment"]
+    fn stalls_under_loss() {
+        let secs: u64 = std::env::var("GAY_LOSS_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+        let port: u16 = std::env::var("GAY_LOSS_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(7979);
+        let delay: u64 = std::env::var("GAY_LOSS_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_DELAY);
+        let (base, _wt) = wt_relay(port);
+        for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
+            let how = Transports { webtransport, ws_inputs: true };
+            let url = format!("{base}/loss-{name}");
+            let players: Vec<_> = (0..2)
+                .map(|_| {
+                    let c = Client::connect_with(&url, how).unwrap();
+                    c.send(hello(&room_of(&url), "Test", 2, delay, &url));
+                    c
+                })
+                .collect();
+            let mut runs = vec![];
+            for c in players {
+                let me = expect(&c, "welcome")["player"].as_u64().unwrap() as usize;
+                expect(&c, "start");
+                runs.push(std::thread::spawn(move || play_timed(c, me, delay, Duration::from_secs(secs))));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            for (p, r) in runs.into_iter().enumerate() {
+                let s = r.join().unwrap();
+                let over = |ms: u128| s.stalls.iter().filter(|d| d.as_millis() > ms).count();
+                let total: Duration = s.stalls.iter().sum();
+                println!(
+                    "{name:12} player {}: {} ticks, {} stalls ({} over 50 ms, {} over 100 ms, {} over 250 ms), {} ms stalled, longest {} ms, datagrams {}",
+                    p + 1, s.ticks, s.stalls.len(), over(50), over(100), over(250), total.as_millis(),
+                    s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(), s.datagrams,
+                );
+            }
+        }
+    }
+
+    struct Played {
+        ticks: u64,
+        stalls: Vec<Duration>,
+        datagrams: bool,
+    }
+
+    /// What the engine's net_step does, at 60 ticks/s: send our input for
+    /// `delay` ticks ahead, and run a tick once everyone's input is here.
+    fn play_timed(c: Client, me: usize, delay: u64, length: Duration) -> Played {
+        let dt = Duration::from_micros(16_667);
+        let mut lock = Lockstep::new(me, 2, delay, &json!({}));
+        let (start, mut last, mut acc) = (Instant::now(), Instant::now(), Duration::ZERO);
+        let mut stalled: Option<Instant> = None;
+        let mut out = Played { ticks: 0, stalls: vec![], datagrams: false };
+        while start.elapsed() < length {
+            while let Some(ev) = c.poll() {
+                match ev {
+                    Event::Message(m) if m["type"] == "input" => {
+                        let (p, t) = (m["player"].as_u64().unwrap(), m["tick"].as_u64().unwrap());
+                        lock.receive(p as usize, t, m["input"].clone());
+                    }
+                    Event::Message(_) => {}
+                    Event::Closed(why) => panic!("closed: {why}"),
+                }
+            }
+            acc += last.elapsed();
+            last = Instant::now();
+            while acc >= dt {
+                if !lock.ready() {
+                    stalled.get_or_insert_with(Instant::now);
+                    acc = acc.min(dt);
+                    break;
+                }
+                if let Some(s) = stalled.take() {
+                    out.stalls.push(s.elapsed());
+                }
+                let input = json!({"keys": {"up": out.ticks % 30 < 15}, "pressed": {}, "mouse": {"x": out.ticks, "y": 0}});
+                let tick = lock.local(input.clone());
+                c.send(json!({"type": "input", "tick": tick, "input": input}));
+                lock.take();
+                out.ticks += 1;
+                acc -= dt;
+            }
+            out.datagrams |= c.datagrams();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        out
     }
 
     /// A relay with accounts (signing with `key`, which it trusts): logins
