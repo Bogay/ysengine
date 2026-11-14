@@ -31,6 +31,12 @@ cp src/driver.ys "$out/src/"
 for g in games/*/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
+  # src/*.ys load before main.ys, in name order; sources.json lists them.
+  for f in "$g"/src/*.ys; do
+    [ -f "$f" ] && mkdir -p "$out/$g/src" && cp "$f" "$out/$g/src/"
+  done
+  python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "src")
+print(json.dumps(["src/" + f for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if f.endswith(".ys")]))' "$g" > "$out/$g/sources.json"
   [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
   # data/*.json joined into one data.json, as serve.py does.
   python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")

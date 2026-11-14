@@ -65,6 +65,23 @@ ui-t-mstill =: ui-t-frame(ui-t-frame(ui-t-mhover assoc(ui-t-mouse(10 25) "presse
 defn ui-t-mb(u): ui-button(ui-t-mn(u) "back" [0 70 50 20] "Back")
 ui-t-mtab =: ui-t-frame(ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mb) ui-t-key("tab") ui-t-mb)
 
+# Popups: "pop" blocks [0 0 100 40] (over the button "go") for the next frame.
+defn ui-t-pop(u):
+  u =: ui-block(u "pop" [0 0 100 40])
+  u =: ui-overlay(u {"rect" [0 0 100 40]})
+  ui-t-btn: u
+ui-t-p0 =: ui-t-frame(ui-new() {} ui-t-pop)
+ui-t-p1 =: ui-t-frame(ui-t-p0 ui-t-mouse(30 30 "pressed" "released") ui-t-pop)
+ui-t-p2 =: ui-t-frame(assoc(ui-new() "focus" "x") {} fn([u] ui-block(u "pop" [0 0 100 40])))
+ui-t-p3 =: ui-t-frame(ui-t-p2 ui-t-mouse(30 30 "pressed" "released") ui-t-btn)
+defn ui-t-pop2(u): ui-button(ui-block(u "go/menu" [0 0 100 40]) "go/menu/a" [0 0 10 10] "A")
+ui-t-p4 =: ui-t-frame(ui-t-frame(ui-new() {} ui-t-pop2) ui-t-mouse(5 5 "pressed" "released") ui-t-pop2)
+# Cursor: asked for once, then unchanged, then back to default.
+defn ui-t-cur(u): ui-cursor(u "text")
+ui-t-c1 =: ui-t-frame(ui-new() {} ui-t-cur)
+ui-t-c2 =: ui-t-frame(ui-t-c1 {} ui-t-cur)
+ui-t-c3 =: ui-t-frame(ui-t-c2 {} identity)
+
 =>: check(
   expect("click in one frame" ui-clicked?(ui-t-click "go") true)
   expect("press alone is no click" ui-clicked?(ui-t-down "go") false)
@@ -120,4 +137,13 @@ ui-t-mtab =: ui-t-frame(ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mb) ui-t-key("t
   expect("label" ui-view(ui-label(ui-new() "Hi" 5 6 {"size" 1})) [{"text" "Hi" "x" 5 "y" 6 "size" 1 "color" "#e8eaf0" "align" "left"}])
   expect("font from theme" get(first(ui-view(ui-label(ui-new({"theme" {"font" "outfit"}}) "Hi" 0 0))) "font") "outfit")
   expect("ui-draw" ui-view(ui-draw(ui-new() {"rect" [0 0 1 1]})) [{"rect" [0 0 1 1]}])
-  expect("end drops the input" contains?(ui-t-click "in") false))
+  expect("end drops the input" contains?(ui-t-click "in") false)
+  expect("overlay after the widgets" get(last(ui-view(ui-t-p0)) "rect") [0 0 100 40])
+  expect("block keeps the button from the mouse" ui-clicked?(ui-t-p1 "go") false)
+  expect("press in a block keeps the focus" ui-t-p3.focus "x")
+  expect("children of the owner get the mouse" ui-clicked?(ui-t-p4 "go/menu/a") true)
+  expect("blocks last one frame" get(ui-t-p3 "blocks") [])
+  expect("cursor effect" ui-effects(ui-t-c1) [{"cursor" "text"}])
+  expect("cursor unchanged" ui-effects(ui-t-c2) [])
+  expect("cursor back to default" ui-effects(ui-t-c3) [{"cursor" "default"}])
+  expect("ui-effect" ui-effects(ui-effect(ui-new() {"copy" "x"})) [{"copy" "x"}]))

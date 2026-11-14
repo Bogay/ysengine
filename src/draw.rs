@@ -258,6 +258,9 @@ pub struct Scene3d {
     pub split: Option<usize>,
     /// The clip rect x0 y0 x1 y1 in logical pixels (None: the whole canvas).
     pub clip: Option<[f32; 4]>,
+    /// The group's own clip rect before enclosing clips cut it: the camera
+    /// projects into this, so a view scrolled partly out is cut, not squeezed.
+    pub rect: Option<[f32; 4]>,
     /// When it started among the view's scenes: scenes that split at the same
     /// batch draw in this order.
     pub order: u32,
@@ -268,7 +271,7 @@ impl Scene3d {
     /// whole canvas, or with the aspect of the clip rect and squeezed into it.
     pub fn view_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
-        let Some([x0, y0, x1, y1]) = self.clip else { return self.camera.view_proj(w / h) };
+        let Some([x0, y0, x1, y1]) = self.rect.or(self.clip) else { return self.camera.view_proj(w / h) };
         let vp = self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3));
         // Clip space -> the rect's part of the canvas's clip space (y up).
         let (l, r) = (x0 / w * 2.0 - 1.0, x1 / w * 2.0 - 1.0);
@@ -306,6 +309,8 @@ pub struct Builder<'a> {
     pub clipped: Vec<Scene3d>,
     /// The current clip (x0 y0 x1 y1, logical pixels), from enclosing groups.
     clip: Option<[f32; 4]>,
+    /// The innermost clipped group's own rect, before enclosing clips.
+    rect: Option<[f32; 4]>,
     /// Where 3D commands go: None for the view's scene; inside a clipped
     /// group, Some(the index of its scene in `clipped`, once it has one).
     pass: Option<Option<usize>>,
@@ -399,6 +404,7 @@ impl<'a> Builder<'a> {
             scene: Scene3d::default(),
             clipped: Vec::new(),
             clip: None,
+            rect: None,
             pass: None,
             cut: false,
             stage: 0,
@@ -710,7 +716,7 @@ impl<'a> Builder<'a> {
         }
         let layer = self.stage;
         // What it draws is cut to the clip, a clipped group's own included.
-        let clip = self.group_clip(cmd).ok().flatten().or(self.clip);
+        let clip = self.group_clip(cmd).ok().flatten().map(|(_, c)| c).or(self.clip);
         let ids = self.ids.as_mut().unwrap();
         // The slot is taken before drawing, so a group comes below its children.
         let slot = ids.len();
@@ -728,10 +734,10 @@ impl<'a> Builder<'a> {
         if let Some(g) = cmd.get("group") {
             let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
             let own = self.group_clip(cmd)?;
-            let (outer, outer_clip, outer_pass) = (self.xf, self.clip, self.pass);
+            let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
             self.xf = compose(outer, group_transform(cmd));
-            if own.is_some() {
-                (self.clip, self.pass) = (own, Some(None));
+            if let Some((rect, clip)) = own {
+                (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
             }
             let mut problem = Ok(());
             for c in children {
@@ -741,7 +747,7 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            (self.xf, self.clip, self.pass) = (outer, outer_clip, outer_pass);
+            (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
             return problem;
         }
         if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(*k).is_some()) {
@@ -768,9 +774,10 @@ impl<'a> Builder<'a> {
         r.and(problem)
     }
 
-    /// The clip box (x0 y0 x1 y1, logical pixels) of a `group` with `clip`:
-    /// the screen box of its rect, within any enclosing clip. None without one.
-    fn group_clip(&self, cmd: &Value) -> Result<Option<[f32; 4]>, String> {
+    /// The boxes (x0 y0 x1 y1, logical pixels) of a `group` with `clip`: the
+    /// screen box of its rect, and that box within any enclosing clip. None
+    /// without one.
+    fn group_clip(&self, cmd: &Value) -> Result<Option<([f32; 4], [f32; 4])>, String> {
         let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
         let [x, y, w, h] = nums(Some(c))[..] else { return Err("group clip needs [x y w h]".into()) };
         let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
@@ -778,11 +785,12 @@ impl<'a> Builder<'a> {
         for [px, py] in pts {
             b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
         }
+        let rect = b;
         if let Some(o) = self.clip {
             b = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
         }
         // An empty clip keeps its corner, so nothing draws.
-        Ok(Some([b[0], b[1], b[2].max(b[0]), b[3].max(b[1])]))
+        Ok(Some((rect, [b[0], b[1], b[2].max(b[0]), b[3].max(b[1])])))
     }
 
     /// The scene 3D commands go to now (started here if it is new), and its
@@ -791,7 +799,7 @@ impl<'a> Builder<'a> {
         let start = |b: &mut Self| {
             b.cut = true;
             b.stage += 2;
-            Scene3d { split: Some(b.batches.len()), clip: b.clip, order: b.stage - 1, ..Default::default() }
+            Scene3d { split: Some(b.batches.len()), clip: b.clip, rect: b.rect, order: b.stage - 1, ..Default::default() }
         };
         match self.pass {
             None => {
@@ -1620,6 +1628,24 @@ mod tests {
         // The near cube in b would reach past its rect; it is cut at the edge.
         let b_hull = &shapes.iter().find(|s| s.id == "b").unwrap().hull;
         assert!(b_hull.iter().all(|p| p[0] >= 60.0 && p[0] <= 100.0 && p[1] >= 10.0 && p[1] <= 50.0));
+    }
+
+    #[test]
+    fn a_3d_view_scrolled_partly_out_is_cut_not_squeezed() {
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.record_ids();
+        // A 100x100 thumbnail in a list clipped at y 50: only its top half shows.
+        let thumb = json!({"group": [{"camera3d": [0, 0, 3]}, {"mesh": "cube", "id": "m"}], "clip": [0, 0, 100, 100]});
+        b.command(&json!({"group": [thumb], "clip": [0, 0, 100, 50]})).unwrap();
+        let s = &b.clipped[0];
+        assert_eq!((s.clip, s.rect), (Some([0.0, 0.0, 100.0, 50.0]), Some([0.0, 0.0, 100.0, 100.0])));
+        // The target lands in the middle of the whole thumbnail, on the cut.
+        let p = crate::mesh::transform_point(&s.view_proj((100, 100)), [0.0, 0.0, 0.0]);
+        assert!(p[0].abs() < 1e-5 && p[1].abs() < 1e-5, "{p:?}");
+        let shapes = b.take_ids((100, 100));
+        assert_eq!(pick(&shapes, [50.0, 45.0]), ["m"]);
+        assert!(pick(&shapes, [50.0, 55.0]).is_empty());
     }
 
     #[test]

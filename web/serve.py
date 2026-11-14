@@ -29,6 +29,13 @@ def game_scenes(game_dir):
                      for f in files if f.endswith(('.yaml', '.yml'))}
     return {'yaml': out}
 
+def game_sources(game_dir):
+    """The game's src/*.ys files in load order (src/game.rs `sources`), as
+    paths relative to the game folder; main.ys loads after them."""
+    d = os.path.join(game_dir, 'src')
+    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    return [f'src/{f}' for f in files if f.endswith('.ys') and os.path.isfile(os.path.join(d, f))]
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       '.wasm': 'application/wasm', '.js': 'text/javascript',
@@ -50,10 +57,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # data/*.json of a game, joined into {name: data} the way
         # src/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ as scenes.json (see game_scenes).
-        m = re.fullmatch(r'/games/([\w-]+)/(data|scenes)\.json', self.path.split('?')[0])
+        m = re.fullmatch(r'/games/([\w-]+)/(data|scenes|sources)\.json', self.path.split('?')[0])
         if m and os.path.isdir(os.path.join('games', m.group(1))):
             try:
-                read = game_data if m.group(2) == 'data' else game_scenes
+                read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources}[m.group(2)]
                 body = json.dumps(read(os.path.join('games', m.group(1)))).encode()
             except (OSError, ValueError) as e:
                 # A bad data file is an error, as it is in the native engine.

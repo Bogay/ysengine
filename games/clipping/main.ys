@@ -72,7 +72,7 @@ defn view(s):
     vector(
       {"camera3d" [0 6 9] "target" [0 0 0]}
       {"mesh" "cube" "pos" [0 0 -6] "scale" 9 "rot" [0 (s.tick * 0.01) 0] "color" "#1e2a44"}
-      {"text" "clipped groups -- a list, four 3D views" "x" 24 "y" 20 "size" 2 "color" "#ffffff"})
+      {"text" "a clipped list and four 3D views" "x" 24 "y" 20 "size" 2 "color" "#ffffff"})
     list(s)
     map-indexed(\(thumb(s _1 _2)) SHAPES)
     vector({"text" str("under the mouse -- " or(s.hover "nothing")) "x" 24 "y" 334 "size" 2 "color" "#f7b731"}))
