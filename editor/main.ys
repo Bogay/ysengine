@@ -8,14 +8,16 @@
 #   10-doc     pure edits on the scene data
 #   20-files   scene list, open, save, prefabs, the hosted game
 #   25-tools   tools: the hooks a tool (50-*.ys and on) may define
-#   54-code    the Code tool: the game's YAMLScript, saved and hot reloaded
 #   30-panels  toolbar, lists, inspector, status bar
 #   40-view    the viewport: camera, select, drag, markers
+#   50-54      the tools: tiles, physics, 3d, assets, and code (the game's
+#              YAMLScript, saved and hot reloaded)
 #
 # Mouse: click to select, drag to move, right/middle drag pans, wheel zooms.
 # Keys: ctrl+z / ctrl+shift+z (or ctrl+y) undo and redo, ctrl+s saves,
 # ctrl+d duplicates, delete deletes, escape deselects.
-# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+# Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
+# JetBrains Mono (Apache-2.0, see assets/mono-LICENSE.txt).
 
 defn config()::
   title: GAY Engine editor

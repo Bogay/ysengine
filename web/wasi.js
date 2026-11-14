@@ -103,6 +103,11 @@ export function makeWasi({ args = [], env = {}, readStdin, write, async = false 
     return OK;
   };
 
+  // Wasm passes i32 arguments to JS as signed numbers, so a pointer past
+  // 2 GB of memory (ys.wasm grows that big after a few game loads) arrives
+  // negative. Every WASI i32 is unsigned: convert them all.
+  const unsigned = (f) => (...a) => f(...a.map((x) => (typeof x === 'number' ? x >>> 0 : x)));
+
   const imports = {
     args_sizes_get: A.sizes, args_get: A.get,
     environ_sizes_get: E.sizes, environ_get: E.get,
@@ -168,22 +173,22 @@ export function makeWasi({ args = [], env = {}, readStdin, write, async = false 
     sock_accept: () => ENOSYS,
     sock_shutdown: () => ENOSYS,
     sched_yield: () => OK,
-    proc_exit(code) { throw new WasiExit(code); },
+    proc_exit(code) { throw new WasiExit(code | 0); },
   };
 
   if (async) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    imports.fd_read = new WebAssembly.Suspending(async (fd, iovPtr, iovLen, nPtr) => {
+    imports.fd_read = new WebAssembly.Suspending(unsigned(async (fd, iovPtr, iovLen, nPtr) => {
       if (fd !== 0) return EBADF;
       if (pending.length === 0) pending = await readStdin();
       return readPending(iovPtr, iovLen, nPtr);
-    });
-    imports.poll_oneoff = new WebAssembly.Suspending(async (inPtr, outPtr, nsubs, nPtr) => {
+    }));
+    imports.poll_oneoff = new WebAssembly.Suspending(unsigned(async (inPtr, outPtr, nsubs, nPtr) => {
       const { events, sleepMs, wantsStdin } = pollParse(inPtr, nsubs);
       if (wantsStdin && pending.length === 0) pending = await readStdin();
       else if (sleepMs > 0) await sleep(sleepMs);
       return pollWrite(events, outPtr, nPtr);
-    });
+    }));
   } else {
     const sleeper = new Int32Array(new SharedArrayBuffer(4));
     imports.fd_read = (fd, iovPtr, iovLen, nPtr) => {
@@ -197,6 +202,10 @@ export function makeWasi({ args = [], env = {}, readStdin, write, async = false 
       else if (sleepMs > 0) Atomics.wait(sleeper, 0, 0, sleepMs);
       return pollWrite(events, outPtr, nPtr);
     };
+  }
+
+  for (const [k, f] of Object.entries(imports)) {
+    if (typeof f === 'function') imports[k] = unsigned(f);
   }
 
   return {
