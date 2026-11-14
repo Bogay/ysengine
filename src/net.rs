@@ -442,7 +442,15 @@ type ClientSocket = WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
 
 /// Open a socket to the relay. Reads time out quickly so the socket thread
 /// can also send.
+/// A relay URL without its query and fragment. The `token` and `login` in a
+/// URL's query go to the relay in `hello`, never in the WebSocket request
+/// line, where proxies and hosts (Cloudflare's request logs) would see them.
+pub fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
 fn dial(url: &str) -> Result<ClientSocket> {
+    let url = without_query(url);
     let (socket, _) = tungstenite::connect(url).with_context(|| format!("connecting to {url}"))?;
     let tcp = match socket.get_ref() {
         tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
@@ -1371,6 +1379,7 @@ mod tests {
         assert_eq!(clean_room("  My room #2! "), "My-room--2");
         let mut l = Lobby::new("ws://h:1?token=t", "YS Pong");
         assert_eq!(l.shown_relay(), "ws://h:1");
+        assert_eq!(without_query("wss://h/r?token=t&login=a.b.c#x"), "wss://h/r");
         assert!(l.made_up_name().starts_with("ys-pong-"));
     }
 
