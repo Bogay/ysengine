@@ -57,7 +57,30 @@ impl Room {
             return Ok(Some(r));
         }
         let stored: Option<String> = self.state.storage().get(KEY).await?;
-        let room = stored.and_then(|s| serde_json::from_str(&s).ok()).and_then(|v: Value| relay::Room::from_json(&v));
+        let Some(mut room) =
+            stored.and_then(|s| serde_json::from_str(&s).ok()).and_then(|v: Value| relay::Room::from_json(&v))
+        else {
+            return Ok(None);
+        };
+        // Storage outlives the sockets: when the object restarts (a deploy,
+        // or the runtime moving it), its sockets are dropped without a close
+        // event. A seat whose socket is gone is a ghost: free it and tell the
+        // others, as if that player had left. After a plain hibernation wake
+        // every seat still has its socket, and nothing changes.
+        let seated = self.seated();
+        let ghosts: Vec<usize> =
+            (0..room.seats.len()).filter(|&i| room.seats[i] && !seated.iter().any(|(p, _)| *p == i)).collect();
+        for i in &ghosts {
+            if let Some(leave) = room.leave(*i) {
+                for (_, other) in &seated {
+                    Self::send(other, &leave);
+                }
+            }
+        }
+        let room = (!room.is_empty()).then_some(room);
+        if !ghosts.is_empty() {
+            self.save(room.clone()).await?;
+        }
         *self.room.borrow_mut() = room.clone();
         Ok(room)
     }
