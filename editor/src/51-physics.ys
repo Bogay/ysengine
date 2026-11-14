@@ -1,0 +1,729 @@
+!ys-0
+
+# The physics tool (Tool menu: physics). It draws every entity's collider
+# (its body, merged with its prefab's: box, ball, capsule, poly, line, or a
+# list of "shapes") and the scene's joints over the view, and edits them.
+# - Body tab: the selected entity's body type, shape, size, density,
+#   friction, bounce and sensor. White squares on the selected collider
+#   resize it (box corners, ball and capsule radius, capsule height, poly
+#   points). A look of the same size as the collider is resized with it.
+# - Joints tab: the scene's joints. New joint, then click two bodies: they
+#   are joined where the second click was. Drag an anchor (the orange dots)
+#   to move it; it snaps to the body's centre, corners and edge middles.
+# Click a body to select it; click empty space to deselect.
+
+ED-PH-TYPES =:: [dynamic, fixed, kinematic, character]
+ED-PH-SHAPES =:: [box, ball, capsule, poly]
+ED-PH-KINDS =:: [hinge, fixed, slider, rope, spring]
+ED-PH-ALIAS =:: {circle: ball, rect: box, polygon: poly, chain: line, static: fixed, revolute: hinge, weld: fixed, prismatic: slider}
+ED-PH-COLOR =:: {dynamic: '#5ab0e0', fixed: '#9aa3b8', kinematic: '#c08aff', character: '#5ae0a0'}
+ED-PH-DIMS =:: [size, radius, height, points, round, loop]
+ED-PH-JOINT =: "#ff9e5a"
+ED-PH-DIM =: "#7a8197"
+# How near (screen px) a press must be to grab a handle or an anchor.
+ED-PH-NEAR =: 7
+
+defn ed-ph-alias(v): get(ED-PH-ALIAS v v)
+
+defn ed-ph-index(items v):
+  i =: first(keep-indexed(fn([i x] when((x == v) i)) items))
+  =>: i || 0
+
+defn ed-ph-set(s k v): ed-tool-set(s assoc(ed-tool-state(s) k v))
+
+defn ed-ph-tab(s): get(ed-tool-state(s) "tab" 0)
+
+# ---- geometry (game units; a body's frame is its entity's pos and rot)
+
+defn ed-ph-rot(v a):
+  c =: clojure::math/cos(double(a))
+  n =: clojure::math/sin(double(a))
+  =>: vector(((v.0 * c) - (v.1 * n)) ((v.0 * n) + (v.1 * c)))
+
+defn ed-ph-add(p q): vector((p.0 + q.0) (p.1 + q.1))
+
+defn ed-ph-sub(p q): vector((p.0 - q.0) (p.1 - q.1))
+
+defn ed-ph-len(v): clojure::math/sqrt(double(((v.0 * v.0) + (v.1 * v.1))))
+
+defn ed-ph-mid(a b): vector(((a.0 + b.0) / 2.0) ((a.1 + b.1) / 2.0))
+
+defn ed-ph-whole(v): clojure::math/round(double(v))
+
+defn ed-ph-round(p): vector(ed-ph-whole(p.0) ed-ph-whole(p.1))
+
+defn ed-ph-vec(v d): if(ed-pos2?(v) v d)
+
+defn ed-ph-num(b k d): if(number?(get(b k)) get(b k) d)
+
+defn ed-ph-rot-of(e): ed-ph-num(e "rot" 0)
+
+defn ed-ph-to-world(e p): ed-ph-add(get(e "pos") ed-ph-rot(p ed-ph-rot-of(e)))
+
+defn ed-ph-to-local(e g): ed-ph-rot(ed-ph-sub(g get(e "pos")) (0 - ed-ph-rot-of(e)))
+
+# A collider's own frame inside its body ("offset" and "angle").
+defn ed-ph-from-part(b p): ed-ph-add(ed-ph-vec(get(b "offset") [0 0]) ed-ph-rot(p ed-ph-num(b "angle" 0)))
+
+defn ed-ph-to-part(b l): ed-ph-rot(ed-ph-sub(l ed-ph-vec(get(b "offset") [0 0])) (0 - ed-ph-num(b "angle" 0)))
+
+defn ed-ph-bounds(pts):
+  if seq(pts):
+    then:
+      xs =: map(first pts)
+      ys =: map(second pts)
+      =>: vector(apply(min xs) apply(min ys) apply(max xs) apply(max ys))
+    else: vector(0 0 0 0)
+
+defn ed-ph-in-box?(bb q): (q.0 >= bb.0) && (q.0 <= bb.2) && (q.1 >= bb.1) && (q.1 <= bb.3)
+
+# ---- bodies
+
+# The entity's body merged with its prefab's, or nil.
+defn ed-ph-body(s e):
+  b =: e && get(ed-merged(get(s "prefabs" {}) e) "body")
+  when map?(b): b
+
+defn ed-ph-prefab-body?(s e): map?(get-in(s ["prefabs" get(e "prefab") "body"]))
+
+defn ed-ph-type(b): ed-ph-alias(get(b "type" "dynamic"))
+
+defn ed-ph-shape(b): ed-ph-alias(get(b "shape" "box"))
+
+defn ed-ph-several?(b): sequential?(get(b "shapes"))
+
+# The colliders of a body: itself, or each of its "shapes" over it.
+defn ed-ph-parts(b):
+  if ed-ph-several?(b):
+    then: mapv(\(merge(dissoc(b "shapes") _)) filter(map? get(b "shapes")))
+    else: vector(b)
+
+defn ed-ph-size(b): ed-ph-vec(get(b "size") [32 32])
+
+defn ed-ph-height(b): ed-ph-num(b "height" (2 * ed-ph-num(b "radius" 8)))
+
+# A capsule's [radius half-length-of-its-middle] (it stands along y).
+defn ed-ph-capsule(b):
+  r =: ed-ph-num(b "radius" 8)
+  =>: vector(r max(0 ((ed-ph-height(b) / 2.0) - r)))
+
+defn ed-ph-points(b):
+  pts =: get(b "points")
+  if (sequential?(pts) && every?(ed-pos2? pts)): vec(pts) vector()
+
+defn ed-ph-pointy?(b): (ed-ph-shape(b) == "poly") || (ed-ph-shape(b) == "line")
+
+defn ed-ph-box-pts(b):
+  sz =: ed-ph-size(b)
+  w =: sz.0 / 2.0
+  h =: sz.1 / 2.0
+  =>: vector(vector((0 - w) (0 - h)) vector(w (0 - h)) vector(w h) vector((0 - w) h))
+
+# A collider's outline in its own frame: {"lines" [{"pts" "closed"}]
+# "circles" [[centre radius]]}.
+defn ed-ph-outline(b):
+  sh =: ed-ph-shape(b)
+  cond:
+    (sh == "ball"): ed-ph-ball-outline(b)
+    (sh == "capsule"): ed-ph-capsule-outline(b)
+    (sh == "poly"): hash-map("lines" vector(hash-map("pts" ed-ph-points(b) "closed" true)) "circles" vector())
+    (sh == "line"): hash-map("lines" vector(hash-map("pts" ed-ph-points(b) "closed" boolean(get(b "loop")))) "circles" vector())
+    else: hash-map("lines" vector(hash-map("pts" ed-ph-box-pts(b) "closed" true)) "circles" vector())
+
+defn ed-ph-ball-outline(b):
+  r =: ed-ph-num(b "radius" 8)
+  =>: hash-map("lines" vector(hash-map("pts" vector([0 0] vector(r 0)) "closed" false)) "circles" vector(vector([0 0] r)))
+
+defn ed-ph-capsule-outline(b):
+  c =: ed-ph-capsule(b)
+  r =: c.0
+  h =: c.1
+  side =: fn([x] hash-map("pts" vector(vector(x (0 - h)) vector(x h)) "closed" false))
+  =>: hash-map("lines" vector(side((0 - r)) side(r)) "circles" vector(vector(vector(0 (0 - h)) r) vector(vector(0 h) r)))
+
+# Is q (in the collider's frame) inside it? Polys and lines by their bounds.
+defn ed-ph-inside?(b q):
+  sh =: ed-ph-shape(b)
+  cond:
+    (sh == "ball"): (ed-ph-len(q) <= ed-ph-num(b "radius" 8))
+    (sh == "capsule"): ed-ph-in-capsule?(b q)
+    ed-ph-pointy?(b): ed-ph-in-box?(ed-ph-bounds(ed-ph-points(b)) q)
+    else: ed-ph-in-box?(ed-ph-bounds(ed-ph-box-pts(b)) q)
+
+defn ed-ph-in-capsule?(b q):
+  c =: ed-ph-capsule(b)
+  =>: ed-ph-len(vector(q.0 max(0 (abs(q.1) - c.1)))) <= c.0
+
+# [w h] of a collider.
+defn ed-ph-extent(b):
+  sh =: ed-ph-shape(b)
+  r =: ed-ph-num(b "radius" 8)
+  bb =: ed-ph-bounds(if(ed-ph-pointy?(b) ed-ph-points(b) ed-ph-box-pts(b)))
+  cond:
+    (sh == "ball"): vector((2 * r) (2 * r))
+    (sh == "capsule"): vector((2 * r) ed-ph-height(b))
+    else: vector(max(1 (bb.2 - bb.0)) max(1 (bb.3 - bb.1)))
+
+defn ed-ph-area(b):
+  reduce: fn([a p] (a + (ed-ph-extent(p).0 * ed-ph-extent(p).1))) 0 ed-ph-parts(b)
+
+# Where anchors snap to, in the body's frame: its centre, and each
+# collider's corners and edge middles (or points, or ends).
+defn ed-ph-keypoints(b):
+  vec: cons([0 0] mapcat(ed-ph-part-keys ed-ph-parts(b)))
+
+defn ed-ph-part-keys(p):
+  sh =: ed-ph-shape(p)
+  r =: ed-ph-num(p "radius" 8)
+  c =: ed-ph-capsule(p)
+  e =: c.0 + c.1
+  local =:
+    cond:
+      (sh == "ball"): vector(vector(r 0) vector((0 - r) 0) vector(0 r) vector(0 (0 - r)))
+      (sh == "capsule"): vector(vector(0 (0 - e)) vector(0 e) vector(r 0) vector((0 - r) 0))
+      ed-ph-pointy?(p): ed-ph-points(p)
+      else: ed-ph-box-keys(p)
+  =>: mapv(\(ed-ph-round(ed-ph-from-part(p _))) local)
+
+defn ed-ph-box-keys(p):
+  c =: ed-ph-box-pts(p)
+  =>: vec(concat(c map(ed-ph-mid c conj(vec(rest(c)) first(c)))))
+
+# ---- the selection, handles and joints
+
+# [id entity body] of the selected entity (with a 2D pos), or nil.
+defn ed-ph-sel(s):
+  doc =: ed-doc(s)
+  e =: s.sel && doc && ed-entity(s.scene doc s.sel)
+  when (e && ed-pos2?(get(e "pos"))): vector(s.sel e ed-ph-body(s e))
+
+# The selected collider's handles: {"kind" "at"}, "at" in the body's frame.
+# kind is "radius", "height", or a corner's or point's index. Bodies with
+# several shapes have none (edit their YAML).
+defn ed-ph-handles(b):
+  sh =: ed-ph-shape(b)
+  pts =:
+    cond:
+      ed-ph-several?(b): vector()
+      (sh == "ball"): vector(vector("radius" vector(ed-ph-num(b "radius" 8) 0)))
+      (sh == "capsule"): vector(vector("radius" vector(ed-ph-capsule(b).0 0)) vector("height" vector(0 (0 - (ed-ph-height(b) / 2.0)))))
+      ed-ph-pointy?(b): map-indexed(vector ed-ph-points(b))
+      else: map-indexed(vector ed-ph-box-pts(b))
+  =>: mapv(\(hash-map("kind" first(_) "at" ed-ph-from-part(b second(_)))) pts)
+
+# [[handle screen-point] ...] while the Body tab is showing.
+defn ed-ph-handle-points(s r):
+  sel =: ed-ph-sel(s)
+  if (sel && sel.2 && (ed-ph-tab(s) == 0)):
+    then: mapv(\(vector(_ ed-from-game(s r ed-ph-to-world(sel.1 get(_ "at"))))) ed-ph-handles(sel.2))
+    else: vector()
+
+defn ed-ph-near?(p m): (ed-ph-len(ed-ph-sub(p m)) <= ED-PH-NEAR)
+
+defn ed-ph-handle-at(s r m): first(filter(\(ed-ph-near?(second(_) m)) ed-ph-handle-points(s r)))
+
+defn ed-ph-joints(doc): vec(get(doc "joints" []))
+
+# A joint's id (the scene module names one without an id <scene>/joint/<i>).
+defn ed-ph-jid(s j i): get(j "id" str(s.scene "/joint/" i))
+
+defn ed-ph-sel-joint(s):
+  i =: get(ed-tool-state(s) "joint")
+  when (i && (i < count(ed-ph-joints(ed-doc(s))))): i
+
+defn ed-ph-joint-index(s js id):
+  first: keep-indexed(\(when((ed-ph-jid(s _2 _1) == id) _1)) js)
+
+# Where a joint's anchor on side ("a" or "b") is, in game units, or nil.
+defn ed-ph-anchor(s doc j side):
+  e =: ed-entity(s.scene doc get(j side))
+  when (e && ed-pos2?(get(e "pos"))):
+    ed-ph-to-world: e ed-ph-vec(get(j str("anchor-" side)) [0 0])
+
+defn ed-ph-anchor-hit?(s r doc js c m):
+  p =: ed-ph-anchor(s doc nth(js c.0) c.1)
+  =>: boolean((p && ed-ph-near?(ed-from-game(s r p) m)))
+
+# [joint-index side] of the anchor under the mouse (the selected joint's
+# first), or nil.
+defn ed-ph-anchor-at(s r m):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  sel-j =: ed-ph-sel-joint(s)
+  order =: if(sel-j cons(sel-j range(count(js))) range(count(js)))
+  cands =: mapcat(fn([i] vector(vector(i "b") vector(i "a"))) order)
+  =>: first(filter(fn([c] ed-ph-anchor-hit?(s r doc js c m)) cands))
+
+defn ed-ph-hit?(s e g):
+  b =: ed-ph-body(s e)
+  l =: ed-ph-to-local(e g)
+  =>: boolean((b && some(\(ed-ph-inside?(_ ed-ph-to-part(_ l))) ed-ph-parts(b))))
+
+# The entity under the mouse: the smallest collider it is inside, else the
+# nearest pos within 14 screen px (only ones with a body if bodies-only).
+defn ed-ph-entity-at(s r m bodies-only):
+  doc =: ed-doc(s)
+  g =: ed-to-game(s r m)
+  g2 =: ed-to-game(s r vector((m.0 + 14) m.1))
+  ents =: filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc))
+  hits =: filter(\(ed-ph-hit?(s second(_) g)) ents)
+  best =: first(sort-by(\(ed-ph-area(ed-ph-body(s second(_)))) hits))
+  near =: ed-nearest(s.scene doc g.0 g.1 abs(g2.0 - g.0))
+  ok =: near && (not(bodies-only) || ed-ph-body(s ed-entity(s.scene doc near)))
+  =>: if(best first(best) if(ok near nil))
+
+# ---- the panel
+
+defn ed-ph-hint(ui text x y): ui-label(ui text x y {"color" ED-PH-DIM "size" 13})
+
+defn ed-physics-panel(ui s r):
+  ui =: ui-panel(ui "ph-panel" r "Physics")
+  b =: ui-inset(ui-body(ui "ph-panel") 8)
+  ui =: ui-tabs(ui "ph-tab" vector(b.0 b.1 b.2 28) ["Body" "Joints"] ed-ph-tab(s))
+  page =: vector(b.0 (b.1 + 40) b.2 (b.3 - 40))
+  cond:
+    not(s.hist): ed-ph-hint(ui "Loading..." page.0 page.1)
+    (ed-ph-tab(s) == 1): ed-ph-joint-panel(ui s page)
+    else: ed-ph-body-panel(ui s page)
+
+defn ed-ph-body-panel(ui s b):
+  sel =: ed-ph-sel(s)
+  cond:
+    nil?(sel): ed-ph-hint(ui "Click a thing in the view to edit\nits collider." b.0 b.1)
+    nil?(sel.2): ed-ph-no-body(ui sel b)
+    else: ed-ph-body-fields(ui s sel b)
+
+defn ed-ph-no-body(ui sel b):
+  ui =: ui-label(ui str(sel.0 " has no body.") b.0 b.1)
+  =>: ui-button(ui "ph-add-body" vector(b.0 (b.1 + 28) 120 28) "Add body")
+
+# The step for a number field over v: a tenth of its leading digit.
+defn ed-ph-step(v):
+  if (number?(v) && (v > 0)):
+    then: clojure::math/pow(10.0 (clojure::math/floor(clojure::math/log10(double(v))) - 1))
+    else: 0.001
+
+defn ed-ph-size-rows(b):
+  cond:
+    ed-ph-several?(b): 0
+    (ed-ph-shape(b) == "capsule"): 2
+    else: 1
+
+defn ed-ph-body-fields(ui s sel b):
+  bd =: sel.2
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  n =: 3 + ed-ph-size-rows(bd)
+  dens =: ed-ph-num(bd "density" 1)
+  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "#ffd23d"})
+  ui =: ed-field-label(ui "Type" x y(1))
+  ui =: ui-dropdown(ui "ph-type" ed-row(b 1) ED-PH-TYPES ed-ph-index(ED-PH-TYPES ed-ph-type(bd)))
+  ui =: ed-field-label(ui "Shape" x y(2))
+  ui =:
+    if ed-ph-several?(bd):
+      then: ed-ph-hint(ui "several shapes - edit the YAML" (x + LABELW) (y(2) + 8))
+      else: ui-dropdown(ui "ph-shape" ed-row(b 2) ED-PH-SHAPES ed-ph-index(ED-PH-SHAPES ed-ph-shape(bd)))
+  ui =: if(ed-ph-several?(bd) ui ed-ph-size-fields(ui bd b x y))
+  ui =: ed-field-label(ui "Density" x y(n))
+  ui =: ui-number(ui "ph-density" ed-row(b n) dens {"step" ed-ph-step(dens) "min" 0 "decimals" 5})
+  ui =: ed-field-label(ui "Friction" x y((n + 1)))
+  ui =: ui-number(ui "ph-friction" ed-row(b (n + 1)) ed-ph-num(bd "friction" 0.5) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-field-label(ui "Bounce" x y((n + 2)))
+  ui =: ui-number(ui "ph-bounce" ed-row(b (n + 2)) ed-ph-num(bd "restitution" ed-ph-num(bd "bounce" 0)) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ui-toggle(ui "ph-sensor" vector((x + LABELW) y((n + 3)) (b.2 - LABELW) 28) "Sensor" boolean(get(bd "sensor")))
+  ui =: ui-button(ui "ph-remove-body" vector(x y((n + 4)) 120 28) "Remove body" {"disabled" ed-ph-prefab-body?(s sel.1)})
+  hint =: if(ed-ph-prefab-body?(s sel.1) str("Its prefab " get(sel.1 "prefab") " gives it a body.\n") "")
+  =>: ed-ph-hint(ui str(hint "Drag the white squares in the view\nto resize.") x (y((n + 5)) + 4))
+
+defn ed-ph-size-fields(ui bd b x y):
+  sh =: ed-ph-shape(bd)
+  cond:
+    (sh == "ball"): ui-number(ed-field-label(ui "Radius" x y(3)) "ph-radius" ed-row(b 3) ed-ph-num(bd "radius" 8) {"step" 1 "min" 1 "decimals" 1})
+    (sh == "capsule"): ed-ph-capsule-fields(ui bd b x y)
+    ed-ph-pointy?(bd): ed-field-label(ui str("Points " count(ed-ph-points(bd)) " - drag them in the view") x y(3))
+    else: ui-vector(ed-field-label(ui "Size" x y(3)) "ph-size" ed-row(b 3) ed-ph-size(bd) {"step" 1 "min" 1 "decimals" 1 "labels" ["w" "h"]})
+
+defn ed-ph-capsule-fields(ui bd b x y):
+  ui =: ui-number(ed-field-label(ui "Radius" x y(3)) "ph-radius" ed-row(b 3) ed-ph-num(bd "radius" 8) {"step" 1 "min" 1 "decimals" 1})
+  =>: ui-number(ed-field-label(ui "Height" x y(4)) "ph-height" ed-row(b 4) ed-ph-height(bd) {"step" 1 "min" 1 "decimals" 1})
+
+defn ed-ph-joint-label(s j i): str(ed-ph-jid(s j i) "   " get(j "a") " - " get(j "b"))
+
+defn ed-ph-joint-panel(ui s b):
+  js =: ed-ph-joints(ed-doc(s))
+  i =: ed-ph-sel-joint(s)
+  link =: get(ed-tool-state(s) "link")
+  items =: vec(map-indexed(\(hash-map("id" ed-ph-jid(s _2 _1) "label" ed-ph-joint-label(s _2 _1))) js))
+  ui =: ui-list(ui "ph-joints" vector(b.0 b.1 b.2 150) items if(i vector(ed-ph-jid(s nth(js i) i)) vector()))
+  ui =: ui-button(ui "ph-new-joint" vector(b.0 (b.1 + 158) 110 28) if(link "Cancel" "New joint"))
+  ui =: ui-button(ui "ph-del-joint" vector((b.0 + 118) (b.1 + 158) 80 28) "Delete" {"disabled" nil?(i)})
+  f =: vector(b.0 (b.1 + 200) b.2 (b.3 - 200))
+  cond:
+    link: ed-ph-hint(ui ed-ph-link-text(link) f.0 f.1)
+    i: ed-ph-joint-fields(ui nth(js i) f)
+    else: ed-ph-hint(ui "Pick a joint here or click an orange\ndot in the view. New joint joins\ntwo bodies." f.0 f.1)
+
+defn ed-ph-link-text(link):
+  if get(link "a"):
+    then: str("Now click the body to join to\n" get(link "a") ". Escape cancels.")
+    else: "Click the first body of the joint.\nEscape cancels."
+
+defn ed-ph-joint-fields(ui j b):
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  kind =: ed-ph-alias(get(j "kind" "hinge"))
+  ui =: ed-field-label(ui "Kind" x y(0))
+  ui =: ui-dropdown(ui "ph-kind" ed-row(b 0) ED-PH-KINDS ed-ph-index(ED-PH-KINDS kind))
+  ui =: ui-vector(ed-field-label(ui "On A" x y(1)) "ph-anchor-a" ed-row(b 1) ed-ph-vec(get(j "anchor-a") [0 0]) {"step" 1 "decimals" 1})
+  ui =: ui-vector(ed-field-label(ui "On B" x y(2)) "ph-anchor-b" ed-row(b 2) ed-ph-vec(get(j "anchor-b") [0 0]) {"step" 1 "decimals" 1})
+  ui =: ui-toggle(ui "ph-collide" vector((x + LABELW) y(3) (b.2 - LABELW) 28) "A and B collide" boolean(get(j "collide")))
+  =>: ed-ph-kind-fields(ui j kind b x y)
+
+defn ed-ph-kind-fields(ui j kind b x y):
+  num =: fn([u label id i v opts] ui-number(ed-field-label(u label x y(i)) id ed-row(b i) v opts))
+  cond:
+    (kind == "slider"): ui-vector(ed-field-label(ui "Axis" x y(4)) "ph-axis" ed-row(b 4) ed-ph-vec(get(j "axis") [1 0]) {"step" 0.1 "decimals" 2})
+    (kind == "rope"): num(ui "Length" "ph-length" 4 ed-ph-num(j "length" 50) {"step" 1 "min" 0 "decimals" 1})
+    (kind == "spring"): num(num(num(ui "Length" "ph-length" 4 ed-ph-num(j "length" 50) {"step" 1 "min" 0 "decimals" 1}) "Stiff" "ph-stiffness" 5 ed-ph-num(j "stiffness" 100) {"step" 1 "min" 0 "decimals" 1}) "Damping" "ph-damping" 6 ed-ph-num(j "damping" 1) {"step" 0.1 "min" 0 "decimals" 2})
+    else: ui
+
+# ---- the overlay
+
+# Screen px per game unit.
+defn ed-ph-scale(s r):
+  a =: ed-from-game(s r [0 0])
+  c =: ed-from-game(s r [100 0])
+  =>: (c.0 - a.0) / 100.0
+
+defn ed-ph-segs(pts closed):
+  pairs =: map(vector pts rest(pts))
+  =>: if((closed && (count(pts) > 2)) concat(pairs vector(vector(last(pts) first(pts)))) pairs)
+
+defn ed-ph-line-cmds(to-screen part color width l):
+  pts =: mapv(partial(to-screen part) get(l "pts"))
+  =>: map(\(hash-map("line" vec(concat(first(_) second(_))) "color" color "width" width)) ed-ph-segs(pts get(l "closed")))
+
+defn ed-ph-circle-cmd(to-screen k part color width c):
+  p =: to-screen(part first(c))
+  =>: hash-map("circle" vector(p.0 p.1 (second(c) * k)) "fill" false "line" width "color" color)
+
+defn ed-ph-draw-part(to-screen k color width part):
+  o =: ed-ph-outline(part)
+  vec:
+    concat:
+      mapcat(partial(ed-ph-line-cmds to-screen part color width) get(o "lines"))
+      map(partial(ed-ph-circle-cmd to-screen k part color width) get(o "circles"))
+
+defn ed-ph-draw-entity(s r k pair):
+  e =: second(pair)
+  b =: ed-ph-body(s e)
+  if b:
+    then:
+      sel? =: (first(pair) == s.sel)
+      alpha =: if(sel? "ff" if(get(b "sensor") "60" "c0"))
+      color =: str(get(ED-PH-COLOR ed-ph-type(b) "#9aa3b8") alpha)
+      to-screen =: fn([part p] ed-from-game(s r ed-ph-to-world(e ed-ph-from-part(part p))))
+      =>: mapcat(partial(ed-ph-draw-part to-screen k color if(sel? 2 1)) ed-ph-parts(b))
+    else: vector()
+
+defn ed-ph-square(p color):
+  vector: hash-map("rect" vector((p.0 - 4) (p.1 - 4) 8 8) "color" "#101218") hash-map("rect" vector((p.0 - 3) (p.1 - 3) 6 6) "color" color)
+
+defn ed-ph-draw-joint(s r doc sel-j i j):
+  pa =: ed-ph-anchor(s doc j "a")
+  pb =: ed-ph-anchor(s doc j "b")
+  if (pa && pb):
+    then:
+      on? =: (i == sel-j)
+      c =: str(ED-PH-JOINT if(on? "ff" "90"))
+      w =: if(on? 2 1)
+      ca =: ed-from-game(s r get(ed-entity(s.scene doc get(j "a")) "pos"))
+      cb =: ed-from-game(s r get(ed-entity(s.scene doc get(j "b")) "pos"))
+      sa =: ed-from-game(s r pa)
+      sb =: ed-from-game(s r pb)
+      label =: if(on? vector(hash-map("text" ed-ph-jid(s j i) "x" (sb.0 + 8) "y" (sb.1 + 6) "size" 1.5 "color" c)) vector())
+      =>: vec(concat(vector(
+        hash-map("line" vec(concat(ca sa)) "color" c "width" 1)
+        hash-map("line" vec(concat(cb sb)) "color" c "width" 1)
+        hash-map("line" vec(concat(sa sb)) "color" c "width" w)
+        hash-map("circle" vector(sa.0 sa.1 if(on? 5 4)) "color" c)
+        hash-map("circle" vector(sb.0 sb.1 if(on? 6 5)) "fill" false "line" w "color" c)) label))
+    else: vector()
+
+defn ed-ph-draw-link(s r doc):
+  link =: get(ed-tool-state(s) "link")
+  a =: link && get(link "a")
+  e =: a && ed-entity(s.scene doc a)
+  m =: link && get(link "mouse")
+  if (e && m):
+    then:
+      p =: ed-from-game(s r get(e "pos"))
+      =>: vector(hash-map("line" vec(concat(p m)) "color" ED-PH-JOINT "width" 1) hash-map("circle" vector(p.0 p.1 9) "fill" false "line" 2 "color" ED-PH-JOINT))
+    else: vector()
+
+defn ed-physics-overlay(s r):
+  doc =: ed-doc(s)
+  if doc:
+    then:
+      k =: ed-ph-scale(s r)
+      ents =: filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc))
+      sel-j =: ed-ph-sel-joint(s)
+      bodies =: mapcat(partial(ed-ph-draw-entity s r k) ents)
+      joints =: apply(concat map-indexed(partial(ed-ph-draw-joint s r doc sel-j) ed-ph-joints(doc)))
+      handles =: mapcat(\(ed-ph-square(second(_) "#ffffff")) ed-ph-handle-points(s r))
+      =>: vec(concat(bodies joints handles ed-ph-draw-link(s r doc)))
+    else: vector()
+
+# ---- edits
+
+# Change keys of the entity's own body (its prefab's stay under it).
+defn ed-ph-body-set(s id kvs label mkey):
+  doc =: ed-doc(s)
+  e =: ed-entity(s.scene doc id)
+  =>: ed-edit(s ed-set(s.scene doc id "body" merge(get(e "body") kvs)) str(label " " id) mkey)
+
+defn ed-ph-look-key(sh): get({"box" "rect" "ball" "circle" "poly" "poly"} sh)
+
+defn ed-ph-look-val(b):
+  sh =: ed-ph-shape(b)
+  cond:
+    (sh == "box"): ed-ph-size(b)
+    (sh == "ball"): ed-ph-num(b "radius" nil)
+    else: ed-ph-points(b)
+
+defn ed-ph-same?(a b):
+  cond:
+    (number?(a) && number?(b)): zero?((a - b))
+    (sequential?(a) && sequential?(b)): (count(a) == count(b)) && every?(identity map(ed-ph-same? a b))
+    else: (a == b)
+
+# Resize the collider (kvs: "size", "radius", "height" or "points"); a look
+# that had the collider's size gets the new one too.
+defn ed-ph-resize(s id kvs label mkey):
+  doc =: ed-doc(s)
+  e =: ed-entity(s.scene doc id)
+  old =: ed-ph-body(s e)
+  lk =: ed-ph-look-key(ed-ph-shape(old))
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  follow? =: boolean((lk && map?(look) && ed-ph-same?(get(look lk) ed-ph-look-val(old))))
+  d =: ed-set(s.scene doc id "body" merge(get(e "body") kvs))
+  d =: if(follow? ed-set(s.scene d id "look" assoc((get(e "look") || {}) lk ed-ph-look-val(merge(old kvs)))) d)
+  =>: ed-edit(s d label mkey)
+
+# A new body for an entity, shaped like its look.
+defn ed-ph-new-body(s e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  look =: if(map?(look) look {})
+  poly =: get(look "poly")
+  cond:
+    number?(get(look "circle")): hash-map("shape" "ball" "radius" get(look "circle"))
+    ed-pos2?(get(look "rect")): hash-map("shape" "box" "size" get(look "rect"))
+    (sequential?(poly) && (count(poly) > 2) && every?(ed-pos2? poly)): hash-map("shape" "poly" "points" poly)
+    else: hash-map("shape" "box" "size" [32 32])
+
+defn ed-ph-add-body(s id):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" ed-ph-new-body(s e)) str("Add body to " id) nil)
+
+# A new shape, sized like the old one.
+defn ed-ph-reshape(s id sh):
+  doc =: ed-doc(s)
+  e =: ed-entity(s.scene doc id)
+  ext =: ed-ph-extent(ed-ph-body(s e))
+  w =: ext.0
+  h =: ext.1
+  kvs =:
+    cond:
+      (sh == "ball"): hash-map("radius" ed-ph-whole((max(w h) / 2.0)))
+      (sh == "capsule"): hash-map("radius" ed-ph-whole((min(w h) / 2.0)) "height" ed-ph-whole(max(w h)))
+      (sh == "poly"): hash-map("points" mapv(ed-ph-round ed-ph-box-pts(hash-map("size" vector(w h)))))
+      else: hash-map("size" vector(ed-ph-whole(w) ed-ph-whole(h)))
+  own =: get(e "body") || {}
+  own =: apply(dissoc own ED-PH-DIMS)
+  =>: ed-edit(s ed-set(s.scene doc id "body" merge(own kvs {"shape" sh})) str("Shape " id) nil)
+
+defn ed-ph-field(s ui wid k d id label):
+  if ui-changed?(ui wid):
+    then: ed-ph-body-set(s id hash-map(k ui-value(ui wid d)) label str("ph-" k ":" id))
+    else: s
+
+defn ed-ph-size-field(s ui wid k d id):
+  if ui-changed?(ui wid):
+    then: ed-ph-resize(s id hash-map(k ui-value(ui wid d)) str("Resize " id) str("ph-size:" id))
+    else: s
+
+defn ed-ph-body-edits(s ui):
+  sel =: ed-ph-sel(s)
+  id =: sel && sel.0
+  cond:
+    nil?(id): s
+    ui-clicked?(ui "ph-add-body"): ed-ph-add-body(s id)
+    ui-clicked?(ui "ph-remove-body"): ed-edit(s ed-set(s.scene ed-doc(s) id "body" nil) str("Remove body of " id) nil)
+    ui-changed?(ui "ph-type"): ed-ph-body-set(s id hash-map("type" nth(ED-PH-TYPES ui-value(ui "ph-type" 0))) "Body type" nil)
+    ui-changed?(ui "ph-shape"): ed-ph-reshape(s id nth(ED-PH-SHAPES ui-value(ui "ph-shape" 0)))
+    else:
+      s =: ed-ph-size-field(s ui "ph-size" "size" [32 32] id)
+      s =: ed-ph-size-field(s ui "ph-radius" "radius" 8 id)
+      s =: ed-ph-size-field(s ui "ph-height" "height" 16 id)
+      s =: ed-ph-field(s ui "ph-density" "density" 1 id "Density")
+      s =: ed-ph-field(s ui "ph-friction" "friction" 0.5 id "Friction")
+      s =: ed-ph-field(s ui "ph-bounce" "restitution" 0 id "Bounce")
+      =>: ed-ph-field(s ui "ph-sensor" "sensor" false id "Sensor")
+
+defn ed-ph-jset(s i kvs label mkey):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  j =: merge(nth(js i) kvs)
+  =>: ed-edit(s assoc(doc "joints" assoc(js i j)) str(label " " ed-ph-jid(s j i)) mkey)
+
+defn ed-ph-jfield(s ui i wid k d label):
+  if ui-changed?(ui wid):
+    then: ed-ph-jset(s i hash-map(k ui-value(ui wid d)) label str("ph-j:" i ":" k))
+    else: s
+
+# A new kind; ropes and springs get a length (the anchors' distance, else
+# the bodies'), sliders an axis.
+defn ed-ph-set-kind(s i kind):
+  doc =: ed-doc(s)
+  j =: nth(ed-ph-joints(doc) i)
+  pa =: ed-ph-anchor(s doc j "a")
+  pb =: ed-ph-anchor(s doc j "b")
+  ea =: ed-entity(s.scene doc get(j "a"))
+  eb =: ed-entity(s.scene doc get(j "b"))
+  d =: if((pa && pb) ed-ph-len(ed-ph-sub(pa pb)) 0)
+  d =: if(((d < 1) && pa && pb) ed-ph-len(ed-ph-sub(get(ea "pos") get(eb "pos"))) d)
+  len =: max(1 ed-ph-whole(d))
+  extra =:
+    cond:
+      ((kind == "rope") || (kind == "spring")): if(number?(get(j "length")) hash-map() hash-map("length" len))
+      (kind == "slider"): if(ed-pos2?(get(j "axis")) hash-map() hash-map("axis" [1 0]))
+      else: hash-map()
+  =>: ed-ph-jset(s i merge(extra {"kind" kind}) "Joint kind" nil)
+
+defn ed-ph-del-joint(s i):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  kept =: vec(concat(subvec(js 0 i) subvec(js (i + 1))))
+  s =: ed-edit(s assoc(doc "joints" kept) str("Delete joint " ed-ph-jid(s nth(js i) i)) nil)
+  =>: ed-ph-set(s "joint" nil)
+
+defn ed-ph-toggle-link(s):
+  if get(ed-tool-state(s) "link"):
+    then: assoc(ed-ph-set(s "link" nil) "msg" "no new joint")
+    else: assoc(ed-ph-set(s "link" hash-map()) "msg" "click the first body of the new joint")
+
+defn ed-ph-joint-edits(s ui in):
+  js =: ed-ph-joints(ed-doc(s))
+  i =: ed-ph-sel-joint(s)
+  cancel =: get(ui-shortcuts(ui in ui-shortcut-defaults) "cancel")
+  cond:
+    ui-changed?(ui "ph-joints"): ed-ph-set(s "joint" ed-ph-joint-index(s js first(ui-value(ui "ph-joints" []))))
+    ui-clicked?(ui "ph-new-joint"): ed-ph-toggle-link(s)
+    (cancel && get(ed-tool-state(s) "link")): assoc(ed-ph-set(s "link" nil) "msg" "no new joint")
+    nil?(i): s
+    ui-clicked?(ui "ph-del-joint"): ed-ph-del-joint(s i)
+    ui-changed?(ui "ph-kind"): ed-ph-set-kind(s i nth(ED-PH-KINDS ui-value(ui "ph-kind" 0)))
+    else:
+      s =: ed-ph-jfield(s ui i "ph-anchor-a" "anchor-a" [0 0] "Move anchor of")
+      s =: ed-ph-jfield(s ui i "ph-anchor-b" "anchor-b" [0 0] "Move anchor of")
+      s =: ed-ph-jfield(s ui i "ph-collide" "collide" false "Collide")
+      s =: ed-ph-jfield(s ui i "ph-axis" "axis" [1 0] "Axis of")
+      s =: ed-ph-jfield(s ui i "ph-length" "length" 50 "Length of")
+      s =: ed-ph-jfield(s ui i "ph-stiffness" "stiffness" 100 "Stiffness of")
+      =>: ed-ph-jfield(s ui i "ph-damping" "damping" 1 "Damping of")
+
+defn ed-physics-edits(s ui in lay):
+  s =: if(ui-changed?(ui "ph-tab") ed-ph-set(s "tab" ui-value(ui "ph-tab" 0)) s)
+  s =: ed-ph-body-edits(s ui)
+  =>: vector(ed-ph-joint-edits(s ui in) [])
+
+# ---- the mouse in the view
+
+# What a handle at q (in the collider's frame) makes of the body.
+defn ed-ph-handle-kvs(s b kind q):
+  half =: if(s.snap 4 nil)
+  grid =: if(s.snap 8 nil)
+  cond:
+    (kind == "radius"): hash-map("radius" max(1 ed-snap(half ed-ph-len(q))))
+    (kind == "height"): hash-map("height" max((2 * ed-ph-num(b "radius" 8)) (2 * ed-snap(half abs(q.1)))))
+    ed-ph-pointy?(b): hash-map("points" assoc(ed-ph-points(b) kind vector(ed-snap(grid q.0) ed-snap(grid q.1))))
+    else: hash-map("size" vector(max(1 (2 * ed-snap(half abs(q.0)))) max(1 (2 * ed-snap(half abs(q.1))))))
+
+defn ed-ph-drag-handle(s d g):
+  id =: get(d "id")
+  e =: ed-entity(s.scene ed-doc(s) id)
+  b =: e && ed-ph-body(s e)
+  if b:
+    then:
+      q =: ed-ph-to-part(b ed-ph-to-local(e g))
+      =>: ed-ph-resize(s id ed-ph-handle-kvs(s b get-in(d ["handle" "kind"]) q) str("Resize " id) str("ph-size:" id))
+    else: s
+
+# An anchor snaps to the body's key points near the mouse, else whole units.
+defn ed-ph-magnet(s r e l m):
+  b =: ed-ph-body(s e)
+  spots =: if(b ed-ph-keypoints(b) vector([0 0]))
+  near =: first(filter(\(ed-ph-near?(ed-from-game(s r ed-ph-to-world(e _)) m)) spots))
+  =>: near || ed-ph-round(l)
+
+defn ed-ph-drag-anchor(s r d g m):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  i =: get(d "joint")
+  j =: get(js i)
+  side =: get(d "anchor")
+  e =: j && ed-entity(s.scene doc get(j side))
+  if e:
+    then:
+      p =: ed-ph-magnet(s r e ed-ph-to-local(e g) m)
+      =>: ed-edit(s assoc(doc "joints" assoc(js i assoc(j str("anchor-" side) p))) str("Move anchor of " ed-ph-jid(s j i)) str("ph-anchor:" i side))
+    else: s
+
+defn ed-ph-drag(s r m):
+  d =: get(ed-tool-state(s) "drag")
+  g =: ed-to-game(s r m)
+  if get(d "handle"): ed-ph-drag-handle(s d g) ed-ph-drag-anchor(s r d g m)
+
+defn ed-ph-make-joint(s a b g):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  used =: set(map(\(get(_ "id")) js))
+  id =: first(remove(\(contains?(used _)) cons("joint" map(\(str("joint" _)) iterate(inc 2)))))
+  la =: ed-ph-round(ed-ph-to-local(ed-entity(s.scene doc a) g))
+  lb =: ed-ph-round(ed-ph-to-local(ed-entity(s.scene doc b) g))
+  s =: ed-edit(s assoc(doc "joints" conj(js hash-map("id" id "a" a "b" b "anchor-a" la "anchor-b" lb))) str("Add joint " id) nil)
+  s =: ed-tool-set(s merge(ed-tool-state(s) {"link" nil "joint" count(js) "tab" 1}))
+  =>: assoc(s "msg" str("added " id " - drag its anchors to move them"))
+
+defn ed-ph-link-click(s r m):
+  link =: get(ed-tool-state(s) "link")
+  id =: ed-ph-entity-at(s r m true)
+  a =: get(link "a")
+  cond:
+    nil?(id): assoc(s "msg" "click a thing with a body (escape cancels)")
+    nil?(a): assoc(ed-ph-set(s "link" hash-map("a" id "mouse" m)) "msg" str("joint from " id " - now click the other body"))
+    (id == a): assoc(s "msg" "pick another body for the other end")
+    else: ed-ph-make-joint(s a id ed-to-game(s r m))
+
+defn ed-ph-press(s r m):
+  st =: ed-tool-state(s)
+  link =: get(st "link")
+  h =: when(not(link) ed-ph-handle-at(s r m))
+  an =: when(not((link || h)) ed-ph-anchor-at(s r m))
+  cond:
+    link: ed-ph-link-click(s r m)
+    h: ed-ph-set(s "drag" hash-map("handle" first(h) "id" s.sel))
+    an: ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1)}))
+    else: merge(s {"sel" ed-ph-entity-at(s r m false) "id-draft" nil "tags-draft" nil})
+
+defn ed-physics-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  st =: ed-tool-state(s)
+  link =: get(st "link")
+  cond:
+    (get(st "drag") && get-in(in ["mouse" "down"])): vector(ed-ph-drag(s r m) [])
+    get(st "drag"): vector(ed-ph-set(s "drag" nil) [])
+    not(ed-in-view?(ui r m)): vector(s [])
+    get-in(in ["mouse" "pressed"]): vector(ed-ph-press(s r m) [])
+    (link && get(link "a")): vector(ed-ph-set(s "link" assoc(link "mouse" m)) [])
+    else: vector(s [])
