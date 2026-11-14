@@ -41,6 +41,8 @@ without audio, use `cargo build --no-default-features`.
 | Command | What it does |
 |---|---|
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T]` | Run the relay that online players connect to. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
@@ -63,6 +65,21 @@ In a `run` or `replay` window:
 
 Recordings stay replayable: with `--record`, resuming from an earlier state cuts the file back
 to that state, and in `replay` the inputs after it are played again. Save slots are not rewound.
+
+### Online multiplayer
+
+```bash
+gay-engine serve                                         # the relay, on port 7878
+gay-engine run games/pong --net ws://localhost:7878/pong # on each player's machine
+# or in a browser: web/play.html?net=ws://localhost:7878/pong#pong
+```
+
+Every machine runs the same game on the same inputs (lockstep): `update` gets
+`input.players`, every player's input in player order, and `init` gets `env.net`
+(`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
+Messages are YAML documents. Native and browser players can share a room.
+The [net](docs/prelude/net.md) prelude module reads it all, and the same game
+still runs alone. See [docs/multiplayer.md](docs/multiplayer.md).
 
 ### In a browser (proof of concept)
 
@@ -98,7 +115,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `games/delve/demo.jsonl` is a recorded playthrough:
   `gay-engine replay games/delve games/delve/demo.jsonl`.
-- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent. Its sounds pan to the side they come from.
+- **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
+  player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
@@ -467,6 +485,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
+- [net](docs/prelude/net.md): online multiplayer, each player's input (`net-input`, `net-inputs`), who you are (`net-me`), `net-online?`
 - [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
 
 `defshader` is described above.

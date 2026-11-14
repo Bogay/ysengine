@@ -6,6 +6,7 @@
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
 import { GameAudio } from './audio.js';
+import * as net from './net.js';
 
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
@@ -106,6 +107,7 @@ export class Game {
     this.stats = { lastMs: 0 };
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
+    this.net = null;          // online play: see goOnline()
   }
 
   async init() {
@@ -214,8 +216,10 @@ export class Game {
     this.tick = 0;
     const env = {
       seed: seed % 2147483648, width: this.config.width, height: this.config.height,
-      saves: this.saves(), data: this.data,
+      // Online, every machine starts with no save slots, so init sees the same env.
+      saves: this.net ? {} : this.saves(), data: this.data,
     };
+    if (this.net) env.net = { me: this.net.lock.me, players: this.net.lock.players };
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -400,9 +404,85 @@ export class Game {
     if (!this.error) this.tick++;
   }
 
+  /** Play online (see src/net.rs): join the room at the relay `url`, wait for
+   *  the other players, and restart the game with the room's seed and
+   *  env.net. run() then plays in lockstep. */
+  async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
+    const { client, start, me } = await net.join(url, this.config.title ?? 'GAY Engine', players, delay, say);
+    const n = start.players ?? players;
+    this.net = { client, lock: new net.Lockstep(me, n, start.delay ?? delay, net.NEUTRAL), gone: null, stalledAt: null };
+    this.seed = start.seed;
+    this.log(`online: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
+    await this.start(start.seed);
+  }
+
+  /** What the online game is waiting on, if anything. */
+  netProblem() {
+    const n = this.net;
+    if (!n) return null;
+    // "[net] " gives it the online heading in the GPU renderer's overlay.
+    if (n.gone) return `[net] ${n.gone}`;
+    if (n.stalledAt == null || performance.now() - n.stalledAt < 500) return null;
+    const who = n.lock.waitingFor().map((p) => p + 1).join(', ');
+    return `[net] waiting for player ${who} (${((performance.now() - n.stalledAt) / 1000).toFixed(0)} s)`;
+  }
+
+  /** One network tick, if every player's input for it is here: send ours
+   *  for the tick `delay` ahead, then run this one. Returns false while waiting. */
+  async netTick() {
+    const n = this.net;
+    for (const m of n.client.drain()) {
+      if (m.type === 'input' && m.input) n.lock.receive(m.player, m.tick, m.input);
+      else if (m.type === 'leave') n.gone ??= `player ${m.player + 1} left the game`;
+      else if (m.type === 'error') n.gone ??= `relay: ${m.message}`;
+    }
+    if (n.client.closed) n.gone ??= `lost the relay: ${n.client.closed}`;
+    if (n.gone || this.error || !this.hasState) return false;
+    if (!n.lock.ready()) { n.stalledAt ??= performance.now(); return false; }
+    n.stalledAt = null;
+    const rate = this.config['tick-rate'];
+    const mine = net.playerInput(this.takeInput(0));
+    const tick = n.lock.local(mine);
+    n.client.send({ type: 'input', tick, input: mine });
+    const players = n.lock.take();
+    // Turn-based games update only when somebody pressed something.
+    if (rate === 0 && !players.some(net.hasEdge)) return true;
+    const dt = rate > 0 ? 1 / rate : 0;
+    await this.exclusive(async () => {
+      await this.step('engine-tick', [{ dt, players, tick: this.tick }], 'update');
+      if (!this.error) this.tick++;
+    });
+    return true;
+  }
+
+  /** The lockstep loop: a fixed rate, catching up a few ticks when behind. */
+  async runOnline() {
+    let due = performance.now();
+    let last = due;
+    while (this.running) {
+      const rate = this.config['tick-rate'];
+      const period = 1000 / (rate > 0 ? rate : net.TURN_RATE);
+      const now = performance.now();
+      if (now - due > 250) due = now;   // far behind: drop time rather than spiral
+      let ran = false;
+      if (now >= due) {
+        ran = await this.netTick();
+        if (ran) {
+          due += period;
+          this.stats.fps = 1000 / Math.max(1, performance.now() - last);
+          last = performance.now();
+        }
+        if (ran || this.netProblem()) this.render();
+      }
+      // Waiting for someone's input: look again in a couple of milliseconds.
+      await new Promise((r) => setTimeout(r, ran ? Math.max(0, due - performance.now()) : Math.max(2, Math.min(4, due - performance.now()))));
+    }
+  }
+
   /** Real-time loop for tick-rate > 0; turn-based games update on input. */
   async run() {
     this.running = true;
+    if (this.net) return this.runOnline();
     let last = performance.now();
     while (this.running) {
       const rate = this.config['tick-rate'];
@@ -561,7 +641,8 @@ export class Game {
       }
       try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
     }
-    if (this.error) this.overlay(this.error);
+    const problem = this.error ?? this.netProblem();
+    if (problem) this.overlay(problem);
   }
 
   renderGpu() {
@@ -570,7 +651,7 @@ export class Game {
     try {
       const { width: lw, height: lh } = this.logical();
       problems = renderer.render(JSON.stringify(this.view), lw, lh, canvas.width, canvas.height,
-        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? undefined);
+        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? this.netProblem() ?? undefined);
     } catch (e) {
       problems = [String(e?.message ?? e)];
     }
@@ -761,7 +842,7 @@ export class Game {
     ctx.fillStyle = '#ff8080';
     ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
     ctx.textBaseline = 'top';
-    const lines = msg.split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
+    const lines = msg.replace(/^\[net\] /, '').split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
     lines.slice(0, 30).forEach((l, i) => ctx.fillText(l, 12, 12 + i * 16));
   }
 }

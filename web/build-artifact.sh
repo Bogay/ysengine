@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 [ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,audio.js,engine.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,audio.js,engine.js,net.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 # The wgpu renderer, when it is built (else the page draws with Canvas 2D).
 if [ -d web/render/pkg ] || scripts/build-web-render.sh; then
   mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"

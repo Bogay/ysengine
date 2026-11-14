@@ -26,6 +26,9 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("ys.js", include_str!("../web/ys.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
+    ("net.js", include_str!("../web/net.js")),
+    ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
+    ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
 
 /// A game folder shipped next to the binary by `bundle`, if there is one.
@@ -358,7 +361,7 @@ mod tests {
         let out = tmp("web");
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
             .unwrap();
-        for f in ["index.html", "play.js", "engine.js", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
+        for f in ["index.html", "play.js", "engine.js", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
