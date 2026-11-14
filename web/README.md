@@ -28,7 +28,9 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped and music starts on the first press.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
-  examples. `delve` and `pong` play fully. `glow` draws its shaders with the wgpu renderer.
+  examples. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
+  `sparks` shows particles, `maze` tilemaps and A*, `widgets` the UI widgets and `cubes` real 3D.
+  The canvas scales to the pane, following the game's `scale` and `resizable` config.
 
 ## How it works
 
