@@ -1,0 +1,78 @@
+!ys-0
+
+# CLIPPING: a `group` with `clip: [x y w h]` draws only inside that rect,
+# and a clipped group with 3D commands gets its own 3D view (camera, light
+# and depth) inside its rect.
+#   wheel / up / down   scroll the list (it drifts by itself too)
+#   mouse               hover a row or a thumbnail (picking skips what is
+#                       clipped away)
+# Behind it all, the view's own 3D scene still covers the whole canvas.
+
+W =: 640
+H =: 360
+ROWS =: 30
+ROW-H =: 24
+LIST =: vector(24 60 220 260)
+SHAPES =: vector("cube" "sphere" "cylinder" "plane")
+
+defn config()::
+  title: Clipping
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#11131c'
+
+defn init(env)::
+  tick: 0
+  scroll: 0
+  hover: null
+
+defn max-scroll(): (ROWS * ROW-H) - nth(LIST 3)
+
+defn update(s in):
+  under =: picked(in "hover")
+  keys =: (if(get(in.keys "down") 4 0) - if(get(in.keys "up") 4 0))
+  drift =: if((zero?(in.mouse.wheel) && zero?(keys)) 0.5 0)
+  scroll =: max(0 min(max-scroll() (s.scroll + (in.mouse.wheel * ROW-H) + keys + drift)))
+  scroll =: if((scroll >= max-scroll()) 0 scroll)
+  s =: merge(s {"tick" inc(s.tick) "scroll" scroll} if(nil?(under) {} {"hover" first(under)}))
+  fx: s pick-mouse(in "hover")
+
+defn row(s i):
+  id =: str("row-" i)
+  y =: i * ROW-H
+  base =: if(even?(i) "#232838" "#1b1f2c")
+  =>: vector(
+    {"rect" [0 y nth(LIST 2) (ROW-H - 2)] "color" if((s.hover == id) "#3c6382" base) "id" id}
+    {"text" str("item " inc(i)) "x" 10 "y" (y + 4) "size" 2 "color" "#d1d8e0"})
+
+# The list: a clipped group whose children scroll up under the clip.
+defn list(s):
+  x y w h =: LIST
+  =>: vector(
+    {"rect" [(x - 2) (y - 2) (w + 4) (h + 4)] "color" "#3a4058"}
+    {"group" vec(mapcat(\(row(s _)) range(ROWS))) "clip" LIST "x" x "y" (y - s.scroll)})
+
+# A thumbnail: a clipped group with its own camera, light and mesh.
+defn thumb(s i shape):
+  x =: 280 + ((i % 2) * 170)
+  y =: 60 + (quot(i 2) * 140)
+  a =: (s.tick * 0.04) + i
+  id =: str("thumb-" shape)
+  kids =: vector(
+    {"rect" [0 0 160 130] "color" if((s.hover == id) "#3c6382" "#232838") "id" id}
+    {"camera3d" [(clojure::math/sin(a) * 3) 1.8 (clojure::math/cos(a) * 3)] "target" [0 0 0] "fov" 50}
+    {"light3d" [-1 -2 -1] "ambient" "#404050"}
+    {"mesh" shape "color" nth(vector("#ff9f43" "#4b7bec" "#20bf6b" "#eb3b5a") i) "id" str("mesh-" shape)}
+    {"text" shape "x" 8 "y" 108 "size" 2 "color" "#d1d8e0"})
+  =>: hash-map("group" kids "clip" vector(x y 160 130) "x" x "y" y)
+
+defn view(s):
+  =>: concat(
+    vector(
+      {"camera3d" [0 6 9] "target" [0 0 0]}
+      {"mesh" "cube" "pos" [0 0 -6] "scale" 9 "rot" [0 (s.tick * 0.01) 0] "color" "#1e2a44"}
+      {"text" "a clipped list and four 3D views" "x" 24 "y" 20 "size" 2 "color" "#ffffff"})
+    list(s)
+    map-indexed(\(thumb(s _1 _2)) SHAPES)
+    vector({"text" str("under the mouse -- " or(s.hover "nothing")) "x" 24 "y" 334 "size" 2 "color" "#f7b731"}))
