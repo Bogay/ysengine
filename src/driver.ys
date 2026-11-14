@@ -17,7 +17,23 @@ defn engine-step(r):
   =>: out
 
 defn engine-start(env): engine-step(init(env))
-defn engine-tick(input): engine-step(update(deref(engine-current) input))
+defn engine-tick(input):
+  edit =: get(input "scene-edit")
+  engine-step:
+    if edit:
+      then: engine-edited(edit input)
+      else: update(deref(engine-current) input)
+
+# Scene files changed (input.scene-edit, see src/scenes.rs): scene-edited
+# (the scene prelude module's, or the game's own) takes the edit first, then
+# update runs as usual. The effects of both are kept, in that order. Without
+# a scene-edited, the state stays as it is.
+defn engine-edited(edit input):
+  hook =: resolve(quote(scene-edited))
+  s =: deref(engine-current)
+  a =: engine-split(if(hook hook(s edit) s))
+  b =: engine-split(update(a.0 input))
+  =>: apply(fx b.0 concat(a.1 b.1))
 defn engine-redraw(): engine-step(deref(engine-current))
 defn engine-get-state(): deref(engine-current)
 defn engine-set-state(s): engine-step(s)

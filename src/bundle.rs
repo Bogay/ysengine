@@ -189,6 +189,11 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
+    // scenes/ and prefabs/ go the same way, already parsed, as one scenes.json.
+    let scenes = crate::scenes::Scenes::read(&o.game)?;
+    if !scenes.is_empty() {
+        sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
+    }
 
     // Netlify and Cloudflare Pages read this; it makes the page cross-origin
     // isolated, which browsers without WebAssembly JSPI need.
@@ -360,6 +365,8 @@ mod tests {
         fs::write(g.join("main.ys"), "!ys-0\n").unwrap();
         fs::write(g.join("assets/sub/a.png"), [1, 2, 3]).unwrap();
         fs::write(g.join("data/level.json"), r#"{"n": 1}"#).unwrap();
+        fs::create_dir_all(g.join("scenes")).unwrap();
+        fs::write(g.join("scenes/start.yaml"), "entities:\n- id: hero\n  pos: [1, 2]\n").unwrap();
         fs::write(g.join("saves/main.json"), "{}").unwrap();
         fs::write(g.join(".hidden"), "x").unwrap();
         g
@@ -384,6 +391,9 @@ mod tests {
         assert!(!out.join("game/saves").exists());
         let data: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
         assert_eq!(data["level"]["n"], 1);
+        let scenes: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/scenes.json")).unwrap()).unwrap();
+        assert_eq!(scenes["scenes"]["start"]["entities"][0]["id"], "hero");
+        assert_eq!(scenes["prefabs"], serde_json::json!({}));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
         // A second bundle into the same, now non-empty, folder is refused.

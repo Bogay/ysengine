@@ -1,0 +1,223 @@
+//! Scene and prefab files: the game's world as data an editor can write.
+//!
+//! `scenes/<name>.yaml` and `prefabs/<name>.yaml` in the game folder are read
+//! with the source, like `data/`, and reach `init` as `env.scenes` and
+//! `env.prefabs` (`{name: data}`, raw: prefabs are not merged in). The engine
+//! never looks inside them; the scene prelude module does.
+//!
+//! While `run` is going, changed files reach the game as `input.scene-edit`
+//! (`{"scenes": {name: data-or-null}, "prefabs": {...}}`, only what changed;
+//! null is a deleted file). The driver hands it to `scene-edited(s edit)`
+//! before `update`. It is part of the input, so recordings replay it.
+
+use anyhow::{Context, Result};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// The two folders, in the order they appear in env and in edits.
+pub const KINDS: [&str; 2] = ["scenes", "prefabs"];
+
+/// `{"scenes": {...}, "prefabs": {...}}` as read from a game folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scenes(pub Value);
+
+impl Default for Scenes {
+    fn default() -> Self {
+        Scenes(json!({"scenes": {}, "prefabs": {}}))
+    }
+}
+
+impl Scenes {
+    /// Read both folders. A missing folder is empty; a bad file is an error
+    /// that names it, which the game shows like a YS error.
+    pub fn read(game_dir: &Path) -> Result<Scenes> {
+        let mut out = Map::new();
+        for kind in KINDS {
+            let mut m = Map::new();
+            for (name, p) in yaml_files(&game_dir.join(kind)) {
+                if m.contains_key(&name) {
+                    anyhow::bail!("{kind}/{name}: both a .yaml and a .yml file");
+                }
+                m.insert(name, read_yaml(&p)?);
+            }
+            out.insert(kind.to_string(), Value::Object(m));
+        }
+        Ok(Scenes(Value::Object(out)))
+    }
+
+    pub fn get(&self, kind: &str) -> &Map<String, Value> {
+        static EMPTY: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+        self.0.get(kind).and_then(Value::as_object).unwrap_or_else(|| EMPTY.get_or_init(Map::new))
+    }
+
+    /// What changed from `self` to `new`, as an `input.scene-edit` value, or
+    /// None when nothing did.
+    pub fn diff(&self, new: &Scenes) -> Option<Value> {
+        let mut edit = Map::new();
+        let mut any = false;
+        for kind in KINDS {
+            let (old, new) = (self.get(kind), new.get(kind));
+            let mut m = Map::new();
+            for (name, v) in new {
+                if old.get(name) != Some(v) {
+                    m.insert(name.clone(), v.clone());
+                }
+            }
+            for name in old.keys().filter(|n| !new.contains_key(*n)) {
+                m.insert(name.clone(), Value::Null);
+            }
+            any |= !m.is_empty();
+            edit.insert(kind.to_string(), Value::Object(m));
+        }
+        any.then_some(Value::Object(edit))
+    }
+
+    /// A short hash of the contents, for recording headers. serde_json keeps
+    /// maps sorted, so the same files give the same hash on every machine.
+    pub fn hash(&self) -> String {
+        let digest = Sha256::digest(self.0.to_string().as_bytes());
+        digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        KINDS.iter().all(|k| self.get(k).is_empty())
+    }
+}
+
+/// Fold a later edit into an earlier one that the game hasn't seen yet.
+pub fn merge_edits(older: &mut Value, newer: Value) {
+    for kind in KINDS {
+        if let (Some(o), Some(Value::Object(n))) = (older.get_mut(kind).and_then(Value::as_object_mut), newer.get(kind)) {
+            for (k, v) in n {
+                o.insert(k.clone(), v.clone());
+            }
+        }
+    }
+}
+
+/// Modification times and sizes of every file in both folders: a cheap way
+/// to notice a change without reading the files.
+pub fn stamp(game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
+    let mut out = Vec::new();
+    for kind in KINDS {
+        for (_, p) in yaml_files(&game_dir.join(kind)) {
+            let meta = std::fs::metadata(&p).ok();
+            out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));
+        }
+    }
+    out
+}
+
+/// The `.yaml`/`.yml` files in `dir`, sorted, with their stems.
+fn yaml_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "yaml" || x == "yml"))
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+        .collect()
+}
+
+fn read_yaml(p: &Path) -> Result<Value> {
+    let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+    parse_yaml(&text).with_context(|| format!("parsing {}", p.display()))
+}
+
+/// Parse YAML into JSON data. Map keys become strings (`1: wall` has the
+/// key "1"), the same as js-yaml gives in the browser. An empty file is null.
+pub fn parse_yaml(text: &str) -> Result<Value> {
+    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)?;
+    to_json(v)
+}
+
+fn to_json(v: serde_yaml_ng::Value) -> Result<Value> {
+    use serde_yaml_ng::Value as Y;
+    Ok(match v {
+        Y::Null => Value::Null,
+        Y::Bool(b) => Value::Bool(b),
+        Y::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                json!(i)
+            } else if let Some(u) = n.as_u64() {
+                json!(u)
+            } else {
+                let f = n.as_f64().unwrap_or(f64::NAN);
+                anyhow::ensure!(f.is_finite(), "numbers must be finite (got {f})");
+                json!(f)
+            }
+        }
+        Y::String(s) => Value::String(s),
+        Y::Sequence(items) => Value::Array(items.into_iter().map(to_json).collect::<Result<_>>()?),
+        Y::Mapping(m) => {
+            let mut out = Map::new();
+            for (k, v) in m {
+                let key = match k {
+                    Y::String(s) => s,
+                    Y::Number(n) => n.to_string(),
+                    Y::Bool(b) => b.to_string(),
+                    Y::Null => "null".to_string(),
+                    other => anyhow::bail!("map keys must be plain values, got {other:?}"),
+                };
+                out.insert(key, to_json(v)?);
+            }
+            Value::Object(out)
+        }
+        Y::Tagged(t) => to_json(t.value)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gay-scenes-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn reads_both_folders_with_string_keys() {
+        let g = tmp("read");
+        fs::create_dir_all(g.join("scenes")).unwrap();
+        fs::create_dir_all(g.join("prefabs")).unwrap();
+        fs::write(g.join("scenes/level1.yaml"), "entities:\n- id: a\n  pos: [1, 2.5]\nlegend: {1: wall, '#': rock}\n").unwrap();
+        fs::write(g.join("prefabs/crate.yml"), "look: {rect: [26, 26]}\n").unwrap();
+        fs::write(g.join("scenes/notes.txt"), "ignored").unwrap();
+        let s = Scenes::read(&g).unwrap();
+        assert_eq!(s.0["scenes"]["level1"]["entities"][0]["pos"], json!([1, 2.5]));
+        assert_eq!(s.0["scenes"]["level1"]["legend"]["1"], "wall");
+        assert_eq!(s.0["prefabs"]["crate"]["look"]["rect"], json!([26, 26]));
+        assert_eq!(s.get("scenes").len(), 1);
+    }
+
+    #[test]
+    fn missing_folders_are_empty_and_bad_files_name_themselves() {
+        let g = tmp("bad");
+        assert_eq!(Scenes::read(&g).unwrap(), Scenes::default());
+        fs::create_dir_all(g.join("scenes")).unwrap();
+        fs::write(g.join("scenes/broken.yaml"), "a: [1, 2\n").unwrap();
+        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        assert!(e.contains("broken.yaml"), "{e}");
+    }
+
+    #[test]
+    fn diff_lists_changed_added_and_deleted_files() {
+        let a = Scenes(json!({"scenes": {"one": {"n": 1}, "two": {"n": 2}}, "prefabs": {"p": {}}}));
+        let b = Scenes(json!({"scenes": {"one": {"n": 1}, "two": {"n": 3}, "three": {}}, "prefabs": {}}));
+        assert_eq!(a.diff(&a), None);
+        let d = a.diff(&b).unwrap();
+        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}}));
+        let mut m = d.clone();
+        merge_edits(&mut m, json!({"scenes": {"two": null}, "prefabs": {"q": {}}}));
+        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}}));
+        assert_ne!(a.hash(), b.hash());
+        assert_eq!(a.hash(), a.clone().hash());
+    }
+}

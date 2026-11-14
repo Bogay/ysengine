@@ -202,9 +202,46 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json` in the game folder, `{name: data}`.
+- `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
+  `{name: data}` (see [Scene files](#scene-files)).
 
 It returns the initial state: any JSON-able data (maps, vectors, strings,
 numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
+
+### Scene files
+
+A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
+each scene and `prefabs/<name>.yaml` for shared entity defaults (`.yml` works
+too). They are plain YAML, not YAMLScript, so a scene editor can write them.
+`init` gets them as `env.scenes` and `env.prefabs`, as written (prefabs are not
+merged in); map keys are always strings. The engine never looks inside them;
+the [scene](docs/prelude/scene.md) prelude module reads them. The format the
+scene editor will use is an `entities` list (each with an `id`, an optional
+`prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
+`layers`, `joints`, `camera` and `size`.
+
+While `run` is going, saving a scene or prefab file applies it to the running
+game without a restart. The next update's input carries what changed:
+
+```json
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}}
+```
+
+Only the changed files are there; `null` means the file was deleted. Before
+`update`, the engine calls `scene-edited(state edit)`, which can return the
+new state or `fx(state effect...)`. The [scene](docs/prelude/scene.md)
+prelude module has a default that applies the change to the entities it
+spawned; define your own `scene-edited` to do something else. Without one,
+the state stays as it is. A restart (`init` again) always sees the files as
+they are. A file that fails to parse pauses the game with an error until it
+is fixed. Online games ignore local file changes.
+
+`scene-edit` is part of the input, so `--record` writes it and `replay` and
+`shot` apply it at the same tick. A recording also notes a hash of the scene
+files it started from, and `replay` and `shot` warn when today's files differ.
+`bundle` takes the files along (the web export joins them into one
+`scenes.json`), and the browser reads them too; the browser does not watch
+them for changes yet.
 
 ### `update(state input)`
 
@@ -556,7 +593,8 @@ Games never read the clock or an outside random source. Time comes in as
 same seed plus the same inputs always gives the same game. That is what makes
 `--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
 work. Saves keep this: a game only sees them through `env` at `init`, and a
-recording carries the slots it started with. Physics does too: the world only changes
+recording carries the slots it started with. Scene file edits arrive as
+input (`input.scene-edit`), so they replay too. Physics keeps it as well: the world only changes
 through effects and `input.dt`, so replaying the inputs rebuilds it.
 
 ## How it talks to libys

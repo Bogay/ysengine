@@ -1196,9 +1196,13 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     let cols = ((w - 32.0) / (8.0 * size)) as usize;
     // Online play's problems (a player left, waiting for input) are not the
     // game's fault: they come as "[net] ..." and get their own heading.
-    let (head, msg) = match msg.strip_prefix("[net] ") {
-        Some(m) => ("ONLINE GAME", m),
-        None => ("YS ERROR - fix main.ys and save", msg),
+    // A bad scene or prefab file comes as "[scene] ..." (src/scenes.rs).
+    let (head, msg) = if let Some(m) = msg.strip_prefix("[net] ") {
+        ("ONLINE GAME", m)
+    } else if let Some(m) = msg.strip_prefix("[scene] ") {
+        ("SCENE ERROR - fix the file and save", m)
+    } else {
+        ("YS ERROR - fix main.ys and save", msg)
     };
     let mut lines = vec![head.to_string(), String::new()];
     for l in msg.lines() {

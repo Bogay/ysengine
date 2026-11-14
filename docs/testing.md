@@ -50,7 +50,7 @@ the messages (nested lists are flattened, so a helper can return several).
 
 | Function | Returns |
 |---|---|
-| `test-init(seed)` | the state `init` returns for that seed. The env matches the engine's (size from `config`, `data/*.json`) with no save slots. |
+| `test-init(seed)` | the state `init` returns for that seed. The env matches the engine's (size from `config`, `data/*.json`, `scenes/` and `prefabs/`) with no save slots. |
 | `test-input(opts)` | a full input map. `opts` may give `"keys"`, `"pressed"`, `"released"`, `"repeated"` as lists of key names, and `"dt"`, `"tick"`, `"mouse"`, `"text"`, `"pads"`. Pressed keys are also held. `dt` defaults to `1 / tick-rate` (0 for turn-based games). |
 | `test-update(state opts)` | `[new-state effects]` after one `update` with `test-input(opts)` |
 | `test-step(state opts)` | the new state only |
@@ -58,6 +58,8 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-run(state list-of-opts)` | the state after one update per entry |
 | `test-idle(state n)` | the state after `n` updates with no keys |
 | `test-view(state)` | the draw commands `view` returns |
+| `test-edit-update(state edit opts)` | `[new-state effects]` after a scene file edit, the way the engine delivers it: `scene-edited(state edit)`, then one `update` with `test-input(opts)` carrying `scene-edit`. `edit` is `{"scenes" {name file} "prefabs" {...}}` (see [Scene files](../README.md#scene-files)) |
+| `test-edit(state edit)` | the new state only, after the edit and one update with no keys |
 | `test-init-lobby(seed lobby)` | the state `init` returns in a game started in a relay's lobby; `lobby` is env.lobby, such as `{"relay" "ws://host"}` (see [lobby](prelude/lobby.md)) |
 | `test-init-net(seed me players)` | the state `init` returns in an online game, as player `me` of `players` (env.net, see [multiplayer](multiplayer.md)) |
 | `test-net-update(state list-of-opts)` | `[new-state effects]` after one online update: one `test-input` opts per player, in player order |

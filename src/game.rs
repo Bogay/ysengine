@@ -14,6 +14,7 @@
 
 use crate::physics::{self, Physics};
 use crate::save::{self, Saves};
+use crate::scenes::{self, Scenes};
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
@@ -103,6 +104,15 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
+    /// `scenes/*.yaml` and `prefabs/*.yaml`, passed to init as env.scenes
+    /// and env.prefabs (see src/scenes.rs).
+    pub scenes: Scenes,
+    scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
+    /// The error came from a scene file (so fixing the file clears it).
+    scene_error: bool,
+    /// Scene files changed since the game last saw them: the next update's
+    /// input.scene-edit.
+    scene_edit: Option<Value>,
     /// How long the last init/update/view call spent inside libys.
     pub ys_time: Duration,
     /// Online play: `{"me": n, "players": n}`, passed to init as env.net.
@@ -145,6 +155,10 @@ impl Game {
             seed,
             saves,
             data: Map::new(),
+            scenes: Scenes::default(),
+            scenes_stamp: Vec::new(),
+            scene_error: false,
+            scene_edit: None,
             ys_time: Duration::ZERO,
             net,
             lobby: Value::Null,
@@ -172,6 +186,9 @@ impl Game {
                 self.error = Some(format!("{e:#}"));
                 return Ok(());
             }
+        }
+        if !self.refresh_scenes() {
+            return Ok(());
         }
         // The YS header line + prelude come first; report game line numbers.
         let offset = 1 + PRELUDE.lines().count() as i64;
@@ -227,7 +244,11 @@ impl Game {
             "height": self.config.height,
             "saves": self.saves.slots,
             "data": self.data,
+            "scenes": self.scenes.get("scenes"),
+            "prefabs": self.scenes.get("prefabs"),
         });
+        // init sees the files as they are now, so there is nothing to tell it.
+        self.scene_edit = None;
         if !self.net.is_null() {
             env["net"] = self.net.clone();
         }
@@ -329,6 +350,65 @@ impl Game {
             Some(Value::Array(a)) => a,
             _ => Vec::new(),
         })
+    }
+
+    /// Read the scene and prefab files again. When they changed and the game
+    /// has a state, the change waits for the next update as input.scene-edit.
+    /// Returns false when a file is bad (then `error` says which).
+    fn refresh_scenes(&mut self) -> bool {
+        self.scenes_stamp = scenes::stamp(&self.dir);
+        match Scenes::read(&self.dir) {
+            Ok(new) => {
+                if self.scene_error {
+                    self.scene_error = false;
+                    self.error = None;
+                }
+                if let Some(edit) = self.scenes.diff(&new) {
+                    // Online games share every input, so a local file
+                    // change can't go in; they see it on the next start.
+                    if self.has_state && self.net.is_null() {
+                        match &mut self.scene_edit {
+                            Some(old) => scenes::merge_edits(old, edit),
+                            None => self.scene_edit = Some(edit),
+                        }
+                    }
+                }
+                self.scenes = new;
+                true
+            }
+            Err(e) => {
+                // The prefix gives the error overlay its own heading.
+                self.error = Some(format!("[scene] {e:#}"));
+                self.scene_error = true;
+                false
+            }
+        }
+    }
+
+    /// Hot reload of scene files: if any changed, read them again. Returns
+    /// true when they did. The change reaches the game through
+    /// `take_scene_edit`; a bad file pauses the game with an error.
+    pub fn poll_scenes(&mut self) -> bool {
+        if scenes::stamp(&self.dir) == self.scenes_stamp {
+            return false;
+        }
+        if self.scene_error {
+            // The source never finished loading: let poll_reload do it all.
+            self.mtime = None;
+            return false;
+        }
+        self.refresh_scenes();
+        true
+    }
+
+    /// Is a scene edit waiting for the next update?
+    pub fn has_scene_edit(&self) -> bool {
+        self.scene_edit.is_some()
+    }
+
+    /// The pending scene edit, for the next update's input.scene-edit.
+    pub fn take_scene_edit(&mut self) -> Option<Value> {
+        self.scene_edit.take()
     }
 
     /// Hot reload: if main.ys changed, recompile it and keep the current
@@ -538,6 +618,77 @@ mod tests {
         assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
         // Reset what this test defined, for tests that run after it.
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    /// Scene files reach init as env.scenes, and a change while the game
+    /// runs goes through scene-edited before update (src/driver.ys). A bad
+    /// file pauses the game until it is fixed, and the fix still arrives.
+    #[test]
+    fn scene_files_and_live_edits() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("scenes")).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\n\
+             defn init(env)::\n  scene:: get(env.scenes \"level\")\n  prefabs:: env.prefabs\n  edits: 0\n  seen: null\n\
+             defn scene-edited(s edit):\n  fx: assoc(s \"scene\" get-in(edit vector(\"scenes\" \"level\")) \"edits\" (s.edits + 1)) {\"log\" \"edited\"}\n\
+             defn update(s in): assoc(s \"seen\" get(in \"scene-edit\"))\n\
+             defn view(s): vector()\n",
+        )
+        .unwrap();
+        let level = dir.join("scenes/level.yaml");
+        std::fs::write(&level, "n: 1\n").unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["scene"], json!({"n": 1}));
+        assert_eq!(game.state()["prefabs"], json!({}));
+        assert!(!game.poll_scenes());
+
+        std::fs::write(&level, "n: 22\n").unwrap();
+        assert!(game.poll_scenes());
+        let edit = game.take_scene_edit().expect("an edit waits for the next update");
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}}));
+        let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(fx, vec![json!({"log": "edited"})]);
+        assert_eq!(game.state()["scene"], json!({"n": 22}));
+        assert_eq!(game.state()["edits"], 1);
+        assert_eq!(game.state()["seen"]["scenes"]["level"]["n"], 22);
+        // A plain update doesn't call scene-edited.
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["edits"], 1);
+
+        // A broken file pauses the game; fixing it reloads, and the change
+        // still arrives as an edit.
+        std::fs::write(&level, "n: [\n").unwrap();
+        assert!(game.poll_scenes());
+        assert!(game.error.as_deref().unwrap_or("").contains("level.yaml"), "{:?}", game.error);
+        std::fs::write(&level, "n: 333\n").unwrap();
+        assert!(!game.poll_scenes());
+        assert!(game.poll_reload());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.take_scene_edit().unwrap()["scenes"]["level"]["n"], 333);
+        // A restart sees the files and has nothing left to tell.
+        std::fs::remove_file(&level).unwrap();
+        assert!(game.poll_scenes());
+        game.start();
+        assert!(!game.has_scene_edit());
+        assert_eq!(game.state()["scene"], Value::Null);
+
+        // Without a scene-edited the edit leaves the state alone. libys
+        // can't undefine a name, so the test game's one now does nothing.
+        game.ys.eval("!ys-0\ndefn scene-edited(s edit): s\n=>: nil\n").unwrap();
+        let before = game.state().clone();
+        game.update(&json!({"dt": 0.0, "scene-edit": {"scenes": {"level": {"n": 4}}, "prefabs": {}}}));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["scene"], before["scene"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `Math/sin` and friends cost ~170 µs per use in the browser's ys.wasm,

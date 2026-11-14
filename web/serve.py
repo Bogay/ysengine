@@ -18,6 +18,17 @@ def game_data(game_dir):
     return {f[:-5]: json.load(open(os.path.join(d, f)))
             for f in sorted(os.listdir(d)) if f.endswith('.json')}
 
+def game_scenes(game_dir):
+    """scenes/*.yaml and prefabs/*.yaml as text, {"yaml": {kind: {name: text}}}:
+    the page parses them with js-yaml (src/scenes.rs reads them natively)."""
+    out = {}
+    for kind in ('scenes', 'prefabs'):
+        d = os.path.join(game_dir, kind)
+        files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+        out[kind] = {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
+                     for f in files if f.endswith(('.yaml', '.yml'))}
+    return {'yaml': out}
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       '.wasm': 'application/wasm', '.js': 'text/javascript',
@@ -37,14 +48,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         # data/*.json of a game, joined into {name: data} the way
-        # src/save.rs reads them (the browser can't list a folder).
-        m = re.fullmatch(r'/games/([\w-]+)/data\.json', self.path.split('?')[0])
+        # src/save.rs reads them (the browser can't list a folder), and
+        # scenes/ + prefabs/ as scenes.json (see game_scenes).
+        m = re.fullmatch(r'/games/([\w-]+)/(data|scenes)\.json', self.path.split('?')[0])
         if m and os.path.isdir(os.path.join('games', m.group(1))):
             try:
-                body = json.dumps(game_data(os.path.join('games', m.group(1)))).encode()
+                read = game_data if m.group(2) == 'data' else game_scenes
+                body = json.dumps(read(os.path.join('games', m.group(1)))).encode()
             except (OSError, ValueError) as e:
                 # A bad data file is an error, as it is in the native engine.
-                self.send_error(500, f'data.json: {e}')
+                self.send_error(500, f'{m.group(2)}.json: {e}')
                 return
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
