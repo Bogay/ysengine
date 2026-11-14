@@ -69,8 +69,22 @@ const ABOUT = {
   maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
+  sparks: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.',
+  pixels: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.',
+  cubes: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.',
   widgets: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.',
 };
+
+// Size the canvas to the room beside the editor, following the game's
+// `scale` and `resizable` config, as the player page does.
+function fit() {
+  if (!game?.config) return;
+  const full = document.fullscreenElement;
+  const wrap = canvas.parentElement;
+  game.layout(full ? innerWidth : wrap.clientWidth - 2, full ? innerHeight : innerHeight * 0.52);
+}
+addEventListener('resize', fit);
+document.addEventListener('fullscreenchange', fit);
 
 async function openGame(name) {
   if (game) { game.running = false; game.audio.close(); }
@@ -86,6 +100,7 @@ async function openGame(name) {
   print(`loading ${name}…`, 'log');
   await game.load(src.value, { keepState: false });
   if (game.error) print(game.error, 'err');
+  fit();
   game.run();
   canvas.focus();
 }
@@ -94,6 +109,7 @@ async function reload() {
   if (!game) return;
   loading = loading.then(async () => {
     const ok = await game.load(src.value);
+    fit();
     print(ok ? `reloaded (${game.stats.loadMs.toFixed(0)} ms), state kept` : game.error, ok ? 'log' : 'err');
   });
   return loading;
