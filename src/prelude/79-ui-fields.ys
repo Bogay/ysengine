@@ -1,0 +1,790 @@
+# ---- ui fields: editor fields for the ui kit (see docs/prelude/ui-fields.md) ----
+# Number fields you drag or type into, vector fields, a colour picker, a
+# dropdown and a multi-line text area. They follow 78-ui.ys: call them
+# between ui-begin and ui-end, read results with ui-value / ui-event.
+#   ui =: ui-number(ui "speed" [20 20 120 28] s.speed {"step" 0.5})
+#   ui =: ui-vector(ui "pos" [20 60 240 28] s.pos)
+#   ui =: ui-color(ui "tint" [20 100 120 28] s.tint)
+#   ui =: ui-dropdown(ui "shape" [20 140 160 28] ["box" "ball"] s.shape)
+#   ui =: ui-text-area(ui "notes" [20 180 300 120] s.notes)
+
+# ---- shared ----
+
+defn ui-impl-fields-mem(ui id): get-in(ui ["mem" id]) || hash-map()
+defn ui-impl-fields-keep(ui id m): assoc-in(ui ["mem" id] m)
+
+defn ui-impl-fields-ctrl?(ui):
+  k =: get(ui-impl-in(ui) "keys")
+  boolean: get(k "ctrl") || get(k "super") || get(k "meta")
+
+defn ui-impl-fields-shift?(ui): boolean(get-in(ui-impl-in(ui) ["keys" "shift"]))
+
+defn ui-impl-fields-mouse-moved?(ui):
+  m =: ui-impl-mouse(ui)
+  =>: (get(ui "last-mouse") != vector(get(m "x") get(m "y")))
+
+defn ui-impl-fields-blink?(ui):
+  even?: int(clojure::math/floor(double(get(ui "t" 0) * 2)))
+
+defn ui-impl-fields-outline(ui w r):
+  ui-impl-outline: r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))
+
+# True when the focus is on id or one of its parts (id + "/...").
+defn ui-impl-fields-owns-focus?(ui id):
+  f =: get(ui "focus")
+  boolean: f && ((f == id) || clojure::string/starts-with?(str(f) str(id "/")))
+
+# Change the kind id registered this frame (an open dropdown keeps up and
+# down from the next frame on).
+defn ui-impl-fields-rekind(ui id kind):
+  o =: get(ui "next-order")
+  if (seq(o) && (first(peek(o)) == id)):
+    then: assoc(ui "next-order" conj(pop(o) vector(id kind)))
+    else: ui
+
+# Run f on ui and move the draw commands it adds to the overlay.
+defn ui-impl-fields-in-overlay(ui f):
+  saved =: get(ui "draw")
+  u =: f(assoc(ui "draw" vector()))
+  =>: update-in(assoc(u "draw" saved) ["overlay"] into get(u "draw"))
+
+# ---- numbers ----
+
+defn ui-impl-fields-round9(v):
+  if float?(v):
+    then: clojure::math/round(v * 1000000000.0) / 1000000000.0
+    else: v
+
+defn ui-impl-fields-pow10(d): reduce(* 1 repeat(d 10))
+
+# v as text: whole numbers as they are, others rounded to d decimals with
+# the trailing zeros dropped (1.5, not 1.500).
+defn ui-format-number:
+  (v): ui-format-number(v 3)
+  (v d):
+    if integer?(v):
+      then: str(v)
+      else:
+        p =: ui-impl-fields-pow10(d)
+        n =: clojure::math/round(double(abs(v) * p))
+        f =: clojure::string/replace(subs(str(p + rem(n p)) 1) /0+$/ "")
+        sign =: if(((v < 0) && pos?(n)) "-" "")
+        str: sign quot(n p) if(empty?(f) "" str("." f))
+
+# The number in text t, or nil.
+defn ui-impl-fields-parse(t):
+  t =: clojure::string/trim(str(t))
+  when re-matches(/[-+]?(\d+\.?\d*|\.\d+)/ t):
+    parse-double: t
+
+# Keep v in opts' "min" / "max"; whole fields round to integers.
+defn ui-impl-fields-norm(v whole opts):
+  lo =: get(opts "min")
+  hi =: get(opts "max")
+  v =: if(lo max(v lo) v)
+  v =: if(hi min(v hi) v)
+  if whole:
+    then: clojure::math/round(double(v))
+    else: ui-impl-fields-round9(double(v))
+
+# A number field over value. Drag it left / right (one "step" per "speed"
+# px), scroll the wheel over it, or press left / right while it has the
+# focus. Click it (or press enter, or type a digit while it has the focus) to
+# type a number: enter or leaving the field keeps it, escape cancels. opts:
+# "min", "max", "step" (1), "speed" (4), "decimals" (3, shown digits),
+# "label" (dim text at the left) and "label-color". Integer value and step
+# keep it whole. Emits "change", and "submit" on enter while typing.
+defn ui-number:
+  (ui id r value): ui-number(ui id r value {})
+  (ui id r value opts):
+    value =: value || 0
+    kind =: if(string?(get(ui-impl-fields-mem(ui id) "edit")) "text" "number")
+    res =: ui-impl-widget(ui id kind r opts)
+    ui =: res.0
+    w =: res.1
+    res =: ui-impl-fields-number-step(ui id value opts w)
+    ui =: res.0
+    v =: res.1
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui =: if(res.2 ui-impl-emit(ui id "submit" v) ui)
+    ui-impl-fields-number-draw: ui id r v opts w
+
+# The number typed in t, or value when t isn't one.
+defn ui-impl-fields-commit(value whole opts t):
+  p =: ui-impl-fields-parse(t)
+  if p:
+    then: ui-impl-fields-norm(p whole opts)
+    else: value
+
+# One frame of a number field: [ui new-value submitted?].
+defn ui-impl-fields-number-step(ui id value opts w):
+  m =: ui-impl-mouse(ui)
+  in =: ui-impl-in(ui)
+  mem =: ui-impl-fields-mem(ui id)
+  step =: get(opts "step" 1)
+  whole =: integer?(step) && integer?(value)
+  edit =: get(mem "edit")
+  typed =: ui-impl-printable(typed-text(in))
+  press =: w.over && get(m "pressed")
+  start-edit =:
+    if empty?(typed):
+      then: hash-map("edit" ui-format-number(value get(opts "decimals" 3)) "fresh" true)
+      else: hash-map("edit" typed)
+  commit =: partial(ui-impl-fields-commit value whole opts)
+  wheel =: if(w.over get(m "wheel" 0) 0)
+  keys =:
+    if (w.keys && not(string?(edit))):
+      then: (if(ui-impl-hit?(ui "right") 1 0) - if(ui-impl-hit?(ui "left") 1 0))
+      else: 0
+  out =: fn([mem2 v sub] vector(ui-impl-fields-keep(ui id mem2) v sub))
+  cond:
+    string?(edit):
+      cond:
+        not(w.focused): out(hash-map() commit(edit) false)
+        ui-impl-key?(ui "escape"): out(hash-map() value false)
+        ui-impl-key?(ui "enter"): out(hash-map() commit(edit) true)
+        get(mem "fresh"):
+          back =: ui-impl-key?(ui "backspace")
+          t =: if(back "" if(empty?(typed) edit typed))
+          out: hash-map("edit" t "fresh" (t == edit)) value false
+        else: out(assoc(mem "edit" type-into(edit assoc(in "text" typed))) value false)
+    get(mem "drag"):
+      d =: get(mem "drag")
+      dx =: get(m "x" d.0) - d.0
+      moved =: get(mem "moved") || (abs(dx) >= 3)
+      v =:
+        if moved:
+          then: ui-impl-fields-norm((d.1 + (clojure::math/round(double(dx / get(opts "speed" 4))) * step)) whole opts)
+          else: value
+      cond:
+        w.held: out(hash-map("drag" d "moved" moved) v false)
+        (w.click && not(moved)): out(start-edit value false)
+        else: out(hash-map() v false)
+    (press && w.click): out(start-edit value false)
+    press: out(hash-map("drag" vector(get(m "x") value)) value false)
+    (w.keys && ui-impl-hit?(ui "confirm")): out(start-edit value false)
+    (w.keys && re-matches(/[-+.0-9].*/ typed)): out(hash-map("edit" typed) value false)
+    (not(zero?(keys)) || not(zero?(wheel))):
+      out: mem ui-impl-fields-norm((value + ((keys - wheel) * step)) whole opts) false
+    else: out(mem value false)
+
+defn ui-impl-fields-number-draw(ui id r v opts w):
+  mem =: ui-impl-fields-mem(ui id)
+  edit =: get(mem "edit")
+  to =: ui-impl-text-opts(ui opts)
+  label =: get(opts "label")
+  pad =: get(opts "pad" 8)
+  lw =: if(label (text-width(str(label) to) + pad) 0)
+  inner =: vector((r.0 + lw) r.1 (r.2 - lw) r.3)
+  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui if(w.held "press" if(w.over "hover" "field"))))))
+  ui =: ui-impl-draw(ui ui-impl-fields-outline(ui w r))
+  ui =: if(label ui-impl-draw(ui ui-impl-text-in(ui label r opts get(opts "label-color" ui-impl-color(ui "dim")) "left")) ui)
+  ui =:
+    if string?(edit):
+      then:
+        caret =: if((w.focused && ui-impl-fields-blink?(ui)) "_" " ")
+        shown =: ui-impl-tail(str(edit caret) (inner.2 - (2 * pad)) to)
+        u =: if(get(mem "fresh") ui-impl-draw(ui ui-impl-rect(vector((inner.0 + (pad - 2)) (r.1 + 4) (text-width(edit to) + 4) (r.3 - 8)) ui-impl-color(ui "hover"))) ui)
+        ui-impl-draw: u ui-impl-text-in(u shown inner opts ui-impl-color(u "text") "left")
+      else: ui-impl-draw(ui ui-impl-text-in(ui ui-format-number(v get(opts "decimals" 3)) inner opts ui-impl-text-color(ui w) "center"))
+  cond:
+    not(w.over): ui
+    string?(edit): ui-cursor(ui "text")
+    else: ui-cursor(ui "ew-resize")
+
+# ---- vectors ----
+
+ui-impl-fields-axis-colors =:: ['#ff7b7b', '#7bd88f', '#6cb6ff', '#c8a2ff']
+
+# A row of number fields over value, a vector of 2 to 4 numbers. The parts
+# are number fields with ids id + "/0", id + "/1", ... (focus the first with
+# ui-focus(ui "pos/0")). opts: those of ui-number (for every part), "labels"
+# (["x" "y" "z" "w"]), "label-colors" and "gap" (4). Emits "change" with the
+# whole vector.
+defn ui-vector:
+  (ui id r value): ui-vector(ui id r value {})
+  (ui id r value opts):
+    n =: count(value)
+    labels =: get(opts "labels" ["x" "y" "z" "w"])
+    colors =: get(opts "label-colors" ui-impl-fields-axis-colors)
+    gap =: get(opts "gap" 4)
+    cw =: (r.2 - (gap * (n - 1))) / n
+    part =: fn([u i]
+      ui-number(u str(id "/" i) vector((r.0 + (i * (cw + gap))) r.1 cw r.3) nth(value i)
+        merge(dissoc(opts "labels" "label-colors" "gap") hash-map("label" get(labels i) "label-color" get(colors i)))))
+    ui =: reduce(part ui range(n))
+    v =: mapv(fn([i] ui-value(ui str(id "/" i) nth(value i))) range(n))
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != vec(value)) ui-impl-emit(ui id "change" v) ui)
+    done =: some(fn([i] ui-submitted?(ui str(id "/" i))) range(n))
+    =>: if(done ui-impl-emit(ui id "submit" v) ui)
+
+# ---- dropdown ----
+
+# A button showing items[value] (value is an index) that opens a list of
+# the items below it (above with opts "above"). Click a row, or move with
+# up / down and press confirm; escape or a click outside closes it. While
+# closed and focused, left / right step through the items. opts: "rows" (8,
+# the most rows shown; the wheel scrolls the rest). Emits "change" with the
+# new index and "choose" when a row is picked.
+defn ui-dropdown:
+  (ui id r items value): ui-dropdown(ui id r items value {})
+  (ui id r items value opts):
+    n =: count(items)
+    value =: clamp((value || 0) 0 max(0 (n - 1)))
+    open =: boolean(get(ui-impl-fields-mem(ui id) "open"))
+    res =: ui-impl-widget(ui id if(open "menu" "dropdown") r opts)
+    ui =: res.0
+    w =: res.1
+    res =: ui-impl-fields-dropdown-step(ui id r n value opts w)
+    ui =: ui-impl-fields-rekind(res.0 id if(get(ui-impl-fields-mem(res.0 id) "open") "menu" "dropdown"))
+    v =: res.1
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui =: if(res.2 ui-impl-emit(ui id "choose" v) ui)
+    ui-impl-fields-dropdown-draw: ui id r items v opts w
+
+defn ui-impl-fields-dropdown-popup(r n opts):
+  rows =: max(1 min(n get(opts "rows" 8)))
+  h =: rows * r.3
+  y =: if(get(opts "above") (r.1 - h) (r.1 + r.3))
+  =>: vector(vector(r.0 y r.2 h) rows)
+
+# Scroll top so row i is shown.
+defn ui-impl-fields-show-row(top i rows n):
+  top =: if((i < top) i top)
+  top =: if((i >= (top + rows)) ((i - rows) + 1) top)
+  clamp: top 0 max(0 (n - rows))
+
+# One frame of a dropdown: [ui new-value chose?].
+defn ui-impl-fields-dropdown-step(ui id r n value opts w):
+  m =: ui-impl-mouse(ui)
+  mem =: ui-impl-fields-mem(ui id)
+  pr =: ui-impl-fields-dropdown-popup(r n opts)
+  pop =: pr.0
+  rows =: pr.1
+  top =: get(mem "top" 0)
+  hl =: get(mem "hl" value)
+  pressed =: get(m "pressed")
+  in-pop =: ui-impl-inside?(pop get(m "x") get(m "y"))
+  under =: when(in-pop (top + int(clojure::math/floor(double((get(m "y") - pop.1) / r.3)))))
+  under =: when((under && (under < n)) under)
+  closed =: fn([v chose] vector(ui-impl-fields-keep(ui id hash-map()) v chose))
+  opened =: fn([hl top] vector(ui-impl-fields-keep(ui id hash-map("open" true "hl" hl "top" ui-impl-fields-show-row(top hl rows n))) value false))
+  if get(mem "open"):
+    then:
+      dir =: if(w.keys (if(ui-impl-hit?(ui "next") 1 0) - if(ui-impl-hit?(ui "prev") 1 0)) 0)
+      cond:
+        not(w.focused): closed(value false)
+        (pressed && under): closed(under true)
+        pressed: closed(value false)
+        ui-impl-key?(ui "escape"): closed(value false)
+        (w.keys && ui-impl-hit?(ui "confirm")): closed(hl true)
+        not(zero?(dir)): opened(clamp((hl + dir) 0 (n - 1)) top)
+        (in-pop && not(zero?(get(m "wheel" 0)))):
+          t =: clamp((top + int(get(m "wheel" 0))) 0 max(0 (n - rows)))
+          vector: ui-impl-fields-keep(ui id assoc(mem "top" t)) value false
+        (under && ui-impl-fields-mouse-moved?(ui)): vector(ui-impl-fields-keep(ui id assoc(mem "hl" under)) value false)
+        else: vector(ui value false)
+    else:
+      step =: if(w.keys (if(ui-impl-hit?(ui "right") 1 0) - if(ui-impl-hit?(ui "left") 1 0)) 0)
+      cond:
+        zero?(n): vector(ui value false)
+        ((w.over && pressed) || (w.keys && ui-impl-hit?(ui "confirm"))): opened(value (value - quot(rows 2)))
+        not(zero?(step)): vector(ui clamp((value + step) 0 (n - 1)) false)
+        else: vector(ui value false)
+
+defn ui-impl-fields-arrow(r color up):
+  cx =: (r.0 + r.2) - (r.3 / 2)
+  cy =: r.1 + (r.3 / 2)
+  s =: r.3 / 6
+  pts =:
+    if up:
+      then: vector(vector((cx - s) (cy + (s / 2))) vector((cx + s) (cy + (s / 2))) vector(cx (cy - (s / 2))))
+      else: vector(vector((cx - s) (cy - (s / 2))) vector((cx + s) (cy - (s / 2))) vector(cx (cy + (s / 2))))
+  =>: hash-map("poly" pts "color" color)
+
+defn ui-impl-fields-dropdown-row(pop r items v top hl opts u k):
+  i =: top + k
+  rr =: vector(pop.0 (pop.1 + (k * r.3)) pop.2 r.3)
+  u =: if((i == hl) ui-overlay(u ui-impl-rect(rr ui-impl-color(u "hover"))) u)
+  ui-overlay: u ui-impl-text-in(u nth(items i) rr opts ui-impl-color(u if((i == v) "accent" "text")) "left")
+
+defn ui-impl-fields-dropdown-draw(ui id r items v opts w):
+  mem =: ui-impl-fields-mem(ui id)
+  open =: get(mem "open")
+  n =: count(items)
+  label =: vector(r.0 r.1 (r.2 - r.3) r.3)
+  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-fill-color(ui w))))
+  ui =: ui-impl-focus-ring(ui r w)
+  ui =: if(pos?(n) ui-impl-draw(ui ui-impl-text-in(ui nth(items v) label opts ui-impl-text-color(ui w) "left")) ui)
+  ui =: ui-impl-draw(ui ui-impl-fields-arrow(r ui-impl-color(ui if(w.off "dim" "text")) (boolean(open) != boolean(get(opts "above")))))
+  if open:
+    then:
+      pr =: ui-impl-fields-dropdown-popup(r n opts)
+      pop =: pr.0
+      rows =: pr.1
+      top =: get(mem "top" 0)
+      ui =: ui-block(ui id pop)
+      ui =: ui-overlay(ui ui-impl-rect(pop ui-impl-color(ui "field")) ui-impl-outline(pop ui-impl-color(ui "focus")))
+      ui =: reduce(partial(ui-impl-fields-dropdown-row pop r items v top get(mem "hl") opts) ui range(min(rows (n - top))))
+      if (n > rows):
+        then:
+          bh =: max(8 (pop.3 * (rows / n)))
+          by =: pop.1 + ((pop.3 - bh) * (top / (n - rows)))
+          ui-overlay: ui ui-impl-rect(vector(((pop.0 + pop.2) - 4) by 3 bh) ui-impl-color(ui "dim"))
+        else: ui
+    else: ui
+
+# ---- colour picker ----
+
+defn ui-impl-fields-color-norm(c):
+  apply rgba: color-rgba(c)
+
+defn ui-impl-fields-color-ok?(t):
+  boolean: re-matches(/#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})/ clojure::string/trim(str(t)))
+
+# The popup's parts: {"pop" "sl" "hue" "alpha" "hex"} rects.
+defn ui-impl-fields-color-parts(r opts):
+  pw =: get(opts "width" 200)
+  in =: pw - 16
+  alpha =: get(opts "alpha")
+  ph =: if(alpha 228 208)
+  py =: if(get(opts "above") ((r.1 - ph) - 4) ((r.1 + r.3) + 4))
+  x =: r.0 + 8
+  ay =: py + 154
+  =>::
+    pop:: vector(r.0 py pw ph)
+    sl:: vector(x (py + 8) in 120)
+    hue:: vector(x (py + 134) in 14)
+    alpha:: when(alpha vector(x ay in 14))
+    hex:: vector(x ((py + ph) - 36) in 28)
+
+# A colour swatch over value (any colour the engine takes; reported as
+# "#rrggbb" or "#rrggbbaa"). Click it, or press confirm, to open a picker
+# below it (above with opts "above"): a saturation / lightness square, a hue
+# strip, an alpha strip with opts "alpha", and a hex field. Escape, enter or
+# a click outside closes it. opts: "width" (200, the picker's). Emits
+# "change" with the new colour.
+defn ui-color:
+  (ui id r value): ui-color(ui id r value {})
+  (ui id r value opts):
+    value =: value || "#ffffff"
+    res =: ui-impl-widget(ui id "color" r opts)
+    ui =: res.0
+    w =: res.1
+    ui =: ui-impl-fields-color-step(ui id r value opts w)
+    ui =: if(get(ui-impl-fields-mem(ui id) "open") ui-impl-fields-color-popup(ui id r value opts) ui)
+    v =: get(ui-impl-fields-mem(ui id) "value" value)
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui-impl-fields-color-draw: ui r v opts w
+
+# The picker's [h s l a] for value: the remembered one while it still makes
+# value (so the hue survives grey), or value's own.
+defn ui-impl-fields-hsla(mem value):
+  k =: get(mem "hsla")
+  if (k && (apply(hsla k) == ui-impl-fields-color-norm(value))):
+    then: k
+    else: color-hsla(value)
+
+defn ui-impl-fields-frac(x lo len): clamp(((x - lo) / len) 0 1)
+
+defn ui-impl-fields-color-step(ui id r value opts w):
+  m =: ui-impl-mouse(ui)
+  mem =: ui-impl-fields-mem(ui id)
+  parts =: ui-impl-fields-color-parts(r opts)
+  mx =: get(m "x")
+  my =: get(m "y")
+  pressed =: get(m "pressed")
+  hexid =: str(id "/hex")
+  owned =: ui-impl-fields-owns-focus?(ui id)
+  closing =: fn([u] assoc(ui-impl-fields-keep(u id hash-map()) "focus" if(owned id get(u "focus"))))
+  if get(mem "open"):
+    then:
+      k =: ui-impl-fields-hsla(mem value)
+      in-pop =: ui-impl-inside?(parts.pop mx my)
+      drag =:
+        cond:
+          not(pressed): get(mem "drag")
+          ui-impl-inside?(parts.sl mx my): "sl"
+          ui-impl-inside?(parts.hue mx my): "hue"
+          (parts.alpha && ui-impl-inside?(parts.alpha mx my)): "alpha"
+          else: nil
+      drag =: when(get(m "down" pressed) drag)
+      k =:
+        cond:
+          (drag == "sl"): vector(k.0 ui-impl-fields-frac(mx parts.sl.0 parts.sl.2) (1 - ui-impl-fields-frac(my parts.sl.1 parts.sl.3)) k.3)
+          (drag == "hue"): vector(min(359.9 (360 * ui-impl-fields-frac(mx parts.hue.0 parts.hue.2))) k.1 k.2 k.3)
+          (drag == "alpha"): vector(k.0 k.1 k.2 ui-impl-fields-frac(mx parts.alpha.0 parts.alpha.2))
+          else: k
+      v =: if(drag apply(hsla k) value)
+      cond:
+        not(owned): ui-impl-fields-keep(ui id hash-map())
+        (pressed && not(in-pop)): closing(ui)
+        (ui-impl-key?(ui "escape") || (ui-impl-key?(ui "enter") && not(ui-focused?(ui hexid)))): closing(ui)
+        else:
+          ui-impl-fields-keep: ui id hash-map("open" true "hsla" k "drag" drag "value" v "hex" get(mem "hex"))
+    else:
+      if ((w.over && pressed) || (w.keys && ui-impl-hit?(ui "confirm"))):
+        then: ui-impl-fields-keep(ui id hash-map("open" true "hsla" color-hsla(value)))
+        else: ui
+
+# The hex field inside the open picker (id + "/hex"), drawn in the overlay.
+# A full hex colour typed there becomes the value.
+defn ui-impl-fields-color-hex(ui id parts v):
+  hexid =: str(id "/hex")
+  mem =: ui-impl-fields-mem(ui id)
+  shown =: if(ui-focused?(ui hexid) get(mem "hex" v) v)
+  ui =: ui-impl-fields-in-overlay(ui fn([u] ui-text-field(u hexid parts.hex shown {"max" 9})))
+  t =: ui-value(ui hexid shown)
+  ok =: (t != shown) && ui-impl-fields-color-ok?(t)
+  c =: when(ok ui-impl-fields-color-norm(str("#" clojure::string/replace(clojure::string/trim(t) "#" ""))))
+  mem =: assoc(mem "hex" t)
+  mem =: if(c assoc(mem "value" c "hsla" color-hsla(c)) mem)
+  ui-impl-fields-keep: ui id mem
+
+defn ui-impl-fields-color-draw(ui r v opts w):
+  to =: ui-impl-text-opts(ui opts)
+  sw =: min((r.2 - 8) (r.3 * 2))
+  ui =: ui-impl-draw(ui ui-impl-rect(r ui-impl-fill-color(ui w)))
+  ui =: ui-impl-draw(ui ui-impl-rect(vector((r.0 + 4) (r.1 + 4) sw (r.3 - 8)) v))
+  ui =: ui-impl-focus-ring(ui r w)
+  label =: vector((r.0 + sw) r.1 (r.2 - sw) r.3)
+  =>: if(((label.2 - 12) >= text-width(v to)) ui-impl-draw(ui ui-impl-text-in(ui v label opts ui-impl-text-color(ui w) "left")) ui)
+
+# The open picker, in the overlay, then its hex field.
+defn ui-impl-fields-color-popup(ui id r value opts):
+  mem =: ui-impl-fields-mem(ui id)
+  v =: get(mem "value" value)
+  parts =: ui-impl-fields-color-parts(r opts)
+  k =: ui-impl-fields-hsla(mem v)
+  ui =: ui-block(ui id parts.pop)
+  ui =: ui-overlay(ui ui-impl-rect(parts.pop ui-impl-color(ui "bg")) ui-impl-outline(parts.pop ui-impl-color(ui "focus")))
+  ui =: ui-overlay(ui ui-impl-fields-color-sl(parts.sl k.0) ui-impl-fields-color-hue(parts.hue))
+  sl =: parts.sl
+  sx =: sl.0 + (k.1 * sl.2)
+  sy =: sl.1 + ((1 - k.2) * sl.3)
+  ui =: ui-overlay(ui ui-impl-outline(vector((sx - 4) (sy - 4) 8 8) if((k.2 > 0.6) "#000000" "#ffffff")))
+  ui =: ui-overlay(ui ui-impl-rect(vector(((parts.hue.0 + ((k.0 / 360) * parts.hue.2)) - 1) (parts.hue.1 - 2) 3 (parts.hue.3 + 4)) "#ffffff"))
+  a =: parts.alpha
+  ui =:
+    if a:
+      then:
+        strip =: ui-impl-fields-strip(a 8 fn([t] color-mix(ui-impl-color(ui "press") hsl(k.0 k.1 k.2) t)))
+        ui-overlay: ui strip ui-impl-rect(vector(((a.0 + (k.3 * a.2)) - 1) (a.1 - 2) 3 (a.3 + 4)) "#ffffff")
+      else: ui
+  ui-impl-fields-color-hex: ui id parts v
+
+# n rects across r, colored f(t) for t at each one's middle, in a group.
+defn ui-impl-fields-strip(r n f):
+  cw =: r.2 / n
+  cell =: fn([i] hash-map("rect" vector((r.0 + (i * cw)) r.1 (cw + 0.5) r.3) "color" f((i + 0.5) / n)))
+  =>: hash-map("group" mapv(cell range(n)))
+
+defn ui-impl-fields-color-hue(r):
+  ui-impl-fields-strip: r 24 fn([t] hsl((t * 360) 1 0.5))
+
+# The saturation (across) / lightness (down) square for hue h, in cells.
+defn ui-impl-fields-color-sl(r h):
+  cols =: 12
+  rows =: 8
+  cw =: r.2 / cols
+  ch =: r.3 / rows
+  cell =: fn([i] hash-map("rect" vector((r.0 + (rem(i cols) * cw)) (r.1 + (quot(i cols) * ch)) (cw + 0.5) (ch + 0.5)) "color" hsl(h ((rem(i cols) + 0.5) / cols) (1 - ((quot(i cols) + 0.5) / rows)))))
+  =>: hash-map("group" mapv(cell range(cols * rows)))
+
+# ---- text area ----
+
+defn ui-impl-fields-lines(t): clojure::string/split(str(t) /\n/ -1)
+
+# Index of the first character of each line.
+defn ui-impl-fields-starts(lines):
+  vec: butlast(reductions(fn([a l] ((a + count(l)) + 1)) 0 lines))
+
+# [line col] of index i.
+defn ui-impl-fields-line-col(starts i):
+  ln =: max(0 (count(take-while(fn([s] (s <= i)) starts)) - 1))
+  =>: vector(ln (i - nth(starts ln)))
+
+# x of every column of line (count + 1 values), from the font's advances.
+defn ui-impl-fields-xs(line to):
+  m =: text-impl-font(to)
+  size =: text-impl-size(to m)
+  ws =:
+    if m:
+      then: map(fn([c] (size * get(m.adv str(c) m.missing))) line)
+      else: repeat(count(line) (size * 8))
+  vec: reductions(+ 0 ws)
+
+# The column of line nearest to x.
+defn ui-impl-fields-col-at(line to x):
+  xs =: ui-impl-fields-xs(line to)
+  count: filter(fn([i] (((nth(xs i) + nth(xs (i + 1))) / 2) <= x)) range(count(line)))
+
+defn ui-impl-fields-word?(c): boolean(re-matches(/\w/ str(c)))
+
+# [start end] of the word (or run of other characters) around index i.
+defn ui-impl-fields-word-at(t i):
+  n =: count(t)
+  i =: clamp(i 0 n)
+  probe =: if(((i < n) || zero?(n)) i (i - 1))
+  kind =: if((probe < n) ui-impl-fields-word?(nth(t probe)) true)
+  same =: fn([j] ((str(nth(t j)) != "\n") && (ui-impl-fields-word?(nth(t j)) == kind)))
+  a =: probe - count(take-while(same reverse(range(probe))))
+  b =: probe + count(take-while(same range(probe n)))
+  =>: vector(a b)
+
+# The index before i, one character back (two UTF-16 units for an emoji).
+defn ui-impl-fields-back(t i):
+  cond:
+    (i <= 0): 0
+    ((i > 1) && (0xDC00 <= int(nth(t (i - 1))) <= 0xDFFF)): (i - 2)
+    else: (i - 1)
+
+defn ui-impl-fields-fwd(t i):
+  n =: count(t)
+  cond:
+    (i >= n): n
+    (((i + 1) < n) && (0xD800 <= int(nth(t i)) <= 0xDBFF)): (i + 2)
+    else: (i + 1)
+
+# Replace [a b) of t with s: [new-text new-cursor].
+defn ui-impl-fields-splice(t a b s):
+  vector: str(subs(t 0 a) s subs(t b)) (a + count(s))
+
+# A multi-line text box over value (a string). Click to place the cursor,
+# drag or shift-click to select, double-click selects a word, triple-click a
+# line. Keys: arrows (shift selects), home / end, backspace / delete, enter
+# for a new line, ctrl+a selects all, ctrl+c / ctrl+x copy and cut (a
+# {"copy" text} effect, see ui-effects), and pasted text (input.paste) goes
+# in. The wheel scrolls; the view follows the cursor. Tab leaves it. opts:
+# "read-only", "placeholder", "pad" (6). Emits "change" with the new text.
+defn ui-text-area:
+  (ui id r value): ui-text-area(ui id r value {})
+  (ui id r value opts):
+    value =: str(value || "")
+    res =: ui-impl-widget(ui id "menu" r opts)
+    ui =: res.0
+    w =: res.1
+    ui =: ui-impl-fields-area-step(ui id r value opts w)
+    v =: get(ui-impl-fields-mem(ui id) "text" value)
+    ui =: update-in(ui ["mem" id] dissoc "text")
+    ui =: ui-impl-set(ui id v)
+    ui =: if((v != value) ui-impl-emit(ui id "change" v) ui)
+    ui =: if(w.over ui-cursor(ui "text") ui)
+    ui-impl-fields-area-draw: ui id r v opts w
+
+defn ui-impl-fields-area-geom(ui r opts):
+  to =: ui-impl-text-opts(ui opts)
+  pad =: get(opts "pad" 6)
+  lh =: text-line-height(to)
+  =>::
+    to:: to
+    pad:: pad
+    lh:: lh
+    rows:: max(1 int(clojure::math/floor(double((r.3 - (2 * pad)) / lh))))
+    inner:: vector((r.0 + pad) (r.1 + pad) (r.2 - (2 * pad)) (r.3 - (2 * pad)))
+
+# The text index under the mouse.
+defn ui-impl-fields-area-hit(t g top sx mx my):
+  lines =: ui-impl-fields-lines(t)
+  starts =: ui-impl-fields-starts(lines)
+  in =: g.inner
+  ln =: clamp((top + int(clojure::math/floor(double((my - in.1) / g.lh)))) 0 (count(lines) - 1))
+  =>: nth(starts ln) + ui-impl-fields-col-at(nth(lines ln) g.to ((mx - in.0) + sx))
+
+# The text area's edits work on st = {"text" "cur" "anc"}: the text, the
+# cursor and the selection's other end (indexes into the text).
+
+defn ui-impl-fields-sel(st):
+  vector: min(st.cur st.anc) max(st.cur st.anc)
+
+# Replace the selection with s.
+defn ui-impl-fields-put(st s):
+  ab =: ui-impl-fields-sel(st)
+  sp =: ui-impl-fields-splice(st.text ab.0 ab.1 s)
+  =>: assoc(st "text" sp.0 "cur" sp.1 "anc" sp.1)
+
+defn ui-impl-fields-copy(st):
+  ab =: ui-impl-fields-sel(st)
+  if (ab.0 < ab.1):
+    then: assoc(st "copy" subs(st.text ab.0 ab.1))
+    else: st
+
+defn ui-impl-fields-cut(st):
+  ab =: ui-impl-fields-sel(st)
+  if (ab.0 < ab.1):
+    then: ui-impl-fields-put(ui-impl-fields-copy(st) "")
+    else: st
+
+# Backspace (back) or delete: the selection, or one character.
+defn ui-impl-fields-erase(st back):
+  ab =: ui-impl-fields-sel(st)
+  t =: st.text
+  cond:
+    (ab.0 < ab.1): ui-impl-fields-put(st "")
+    back: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-back(t st.cur)) "")
+    else: ui-impl-fields-put(assoc(st "anc" ui-impl-fields-fwd(t st.cur)) "")
+
+# Move the cursor to i; shift keeps the selection's other end.
+defn ui-impl-fields-move(st i shift):
+  assoc: st "cur" i "anc" if(shift st.anc i)
+
+# Left (d -1) or right (d 1): collapse a selection to that side, or step.
+defn ui-impl-fields-step(st d shift):
+  ab =: ui-impl-fields-sel(st)
+  cond:
+    ((ab.0 < ab.1) && not(shift)): ui-impl-fields-move(st if((d < 0) ab.0 ab.1) false)
+    (d < 0): ui-impl-fields-move(st ui-impl-fields-back(st.text st.cur) shift)
+    else: ui-impl-fields-move(st ui-impl-fields-fwd(st.text st.cur) shift)
+
+# Up / down by d lines at the same x, or home (d "home") / end (d "end").
+defn ui-impl-fields-line-move(st to d shift):
+  lines =: ui-impl-fields-lines(st.text)
+  starts =: ui-impl-fields-starts(lines)
+  lc =: ui-impl-fields-line-col(starts st.cur)
+  i =:
+    cond:
+      (d == "home"): nth(starts lc.0)
+      (d == "end"): nth(starts lc.0) + count(nth(lines lc.0))
+      else: ui-impl-fields-vert(lines starts lc to count(st.text) d)
+  ui-impl-fields-move: st i shift
+
+# The index d lines up or down from [line col] lc, at the same x.
+defn ui-impl-fields-vert(lines starts lc to n d):
+  ln =: lc.0 + d
+  cond:
+    (ln < 0): 0
+    (ln >= count(lines)): n
+    else: nth(starts ln) + ui-impl-fields-col-at(nth(lines ln) to nth(ui-impl-fields-xs(nth(lines lc.0) to) lc.1))
+
+# The mouse: a press places the cursor (shift extends, a double click takes
+# the word, a triple click the line), a drag extends.
+defn ui-impl-fields-area-mouse(st ui mem g top sx w):
+  m =: ui-impl-mouse(ui)
+  t =: st.text
+  cond:
+    (w.over && get(m "pressed")):
+      i =: ui-impl-fields-area-hit(t g top sx get(m "x") get(m "y"))
+      clicks =: get(m "clicks" 1)
+      lines =: ui-impl-fields-lines(t)
+      starts =: ui-impl-fields-starts(lines)
+      l2 =: ui-impl-fields-line-col(starts i)
+      wd =: ui-impl-fields-word-at(t i)
+      cond:
+        (clicks == 2): assoc(st "anc" wd.0 "cur" wd.1)
+        (clicks >= 3): assoc(st "anc" nth(starts l2.0) "cur" (nth(starts l2.0) + count(nth(lines l2.0))))
+        ui-impl-fields-shift?(ui): assoc(st "cur" i "drag" true)
+        else: assoc(st "cur" i "anc" i "drag" true)
+    (get(mem "drag") && w.held): assoc(st "cur" ui-impl-fields-area-hit(t g top sx get(m "x") get(m "y")) "drag" true)
+    else: st
+
+# The keys of one update, in a fixed order (inputs that arrive together
+# between two updates all apply).
+defn ui-impl-fields-area-keys(st ui g opts):
+  in =: ui-impl-in(ui)
+  ctrl =: ui-impl-fields-ctrl?(ui)
+  shift =: ui-impl-fields-shift?(ui)
+  ed =: not(get(opts "read-only"))
+  key =: partial(ui-impl-key? ui)
+  raw =: clojure::string/replace(typed-text(in) /\r\n?/ "\n")
+  typed =: if(ctrl "" apply(str remove(fn([c] (((int(c) < 32) && (int(c) != 10)) || (int(c) == 127))) raw)))
+  paste =: str(get(in "paste") "")
+  st =: if((ctrl && key("a")) assoc(st "anc" 0 "cur" count(st.text)) st)
+  st =: if((ctrl && key("c")) ui-impl-fields-copy(st) st)
+  st =: if((ctrl && key("x")) if(ed ui-impl-fields-cut(st) ui-impl-fields-copy(st)) st)
+  st =: if((ed && not(empty?(paste))) ui-impl-fields-put(st paste) st)
+  st =: if((ed && not(empty?(typed))) ui-impl-fields-put(st typed) st)
+  st =: if((ed && key("enter") && not(clojure::string/includes?(typed "\n"))) ui-impl-fields-put(st "\n") st)
+  st =: if((ed && key("backspace")) ui-impl-fields-erase(st true) st)
+  st =: if((ed && key("delete")) ui-impl-fields-erase(st false) st)
+  st =: if(key("left") ui-impl-fields-step(st -1 shift) st)
+  st =: if(key("right") ui-impl-fields-step(st 1 shift) st)
+  st =: if(key("up") ui-impl-fields-line-move(st g.to -1 shift) st)
+  st =: if(key("down") ui-impl-fields-line-move(st g.to 1 shift) st)
+  st =: if(key("home") ui-impl-fields-line-move(st g.to "home" shift) st)
+  =>: if(key("end") ui-impl-fields-line-move(st g.to "end" shift) st)
+
+defn ui-impl-fields-area-step(ui id r value opts w):
+  m =: ui-impl-mouse(ui)
+  mem =: ui-impl-fields-mem(ui id)
+  g =: ui-impl-fields-area-geom(ui r opts)
+  n =: count(value)
+  cur =: clamp(get(mem "cur" n) 0 n)
+  top =: get(mem "top" 0)
+  sx =: get(mem "sx" 0)
+  st =: hash-map("text" value "cur" cur "anc" clamp(get(mem "anc" cur) 0 n))
+  st =: ui-impl-fields-area-mouse(st ui mem g top sx w)
+  st =: if(w.keys ui-impl-fields-area-keys(st ui g opts) st)
+  ui =: if(get(st "copy") ui-effect(ui hash-map("copy" get(st "copy"))) ui)
+  t2 =: st.text
+  lines2 =: ui-impl-fields-lines(t2)
+  nl =: count(lines2)
+  wheel =: if(w.over int(get(m "wheel" 0)) 0)
+  top =: clamp((top + wheel) 0 max(0 (nl - g.rows)))
+  follow =: (st.cur != cur) || (t2 != value) || get(st "drag")
+  lc2 =: ui-impl-fields-line-col(ui-impl-fields-starts(lines2) st.cur)
+  cx =: nth(ui-impl-fields-xs(nth(lines2 lc2.0) g.to) lc2.1)
+  iw =: g.inner.2
+  top =: if(follow ui-impl-fields-show-row(top lc2.0 g.rows nl) top)
+  sx =:
+    cond:
+      not(follow): sx
+      (cx < sx): max(0 (cx - (iw / 4)))
+      (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
+      else: sx
+  mem2 =: hash-map("cur" st.cur "anc" st.anc "top" top "sx" sx "drag" boolean(get(st "drag")))
+  ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
+
+defn ui-impl-fields-area-row(lines starts g a b top sx opts selc tc u ln):
+  in =: g.inner
+  line =: nth(lines ln)
+  xs =: ui-impl-fields-xs(line g.to)
+  y =: in.1 + ((ln - top) * g.lh)
+  c0 =: min(count(line) count(take-while(fn([x] (x < sx)) xs)))
+  c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + in.2))) xs)) - 1))
+  lbeg =: nth(starts ln)
+  lend =: lbeg + count(line)
+  sa =: max(a lbeg)
+  sb =: min(b lend)
+  x0 =: clamp((nth(xs clamp((sa - lbeg) 0 count(line))) - sx) 0 in.2)
+  x1 =: clamp(((nth(xs clamp((sb - lbeg) 0 count(line))) - sx) + if((b > lend) 6 0)) 0 in.2)
+  u =: if(((a < b) && (sa <= sb) && (x1 > x0)) ui-impl-draw(u ui-impl-rect(vector((in.0 + x0) y (x1 - x0) g.lh) selc)) u)
+  if (c1 > c0):
+    then: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + nth(xs c0)) - sx) y opts tc "left"))
+    else: u
+
+defn ui-impl-fields-area-draw(ui id r v opts w):
+  mem =: ui-impl-fields-mem(ui id)
+  g =: ui-impl-fields-area-geom(ui r opts)
+  in =: g.inner
+  lines =: ui-impl-fields-lines(v)
+  starts =: ui-impl-fields-starts(lines)
+  n =: count(v)
+  cur =: clamp(get(mem "cur" n) 0 n)
+  anc =: clamp(get(mem "anc" cur) 0 n)
+  a =: min(cur anc)
+  b =: max(cur anc)
+  top =: get(mem "top" 0)
+  sx =: get(mem "sx" 0)
+  ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))) ui-impl-fields-outline(ui w r))
+  selc =: color-alpha(ui-impl-color(ui "focus") 0.35)
+  tc =: ui-impl-color(ui if(w.off "dim" "text"))
+  row =: partial(ui-impl-fields-area-row lines starts g a b top sx opts selc tc)
+  ui =: reduce(row ui range(top min(count(lines) (top + g.rows))))
+  lc =: ui-impl-fields-line-col(starts cur)
+  cx =: nth(ui-impl-fields-xs(nth(lines lc.0) g.to) lc.1) - sx
+  shown =: (top <= lc.0) && (lc.0 < (top + g.rows)) && (0 <= cx) && (cx <= in.2)
+  caret =: ui-impl-rect(vector(((in.0 + cx) - 1) (in.1 + ((lc.0 - top) * g.lh)) 2 g.lh) tc)
+  ui =: if((w.focused && shown && ui-impl-fields-blink?(ui)) ui-impl-draw(ui caret) ui)
+  hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
+  ui =: if(hint ui-impl-draw(ui ui-impl-text(ui hint in.0 in.1 opts ui-impl-color(ui "dim") "left")) ui)
+  nl =: count(lines)
+  if (nl > g.rows):
+    then:
+      bh =: max(8 (r.3 * (g.rows / nl)))
+      by =: r.1 + ((r.3 - bh) * (top / (nl - g.rows)))
+      ui-impl-draw: ui ui-impl-rect(vector(((r.0 + r.2) - 4) by 3 bh) ui-impl-color(ui "dim"))
+    else: ui

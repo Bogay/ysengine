@@ -1,0 +1,26 @@
+# Inspector tests: run with `gay-engine test games/inspector`.
+
+s0 =: test-init(1)
+defn click(x y):
+  =>: hash-map("mouse" hash-map("x" x "y" y "pressed" true "released" true))
+# Drag the rotation field (520..640 x 144..174) 20px right: 10 steps of 5.
+dragged =: test-run(s0 [{"mouse" {"x" 560 "y" 160 "pressed" true "down" true}}, {"mouse" {"x" 580 "y" 160 "down" true}}, {"mouse" {"x" 580 "y" 160 "released" true}}])
+# Click the scale field and type a number.
+scaled =: test-run(s0 [click(580 200), {"text" "2.25"}, {"pressed" ["enter"]}])
+# Open the shape dropdown (520..680 x 64..94) and pick the third row.
+shaped =: test-run(s0 [click(560 80), click(560 170)])
+# Open the colour picker and click the top right of its square.
+white =: test-run(s0 [click(560 280), {"mouse" {"x" 711 "y" 40 "pressed" true "down" true}}])
+# Select all the notes and copy them.
+hover =: test-effects(s0 click(600 340))
+copy =: test-effects(test-run(s0 [click(600 340), {"pressed" ["a"] "keys" {"ctrl" true "a" true}}]) {"pressed" ["c"] "keys" {"ctrl" true "c" true}})
+
+=>: check(
+  expect("starts" s0.entity.rot 15)
+  expect("drag rotates" dragged.entity.rot 65)
+  expect("typed scale" scaled.entity.scale 2.25)
+  expect("dropdown" shaped.entity.shape 2)
+  expect("colour" white.entity.color "#ffffff")
+  expect("cursor effect when over the notes" hover [{"cursor" "text"}])
+  expect("copy" filter(fn([e] contains?(e "copy")) copy) [{"copy" "A crate the player can push.\nTry ctrl+a, then type."}])
+  truthy("draws" pos? count(test-view(shaped))))
