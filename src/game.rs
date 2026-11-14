@@ -587,6 +587,28 @@ mod tests {
         assert_eq!(game.state()["n"], 3);
     }
 
+    /// Floats come back from YS with every bit. serde_json's default float
+    /// reader is off by one bit for about one float in ten, which made the
+    /// desktop and the browser (whose JSON.parse is exact) disagree; the
+    /// float_roundtrip feature fixes it.
+    #[test]
+    fn floats_cross_the_boundary_exactly() {
+        let v: Value = serde_json::from_str("[0.050000000000000044]").unwrap();
+        assert_eq!(v[0].as_f64().unwrap().to_bits(), 0.050000000000000044f64.to_bits());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(ys) = crate::ys::Ys::open() else {
+            eprintln!("libys not found; skipping");
+            return;
+        };
+        // 0.3 minus 1/60 fifteen times, as a game counting down a timer would.
+        let got = ys.eval("!ys-0\n=>: reduce(\\(_1 - _2) 0.3 repeat(15 (1 / 60)))\n").unwrap();
+        let mut want = 0.3f64;
+        for _ in 0..15 {
+            want -= 1.0 / 60.0;
+        }
+        assert_eq!(got.as_f64().unwrap().to_bits(), want.to_bits(), "got {got}, want {want}");
+    }
+
     /// The state stays in YS between ticks: state() fetches it once per
     /// tick, set_state() replaces it, and a failing update keeps the old one.
     #[test]

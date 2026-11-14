@@ -81,7 +81,7 @@ defn particle-impl-spawn(em x y):
   a =: em.angle + ((ra - 0.5) * em.spread)
   sp =: particle-impl-pick(em.speed rs)
   p =: vector((x + ((rx - 0.5) * em.area.0)) (y + ((ry - 0.5) * em.area.1))
-    (clojure::math/cos(a) * sp) (clojure::math/sin(a) * sp) 0 particle-impl-pick(em.life rl))
+    (det-cos(a) * sp) (det-sin(a) * sp) 0 particle-impl-pick(em.life rl))
   =>: assoc(e5 "parts" conj(vec(em.parts) p))
 
 # Keep only the newest `max` particles.
@@ -122,7 +122,7 @@ defn particle-impl-emitting?(e):
 defn particle-step(em dt):
   e =: particle-impl-of(em)
   g =: particle-impl-gravity(e.gravity)
-  k =: clojure::math/exp((- e.drag) * dt)
+  k =: det-exp((- e.drag) * dt)
   alive =: fn([p] (p.4 < p.5))
   parts =: vec(filter(alive map(fn([p] particle-impl-move(p g k dt)) e.parts)))
   acc =: if(particle-impl-emitting?(e) (e.acc + (e.rate * dt)) 0)

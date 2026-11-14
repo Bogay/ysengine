@@ -61,6 +61,16 @@ The one thing that differs between the machines is `env.net.me`. Use it in `view
 (pong writes "YOU" over your paddle), never to change what `update` does, or the
 games drift apart.
 
+### Same numbers on every machine
+
+Desktop and browser players can share a room only if every machine computes
+the same numbers. Arithmetic (`+ - * /`, `sqrt`) is exact everywhere, but
+`clojure::math/sin`, `exp`, `pow` and friends can differ in the last bit
+between the desktop engine and the browser, and on a Mac even more often.
+In `update`, use the [det](prelude/det.md) versions (`det-sin`, `det-cos`,
+`det-atan2`, `det-exp`, `det-log`, `det-pow`), which give the same bits
+everywhere. The prelude's own helpers already do.
+
 ### Recording, replays and tests
 
 `run --net --record FILE` records the merged inputs, with `net` in the header, so

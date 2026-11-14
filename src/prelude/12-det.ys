@@ -1,0 +1,190 @@
+# ---- det: math that gives the same bits on every machine ----
+# clojure::math/sin, exp, log, pow and friends come from Go's math library,
+# which is built differently for each machine: the desktop engine on x86-64
+# uses a hand-written exp, on ARM (Apple Silicon) the compiler fuses
+# multiply-adds inside sin, cos, atan, log and exp, and the browser's ys.wasm
+# does neither. So they can differ in the last bit, and an online game where a
+# desktop player meets a browser player drifts apart. +, -, *, / and sqrt are
+# exact everywhere (each YS operation rounds once), so these versions use only
+# those. They follow fdlibm and are within an ulp or so of the exact result.
+# See docs/prelude/det.md.
+
+det-impl-pi =: 3.141592653589793
+det-impl-pi-lo =: 0.00000000000000012246467991473532
+det-impl-ln2-hi =: 0.6931471803691238
+det-impl-ln2-lo =: 0.00000000019082149292705877
+det-impl-inf =: clojure::math/exp(1000)
+det-impl-nan =: clojure::math/sqrt(-1)
+
+# 2^k for k in [-1022, 1023], exactly (doubling is exact).
+det-impl-pow2s =:
+  base =: reduce(\(_1 * 0.5) 1.0 range(1022))
+  =>: vec(take(2046 iterate(\(_1 * 2) base)))
+
+defn det-impl-pow2(k): nth(det-impl-pow2s (int(k) + 1022))
+
+# y * 2^k, rounding once (as fdlibm's scalbn).
+defn det-impl-scale(y k):
+  cond:
+    (k > 1000): (y * det-impl-pow2(k - 1000)) * det-impl-pow2(1000)
+    (k < -1000): (y * det-impl-pow2(k + 1000)) * det-impl-pow2(-1000)
+    else: y * det-impl-pow2(k)
+
+# e^x.
+defn det-exp(x):
+  cond:
+    (x != x): x
+    (x > 709.782712893384): det-impl-inf
+    (x < -745.1332191019411): 0.0
+    (abs(x) < 0.000000003725290298461914): 1.0 + x
+    else:
+      k =: clojure::math/floor((1.4426950408889634 * x) + 0.5)
+      hi =: x - (k * det-impl-ln2-hi)
+      lo =: k * det-impl-ln2-lo
+      r =: hi - lo
+      t =: r * r
+      c =: r - (t * (0.16666666666666602 + (t * (-0.0027777777777015593 + (t * (0.00006613756321437934 + (t * (-0.0000016533902205465252 + (t * 0.000000041381367970572385)))))))))
+      y =: 1.0 - ((lo - ((r * c) / (2.0 - c))) - hi)
+      =>: det-impl-scale(y k)
+
+# x = m * 2^k with m in [sqrt(2)/2, sqrt(2)), for a normal positive x.
+defn det-impl-split(x):
+  # Subnormals: scale up by 2^54 first.
+  x0 k0 =: if((x < det-impl-pow2(-1022)) vector((x * det-impl-pow2(54)) -54) vector(x 0))
+  # Any first guess works: the loops below settle m exactly by halving and
+  # doubling, so a guess one off on another machine ends the same.
+  g =: max(-1022 min(1023 int(clojure::math/floor(clojure::math/log(x0) * 1.4426950408889634))))
+  loop [m (x0 * det-impl-pow2((- g))) k g]:
+    cond:
+      (m >= 1.4142135623730951): recur((m * 0.5) (k + 1))
+      (m < 0.7071067811865476): recur((m * 2.0) (k - 1))
+      else: vector(m (k + k0))
+
+# Natural log.
+defn det-log(x):
+  cond:
+    (x != x): x
+    (x < 0): det-impl-nan
+    zero?(x): (- det-impl-inf)
+    (x == det-impl-inf): x
+    else:
+      m k =: det-impl-split(x)
+      f =: m - 1.0
+      s =: f / (2.0 + f)
+      z =: s * s
+      w =: z * z
+      t1 =: w * (0.3999999999940942 + (w * (0.22222198432149784 + (w * 0.15313837699209373))))
+      t2 =: z * (0.6666666666666735 + (w * (0.2857142874366239 + (w * (0.1818357216161805 + (w * 0.14798198605116586))))))
+      r =: t2 + t1
+      hfsq =: 0.5 * f * f
+      =>: (k * det-impl-ln2-hi) - ((hfsq - ((s * (hfsq + r)) + (k * det-impl-ln2-lo))) - f)
+
+# x^n for a whole n, by squaring.
+defn det-impl-ipow(x n):
+  loop [acc 1.0 b x e abs(n)]:
+    if zero?(e):
+      then: if((n < 0) (1.0 / acc) acc)
+      else: recur(if(odd?(e) (acc * b) acc) (b * b) quot(e 2))
+
+defn det-impl-whole?(y): (abs(y) < 9007199254740992) && zero?(y - clojure::math/floor(y))
+
+# x to the power y.
+defn det-pow(x y):
+  cond:
+    zero?(y): 1.0
+    (det-impl-whole?(y) && (abs(y) <= 64)): det-impl-ipow(double(x) long(y))
+    zero?(x): if((y > 0) 0.0 det-impl-inf)
+    (x > 0): det-exp(y * det-log(x))
+    det-impl-whole?(y):
+      p =: det-exp(y * det-log((- x)))
+      =>: if(odd?(long(y)) (- p) p)
+    else: det-impl-nan
+
+# sin and cos of r + tail, for |r| <= pi/4 (fdlibm's kernels).
+defn det-impl-ksin(x y):
+  z =: x * x
+  v =: z * x
+  r =: 0.00833333333332249 + (z * (-0.0001984126982985795 + (z * (0.0000027557313707070068 + (z * (-0.000000025050760253406863 + (z * 0.000000000158969099521155)))))))
+  =>: x - (((z * ((0.5 * y) - (v * r))) - y) - (v * -0.16666666666666632))
+
+defn det-impl-kcos(x y):
+  z =: x * x
+  r =: z * (0.0416666666666666 + (z * (-0.001388888888887411 + (z * (0.00002480158728947673 + (z * (-0.00000027557314351390663 + (z * (0.000000002087572321298175 + (z * -0.000000000011359647557788195))))))))))
+  hz =: 0.5 * z
+  w =: 1.0 - hz
+  =>: w + (((1.0 - w) - hz) + ((z * r) - (x * y)))
+
+# x - n*pi/2 as [n mod 4, head, tail] (Cody-Waite in three steps; exact
+# enough for |x| up to about a million, and the same bits beyond).
+defn det-impl-reduce(x):
+  if (abs(x) <= 0.7853981633974483):
+    then: vector(0 x 0.0)
+    else:
+      n =: clojure::math/floor((x * 0.6366197723675814) + 0.5)
+      r1 =: x - (n * 1.5707963267341256)
+      r2 =: r1 - (n * 0.00000000006077100506303966)
+      r3 =: r2 - (n * 0.0000000000000000000020222662487111665)
+      w3 =: (n * 0.000000000000000000000000000000084784276603689) - ((r2 - r3) - (n * 0.0000000000000000000020222662487111665))
+      y0 =: r3 - w3
+      =>: vector(mod(long(n) 4) y0 ((r3 - y0) - w3))
+
+defn det-sin(x):
+  q a b =: det-impl-reduce(double(x))
+  cond:
+    (q == 0): det-impl-ksin(a b)
+    (q == 1): det-impl-kcos(a b)
+    (q == 2): (- det-impl-ksin(a b))
+    else: (- det-impl-kcos(a b))
+
+defn det-cos(x):
+  q a b =: det-impl-reduce(double(x))
+  cond:
+    (q == 0): det-impl-kcos(a b)
+    (q == 1): (- det-impl-ksin(a b))
+    (q == 2): (- det-impl-kcos(a b))
+    else: det-impl-ksin(a b)
+
+defn det-tan(x): det-sin(x) / det-cos(x)
+
+det-impl-atan-hi =:: [0.4636476090008061, 0.7853981633974483, 0.982793723247329, 1.5707963267948966]
+det-impl-atan-lo =:: [0.000000000000000022698777452961687, 0.00000000000000003061616997868383, 0.000000000000000013903311031230998, 0.00000000000000006123233995736766]
+
+# fdlibm's atan.
+defn det-atan(x):
+  ax =: abs(double(x))
+  cond:
+    (x != x): x
+    (ax >= 73786976294838206464.0): if((x < 0) -1.5707963267948966 1.5707963267948966)
+    (ax < 0.0000000018626451492309570): x
+    else:
+      id t =:
+        cond:
+          (ax < 0.4375): vector(-1 ax)
+          (ax < 0.6875): vector(0 (((2.0 * ax) - 1.0) / (2.0 + ax)))
+          (ax < 1.1875): vector(1 ((ax - 1.0) / (ax + 1.0)))
+          (ax < 2.4375): vector(2 ((ax - 1.5) / (1.0 + (1.5 * ax))))
+          else: vector(3 (-1.0 / ax))
+      z =: t * t
+      w =: z * z
+      s1 =: z * (0.3333333333333293 + (w * (0.14285714272503466 + (w * (0.09090887133436507 + (w * (0.06661073137387531 + (w * (0.049768779946159324 + (w * 0.016285820115365782))))))))))
+      s2 =: w * (-0.19999999999876483 + (w * (-0.11111110405462356 + (w * (-0.0769187620504483 + (w * (-0.058335701337905735 + (w * -0.036531572744216916))))))))
+      a =:
+        if (id < 0):
+          then: t - (t * (s1 + s2))
+          else: nth(det-impl-atan-hi id) - (((t * (s1 + s2)) - nth(det-impl-atan-lo id)) - t)
+      =>: if((x < 0) (- a) a)
+
+# atan2(y x): the angle of the point (x, y), in (-pi, pi].
+defn det-atan2(y x):
+  cond:
+    ((x != x) || (y != y)): x + y
+    zero?(x):
+      cond:
+        (y > 0): 1.5707963267948966
+        (y < 0): -1.5707963267948966
+        else: 0.0
+    (x > 0): det-atan(y / x)
+    else:
+      z =: det-atan(abs(y / x))
+      a =: det-impl-pi - (z - det-impl-pi-lo)
+      =>: if((y < 0) (- a) a)

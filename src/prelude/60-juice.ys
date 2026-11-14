@@ -130,7 +130,7 @@ defn camera-view(cam w h cmds)::
 # Move the camera toward (x, y). rate is how fast it catches up (per second);
 # the same rate gives the same motion at any tick rate.
 defn camera-follow(cam x y rate dt):
-  k =: 1 - clojure::math/exp((- rate) * dt)
+  k =: 1 - det-exp((- rate) * dt)
   merge cam::
     x:: cam.x + ((x - cam.x) * k)
     y:: cam.y + ((y - cam.y) * k)

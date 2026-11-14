@@ -1,34 +1,34 @@
 # ---- ease: easing curves and tweens kept in the state ----
 # Every curve maps t in [0, 1] to [0, 1], with 0 -> 0 and 1 -> 1.
 
-defn ease-in-sine(t): 1 - clojure::math/cos((t * clojure::math/PI) / 2)
-defn ease-out-sine(t): clojure::math/sin((t * clojure::math/PI) / 2)
-defn ease-in-out-sine(t): (1 - clojure::math/cos(clojure::math/PI * t)) / 2
+defn ease-in-sine(t): 1 - det-cos((t * clojure::math/PI) / 2)
+defn ease-out-sine(t): det-sin((t * clojure::math/PI) / 2)
+defn ease-in-out-sine(t): (1 - det-cos(clojure::math/PI * t)) / 2
 
 defn ease-in-quad(t): t * t
 defn ease-out-quad(t): 1 - ((1 - t) * (1 - t))
 defn ease-in-out-quad(t):
   cond:
     (t < 0.5): 2 * t * t
-    else: 1 - (clojure::math/pow((2 - (2 * t)) 2) / 2)
+    else: 1 - (((2 - (2 * t)) * (2 - (2 * t))) / 2)
 
 defn ease-in-circ(t): 1 - clojure::math/sqrt(1 - (t * t))
 defn ease-out-circ(t): clojure::math/sqrt(1 - ((t - 1) * (t - 1)))
 defn ease-in-out-circ(t):
   cond:
-    (t < 0.5): (1 - clojure::math/sqrt(1 - clojure::math/pow((2 * t) 2))) / 2
-    else: (clojure::math/sqrt(1 - clojure::math/pow((2 - (2 * t)) 2)) + 1) / 2
+    (t < 0.5): (1 - clojure::math/sqrt(1 - ((2 * t) * (2 * t)))) / 2
+    else: (clojure::math/sqrt(1 - ((2 - (2 * t)) * (2 - (2 * t)))) + 1) / 2
 
 defn ease-in-expo(t):
-  if((t <= 0) 0 clojure::math/pow(2 ((10 * t) - 10)))
+  if((t <= 0) 0 det-pow(2 ((10 * t) - 10)))
 defn ease-out-expo(t):
-  if((t >= 1) 1 (1 - clojure::math/pow(2 (-10 * t))))
+  if((t >= 1) 1 (1 - det-pow(2 (-10 * t))))
 defn ease-in-out-expo(t):
   cond:
     (t <= 0): 0
     (t >= 1): 1
-    (t < 0.5): clojure::math/pow(2 ((20 * t) - 10)) / 2
-    else: (2 - clojure::math/pow(2 (10 - (20 * t)))) / 2
+    (t < 0.5): det-pow(2 ((20 * t) - 10)) / 2
+    else: (2 - det-pow(2 (10 - (20 * t)))) / 2
 
 # Curves by name, so a tween can keep its curve in the (JSON) state.
 ease-curves =::

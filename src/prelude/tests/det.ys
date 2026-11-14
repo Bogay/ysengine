@@ -1,0 +1,28 @@
+# Tests for 12-det.ys. The exact sums below are what both the desktop engine
+# (libys) and the browser (ys.wasm) compute: if one of them changes, a mixed
+# desktop/browser online game would drift apart.
+
+det-t-xs =: map(\((_1 * 0.37) - 37) range(0 200))
+
+=>: check(
+  expect("sin sum is bit-exact" reduce(+ mapv(det-sin det-t-xs)) 0.6435381333569901)
+  expect("cos sum is bit-exact" reduce(+ mapv(det-cos det-t-xs)) -3.4388088093167304)
+  expect("atan sum is bit-exact" reduce(+ mapv(det-atan det-t-xs)) -1.5437758776076336)
+  expect("atan2 sum is bit-exact" reduce(+ mapv(\(det-atan2(_1 -1.7)) det-t-xs)) 1.52488267104875)
+  expect("exp sum is bit-exact" reduce(+ mapv(det-exp mapv(\(_1 / 4) det-t-xs))) 107359.69810631775)
+  expect("log sum is bit-exact" reduce(+ mapv(det-log mapv(\(abs(_1) + 0.01) det-t-xs))) 520.6911581413123)
+  expect("pow sum is bit-exact" reduce(+ mapv(\(det-pow((abs(_1) + 0.5) 1.37)) det-t-xs)) 12261.046007598658)
+  near("sin" det-sin(0.5) clojure::math/sin(0.5))
+  near("sin, big" det-sin(1000000.5) clojure::math/sin(1000000.5))
+  near("cos" det-cos(-2.5) clojure::math/cos(-2.5))
+  near("tan" det-tan(1.2) clojure::math/tan(1.2))
+  near("atan" det-atan(3) clojure::math/atan(3))
+  near("atan2 quadrants" mapv(\(det-atan2(_1 _2)) [1 1 -1 -1] [1 -1 1 -1]) mapv(\(clojure::math/atan2(_1 _2)) [1 1 -1 -1] [1 -1 1 -1]))
+  near("exp" det-exp(-0.75) clojure::math/exp(-0.75))
+  near("exp, big" (det-exp(700) / clojure::math/exp(700)) 1)
+  near("log" det-log(123.456) clojure::math/log(123.456))
+  near("log, tiny" det-log(0.000001) clojure::math/log(0.000001))
+  near("pow" det-pow(2.5 1.37) clojure::math/pow(2.5 1.37))
+  expect("pow, whole exponents" vector(det-pow(2 -5) det-pow(-2 3) det-pow(3 0) det-pow(0 2)) [0.03125 -8.0 1.0 0.0])
+  expect("edges" vector(det-sin(0) det-cos(0) det-exp(0) det-log(1) det-atan2(0 -1)) [0.0 1.0 1.0 0.0 3.141592653589793])
+  expect("pow of a negative base to a fraction is NaN" (det-pow(-2 0.5) != det-pow(-2 0.5)) true))
