@@ -646,8 +646,19 @@ impl Secrets {
         let _ = if seats.is_empty() {
             std::fs::remove_file(&self.path)
         } else {
-            std::fs::write(&self.path, Value::Object(seats).to_string())
+            Self::write_private(&self.path, Value::Object(seats).to_string().as_bytes())
         };
+    }
+
+    /// The temporary directory is shared with other users of the machine:
+    /// only ours may read a secret that takes our seat.
+    fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        opts.open(path)?.write_all(bytes)
     }
 
     /// Every secret kept for this room (several when more than one player
@@ -940,7 +951,36 @@ struct Member {
     tx: Sender<String>,
 }
 
+/// How much memory the input logs of all rooms on this relay may take
+/// together. Past it, a room that would grow its log drops it instead (a
+/// player who drops out of that game cannot come back), so many busy rooms,
+/// or one client opening room after room, cannot exhaust the relay.
+const MAX_LOGS_BYTES: usize = 512 << 20;
+
+/// What the input logs of every room on this relay take, in bytes.
+static LOGS_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl Room {
+    /// Log a forwarded input, within the relay's budget for logs.
+    fn record(&mut self, me: usize, tick: u64, text: String) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let before = self.log.bytes();
+        if LOGS_BYTES.load(Relaxed) + text.len() > MAX_LOGS_BYTES {
+            if !self.log.full {
+                eprintln!("[relay] input logs are over {} MiB: a room stops keeping one", MAX_LOGS_BYTES >> 20);
+            }
+            self.log.give_up();
+        } else {
+            self.log.record(me, tick, text);
+        }
+        let after = self.log.bytes();
+        if after >= before {
+            LOGS_BYTES.fetch_add(after - before, Relaxed);
+        } else {
+            LOGS_BYTES.fetch_sub(before - after, Relaxed);
+        }
+    }
+
     /// Send a message to every connected player but `except`.
     fn tell_others(&self, except: Option<usize>, text: &str) {
         for (i, m) in self.members.iter().enumerate() {
@@ -948,6 +988,12 @@ impl Room {
                 let _ = m.tx.send(text.to_string());
             }
         }
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        LOGS_BYTES.fetch_sub(self.log.bytes(), std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -1193,6 +1239,10 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
         let seated = match room.state.seat(&room_name, &hello, seed, secret) {
             Ok(s) => s,
             Err(refusal) => {
+                // A room made just for this refused hello goes again.
+                if room.state.is_empty() {
+                    rooms.remove(&room_name);
+                }
                 drop(rooms);
                 return send_text(&mut ws, &refusal);
             }
@@ -1312,7 +1362,7 @@ fn relay_loop(
                     }
                     r.tell_others(Some(me), &fwd.text);
                     if let Some(tick) = fwd.input_tick {
-                        r.log.record(me, tick, fwd.text);
+                        r.record(me, tick, fwd.text);
                     }
                 }
             }

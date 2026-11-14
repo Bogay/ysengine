@@ -609,6 +609,10 @@ impl App {
                         }
                         // Our seat, back over a new connection.
                         Some("welcome") if m["rejoined"] == true => np.reconnected(&m),
+                        // A plain welcome while reconnecting: the relay no
+                        // longer has our game (it restarted), so it seated us
+                        // in a new room of the same name.
+                        Some("welcome") if np.reconnect.is_some() => np.end("the relay lost the room".into()),
                         Some("leave") => {
                             np.end(format!("player {} left the game", player.unwrap_or(0) + 1));
                         }
@@ -630,8 +634,11 @@ impl App {
             }
         }
         // A dropped connection: try to get our seat back (now, then once a
-        // second), playing on with the inputs that are here meanwhile.
-        if dropped || np.reconnect.is_some_and(|(_, next)| Instant::now() >= next) && np.gone.is_none() {
+        // second), playing on with the inputs that are here meanwhile. A
+        // retry that fails waits for its turn rather than dialing again
+        // every frame.
+        let due = np.reconnect.is_none_or(|(_, next)| Instant::now() >= next);
+        if np.gone.is_none() && (dropped || np.reconnect.is_some()) && due {
             np.reconnect();
         }
         // After a player leaves, the ticks whose inputs are all here still

@@ -188,7 +188,13 @@ The log costs the relay memory (about 150 bytes an input, so roughly 1 MB a
 minute for two players at 60 ticks a second), and replaying costs the returning
 player time (a YS tick is a few milliseconds, so ten minutes of play takes a
 minute or two to replay). Past 64 MiB the relay drops a room's log, and from
-then on a disconnect ends that game as before.
+then on a disconnect ends that game as before. `gay-engine serve` also caps the
+logs of all its rooms together at 512 MiB: past that, a room that would grow its
+log drops it instead. (A Cloudflare room keeps its log in its own storage.)
+
+A player reconnecting mid-game to a relay that no longer has the game (it
+restarted, losing its rooms) is told "has no game to go back to" rather than
+being seated in a new game of the same name.
 
 On a relay with [player accounts](#player-accounts), the account a seat was
 played with also takes it back, without the secret: logging in with the same
