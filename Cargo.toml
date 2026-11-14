@@ -8,6 +8,14 @@ license = "MIT"
 [dependencies]
 ab_glyph = "0.2"
 anyhow = "1"
+# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (src/auth.rs,
+# shared with the Cloudflare relay, so pure Rust that builds for wasm32).
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+hmac = "0.12"
+sha2 = "0.10"
+# Random signing keys for `gay-engine token keygen`.
+getrandom = "0.3"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
 # Gamepads (the `gamepad` feature). On Linux it needs udev headers: libudev-dev.

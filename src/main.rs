@@ -1,7 +1,8 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
-//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--rejoin-timeout SECONDS]
+//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS]
+//!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
@@ -9,6 +10,7 @@
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
 
 mod audio;
+mod auth;
 mod bench;
 mod bundle;
 mod devtools;
@@ -436,9 +438,11 @@ impl App {
             self.game.lobby = l.env(Some(&room));
         }
         self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let net_env = net::net_env(joined.me, players, &joined.start);
         let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None);
         self.game.seed = seed;
-        self.game.net = json!({"me": np.lock.me, "players": np.lock.players});
+        self.game.net = net_env;
         self.game.start();
         println!(
             "[net] room {room} started: player {} of {}, {} ticks of input delay",
@@ -924,7 +928,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None };
@@ -966,6 +970,9 @@ fn main() -> Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some("serve") {
         return net::serve(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("token") {
+        return net::token(std::env::args().skip(2));
     }
     if std::env::args().nth(1).as_deref() == Some("bench") {
         return bench::run(std::env::args().skip(2));
@@ -1015,8 +1022,9 @@ fn run_window(args: Args) -> Result<()> {
         let secrets = net::Secrets::for_room(url, &game.config.title);
         let joined = net::join_with(url, &game.config.title, args.players, args.delay, &secrets.all())?;
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
+        game.net = net::net_env(joined.me, players, &joined.start);
         let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets));
-        game.net = json!({"me": np.lock.me, "players": np.lock.players});
         game.start();
         if np.catching_up() {
             println!("[net] back as player {}: catching up to tick {}", np.lock.me + 1, np.catch_up);

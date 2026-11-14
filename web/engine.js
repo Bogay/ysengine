@@ -238,7 +238,7 @@ export class Game {
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net ? {} : this.saves(), data: this.data,
     };
-    if (this.net) env.net = { me: this.net.lock.me, players: this.net.lock.players };
+    if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     this.physics?.reset();
     this.physicsFx = [];
@@ -472,7 +472,7 @@ export class Game {
     if (secret && secrets) secrets.keep(me, secret);
     return {
       client, lock: new net.Lockstep(me, start.players ?? 2, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL),
-      gone: null, stalledAt: null, room, check: new net.DesyncCheck(), desync: null,
+      gone: null, stalledAt: null, room, check: new net.DesyncCheck(), desync: null, start,
       // To come back after a drop: the room, our seat's secret, and our
       // recent inputs (to send again whatever the old connection lost).
       url, title: this.config.title ?? 'GAY Engine', secret, secrets, sent: [],
