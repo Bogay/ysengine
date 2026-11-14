@@ -1,0 +1,33 @@
+# The level of games/maze. The ground is a tilemap layer (paint it with the
+# editor's Tiles tool); the player, the ghost and the gems are entities at
+# cell centres (cells are 32 px). R restarts from this file.
+layers:
+- tilemap: ground
+  sheet: tiles
+  tile: 16
+  size: 32
+  legend: {'#': wall, '.': floor, ',': grass}
+  rows:
+  - '####################'
+  - '#......#,,,........#'
+  - '#.####.#.####.####.#'
+  - '#.#............,,#.#'
+  - '#.#.####,###.###.#.#'
+  - '#...#..........#...#'
+  - '###.#.###..###.#.###'
+  - '#.....#,,,.,,#.....#'
+  - '#.###.#.....##.###.#'
+  - '#...#...###....#...#'
+  - '#.#.###.....##.#.#.#'
+  - '#.#.....#.#........#'
+  - '#,,,..#.....#..,,,.#'
+  - '####################'
+entities:
+- {id: player, pos: [48, 48]}
+- {id: ghost, pos: [336, 240]}
+- {id: gem1, prefab: gem, pos: [496, 48]}
+- {id: gem2, prefab: gem, pos: [112, 112]}
+- {id: gem3, prefab: gem, pos: [48, 240]}
+- {id: gem4, prefab: gem, pos: [528, 304]}
+- {id: gem5, prefab: gem, pos: [304, 368]}
+- {id: gem6, prefab: gem, pos: [592, 400]}

@@ -51,6 +51,31 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
 duplicates, delete deletes, escape deselects (cmd on macOS).
 
+### Tiles
+
+Pick **tiles** in the toolbar's Tool menu to paint the scene's tilemap layers
+(`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
+right panel becomes the tile panel:
+
+- **Layer**: which tilemap layer to paint. **New layer** adds an empty one
+  the size of the current one, with its sheet and cell size (or the first
+  sheet in `assets/` when the scene has none), on top of the others.
+- **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
+  cells under the mouse (a stroke is one undo step); with Rect on, drag a
+  rectangle and let go to fill it.
+- **The palette**: the layer's tiles, drawn from the game's own sheet. It
+  lists the legend's entries (with their characters) and then the sheet's
+  atlas regions that the legend doesn't use yet (`+ name`); painting one of
+  those adds it to the legend with a free character. Erasing writes a
+  character the legend maps to `null` (a space, added to the legend when it
+  has none).
+- **Rows and columns**: add or remove a row or column at an edge. At the top
+  or the left, the scene's entities move along with the cells, so they stay
+  on the same tiles.
+
+The view shows the layer's grid, the cell under the mouse with the brush on
+it, and the rectangle being dragged. `games/maze` is a scene to try it on.
+
 ### Physics tool
 
 Pick **physics** in the Tool menu (the toolbar's right end) to see and edit
@@ -95,8 +120,9 @@ first save of a hand-written scene is a bigger diff than later ones.
   them in the list and edit their position in the inspector.
 - Prefabs are used, not edited. Edit `prefabs/*.yaml` by hand; a running game
   picks the change up.
-- No new scenes, layers or cameras from the editor. Joint limits and motors
-  (`limits`, `motor-speed`, ...) are kept but edited in the YAML.
+- No new scenes or cameras from the editor, and no layers besides tilemaps.
+  Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
+  in the YAML.
 
 ## Working on the editor
 
@@ -116,6 +142,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
 | `5x-<tool>.ys` | One file per tool. |
 
 ### Writing a tool

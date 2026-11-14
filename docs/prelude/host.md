@@ -122,6 +122,12 @@ game can't host games itself.
   `input.picks` under the tag, like [pick](pick.md) (`picked(in tag)`).
   Outside the rect the answer is `[]`. Your own plain picks see the viewport
   command (and its `id`), never the hosted game's ids.
+- `host-asset(id name)` is the name of the hosted game's asset `name` (a
+  sprite sheet, a font, a mesh) in your own draw commands: `"id:name"`. An
+  editor draws a palette or thumbnails of the game's art with it, as in
+  `{"sprite" host-asset("game" "tiles") "region" "wall" "x" 0 "y" 0}`. The
+  spelling only means this while game `id` is open; otherwise the name is
+  used as it is.
 - `host-to-game(cmd config [x y])` turns a point of your canvas into the
   hosted game's canvas, for the viewport command `cmd` and the game's config
   (`host-config`); `host-from-game(cmd config [x y])` goes the other way, to
