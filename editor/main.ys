@@ -139,6 +139,20 @@ defn ed-commands(s ui in lay):
       else: ed-play(s)
   =>: vector(play.0 vec(concat(scene.1 save.1 play.1)))
 
+# What the panels show. The ui above was built before the buttons, shortcuts
+# and the view changed s, and a turn-based game may not update again until
+# the mouse moves, so after such a change the panels are built once more
+# from the new s with the same mouse and nothing pressed.
+ED-SHOWN =:: [hist, sel, mode, msg, snap, add, scene, id-draft, tags-draft]
+
+defn ed-redraw(s ui in lay):
+  if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
+    then: ui
+    else:
+      m =: merge(get(in "mouse" {}) {"pressed" false "released" false "wheel" 0 "clicks" 0})
+      quiet =: merge(in {"mouse" m "pressed" {} "released" {} "repeated" {} "text" "" "paste" nil "dt" 0})
+      assoc: ed-frame(ui s quiet lay) "ed-shown" select-keys(s ED-SHOWN)
+
 defn update(s in):
   before =: ed-doc(s)
   s =: ed-screen(s in)
@@ -146,12 +160,14 @@ defn update(s in):
   a =: ed-answers(s in)
   s =: ed-on-pick(a.0 in)
   lay =: ed-layout(s.screen.0 s.screen.1)
-  ui =: ed-frame(s.ui s in lay)
+  ui =: assoc(ed-frame(s.ui s in lay) "ed-shown" select-keys(s ED-SHOWN))
   s =: assoc(ed-inspector-edits(s ui) "ui" ui)
   c =: ed-commands(s ui in lay)
   v =: ed-view-input(c.0 ui lay.view in)
   s =: v.0
-  apply fx: s vec(concat(a.1 c.1 v.1 ed-sync(s before) ui-effects(ui)))
+  ui2 =: ed-redraw(s ui in lay)
+  s =: assoc(s "ui" ui2)
+  apply fx: s vec(concat(a.1 c.1 v.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 defn view(s):
   lay =: ed-layout(s.screen.0 s.screen.1)
