@@ -59,18 +59,35 @@ can also write them by hand. `init` may return them too.
 ## What the next input says
 
 `input.games` = `{id: {"status" s "tick" n "config" {...} "error" msg "state"
-st}}`, for every open game, from the first game effect on:
+st "busy" true}}`, for every open game, from the first game effect on:
 
 - `host-status(in id)` is that map, or nil before the game is open.
 - `host-playing?(in id)`, `host-tick(in id)`, `host-error(in id)` (nil when
   it is fine).
 - `host-config(in id)` is what its `config()` returned (`{}` until it loaded).
 - `host-state-of(in id)` is the state a `host-state` request asked for, in the
-  input right after it.
+  first input after it answers.
+- `host-busy?(in id)` is true while it has not answered its last request:
+  it is loading, or an update is slow or stuck.
 
 `"status"` is `"paused"`, `"playing"` or `"error"` (its YS failed, or its
 folder has no game); the error is fixed by fixing its source, which it hot
 reloads like `run` does.
+
+### Slow and stuck games
+
+Your game never waits for a hosted game. Effects go out at once, and their
+answers (a new view and tick, a `state`) come in the first input after the
+game has them. Opening a game takes a moment while it loads, so its viewport
+stays empty and `host-busy?` is true until then. A game whose update is slow
+keeps the input and time that come meanwhile, up to 5 of its updates' worth,
+and gets them in its next update. A game stuck in an endless loop keeps its
+last view, and after 2 seconds its viewport says it is not answering
+(opening gets 30 seconds). Closing it ends its process at once, and
+restarting it starts a new process (its kept states go with the old one).
+
+Replays, shots and `--record` runs do wait for every answer, so hosted games
+advance the same way each time and a recording replays them as they were.
 
 ## The viewport
 

@@ -1260,6 +1260,9 @@ fn run_window(mut args: Args) -> Result<()> {
     let event_loop = EventLoop::new()?;
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
+    // Replays and recordings wait for every answer, so hosted games advance
+    // the same way each time; a plain run never stalls on a hosted game.
+    hosts.wait = args.cmd == "replay" || args.record.is_some();
     if edit_root.is_some() {
         // An editor opens games in the folder it edits (game.files.root).
         hosts.root = game.files.root.clone();
@@ -1342,6 +1345,7 @@ fn shot(args: Args) -> Result<()> {
     let mut size = (game.config.width, game.config.height);
     let mut hosts = host::Hosts::new(game.seed);
     hosts.mute = true;
+    hosts.wait = true;
     let ticks = args.ticks.unwrap_or(inputs.len() as u64);
     let save = |gpu: &mut gpu::Gpu, game: &Game, hosts: &mut host::Hosts, size: (u32, u32), path: &Path| -> Result<()> {
         if hosts.used {
