@@ -534,7 +534,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
-- [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`)
+- [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
