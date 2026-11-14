@@ -57,6 +57,7 @@ uf-c-hue =: uf-frame(uf-c-open uf-mouse(69.34 160 "pressed" "down") uf-col("#ff0
 uf-c-esc =: uf-frame(uf-c-open uf-key("escape") uf-col("#ff0000"))
 uf-c-hex =: uf-run(uf-c-open concat([uf-mouse(50 210 "pressed" "released")] repeat(7 uf-key("backspace")) [{"text" "#00ff00"}]) uf-col("#ff0000"))
 uf-c-hexv =: ui-value(uf-c-hex "c")
+uf-c-hexdrag =: uf-frame(uf-c-hex uf-mouse(191 32 "pressed" "down") uf-col("#00ff00"))
 
 # ---- text area: bitmap font size 2 (16px glyphs, 20px lines), pad 6 ----
 defn uf-ta(v): fn([u] ui-text-area(u "ta" [0 0 200 100] v))
@@ -138,6 +139,7 @@ uf-t-wheel =: uf-frame(ui-new() hash-map("mouse" {"x" 10 "y" 10 "wheel" 3}) uf-t
   expect("escape closes the picker" ui-impl-fields-mem(uf-c-esc "c") {})
   expect("hex typed" uf-c-hexv "#00ff00")
   expect("hex field keeps it open" get(ui-impl-fields-mem(uf-c-hex "c") "open") true)
+  expect("hex field follows a drag" get(ui-impl-fields-mem(uf-c-hexdrag "c") "hex") "#ffffff")
   expect("area types" ui-value(uf-t-type "ta") "abc\nd")
   expect("area change" ui-changed?(uf-t-type "ta") true)
   expect("area backspace" ui-value(uf-t-back "ta") "ab")

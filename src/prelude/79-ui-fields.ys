@@ -425,7 +425,7 @@ defn ui-impl-fields-color-step(ui id r value opts w):
         (pressed && not(in-pop)): closing(ui)
         (ui-impl-key?(ui "escape") || (ui-impl-key?(ui "enter") && not(ui-focused?(ui hexid)))): closing(ui)
         else:
-          ui-impl-fields-keep: ui id hash-map("open" true "hsla" k "drag" drag "value" v "hex" get(mem "hex"))
+          ui-impl-fields-keep: ui id hash-map("open" true "hsla" k "drag" drag "value" v "hex" when(not(drag) get(mem "hex")))
     else:
       if ((w.over && pressed) || (w.keys && ui-impl-hit?(ui "confirm"))):
         then: ui-impl-fields-keep(ui id hash-map("open" true "hsla" color-hsla(value)))
@@ -436,7 +436,7 @@ defn ui-impl-fields-color-step(ui id r value opts w):
 defn ui-impl-fields-color-hex(ui id parts v):
   hexid =: str(id "/hex")
   mem =: ui-impl-fields-mem(ui id)
-  shown =: if(ui-focused?(ui hexid) get(mem "hex" v) v)
+  shown =: if(ui-focused?(ui hexid) (get(mem "hex") || v) v)
   ui =: ui-impl-fields-in-overlay(ui fn([u] ui-text-field(u hexid parts.hex shown {"max" 9})))
   t =: ui-value(ui hexid shown)
   ok =: (t != shown) && ui-impl-fields-color-ok?(t)
