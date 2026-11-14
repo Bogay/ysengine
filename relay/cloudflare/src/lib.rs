@@ -65,6 +65,9 @@ pub struct Room {
 }
 
 const KEY: &str = "room";
+/// How often a listed room tells the lobby it is still there. The lobby
+/// forgets rooms it has not heard from in `STALE_MS`.
+const HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(60);
 /// The room's name, for telling the lobby about it.
 const NAME: &str = "name";
 
@@ -112,13 +115,21 @@ impl Room {
                 self.state.storage().delete(KEY).await?;
             }
         }
+        // Update the cached room before telling the lobby: the input gate
+        // opens while that request is out, so another player's hello may run
+        // meanwhile, and it must see this seat taken.
+        *self.room.borrow_mut() = room.clone();
         if let Some(name) = name {
             let listing = room.as_ref().and_then(|r| r.listing(&name));
+            // A listed room checks in now and then (see `alarm`), so the
+            // lobby drops it soon if it dies without a word.
+            if listing.is_some() {
+                self.state.storage().set_alarm(HEARTBEAT).await?;
+            }
             if let Err(e) = self.report(&name, listing).await {
                 console_log!("room {name}: could not tell the lobby: {e}");
             }
         }
-        *self.room.borrow_mut() = room;
         Ok(())
     }
 
@@ -239,11 +250,25 @@ impl DurableObject for Room {
     async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
         self.gone(&ws).await
     }
+
+    /// The heartbeat of a listed room. Loading frees ghost seats (after a
+    /// restart every seat is one, and the room tells the lobby it is gone);
+    /// a room still listed reports again, which also sets the next alarm.
+    async fn alarm(&self) -> Result<Response> {
+        if let Some(room) = self.load().await? {
+            let name: Option<String> = self.state.storage().get(NAME).await?;
+            if name.is_some_and(|n| room.listing(&n).is_some()) {
+                self.save(Some(room)).await?;
+            }
+        }
+        Response::ok("")
+    }
 }
 
 /// The lobby: what every room last reported, by name, in its storage as one
-/// JSON map `{name: {"listing": .., "at": ms}}`. Rooms that have not
-/// reported for a day are dropped (a room that went away without a word).
+/// JSON map `{name: {"listing": .., "at": ms}}`. A listed room reports every
+/// `HEARTBEAT`; one not heard from in `STALE_MS` is dropped (it went away
+/// without a word, say in a restart, and nobody has woken it since).
 #[durable_object]
 pub struct Lobby {
     state: State,
@@ -251,7 +276,7 @@ pub struct Lobby {
 }
 
 const ROOMS: &str = "rooms";
-const STALE_MS: f64 = 24.0 * 3600.0 * 1000.0;
+const STALE_MS: f64 = 3.0 * 60.0 * 1000.0;
 
 impl Lobby {
     async fn rooms(&self) -> Result<serde_json::Map<String, Value>> {
