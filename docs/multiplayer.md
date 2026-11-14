@@ -131,8 +131,16 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   `hello` message, so real accounts (for example a signed login token) could be
   checked in the same place later.
 - **Pages served over HTTPS** can only open `wss://` sockets. Put the relay behind a
-  TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room` in the
-  browser. The desktop engine speaks `ws://` only for now.
+  TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room`. The
+  desktop engine speaks `wss://` too; it checks the relay's certificate against
+  the system's store and Mozilla's roots (`SSL_CERT_FILE` adds a CA for testing).
+- **Cloudflare.** `relay/cloudflare` is the same relay as a Cloudflare Worker,
+  one Durable Object per room, and Cloudflare Pages can host the `bundle --web`
+  export. See [Hosting online games on Cloudflare](cloudflare.md).
+- **Both relays share their rules** (`src/relay.rs`: seating, refusals, what is
+  forwarded). `cargo test` checks `serve` against them, and the same checks run
+  against any other relay with
+  `GAY_RELAY_URL=ws://host:port cargo test -- --ignored external_relay`.
 
 ## Limits and next steps
 
@@ -145,4 +153,7 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   the last few inputs, would avoid that stall. That is the planned next transport.
 - **Desync detection.** There is no check yet that the machines still agree. A
   per-second hash of the state would catch a game that breaks the rules above.
+- **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
+  the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
+  browser game whose state depends on them can drift apart.
 - **Rejoining** a game after a disconnect, and **spectators**, are not supported.

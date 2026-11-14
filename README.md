@@ -41,7 +41,7 @@ without audio, use `cargo build --no-default-features`.
 | Command | What it does |
 |---|---|
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
-| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T]` | Run the relay that online players connect to. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
@@ -80,7 +80,9 @@ Every machine runs the same game on the same inputs (lockstep): `update` gets
 (`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
 Messages are YAML documents. Native and browser players can share a room.
 The [net](docs/prelude/net.md) prelude module reads it all, and the same game
-still runs alone. See [docs/multiplayer.md](docs/multiplayer.md).
+still runs alone. See [docs/multiplayer.md](docs/multiplayer.md), and
+[docs/cloudflare.md](docs/cloudflare.md) to run the relay on Cloudflare Workers
+and host the game on Cloudflare Pages.
 
 ### In a browser (proof of concept)
 

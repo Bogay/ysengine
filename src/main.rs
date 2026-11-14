@@ -20,6 +20,7 @@ mod gpu;
 mod input;
 mod mesh;
 mod net;
+mod relay;
 mod physics;
 mod save;
 mod testrun;
