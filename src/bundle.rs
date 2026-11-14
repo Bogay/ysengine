@@ -182,6 +182,16 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
 
     sink.file("game/main.ys", &fs::read(o.game.join("main.ys"))?, false)?;
+    // src/*.ys load before main.ys; the browser can't list a folder, so
+    // sources.json says which, in load order.
+    let mut names = Vec::new();
+    let src_dir = o.game.join("src");
+    for p in crate::game::sources(&o.game).into_iter().filter(|p| p.parent() == Some(src_dir.as_path())) {
+        let name = format!("src/{}", p.file_name().unwrap_or_default().to_string_lossy());
+        sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
+        names.push(name);
+    }
+    sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
     if o.game.join("assets").is_dir() {
         copy_tree(&o.game.join("assets"), "game/assets", sink, &|_| true)?;
     }
@@ -363,6 +373,8 @@ mod tests {
         fs::create_dir_all(g.join("data")).unwrap();
         fs::create_dir_all(g.join("saves")).unwrap();
         fs::write(g.join("main.ys"), "!ys-0\n").unwrap();
+        fs::create_dir_all(g.join("src")).unwrap();
+        fs::write(g.join("src/util.ys"), "!ys-0\n").unwrap();
         fs::write(g.join("assets/sub/a.png"), [1, 2, 3]).unwrap();
         fs::write(g.join("data/level.json"), r#"{"n": 1}"#).unwrap();
         fs::create_dir_all(g.join("scenes")).unwrap();
@@ -385,7 +397,7 @@ mod tests {
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
             .unwrap();
         for f in ["index.html", "play.js", "engine.js", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
-                  "game/main.ys", "game/assets/sub/a.png", "game/data.json", "_headers"] {
+                  "game/main.ys", "game/src/util.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
         assert!(!out.join("game/saves").exists());

@@ -51,7 +51,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
 
-While `run` is going, saving `main.ys` hot-reloads it and keeps the current state.
+While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
 
 ### Dev tools: overlay and time travel
@@ -160,6 +160,19 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 
 ## The game API
+
+### A game in several files
+
+A bigger game can split its code into `src/*.ys` next to `main.ys`. They load
+after the prelude and **before** `main.ys`, in file-name order (`src/10-world.ys`
+before `src/20-ui.ys`), so `main.ys` can call anything in them and a file can use
+the ones before it. Each file starts with its own `!ys-0` line. Errors name the
+file and its own line numbers; when YAMLScript gives no line (an unclosed
+paren), the engine finds the file by compiling the ones changed since the last
+good load. Hot reload watches every file, including new and deleted ones, and
+`test`, `shot`, `bench` and `bundle` take them along. The browser loads them
+from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
+`bundle --web` write; its editor still edits `main.ys`.
 
 ### `config()` (optional)
 
