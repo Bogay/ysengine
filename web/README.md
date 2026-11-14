@@ -6,6 +6,7 @@ the running game from a REPL.
 ```bash
 scripts/get-ys-wasm.sh        # fetches ys.wasm (YAMLScript 0.3.7, WASI build) as web/ys.wasm.gz
 scripts/build-web-render.sh   # optional: the wgpu renderer, for shaders (see Rendering)
+scripts/build-web-physics.sh  # needed by games that use physics (tumble, dominoes)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
@@ -106,6 +107,17 @@ back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
 monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
 The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
 in the URL picks one.
+
+## Physics
+
+`web/physics` builds the engine's physics (`src/physics`, Rapier 2D and 3D) for
+`wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
+loads it the first time a game returns a `physics` effect, steps it before each
+update and applies the effects after, as `src/game.rs` does. Rapier runs with
+enhanced-determinism, so a game gives the same bodies in the browser as on the
+desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay-engine shot`.
+The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
+stops with an error.
 
 ## Not done yet
 

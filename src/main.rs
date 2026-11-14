@@ -18,6 +18,7 @@ mod gpu;
 mod input;
 mod mesh;
 mod net;
+mod physics;
 mod save;
 mod testrun;
 mod ys;

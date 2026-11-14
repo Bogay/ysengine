@@ -152,6 +152,17 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         }
         None => eprintln!("note: web/render/pkg is not built (scripts/build-web-render.sh), so the export draws without shaders"),
     }
+    // The physics (scripts/build-web-physics.sh), when it is built; games
+    // that use physics need it.
+    match find_physics_pkg() {
+        Some(pkg) => {
+            for f in ["gay_physics_web.js", "gay_physics_web_bg.wasm"] {
+                let p = pkg.join(f);
+                sink.file(&format!("physics/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
+            }
+        }
+        None => eprintln!("note: web/physics/pkg is not built (scripts/build-web-physics.sh), so games that use physics will not run"),
+    }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
     let metas = format!(
@@ -219,6 +230,11 @@ fn find_wasm() -> Option<PathBuf> {
 /// web/render/pkg (the built wgpu renderer) in one of the [`search_dirs`].
 fn find_render_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/render/pkg")).find(|p| p.join("gay_render_web_bg.wasm").is_file())
+}
+
+/// web/physics/pkg (the built physics) in one of the [`search_dirs`].
+fn find_physics_pkg() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/physics/pkg")).find(|p| p.join("gay_physics_web_bg.wasm").is_file())
 }
 
 //--------------------------------------------------------------------- files

@@ -1,0 +1,248 @@
+!ys-0
+
+# TUMBLE: 2D rigid-body physics from 35-physics.ys (Rapier, in the engine).
+# Run and jump with a character body, knock crates around, cross a bridge
+# of hinged planks, and dodge a pendulum.
+# Arrows/WASD: move, space/up: jump, click: drop a crate or ball,
+# right click: blast, R: reset.
+
+W =: 640
+H =: 360
+HELP =:: 'arrows: run   space: jump   click: drop   right click: blast   r: reset'
+STONE =:: '#3a4157'
+WOOD =:: '#b07a45'
+HERO =:: '#f0e6d2'
+
+defn config()::
+  title: Tumble
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+
+# --- the level. Each body is [id options look]: the options go to
+# phys-add, and the look (kept in the state) says how to draw it.
+
+defn look(kind color dyn more):
+  merge: more hash-map("kind" kind "color" color "dyn" dyn)
+
+defn fixed-box(id x y w h):
+  vector: id hash-map("type" "fixed" "pos" vector(x y) "shape" "box" "size" vector(w h)) look("box" STONE false {"w" w "h" h})
+
+defn crate-opts(x y size)::
+  pos:: vector(x y)
+  shape: box
+  size:: vector(size size)
+  density: 0.002
+  friction: 0.7
+
+defn crate(id x y size):
+  vector: id crate-opts(x y size) look("box" WOOD true {"w" size "h" size})
+
+defn ball-opts(x y r)::
+  pos:: vector(x y)
+  shape: ball
+  radius:: r
+  density: 0.002
+  restitution: 0.5
+
+defn ball(id x y r color):
+  vector: id ball-opts(x y r) look("ball" color true {"r" r})
+
+defn plank-opts(i)::
+  pos:: vector((250 + (20 * i)) 262)
+  shape: box
+  size: [20, 6]
+  density: 0.002
+  friction: 0.9
+
+defn plank(i):
+  vector: str("plank" i) plank-opts(i) look("box" WOOD true {"w" 20 "h" 6})
+
+RAMP =:: [[-60, 0], [60, 0], [60, -40]]
+
+defn level-bodies():
+  walls =: vector(fixed-box("floor" (W / 2) 350 W 20) fixed-box("wall-l" 5 (H / 2) 10 H)
+    fixed-box("wall-r" (W - 5) (H / 2) 10 H) fixed-box("ledge" 110 220 140 12)
+    fixed-box("post-a" 230 300 20 80) fixed-box("post-b" 430 300 20 80))
+  ramp =: vector("ramp" {"type" "fixed" "pos" [500 340] "shape" "poly" "points" RAMP} look("poly" STONE false {"points" RAMP}))
+  pin =: vector("pin" {"type" "fixed" "pos" [560 24] "shape" "ball" "radius" 4 "sensor" true} look("ball" STONE false {"r" 4}))
+  balls =: vector(ball("bob" 460 24 14 "#e05a6a") ball("b1" 70 200 10 "#5ab0e0")
+    ball("b2" 100 200 10 "#5ae0a0") ball("b3" 130 200 10 "#e0d05a"))
+  crates =: map(fn([i] crate(str("crate" i) 600 (327 - (26 * i)) 26)) range(4))
+  =>: concat(walls [ramp pin] balls map(plank range(9)) crates)
+
+defn link(i):
+  phys-joint: str("j" i) str("plank" i) str("plank" (i + 1)) {"anchor-a" [10 0] "anchor-b" [-10 0]}
+
+# The bridge hangs from hinges between post-a, the planks and post-b; the
+# pendulum is a hinge 100 pixels from its pin.
+defn level-joints():
+  ends =: vector(phys-joint("j-a" "post-a" "plank0" {"anchor-a" [10 -38] "anchor-b" [-10 0]})
+    phys-joint("j-b" "plank8" "post-b" {"anchor-a" [10 0] "anchor-b" [-10 -38]})
+    phys-joint("rod" "pin" "bob" {"anchor-b" [100 0]}))
+  =>: concat(ends map(link range(8)))
+
+defn level-fx():
+  world =: phys-world({"gravity" [0 900] "unit" 32})
+  hero =: phys-add("hero" {"type" "character" "pos" [60 300] "shape" "box" "size" [16 28]})
+  adds =: map(fn([b] phys-add(nth(b 0) nth(b 1))) level-bodies())
+  =>: concat([world hero] adds level-joints())
+
+defn level-looks():
+  =>: into({} map(fn([b] vector(nth(b 0) nth(b 2))) level-bodies()))
+
+defn fresh(seed)::
+  seed:: seed
+  looks:: level-looks()
+  vy: 0
+  next: 1
+  blast: null
+  blast-at: [0, 0]
+  boom: 0
+  flash: {}
+
+defn init(env):
+  apply: fx fresh(env.seed) level-fx()
+
+# --- update
+
+defn key?(in & ks): boolean(some(\(get(in.keys _1)) ks))
+
+defn press?(in & ks): boolean(some(\(get(in.pressed _1)) ks))
+
+# Gravity by hand for the character; it jumps only from the ground.
+defn hero-move(s in):
+  dir =: if(key?(in "right" "d") 1 0) - if(key?(in "left" "a") 1 0)
+  ground =: phys-grounded?(s "hero")
+  vy =: if((ground && (s.vy > 0)) 60 s.vy)
+  vy =: if((ground && press?(in "space" "up" "w")) -430 vy)
+  vy =: min((vy + (900 * in.dt)) 700)
+  step =: vector((dir * 150 * in.dt) (vy * in.dt))
+  =>: vector(assoc(s "vy" vy) phys-move("hero" step {"step" 6 "push" 2}))
+
+# A ray from the hero toward the mouse, answered next update.
+defn aim(s in):
+  h =: phys-body(s "hero")
+  when h:
+    dx =: in.mouse.x - h.x
+    dy =: in.mouse.y - h.y
+    d =: max(clojure::math/sqrt((dx * dx) + (dy * dy)) 1)
+    to =: vector((h.x + ((dx / d) * 500)) (h.y + ((dy / d) * 500)))
+    =>: phys-ray("aim" vector(h.x h.y) to {"exclude" ["hero"]})
+
+# Click: a crate or a ball, taking turns, with a number for an id.
+defn spawn(s in):
+  id =: s.next
+  m =: in.mouse
+  b =: if(even?(id) crate(id m.x m.y 22) ball(id m.x m.y 9 "#c08ae0"))
+  s2 =: merge(s {"next" (id + 1) "looks" assoc(s.looks id nth(b 2))})
+  =>: vector(s2 phys-add(id nth(b 1)))
+
+# Right click asks which bodies are near; the next update kicks them away.
+defn blast-ask(s in):
+  at =: vector(in.mouse.x in.mouse.y)
+  s2 =: merge(s {"blast" at "blast-at" at "boom" 0.25})
+  =>: vector(s2 phys-area("blast" {"shape" "ball" "radius" 90 "pos" at}))
+
+defn kick(s id):
+  b =: phys-body(s id)
+  c =: s.blast
+  dx =: b.x - c.0
+  dy =: (b.y - c.1) - 20
+  d =: max(clojure::math/sqrt((dx * dx) + (dy * dy)) 1)
+  k =: 700 * max((1 - (d / 110)) 0.2)
+  =>: phys-set(id {"vel" vector((b.vx + ((dx / d) * k)) (b.vy + ((dy / d) * k)))})
+
+defn dynamic?(s id): get(get(s.looks id) "dyn")
+
+defn blast-kicks(s):
+  if s.blast:
+    then:
+      ids =: filter(partial(dynamic? s) phys-area-hits(s "blast"))
+      =>: vector(assoc(s "blast" nil) mapv(partial(kick s) ids))
+    else: vector(s [])
+
+# Whatever the pendulum bob hits flashes for a moment.
+defn fade(dt entry):
+  t =: second(entry)
+  when (t > dt):
+    vector: first(entry) (t - dt)
+
+defn flashes(s in):
+  f =: reduce(fn([m id] assoc(m id 0.3)) s.flash phys-touched(s "bob"))
+  =>: assoc(s "flash" into({} keep(partial(fade in.dt) f)))
+
+defn click(s in):
+  cond:
+    get(in.pressed "mouse-left"): spawn(s in)
+    get(in.pressed "mouse-right"): blast-ask(s in)
+    else: vector(s nil)
+
+defn play(s in):
+  s =: flashes(s in)
+  s =: assoc(s "boom" max((s.boom - in.dt) 0))
+  s kicks =: blast-kicks(s)
+  s move =: hero-move(s in)
+  s extra =: click(s in)
+  =>: apply(fx s remove(nil? concat([move aim(s in) extra] kicks)))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  if press?(in "r"): apply(fx fresh(s.seed) level-fx()) play(s in)
+
+# --- view
+
+defn turn(b p):
+  c =: clojure::math/cos(b.rot)
+  sn =: clojure::math/sin(b.rot)
+  =>: vector((b.x + ((p.0 * c) - (p.1 * sn))) (b.y + ((p.0 * sn) + (p.1 * c))))
+
+defn draw-ball(b lk color):
+  vector: merge(phys-circle(b lk.r) {"color" color}) merge(phys-spoke(b lk.r) {"color" "#00000060" "width" 2})
+
+# A box with a darker inset, so stacked crates read as separate.
+defn draw-box(b lk color):
+  inset =: if(lk.dyn 3 0)
+  =>: vector(merge(phys-rect(b lk.w lk.h) {"color" color})
+        merge(phys-rect(b (lk.w - (2 * inset)) (lk.h - (2 * inset))) {"color" "#00000030"}))
+
+defn draw-body(s entry):
+  id =: first(entry)
+  lk =: second(entry)
+  b =: phys-body(s id)
+  color =: if(get(s.flash id) "#ffffff" lk.color)
+  when b:
+    cond:
+      (lk.kind == "box"): draw-box(b lk color)
+      (lk.kind == "ball"): draw-ball(b lk color)
+      else: vector({"poly" mapv(partial(turn b) lk.points) "color" color})
+
+defn hero-view(s):
+  h =: phys-body(s "hero")
+  when h:
+    vector: merge(phys-rect(h 16 28) {"color" HERO}) {"rect" [(h.x + 1) (h.y - 9) 4 4] "color" "#14161f"}
+
+defn aim-view(s):
+  h =: phys-body(s "hero")
+  hit =: phys-hit(s "aim")
+  when (h && hit):
+    p =: hit.point
+    =>: vector({"line" [h.x h.y p.0 p.1] "color" "#ff5a5a50" "width" 1} {"circle" [p.0 p.1 3] "color" "#ff5a5a"})
+
+defn rod-view(s):
+  p =: phys-body(s "pin")
+  b =: phys-body(s "bob")
+  when (p && b):
+    =>: vector({"line" [p.x p.y b.x b.y] "color" "#8890a8" "width" 2})
+
+defn boom-view(s):
+  when (s.boom > 0):
+    a =: s.blast-at
+    =>: vector({"circle" [a.0 a.1 (90 * (1 - (s.boom * 3)))] "fill" false "line" 2 "color" "#ffd23d"})
+
+defn view(s):
+  n =: count(phys-bodies(s))
+  info =: hash-map("text" str(n " bodies") "x" 16 "y" 12 "size" 1.5 "color" "#8a91a3")
+  help =: hash-map("text" HELP "x" 16 "y" 34 "size" 1 "color" "#8a91a3")
+  =>: concat(rod-view(s) mapcat(partial(draw-body s) s.looks) hero-view(s) aim-view(s) boom-view(s) [info help])

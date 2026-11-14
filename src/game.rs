@@ -12,6 +12,7 @@
 //! fetched when the engine asks for it. The engine owns time, input,
 //! randomness seeds, rendering and effects; the game is pure functions.
 
+use crate::physics::{self, Physics};
 use crate::save::{self, Saves};
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
@@ -104,6 +105,10 @@ pub struct Game {
     /// Online play: `{"me": n, "players": n}`, passed to init as env.net.
     /// Null for a local game.
     pub net: Value,
+    /// The Rapier world that `physics` effects build (see src/physics).
+    pub physics: Physics,
+    /// Physics snapshots that go with the kept states, for time travel.
+    physics_history: physics::History,
 }
 
 impl Game {
@@ -136,6 +141,8 @@ impl Game {
             data: Map::new(),
             ys_time: Duration::ZERO,
             net,
+            physics: Physics::default(),
+            physics_history: physics::History::default(),
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -218,11 +225,14 @@ impl Game {
             env["net"] = self.net.clone();
         }
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
+        self.physics.reset();
         match self.run_step(&src, "init") {
-            // Only save effects are honoured from init (the web build applies
-            // all of them; saves must match so both keep the same slots).
+            // Only save and physics effects are honoured from init (the web
+            // build applies all of them; saves and physics must match so
+            // both keep the same slots and the same world).
             Ok(fx) => {
-                self.apply_saves(fx);
+                let fx = self.apply_saves(fx);
+                self.apply_physics(&fx);
             }
             Err(e) => self.error = Some(e.0),
         }
@@ -234,18 +244,36 @@ impl Game {
             return Vec::new();
         }
         let keep = (self.history > 0).then_some(self.next_keep);
-        let call = match keep {
-            Some(id) => format!("engine-keep({id} {} engine-tick(engine-input))", self.to_forget()),
-            None => "engine-tick(engine-input)".to_string(),
+        // Physics steps first, and update sees the result as input.physics.
+        // It goes in through json/load, which reads JSON ~3x faster than a
+        // YS literal. (If update then fails, the world is a step ahead of
+        // the state; that only happens while the game shows an error.)
+        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        let (bind, arg) = match self.physics.tick(dt) {
+            Some(report) => {
+                let text = serde_json::to_string(&report).expect("a string serializes");
+                (format!("engine-physics =: ys::v0::json/load({text})\n"), "assoc(engine-input \"physics\" engine-physics)")
+            }
+            None => (String::new(), "engine-input"),
         };
-        let src = format!("!ys-0\nengine-input =:: {input}\n=>: {call}\n");
+        let call = match keep {
+            Some(id) => format!("engine-keep({id} {} engine-tick({arg}))", self.to_forget()),
+            None => format!("engine-tick({arg})"),
+        };
+        let src = format!("!ys-0\nengine-input =:: {input}\n{bind}=>: {call}\n");
         match self.run_step(&src, "update") {
             Ok(fx) => {
                 self.tick += 1;
+                let fx = self.apply_saves(fx);
+                let pfx = self.apply_physics(&fx);
                 if let Some(id) = keep {
                     self.kept_now(id);
+                    self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
+                    if let Some(&oldest) = self.kept.front() {
+                        self.physics_history.trim(oldest);
+                    }
                 }
-                self.apply_saves(fx)
+                fx.into_iter().filter(|e| !Physics::is_effect(e)).collect()
             }
             Err(e) => {
                 self.error = Some(e.0);
@@ -264,6 +292,15 @@ impl Game {
             }
         }
         rest
+    }
+
+    /// Apply the physics effects among fx to the world, and return them.
+    fn apply_physics(&mut self, fx: &[Value]) -> Vec<Value> {
+        let pfx: Vec<Value> = fx.iter().filter(|e| Physics::is_effect(e)).cloned().collect();
+        for p in self.physics.apply(&pfx) {
+            eprintln!("{p}");
+        }
+        pfx
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
@@ -349,6 +386,7 @@ impl Game {
         match self.ys.eval(&src) {
             Ok(_) => {
                 self.kept_now(id);
+                self.physics_history.keep(id, &self.physics, None);
                 Some(id)
             }
             Err(e) => {
@@ -379,6 +417,7 @@ impl Game {
     pub fn forget_after(&mut self, id: u64) {
         let Some(pos) = self.kept.iter().position(|&k| k == id) else { return };
         let gone: Vec<String> = self.kept.drain(pos + 1..).map(|k| k.to_string()).collect();
+        self.physics_history.forget_after(id);
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
             if let Err(e) = self.ys.eval(&src) {
@@ -391,6 +430,9 @@ impl Game {
     /// and render it with view(). No effects run.
     pub fn restore(&mut self, kept: u64, tick: u64) {
         self.tick = tick;
+        if let Some(p) = self.physics_history.restore(kept) {
+            self.physics = p;
+        }
         if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({kept})\n"), "view") {
             self.error = Some(e.0);
         }
@@ -625,6 +667,55 @@ mod tests {
         assert_eq!(game.state()["level"], 2);
         assert_eq!(game.state()["gold"], 53);
         assert_eq!(game.state()["kills"], 8);
+    }
+
+    /// Physics (games/tumble): the same recording gives the same world
+    /// twice, and time travel restores the world along with the state.
+    #[test]
+    fn tumble_physics_replays_and_restores() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/tumble");
+        let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
+        let mut lines = rec.lines();
+        let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        let inputs: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+        let seed = head["seed"].as_u64().unwrap();
+        let mut game = Game::open(&dir, seed, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.history = 120;
+        game.keep();
+        let mut mid = None;
+        for (i, inp) in inputs.iter().enumerate() {
+            game.update(inp);
+            if i == inputs.len() - 70 {
+                mid = Some((game.last_kept.unwrap(), game.tick, i + 1));
+            }
+        }
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let end = game.state().clone();
+        assert_eq!(end["next"], 5, "four drops");
+        let hero = &end["physics"]["bodies"]["hero"];
+        assert!(hero["x"].as_f64().unwrap() > 300.0, "the hero crossed the bridge: {hero}");
+
+        // A second run from scratch ends in exactly the same state.
+        let mut again = Game::open(&dir, seed, Saves::default()).unwrap();
+        for inp in &inputs {
+            again.update(inp);
+        }
+        assert_eq!(*again.state(), end);
+
+        // Back 70 ticks (past a full snapshot), then the same inputs again.
+        let (kept, tick, next) = mid.unwrap();
+        game.restore(kept, tick);
+        game.forget_after(kept);
+        for inp in &inputs[next..] {
+            game.update(inp);
+        }
+        assert_eq!(*game.state(), end);
     }
 
     /// Time travel: restoring an earlier state and feeding the same inputs

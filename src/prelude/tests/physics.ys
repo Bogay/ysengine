@@ -1,0 +1,57 @@
+# Tests for 35-physics.ys: effects are plain maps, and phys-sync folds
+# input.physics into the state.
+
+in1 =::
+  physics:
+    dim: 2
+    bodies: [["ball", 1, 2, 0.5, 3, 4, 0.1], [7, 10, 20, 0, 0, 0, 0]]
+    contacts: [["ball", 7]]
+    hits: [["down", 7, 10, 18, 0, -1, 16], ["up", null]]
+    areas: [["near", ["ball", 7]]]
+    moves: [["ball", true]]
+
+s1 =: phys-sync({"seed" 1} in1)
+
+in2 =::
+  physics:
+    dim: 2
+    bodies: [["ball", 5, 6, 0, 0, 0, 0]]
+    gone: [7]
+    ended: [["ball", 7]]
+
+s2 =: phys-sync(s1 in2)
+
+in3 =::
+  physics:
+    dim: 3
+    bodies: [["crate", 1, 2, 3, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0]]
+    hits: [["r", "crate", 1, 2, 3, 0, 1, 0, 4.5]]
+
+s3 =: phys-sync({} in3)
+
+=>: check(
+  expect("phys-add" phys-add("b" {"shape" "ball" "radius" 4}) {"physics" "add" "id" "b" "shape" "ball" "radius" 4})
+  expect("phys-move without opts" phys-move("h" [1 0]) {"physics" "move" "id" "h" "by" [1 0]})
+  expect("phys-move with opts" get(phys-move("h" [1 0] {"step" 4}) "step") 4)
+  expect("phys-joint" phys-joint("j" "a" "b" {"kind" "rope"}) {"physics" "joint" "id" "j" "a" "a" "b" "b" "kind" "rope"})
+  expect("phys-ray" get(phys-ray("r" [0 0] [0 9]) "to") [0 9])
+  expect("no input.physics, state unchanged" phys-sync({"a" 1} {"dt" 0}) {"a" 1})
+  expect("body" phys-body(s1 "ball") {"x" 1 "y" 2 "rot" 0.5 "vx" 3 "vy" 4 "spin" 0.1})
+  expect("number ids stay numbers" get(phys-body(s1 7) "y") 20)
+  expect("touched" phys-touched(s1 7) ["ball"])
+  expect("touched?" phys-touched?(s1 "ball" 7) true)
+  expect("not touched?" phys-touched?(s1 "ball" "wall") false)
+  expect("hit" phys-hit(s1 "down") {"body" 7 "point" [10 18] "normal" [0 -1] "dist" 16})
+  expect("miss" phys-hit(s1 "up") nil)
+  expect("area" phys-area-hits(s1 "near") ["ball" 7])
+  expect("grounded" phys-grounded?(s1 "ball") true)
+  expect("other state kept" s2.seed 1)
+  expect("moved" get(phys-body(s2 "ball") "x") 5)
+  expect("gone" phys-body(s2 7) nil)
+  expect("contacts last one step" phys-touched(s2 7) [])
+  expect("parted" phys-parted(s2 "ball") [7])
+  expect("hits last one step" phys-hit(s2 "down") nil)
+  expect("not grounded without a move" phys-grounded?(s2 "ball") false)
+  expect("3d body" phys-body(s3 "crate") {"pos" [1 2 3] "rot" [0 0 0 1] "vel" [0 -1 0] "spin" [0 0 0]})
+  expect("3d hit" phys-hit(s3 "r") {"body" "crate" "point" [1 2 3] "normal" [0 1 0] "dist" 4.5})
+  expect("phys-rect" phys-rect({"x" 10 "y" 20 "rot" 1} 4 6) {"rect" [8 17 4 6] "rot" 1}))

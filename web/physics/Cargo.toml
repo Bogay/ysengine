@@ -1,0 +1,28 @@
+[package]
+name = "gay-physics-web"
+version = "0.1.0"
+edition = "2021"
+description = "GAY Engine's physics (src/physics: Rapier 2D and 3D) built for the browser"
+license = "MIT"
+publish = false
+
+# Not part of the engine's build: scripts/build-web-physics.sh builds it for
+# wasm32-unknown-unknown.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# Keep these in step with the engine's Cargo.toml: the same Rapier with
+# enhanced-determinism gives the browser and the desktop the same numbers.
+rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

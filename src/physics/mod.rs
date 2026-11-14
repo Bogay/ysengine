@@ -1,0 +1,373 @@
+//! Rigid-body physics with Rapier, kept engine-side.
+//!
+//! The game drives a world with `physics` effects and reads it back from
+//! `input.physics`, so `update` and `view` stay pure functions of the state
+//! and the input:
+//!
+//! 1. `update` (or `init`) returns effects such as
+//!    `{"physics": "add", "id": "ball", "shape": "ball", "radius": 8, ...}`.
+//!    They are applied to the world right away, in order.
+//! 2. Before the next `update`, the engine runs the queued `move`s, steps the
+//!    world by `input.dt`, answers the queued `ray`/`area` queries, and puts
+//!    what changed into `input.physics` (see [`Physics::tick`]).
+//!
+//! The world is a deterministic function of those effects and the `dt`s, so
+//! a recording replays it without storing it. Time travel keeps snapshots
+//! ([`History`]). The same code runs in the browser (web/physics), with
+//! Rapier's enhanced-determinism, so both give the same numbers.
+
+use serde_json::{Map, Value};
+use std::collections::VecDeque;
+
+mod dim2;
+mod dim3;
+
+pub(crate) fn num(v: &Value) -> Option<f32> {
+    v.as_f64().map(|f| f as f32).filter(|f| f.is_finite())
+}
+
+pub(crate) fn arr(v: &Value) -> Option<&Vec<Value>> {
+    v.as_array()
+}
+
+/// Ids are any JSON value; this is how they are looked up.
+pub(crate) fn id_key(v: &Value) -> String {
+    v.to_string()
+}
+
+/// One row of numbers for `input.physics`. Numbers are written as the
+/// shortest decimal that reads back as the same f32, and tiny values as 0,
+/// to keep the JSON short (YS pays for every character it parses).
+pub(crate) struct Out(Vec<String>);
+
+impl Out {
+    pub fn row(f: impl FnOnce(&mut Out)) -> String {
+        let mut o = Out(Vec::new());
+        f(&mut o);
+        format!("[{}]", o.0.join(","))
+    }
+    pub fn raw(&mut self, s: &str) {
+        self.0.push(s.to_string());
+    }
+    pub fn nums(&mut self, xs: &[f32]) {
+        for &x in xs {
+            self.0.push(if !x.is_finite() || x.abs() < 1e-6 { "0".into() } else { format!("{x}") });
+        }
+    }
+}
+
+#[derive(Clone)]
+enum World {
+    D2(Box<dim2::World>),
+    D3(Box<dim3::World>),
+}
+
+/// The physics of one game: no world until the first `physics` effect.
+#[derive(Clone, Default)]
+pub struct Physics {
+    world: Option<World>,
+}
+
+impl Physics {
+    /// Drop the world (the game restarted).
+    pub fn reset(&mut self) {
+        self.world = None;
+    }
+
+    /// Is this a `physics` effect?
+    pub fn is_effect(fx: &Value) -> bool {
+        fx.get("physics").is_some_and(Value::is_string)
+    }
+
+    /// Apply the `physics` effects among `fx`, in order. Returns a message
+    /// for each one that failed (the rest still apply).
+    pub fn apply(&mut self, fx: &[Value]) -> Vec<String> {
+        let mut problems = Vec::new();
+        for e in fx.iter().filter(|e| Self::is_effect(e)) {
+            if let Err(msg) = self.apply_one(e) {
+                problems.push(format!("physics: {msg} in {e}"));
+            }
+        }
+        problems
+    }
+
+    fn apply_one(&mut self, e: &Value) -> Result<(), String> {
+        let m = e.as_object().ok_or("not a map")?;
+        let op = m["physics"].as_str().unwrap_or("");
+        match op {
+            "world" => {
+                self.world = Some(match m.get("dim").and_then(Value::as_u64).unwrap_or(2) {
+                    2 => World::D2(Box::new(dim2::World::new(m)?)),
+                    3 => World::D3(Box::new(dim3::World::new(m)?)),
+                    d => return Err(format!("dim is 2 or 3, not {d}")),
+                });
+                Ok(())
+            }
+            "clear" => {
+                self.world = None;
+                Ok(())
+            }
+            _ => {
+                if self.world.is_none() {
+                    self.world = Some(World::D2(Box::new(dim2::World::new(&Map::new())?)));
+                }
+                match self.world.as_mut().unwrap() {
+                    World::D2(w) => w.apply(op, m),
+                    World::D3(w) => w.apply(op, m),
+                }
+            }
+        }
+    }
+
+    /// Step the world and report it, as JSON for `input.physics`:
+    ///
+    /// ```text
+    /// {"dim": 2,
+    ///  "bodies":   [[id, x, y, rot, vx, vy, spin], ...]   2D: bodies that moved or changed
+    ///              [[id, x, y, z, qx, qy, qz, qw, vx, vy, vz, sx, sy, sz], ...]   3D
+    ///  "gone":     [id, ...]                 removed since the last report
+    ///  "contacts": [[a, b], ...]             pairs that started touching this step
+    ///  "ended":    [[a, b], ...]             pairs that stopped touching
+    ///  "hits":     [[query, body, point.., normal.., distance] or [query, null], ...]
+    ///  "areas":    [[query, [body, ...]], ...]
+    ///  "moves":    [[id, grounded], ...]}    characters moved with `move`
+    /// ```
+    ///
+    /// Empty lists are left out. None when there is no world.
+    pub fn tick(&mut self, dt: f64) -> Option<String> {
+        Some(match self.world.as_mut()? {
+            World::D2(w) => w.tick(dt as f32),
+            World::D3(w) => w.tick(dt as f32),
+        })
+    }
+}
+
+/// Physics snapshots for time travel, by the ids of the states the game
+/// keeps (see `Game::keep`). Cloning a world every tick would hold hundreds
+/// of copies, so only every `EVERY`th entry is a full copy; the others hold
+/// what the tick did (its dt and effects), and restoring replays them from
+/// the copy before.
+#[derive(Default)]
+pub struct History {
+    entries: VecDeque<(u64, Entry)>,
+}
+
+enum Entry {
+    Full(Physics),
+    Step { dt: f64, fx: Vec<Value> },
+}
+
+const EVERY: u64 = 30;
+
+impl History {
+    /// After keeping state `id`: remember the physics that goes with it.
+    /// `step` is the update that led to it (dt and effects), if it came
+    /// straight after the previous kept id.
+    pub fn keep(&mut self, id: u64, now: &Physics, step: Option<(f64, Vec<Value>)>) {
+        let follows = self.entries.back().is_some_and(|(last, _)| *last + 1 == id);
+        let entry = match step {
+            Some((dt, fx)) if follows && id % EVERY != 0 => Entry::Step { dt, fx },
+            _ => Entry::Full(now.clone()),
+        };
+        self.entries.push_back((id, entry));
+    }
+
+    /// Drop what is older than `oldest`, but keep the full copy it replays from.
+    pub fn trim(&mut self, oldest: u64) {
+        let base = self.entries.iter().rposition(|(id, e)| *id <= oldest && matches!(e, Entry::Full(_)));
+        if let Some(i) = base {
+            self.entries.drain(..i);
+        }
+    }
+
+    /// Forget the entries after `id` (time travel resumed from it).
+    pub fn forget_after(&mut self, id: u64) {
+        while self.entries.back().is_some_and(|(last, _)| *last > id) {
+            self.entries.pop_back();
+        }
+    }
+
+    /// The physics as it was when state `id` was kept.
+    pub fn restore(&self, id: u64) -> Option<Physics> {
+        let end = self.entries.iter().position(|(i, _)| *i == id)?;
+        let start = self.entries.iter().take(end + 1).rposition(|(_, e)| matches!(e, Entry::Full(_)))?;
+        let Entry::Full(base) = &self.entries[start].1 else { return None };
+        let mut p = base.clone();
+        for (_, e) in self.entries.range(start + 1..=end) {
+            if let Entry::Step { dt, fx } = e {
+                p.tick(*dt);
+                p.apply(fx);
+            }
+        }
+        Some(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn report(p: &mut Physics, dt: f64) -> Value {
+        serde_json::from_str(&p.tick(dt).unwrap()).unwrap()
+    }
+
+    fn world2() -> Physics {
+        let mut p = Physics::default();
+        let fx = vec![
+            json!({"physics": "world", "gravity": [0, 100], "unit": 10}),
+            json!({"physics": "add", "id": "floor", "type": "fixed", "pos": [0, 100], "shape": "box", "size": [400, 20]}),
+            json!({"physics": "add", "id": 1, "pos": [0, 0], "shape": "ball", "radius": 5}),
+        ];
+        assert!(p.apply(&fx).is_empty());
+        p
+    }
+
+    #[test]
+    fn a_ball_falls_and_lands() {
+        let mut p = world2();
+        let first = report(&mut p, 1.0 / 60.0);
+        assert_eq!(first["dim"], 2);
+        let ids: Vec<&Value> = first["bodies"].as_array().unwrap().iter().map(|b| &b[0]).collect();
+        assert_eq!(ids, vec![&json!("floor"), &json!(1)], "new bodies are reported, fixed ones too");
+        let mut landed = false;
+        for _ in 0..240 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(c) = r.get("contacts") {
+                assert_eq!(c[0], json!(["floor", 1]));
+                landed = true;
+            }
+        }
+        assert!(landed);
+        // At rest on the floor (top at y = 90), the ball's centre is near 85.
+        p.apply(&[json!({"physics": "set", "id": 1, "sleep": false})]);
+        let r = report(&mut p, 1.0 / 60.0);
+        let ball = &r["bodies"][0];
+        assert_eq!(ball[0], 1);
+        assert!((ball[2].as_f64().unwrap() - 85.0).abs() < 0.5, "{ball}");
+    }
+
+    #[test]
+    fn rays_areas_and_removal() {
+        let mut p = world2();
+        p.apply(&[
+            json!({"physics": "ray", "id": "down", "from": [0, -50], "to": [0, 200], "exclude": [1]}),
+            json!({"physics": "area", "id": "near", "shape": "ball", "radius": 30, "pos": [0, 0]}),
+        ]);
+        let r = report(&mut p, 0.0);
+        let hit = &r["hits"][0];
+        assert_eq!(hit[0], "down");
+        assert_eq!(hit[1], "floor");
+        assert!((hit[3].as_f64().unwrap() - 90.0).abs() < 1e-3, "{hit}");
+        assert_eq!(hit[5], -1); // the normal points up
+        assert_eq!(r["areas"], json!([["near", [1]]]));
+        p.apply(&[json!({"physics": "remove", "id": 1})]);
+        let r = report(&mut p, 1.0 / 60.0);
+        assert_eq!(r["gone"], json!([1]));
+        assert!(r.get("bodies").is_none());
+    }
+
+    #[test]
+    fn errors_name_the_effect() {
+        let mut p = world2();
+        let bad = p.apply(&[json!({"physics": "add", "id": 2, "shape": "blob"}), json!({"physics": "push", "id": 9})]);
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(bad[0].contains("unknown 2D shape"), "{bad:?}");
+        assert!(bad[1].contains("no body 9"), "{bad:?}");
+    }
+
+    #[test]
+    fn characters_slide_and_stand() {
+        let mut p = world2();
+        p.apply(&[json!({"physics": "add", "id": "hero", "type": "character", "pos": [50, 70], "shape": "box", "size": [10, 20]})]);
+        report(&mut p, 1.0 / 60.0);
+        let mut grounded = false;
+        for _ in 0..30 {
+            p.apply(&[json!({"physics": "move", "id": "hero", "by": [1, 3]})]);
+            let r = report(&mut p, 1.0 / 60.0);
+            grounded = r["moves"][0][1].as_bool().unwrap();
+        }
+        assert!(grounded);
+        let r = {
+            p.apply(&[json!({"physics": "set", "id": "hero"})]);
+            report(&mut p, 1.0 / 60.0)
+        };
+        let hero = r["bodies"].as_array().unwrap().iter().find(|b| b[0] == "hero").unwrap().clone();
+        // It slides along the floor (the controller can lose a step here and there).
+        assert!(hero[1].as_f64().unwrap() > 75.0, "slid right about 30: {hero}");
+        assert!((hero[2].as_f64().unwrap() - 80.0).abs() < 0.5, "stands on the floor: {hero}");
+    }
+
+    #[test]
+    fn joints_hold_bodies_together() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100]}),
+            json!({"physics": "add", "id": "pin", "type": "fixed", "pos": [0, 0], "shape": "ball", "radius": 1}),
+            json!({"physics": "add", "id": "bob", "pos": [30, 0], "shape": "ball", "radius": 2}),
+            json!({"physics": "joint", "id": "rod", "a": "pin", "b": "bob", "anchor-b": [-30, 0]}),
+        ]);
+        let mut last = Value::Null;
+        for _ in 0..120 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "bob")) {
+                last = b.clone();
+            }
+        }
+        let (x, y) = (last[1].as_f64().unwrap(), last[2].as_f64().unwrap());
+        assert!(((x * x + y * y).sqrt() - 30.0).abs() < 0.5, "swings on a 30 long rod: {last}");
+    }
+
+    #[test]
+    fn three_d_boxes_fall_on_a_ground() {
+        let mut p = Physics::default();
+        let bad = p.apply(&[
+            json!({"physics": "world", "dim": 3, "gravity": [0, -9.81, 0]}),
+            json!({"physics": "add", "id": "ground", "type": "fixed", "shape": "box", "size": [20, 1, 20], "pos": [0, -0.5, 0]}),
+            json!({"physics": "add", "id": "crate", "shape": "box", "size": [1, 1, 1], "pos": [0, 3, 0], "rot": [0.3, 0.2, 0.1]}),
+        ]);
+        assert!(bad.is_empty(), "{bad:?}");
+        let mut last = Value::Null;
+        for _ in 0..300 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "crate")) {
+                last = b.clone();
+            }
+        }
+        assert_eq!(last.as_array().unwrap().len(), 14);
+        assert!((last[2].as_f64().unwrap() - 0.5).abs() < 0.05, "rests on the ground: {last}");
+    }
+
+    /// Time travel: restoring a kept id gives a world that steps on exactly
+    /// like the original did.
+    #[test]
+    fn history_restores_exactly() {
+        let mut p = world2();
+        let mut h = History::default();
+        h.keep(0, &p, None);
+        let mut reports = Vec::new();
+        for id in 1..=100u64 {
+            reports.push(p.tick(1.0 / 60.0).unwrap());
+            let fx = if id % 7 == 0 {
+                vec![json!({"physics": "push", "id": 1, "impulse": [3, -20]})]
+            } else {
+                vec![]
+            };
+            p.apply(&fx);
+            h.keep(id, &p, Some((1.0 / 60.0, fx)));
+        }
+        h.trim(40);
+        assert!(h.restore(10).is_none(), "trimmed");
+        let mut back = h.restore(50).unwrap();
+        for (i, want) in reports[50..].iter().enumerate() {
+            let id = 51 + i as u64;
+            assert_eq!(&back.tick(1.0 / 60.0).unwrap(), want, "tick {id}");
+            if id % 7 == 0 {
+                back.apply(&[json!({"physics": "push", "id": 1, "impulse": [3, -20]})]);
+            }
+        }
+        h.forget_after(60);
+        assert!(h.restore(61).is_none());
+        assert!(h.restore(60).is_some());
+    }
+}
