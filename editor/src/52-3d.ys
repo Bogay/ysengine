@@ -1,0 +1,342 @@
+!ys-0
+
+# The 3D tool (tool "3d"): edit a scene whose entities have [x y z] positions
+# (games/cubes). It shows the hosted game through an orbit camera of its own
+# (the viewport's camera3d), with a ground grid, a dot on every entity, and
+# gizmos on the selected one:
+#   right drag    orbit           middle drag   pan
+#   wheel         zoom            click         select (and drag to move it
+#                                               over its ground plane)
+#   drag an arrow move along x (red), y (green) or z (blue)
+#   drag the ring turn around y (rot)
+# With Snap on, moves go in steps of half a unit and turns in 15 degrees.
+# In a scene without 3D entities it leaves the view to the editor.
+
+ED-3D-FOV =: 60
+ED-3D-SNAP =: 0.5
+ED-3D-TURN =: clojure::math/PI / 12
+ED-3D-AXES =:: [[[1, 0, 0], '#ff5a5a'], [[0, 1, 0], '#6ee06e'], [[0, 0, 1], '#5a9bff']]
+
+defn ed-pos3?(p): vector?(p) && (count(p) == 3) && every?(number? p)
+
+# [id entity] for each entity with an [x y z] pos.
+defn ed-3d-entries(s):
+  doc =: ed-doc(s)
+  =>: if(doc filter(\(ed-pos3?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
+
+defn ed-3d-scene?(s): boolean(seq(ed-3d-entries(s)))
+
+# Where the camera starts: looking down at the middle of the entities, far
+# enough back to see them all.
+defn ed-3d-home(s):
+  ps =: map(\(get(second(_) "pos")) ed-3d-entries(s))
+  n =: max(count(ps) 1)
+  c =: if(seq(ps) v3-scale(reduce(v3-add [0 0 0] ps) (1 / n)) [0 0 0])
+  far =: reduce(max 4 map(\(v3-dist(_ c)) ps))
+  =>: hash-map("target" vector(c.0 0 c.2) "yaw" 0.6 "pitch" 0.6 "dist" (far * 2.4))
+
+# The camera: where it was left in this scene, else home. The first update
+# with the tool keeps home (ed-3d-keep), so moving entities doesn't move it.
+defn ed-3d-orbit(s):
+  st =: ed-tool-state(s)
+  if (get(st "scene") == s.scene): select-keys(st ["target" "yaw" "pitch" "dist"]) ed-3d-home(s)
+
+defn ed-3d-keep(s):
+  st =: ed-tool-state(s)
+  if (get(st "scene") == s.scene): s ed-tool-set(s merge(st ed-3d-home(s) {"scene" s.scene}))
+
+# The camera3d command the view shows the game through.
+defn ed-3d-cam(s):
+  o =: ed-3d-orbit(s)
+  =>: assoc(cam3-orbit(get(o "target") get(o "yaw") get(o "pitch") get(o "dist")) "fov" ED-3D-FOV)
+
+defn ed-3d-size(s):
+  c =: get(s "game-config" {})
+  =>: vector(double(max(get(c "width" 800) 1)) double(max(get(c "height" 600) 1)))
+
+# ---- hooks (25-tools.ys)
+
+defn ed-3d-camera?(s): not(ed-3d-scene?(s))
+
+defn ed-3d-markers?(s): not(ed-3d-scene?(s))
+
+defn ed-3d-viewport(s r):
+  if ((s.mode != "play") && ed-3d-scene?(s)): hash-map("camera3d" ed-3d-cam(s)) {}
+
+# ---- projection: world -> the editor's screen
+
+# What the overlay needs to put world points on the screen: the camera's
+# view-projection, the game's canvas size, and the canvas -> screen map.
+defn ed-3d-proj(s r):
+  sz =: ed-3d-size(s)
+  o =: ed-from-game(s r [0 0])
+  u =: ed-from-game(s r [1 1])
+  =>: hash-map("vp" cam3-view-proj(ed-3d-cam(s) sz.0 sz.1) "size" sz "o" o "k" vector((u.0 - o.0) (u.1 - o.1)))
+
+defn ed-3d-clip(pr p): m4-apply4(get(pr "vp") vector(p.0 p.1 p.2 1))
+
+# A clip-space point (in front of the camera) on the screen.
+defn ed-3d-ndc-screen(pr v):
+  sz =: get(pr "size")
+  gx =: ((v.0 / v.3) + 1) * (sz.0 / 2)
+  gy =: (1 - (v.1 / v.3)) * (sz.1 / 2)
+  o =: get(pr "o")
+  k =: get(pr "k")
+  =>: vector((o.0 + (k.0 * gx)) (o.1 + (k.1 * gy)))
+
+ED-3D-NEAR =: 0.05
+
+# A world point on the screen, or nil behind the camera.
+defn ed-3d-screen(pr p):
+  v =: ed-3d-clip(pr p)
+  when (v.3 > ED-3D-NEAR): ed-3d-ndc-screen(pr v)
+
+# A world segment on the screen, cut where it goes behind the camera:
+# [x1 y1 x2 y2] or nil.
+defn ed-3d-segment(pr a b):
+  va =: ed-3d-clip(pr a)
+  vb =: ed-3d-clip(pr b)
+  cut =: fn([p q] mapv(\(_1 + (((ED-3D-NEAR - p.3) / (q.3 - p.3)) * (_2 - _1))) p q))
+  ins =: vector((va.3 > ED-3D-NEAR) (vb.3 > ED-3D-NEAR))
+  pq =:
+    cond:
+      (ins.0 && ins.1): vector(va vb)
+      ins.0: vector(va cut(va vb))
+      ins.1: vector(cut(vb va) vb)
+      else: nil
+  when pq:
+    p =: ed-3d-ndc-screen(pr pq.0)
+    q =: ed-3d-ndc-screen(pr pq.1)
+    =>: vector(p.0 p.1 q.0 q.1)
+
+# The mouse ray (world space) through screen point m.
+defn ed-3d-ray(s r m):
+  sz =: ed-3d-size(s)
+  g =: ed-to-game(s r m)
+  =>: cam3-ray(ed-3d-cam(s) g.0 g.1 sz.0 sz.1)
+
+# ---- gizmos
+
+# How long the arrows are: about the same size on screen at any distance.
+defn ed-3d-gizmo-len(s p): v3-dist(cam3-pos(ed-3d-cam(s)) p) * 0.16
+
+defn ed-3d-sel(s):
+  id =: s.sel
+  e =: id && ed-doc(s) && ed-entity(s.scene ed-doc(s) id)
+  when (e && ed-pos3?(get(e "pos"))): vector(id e)
+
+defn ed-3d-turnable?(e): (nil?(get(e "rot")) || number?(get(e "rot")))
+
+# The ring around y for turning, as world points.
+defn ed-3d-ring(s p):
+  rad =: ed-3d-gizmo-len(s p) * 0.8
+  =>: map(\(v3-add(p vector((rad * clojure::math/cos(_)) 0 (rad * clojure::math/sin(_))))) map(\(_ * (clojure::math/PI / 16)) range(33)))
+
+defn ed-3d-seg-dist(m l):
+  dx =: l.2 - l.0
+  dy =: l.3 - l.1
+  len2 =: (dx * dx) + (dy * dy)
+  t =: if((len2 > 0) clamp(((((m.0 - l.0) * dx) + ((m.1 - l.1) * dy)) / len2) 0 1) 0)
+  x =: (l.0 + (t * dx)) - m.0
+  y =: (l.1 + (t * dy)) - m.1
+  =>: clojure::math/sqrt(((x * x) + (y * y)))
+
+# The handle under the mouse: {"axis" i} or {"ring" true}, or nil.
+defn ed-3d-handle-at(s r m):
+  sel =: ed-3d-sel(s)
+  when sel:
+    pr =: ed-3d-proj(s r)
+    p =: get(second(sel) "pos")
+    len =: ed-3d-gizmo-len(s p)
+    near =: fn([l] (l && (ed-3d-seg-dist(m l) <= 6)))
+    axis =: first(keep-indexed(fn([i a] when(near(ed-3d-segment(pr p v3-add(p v3-scale(first(a) len)))) i)) ED-3D-AXES))
+    ring =: ed-3d-turnable?(second(sel)) && some(near map(\(ed-3d-segment(pr _1 _2)) ed-3d-ring(s p) rest(ed-3d-ring(s p))))
+    cond:
+      axis: hash-map("axis" axis)
+      ring: hash-map("ring" true)
+      else: nil
+
+# The entity the mouse ray meets first (each as a box of its scale).
+defn ed-3d-hit(s r m):
+  ray =: ed-3d-ray(s r m)
+  hit =: fn([[id e]] when-let([t ray3-box(ray box3(get(e "pos") get(e "scale" 1)))] vector(t id)))
+  =>: second(first(sort-by(first keep(hit ed-3d-entries(s)))))
+
+# The angle of point h around p, in the turn direction of rot (yaw).
+defn ed-3d-angle(p h): clojure::math/atan2((p.2 - h.2) (h.0 - p.0))
+
+# An angle step taken the short way round (-pi..pi), so a turn can go on
+# past half a circle.
+defn ed-3d-wrap(a):
+  pi =: clojure::math/PI
+  cond:
+    (a > pi): ed-3d-wrap((a - (2 * pi)))
+    (a < (0 - pi)): ed-3d-wrap((a + (2 * pi)))
+    else: a
+
+defn ed-3d-snap(s step v):
+  if s.snap: (clojure::math/round(v / step) * step) v
+
+# ---- mouse
+
+defn ed-3d-set(s k v): ed-tool-set(s assoc(ed-tool-state(s) k v))
+
+defn ed-3d-start(s r m button):
+  o =: ed-3d-orbit(s)
+  st =: merge(ed-tool-state(s) o {"cam-drag" button "at" m "from" o})
+  =>: ed-tool-set(s st)
+
+# Right drag orbits, middle drag pans the target in the view plane.
+defn ed-3d-cam-drag(s r m):
+  st =: ed-tool-state(s)
+  from =: get(st "from")
+  at =: get(st "at")
+  dx =: m.0 - at.0
+  dy =: m.1 - at.1
+  if (get(st "cam-drag") == "orbit"):
+    then:
+      ed-tool-set: s merge(st {"yaw" (get(from "yaw") - (dx * 0.01)) "pitch" clamp((get(from "pitch") + (dy * 0.01)) (0 - 1.5) 1.5)})
+    else:
+      cam =: assoc(cam3-orbit(get(from "target") get(from "yaw") get(from "pitch") get(from "dist")) "fov" ED-3D-FOV)
+      pr =: ed-3d-proj(s r)
+      k =: (2 * get(from "dist") * clojure::math/tan(((ED-3D-FOV * (clojure::math/PI / 180)) / 2))) / max((get(pr "size").1 * get(pr "k").1) 1)
+      move =: v3-add(v3-scale(cam3-right(cam) (0 - (dx * k))) v3-scale(cam3-up(cam) (dy * k)))
+      =>: ed-tool-set(s assoc(st "target" v3-add(get(from "target") move)))
+
+defn ed-3d-zoom(s wheel):
+  o =: ed-3d-orbit(s)
+  d =: clamp(if((wheel < 0) (get(o "dist") / 1.2) (get(o "dist") * 1.2)) 0.5 500)
+  =>: ed-tool-set(s merge(ed-tool-state(s) o {"dist" d}))
+
+# A left press: a gizmo handle of the selected entity, else the entity the
+# ray meets (dragging it over its ground plane), else nothing; the engine's
+# pick (by draw id, with the real mesh bounds) answers next update.
+defn ed-3d-press(s r m):
+  h =: ed-3d-handle-at(s r m)
+  sel =: ed-3d-sel(s)
+  if h:
+    then:
+      e =: second(sel)
+      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(e "rot" 0) "at" m "a0" ed-3d-turn-at(s r m get(e "pos"))})
+      =>: vector(assoc(s "drag" d) [])
+    else:
+      id =: ed-3d-hit(s r m)
+      e =: id && ed-entity(s.scene ed-doc(s) id)
+      d =: e && hash-map("tool" "3d" "id" id "start" get(e "pos") "at" m "ground" true)
+      s2 =: merge(s {"sel" id "drag" d "id-draft" nil "tags-draft" nil})
+      =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
+
+# Where the mouse ray meets the ground plane through p (nil: it doesn't).
+defn ed-3d-on-plane(s r m p):
+  ray =: ed-3d-ray(s r m)
+  t =: ray3-plane(ray p [0 1 0])
+  when t: ray3-at(ray t)
+
+defn ed-3d-turn-at(s r m p):
+  h =: ed-3d-on-plane(s r m p)
+  when h: ed-3d-angle(p h)
+
+defn ed-3d-move(s id pos label key):
+  doc =: ed-set(s.scene ed-doc(s) id "pos" pos)
+  =>: ed-edit(s doc str(label " " id) str(key ":" id))
+
+defn ed-3d-drag(s r m):
+  d =: s.drag
+  p0 =: get(d "start")
+  cond:
+    get(d "ring"):
+      a =: ed-3d-turn-at(s r m p0)
+      if (a && get(d "a0")):
+        then:
+          turned =: get(d "turned" 0) + ed-3d-wrap((a - get(d "a0")))
+          rot =: ed-3d-snap(s ED-3D-TURN (get(d "rot") + turned))
+          s2 =: assoc(s "drag" merge(d {"a0" a "turned" turned}))
+          =>: ed-edit(s2 ed-set(s.scene ed-doc(s) get(d "id") "rot" rot) str("Turn " get(d "id")) str("rot:" get(d "id")))
+        else: s
+    get(d "ground"):
+      a =: ed-3d-on-plane(s r get(d "at") p0)
+      b =: ed-3d-on-plane(s r m p0)
+      if (a && b):
+        then:
+          pos =: vector(ed-3d-snap(s ED-3D-SNAP (p0.0 + (b.0 - a.0))) p0.1 ed-3d-snap(s ED-3D-SNAP (p0.2 + (b.2 - a.2))))
+          =>: if((pos == p0) s ed-3d-move(s get(d "id") pos "Move" "move"))
+        else: s
+    else:
+      i =: get(d "axis")
+      pr =: ed-3d-proj(s r)
+      axis =: first(nth(ED-3D-AXES i))
+      len =: ed-3d-gizmo-len(s p0)
+      l =: ed-3d-segment(pr p0 v3-add(p0 v3-scale(axis len)))
+      if l:
+        then:
+          sd =: vector(((l.2 - l.0) / len) ((l.3 - l.1) / len))
+          n2 =: (sd.0 * sd.0) + (sd.1 * sd.1)
+          at =: get(d "at")
+          t =: if((n2 > 0.0001) ((((m.0 - at.0) * sd.0) + ((m.1 - at.1) * sd.1)) / n2) 0)
+          v =: ed-3d-snap(s ED-3D-SNAP (nth(p0 i) + t))
+          pos =: assoc(p0 i v)
+          =>: if((pos == p0) s ed-3d-move(s get(d "id") pos "Move" "move"))
+        else: s
+
+defn ed-3d-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  inside =: ed-in-view?(ui r m)
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  s =: if(ed-3d-scene?(s) ed-3d-keep(s) s)
+  st =: ed-tool-state(s)
+  cd =: get(st "cam-drag")
+  cond:
+    not(ed-3d-scene?(s)): vector(s [])
+    ((cd == "orbit") && get(held "mouse-right")): vector(ed-3d-cam-drag(s r m) [])
+    ((cd == "pan") && get(held "mouse-middle")): vector(ed-3d-cam-drag(s r m) [])
+    cd: vector(ed-tool-set(s dissoc(st "cam-drag" "at" "from")) [])
+    (inside && get(p "mouse-right")): vector(ed-3d-start(s r m "orbit") [])
+    (inside && get(p "mouse-middle")): vector(ed-3d-start(s r m "pan") [])
+    (inside && not(zero?(wheel))): vector(ed-3d-zoom(s wheel) [])
+    (s.drag && get-in(in ["mouse" "down"])): vector(ed-3d-drag(s r m) [])
+    s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
+    (inside && get-in(in ["mouse" "pressed"])): ed-3d-press(s r m)
+    else: vector(s [])
+
+# ---- overlay
+
+defn ed-3d-line(l color width): hash-map("line" l "color" color "width" width)
+
+# The ground grid (y = 0), one line per unit, darker every fifth, out to a
+# little past the furthest entity.
+defn ed-3d-grid(s pr):
+  far =: reduce(max 8 map(\(max(abs(get(second(_) "pos").0) abs(get(second(_) "pos").2))) ed-3d-entries(s)))
+  n =: long(clojure::math/ceil((far + 2)))
+  line =: fn([a b c] when-let([l ed-3d-segment(pr a b)] ed-3d-line(l c 1)))
+  shade =: fn([i] cond(zero?(i) nil zero?(rem(i 5)) "#ffffff40" true "#ffffff1c"))
+  xs =: keep(fn([i] when-let([c shade(i)] line(vector(i 0 (0 - n)) vector(i 0 n) c))) range((0 - n) (n + 1)))
+  zs =: keep(fn([i] when-let([c shade(i)] line(vector((0 - n) 0 i) vector(n 0 i) c))) range((0 - n) (n + 1)))
+  axes =: keep(identity vector(line(vector((0 - n) 0 0) vector(n 0 0) "#ff5a5a90") line(vector(0 0 (0 - n)) vector(0 0 n) "#5a9bff90")))
+  =>: concat(xs zs axes)
+
+defn ed-3d-dots(s pr):
+  keep: \(when-let([p ed-3d-screen(pr get(second(_) "pos"))] hash-map("circle" [p.0 p.1 3] "color" "#ffffffa0"))) ed-3d-entries(s)
+
+defn ed-3d-gizmo(s pr):
+  sel =: ed-3d-sel(s)
+  when sel:
+    id =: first(sel)
+    e =: second(sel)
+    p =: get(e "pos")
+    c =: ed-3d-screen(pr p)
+    len =: ed-3d-gizmo-len(s p)
+    ring =: ed-3d-ring(s p)
+    turn =: if(ed-3d-turnable?(e) keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ring)) [])
+    arrow =: fn([[axis color]] when-let([l ed-3d-segment(pr p v3-add(p v3-scale(axis len)))] vector(ed-3d-line(l color 3) hash-map("circle" [l.2 l.3 5] "color" color))))
+    label =: if(c vector(hash-map("text" id "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
+    ring0 =: if(c vector(hash-map("circle" [c.0 c.1 7] "fill" false "line" 2 "color" "#ffd23d")) [])
+    =>: concat(turn mapcat(arrow ED-3D-AXES) ring0 label)
+
+defn ed-3d-overlay(s r):
+  if ed-3d-scene?(s):
+    then:
+      pr =: ed-3d-proj(s r)
+      =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) ed-3d-gizmo(s pr))) "clip" r))
+    else: vector()

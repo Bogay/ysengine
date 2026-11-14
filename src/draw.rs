@@ -896,8 +896,9 @@ impl<'a> Builder<'a> {
 
     /// `{viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d: {...}}`:
     /// the hosted game's last view, fitted into the rect (see
-    /// `viewport_transform`). It is drawn as a `group` with `clip: rect`,
-    /// the game's background behind it, its assets and shaders from its
+    /// `viewport_transform`). It is drawn as a `group` with `clip: rect`
+    /// (its 3D projected into the fitted canvas, not the whole rect), the
+    /// game's background behind it, its assets and shaders from its
     /// own folder, and its ids left out of the editor's picks.
     fn viewport(&mut self, v: &Value, cmd: &Value) -> Result<(), String> {
         let Some(id) = v.as_str() else { return Err("viewport needs a game id".into()) };
@@ -908,29 +909,35 @@ impl<'a> Builder<'a> {
         // Not open yet (or closed): nothing to draw.
         let Some(game) = self.hosted.get(id).cloned() else { return Ok(()) };
         let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
+        let camera3d = viewport_camera3d(cmd)?;
         let mut children = Vec::with_capacity(game.view.len() + 2);
         children.push(serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}));
-        let camera3d = match cmd.get("camera3d") {
-            // A whole camera3d command, or just its position.
-            Some(c @ Value::Object(_)) if c.get("camera3d").is_some() => Some(c.clone()),
-            Some(c @ Value::Array(_)) => Some(serde_json::json!({"camera3d": c})),
-            None | Some(Value::Null) => None,
-            Some(_) => return Err("viewport camera3d needs a camera3d command or [x y z]".into()),
-        };
-        match &camera3d {
-            Some(c) => {
-                children.push(c.clone());
-                children.extend(game.view.iter().filter(|c| c.get("camera3d").is_none()).cloned());
-            }
-            None => children.extend(game.view.iter().cloned()),
+        children.extend(with_camera3d(&game.view, camera3d.as_ref()));
+        // Drawn like a `group` with `clip: rect`, except that its 3D projects
+        // into the game's own (fitted) canvas, as in a window, and not over
+        // the whole rect: the rect only cuts it.
+        let clip_cmd = serde_json::json!({"group": [], "clip": [x, y, w, h]});
+        let (_, clip) = self.group_clip(&clip_cmd)?.expect("a clip");
+        let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
+        self.xf = compose(outer, m);
+        let (gw, gh) = (game.size.0.max(1) as f32, game.size.1.max(1) as f32);
+        let mut canvas = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for p in [[0.0, 0.0], [gw, 0.0], [gw, gh], [0.0, gh]].map(|p| apply(self.xf, p)) {
+            canvas = [canvas[0].min(p[0]), canvas[1].min(p[1]), canvas[2].max(p[0]), canvas[3].max(p[1])];
         }
-        let group = serde_json::json!({
-            "group": children, "x": m[4], "y": m[5], "scale": [m[0], m[3]], "clip": [x, y, w, h],
-        });
+        (self.clip, self.rect, self.pass) = (Some(clip), Some(canvas), Some(None));
         let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids);
         self.no_ids = true;
-        let r = self.draw_command(&group);
+        let mut r = Ok(());
+        for c in &children {
+            if let Err(e) = self.command(c) {
+                if r.is_ok() {
+                    r = Err(e);
+                }
+            }
+        }
         (self.scope, self.no_ids) = saved;
+        (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
         if let Some(e) = &game.error {
             // The hosted game's error, on a red bar along the top of the rect.
             let line = e.lines().next().unwrap_or("");
@@ -1233,6 +1240,31 @@ pub fn unscope(name: &str) -> Option<(&str, &str)> {
     name.strip_prefix('\u{1}')?.split_once('\u{1}')
 }
 
+/// A viewport command's `camera3d`: a whole camera3d command, or just its
+/// position [x y z] (None: the hosted game's own camera).
+pub fn viewport_camera3d(cmd: &Value) -> Result<Option<Value>, String> {
+    match cmd.get("camera3d") {
+        Some(c @ Value::Object(_)) if c.get("camera3d").is_some() => Ok(Some(c.clone())),
+        Some(c @ Value::Array(_)) => Ok(Some(serde_json::json!({"camera3d": c}))),
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => Err("viewport camera3d needs a camera3d command or [x y z]".into()),
+    }
+}
+
+/// A hosted game's view with its own camera3d commands swapped for `camera`
+/// when there is one: in their place, so the 2D before the game's 3D still
+/// draws behind it (first, when the game has none).
+fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
+    let Some(c) = camera else { return view.to_vec() };
+    let own = view.iter().any(|v| v.get("camera3d").is_some());
+    let swapped = view.iter().map(|v| if v.get("camera3d").is_some() { c.clone() } else { v.clone() });
+    if own {
+        swapped.collect()
+    } else {
+        std::iter::once(c.clone()).chain(swapped).collect()
+    }
+}
+
 /// The map from a hosted game's canvas to the rect [x y w h] that shows it:
 /// fitted like a window (`scale`: fit, integer, stretch), then the 2D
 /// camera `{x y zoom}` on top: the game point (x, y) pixels from the
@@ -1277,6 +1309,8 @@ pub struct Placement {
     pub game: [f32; 6],
     /// `input: true`: the hosted game gets the mouse, keys and text.
     pub input: bool,
+    /// The viewport's `camera3d` (picks through it see what it shows).
+    pub camera3d: Option<Value>,
 }
 
 impl Placement {
@@ -1311,6 +1345,7 @@ pub fn viewports(view: &[Value], hosted: &Hosted) -> Vec<Placement> {
                     outer: xf,
                     game: compose(xf, m),
                     input: c.get("input").and_then(Value::as_bool).unwrap_or(false),
+                    camera3d: viewport_camera3d(c).ok().flatten(),
                 });
             }
         }
@@ -1366,6 +1401,14 @@ pub fn pick_view_with(
                 let q = place.to_game(p);
                 let k = (place.game[0] * place.game[3] - place.game[1] * place.game[2]).abs().sqrt();
                 let one = [serde_json::json!({"pick": [q[0], q[1]]})];
+                let shown;
+                let game = match &place.camera3d {
+                    None => game.as_ref(),
+                    Some(c) => {
+                        shown = HostedView { view: with_camera3d(&game.view, Some(c)), ..game.as_ref().clone() };
+                        &shown
+                    }
+                };
                 pick_hosted(textures, game, id, scale * k, &one).get("pick").cloned().unwrap_or(Value::Null)
             }
             _ => Value::from(Vec::<String>::new()),
@@ -1870,6 +1913,34 @@ mod tests {
         assert_eq!(places.len(), 1);
         assert!(places[0].contains([15.0, 100.0]) && !places[0].contains([5.0, 100.0]));
         assert_eq!(places[0].to_game([110.0, 100.0]), [200.0, 100.0]);
+    }
+
+    #[test]
+    fn a_hosted_3d_view_projects_into_the_fitted_canvas() {
+        // A 400x200 game in a 200x200 rect fits at y 50..150: its 3D goes
+        // there too (as in a window), not over the whole square rect.
+        let hosted = hosted_one(json!([{"rect": [0, 0, 400, 200]}, {"camera3d": [0, 0, 9]}, {"mesh": "cube", "id": "m"}]));
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted.clone();
+        let cam = json!({"camera3d": [0, 0, 5], "target": [0, 0, 0]});
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200], "camera3d": cam})).unwrap();
+        let s = &b.clipped[0];
+        assert_eq!((s.clip, s.rect), (Some([0.0, 0.0, 200.0, 200.0]), Some([0.0, 50.0, 200.0, 150.0])));
+        // The viewport's camera takes the game's place, so the game's sky
+        // (2D before its camera) still draws behind its 3D.
+        assert_eq!(s.camera.pos, [0.0, 0.0, 5.0]);
+        assert_eq!((s.split, b.batches.len()), (Some(1), 1));
+        drop(b);
+        // A pick through it sees what it shows: the editor's camera, nearer
+        // than the game's, makes the cube bigger.
+        let view = vec![json!({"viewport": "g", "rect": [0, 0, 200, 200], "camera3d": [0, 0, 2]})];
+        let at = |x: f32| json!({"pick": [x, 100], "tag": "t", "viewport": "g"});
+        let a = pick_view_with(&mut t, &view, 1.0, (200, 200), &[at(125.0)], &hosted);
+        assert_eq!(a["t"], json!(["m"]));
+        let plain = vec![json!({"viewport": "g", "rect": [0, 0, 200, 200]})];
+        let a = pick_view_with(&mut t, &plain, 1.0, (200, 200), &[at(125.0)], &hosted);
+        assert_eq!(a["t"], json!([]));
     }
 
     #[test]
