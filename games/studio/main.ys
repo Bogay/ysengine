@@ -1,0 +1,88 @@
+!ys-0
+
+# Studio: one game showing two others, each running in its own process
+# (the host prelude module, docs/prelude/host.md). It is a small taste of
+# what the scene editor does with the game it edits.
+#
+# Run it from the repository's root (hosted games' folders are relative to
+# the current directory for now):
+#   gay-engine run games/studio
+#
+# Tumble, on the left, starts paused: P plays or pauses it, S steps it, K
+# keeps its state and R goes back to it (Play and Stop, in an editor). While
+# it plays, the mouse and keys inside its rect are its own. The wheel zooms
+# it; right-click names the body under the mouse. Sprites, on the right,
+# and Picking, below it, play; Picking gets the mouse while it is over it
+# (and right-click names the shape under the mouse there too).
+
+W =: 960
+H =: 540
+TUMBLE =: vector(16 56 600 338)
+SPRITES =: vector(640 56 304 171)
+PICKING =: vector(640 251 304 171)
+
+defn config()::
+  title: Studio
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#101218'
+
+defn init(env):
+  fx:
+    hash-map("zoom" 1 "picked" nil "status" {} "kept" false)
+    host-open("tumble" "games/tumble")
+    host-open("sprites" "games/sprites")
+    host-play("sprites")
+    host-open("picking" "games/picking")
+    host-play("picking")
+
+defn studio-when(yes effects): if(yes effects vector())
+
+defn update(s input):
+  p =: get(input "pressed" {})
+  playing =: host-playing?(input "tumble")
+  wheel =: get-in(input ["mouse" "wheel"] 0)
+  zoom =:
+    cond:
+      (wheel < 0): min((s.zoom * 1.25) 4)
+      (wheel > 0): max((s.zoom / 1.25) 0.25)
+      else: s.zoom
+  effects =:
+    concat:
+      studio-when(get(p "p") vector(if(playing host-pause("tumble") host-play("tumble"))))
+      studio-when(get(p "s") vector(host-step("tumble")))
+      studio-when(get(p "k") vector(host-keep("tumble" "edit")))
+      studio-when((get(p "r") && s.kept) vector(host-pause("tumble") host-recall("tumble" "edit")))
+      studio-when(get(p "mouse-right") studio-picks(input))
+  kept =: s.kept || boolean(get(p "k"))
+  answered =: concat(picked(input "tumble") picked(input "picking"))
+  under =: if(get-in(input ["picks" "tumble"]) answered get(s "picked"))
+  s2 =: assoc(s "zoom" zoom "status" host-status(input "tumble") "kept" kept "picked" under)
+  apply fx: s2 effects
+
+# Ask both viewports what is under the mouse (the next input answers).
+defn studio-picks(input):
+  x =: get-in(input ["mouse" "x"])
+  y =: get-in(input ["mouse" "y"])
+  vector: host-pick-at("tumble" x y "tumble") host-pick-at("picking" x y "picking")
+
+defn studio-label(text x y color):
+  hash-map("text" text "x" x "y" y "size" 2 "color" color)
+
+defn view(s):
+  st =: get(s "status")
+  picked =: get(s "picked")
+  vector:
+    studio-label("Studio" 16 16 "#e8e8f0")
+    hash-map("rect" [12 52 608 346] "color" "#2a3142")
+    host-viewport("tumble" TUMBLE hash-map("input" true "camera" hash-map("zoom" s.zoom)))
+    hash-map("rect" [636 52 312 198] "color" "#2a3142")
+    host-viewport("sprites" SPRITES)
+    hash-map("rect" [636 247 312 179] "color" "#2a3142")
+    host-viewport("picking" PICKING hash-map("input" true))
+    studio-label(str("tumble is " get(st "status" "-") " at tick " get(st "tick" 0)) 16 410 "#b8c0d8")
+    studio-label(str("under the mouse = " if(seq(picked) apply(str interpose(", " picked)) "-")) 16 432 "#b8c0d8")
+    studio-label("P play/pause  S step  K keep  R recall" 16 470 "#7d86a0")
+    studio-label("wheel zoom  right-click pick" 16 492 "#7d86a0")
+    studio-label(if(get(st "error") str("error = " get(st "error")) "") 16 514 "#ff7070")

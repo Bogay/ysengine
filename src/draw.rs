@@ -22,6 +22,8 @@
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
 //!     3D, see src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
+//!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
+//!     a hosted game's last view (src/host.rs), fitted into the rect.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //!
 //! Any command may carry `id: "name"`. Drawing ignores it; picking
@@ -277,6 +279,14 @@ pub struct Builder<'a> {
     /// Meshes with an id: (index in ids, mesh, model matrix). Projected once
     /// the camera is known, in `take_ids`.
     id_meshes: Vec<(usize, u32, crate::mesh::Mat4)>,
+    /// Hosted games' last views, for `viewport` commands (see HostedView).
+    pub hosted: Hosted,
+    /// Inside a viewport: the prefix (`scope_prefix`) that asset and shader
+    /// names get, so they come from the hosted game's own folder.
+    scope: String,
+    /// Inside a viewport: ids are not recorded (the hosted game's ids are
+    /// picked through the viewport, see `pick_view_with`).
+    no_ids: bool,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -353,6 +363,9 @@ impl<'a> Builder<'a> {
             ids: None,
             extra: Vec::new(),
             id_meshes: Vec::new(),
+            hosted: Hosted::new(),
+            scope: String::new(),
+            no_ids: false,
         }
     }
 
@@ -525,7 +538,8 @@ impl<'a> Builder<'a> {
     /// top of the first line, and lines are the font's line height apart.
     /// Like the bitmap font, the block is aligned by its widest line.
     fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4]) -> Result<(), String> {
-        let Some((ascent, line_h)) = self.textures.font(font) else {
+        let scoped = self.sc(font);
+        let Some((ascent, line_h)) = self.textures.font(&scoped) else {
             return Err(format!("no font assets/{font}.ttf"));
         };
         // Rasterize at the size the text ends up on screen: the window scale
@@ -537,7 +551,7 @@ impl<'a> Builder<'a> {
         let em_px = ((size * rs * 4.0).round() / 4.0).max(1.0);
         let mut lines: Vec<(&str, Vec<Glyph>, f32)> = Vec::new();
         for l in s.split('\n') {
-            let glyphs: Vec<Glyph> = l.chars().filter_map(|c| self.textures.glyph(font, c, em_px)).collect();
+            let glyphs: Vec<Glyph> = l.chars().filter_map(|c| self.textures.glyph(&scoped, c, em_px)).collect();
             let w = glyphs.iter().map(|g| g.advance * size).sum();
             lines.push((l, glyphs, w));
         }
@@ -583,7 +597,8 @@ impl<'a> Builder<'a> {
         let Some(name) = cmd.get("sheet").and_then(Value::as_str) else {
             return Err("tilemap needs a sheet".into());
         };
-        let Some((tex, sw, sh)) = self.textures.sprite(name) else {
+        let sheet = self.sc(name);
+        let Some((tex, sw, sh)) = self.textures.sprite(&sheet) else {
             return Err(format!("no sprite assets/{name}.png"));
         };
         let pair = |k: &str| match cmd.get(k) {
@@ -611,7 +626,7 @@ impl<'a> Builder<'a> {
                 let src = match cell {
                     Value::Null => None,
                     Value::String(s) if s.is_empty() => None,
-                    Value::String(s) => match self.textures.region(name, s) {
+                    Value::String(s) => match self.textures.region(&sheet, s) {
                         Ok(reg) => Some(reg.rect),
                         Err(e) => {
                             problem = problem.and(Err(format!("tilemap {name}: {e}")));
@@ -650,7 +665,7 @@ impl<'a> Builder<'a> {
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
         let id = match (&self.ids, cmd.get("id")) {
-            (Some(_), Some(Value::String(id))) => id.clone(),
+            (Some(_), Some(Value::String(id))) if !self.no_ids => id.clone(),
             _ => return self.draw_command(cmd),
         };
         if cmd.get("mesh").is_some() {
@@ -672,6 +687,9 @@ impl<'a> Builder<'a> {
     }
 
     fn draw_command(&mut self, cmd: &Value) -> Result<(), String> {
+        if let Some(v) = cmd.get("viewport") {
+            return self.viewport(v, cmd);
+        }
         if let Some(g) = cmd.get("group") {
             let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
             let outer = self.xf;
@@ -696,6 +714,10 @@ impl<'a> Builder<'a> {
         if let Some(post) = cmd.get("post") {
             // A post-process pass over the whole frame: {post: name, params: {...}}.
             let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
+            if !self.scope.is_empty() {
+                // A hosted game's post passes would cover the whole frame.
+                return Ok(());
+            }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
             let problem = self.use_shader(name, cmd);
             if self.shader != 0 {
@@ -739,8 +761,8 @@ impl<'a> Builder<'a> {
             let model = mesh::model_matrix(cmd)?;
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
             let unlit = cmd.get("unlit").and_then(Value::as_bool).unwrap_or(false);
-            let id = self.textures.mesh(name)?;
-            if let (Some(ids), Some(Value::String(name))) = (&mut self.ids, cmd.get("id")) {
+            let id = self.textures.mesh(&self.sc(name))?;
+            if let (Some(ids), Some(Value::String(name)), false) = (&mut self.ids, cmd.get("id"), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model));
                 let shape = IdShape { id: name.clone(), hull: Vec::new() };
                 ids.push(IdRecord { shape, layer: 1, depth: 0.0 });
@@ -750,10 +772,69 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// An asset or shader name as the textures know it: inside a viewport,
+    /// with the hosted game's prefix.
+    fn sc<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        if self.scope.is_empty() {
+            std::borrow::Cow::Borrowed(name)
+        } else {
+            std::borrow::Cow::Owned(format!("{}{name}", self.scope))
+        }
+    }
+
+    /// `{viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d: {...}}`:
+    /// the hosted game's last view, fitted into the rect (see
+    /// `viewport_transform`). It is drawn as a `group` with `clip: rect`,
+    /// the game's background behind it, its assets and shaders from its
+    /// own folder, and its ids left out of the editor's picks.
+    fn viewport(&mut self, v: &Value, cmd: &Value) -> Result<(), String> {
+        let Some(id) = v.as_str() else { return Err("viewport needs a game id".into()) };
+        let [x, y, w, h] = nums(cmd.get("rect"))[..] else { return Err("viewport needs rect: [x y w h]".into()) };
+        if !self.scope.is_empty() {
+            return Err("a hosted game can't draw a viewport".into());
+        }
+        // Not open yet (or closed): nothing to draw.
+        let Some(game) = self.hosted.get(id).cloned() else { return Ok(()) };
+        let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
+        let mut children = Vec::with_capacity(game.view.len() + 2);
+        children.push(serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}));
+        let camera3d = match cmd.get("camera3d") {
+            // A whole camera3d command, or just its position.
+            Some(c @ Value::Object(_)) if c.get("camera3d").is_some() => Some(c.clone()),
+            Some(c @ Value::Array(_)) => Some(serde_json::json!({"camera3d": c})),
+            None | Some(Value::Null) => None,
+            Some(_) => return Err("viewport camera3d needs a camera3d command or [x y z]".into()),
+        };
+        match &camera3d {
+            Some(c) => {
+                children.push(c.clone());
+                children.extend(game.view.iter().filter(|c| c.get("camera3d").is_none()).cloned());
+            }
+            None => children.extend(game.view.iter().cloned()),
+        }
+        let group = serde_json::json!({
+            "group": children, "x": m[4], "y": m[5], "scale": [m[0], m[3]], "clip": [x, y, w, h],
+        });
+        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids);
+        self.no_ids = true;
+        let r = self.draw_command(&group);
+        (self.scope, self.no_ids) = saved;
+        if let Some(e) = &game.error {
+            // The hosted game's error, on a red bar along the top of the rect.
+            let line = e.lines().next().unwrap_or("");
+            let size = 1.0;
+            let fit = ((w - 8.0) / (8.0 * size)).max(0.0) as usize;
+            let shown: String = line.chars().take(fit).collect();
+            self.solid_quad([[x, y], [x + w, y], [x + w, y + 14.0], [x, y + 14.0]], [0.6, 0.02, 0.02, 0.9]);
+            self.text(&shown, x + 4.0, y + 3.0, size, [1.0; 4]);
+        }
+        r
+    }
+
     /// Select shader `name` for the next shape, with params from `cmd`.
     fn use_shader(&mut self, name: &str, cmd: &Value) -> Result<(), String> {
         let mut problem = Ok(());
-        match self.textures.shader(name) {
+        match self.textures.shader(&self.sc(name)) {
             Some((id, names)) => {
                 self.shader = id;
                 let given = cmd.get("params").and_then(Value::as_object);
@@ -843,11 +924,12 @@ impl<'a> Builder<'a> {
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
         } else if let Some(name) = cmd.get("sprite").and_then(Value::as_str) {
-            let Some((tex, tw, th)) = self.textures.sprite(name) else {
+            let sheet = self.sc(name);
+            let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
                 return Err(format!("no sprite assets/{name}.png"));
             };
             let region = match cmd.get("region").and_then(Value::as_str) {
-                Some(r) => Some(self.textures.region(name, r).map_err(|e| format!("sprite {name}: {e}"))?),
+                Some(r) => Some(self.textures.region(&sheet, r).map_err(|e| format!("sprite {name}: {e}"))?),
                 None => None,
             };
             let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
@@ -972,14 +1054,192 @@ pub fn answer_picks(shapes: &[IdShape], picks: &[Value]) -> Value {
 /// Draw `view` without a GPU, only to see where its ids land, and answer
 /// `picks` against it (see `answer_picks`). `scale` is the renderer's
 /// physical pixels per logical pixel (TTF glyphs are cached per size).
+/// A view with `viewport` commands uses `pick_view_with`.
+#[allow(dead_code)] // the engine itself always goes through pick_view_with
 pub fn pick_view(textures: &mut dyn Textures, view: &[Value], scale: f32, logical: (u32, u32), picks: &[Value]) -> Value {
+    pick_view_with(textures, view, scale, logical, picks, &Hosted::new())
+}
+
+/// A hosted game as the renderer needs it (see src/host.rs): its last view,
+/// its canvas size, how it fits a rect (`scale` in its config: fit, integer
+/// or stretch), its background, and its error if it has one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HostedView {
+    pub view: Vec<Value>,
+    pub size: (u32, u32),
+    pub scale: String,
+    pub background: Value,
+    pub error: Option<String>,
+}
+
+/// Hosted games by id. Shared, so a frame takes a copy cheaply.
+pub type Hosted = HashMap<String, std::sync::Arc<HostedView>>;
+
+/// What a hosted game's asset and shader names start with inside the
+/// renderer, so `gpu::Mounts` reads them from the game's own folder.
+pub fn scope_prefix(id: &str) -> String {
+    format!("\u{1}{id}\u{1}")
+}
+
+/// Split a scoped name (`scope_prefix(id) + name`) into (id, name).
+pub fn unscope(name: &str) -> Option<(&str, &str)> {
+    name.strip_prefix('\u{1}')?.split_once('\u{1}')
+}
+
+/// The map from a hosted game's canvas to the rect [x y w h] that shows it:
+/// fitted like a window (`scale`: fit, integer, stretch), then the 2D
+/// camera `{x y zoom}` on top: the game point (x, y) pixels from the
+/// canvas's centre sits at the rect's centre, `zoom` times as big. The
+/// prelude's `host-to-game` / `host-from-game` (88-host.ys) do the same.
+pub fn viewport_transform(rect: [f32; 4], size: (u32, u32), scale: &str, camera: Option<&Value>) -> [f32; 6] {
+    let [x, y, w, h] = rect;
+    let (gw, gh) = (size.0.max(1) as f32, size.1.max(1) as f32);
+    let fit = (w / gw).min(h / gh);
+    let (sx, sy) = match scale {
+        "stretch" => (w / gw, h / gh),
+        "integer" | "pixel" | "pixel-perfect" if fit >= 1.0 => (fit.floor(), fit.floor()),
+        _ => (fit, fit),
+    };
+    let cam = |k: &str, d: f32| camera.and_then(|c| c.get(k)).and_then(Value::as_f64).map_or(d, |v| v as f32);
+    let zoom = Some(cam("zoom", 1.0)).filter(|z| *z > 0.0).unwrap_or(1.0);
+    let (px, py) = (cam("x", 0.0), cam("y", 0.0));
+    // canvas point p -> rect centre + zoom * s * (p - canvas centre - pan)
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let (a, d) = (zoom * sx, zoom * sy);
+    [a, 0.0, 0.0, d, cx - a * (gw / 2.0 + px), cy - d * (gh / 2.0 + py)]
+}
+
+/// The inverse of an affine map, None when it squashes the plane flat.
+pub fn invert(m: [f32; 6]) -> Option<[f32; 6]> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    Some([a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])])
+}
+
+/// Where a `viewport` command of a view lands: its rect (in the
+/// coordinates of the group around it), the map from those coordinates to
+/// the canvas, and the map from the hosted game's canvas to the canvas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placement {
+    pub id: String,
+    pub rect: [f32; 4],
+    pub outer: [f32; 6],
+    pub game: [f32; 6],
+    /// `input: true`: the hosted game gets the mouse, keys and text.
+    pub input: bool,
+}
+
+impl Placement {
+    /// Is canvas point p inside the rect?
+    pub fn contains(&self, p: [f32; 2]) -> bool {
+        let Some(inv) = invert(self.outer) else { return false };
+        let [x, y] = apply(inv, p);
+        let [rx, ry, rw, rh] = self.rect;
+        x >= rx && y >= ry && x < rx + rw && y < ry + rh
+    }
+
+    /// Canvas point p in the hosted game's canvas.
+    pub fn to_game(&self, p: [f32; 2]) -> [f32; 2] {
+        invert(self.game).map_or(p, |inv| apply(inv, p))
+    }
+}
+
+/// The `viewport` commands of a view (inside groups too), in draw order,
+/// for the hosted games in `hosted`.
+pub fn viewports(view: &[Value], hosted: &Hosted) -> Vec<Placement> {
+    fn walk(cmds: &[Value], xf: [f32; 6], hosted: &Hosted, out: &mut Vec<Placement>) {
+        for c in cmds {
+            if let Some(Value::Array(children)) = c.get("group") {
+                walk(children, compose(xf, group_transform(c)), hosted, out);
+            } else if let Some(id) = c.get("viewport").and_then(Value::as_str) {
+                let Some(game) = hosted.get(id) else { continue };
+                let [x, y, w, h] = nums(c.get("rect"))[..] else { continue };
+                let m = viewport_transform([x, y, w, h], game.size, &game.scale, c.get("camera"));
+                out.push(Placement {
+                    id: id.to_string(),
+                    rect: [x, y, w, h],
+                    outer: xf,
+                    game: compose(xf, m),
+                    input: c.get("input").and_then(Value::as_bool).unwrap_or(false),
+                });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(view, IDENTITY, hosted, &mut out);
+    out
+}
+
+/// `pick_view` for a view that may show hosted games: a pick effect with
+/// `"viewport" id` picks among that game's own ids, at a point of this
+/// canvas (outside the rect: nothing). The topmost viewport with the id
+/// is the one picked through.
+pub fn pick_view_with(
+    textures: &mut dyn Textures,
+    view: &[Value],
+    scale: f32,
+    logical: (u32, u32),
+    picks: &[Value],
+    hosted: &Hosted,
+) -> Value {
+    let (through, plain): (Vec<&Value>, Vec<&Value>) =
+        picks.iter().partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
+    let plain: Vec<Value> = plain.into_iter().cloned().collect();
+    let mut out = if plain.is_empty() {
+        serde_json::Map::new()
+    } else {
+        let mut b = Builder::new(textures);
+        b.scale = scale;
+        b.hosted = hosted.clone();
+        b.record_ids();
+        for cmd in view {
+            let _ = b.command(cmd);
+        }
+        let shapes = b.take_ids(logical);
+        match answer_picks(&shapes, &plain) {
+            Value::Object(m) => m,
+            _ => serde_json::Map::new(),
+        }
+    };
+    if through.is_empty() {
+        return Value::Object(out);
+    }
+    let places = viewports(view, hosted);
+    for e in through {
+        let id = e.get("viewport").and_then(Value::as_str).unwrap_or("");
+        let at = match nums(e.get("pick"))[..] {
+            [x, y] => Some([x, y]),
+            _ => None,
+        };
+        let ids = match (places.iter().rev().find(|p| p.id == id), hosted.get(id), at) {
+            (Some(place), Some(game), Some(p)) if place.contains(p) => {
+                let q = place.to_game(p);
+                let k = (place.game[0] * place.game[3] - place.game[1] * place.game[2]).abs().sqrt();
+                let one = [serde_json::json!({"pick": [q[0], q[1]]})];
+                pick_hosted(textures, game, id, scale * k, &one).get("pick").cloned().unwrap_or(Value::Null)
+            }
+            _ => Value::from(Vec::<String>::new()),
+        };
+        out.insert(pick_tag(e), ids);
+    }
+    Value::Object(out)
+}
+
+/// Answer picks (points in the hosted game's own canvas) against a hosted
+/// game's view, with its own assets: for the game's own `pick` effects, and
+/// for picks through a viewport.
+pub fn pick_hosted(textures: &mut dyn Textures, game: &HostedView, id: &str, scale: f32, picks: &[Value]) -> Value {
     let mut b = Builder::new(textures);
     b.scale = scale;
+    b.scope = scope_prefix(id);
     b.record_ids();
-    for cmd in view {
+    for cmd in &game.view {
         let _ = b.command(cmd);
     }
-    let shapes = b.take_ids(logical);
+    let shapes = b.take_ids(game.size);
     answer_picks(&shapes, picks)
 }
 
@@ -1387,5 +1647,101 @@ mod tests {
         // middle; a cube behind the camera is never picked.
         assert_eq!(picks_of(&mut t, view.clone(), [100.0, 65.0]), ["near", "sky"]);
         assert_eq!(picks_of(&mut t, view, [100.0, 80.0]), ["sky"]);
+    }
+
+    fn hosted_one(view: Value) -> Hosted {
+        let game = HostedView {
+            view: view.as_array().unwrap().clone(),
+            size: (400, 200),
+            scale: "fit".into(),
+            background: json!("#000000"),
+            error: None,
+        };
+        Hosted::from([("g".to_string(), std::sync::Arc::new(game))])
+    }
+
+    #[test]
+    fn viewport_fit_and_camera() {
+        // 400x200 into 200x200: half size, centred vertically.
+        let m = viewport_transform([0.0, 0.0, 200.0, 200.0], (400, 200), "fit", None);
+        assert_eq!(apply(m, [0.0, 0.0]), [0.0, 50.0]);
+        assert_eq!(apply(m, [400.0, 200.0]), [200.0, 150.0]);
+        // Zoom 2 around the rect's centre, panned 100 game pixels right.
+        let cam = json!({"zoom": 2, "x": 100, "y": 0});
+        let m = viewport_transform([0.0, 0.0, 200.0, 200.0], (400, 200), "fit", Some(&cam));
+        assert_eq!(apply(m, [300.0, 100.0]), [100.0, 100.0]);
+        assert_eq!(apply(m, [350.0, 100.0]), [150.0, 100.0]);
+        // Integer only scales by whole steps (when it can); stretch fills.
+        let m = viewport_transform([0.0, 0.0, 900.0, 500.0], (400, 200), "integer", None);
+        assert_eq!((m[0], m[3]), (2.0, 2.0));
+        let m = viewport_transform([0.0, 0.0, 100.0, 100.0], (400, 200), "integer", None);
+        assert_eq!((m[0], m[3]), (0.25, 0.25));
+        let m = viewport_transform([0.0, 0.0, 100.0, 100.0], (400, 200), "stretch", None);
+        assert_eq!((m[0], m[3], m[4], m[5]), (0.25, 0.5, 0.0, 0.0));
+        let inv = invert(m).unwrap();
+        assert_eq!(apply(inv, [50.0, 50.0]), [200.0, 100.0]);
+    }
+
+    #[test]
+    fn viewports_draw_hosted_views() {
+        let hosted = hosted_one(json!([{"rect": [0, 0, 400, 200], "color": "white", "id": "inner"}, {"sprite": "hero", "x": 0, "y": 0}]));
+        struct T(Vec<String>);
+        impl Textures for T {
+            fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+                self.0.push(name.to_string());
+                Some((5, 8.0, 8.0))
+            }
+        }
+        let mut t = T(Vec::new());
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted.clone();
+        let view = json!({"group": [{"viewport": "g", "rect": [0, 0, 200, 200]}], "x": 10});
+        b.command(&view).unwrap();
+        // The background, the rect and the sprite, all moved into the rect.
+        let pts: Vec<[f32; 2]> = b.batches.iter().flat_map(|b| b.verts.iter().map(|v| v.pos)).collect();
+        assert!(pts.contains(&[10.0, 50.0]) && pts.contains(&[210.0, 150.0]), "{pts:?}");
+        assert!(pts.contains(&[14.0, 54.0]), "the 8x8 sprite at half size: {pts:?}");
+        drop(b);
+        // Its asset names come from the hosted game's folder.
+        assert_eq!(t.0, [format!("{}hero", scope_prefix("g"))]);
+        // An unknown game draws nothing; a bad rect is an error.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"viewport": "nope", "rect": [0, 0, 10, 10]})).unwrap();
+        assert!(b.batches.is_empty());
+        assert!(b.command(&json!({"viewport": "nope"})).is_err());
+
+        let places = viewports(&[view], &hosted);
+        assert_eq!(places.len(), 1);
+        assert!(places[0].contains([15.0, 100.0]) && !places[0].contains([5.0, 100.0]));
+        assert_eq!(places[0].to_game([110.0, 100.0]), [200.0, 100.0]);
+    }
+
+    #[test]
+    fn picks_through_viewports() {
+        let hosted = hosted_one(json!([
+            {"rect": [0, 0, 400, 200], "id": "floor"},
+            {"rect": [300, 0, 100, 100], "id": "box"},
+        ]));
+        let view = vec![
+            json!({"rect": [0, 0, 300, 300], "id": "panel"}),
+            json!({"viewport": "g", "rect": [100, 100, 200, 200], "id": "vp"}),
+        ];
+        let picks = [
+            json!({"pick": [290, 160], "tag": "in", "viewport": "g"}),
+            json!({"pick": [110, 160], "tag": "floor", "viewport": "g"}),
+            json!({"pick": [50, 50], "tag": "outside", "viewport": "g"}),
+            json!({"pick": [290, 160], "tag": "plain"}),
+            json!({"pick": [290, 160], "tag": "other", "viewport": "nope"}),
+        ];
+        let a = pick_view_with(&mut NoTextures, &view, 1.0, (400, 400), &picks, &hosted);
+        assert_eq!(a["in"], json!(["box", "floor"]));
+        assert_eq!(a["floor"], json!(["floor"]));
+        assert_eq!(a["outside"], json!([]));
+        // A plain pick sees the viewport's own id, not the game's.
+        assert_eq!(a["plain"], json!(["vp", "panel"]));
+        assert_eq!(a["other"], json!([]));
+        // The hosted game's own picks, in its own canvas.
+        let own = pick_hosted(&mut NoTextures, &hosted["g"], "g", 1.0, &[json!({"pick": [350, 50]})]);
+        assert_eq!(own["pick"], json!(["box", "floor"]));
     }
 }

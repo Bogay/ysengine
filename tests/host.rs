@@ -1,0 +1,78 @@
+//! Hosted games end to end: `gay-engine shot games/studio` runs Studio,
+//! which hosts Tumble, Sprites and Picking in `gay-engine host` processes.
+//! Skipped without libys (./lib, see scripts/get-libys.sh).
+
+use serde_json::{json, Value};
+use std::path::Path;
+use std::process::Command;
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn have_libys() -> bool {
+    std::env::var("YS_LIBYS").is_ok()
+        || std::fs::read_dir(root().join("lib"))
+            .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("libys")))
+            .unwrap_or(false)
+}
+
+/// Run Studio on these inputs (after a header) and return its last state.
+fn studio(name: &str, inputs: &[Value]) -> Value {
+    let dir = std::env::temp_dir().join(format!("gay-host-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut rec = json!({"seed": 1}).to_string() + "\n";
+    for i in inputs {
+        rec += &format!("{i}\n");
+    }
+    std::fs::write(dir.join("in.jsonl"), rec).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(root())
+        .args(["shot", "games/studio", "--out"])
+        .arg(dir.join("shot.png"))
+        .arg("--input")
+        .arg(dir.join("in.jsonl"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("update():"), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    state
+}
+
+fn press(k: &str) -> Value {
+    json!({"pressed": {k: true}, "keys": {k: true}})
+}
+
+#[test]
+fn play_keep_recall_and_pick_through_a_viewport() {
+    if !have_libys() {
+        eprintln!("libys not found; skipping");
+        return;
+    }
+    // Keep at tick 0, play 30 updates, then stop: back to tick 0, paused.
+    let mut inputs = vec![press("k"), press("p")];
+    inputs.extend((0..30).map(|_| json!({})));
+    let played = studio("play", &inputs);
+    assert_eq!(played["status"]["status"], "playing");
+    assert_eq!(played["status"]["tick"], 30);
+    assert_eq!(played["status"]["config"]["title"], "Tumble");
+    inputs.extend([press("r"), json!({})]);
+    let stopped = studio("stop", &inputs);
+    assert_eq!(stopped["status"]["status"], "paused");
+    assert_eq!(stopped["status"]["tick"], 0);
+
+    // Right-click on Tumble's crates (through the viewport, scaled 0.9375).
+    let mut inputs = vec![press("p")];
+    inputs.extend((0..10).map(|_| json!({})));
+    inputs.push(press("p"));
+    let at = json!({"x": 578, "y": 330});
+    inputs.push(json!({"pressed": {"mouse-right": true}, "keys": {"mouse-right": true}, "mouse": at}));
+    inputs.push(json!({"mouse": at}));
+    let picked = studio("pick", &inputs);
+    assert_eq!(picked["picked"], json!(["crate1"]));
+}

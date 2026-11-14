@@ -1,0 +1,807 @@
+//! Hosted games: a game (an editor, a launcher) runs another game beside
+//! itself and shows it with the `viewport` draw command.
+//!
+//! libys keeps one YS namespace per process, so a hosted game runs in its
+//! own process: `gay-engine host <dir>` holds a `Game` and answers JSON lines
+//! on stdin/stdout, one reply per request (`serve_child`). The engine that
+//! hosts it (`Hosts`) drives it from the `game` effects of its own game:
+//!
+//!   {"game" "open" "id" id "dir" "games/tumble" "scenes" {...} "prefabs" {...}}
+//!   {"game" "restart" "id" id "scenes" ... "prefabs" ...}
+//!   {"game" "play"|"pause"|"close" "id" id}
+//!   {"game" "step" "id" id "ticks" n}
+//!   {"game" "keep"|"recall" "id" id "as" k}
+//!   {"game" "state" "id" id}, {"game" "set-state" "id" id "state" s}
+//!   {"game" "scene-edit" "id" id "edit" {...}}
+//!
+//! and tells it about them in the next input, as `input.games` = `{id:
+//! {"status" "paused"|"playing"|"error" "tick" n "config" {...} "error" msg
+//! "state" s}}`. The hosted game's draw commands never reach the hosting
+//! game's YS: the renderer gets them directly (`Hosts::sync`).
+//!
+//! Hosted games advance inside the hosting game's updates, by its `dt`, so
+//! a recording of the hosting game replays them too: every update that
+//! happens, and every input a hosted game gets, follows from the recorded
+//! inputs. (A turn-based host gets `dt` 0, so its hosted games only move by
+//! `step`.)
+
+use crate::draw::{self, HostedView, Placement};
+use crate::game::Game;
+use crate::save::Saves;
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+
+/// Kept states of a hosted game live in YS under ids from here up, apart
+/// from the time-travel history's.
+const KEEP_IDS: u64 = 1 << 40;
+
+/// The most updates a hosted game runs in one update of its host (it is
+/// falling behind; the rest of the time is dropped, like a window's).
+const MAX_STEPS: usize = 5;
+
+//------------------------------------------------------------------- child
+
+/// `gay-engine host <dir> [--seed N] [--mute]`: run a hosted game, reading
+/// requests (one JSON object per line) on stdin and answering each with one
+/// line on stdout. Anything the game prints goes to stderr.
+pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let usage = "usage: gay-engine host <game-dir> [--seed N] [--mute]";
+    let dir = PathBuf::from(args.next().context(usage)?);
+    let (mut seed, mut mute) = (1u64, false);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--seed" => seed = args.next().context(usage)?.parse()?,
+            "--mute" => mute = true,
+            other => bail!("unknown argument {other}\n{usage}"),
+        }
+    }
+    let mut out = protocol_out();
+    let mut child = Child_::new(dir, seed, mute);
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                writeln!(out, "{}", json!({"error": format!("bad request: {e}")}))?;
+                out.flush()?;
+                continue;
+            }
+        };
+        if req.get("op").and_then(Value::as_str) == Some("close") {
+            break;
+        }
+        let reply = child.handle(&req);
+        writeln!(out, "{reply}")?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+/// The replies' channel: the real stdout. Fd 1 itself is pointed at stderr,
+/// so whatever the game or the engine prints can't break a reply.
+fn protocol_out() -> Box<dyn Write> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        extern "C" {
+            fn dup(fd: i32) -> i32;
+            fn dup2(from: i32, to: i32) -> i32;
+        }
+        let _ = std::io::stdout().flush();
+        unsafe {
+            let fd = dup(1);
+            if fd >= 0 && dup2(2, 1) >= 0 {
+                return Box::new(std::io::LineWriter::new(std::fs::File::from_raw_fd(fd)));
+            }
+        }
+    }
+    Box::new(std::io::stdout())
+}
+
+/// The hosted game inside its own process.
+struct Child_ {
+    dir: PathBuf,
+    seed: u64,
+    game: Option<Game>,
+    /// Why there is no game (main.ys missing, libys missing).
+    failed: Option<String>,
+    audio: crate::audio::Audio,
+    /// Kept states: name -> (id in YS, tick, physics).
+    kept: BTreeMap<String, (u64, u64, crate::physics::Physics)>,
+    next_keep: u64,
+    last_reload_check: std::time::Instant,
+}
+
+impl Child_ {
+    fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
+        let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
+        Child_ {
+            dir,
+            seed,
+            game: None,
+            failed: None,
+            audio,
+            kept: BTreeMap::new(),
+            next_keep: KEEP_IDS,
+            last_reload_check: std::time::Instant::now(),
+        }
+    }
+
+    fn handle(&mut self, req: &Value) -> Value {
+        let op = req.get("op").and_then(Value::as_str).unwrap_or("");
+        let mut extra = Map::new();
+        match op {
+            "open" => {
+                let overrides = overrides(req, &Value::Null);
+                match Game::open_with(&self.dir, self.seed, Saves::default(), Value::Null, overrides) {
+                    Ok(g) => {
+                        self.game = Some(g);
+                        self.failed = None;
+                    }
+                    Err(e) => self.failed = Some(format!("{e:#}")),
+                }
+            }
+            _ if self.game.is_none() => {}
+            "restart" => {
+                let g = self.game.as_mut().unwrap();
+                g.scene_overrides = overrides(req, &g.scene_overrides);
+                g.error = None;
+                g.start();
+            }
+            "update" => {
+                self.poll_reload(&mut extra);
+                let inputs = req.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
+                let g = self.game.as_mut().unwrap();
+                let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
+                for mut input in inputs {
+                    if g.error.is_some() {
+                        break;
+                    }
+                    crate::fill_input(&mut input, dt, g.tick);
+                    let fx = g.update(&input);
+                    let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
+                    // Sounds and logs here; a hosted game can't quit its host.
+                    crate::apply_effects(&fx, None, &mut self.audio);
+                }
+            }
+            "keep" => {
+                let name = key(req);
+                let g = self.game.as_mut().unwrap();
+                let id = match self.kept.get(&name) {
+                    Some(k) => k.0,
+                    None => {
+                        self.next_keep += 1;
+                        self.next_keep
+                    }
+                };
+                match g.keep_as(id) {
+                    Ok(()) => {
+                        self.kept.insert(name, (id, g.tick, g.physics.clone()));
+                    }
+                    Err(e) => {
+                        extra.insert("problem".into(), json!(format!("keep: {e}")));
+                    }
+                }
+            }
+            "recall" => {
+                let name = key(req);
+                let g = self.game.as_mut().unwrap();
+                match self.kept.get(&name) {
+                    Some((id, tick, physics)) => g.recall(*id, *tick, physics.clone()),
+                    None => {
+                        extra.insert("problem".into(), json!(format!("recall: nothing kept as {name:?}")));
+                    }
+                }
+            }
+            "state" => {
+                let g = self.game.as_mut().unwrap();
+                extra.insert("state".into(), g.state().clone());
+            }
+            "set-state" => {
+                let g = self.game.as_mut().unwrap();
+                let s = req.get("state").cloned().unwrap_or(Value::Null);
+                if let Err(e) = g.set_state(&s) {
+                    g.error = Some(e.0);
+                }
+            }
+            other => {
+                extra.insert("problem".into(), json!(format!("unknown request {other:?}")));
+            }
+        }
+        self.reply(extra)
+    }
+
+    /// Hot reload of main.ys, at most every 300 ms. Scene file changes are
+    /// left to the editor, which sends its own edits.
+    fn poll_reload(&mut self, extra: &mut Map<String, Value>) {
+        if self.last_reload_check.elapsed() < std::time::Duration::from_millis(300) {
+            return;
+        }
+        self.last_reload_check = std::time::Instant::now();
+        let Some(g) = &mut self.game else { return };
+        if g.poll_reload() {
+            g.take_scene_edit();
+            self.audio.reload();
+            extra.insert("reloaded".into(), json!(true));
+        }
+    }
+
+    fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
+        let Some(g) = &mut self.game else {
+            extra.insert("error".into(), json!(self.failed.clone().unwrap_or_else(|| "not open".into())));
+            extra.insert("tick".into(), json!(0));
+            return Value::Object(extra);
+        };
+        extra.insert("tick".into(), json!(g.tick));
+        extra.insert("config".into(), g.raw_config.clone());
+        extra.insert("view".into(), Value::Array(g.view.clone()));
+        extra.insert("shaders".into(), g.shaders.clone());
+        extra.insert("picks".into(), Value::Array(g.picks.clone()));
+        if let Some(e) = &g.error {
+            extra.insert("error".into(), json!(e));
+        }
+        Value::Object(extra)
+    }
+}
+
+/// The scene overrides a request gives (`scenes`, `prefabs`), each kind
+/// left as in `old` when the request doesn't name it.
+fn overrides(req: &Value, old: &Value) -> Value {
+    let mut out = json!({"scenes": {}, "prefabs": {}});
+    for kind in crate::scenes::KINDS {
+        match req.get(kind) {
+            Some(v @ Value::Object(_)) => out[kind] = v.clone(),
+            Some(Value::Null) | None => {
+                if let Some(v) = old.get(kind).filter(|v| v.is_object()) {
+                    out[kind] = v.clone();
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+/// The name a keep or recall effect uses (`as`), as a string.
+fn key(e: &Value) -> String {
+    match e.get("as") {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) => "kept".into(),
+        Some(v) => v.to_string(),
+    }
+}
+
+//------------------------------------------------------------------ parent
+
+/// The games a game hosts, by the id its effects gave them.
+pub struct Hosts {
+    games: BTreeMap<String, Host>,
+    /// Where `dir` in an open effect starts from. The current directory
+    /// until the editor's root (item 7, `gay-engine edit <dir>`) sets it.
+    pub root: PathBuf,
+    /// The hosted games' seed (an open effect may give its own): the
+    /// hosting game's, so replays start them the same way.
+    pub seed: u64,
+    /// No sound from hosted games (replays, shots, a muted run).
+    pub mute: bool,
+    /// A game effect was seen: inputs carry `games` from then on.
+    pub used: bool,
+    /// Something the renderer shows changed (views, mounts, shaders).
+    dirty: bool,
+    /// What `sync` last gave the renderer.
+    views: draw::Hosted,
+    /// A hosted game reloaded its assets: the renderer should too.
+    reload_assets: bool,
+    /// Hosted games' mounts the renderer has (id -> dir).
+    mounted: BTreeMap<String, PathBuf>,
+    /// The `defshader` tables, merged with scoped names (see `shaders`).
+    merged: Option<(Value, Value)>,
+}
+
+struct Host {
+    dir: PathBuf,
+    proc: Option<Proc>,
+    playing: bool,
+    tick: u64,
+    config: Value,
+    error: Option<String>,
+    /// The answer to a `state` request, for the next input.
+    state: Option<Value>,
+    view: Arc<HostedView>,
+    shaders: Value,
+    /// Unspent time (seconds) toward the next update.
+    acc: f64,
+    /// The game's own pick effects, answered in its next input.
+    picks: Vec<Value>,
+    /// A scene edit for its next update.
+    scene_edit: Option<Value>,
+}
+
+struct Proc {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = writeln!(self.stdin, "{}", json!({"op": "close"}));
+        let _ = self.stdin.flush();
+        // It exits on close; don't wait long for one that is stuck.
+        for _ in 0..50 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Host {
+    fn rate(&self) -> u64 {
+        self.config.get("tick-rate").and_then(Value::as_u64).unwrap_or(60)
+    }
+
+    /// One request, one reply. A dead child is an error status.
+    fn call(&mut self, req: Value) -> Option<Value> {
+        let Some(p) = &mut self.proc else { return None };
+        let sent = writeln!(p.stdin, "{req}").and_then(|_| p.stdin.flush());
+        let mut line = String::new();
+        let got = sent.and_then(|_| p.stdout.read_line(&mut line));
+        match got {
+            Ok(n) if n > 0 => match serde_json::from_str::<Value>(&line) {
+                Ok(v) => {
+                    self.take(&v);
+                    Some(v)
+                }
+                Err(e) => {
+                    self.error = Some(format!("hosted game: bad reply: {e}"));
+                    None
+                }
+            },
+            _ => {
+                self.error = Some("the hosted game's process stopped (see its messages above)".into());
+                self.proc = None;
+                self.playing = false;
+                None
+            }
+        }
+    }
+
+    /// Take what a reply says about the game.
+    fn take(&mut self, r: &Value) {
+        if let Some(t) = r.get("tick").and_then(Value::as_u64) {
+            self.tick = t;
+        }
+        if let Some(c) = r.get("config").filter(|c| c.is_object()) {
+            self.config = c.clone();
+        }
+        self.error = r.get("error").and_then(Value::as_str).map(str::to_string);
+        if let Some(p) = r.get("problem").and_then(Value::as_str) {
+            eprintln!("[host] {p}");
+        }
+        if let Some(s) = r.get("shaders") {
+            self.shaders = s.clone();
+        }
+        self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
+        if let Some(Value::Array(view)) = r.get("view") {
+            let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
+            let background = self.config.get("background").cloned().unwrap_or(json!([0.2478, 0.2478, 0.3133, 1]));
+            self.view = Arc::new(HostedView {
+                view: view.clone(),
+                size: (num("width", 800), num("height", 600)),
+                scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
+                background,
+                error: self.error.clone(),
+            });
+        } else if self.view.error != self.error {
+            let mut v = (*self.view).clone();
+            v.error = self.error.clone();
+            self.view = Arc::new(v);
+        }
+    }
+
+    fn status(&mut self) -> Value {
+        let status = if self.error.is_some() {
+            "error"
+        } else if self.playing {
+            "playing"
+        } else {
+            "paused"
+        };
+        let mut s = json!({"status": status, "tick": self.tick, "config": self.config});
+        if let Some(e) = &self.error {
+            s["error"] = json!(e);
+        }
+        if let Some(st) = self.state.take() {
+            s["state"] = st;
+        }
+        s
+    }
+}
+
+impl Hosts {
+    pub fn new(seed: u64) -> Hosts {
+        Hosts {
+            games: BTreeMap::new(),
+            root: PathBuf::from("."),
+            seed,
+            mute: false,
+            used: false,
+            dirty: false,
+            views: draw::Hosted::new(),
+            reload_assets: false,
+            mounted: BTreeMap::new(),
+            merged: None,
+        }
+    }
+
+    pub fn is_effect(e: &Value) -> bool {
+        e.get("game").is_some()
+    }
+
+    /// `input.games`, for the next input of the hosting game.
+    pub fn status(&mut self) -> Value {
+        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
+    }
+
+    /// Carry out one `game` effect.
+    pub fn effect(&mut self, e: &Value) {
+        self.used = true;
+        let what = e.get("game").and_then(Value::as_str).unwrap_or("");
+        let Some(id) = e.get("id").and_then(Value::as_str).map(str::to_string) else {
+            eprintln!("[host] a game effect needs an id: {e}");
+            return;
+        };
+        if what == "open" {
+            self.open(&id, e);
+            return;
+        }
+        let Some(h) = self.games.get_mut(&id) else {
+            eprintln!("[host] no hosted game {id:?} (open it first)");
+            return;
+        };
+        self.dirty = true;
+        match what {
+            "restart" => {
+                let mut req = json!({"op": "restart"});
+                for k in crate::scenes::KINDS {
+                    if let Some(v) = e.get(k) {
+                        req[k] = v.clone();
+                    }
+                }
+                h.acc = 0.0;
+                h.scene_edit = None;
+                h.call(req);
+            }
+            "play" => h.playing = h.proc.is_some(),
+            "pause" => {
+                h.playing = false;
+                h.acc = 0.0;
+            }
+            "step" => {
+                let n = e.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(10_000) as usize;
+                let dt = match h.rate() {
+                    0 => 0.0,
+                    r => 1.0 / r as f64,
+                };
+                let mut inputs = vec![json!({"dt": dt}); n];
+                if let Some(first) = inputs.first_mut() {
+                    if let Some(edit) = h.scene_edit.take() {
+                        first["scene-edit"] = edit;
+                    }
+                }
+                if n > 0 {
+                    h.call(json!({"op": "update", "inputs": inputs}));
+                }
+            }
+            "keep" => {
+                h.call(json!({"op": "keep", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
+            }
+            "recall" => {
+                h.acc = 0.0;
+                h.call(json!({"op": "recall", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
+            }
+            "state" => {
+                if let Some(r) = h.call(json!({"op": "state"})) {
+                    h.state = Some(r.get("state").cloned().unwrap_or(Value::Null));
+                }
+            }
+            "set-state" => {
+                h.call(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
+            }
+            "scene-edit" => {
+                let edit = e.get("edit").cloned().unwrap_or(Value::Null);
+                match &mut h.scene_edit {
+                    Some(old) => crate::scenes::merge_edits(old, edit),
+                    None => h.scene_edit = Some(edit),
+                }
+            }
+            "close" => {
+                self.games.remove(&id);
+            }
+            other => eprintln!("[host] unknown game effect {other:?}"),
+        }
+    }
+
+    fn open(&mut self, id: &str, e: &Value) {
+        self.dirty = true;
+        // Opening an open id again replaces that game.
+        self.games.remove(id);
+        let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
+        let mut h = Host {
+            dir: self.root.join(rel),
+            proc: None,
+            playing: false,
+            tick: 0,
+            config: json!({}),
+            error: None,
+            state: None,
+            view: Arc::new(HostedView::default()),
+            shaders: Value::Null,
+            acc: 0.0,
+            picks: Vec::new(),
+            scene_edit: None,
+        };
+        if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
+            h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
+        } else {
+            let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
+            match spawn(&h.dir, seed, self.mute) {
+                Ok(p) => {
+                    h.proc = Some(p);
+                    let mut req = json!({"op": "open"});
+                    for k in crate::scenes::KINDS {
+                        if let Some(v) = e.get(k) {
+                            req[k] = v.clone();
+                        }
+                    }
+                    h.call(req);
+                }
+                Err(err) => h.error = Some(format!("starting the hosted game: {err:#}")),
+            }
+        }
+        self.games.insert(id.to_string(), h);
+    }
+
+    /// Advance the playing games by one update of the hosting game: `input`
+    /// is its input and `dt` its time step, `places` where its last view
+    /// showed each game. A game shown with `input: true` gets the keys and
+    /// text, and the mouse in its own canvas (the buttons and the wheel
+    /// only while the mouse is inside the rect). `pick` answers the games'
+    /// own picks: (id, picks) -> input.picks.
+    pub fn advance(&mut self, input: &Value, dt: f64, places: &[Placement], pick: &mut dyn FnMut(&str, &[Value]) -> Value) {
+        for (id, h) in self.games.iter_mut() {
+            if !h.playing || h.proc.is_none() || h.error.is_some() {
+                continue;
+            }
+            let rate = h.rate();
+            let place = places.iter().rev().find(|p| &p.id == id && p.input);
+            let first = routed(input, place);
+            let mut inputs = Vec::new();
+            if rate == 0 {
+                // Turn-based: one update when something happened.
+                let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty();
+                if edge {
+                    inputs.push(first);
+                }
+            } else {
+                let hdt = 1.0 / rate as f64;
+                h.acc += dt;
+                while h.acc + 1e-9 >= hdt && inputs.len() < MAX_STEPS {
+                    h.acc -= hdt;
+                    let mut i = if inputs.is_empty() { first.clone() } else { without_edges(&first) };
+                    i["dt"] = json!(hdt);
+                    inputs.push(i);
+                }
+                if inputs.len() == MAX_STEPS {
+                    h.acc = 0.0;
+                }
+            }
+            if inputs.is_empty() {
+                continue;
+            }
+            if let Some(edit) = h.scene_edit.take() {
+                inputs[0]["scene-edit"] = edit;
+            }
+            if !h.picks.is_empty() {
+                inputs[0]["picks"] = pick(id, &h.picks);
+            }
+            self.dirty = true;
+            h.call(json!({"op": "update", "inputs": inputs}));
+        }
+    }
+
+    /// Hand the renderer the hosted games' views and asset folders.
+    pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
+        for (id, h) in &self.games {
+            if self.mounted.get(id) != Some(&h.dir) {
+                gpu.mount(id, h.dir.join("assets"));
+                self.mounted.insert(id.clone(), h.dir.clone());
+            }
+        }
+        if std::mem::take(&mut self.reload_assets) {
+            gpu.reload_assets();
+        }
+        gpu.hosted = self.views().clone();
+    }
+
+    /// The hosted games' views, by id.
+    pub fn views(&mut self) -> &draw::Hosted {
+        if std::mem::take(&mut self.dirty) {
+            self.views = self.games.iter().map(|(id, h)| (id.clone(), h.view.clone())).collect();
+        }
+        &self.views
+    }
+
+    /// The hosting game's `defshader` table with every hosted game's added,
+    /// under scoped names (`draw::scope_prefix`).
+    pub fn shaders(&mut self, own: &Value) -> Value {
+        if self.games.is_empty() {
+            return own.clone();
+        }
+        let mut theirs = Map::new();
+        for (id, h) in &self.games {
+            if let Some(m) = h.shaders.as_object() {
+                let p = draw::scope_prefix(id);
+                theirs.extend(m.iter().map(|(k, v)| (format!("{p}{k}"), v.clone())));
+            }
+        }
+        let theirs = Value::Object(theirs);
+        if let Some((o, t)) = &self.merged {
+            if o == own && *t == theirs {
+                return self.merged_value(own, &theirs);
+            }
+        }
+        self.merged = Some((own.clone(), theirs.clone()));
+        self.merged_value(own, &theirs)
+    }
+
+    fn merged_value(&self, own: &Value, theirs: &Value) -> Value {
+        let mut m = own.as_object().cloned().unwrap_or_default();
+        if let Some(t) = theirs.as_object() {
+            m.extend(t.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        Value::Object(m)
+    }
+}
+
+/// Start `gay-engine host <dir>` (this same executable).
+fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
+    if !dir.join("main.ys").is_file() {
+        bail!("no game at {} (no main.ys)", dir.display());
+    }
+    let exe = std::env::current_exe().context("finding the engine's executable")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("host").arg(dir).arg("--seed").arg(seed.to_string());
+    if mute {
+        cmd.arg("--mute");
+    }
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
+    let stdin = child.stdin.take().context("no stdin")?;
+    let stdout = BufReader::new(child.stdout.take().context("no stdout")?);
+    Ok(Proc { child, stdin, stdout })
+}
+
+/// What a hosted game gets of its host's input: the keys and text, and
+/// the mouse in its own canvas, when it is shown with `input: true`;
+/// otherwise nothing pressed and the mouse at 0, 0.
+fn routed(input: &Value, place: Option<&Placement>) -> Value {
+    let Some(p) = place else { return json!({}) };
+    let mut out = Map::new();
+    for k in ["keys", "pressed", "released", "repeated", "text", "pads"] {
+        if let Some(v) = input.get(k) {
+            out.insert(k.into(), v.clone());
+        }
+    }
+    let m = input.get("mouse").cloned().unwrap_or(json!({}));
+    let at = [
+        m.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+        m.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+    ];
+    let [gx, gy] = p.to_game(at);
+    let mut mouse = json!({"x": gx, "y": gy});
+    if p.contains(at) {
+        for k in ["down", "pressed", "released", "wheel", "wheel-x"] {
+            if let Some(v) = m.get(k) {
+                mouse[k] = v.clone();
+            }
+        }
+    } else {
+        // Mouse buttons are keys too ("mouse-left"); outside, they are up.
+        for k in ["keys", "pressed", "released", "repeated"] {
+            if let Some(Value::Object(set)) = out.get_mut(k) {
+                set.retain(|name, _| !name.starts_with("mouse-"));
+            }
+        }
+    }
+    out.insert("mouse".into(), mouse);
+    Value::Object(out)
+}
+
+/// The same input with nothing just pressed, released or typed (the second
+/// and later updates in one step of the host).
+fn without_edges(input: &Value) -> Value {
+    let mut i = input.clone();
+    for k in ["pressed", "released", "repeated"] {
+        i[k] = json!({});
+    }
+    i["text"] = json!("");
+    if let Some(m) = i.get_mut("mouse").and_then(Value::as_object_mut) {
+        for k in ["pressed", "released"] {
+            if m.contains_key(k) {
+                m.insert(k.into(), json!(false));
+            }
+        }
+        for k in ["wheel", "wheel-x"] {
+            if m.contains_key(k) {
+                m.insert(k.into(), json!(0));
+            }
+        }
+    }
+    i
+}
+
+/// Something a turn-based game updates on.
+fn has_edge(input: &Value) -> bool {
+    let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
+    nonempty("pressed") || nonempty("repeated") || input.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place() -> Placement {
+        let m = draw::viewport_transform([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
+        Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true }
+    }
+
+    #[test]
+    fn routing_the_mouse() {
+        let input = json!({
+            "keys": {"a": true, "mouse-left": true}, "pressed": {"mouse-left": true}, "released": {}, "repeated": {},
+            "text": "a", "pads": [],
+            "mouse": {"x": 150, "y": 75, "down": true, "pressed": true, "released": false, "wheel": 1, "wheel-x": 0},
+        });
+        let r = routed(&input, Some(&place()));
+        // 200x100 shows the 400x200 canvas at half size.
+        assert_eq!(r["mouse"]["x"], json!(100.0));
+        assert_eq!(r["mouse"]["y"], json!(50.0));
+        assert_eq!(r["mouse"]["down"], true);
+        assert_eq!(r["keys"]["mouse-left"], true);
+        assert_eq!(r["text"], "a");
+        let mut outside = input.clone();
+        outside["mouse"]["x"] = json!(20);
+        let r = routed(&outside, Some(&place()));
+        assert_eq!(r["mouse"]["x"], json!(-160.0));
+        assert!(r["mouse"].get("down").is_none());
+        assert_eq!(r["keys"], json!({"a": true}));
+        assert_eq!(r["pressed"], json!({}));
+        assert_eq!(routed(&input, None), json!({}));
+        let later = without_edges(&routed(&input, Some(&place())));
+        assert_eq!(later["text"], "");
+        assert_eq!(later["mouse"]["pressed"], false);
+        assert_eq!(later["mouse"]["down"], true);
+        assert!(!has_edge(&later));
+        assert!(has_edge(&routed(&input, Some(&place()))));
+    }
+
+    #[test]
+    fn scene_overrides() {
+        let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}}));
+    }
+}

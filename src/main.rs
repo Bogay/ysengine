@@ -8,6 +8,7 @@
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
+//!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 
 mod audio;
 mod auth;
@@ -19,6 +20,7 @@ mod fonts;
 mod game;
 mod gamepad;
 mod gpu;
+mod host;
 mod input;
 mod mesh;
 mod net;
@@ -78,8 +80,9 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
                 };
                 set_fullscreen(w, on);
             }
-        } else if e.get("save").is_some() || e.get("lobby").is_some() {
-            // Game::update handles saves, and App::tick_once the lobby.
+        } else if e.get("save").is_some() || e.get("lobby").is_some() || host::Hosts::is_effect(e) {
+            // Game::update handles saves, App::tick_once the lobby, and
+            // host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -94,14 +97,68 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio) -> bo
 /// already has picks (a replay) keeps them. Online games (and their
 /// replays) get no picks: each machine's view and mouse differ, so an answer
 /// in the shared input would desync the players.
-fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value) {
+fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value, hosts: &mut host::Hosts) {
     if game.picks.is_empty() || !game.net.is_null() || input.get("picks").is_some() || !input.is_object() {
         return;
     }
     input["picks"] = match gpu {
         Some(g) => g.pick(&game.view, logical, &game.picks),
-        None => draw::pick_view(&mut draw::NoTextures, &game.view, 1.0, logical, &game.picks),
+        None => draw::pick_view_with(&mut draw::NoTextures, &game.view, 1.0, logical, &game.picks, hosts.views()),
     };
+}
+
+/// Before an update of a game that hosts games (src/host.rs): give the
+/// renderer their views, put input.games in the input (a replayed input
+/// keeps its own), and return where the view on screen shows each game.
+fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut Value) -> Vec<draw::Placement> {
+    // init's game effects (init has no input to answer them in before now).
+    if !game.init_games.is_empty() && game.net.is_null() {
+        for e in std::mem::take(&mut game.init_games) {
+            hosts.effect(&e);
+        }
+    }
+    if !hosts.used {
+        return Vec::new();
+    }
+    if let Some(g) = gpu {
+        hosts.sync(g);
+    }
+    let status = hosts.status();
+    if input.is_object() && input.get("games").is_none() {
+        input["games"] = status;
+    }
+    draw::viewports(&game.view, hosts.views())
+}
+
+/// After it: carry out its `game` effects, then advance the playing games
+/// by its dt, with their share of its input.
+fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut gpu::Gpu>, input: &Value, fx: &[Value], places: &[draw::Placement]) {
+    let mut fx = fx.iter().filter(|e| host::Hosts::is_effect(e)).peekable();
+    if fx.peek().is_some() && !game.net.is_null() {
+        // Each machine would start its own processes; not in lockstep.
+        eprintln!("[host] online games can't host games");
+        return;
+    }
+    for e in fx {
+        hosts.effect(e);
+    }
+    if !hosts.used {
+        return;
+    }
+    let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+    match gpu {
+        Some(g) => {
+            hosts.sync(g);
+            hosts.advance(input, dt, places, &mut |id, picks| g.pick_hosted(id, picks));
+        }
+        None => {
+            let views = hosts.views().clone();
+            hosts.advance(input, dt, places, &mut |id, picks| match views.get(id) {
+                Some(v) => draw::pick_hosted(&mut draw::NoTextures, v, id, 1.0, picks),
+                None => json!({}),
+            });
+        }
+    }
 }
 
 fn set_fullscreen(w: &Window, on: bool) {
@@ -359,6 +416,8 @@ struct App {
     last_lobby: Value,
     /// The tick being run replays the past (catching up after rejoining).
     quiet: bool,
+    /// The games this game hosts (`game` effects, `viewport` commands).
+    hosts: host::Hosts,
 }
 
 impl App {
@@ -388,7 +447,8 @@ impl App {
 
     fn tick_once(&mut self, mut input: Value) {
         let logical = self.logical();
-        answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input);
+        let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
+        answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
         }
@@ -398,6 +458,7 @@ impl App {
         let started = Instant::now();
         let tick = self.game.tick;
         let fx = self.game.update(&input);
+        host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &input, &fx, &places);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time);
         if self.game.tick != tick {
             self.dev_snapshot(Some(input));
@@ -766,7 +827,10 @@ impl App {
         };
         let view = frame.texture.create_view(&Default::default());
         let size = (w.surface_config.width, w.surface_config.height);
-        for p in w.gpu.set_shaders(&self.game.shaders) {
+        if self.hosts.used {
+            self.hosts.sync(&mut w.gpu);
+        }
+        for p in w.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
         w.gpu.time = self.game.time();
@@ -1023,6 +1087,9 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("token") {
         return net::token(std::env::args().skip(2));
     }
+    if std::env::args().nth(1).as_deref() == Some("host") {
+        return host::serve_child(std::env::args().skip(2));
+    }
     if std::env::args().nth(1).as_deref() == Some("bench") {
         return bench::run(std::env::args().skip(2));
     }
@@ -1111,6 +1178,8 @@ fn run_window(args: Args) -> Result<()> {
         None => None,
     };
     let event_loop = EventLoop::new()?;
+    let mut hosts = host::Hosts::new(seed);
+    hosts.mute = args.cmd == "replay" || args.mute;
     let mut app = App {
         game,
         instance: gpu::instance(),
@@ -1132,6 +1201,7 @@ fn run_window(args: Args) -> Result<()> {
         offline_saves: None,
         last_lobby: Value::Null,
         quiet: false,
+        hosts,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
@@ -1184,10 +1254,15 @@ fn shot(args: Args) -> Result<()> {
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
     let mut size = (game.config.width, game.config.height);
+    let mut hosts = host::Hosts::new(game.seed);
+    hosts.mute = true;
     let ticks = args.ticks.unwrap_or(inputs.len() as u64);
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
-    let save = |gpu: &mut gpu::Gpu, game: &Game, size: (u32, u32), path: &Path| -> Result<()> {
-        for p in gpu.set_shaders(&game.shaders) {
+    let save = |gpu: &mut gpu::Gpu, game: &Game, hosts: &mut host::Hosts, size: (u32, u32), path: &Path| -> Result<()> {
+        if hosts.used {
+            hosts.sync(gpu);
+        }
+        for p in gpu.set_shaders(&hosts.shaders(&game.shaders)) {
             eprintln!("{p}");
         }
         gpu.time = game.time();
@@ -1202,7 +1277,7 @@ fn shot(args: Args) -> Result<()> {
     };
     let started = Instant::now();
     if args.at.contains(&0) {
-        save(&mut gpu, &game, size, &numbered(0))?;
+        save(&mut gpu, &game, &mut hosts, size, &numbered(0))?;
     }
     for t in 1..=ticks {
         if game.error.is_some() {
@@ -1210,14 +1285,16 @@ fn shot(args: Args) -> Result<()> {
         }
         let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
         fill_input(&mut input, dt, game.tick);
-        answer_picks(&game, Some(&mut gpu), size, &mut input);
+        let places = host_before(&mut hosts, &mut game, Some(&mut gpu), &mut input);
+        answer_picks(&game, Some(&mut gpu), size, &mut input, &mut hosts);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             size = s; // a resizable game renders at the size its input saw
         }
         let fx = game.update(&input);
+        host_after(&mut hosts, &game, Some(&mut gpu), &input, &fx, &places);
         apply_effects(&fx, None, &mut audio);
         if args.at.contains(&t) {
-            save(&mut gpu, &game, size, &numbered(t))?;
+            save(&mut gpu, &game, &mut hosts, size, &numbered(t))?;
         }
     }
     if let Some(e) = &game.error {
@@ -1230,5 +1307,5 @@ fn shot(args: Args) -> Result<()> {
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
-    save(&mut gpu, &game, size, &out)
+    save(&mut gpu, &game, &mut hosts, size, &out)
 }
