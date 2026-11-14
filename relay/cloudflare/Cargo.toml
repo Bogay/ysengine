@@ -1,0 +1,26 @@
+[package]
+name = "gay-relay-cloudflare"
+version = "0.1.0"
+edition = "2021"
+description = "GAY Engine's multiplayer relay as a Cloudflare Worker (one Durable Object per room)"
+license = "MIT"
+publish = false
+
+# Not part of the engine's build: wrangler builds it for wasm32 with
+# worker-build (see wrangler.toml and docs/cloudflare.md).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# The relay's rules and wire format come from ../../src/relay.rs.
+serde_json = "1"
+serde_yaml_ng = "0.10"
+worker = "0.9"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

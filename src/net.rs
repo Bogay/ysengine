@@ -46,10 +46,13 @@
 //! message: room pong-1 is full
 //! ```
 //!
-//! `gay-engine serve` runs the relay. The client side is `Client` (a
+//! `gay-engine serve` runs the relay; its rules (seating, refusals, what is
+//! forwarded) are in src/relay.rs, which the Cloudflare Worker relay
+//! (relay/cloudflare) shares. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
 //! here, and which tick may run next).
 
+use crate::relay::{self, Hello};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -60,10 +63,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
 
-/// The protocol version in `hello`; the relay refuses other versions.
-pub const VERSION: u64 = 1;
-/// Ticks of input delay when the command line does not choose.
-pub const DEFAULT_DELAY: u64 = 4;
+pub use crate::relay::{canon, encode, DEFAULT_DELAY, VERSION};
 /// Turn-based games (tick-rate 0) exchange input at this rate, and update
 /// only on the network ticks where some player pressed something.
 pub const TURN_RATE: u32 = 20;
@@ -72,44 +72,16 @@ pub const DEFAULT_PORT: u16 = 7878;
 
 //------------------------------------------------------------------ messages
 
-/// A message as one YAML document.
-pub fn encode(v: &Value) -> String {
-    serde_yaml_ng::to_string(v).unwrap_or_else(|_| v.to_string())
-}
-
-/// Parse a message (YAML, so JSON works too). Whole-number floats become
-/// integers (see `canon`).
+/// Parse a message (YAML, so JSON works too); see `relay::decode`.
 pub fn decode(text: &str) -> Result<Value> {
-    let v: Value = serde_yaml_ng::from_str(text).context("bad YAML message")?;
-    if !v.is_object() {
-        bail!("a message must be a map");
-    }
-    Ok(canon(v))
-}
-
-/// The canonical form of a value on the wire: whole-number floats become
-/// integers, as they are in JavaScript. A machine runs its own input through
-/// `encode`/`decode` too, so every machine hands YS exactly the same input,
-/// whether the players are native or in a browser.
-pub fn canon(v: Value) -> Value {
-    match v {
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 9.0e15 => json!(f as i64),
-            _ => Value::Number(n),
-        },
-        Value::Array(a) => Value::Array(a.into_iter().map(canon).collect()),
-        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, canon(v))).collect()),
-        other => other,
-    }
+    relay::decode(text).map_err(anyhow::Error::msg)
 }
 
 /// The room named by a relay URL's path: `ws://host:7878/pong-1` is `pong-1`
 /// (`lobby` when there is no path).
 pub fn room_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let path = rest.split_once('/').map_or("", |(_, p)| p);
-    let path = path.split(['?', '#']).next().unwrap_or("").trim_matches('/');
-    if path.is_empty() { "lobby".into() } else { path.into() }
+    relay::room_of_path(rest.split_once('/').map_or("", |(_, p)| p))
 }
 
 /// The `token` query parameter of a relay URL (`ws://host/room?token=X`),
@@ -229,11 +201,14 @@ pub struct Client {
 
 impl Client {
     pub fn connect(url: &str) -> Result<Client> {
-        if url.starts_with("wss://") {
-            bail!("wss:// is not supported by the desktop engine yet; connect to the relay with ws://");
-        }
         let (socket, _) = tungstenite::connect(url).with_context(|| format!("connecting to {url}"))?;
-        if let tungstenite::stream::MaybeTlsStream::Plain(s) = socket.get_ref() {
+        // Reads time out quickly so the socket thread can also send.
+        let tcp = match socket.get_ref() {
+            tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
+            tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(s.get_ref()),
+            _ => None,
+        };
+        if let Some(s) = tcp {
             s.set_nodelay(true)?;
             s.set_read_timeout(Some(Duration::from_millis(2)))?;
         }
@@ -344,12 +319,10 @@ pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<(Client
 
 //--------------------------------------------------------------------- relay
 
+/// A room on this relay: the shared rules (`relay::Room`) plus each seat's
+/// outbox, by player number (None once they left).
 struct Room {
-    players: usize,
-    delay: u64,
-    game: String,
-    started: bool,
-    /// Each player's outbox, by player number; None once they left.
+    state: relay::Room,
     members: Vec<Option<Sender<String>>>,
 }
 
@@ -424,65 +397,36 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
             _ => {}
         }
     };
-    let s = |k: &str| hello.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let n = |k: &str, d: u64| hello.get(k).and_then(Value::as_u64).unwrap_or(d);
-    if s("type") != "hello" {
-        return send_text(&mut ws, &json!({"type": "error", "message": "say hello first"}));
-    }
-    if n("version", 0) != VERSION {
-        let msg = format!("this relay speaks protocol version {VERSION}; update the engine");
-        return send_text(&mut ws, &json!({"type": "error", "message": msg}));
-    }
-    if relay.token.as_deref().is_some_and(|t| t != s("token")) {
-        let msg = "this relay needs a token: add ?token=... to the relay URL";
-        return send_text(&mut ws, &json!({"type": "error", "message": msg}));
-    }
-    let room_name = if s("room").is_empty() { "lobby".to_string() } else { s("room") };
-    let (players, delay) = (n("players", 2).clamp(1, 16) as usize, n("delay", DEFAULT_DELAY).min(60));
+    let hello: Hello = match relay::check_hello(&hello, relay.token.as_deref()) {
+        Ok(h) => h,
+        Err(refusal) => return send_text(&mut ws, &refusal),
+    };
+    let room_name = hello.room.clone();
     let (tx, outbox) = channel::<String>();
 
     // Take a seat, or explain why not.
     let me = {
         let mut rooms = rooms.lock().unwrap();
-        let room = rooms.entry(room_name.clone()).or_insert_with(|| Room {
-            players,
-            delay,
-            game: s("game"),
-            started: false,
-            members: Vec::new(),
-        });
-        // A seat freed by someone who left before the start is taken again.
-        let free = room.members.iter().position(Option::is_none);
-        let refuse = if room.started || (free.is_none() && room.members.len() >= room.players) {
-            Some(format!("room {room_name} is full or already playing; pick another room name"))
-        } else if room.game != s("game") {
-            Some(format!("room {room_name} is playing {:?}, not {:?}", room.game, s("game")))
-        } else {
-            None
-        };
-        if let Some(message) = refuse {
-            drop(rooms);
-            return send_text(&mut ws, &json!({"type": "error", "message": message}));
-        }
-        let me = match free {
-            Some(i) => {
-                room.members[i] = Some(tx);
-                i
-            }
-            None => {
-                room.members.push(Some(tx));
-                room.members.len() - 1
+        let room = rooms
+            .entry(room_name.clone())
+            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new() });
+        let seated = match room.state.seat(&room_name, &hello, seed) {
+            Ok(s) => s,
+            Err(refusal) => {
+                drop(rooms);
+                return send_text(&mut ws, &refusal);
             }
         };
-        let welcome = json!({"type": "welcome", "player": me, "players": room.players, "room": room_name});
-        let _ = room.members[me].as_ref().unwrap().send(encode(&welcome));
-        if room.members.iter().flatten().count() == room.players {
-            room.started = true;
-            let start = encode(&json!({"type": "start", "seed": seed(), "players": room.players, "delay": room.delay}));
+        let me = seated.me;
+        room.members.resize_with(room.state.seats.len(), || None);
+        room.members[me] = Some(tx);
+        let _ = room.members[me].as_ref().unwrap().send(encode(&seated.welcome));
+        if let Some(start) = seated.start {
+            let start = encode(&start);
             for m in room.members.iter().flatten() {
                 let _ = m.send(start.clone());
             }
-            println!("[relay] room {room_name} started ({} players)", room.players);
+            println!("[relay] room {room_name} started ({} players)", room.state.players);
         }
         me
     };
@@ -495,11 +439,13 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     let mut rooms = rooms.lock().unwrap();
     if let Some(room) = rooms.get_mut(&room_name) {
         room.members[me] = None;
-        let leave = encode(&json!({"type": "leave", "player": me}));
-        for m in room.members.iter().flatten() {
-            let _ = m.send(leave.clone());
+        if let Some(leave) = room.state.leave(me) {
+            let leave = encode(&leave);
+            for m in room.members.iter().flatten() {
+                let _ = m.send(leave.clone());
+            }
         }
-        if room.members.iter().all(Option::is_none) {
+        if room.state.is_empty() {
             rooms.remove(&room_name);
             println!("[relay] room {room_name} closed");
         }
@@ -516,12 +462,7 @@ fn relay_loop(ws: &mut WebSocket<TcpStream>, outbox: &Receiver<String>, rooms: &
         match ws.read() {
             Ok(Message::Text(t)) => {
                 last_heard = Instant::now();
-                let Ok(mut m) = decode(&t) else { continue };
-                if m.get("type").and_then(Value::as_str) != Some("input") {
-                    continue;
-                }
-                m["player"] = json!(me);
-                let text = encode(&m);
+                let Some(text) = relay::forward(&t, me) else { continue };
                 let rooms = rooms.lock().unwrap();
                 if let Some(r) = rooms.get(room) {
                     for (i, member) in r.members.iter().enumerate() {
@@ -563,7 +504,6 @@ fn gone(e: &tungstenite::Error) -> bool {
 /// A seed for a new room: the relay picks it so every player starts the same.
 fn seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
-        % 2147483648
 }
 
 #[cfg(test)]
@@ -625,31 +565,6 @@ mod tests {
         assert_eq!(l.take(), vec![json!({"me": 1}), json!({"them": 3})]);
     }
 
-    /// A player who leaves before the room starts frees their seat, so the
-    /// room still fills and starts with every seat taken.
-    #[test]
-    fn a_seat_left_before_the_start_is_taken_again() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/early", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, None));
-        let quitter = Client::connect(&url).unwrap();
-        quitter.send(json!({"type": "hello", "room": "early", "players": 2, "game": "Test", "version": VERSION}));
-        match quitter.wait() {
-            Event::Message(m) => assert_eq!(m["type"], json!("welcome")),
-            Event::Closed(why) => panic!("closed: {why}"),
-        }
-        drop(quitter);
-        std::thread::sleep(Duration::from_millis(100));
-        let u2 = url.clone();
-        let second = std::thread::spawn(move || join(&u2, "Test", 2, 3).unwrap());
-        let (_a, start_a, me_a) = join(&url, "Test", 2, 3).unwrap();
-        let (_b, start_b, me_b) = second.join().unwrap();
-        assert_eq!(start_a["seed"], start_b["seed"]);
-        let mut seats = [me_a, me_b];
-        seats.sort();
-        assert_eq!(seats, [0, 1]);
-    }
-
     #[test]
     fn merged_dt_is_canonical() {
         assert_eq!(merged_input(0.0, 5, vec![])["dt"], json!(0));
@@ -664,46 +579,112 @@ mod tests {
         assert!(has_edge(&json!({"pads": [{"pressed": {"a": true}}]})));
     }
 
-    /// Two clients meet in a room on a real relay, get the same seed and
-    /// trade inputs; a third is turned away.
-    #[test]
-    fn relay_pairs_players_and_forwards_inputs() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/test-room", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, None));
-        let u2 = url.clone();
-        let second = std::thread::spawn(move || join(&u2, "Test", 2, 3).unwrap());
-        let (a, start_a, me_a) = join(&url, "Test", 2, 3).unwrap();
+    /// Wait for a message of type `ty`, skipping others.
+    fn expect(c: &Client, ty: &str) -> Value {
+        loop {
+            match c.wait() {
+                Event::Message(m) if m["type"] == ty => return m,
+                Event::Message(_) => {}
+                Event::Closed(why) => panic!("closed while waiting for {ty}: {why}"),
+            }
+        }
+    }
+
+    /// Everything a relay must do, run against a relay at `base` (a
+    /// `ws://` or `wss://` URL without a room). `token` is the relay's token,
+    /// if it has one. Room names get `tag` so runs do not meet.
+    fn relay_conformance(base: &str, token: Option<&str>, tag: &str) {
+        let url = |room: &str| {
+            let t = token.map(|t| format!("?token={t}")).unwrap_or_default();
+            format!("{}/{room}-{tag}{t}", base.trim_end_matches('/'))
+        };
+
+        // Two clients meet in a room, get the same seed and trade inputs.
+        let u = url("pair");
+        let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        let (a, start_a, me_a) = join(&url("pair"), "Test", 2, 3).unwrap();
         let (b, start_b, me_b) = second.join().unwrap();
         assert_eq!(start_a["seed"], start_b["seed"]);
         assert_eq!(start_a["delay"], json!(3));
         let mut seats = [me_a, me_b];
         seats.sort();
         assert_eq!(seats, [0, 1]);
-
-        a.send(json!({"type": "input", "tick": 3, "input": {"keys": {"up": true}}}));
-        let got = loop {
-            match b.wait() {
-                Event::Message(m) if m["type"] == "input" => break m,
-                Event::Message(_) => {}
-                Event::Closed(why) => panic!("closed: {why}"),
-            }
-        };
-        assert_eq!(got["player"], json!(me_a));
+        a.send(json!({"type": "input", "tick": 3, "player": 7, "input": {"keys": {"up": true}, "x": 2.0}}));
+        let got = expect(&b, "input");
+        assert_eq!(got["player"], json!(me_a), "the relay stamps the sender");
         assert_eq!(got["tick"], json!(3));
-        assert_eq!(got["input"]["keys"]["up"], json!(true));
+        assert_eq!(got["input"], json!({"keys": {"up": true}, "x": 2}));
 
-        let third = join(&url, "Test", 2, 3);
+        // A third player is turned away, and so is another game.
+        let third = join(&url("pair"), "Test", 2, 3);
         assert!(third.is_err_and(|e| e.to_string().contains("full")));
+        let other = std::thread::spawn({
+            let u = url("game");
+            move || join(&u, "Test", 2, 3)
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        let wrong = join(&url("game"), "Other", 2, 3);
+        assert!(wrong.is_err_and(|e| e.to_string().contains("Other")));
 
+        // A leaving player is announced to the others.
         drop(a);
-        let left = loop {
-            match b.wait() {
-                Event::Message(m) if m["type"] == "leave" => break m,
-                Event::Message(_) => {}
-                Event::Closed(why) => panic!("closed: {why}"),
-            }
-        };
-        assert_eq!(left["player"], json!(me_a));
+        assert_eq!(expect(&b, "leave")["player"], json!(me_a));
+        drop(b);
+
+        // A seat left before the start goes to the next player.
+        let quitter = Client::connect(&url("early")).unwrap();
+        let mut hello = json!({"type": "hello", "room": room_of(&url("early")), "players": 2, "game": "Test", "version": VERSION});
+        if let Some(t) = token {
+            hello["token"] = json!(t);
+        }
+        quitter.send(hello);
+        assert_eq!(expect(&quitter, "welcome")["player"], json!(0));
+        drop(quitter);
+        std::thread::sleep(Duration::from_millis(300));
+        let u = url("early");
+        let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        let (_c, start_c, me_c) = join(&url("early"), "Test", 2, 3).unwrap();
+        let (_d, start_d, me_d) = second.join().unwrap();
+        assert_eq!(start_c["seed"], start_d["seed"]);
+        let mut seats = [me_c, me_d];
+        seats.sort();
+        assert_eq!(seats, [0, 1]);
+
+        // The game-mismatch room's first player gets a seat, then the room
+        // is filled by a matching player.
+        let (_e, _, _) = join(&url("game"), "Test", 2, 3).unwrap();
+        other.join().unwrap().unwrap();
+
+        // Without the token, nobody gets in.
+        if token.is_some() {
+            let base = format!("{}/nope-{tag}", base.trim_end_matches('/'));
+            assert!(join(&base, "Test", 1, 2).is_err_and(|e| e.to_string().contains("token")));
+        }
+    }
+
+    #[test]
+    fn the_relay_follows_the_protocol() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || serve_on(listener, None));
+        relay_conformance(&base, None, "native");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || serve_on(listener, Some("sesame".into())));
+        relay_conformance(&base, Some("sesame"), "native-token");
+    }
+
+    /// The same checks against another relay, such as the Cloudflare Worker
+    /// under `wrangler dev` (relay/cloudflare):
+    /// `GAY_RELAY_URL=ws://127.0.0.1:8787 [GAY_RELAY_TOKEN=T] cargo test -- --ignored external_relay`
+    #[test]
+    #[ignore = "needs a running relay in GAY_RELAY_URL"]
+    fn external_relay_follows_the_protocol() {
+        let base = std::env::var("GAY_RELAY_URL").expect("set GAY_RELAY_URL to ws://host:port");
+        let token = std::env::var("GAY_RELAY_TOKEN").ok().filter(|t| !t.is_empty());
+        let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+        relay_conformance(&base, token.as_deref(), &tag);
     }
 }
