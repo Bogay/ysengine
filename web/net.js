@@ -67,6 +67,73 @@ export function hasEdge(p) {
     (p?.pads ?? []).some((pad) => some(pad.pressed));
 }
 
+/** The desync check (src/net.rs DesyncCheck): every HASH_EVERY network
+ *  ticks each machine hashes its state and sends the hash; the first
+ *  mismatch is kept in `found` ({tick, player, mine, theirs}). */
+export const HASH_EVERY = 60;
+export const HASHES_KEPT = 10;
+export const MAX_STATE_BYTES = 512 * 1024;
+
+export class DesyncCheck {
+  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; }
+  static due(next) { return next > 0 && next % HASH_EVERY === 0; }
+  static forget(tick) { const old = tick - HASH_EVERY * HASHES_KEPT; return old >= 0 ? old : null; }
+  mine(tick, hash) {
+    this.mineAt.set(tick, hash);
+    const old = DesyncCheck.forget(tick);
+    if (old != null) {
+      for (const m of [this.mineAt, this.theirsAt]) for (const t of m.keys()) if (t <= old) m.delete(t);
+    }
+    for (const [p, h] of this.theirsAt.get(tick) ?? []) {
+      const d = this.compare(tick, p, h);
+      if (d) return d;
+    }
+    return null;
+  }
+  theirs(player, tick, hash) {
+    if (this.mineAt.has(tick)) return this.compare(tick, player, hash);
+    const first = Math.min(...this.mineAt.keys());
+    if (!this.mineAt.size || tick > first) {
+      if (!this.theirsAt.has(tick)) this.theirsAt.set(tick, []);
+      this.theirsAt.get(tick).push([player, hash]);
+    }
+    return null;
+  }
+  compare(tick, player, theirs) {
+    const mine = this.mineAt.get(tick);
+    if (mine === undefined || mine === theirs || this.found) return null;
+    this.found = { tick, player, mine, theirs };
+    return this.found;
+  }
+}
+
+/** What to say about a desync (as src/net.rs's Display for Desync). */
+export const desyncText = (d) => `out of sync with player ${d.player + 1} since tick ${d.tick} or earlier`;
+
+/** Where two states differ, as `path: a vs b` lines (src/net.rs state_diff). */
+export function stateDiff(a, b, max = 10) {
+  const out = [];
+  const short = (v) => { const s = v === undefined ? '(missing)' : JSON.stringify(v); return s.length > 60 ? `${s.slice(0, 57)}...` : s; };
+  const walk = (x, y, path) => {
+    if (out.length >= max) return;
+    const at = (k) => (path ? `${path}.${k}` : `${k}`);
+    const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    if (isMap(x) && isMap(y)) {
+      for (const k of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
+        if (k in x && k in y) walk(x[k], y[k], at(k));
+        else out.push(`${at(k)}: ${short(x[k])} vs ${short(y[k])}`);
+        if (out.length >= max) return;
+      }
+    } else if (Array.isArray(x) && Array.isArray(y) && x.length === y.length) {
+      x.forEach((v, i) => walk(v, y[i], at(i)));
+    } else if (JSON.stringify(x) !== JSON.stringify(y)) {
+      out.push(`${path || '(the state)'}: ${short(x)} vs ${short(y)}`);
+    }
+  };
+  walk(a, b, '');
+  return out;
+}
+
 /** Which inputs are here and which tick may run next (src/net.rs Lockstep). */
 export class Lockstep {
   constructor(me, players, delay, neutral) {

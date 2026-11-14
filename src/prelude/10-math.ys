@@ -1,6 +1,8 @@
 # ---- math: scalar helpers and 2D vectors ----
 # Vectors are [x y] pairs. YS already has round, floor, abs, sqrt and pow,
-# and the trig functions are clojure::math/sin, clojure::math/cos, clojure::math/atan2.
+# and the trig functions are clojure::math/sin, clojure::math/cos, clojure::math/atan2
+# (or det-sin, det-cos, det-atan2 from 12-det.ys, which give the same bits on
+# every machine; use those for anything that ends up in the state).
 
 # Linear interpolation: t=0 gives a, t=1 gives b (t is not clamped).
 defn lerp(a b t):
@@ -50,4 +52,4 @@ defn v-norm(a):
 
 # Vector of length len pointing at angle (radians, 0 is +x, y grows down).
 defn v-from-angle(angle len=1):
-  vector: (clojure::math/cos(angle) * len) (clojure::math/sin(angle) * len)
+  vector: (det-cos(angle) * len) (det-sin(angle) * len)

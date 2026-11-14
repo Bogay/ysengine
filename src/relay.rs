@@ -267,12 +267,18 @@ impl Room {
     }
 }
 
-/// What the relay does with a message from a seated player: an `input` goes
-/// to everyone else, stamped with the sender's number; anything else is
-/// dropped (`None`).
+/// The messages players send each other through the relay: inputs, and the
+/// desync check's state hashes (and, on a mismatch, the states themselves).
+/// Clients ignore types they do not know, and relays from before `hash` and
+/// `state` drop them, so the check is simply off there.
+pub const FORWARDED: [&str; 3] = ["input", "hash", "state"];
+
+/// What the relay does with a message from a seated player: an `input`,
+/// `hash` or `state` goes to everyone else, stamped with the sender's
+/// number; anything else is dropped (`None`).
 pub fn forward(text: &str, me: usize) -> Option<String> {
     let mut m = decode(text).ok()?;
-    if m.get("type").and_then(Value::as_str) != Some("input") {
+    if !m.get("type").and_then(Value::as_str).is_some_and(|t| FORWARDED.contains(&t)) {
         return None;
     }
     m["player"] = json!(me);
@@ -368,9 +374,12 @@ mod tests {
     }
 
     #[test]
-    fn only_inputs_are_forwarded() {
+    fn only_player_messages_are_forwarded() {
         let out = forward("{type: input, tick: 3, player: 9, input: {x: 1.0}}", 1).unwrap();
         assert_eq!(decode(&out).unwrap(), json!({"type": "input", "tick": 3, "player": 1, "input": {"x": 1}}));
+        let out = forward("{type: hash, tick: 60, hash: 2113240371}", 0).unwrap();
+        assert_eq!(decode(&out).unwrap(), json!({"type": "hash", "tick": 60, "hash": 2113240371u64, "player": 0}));
+        assert!(forward("{type: state, tick: 60, state: {a: 1}}", 0).is_some());
         assert_eq!(forward("{type: hello}", 1), None);
         assert_eq!(forward("not: [yaml", 1), None);
     }

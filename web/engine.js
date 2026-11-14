@@ -454,7 +454,10 @@ export class Game {
   async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
     const { client, start, me } = await net.join(url, this.config.title ?? 'GAY Engine', players, delay, say);
     const n = start.players ?? players;
-    this.net = { client, lock: new net.Lockstep(me, n, start.delay ?? delay, net.NEUTRAL), gone: null, stalledAt: null };
+    this.net = {
+      client, lock: new net.Lockstep(me, n, start.delay ?? delay, net.NEUTRAL), gone: null, stalledAt: null,
+      check: new net.DesyncCheck(), desync: null,
+    };
     this.seed = start.seed;
     this.log(`online: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
     await this.start(start.seed);
@@ -484,7 +487,10 @@ export class Game {
     const n = start.players ?? 2;
     this.lobby.close();
     this.lobbyEnv = this.lobby.env(room);
-    this.net = { client, lock: new net.Lockstep(me, n, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL), gone: null, stalledAt: null, room };
+    this.net = {
+      client, lock: new net.Lockstep(me, n, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL), gone: null, stalledAt: null, room,
+      check: new net.DesyncCheck(), desync: null,
+    };
     this.seed = start.seed;
     this.log(`room ${room} started: player ${me + 1} of ${n}, ${this.net.lock.delay} ticks of input delay`);
     await this.startNow(start.seed);
@@ -506,6 +512,7 @@ export class Game {
     if (!n) return null;
     // "[net] " gives it the online heading in the GPU renderer's overlay.
     if (n.gone) return `[net] ${n.gone}`;
+    if (n.desync) return `[net] ${n.desync}`;
     if (n.stalledAt == null || performance.now() - n.stalledAt < 500) return null;
     const who = n.lock.waitingFor().map((p) => p + 1).join(', ');
     return `[net] waiting for player ${who} (${((performance.now() - n.stalledAt) / 1000).toFixed(0)} s)`;
@@ -517,6 +524,10 @@ export class Game {
     const n = this.net;
     for (const m of n.client.drain()) {
       if (m.type === 'input' && m.input) n.lock.receive(m.player, m.tick, m.input);
+      else if (m.type === 'hash') {
+        const d = n.check.theirs(m.player, m.tick, m.hash);
+        if (d) await this.desyncFound(d);
+      } else if (m.type === 'state') await this.theirState(m.player, m.tick, m.state);
       else if (m.type === 'leave') n.gone ??= `player ${m.player + 1} left the game`;
       else if (m.type === 'error') n.gone ??= `relay: ${m.message}`;
     }
@@ -541,17 +552,63 @@ export class Game {
     n.client.send({ type: 'input', tick, input: mine });
     const players = n.lock.take();
     // Turn-based games update only when somebody pressed something.
-    if (rate === 0 && !players.some(net.hasEdge)) return true;
-    const dt = rate > 0 ? 1 / rate : 0;
-    await this.exclusive(async () => {
-      const input = { dt, players, tick: this.tick };
-      const report = this.physics?.tick(dt);
-      if (report) input.physics = JSON.parse(report);
-      await this.step('engine-tick', [input], 'update');
-      if (!this.error) this.tick++;
-      if (n.leaving) await this.backToLobby();
-    });
+    if (rate !== 0 || players.some(net.hasEdge)) {
+      const dt = rate > 0 ? 1 / rate : 0;
+      await this.exclusive(async () => {
+        const input = { dt, players, tick: this.tick };
+        const report = this.physics?.tick(dt);
+        if (report) input.physics = JSON.parse(report);
+        await this.step('engine-tick', [input], 'update');
+        if (!this.error) this.tick++;
+        if (n.leaving) await this.backToLobby();
+      });
+    }
+    // Every HASH_EVERY ticks, compare state hashes with the others
+    // (unless that tick took the game back to the lobby).
+    if (this.net !== n) return true;
+    const t = n.lock.next;
+    if (net.DesyncCheck.due(t) && !n.desync && !this.error) {
+      const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
+      if (typeof r.data === 'number') {
+        n.client.send({ type: 'hash', tick: t, hash: r.data });
+        const d = n.check.mine(t, r.data);
+        if (d) await this.desyncFound(d);
+      } else if (r.error && !n.hashFailed) {
+        n.hashFailed = true;
+        this.log(`hashing the state: ${r.error}`);
+      }
+    }
     return true;
+  }
+
+  /** The state hashed at `tick` (see engine-hash in src/driver.ys). */
+  async hashedState(tick) {
+    const r = await this.exclusive(() => this.ys.call('engine-hashed-state', tick));
+    return r.error ? null : r.data;
+  }
+
+  /** The hashes disagree: say so, keep our state at that tick in
+   *  `game.desync`, and send it to the others so both sides can compare. */
+  async desyncFound(d) {
+    const n = this.net;
+    const mine = await this.hashedState(d.tick);
+    n.desync = `${net.desyncText(d)}; see the console`;
+    this.desync = { ...d, me: n.lock.me, mine: mine, theirs: null };
+    console.warn(`[net] ${net.desyncText(d)}: hash ${d.mine} here, ${d.theirs} there. ` +
+      'This machine\'s state is game.desync.mine; the other player\'s arrives as game.desync.theirs.');
+    const msg = { type: 'state', tick: d.tick, state: mine };
+    if (net.encode(msg).length <= net.MAX_STATE_BYTES) n.client.send(msg);
+    else console.warn('[net] the state is too big to send to the other players');
+  }
+
+  /** Another player's state, sent when the hashes disagreed. */
+  async theirState(player, tick, state) {
+    const mine = this.desync?.tick === tick ? this.desync.mine : await this.hashedState(tick);
+    this.desync = { ...(this.desync ?? { tick, player }), mine, theirs: state };
+    const diff = mine == null ? [] : net.stateDiff(mine, state);
+    console.warn(`[net] player ${player + 1}'s state at tick ${tick} is game.desync.theirs` +
+      (diff.length ? `; where they differ (here vs there):\n  ${diff.join('\n  ')}`
+        : '; they look the same in JSON, so they differ in number types (2 vs 2.0) or in something JSON cannot show'));
   }
 
   /** The lockstep loop: a fixed rate, catching up a few ticks when behind.

@@ -387,6 +387,28 @@ impl Game {
         self.run_step(&src, "view").map(|_| ())
     }
 
+    /// The desync check: hash the current state (in YS, so it costs one
+    /// small eval), keep it as `tick` and forget the one kept as `old`.
+    pub fn state_hash(&mut self, tick: u64, old: Option<u64>) -> Option<i64> {
+        if !self.has_state || self.error.is_some() {
+            return None;
+        }
+        let old = old.map_or("nil".to_string(), |t| t.to_string());
+        let src = format!("!ys-0\n=>: engine-hash({tick} {old})\n");
+        match self.ys.eval(&src) {
+            Ok(v) => v.as_i64(),
+            Err(e) => {
+                eprintln!("hashing the state: {e}");
+                None
+            }
+        }
+    }
+
+    /// A state hashed by `state_hash` (null once forgotten).
+    pub fn hashed_state(&self, tick: u64) -> Value {
+        self.ys.eval(&format!("!ys-0\n=>: engine-hashed-state({tick})\n")).unwrap_or(Value::Null)
+    }
+
     /// Keep the current state inside YS for time travel, and return its id.
     /// Only the last `history` kept states are held. update() does this as
     /// part of its own call when `history` is not 0, so it costs nothing extra.
@@ -595,6 +617,58 @@ mod tests {
         assert_eq!(game.saves.slots["main"], json!({"n": 3}));
         game.start();
         assert_eq!(game.state()["n"], 3);
+    }
+
+    /// Floats come back from YS with every bit. serde_json's default float
+    /// reader is off by one bit for about one float in ten, which made the
+    /// desktop and the browser (whose JSON.parse is exact) disagree; the
+    /// float_roundtrip feature fixes it.
+    #[test]
+    fn floats_cross_the_boundary_exactly() {
+        let v: Value = serde_json::from_str("[0.050000000000000044]").unwrap();
+        assert_eq!(v[0].as_f64().unwrap().to_bits(), 0.050000000000000044f64.to_bits());
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(ys) = crate::ys::Ys::open() else {
+            eprintln!("libys not found; skipping");
+            return;
+        };
+        // 0.3 minus 1/60 fifteen times, as a game counting down a timer would.
+        let got = ys.eval("!ys-0\n=>: reduce(\\(_1 - _2) 0.3 repeat(15 (1 / 60)))\n").unwrap();
+        let mut want = 0.3f64;
+        for _ in 0..15 {
+            want -= 1.0 / 60.0;
+        }
+        assert_eq!(got.as_f64().unwrap().to_bits(), want.to_bits(), "got {got}, want {want}");
+    }
+
+    /// The desync check's hash: the same for equal states however they were
+    /// built, different for a last-bit float change or 2 vs 2.0, and the
+    /// hashed state is kept for a while.
+    #[test]
+    fn state_hashes_for_the_desync_check() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        let mut hash = |state: Value, tick: u64| {
+            game.set_state(&state).unwrap();
+            game.state_hash(tick, None).unwrap()
+        };
+        let a = hash(json!({"seed": 1, "n": 2, "x": 0.1, "v": [1, 2]}), 60);
+        let b = hash(json!({"v": [1, 2], "x": 0.1, "n": 2, "seed": 1}), 120);
+        let c = hash(json!({"seed": 1, "n": 2, "x": 0.10000000000000002, "v": [1, 2]}), 180);
+        let d = hash(json!({"seed": 1, "n": 2.0, "x": 0.1, "v": [1, 2]}), 240);
+        assert_eq!(a, b, "key order does not matter");
+        assert_ne!(a, c, "the last bit of a float does");
+        assert_ne!(a, d, "and so does 2 vs 2.0");
+        // This hash is what ys.wasm computes too (see docs/multiplayer.md).
+        assert_eq!(a, 1380079767);
+        assert_eq!(game.hashed_state(120)["v"], json!([1, 2]));
+        game.state_hash(300, Some(60)).unwrap();
+        assert!(game.hashed_state(60).is_null());
     }
 
     /// The state stays in YS between ticks: state() fetches it once per

@@ -210,7 +210,7 @@ defn cam3-orbit(target yaw pitch dist):
 # Move cam smoothly toward goal + offset and look at goal. rate is how
 # quickly it catches up (about 1/rate seconds); dt is the frame time.
 defn cam3-follow(cam goal offset rate dt):
-  k =: 1 - clojure::math/exp(0 - (rate * dt))
+  k =: 1 - det-exp(0 - (rate * dt))
   pos =: v3-lerp(cam3-impl-get(cam "camera3d") v3-add(goal offset) k)
   =>: assoc(cam "camera3d" pos "target" goal)
 

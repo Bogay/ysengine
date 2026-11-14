@@ -26,6 +26,9 @@ Conventions:
 - **No `Math/...`.** Write `clojure::math/sin`, `clojure::math/PI` and so on. They
   return the same values, and `Math/...` costs about 170 µs per use in the
   browser's ys.wasm (see `docs/performance.md`). Only `defshader` bodies use `Math/`.
+- **Same bits everywhere.** Code whose result lands in the state uses
+  `det-sin`, `det-exp`, ... (12-det.ys), not `clojure::math/sin`, `exp`, `pow`:
+  those differ in the last bit between the desktop and the browser.
 - **Keys are strings.** State comes back from JSON, so use `"x"`, not `:x`.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`

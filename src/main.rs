@@ -99,6 +99,10 @@ struct NetPlay {
     gone: Option<String>,
     /// When the game started waiting for someone's input, to say so.
     stalled: Option<Instant>,
+    /// State hashes, ours and the others', compared as they meet.
+    check: net::DesyncCheck,
+    /// What to say once the check found a mismatch.
+    desync: Option<String>,
     /// The room, when the game came here from the lobby (it goes back
     /// there when the game ends).
     room: Option<String>,
@@ -112,9 +116,61 @@ impl NetPlay {
         if let Some(g) = &self.gone {
             return Some(format!("[net] {g}"));
         }
+        if let Some(d) = &self.desync {
+            return Some(format!("[net] {d}"));
+        }
         let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
         let who: Vec<String> = self.lock.waiting_for().iter().map(|p| (p + 1).to_string()).collect();
         Some(format!("[net] waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
+    }
+}
+
+/// Where a desync dump goes: `desync-tick120-player1.json` in the current
+/// directory.
+fn desync_file(tick: u64, player: usize) -> String {
+    format!("desync-tick{tick}-player{}.json", player + 1)
+}
+
+/// The hashes disagree: say so, save our state as it was at that tick, and
+/// send it to the others so they can save it and show where the two differ.
+fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
+    let me = np.lock.me;
+    let state = game.hashed_state(d.tick);
+    let file = desync_file(d.tick, me);
+    let saved = std::fs::write(&file, serde_json::to_string_pretty(&state).unwrap_or_default());
+    eprintln!("[net] {d}: hash {} here, {} there", d.mine, d.theirs);
+    match saved {
+        Ok(()) => eprintln!("[net] this machine's state at tick {} is in {file}", d.tick),
+        Err(e) => eprintln!("[net] could not save {file}: {e}"),
+    }
+    np.desync = Some(format!("{d}; states saved as desync-tick{}-player*.json", d.tick));
+    let msg = json!({"type": "state", "tick": d.tick, "state": state});
+    if net::encode(&msg).len() <= net::MAX_STATE_BYTES {
+        np.client.send(msg);
+    } else {
+        eprintln!("[net] the state is too big to send to the other players");
+    }
+}
+
+/// Another player's state, sent when the hashes disagreed: save it next to
+/// ours and print where they differ.
+fn their_state(game: &Game, player: usize, tick: u64, theirs: &Value) {
+    let file = desync_file(tick, player);
+    if let Err(e) = std::fs::write(&file, serde_json::to_string_pretty(theirs).unwrap_or_default()) {
+        eprintln!("[net] could not save {file}: {e}");
+        return;
+    }
+    eprintln!("[net] player {}'s state at tick {tick} is in {file}", player + 1);
+    let mine = game.hashed_state(tick);
+    if mine.is_null() {
+        return;
+    }
+    let diff = net::state_diff(&mine, theirs, 10);
+    if diff.is_empty() {
+        eprintln!("[net] the states look the same in JSON: they differ in number types (2 here, 2.0 there) or in something JSON cannot show");
+    }
+    for line in diff {
+        eprintln!("[net]   {line} (here vs player {})", player + 1);
     }
 }
 
@@ -257,6 +313,8 @@ impl App {
             lock: net::Lockstep::new(me, players, delay, &neutral),
             gone: None,
             stalled: None,
+            check: net::DesyncCheck::default(),
+            desync: None,
             room: Some(room),
             gone_at: None,
         });
@@ -391,6 +449,21 @@ impl App {
                             np.lock.receive(p as usize, t, i.clone());
                         }
                     }
+                    Some("hash") => {
+                        let p = m.get("player").and_then(Value::as_u64);
+                        let t = m.get("tick").and_then(Value::as_u64);
+                        if let (Some(p), Some(t), Some(h)) = (p, t, m.get("hash").and_then(Value::as_i64)) {
+                            if let Some(d) = np.check.theirs(p as usize, t, h) {
+                                desync_found(np, &self.game, d);
+                            }
+                        }
+                    }
+                    Some("state") => {
+                        let p = m.get("player").and_then(Value::as_u64).unwrap_or(0) as usize;
+                        let t = m.get("tick").and_then(Value::as_u64).unwrap_or(0);
+                        let theirs = m.get("state").cloned().unwrap_or(Value::Null);
+                        their_state(&self.game, p, t, &theirs);
+                    }
                     Some("leave") => {
                         let p = m.get("player").and_then(Value::as_u64).unwrap_or(0) + 1;
                         np.gone.get_or_insert(format!("player {p} left the game"));
@@ -445,11 +518,22 @@ impl App {
             self.acc -= dt;
             steps += 1;
             // Turn-based games update only when somebody pressed something.
-            if turns && !players.iter().any(net::has_edge) {
-                continue;
+            if !turns || players.iter().any(net::has_edge) {
+                let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
+                self.tick_once(inp);
             }
-            let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
-            self.tick_once(inp);
+            // Every HASH_EVERY ticks, compare state hashes with the others
+            // (unless that tick took the game back to the lobby).
+            let Some(np) = self.net.as_mut() else { return };
+            let t = np.lock.next;
+            if net::DesyncCheck::due(t) && np.desync.is_none() {
+                if let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
+                    np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
+                    if let Some(d) = np.check.mine(t, h) {
+                        desync_found(np, &self.game, d);
+                    }
+                }
+            }
         }
         if steps == 5 {
             self.acc = 0.0;
@@ -762,6 +846,8 @@ fn run_window(args: Args) -> Result<()> {
             lock: net::Lockstep::new(me, players, delay, &neutral),
             gone: None,
             stalled: None,
+            check: net::DesyncCheck::default(),
+            desync: None,
             room: None,
             gone_at: None,
         });
