@@ -1,0 +1,292 @@
+!ys-0
+
+# OUTLINER: the ui lists module (79-ui-lists.ys) on a tiny level outline.
+#   Tree            click, ctrl/shift-click, arrows; drag shapes between folders
+#   Right click     Rename / Duplicate / Delete (Enter or double click renames)
+#   Palette         drag a colour onto the canvas (new shape) or a shape (recolour)
+#   History         click a step to go back to it
+#   Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y   undo, redo     Delete   delete (asks first)
+#   Ctrl+D          duplicate
+
+W =: 640
+H =: 400
+
+defn config()::
+  title: Outliner
+  width:: W
+  height:: H
+  background: '#14161f'
+
+palette =::
+- {id: red, color: '#ff6a3d'}
+- {id: gold, color: '#ffd166'}
+- {id: lime, color: '#9be564'}
+- {id: teal, color: '#2ec4b6'}
+- {id: sky, color: '#7cc4ff'}
+- {id: plum, color: '#b388eb'}
+- {id: pink, color: '#ff8fab'}
+- {id: snow, color: '#e8eaf0'}
+
+level =::
+  folders:
+  - id: f1
+    name: Boxes
+    shapes:
+    - {id: s1, name: Crate, color: '#ff6a3d', x: 30, y: 40}
+    - {id: s2, name: Barrel, color: '#ffd166', x: 110, y: 90}
+  - id: f2
+    name: Lights
+    shapes:
+    - {id: s3, name: Lamp, color: '#7cc4ff', x: 210, y: 50}
+  - id: f3
+    name: Empty
+    shapes: []
+
+shortcuts =: ui-shortcut-defaults
+
+defn init(env)::
+  ui:: ui-new({"focus" "tree"})
+  hist:: undo-new(level)
+  sel: []
+  swatch: []
+  dialog: null
+  next: 4
+
+# ---- the document ----
+
+defn shapes(doc): mapcat(\(get(_1 "shapes")) get(doc "folders"))
+
+defn shape(doc id): first(filter(\(get(_1 "id") == id) shapes(doc)))
+
+defn folder?(id): clojure::string/starts-with?(str(id) "f")
+
+defn tree-nodes(doc): mapv(folder-node get(doc "folders"))
+
+defn folder-node(f):
+  kids =: mapv(\(hash-map("id" get(_1 "id") "label" get(_1 "name"))) get(f "shapes"))
+  =>: hash-map("id" get(f "id") "label" get(f "name") "children" kids)
+
+# Change the shapes of every folder with f(shapes).
+defn edit-shapes(doc f):
+  assoc: doc "folders" mapv(\(assoc(_1 "shapes" vec(f(get(_1 "shapes"))))) get(doc "folders"))
+
+defn edit-shape(doc id k v):
+  edit-shapes: doc fn([ss] mapv(\(if((get(_1 "id") == id) assoc(_1 k v) _1)) ss))
+
+defn remove-shapes(doc ids):
+  gone =: set(ids)
+  edit-shapes: doc fn([ss] remove(\(contains?(gone get(_1 "id"))) ss))
+
+# Insert shapes into folder fid at index i (the end when nil).
+defn insert-shapes(doc fid i new):
+  assoc: doc "folders" mapv(partial(insert-into fid i new) get(doc "folders"))
+
+defn insert-into(fid i new f):
+  if (get(f "id") == fid):
+    then:
+      ss =: vec(get(f "shapes"))
+      at =: clamp((i || count(ss)) 0 count(ss))
+      assoc: f "shapes" vec(concat(subvec(ss 0 at) new subvec(ss at)))
+    else: f
+
+defn folder-of(doc id):
+  first: filter(\(some(fn([s] (get(s "id") == id)) get(_1 "shapes"))) get(doc "folders"))
+
+defn index-in(doc id):
+  ss =: get(folder-of(doc id) "shapes")
+  first: keep-indexed(fn([i s] (when (get(s "id") == id) i)) ss)
+
+# Move shapes ids to where a tree drop says.
+defn move-shapes(doc ids d):
+  ids =: vec(remove(folder? ids))
+  moving =: keep(partial(shape doc) ids)
+  onto =: get(d "onto")
+  wh =: get(d "where")
+  doc2 =: remove-shapes(doc ids)
+  cond:
+    (empty?(moving) || contains?(set(ids) onto)): doc
+    folder?(onto): insert-shapes(doc2 onto nil moving)
+    else: insert-near(doc2 onto wh moving)
+
+defn insert-near(doc onto wh moving):
+  i =: index-in(doc onto)
+  insert-shapes: doc get(folder-of(doc onto) "id") if((wh == "before") i (i + 1)) moving
+
+defn duplicate(s doc ids):
+  ids =: vec(remove(folder? ids))
+  reduce: dup-one vector(doc s.next vector()) ids
+
+defn dup-one(acc id):
+      d =: acc.0
+      n =: acc.1
+      src =: shape(d id)
+      nid =: str("s" n)
+      copy =: merge(src hash-map("id" nid "name" str(get(src "name") " copy") "x" (get(src "x") + 12) "y" (get(src "y") + 12)))
+      vector: insert-shapes(d get(folder-of(d id) "id") (index-in(d id) + 1) vector(copy)) (n + 1) conj(acc.2 nid)
+
+# ---- update ----
+
+canvas =:: [196, 48, 300, 220]
+hist-r =:: [504, 48, 128, 220]
+menu-items =: vector(hash-map("label" "Rename" "hint" "Enter") hash-map("label" "Duplicate" "hint" ui-shortcut-text(shortcuts "duplicate")) "-" hash-map("label" "Delete" "hint" "Del"))
+
+defn update(s in):
+  doc =: undo-doc(s.hist)
+  ui =: ui-begin(s.ui in)
+  ui =: toolbar(s ui)
+  ui =: ui-tree(ui "tree" [8 48 180 344] tree-nodes(doc) s.sel {"multi" true "drag" true "drop" true})
+  ui =: if(ui-event(ui "tree" "context") ui-open-menu(ui "ctx") ui)
+  ui =: ui-drop-zone(ui "canvas" canvas {"accept" \(get(_1 "from") == "palette")})
+  ui =: history(s ui)
+  ui =: ui-thumbs(ui "palette" [196 276 436 116] palette s.swatch {"cell" 54 "drag" true "size" 1 "row" 20})
+  ui =: ui-context-menu(ui "ctx" nil menu-items)
+  ui =: dialog(s ui)
+  ui =: ui-toasts(ui (W - 12) (H - 12))
+  act =: ui-shortcuts(ui in shortcuts)
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui "sel" ui-value(ui "tree" s.sel) "swatch" ui-value(ui "palette" s.swatch))
+  # The rename field's text lives in the state, like any widget value.
+  s =: if((get(s.dialog "kind") == "rename") assoc-in(s ["dialog" "name"] ui-value(ui "rename" get(s.dialog "name"))) s)
+  s =: if(s.dialog react-dialog(s ui) react(s ui act in))
+  apply: fx s ui-effects(s.ui)
+
+defn toolbar(s ui):
+  h =: s.hist
+  ui =: ui-button(ui "undo" [8 8 86 30] "Undo" {"disabled" not(undo-can-undo?(h))})
+  ui =: ui-tooltip(ui "undo-tip" [8 8 86 30] str("Undo " undo-label(h) " (" ui-shortcut-text(shortcuts "undo") ")"))
+  ui =: ui-button(ui "redo" [102 8 86 30] "Redo" {"disabled" not(undo-can-redo?(h))})
+  ui =: ui-tooltip(ui "redo-tip" [102 8 86 30] str("Redo " undo-redo-label(h) " (" ui-shortcut-text(shortcuts "redo") ")"))
+  =>: ui-label(ui str(count(shapes(undo-doc(h))) " shapes" if(undo-dirty?(h) ", edited" "")) 200 16 {"color" "#7a8197"})
+
+# The history list: the start, then every step; the current one selected.
+defn history(s ui):
+  h =: s.hist
+  labels =: concat(["Start"] map(\(get(_1 "label")) get(h "past")) map(\(get(_1 "label")) reverse(get(h "future"))))
+  items =: vec(map-indexed(fn([i l] hash-map("id" str(i) "label" l)) labels))
+  cur =: str(count(get(h "past")))
+  =>: ui-list(ui "history" hist-r items [cur] {"row" 22 "size" 1})
+
+defn dialog(s ui):
+  d =: s.dialog
+  cond:
+    (get(d "kind") == "rename"):
+      ui-modal: ui "rename" [170 140 300 150] {"title" "Rename" "field" get(d "name") "max" 20 "buttons" ["Rename" "Cancel"]}
+    (get(d "kind") == "delete"):
+      ui-modal: ui "delete" [170 140 300 140] {"title" "Delete" "text" str("Delete " count(get(d "ids")) " item(s)?") "buttons" ["Delete" "Cancel"]}
+    else: ui
+
+# What the widgets and keys asked for, with no dialog open.
+defn react(s ui act in):
+  doc =: undo-doc(s.hist)
+  ctx =: ui-chosen(ui "ctx")
+  tdrop =: ui-dropped(ui "tree")
+  cdrop =: ui-dropped(ui "canvas")
+  activate =: get(ui-event(ui "tree" "activate") "value")
+  hpick =: first(ui-value(ui "history" []))
+  cond:
+    (ui-clicked?(ui "undo") || act.undo): undo(s)
+    (ui-clicked?(ui "redo") || act.redo): redo(s)
+    (hpick && ui-changed?(ui "history")): go-to(s parse-long(hpick))
+    tdrop: drop-on-tree(s doc tdrop)
+    cdrop: new-shape(s doc cdrop)
+    ((ctx == 0) || activate): ask-rename(s doc)
+    ((ctx == 1) || act.duplicate): dup(s doc)
+    (((ctx == 3) || act.delete) && not(empty?(s.sel))): assoc(s "dialog" hash-map("kind" "delete" "ids" s.sel))
+    else: s
+
+defn react-dialog(s ui):
+  d =: s.dialog
+  doc =: undo-doc(s.hist)
+  cond:
+    (ui-cancelled?(ui "rename") || (ui-modal-choice(ui "rename") == 1) || ui-cancelled?(ui "delete") || (ui-modal-choice(ui "delete") == 1)):
+      assoc: s "dialog" nil
+    (ui-modal-choice(ui "rename") == 0): done(assoc(s "dialog" nil) rename(doc get(d "id") ui-value(ui "rename")) "Rename")
+    (ui-modal-choice(ui "delete") == 0): toast(done(assoc(s "dialog" nil "sel" []) remove-all(doc get(d "ids")) "Delete") str("Deleted " count(get(d "ids")) " item(s)"))
+    else: s
+
+defn remove-all(doc ids):
+  doc =: remove-shapes(doc ids)
+  gone =: set(filter(folder? ids))
+  assoc: doc "folders" vec(remove(\(contains?(gone get(_1 "id"))) get(doc "folders")))
+
+defn rename(doc id name):
+  if folder?(id):
+    then: assoc(doc "folders" mapv(\(if((get(_1 "id") == id) assoc(_1 "name" name) _1)) get(doc "folders")))
+    else: edit-shape(doc id "name" name)
+
+defn toast(s text): assoc(s "ui" ui-toast(s.ui text))
+
+# Record a new document as a step.
+defn done(s doc label): assoc(s "hist" undo-do(s.hist doc label))
+
+defn undo(s):
+  if undo-can-undo?(s.hist):
+    then: toast(assoc(s "hist" undo-undo(s.hist)) str("Undo " undo-label(s.hist)))
+    else: s
+
+defn redo(s):
+  if undo-can-redo?(s.hist):
+    then: toast(assoc(s "hist" undo-redo(s.hist)) str("Redo " undo-redo-label(s.hist)))
+    else: s
+
+defn go-to(s i):
+  n =: count(get(s.hist "past"))
+  h =:
+    cond:
+      (i < n): nth(iterate(undo-undo s.hist) (n - i))
+      (i > n): nth(iterate(undo-redo s.hist) (i - n))
+      else: s.hist
+  assoc: s "hist" h
+
+defn drop-on-tree(s doc d):
+  if (get(d "from") == "palette"):
+    then:
+      onto =: get(d "onto")
+      color =: get(first(filter(\(get(_1 "id") == first(get(d "items"))) palette)) "color")
+      if folder?(onto):
+        then: s
+        else: done(s edit-shape(doc onto "color" color) "Recolour")
+    else: done(s move-shapes(doc get(d "items") d) "Move")
+
+defn new-shape(s doc d):
+  color =: get(first(filter(\(get(_1 "id") == first(get(d "items"))) palette)) "color")
+  id =: str("s" s.next)
+  fid =: get(first(get(doc "folders")) "id")
+  sh =: hash-map("id" id "name" str("Shape " s.next) "color" color "x" (get(d "x") - (canvas.0 + 15)) "y" (get(d "y") - (canvas.1 + 15)))
+  s =: assoc(s "next" (s.next + 1) "sel" [id])
+  if fid:
+    then: done(s insert-shapes(doc fid nil vector(sh)) "Add shape")
+    else: s
+
+defn ask-rename(s doc):
+  id =: last(s.sel)
+  name =:
+    if folder?(id):
+      then: get(first(filter(\(get(_1 "id") == id) get(doc "folders"))) "name")
+      else: get(shape(doc id) "name")
+  if id:
+    then: assoc(s "dialog" hash-map("kind" "rename" "id" id "name" name))
+    else: s
+
+defn dup(s doc):
+  res =: duplicate(s doc s.sel)
+  if empty?(res.2):
+    then: s
+    else: done(assoc(s "next" res.1 "sel" res.2) res.0 "Duplicate")
+
+# ---- view ----
+
+defn view(s):
+  doc =: undo-doc(s.hist)
+  picked =: set(s.sel)
+  c =: canvas
+  frame =: vector(hash-map("rect" c "color" "#1b1e2b") hash-map("text" "drop colours here" "x" (c.0 + 8) "y" ((c.1 + c.3) - 18) "size" 1 "color" "#5c6378"))
+  boxes =: mapv(partial(box c picked) shapes(doc))
+  =>: concat(frame boxes ui-view(s.ui))
+
+defn box(c picked sh):
+  on =: contains?(picked get(sh "id"))
+  body =: hash-map("rect" [0 0 30 30] "color" get(sh "color"))
+  ring =: hash-map("rect" [-3 -3 36 36] "color" if(on "#ffffff" "#00000000") "fill" false "line" 2)
+  name =: hash-map("text" get(sh "name") "x" 15 "y" 36 "size" 1 "align" "center" "color" "#e8eaf0")
+  =>: hash-map("group" vector(body ring name) "x" (c.0 + get(sh "x")) "y" (c.1 + get(sh "y")) "clip" c)

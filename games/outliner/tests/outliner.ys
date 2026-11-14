@@ -1,0 +1,50 @@
+# Outliner tests: run with `gay-engine test games/outliner`.
+# Tree rows are 28 px from y 48: Boxes, Crate, Barrel, Lights, Lamp, Empty.
+
+s0 =: test-init(1)
+
+defn at(x y & flags):
+  =>: hash-map("mouse" merge(hash-map("x" x "y" y) zipmap(flags repeat(true))))
+
+defn folder-ids(s fid):
+  f =: first(filter(fn([f] (get(f "id") == fid)) get(undo-doc(s.hist) "folders")))
+  =>: mapv(fn([x] get(x "id")) get(f "shapes"))
+
+# Drag Crate into Lights.
+moved =: test-run(s0 [at(80 90 "pressed" "down") at(80 120 "down") at(80 146 "down") at(80 146 "released")])
+undone =: test-step(moved {"pressed" ["z"] "keys" ["ctrl"]})
+redone =: test-step(undone {"pressed" ["y"] "keys" ["ctrl"]})
+
+# Right click Barrel, choose Delete (the fourth row, below a separator), confirm.
+menu =: test-step(s0 merge(at(80 118) {"pressed" ["mouse-right"]}))
+asked =: test-step(menu at(100 200 "pressed" "released"))
+shown =: test-step(asked {})
+deleted =: test-step(shown at(300 250 "pressed" "released"))
+
+# Enter on the selected Crate renames it.
+picked =: test-step(s0 at(80 90 "pressed" "released"))
+renaming =: test-step(picked {"pressed" ["enter"]})
+renamed =: test-run(renaming [{"text" "B"} {} {"text" "!"} {"pressed" ["enter"]}])
+escaped =: test-step(renaming {"pressed" ["escape"]})
+
+# Drag red from the palette onto the canvas.
+added =: test-run(s0 [at(220 300 "pressed" "down") at(260 300 "down") at(300 150 "down") at(300 150 "released")])
+
+# Ctrl+D duplicates the selection; the history list jumps back.
+duped =: test-step(picked {"pressed" ["d"] "keys" ["ctrl"]})
+back =: test-step(duped at(560 59 "pressed" "released"))
+
+=>: check(
+  expect("crate moved into lights" folder-ids(moved "f2") ["s3" "s1"])
+  expect("one step" undo-label(moved.hist) "Move")
+  expect("ctrl+z undoes" folder-ids(undone "f1") ["s1" "s2"])
+  expect("ctrl+y redoes" folder-ids(redone "f2") ["s3" "s1"])
+  expect("right click selects and opens the menu" [menu.sel ui-menu-open?(menu.ui "ctx")] [["s2"] true])
+  expect("delete asks first" get(asked.dialog "kind") "delete")
+  expect("confirmed delete" [folder-ids(deleted "f1") deleted.dialog] [["s1"] nil])
+  expect("enter asks for a name" get(renaming.dialog "name") "Crate")
+  expect("rename" get(first(get(first(get(undo-doc(renamed.hist) "folders")) "shapes")) "name") "CrateB!")
+  expect("escape cancels" [escaped.dialog undo-can-undo?(escaped.hist)] [nil false])
+  expect("new shape from the palette" [count(folder-ids(added "f1")) added.sel] [3 ["s4"]])
+  expect("duplicate" [folder-ids(duped "f1") duped.sel] [["s1" "s4" "s2"] ["s4"]])
+  expect("history jumps back to the start" [folder-ids(back "f1") undo-can-redo?(back.hist)] [["s1" "s2"] true]))

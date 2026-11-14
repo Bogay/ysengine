@@ -1,0 +1,1043 @@
+# ---- ui lists: collections, popups, drag and drop, undo, shortcuts ----
+# (see docs/prelude/ui-lists.md). Widgets in the style of 78-ui.ys:
+#   ui =: ui-list(ui "files" [20 40 200 300] names s.picked {"multi" true})
+#   ui =: ui-tree(ui "scene" [20 40 200 300] nodes s.picked)
+#   ui =: ui-thumbs(ui "assets" [240 40 380 300] items s.asset)
+#   ui =: ui-context-menu(ui "ctx" [20 40 200 300] ["Rename" "Delete"])
+#   ui =: ui-modal(ui "ask" [170 120 300 140] {"title" "Delete?" "buttons" ["Delete" "Cancel"]})
+#   ui =: ui-tooltip(ui "tip" [20 20 80 30] "Saves the scene")
+#   ui =: ui-toasts(ui 620 380)
+# The value of a list, tree or grid is the selection: a vector of item ids.
+# Undo histories (undo-) and shortcut tables (ui-shortcuts) work without a ui.
+
+# ---- shared by list, tree and thumbs ----
+
+# An item's id and label. Items are strings (the id is the label) or maps
+# with "id" and "label" (the label defaults to the id).
+defn ui-impl-lists-id(item): if(map?(item) get(item "id") item)
+
+defn ui-impl-lists-label(item):
+  if map?(item):
+    then: str(get(item "label" get(item "id")))
+    else: str(item)
+
+defn ui-impl-lists-mods(ui):
+  keys =: get(ui-impl-in(ui) "keys") || hash-map()
+  =>: hash-map("shift" boolean(get(keys "shift")) "add" boolean(get(keys "ctrl") || get(keys "meta")))
+
+defn ui-impl-lists-index(ids id):
+  first: keep-indexed(fn([i x] (when (x == id) i)) ids)
+
+# The selection after clicking (or moving the cursor to) item i. mods: "add"
+# (ctrl / cmd: toggle it) and "shift" (select the range from the anchor).
+# Returns [selection anchor].
+defn ui-impl-lists-pick(ids sel anchor i mods multi):
+  id =: nth(ids i)
+  a =: ui-impl-lists-index(ids anchor)
+  has =: some(fn([x] (x == id)) sel)
+  cond:
+    not(multi): vector(vector(id) id)
+    (get(mods "shift") && a): vector(vec(subvec(vec(ids) min(a i) (max(a i) + 1))) anchor)
+    get(mods "add"): vector(if(has vec(remove(fn([x] (x == id)) sel)) conj(vec(sel) id)) id)
+    else: vector(vector(id) id)
+
+# The grid geometry shared by the widgets: "cols" columns of "cw" by "rh"
+# cells, scrolled up by "scroll" px. The rect of item i on screen:
+defn ui-impl-lists-cell(r g i):
+  c =: mod(i g.cols)
+  row =: quot(i g.cols)
+  vector: (r.0 + (c * g.cw)) ((r.1 + (row * g.rh)) - g.scroll) g.cw g.rh
+
+# The item index under x, y, or nil.
+defn ui-impl-lists-hit(r g n x y):
+  when ui-impl-inside?(r x y):
+    c =: int(clojure::math/floor(double((x - r.0) / g.cw)))
+    row =: int(clojure::math/floor(double(((y - r.1) + g.scroll) / g.rh)))
+    i =: (row * g.cols) + c
+    when ((c < g.cols) && (0 <= i) && (i < n)): i
+
+defn ui-impl-lists-max-scroll(r g n):
+  rows =: quot(((n + g.cols) - 1) g.cols)
+  max: 0 ((rows * g.rh) - r.3)
+
+# The scroll that keeps item i in view.
+defn ui-impl-lists-reveal(r g i scroll):
+  top =: quot(i g.cols) * g.rh
+  cond:
+    (top < scroll): top
+    ((top + g.rh) > (scroll + r.3)): (top + g.rh) - r.3
+    else: scroll
+
+# The mouse, keys, scrolling, selection, double click, drag and drop of a
+# list-like widget. ids are the item ids in order; g the grid geometry
+# without "scroll". Returns [ui info]: info has "w" (from ui-impl-widget),
+# "sel", "cursor" (index or nil), "hover" (index or nil), "g" (with scroll),
+# "drop" (the index a drag would drop at, while one is over it) and "keys"
+# (the left / right step not used by the grid, for the tree).
+defn ui-impl-lists-core(ui id r ids value opts g):
+  n =: count(ids)
+  multi =: get(opts "multi" false)
+  res =: ui-impl-widget(ui id "menu" r opts)
+  ui =: res.0
+  w =: res.1
+  m =: ui-impl-mouse(ui)
+  in =: ui-impl-in(ui)
+  mem =: get-in(ui ["mem" id]) || hash-map()
+  mods =: ui-impl-lists-mods(ui)
+  sel =: vec(filter(set(ids) (value || vector())))
+  cur0 =: ui-impl-lists-index(ids get(mem "cursor"))
+  cur0 =: cur0 || ui-impl-lists-index(ids last(sel))
+  anchor =: get(mem "anchor")
+  # Scroll by the wheel, then hit-test with the new offset.
+  wheel =: if(w.over get(m "wheel" 0) 0)
+  scroll =: clamp((get(mem "scroll" 0) + (wheel * g.rh)) 0 ui-impl-lists-max-scroll(r g n))
+  g =: assoc(g "scroll" scroll)
+  hover =: when(w.over ui-impl-lists-hit(r g n get(m "x") get(m "y")))
+  # Keys: the grid moves by rows on up / down and by items on left / right.
+  step =: fn([a] if(ui-impl-hit?(ui a) 1 0))
+  updown =: if(w.keys (step("next") - step("prev")) 0)
+  side =: if(w.keys (step("right") - step("left")) 0)
+  home =: w.keys && ui-impl-key?(ui "home")
+  end =: w.keys && ui-impl-key?(ui "end")
+  delta =: (updown * g.cols) + if((g.cols > 1) side 0)
+  moved =: pos?(n) && (not(zero?(delta)) || home || end)
+  kcur =:
+    cond:
+      not(moved): nil
+      home: 0
+      end: (n - 1)
+      cur0: clamp((cur0 + delta) 0 (n - 1))
+      else: if((delta < 0) (n - 1) 0)
+  # Mouse presses: left selects, right selects (when not selected) for a
+  # context menu. Pressing an already selected item without modifiers keeps
+  # the selection until release, so several items can be dragged.
+  rpress =: w.over && get-in(in ["pressed" "mouse-right"]) && hover
+  lpress =: w.over && get(m "pressed") && hover
+  held-sel =: lpress && some(fn([x] (x == nth(ids hover))) sel)
+  defer =: held-sel && not(get(mods "shift") || get(mods "add"))
+  clicks =: get(m "clicks")
+  t =: get(ui "t" 0)
+  again =: lpress && (get(mem "last-id") == nth(ids hover)) && ((t - get(mem "last-t" -10)) <= get(opts "double-time" 0.4))
+  double =: lpress && if(number?(clicks) (clicks >= 2) again)
+  dragging =: get(mem "dragging")
+  release-click =: w.click && hover && get(mem "deferred") && not(dragging)
+  pick =:
+    cond:
+      (lpress && not(defer)): vector(hover mods)
+      rpress: if(some(fn([x] (x == nth(ids hover))) sel) nil vector(hover hash-map()))
+      release-click: vector(hover hash-map())
+      kcur: vector(kcur if(get(mods "shift") mods hash-map()))
+      else: nil
+  picked =: when(pick ui-impl-lists-pick(ids sel anchor pick.0 pick.1 multi))
+  # ctrl+a selects everything; ctrl+arrows move the cursor alone.
+  all =: multi && w.keys && get(mods "add") && ui-impl-key?(ui "a")
+  quiet =: kcur && get(mods "add") && multi
+  sel2 =:
+    cond:
+      all: vec(ids)
+      quiet: sel
+      picked: picked.0
+      else: sel
+  anchor2 =: if((picked && not(quiet)) picked.1 anchor)
+  cursor =:
+    cond:
+      kcur: kcur
+      pick: pick.0
+      else: cur0
+  ui =: if((sel2 != sel) ui-impl-emit(ui id "change" sel2) ui)
+  ui =: ui-impl-set(ui id sel2)
+  ui =: if(double ui-impl-emit(ui id "activate" nth(ids hover)) ui)
+  confirm =: w.keys && cursor && ui-impl-hit?(ui "confirm") && not(get(mods "add"))
+  ui =: if(confirm ui-impl-emit(ui id "activate" nth(ids cursor)) ui)
+  ui =: if(rpress ui-impl-emit(ui id "context" nth(ids hover)) ui)
+  scroll =: if((kcur && pos?(r.3)) ui-impl-lists-reveal(r g kcur scroll) scroll)
+  g =: assoc(g "scroll" scroll)
+  # Drag: holding the mouse on a selected item and moving it 4 px starts
+  # one, carrying the selection.
+  from =: if(lpress vector(get(m "x") get(m "y")) get(mem "press-at"))
+  far =: from && w.held && ((abs(get(m "x") - from.0) + abs(get(m "y") - from.1)) > 4)
+  start =: get(opts "drag") && far && not(dragging) && pos?(count(sel2))
+  ui =: if(start ui-drag-start(ui id sel2 if((count(sel2) == 1) ui-impl-lists-label-of(opts first(sel2)) str(count(sel2) " items"))) ui)
+  dragging =: (dragging || start) && w.held
+  ui =: if(dragging ui-impl-lists-drag-label(ui) ui)
+  # The source marks its drag done (released) or cancelled (escape), so
+  # ui-dragging is nil after this frame.
+  mine =: (get-in(ui ["drag" "from"]) == id) && not(get-in(ui ["drag" "done"]))
+  ui =: if((mine && not(dragging)) assoc-in(ui ["drag" "done"] true) ui)
+  ui =: if((mine && get-in(in ["pressed" "escape"])) assoc-in(ui ["drag" "cancelled"] true) ui)
+  # Drops land on this widget when it takes them.
+  drag =: ui-dragging(ui)
+  over-drop =: get(opts "drop") && drag && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
+  drop-at =:
+    when over-drop:
+      =>: ui-impl-lists-hit(r g n get(m "x") get(m "y")) || n
+  mem2 =::
+    cursor:: when(cursor nth(ids cursor))
+    anchor:: anchor2
+    scroll:: scroll
+    press-at:: when(w.held from)
+    dragging:: boolean(dragging)
+    deferred:: if(lpress boolean(defer) (get(mem "deferred") && w.held))
+    last-id:: if(lpress nth(ids hover) get(mem "last-id"))
+    last-t:: if(lpress if(double -10 t) get(mem "last-t" -10))
+  ui =: assoc-in(ui ["mem" id] merge(mem mem2))
+  info =::
+    w:: w
+    sel:: sel2
+    cursor:: cursor
+    hover:: hover
+    g:: g
+    drop:: drop-at
+    side:: side
+    mods:: mods
+  =>: vector(ui info)
+
+# The label a drag shows for item id, from opts "labels" ({id label}).
+defn ui-impl-lists-label-of(opts id):
+  str: get(get(opts "labels") id id)
+
+# A drop on a list-like widget: when a drag is released over it, emit
+# "drop" with {"from" "items" "index" "onto" "where"}. where is "before" or
+# "after" item onto (the drop line), or "into" it for a tree folder; index
+# is where it lands in the list (count when below the last row).
+defn ui-impl-lists-drop(ui id r ids info where-fn):
+  m =: ui-impl-mouse(ui)
+  drag =: ui-dragging(ui)
+  i =: get(info "drop")
+  if (i && get(m "released") && drag):
+    then:
+      n =: count(ids)
+      wh =: if((i < n) where-fn(i) "after")
+      onto =: if((i < n) nth(ids i) last(ids))
+      v =: hash-map("from" get(drag "from") "items" get(drag "items") "onto" onto "where" wh "index" if((wh == "after") (i + 1) i))
+      ui-impl-emit: ui id "drop" v
+    else: ui
+
+# Which part of cell c the mouse is in: "before" (top half) or "after",
+# or with into, "before" / "into" / "after" by thirds.
+defn ui-impl-lists-where(ui c into):
+  y =: get(ui-impl-mouse(ui) "y")
+  k =: (y - c.1) / c.3
+  cond:
+    (into && (k < 0.3)): "before"
+    (into && (k > 0.7)): "after"
+    into: "into"
+    (k < 0.5): "before"
+    else: "after"
+
+defn ui-impl-lists-row-h(ui opts):
+  get: opts "row" (text-line-height(ui-impl-text-opts(ui opts)) + 8)
+
+# Background, hover, selection and cursor of cell c for item i.
+defn ui-impl-lists-cell-bg(ui info i c):
+  w =: info.w
+  on =: some(fn([x] (x == i)) get(info "sel-i"))
+  u =: if(on ui-impl-draw(ui ui-impl-rect(c ui-impl-color(ui "hover"))) ui)
+  u =: if(((info.hover == i) && not(on)) ui-impl-draw(u ui-impl-rect(c ui-impl-color(u "bg"))) u)
+  ring =: ui-impl-outline(vector((c.0 + 1) (c.1 + 1) (c.2 - 2) (c.3 - 2)) ui-impl-color(u "focus"))
+  =>: if((w.focused && (info.cursor == i)) ui-impl-draw(u ring) u)
+
+# Panel, scroll bar and focus ring around the cells.
+defn ui-impl-lists-frame(ui r n info opts):
+  g =: info.g
+  total =: quot(((n + g.cols) - 1) g.cols) * g.rh
+  ui =: ui-impl-focus-ring(ui r info.w)
+  if (total > r.3):
+    then:
+      h =: max(12 (r.3 * (r.3 / total)))
+      y =: r.1 + ((r.3 - h) * (g.scroll / (total - r.3)))
+      ui-impl-draw: ui ui-impl-rect(vector(((r.0 + r.2) - 4) y 4 h) ui-impl-color(ui "dim"))
+    else: ui
+
+# Run f(ui) and wrap the draw commands it adds in a group clipped to r.
+defn ui-impl-lists-clipped(ui r f):
+  k =: count(get(ui "draw"))
+  u =: f(ui)
+  d =: get(u "draw")
+  inner =: subvec(d k)
+  assoc: u "draw" conj(subvec(d 0 k) hash-map("group" inner "clip" r))
+
+# The visible item indices (whole cells overlapping r).
+defn ui-impl-lists-visible(r g n):
+  first-row =: max(0 int(clojure::math/floor(double(g.scroll / g.rh))))
+  last-row =: int(clojure::math/floor(double((g.scroll + r.3) / g.rh)))
+  range: min(n (first-row * g.cols)) min(n ((last-row + 1) * g.cols))
+
+defn ui-impl-lists-sel-i(ids sel):
+  vec: keep(fn([x] ui-impl-lists-index(ids x)) sel)
+
+# ---- list ----
+
+# A scrolling list of items (strings, or maps with "id" and "label") in rect
+# r, one row each. value is the selection, a vector of ids. Click to select;
+# with opts "multi" true, ctrl-click toggles, shift-click selects a range and
+# ctrl+a selects all. Up / down move the cursor while it has the focus (with
+# shift to extend), enter or a double click emits "activate" with the id, a
+# right click emits "context" with the id (select it and open a menu).
+# opts: "multi", "row" (row height), "drag" (drag the selection out),
+# "drop" (take drops: emits "drop"), "labels" ({id label} for drag labels).
+# Emits "change" with the new selection.
+defn ui-list:
+  (ui id r items value): ui-list(ui id r items value {})
+  (ui id r items value opts):
+    ids =: mapv(ui-impl-lists-id items)
+    labels =: zipmap(ids map(ui-impl-lists-label items))
+    opts =: merge(hash-map("labels" labels) opts)
+    g =: hash-map("cols" 1 "cw" r.2 "rh" ui-impl-lists-row-h(ui opts))
+    res =: ui-impl-lists-core(ui id r ids value opts g)
+    ui =: res.0
+    info =: assoc(res.1 "sel-i" ui-impl-lists-sel-i(ids res.1.sel))
+    ui =: ui-impl-lists-drop(ui id r ids info fn([i] ui-impl-lists-where(ui ui-impl-lists-cell(r info.g i) false)))
+    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-rows r ids labels info opts))
+    ui =: ui-impl-lists-drop-line(ui r info false)
+    ui-impl-lists-frame: ui r count(ids) info opts
+
+defn ui-impl-lists-rows(r ids labels info opts ui):
+  reduce: partial(ui-impl-lists-row r ids labels info opts) ui ui-impl-lists-visible(r info.g count(ids))
+
+defn ui-impl-lists-row(r ids labels info opts u i):
+      c =: ui-impl-lists-cell(r info.g i)
+      u =: ui-impl-lists-cell-bg(u info i c)
+      on =: some(fn([x] (x == i)) get(info "sel-i"))
+      color =: ui-impl-color(u if(info.w.off "dim" if(on "accent" "text")))
+      ui-impl-draw: u ui-impl-text-in(u get(labels nth(ids i)) c opts color "left")
+
+# While a drag is over a widget that takes it: a line where it would land,
+# or an outline around the item it would go into.
+defn ui-impl-lists-drop-line(ui r info into):
+  i =: get(info "drop")
+  if i:
+    then:
+      g =: info.g
+      c =: ui-impl-lists-cell(r g i)
+      wh =: ui-impl-lists-where(ui c into)
+      color =: ui-impl-color(ui "accent")
+      y =: if((wh == "before") c.1 (c.1 + c.3))
+      cmd =:
+        if (wh == "into"):
+          then: ui-impl-outline(c color)
+          else: hash-map("rect" vector(c.0 (y - 1) c.2 2) "color" color)
+      ui-impl-draw: ui cmd
+    else: ui
+
+# ---- tree ----
+
+# A tree of nodes {"id" "label" "children" [...]} (label defaults to id) in
+# rect r, like ui-list (same selection, keys, events and opts) with nodes
+# that open and close: click the arrow, or press right / left while it has
+# the focus (right on an open node goes to its first child, left on a closed
+# one to its parent). Emits "toggle" with {"id" "open"}. Nodes start open
+# unless opts "closed" is true; ui-tree-open?/ui-tree-set-open read and set
+# that. Drops ("drop" opts) land "before", "after" or "into" a node.
+defn ui-tree:
+  (ui id r nodes value): ui-tree(ui id r nodes value {})
+  (ui id r nodes value opts):
+    open =: get-in(ui ["mem" id "open"]) || hash-map()
+    rows =: ui-impl-lists-flatten(nodes open get(opts "closed" false) 0 nil)
+    ids =: mapv(\(get(_1 "id")) rows)
+    labels =: zipmap(ids map(\(get(_1 "label")) rows))
+    opts =: merge(hash-map("labels" labels) opts)
+    g =: hash-map("cols" 1 "cw" r.2 "rh" ui-impl-lists-row-h(ui opts))
+    res =: ui-impl-lists-core(ui id r ids value opts g)
+    ui =: res.0
+    info =: res.1
+    indent =: get(opts "indent" 16)
+    # Arrow clicks and left / right open and close nodes.
+    m =: ui-impl-mouse(ui)
+    hv =: info.hover
+    hrow =: when(hv nth(rows hv))
+    arrow =: hrow && get(hrow "kids") && get(m "pressed") && (get(m "x") < (r.0 + ((get(hrow "depth") + 1) * indent)))
+    crow =: when(info.cursor nth(rows info.cursor))
+    side =: if(crow info.side 0)
+    target =:
+      cond:
+        arrow: vector(hrow not(get(hrow "open")))
+        ((side > 0) && get(crow "kids") && not(get(crow "open"))): vector(crow true)
+        ((side < 0) && get(crow "kids") && get(crow "open")): vector(crow false)
+        else: nil
+    # Right on an open node steps into it, left on a leaf or closed node to its parent.
+    jump =:
+      cond:
+        target: nil
+        ((side > 0) && get(crow "kids")): ui-impl-lists-index(ids get(nth(rows (info.cursor + 1)) "id"))
+        ((side < 0) && get(crow "parent")): ui-impl-lists-index(ids get(crow "parent"))
+        else: nil
+    ui =:
+      if target:
+        then:
+          nid =: get(target.0 "id")
+          u =: assoc-in(ui ["mem" id "open" nid] target.1)
+          ui-impl-emit: u id "toggle" hash-map("id" nid "open" target.1)
+        else: ui
+    # The arrow click shouldn't change the selection.
+    ui =: if(arrow ui-impl-set(ui-impl-lists-drop-event(ui id "change") id value) ui)
+    info =: if(arrow assoc(info "sel" vec(value || vector())) info)
+    ui =: if(jump ui-impl-lists-jump(ui id ids jump info opts) ui)
+    info =:
+      if jump:
+        then: merge(info hash-map("cursor" jump "sel" ui-value(ui id)))
+        else: info
+    open2 =: get-in(ui ["mem" id "open"]) || hash-map()
+    rows =: if(target ui-impl-lists-flatten(nodes open2 get(opts "closed" false) 0 nil) rows)
+    ids =: mapv(\(get(_1 "id")) rows)
+    info =: assoc(info "sel-i" ui-impl-lists-sel-i(ids info.sel))
+    info =: if(target assoc(info "cursor" ui-impl-lists-index(ids get-in(ui ["mem" id "cursor"]))) info)
+    into =: get(opts "drop-into" true)
+    ui =: ui-impl-lists-drop(ui id r ids info fn([i] ui-impl-lists-where(ui ui-impl-lists-cell(r info.g i) into)))
+    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-tree-rows r rows info indent opts))
+    ui =: ui-impl-lists-drop-line(ui r info into)
+    ui-impl-lists-frame: ui r count(rows) info opts
+
+# Remove this frame's events of a type for id (the arrow click's "change").
+defn ui-impl-lists-drop-event(ui id type):
+  assoc: ui "events" vec(remove(fn([e] ((get(e "id") == id) && (get(e "type") == type))) get(ui "events")))
+
+# Move a tree's cursor to index j as a key press would (selecting it).
+defn ui-impl-lists-jump(ui id ids j info opts):
+  sel =: if((get(opts "multi") && get(info.mods "add")) info.sel vector(nth(ids j)))
+  ui =: assoc-in(ui ["mem" id "cursor"] nth(ids j))
+  ui =: if(get(info.mods "add") ui assoc-in(ui ["mem" id "anchor"] nth(ids j)))
+  ui =: if((sel != info.sel) ui-impl-emit(ui id "change" sel) ui)
+  ui-impl-set: ui id sel
+
+# The visible rows of a tree, depth first: {"id" "label" "depth" "kids"
+# "open" "parent"}.
+defn ui-impl-lists-flatten(nodes open closed depth parent):
+  vec: mapcat(partial(ui-impl-lists-flat-node open closed depth parent) nodes)
+
+defn ui-impl-lists-flat-node(open closed depth parent node):
+        nid =: get(node "id")
+        kids =: get(node "children") || vector()
+        is-open =: get(open nid not(closed))
+        row =: hash-map("id" nid "label" str(get(node "label" nid)) "depth" depth "kids" not(empty?(kids)) "open" is-open "parent" parent)
+        cons: row if((is-open && not(empty?(kids))) ui-impl-lists-flatten(kids open closed (depth + 1) nid) vector())
+
+defn ui-impl-lists-tree-rows(r rows info indent opts ui):
+  reduce: partial(ui-impl-lists-tree-row r rows info indent opts) ui ui-impl-lists-visible(r info.g count(rows))
+
+defn ui-impl-lists-tree-row(r rows info indent opts u i):
+      row =: nth(rows i)
+      c =: ui-impl-lists-cell(r info.g i)
+      u =: ui-impl-lists-cell-bg(u info i c)
+      on =: some(fn([x] (x == i)) get(info "sel-i"))
+      color =: ui-impl-color(u if(info.w.off "dim" if(on "accent" "text")))
+      x =: c.0 + (get(row "depth") * indent)
+      u =: if(get(row "kids") ui-impl-draw(u ui-impl-lists-arrow(x c indent get(row "open") ui-impl-color(u "dim"))) u)
+      ui-impl-draw: u ui-impl-text-in(u get(row "label") vector((x + indent) c.1 (c.2 - ((x + indent) - c.0)) c.3) assoc(opts "pad" 2) color "left")
+
+# A small triangle at the start of a row: pointing right when closed, down
+# when open.
+defn ui-impl-lists-arrow(x c indent open color):
+  cx =: x + (indent / 2)
+  cy =: c.1 + (c.3 / 2)
+  k =: max(3 (indent / 4))
+  pts =:
+    if open:
+      then: vector(vector((cx - k) (cy - (k / 2))) vector((cx + k) (cy - (k / 2))) vector(cx (cy + k)))
+      else: vector(vector((cx - (k / 2)) (cy - k)) vector((cx + k) cy) vector((cx - (k / 2)) (cy + k)))
+  =>: hash-map("poly" pts "color" color)
+
+# True when node nid of tree id is open.
+defn ui-tree-open?:
+  (ui id nid): ui-tree-open?(ui id nid true)
+  (ui id nid default): boolean(get-in(ui ["mem" id "open" nid] default))
+
+# Open (true) or close (false) node nid of tree id.
+defn ui-tree-set-open(ui id nid open):
+  assoc-in: ui ["mem" id "open" nid] boolean(open)
+
+# ---- thumbnails ----
+
+# A scrolling grid of items in rect r, each a "cell" (opts, 80) wide square
+# with its picture above its label. Items are maps with "id", "label" and one
+# of "image" (a sprite name, fit into the picture), "color" (a swatch) or
+# "draw" (draw commands in the picture's own coordinates, 0..cell). value is
+# the selection, as in ui-list (same opts and events); the arrows move the
+# cursor in two directions.
+defn ui-thumbs:
+  (ui id r items value): ui-thumbs(ui id r items value {})
+  (ui id r items value opts):
+    ids =: mapv(ui-impl-lists-id items)
+    labels =: zipmap(ids map(ui-impl-lists-label items))
+    opts =: merge(hash-map("labels" labels) opts)
+    cell =: get(opts "cell" 80)
+    cols =: max(1 int(clojure::math/floor(double(r.2 / cell))))
+    lh =: ui-impl-lists-row-h(ui opts)
+    g =: hash-map("cols" cols "cw" (r.2 / cols) "rh" (cell + lh))
+    res =: ui-impl-lists-core(ui id r ids value opts g)
+    ui =: res.0
+    info =: assoc(res.1 "sel-i" ui-impl-lists-sel-i(ids res.1.sel))
+    ui =: ui-impl-lists-drop(ui id r ids info fn([i] "before"))
+    ui =: ui-impl-draw(ui ui-impl-rect(r get(opts "color" ui-impl-color(ui "field"))))
+    ui =: ui-impl-lists-clipped(ui r partial(ui-impl-lists-thumb-cells r items info cell lh opts))
+    ui-impl-lists-frame: ui r count(ids) info opts
+
+defn ui-impl-lists-thumb-cells(r items info cell lh opts ui):
+  reduce: partial(ui-impl-lists-thumb-cell r items info cell lh opts) ui ui-impl-lists-visible(r info.g count(items))
+
+defn ui-impl-lists-thumb-cell(r items info cell lh opts u i):
+      item =: nth(items i)
+      c =: ui-impl-lists-cell(r info.g i)
+      u =: ui-impl-lists-cell-bg(u info i c)
+      pad =: 6
+      side =: min((c.2 - (2 * pad)) (cell - (2 * pad)))
+      px =: c.0 + ((c.2 - side) / 2)
+      py =: c.1 + pad
+      u =: ui-impl-draw(u ui-impl-lists-picture(item px py side))
+      on =: some(fn([x] (x == i)) get(info "sel-i"))
+      color =: ui-impl-color(u if(info.w.off "dim" if(on "accent" "text")))
+      lbl =: ui-impl-tail(ui-impl-lists-label(item) (c.2 - 4) ui-impl-text-opts(u opts))
+      ui-impl-draw: u ui-impl-text-in(u lbl vector(c.0 (c.1 + cell) c.2 (lh - 4)) opts color "center")
+
+defn ui-impl-lists-picture(item x y side):
+  cond:
+    get(item "image"): hash-map("sprite" get(item "image") "x" x "y" y "w" side "h" side)
+    get(item "draw"): hash-map("group" vec(get(item "draw")) "x" x "y" y "scale" (side / get(item "size" side)))
+    else: hash-map("rect" vector(x y side side) "color" get(item "color" "#444a60"))
+
+# ---- drag and drop ----
+# A drag carries items (ids or any data) from one widget to another. Lists,
+# trees and grids start one with opts "drag" and take one with opts "drop";
+# ui-drop-zone takes one anywhere. It ends when the mouse button goes up (or
+# escape is pressed), and the widget under the mouse emits "drop".
+
+# Start a drag of items from widget id, shown by label next to the mouse.
+defn ui-drag-start(ui from items label):
+  assoc: ui "drag" hash-map("from" from "items" vec(items) "label" str(label))
+
+# The drag in progress, {"from" "items" "label"}, or nil. A drag lasts while
+# the mouse button is down and through the frame it is released in (after
+# ui-end, until the frame it was released in).
+defn ui-dragging(ui):
+  d =: get(ui "drag")
+  m =: ui-impl-mouse(ui)
+  in =: get(ui "in")
+  live =:
+    if in:
+      then: (get(m "down") || get(m "released")) && not(get-in(in ["pressed" "escape"]))
+      else: not(get(d "done"))
+  when (d && live && not(get(d "cancelled"))): d
+
+# The label of the drag in progress, next to the mouse (drawn by the widget
+# that started it).
+defn ui-impl-lists-drag-label(ui):
+  d =: ui-dragging(ui)
+  if d:
+    then:
+      m =: ui-impl-mouse(ui)
+      to =: ui-impl-text-opts(ui hash-map())
+      t =: get(d "label")
+      x =: get(m "x") + 14
+      y =: get(m "y") + 14
+      tw =: text-width(t to)
+      th =: text-height(t to)
+      =>: ui-overlay(ui
+        ui-impl-rect(vector(x y (tw + 12) (th + 8)) ui-impl-color(ui "press"))
+        ui-impl-outline(vector(x y (tw + 12) (th + 8)) ui-impl-color(ui "accent"))
+        ui-impl-text(ui t (x + 6) (y + 4) hash-map() ui-impl-color(ui "text") "left"))
+    else: ui
+
+# A rect that takes drops: emits "drop" with {"from" "items" "x" "y"} when
+# a drag is released over it, and is outlined while one is over it. opts:
+# "accept" (a fn of the drag; return false to refuse it).
+defn ui-drop-zone:
+  (ui id r): ui-drop-zone(ui id r {})
+  (ui id r opts):
+    m =: ui-impl-mouse(ui)
+    d =: ui-dragging(ui)
+    accept =: get(opts "accept")
+    ok =: d && (nil?(accept) || accept(d))
+    over =: ok && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
+    ui =: if(over ui-impl-draw(ui ui-impl-outline(r ui-impl-color(ui "accent"))) ui)
+    if (over && get(m "released")):
+      then: ui-impl-emit(ui id "drop" hash-map("from" get(d "from") "items" get(d "items") "x" get(m "x") "y" get(m "y")))
+      else: ui
+
+# The drop on widget id this frame ({"from" "items" ...}), or nil.
+defn ui-dropped(ui id): get(ui-event(ui id "drop") "value")
+
+# ---- context menu ----
+
+# A popup menu. It opens at the mouse on a right click inside rect r (nil:
+# only when ui-open-menu opens it), draws over everything and keeps the mouse
+# from the widgets under it. A click on an item or confirm on the highlighted
+# one emits "choose" with its index and closes it; escape or a click outside
+# closes it. Items are strings, "-" (a separator) or maps {"label" "hint"
+# "disabled"} where hint is dim text on the right, such as a shortcut.
+# opts: "width" (else the widest item), "screen" ([w h], to keep it inside;
+# else input.screen). The value is true while it is open.
+defn ui-context-menu:
+  (ui id r items): ui-context-menu(ui id r items {})
+  (ui id r items opts):
+    m =: ui-impl-mouse(ui)
+    in =: ui-impl-in(ui)
+    rclick =: r && get-in(in ["pressed" "mouse-right"]) && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
+    ui =: if(rclick ui-open-menu(ui id) ui)
+    if get-in(ui ["mem" id "at"]):
+      then: ui-impl-lists-menu(ui id items opts)
+      else: ui-impl-set(ui id false)
+
+# Open context menu id at the mouse, or at x, y. It takes the keyboard focus
+# until it closes.
+defn ui-open-menu:
+  (ui id):
+    m =: ui-impl-mouse(ui)
+    ui-open-menu: ui id get(m "x" 0) get(m "y" 0)
+  (ui id x y):
+    back =: get-in(ui ["mem" id "back"] get(ui "focus"))
+    back =: if((back == id) nil back)
+    ui =: assoc-in(ui ["mem" id] hash-map("at" vector(x y) "fresh" true "sel" -1 "back" back))
+    assoc: ui "focus" id
+
+# Close context menu id (and give the focus back).
+defn ui-close-menu(ui id):
+  back =: get-in(ui ["mem" id "back"])
+  open =: get-in(ui ["mem" id "at"])
+  ui =: assoc-in(ui ["mem" id] hash-map())
+  =>: if((open && (get(ui "focus") == id)) assoc(ui "focus" back) ui)
+
+# True while context menu id is open.
+defn ui-menu-open?(ui id): boolean(get-in(ui ["mem" id "at"]))
+
+defn ui-impl-lists-item-label(item):
+  =>: if(map?(item) str(get(item "label")) str(item))
+
+defn ui-impl-lists-sep?(item): (item == "-")
+
+defn ui-impl-lists-item-off?(item):
+  =>: ui-impl-lists-sep?(item) || (map?(item) && boolean(get(item "disabled")))
+
+# The screen size: opts "screen", input.screen, or none.
+defn ui-impl-lists-screen(ui opts):
+  =>: get(opts "screen") || get(ui-impl-in(ui) "screen")
+
+defn ui-impl-lists-menu(ui id items opts):
+  mem =: get-in(ui ["mem" id])
+  at =: get(mem "at")
+  to =: ui-impl-text-opts(ui opts)
+  rh =: ui-impl-lists-row-h(ui opts)
+  sh =: max(6 (rh / 3))
+  hints =: map(fn([it] if(map?(it) str(get(it "hint" "")) "")) items)
+  hw =: reduce(max 0 map(fn([h] if(empty?(h) 0 (text-width(h to) + 24))) hints))
+  width =: get(opts "width" ((reduce(max 40 map(fn([it] text-width(ui-impl-lists-item-label(it) to)) items)) + hw) + 24))
+  hs =: mapv(fn([it] if(ui-impl-lists-sep?(it) sh rh)) items)
+  height =: reduce(+ 0 hs) + 8
+  sc =: ui-impl-lists-screen(ui opts)
+  x =: if(sc clamp(at.0 0 max(0 (sc.0 - width))) at.0)
+  y =: if(sc clamp(at.1 0 max(0 (sc.1 - height))) at.1)
+  r =: vector(x y width height)
+  tops =: vec(reductions(+ (y + 4) hs))
+  res =: ui-impl-widget(ui id "menu" r opts)
+  ui =: res.0
+  w =: res.1
+  m =: ui-impl-mouse(ui)
+  in =: ui-impl-in(ui)
+  n =: count(items)
+  my =: get(m "y")
+  under =: when(w.over first(filter(partial(ui-impl-lists-in-row? tops my) range(n))))
+  under =: when((under && not(ui-impl-lists-item-off?(nth(items under)))) under)
+  moved =: (get(ui "last-mouse") != vector(get(m "x") get(m "y")))
+  dir =:
+    if w.focused:
+      then: (if(ui-impl-hit?(ui "next") 1 0) - if(ui-impl-hit?(ui "prev") 1 0))
+      else: 0
+  old =: get(mem "sel" -1)
+  sel =:
+    cond:
+      (under && (moved || get(m "pressed"))): under
+      not(zero?(dir)): ui-impl-lists-menu-step(items old dir)
+      else: old
+  chose =:
+    cond:
+      (w.click && under): under
+      (w.focused && (sel >= 0) && ui-impl-hit?(ui "confirm")): sel
+      else: nil
+  fresh =: get(mem "fresh")
+  outside =: not(fresh) && not(ui-impl-inside?(r get(m "x") get(m "y"))) &&
+    (get(m "pressed") || get-in(in ["pressed" "mouse-right"]))
+  esc =: get-in(in ["pressed" "escape"])
+  ui =: if(chose ui-impl-emit(ui id "choose" chose) ui)
+  if (chose || outside || esc):
+    then:
+      ui =: ui-impl-set(ui id false)
+      ui-close-menu: ui id
+    else:
+      ui =: assoc-in(ui ["mem" id] merge(mem hash-map("sel" sel "fresh" false)))
+      ui =: ui-impl-set(ui id true)
+      ui =: ui-block(ui id r)
+      apply: ui-overlay ui ui-impl-lists-menu-cmds(ui r items hints tops hs sel opts)
+
+defn ui-impl-lists-in-row?(tops y i):
+  (nth(tops i) <= y) && (y < nth(tops (i + 1)))
+
+# The next enabled item from i in direction dir, wrapping.
+defn ui-impl-lists-menu-step(items i dir):
+  n =: count(items)
+  ok =: vec(remove(\(ui-impl-lists-item-off?(nth(items _1))) range(n)))
+  if empty?(ok):
+    then: -1
+    else:
+      after =: if((dir > 0) filter(\(_1 > i) ok) filter(\(_1 < i) reverse(ok)))
+      or: first(after) if((dir > 0) first(ok) last(ok))
+
+defn ui-impl-lists-menu-cmds(ui r items hints tops hs sel opts):
+  base =: vector(ui-impl-rect(r ui-impl-color(ui "bg")) ui-impl-outline(r ui-impl-color(ui "dim")))
+  into base: mapcat(partial(ui-impl-lists-menu-item ui r items hints tops hs sel opts) range(count(items)))
+
+defn ui-impl-lists-menu-item(ui r items hints tops hs sel opts i):
+  it =: nth(items i)
+  row =: vector((r.0 + 4) nth(tops i) (r.2 - 8) nth(hs i))
+  if ui-impl-lists-sep?(it):
+    then: vector(ui-impl-rect(vector((row.0 + 4) (row.1 + (row.3 / 2)) (row.2 - 8) 1) ui-impl-color(ui "dim")))
+    else:
+      off =: ui-impl-lists-item-off?(it)
+      hl =: if((i == sel) vector(ui-impl-rect(row ui-impl-color(ui "hover"))) vector())
+      color =: ui-impl-color(ui if(off "dim" if((i == sel) "accent" "text")))
+      label =: ui-impl-text-in(ui ui-impl-lists-item-label(it) row opts color "left")
+      h =: nth(hints i)
+      hint =: if(empty?(h) vector() vector(ui-impl-text-in(ui h row opts ui-impl-color(ui "dim") "right")))
+      concat: hl vector(label) hint
+
+# ---- modal dialog ----
+
+# A dialog in rect r over a dimmed screen, while you call it each frame
+# (keep "is it open" in your state). Only it and its own widgets (ids that
+# start with id + "/") take the mouse, and the focus stays inside it. opts:
+# "title", "text" (wrapped to fit), "buttons" (labels, ["OK"]), "field" (a
+# string: shows a text field id/field with it, for rename dialogs; enter
+# there chooses the first button), "max" (the field's longest length),
+# "screen" ([w h], else input.screen). Emits "choose" with the button index,
+# or "cancel" on escape; the value is the field's text (keep it in your
+# state and pass it back as "field", as with ui-text-field). Widgets of your own
+# with ids id/... drawn inside ui-on-top go over it too.
+defn ui-modal:
+  (ui id r): ui-modal(ui id r {})
+  (ui id r opts):
+    screen =: ui-impl-lists-modal-screen(ui opts)
+    prefix =: str(id "/")
+    buttons =: get(opts "buttons" ["OK"])
+    field =: get(opts "field")
+    first-id =: if(string?(field) str(prefix "field") str(prefix "0"))
+    f =: get(ui "focus")
+    inside =: f && clojure::string/starts-with?(str(f) prefix)
+    ui =: if(inside ui assoc(ui "focus" first-id))
+    ui =: ui-block(ui id screen)
+    ui-on-top: ui partial(ui-impl-lists-modal-body id r opts prefix buttons field)
+
+defn ui-impl-lists-modal-body(id r opts prefix buttons field u):
+  screen =: ui-impl-lists-modal-screen(u opts)
+  u =: ui-impl-draw(u hash-map("rect" screen "color" get(opts "dim" "#00000099")))
+  u =: ui-impl-draw(u ui-impl-rect(r ui-impl-color(u "bg")) ui-impl-outline(r ui-impl-color(u "dim")))
+  to =: ui-impl-text-opts(u opts)
+  lh =: text-line-height(to)
+  pad =: 12
+  title =: get(opts "title")
+  u =: if(title ui-impl-draw(u ui-impl-text(u title (r.0 + pad) (r.1 + pad) opts ui-impl-color(u "accent") "left")) u)
+  ty =: (r.1 + pad) + if(title (lh + 8) 0)
+  text =: get(opts "text")
+  u =: if(text ui-impl-draw(u ui-impl-text(u text-wrap(str(text) (r.2 - (2 * pad)) to) (r.0 + pad) ty opts ui-impl-color(u "text") "left")) u)
+  bh =: lh + 12
+  by =: ((r.1 + r.3) - pad) - bh
+  fy =: (by - pad) - bh
+  u =: if(string?(field) ui-text-field(u str(prefix "field") vector((r.0 + pad) fy (r.2 - (2 * pad)) bh) field hash-map("max" get(opts "max"))) u)
+  nb =: count(buttons)
+  bw =: get(opts "button-width" min(100 (((r.2 - (2 * pad)) - (8 * (nb - 1))) / nb)))
+  u =: reduce(partial(ui-impl-lists-modal-button r prefix buttons pad bw by bh opts) u range(nb))
+  in =: ui-impl-in(u)
+  clicked =: first(filter(\(ui-clicked?(u str(prefix _1))) range(nb)))
+  submitted =: string?(field) && ui-submitted?(u str(prefix "field"))
+  choice =: if(submitted 0 clicked)
+  u =: ui-impl-set(u id if(string?(field) ui-value(u str(prefix "field") field) nil))
+  u =: if(choice ui-impl-emit(u id "choose" choice) u)
+  =>: if((get-in(in ["pressed" "escape"]) && not(choice)) ui-impl-emit(u id "cancel" true) u)
+
+defn ui-impl-lists-modal-screen(ui opts):
+  sc =: ui-impl-lists-screen(ui opts) || vector(4096 4096)
+  vector: 0 0 sc.0 sc.1
+
+defn ui-impl-lists-modal-button(r prefix buttons pad bw by bh opts u i):
+  nb =: count(buttons)
+  bx =: (((r.0 + r.2) - pad) - ((nb - i) * (bw + 8))) + 8
+  ui-button: u str(prefix i) vector(bx by bw bh) nth(buttons i) opts
+
+# Run f(ui) and draw what it adds on top of everything (in the overlay),
+# for widgets inside a popup.
+defn ui-on-top(ui f):
+  k =: count(get(ui "draw"))
+  u =: f(ui)
+  d =: get(u "draw")
+  u =: assoc(u "draw" subvec(d 0 k))
+  apply: ui-overlay u subvec(d k)
+
+# The button index modal id chose this frame, or nil.
+defn ui-modal-choice(ui id): ui-chosen(ui id)
+
+# True when modal id was dismissed with escape this frame.
+defn ui-cancelled?(ui id): boolean(ui-event(ui id "cancel"))
+
+# ---- tooltip ----
+
+# Show text next to the mouse once it has rested in rect r for opts "delay"
+# seconds (0.5) without pressing. Call it after the widget it explains, with
+# the same rect. opts: "width" (wrap width, 240).
+defn ui-tooltip:
+  (ui id r text): ui-tooltip(ui id r text {})
+  (ui id r text opts):
+    m =: ui-impl-mouse(ui)
+    over =: ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
+    t =: get(ui "t" 0)
+    since =: get-in(ui ["mem" id "since"])
+    pressed =: get(m "pressed") || get(m "down")
+    since =:
+      cond:
+        not(over): nil
+        pressed: -1
+        since: since
+        else: t
+    ui =: assoc-in(ui ["mem" id "since"] since)
+    show =: since && (since >= 0) && ((t - since) >= get(opts "delay" 0.5))
+    if show:
+      then: ui-impl-lists-bubble(ui text get(m "x") get(m "y") opts)
+      else: ui
+
+defn ui-impl-lists-bubble(ui text mx my opts):
+  to =: ui-impl-text-opts(ui opts)
+  body =: text-wrap(str(text) get(opts "width" 240) to)
+  w =: text-width(body to) + 12
+  h =: text-height(body to) + 10
+  sc =: ui-impl-lists-screen(ui opts)
+  x =: if(sc clamp((mx + 12) 0 max(0 (sc.0 - w))) (mx + 12))
+  y =: if(sc clamp((my + 18) 0 max(0 (sc.1 - h))) (my + 18))
+  =>: ui-overlay(ui
+    ui-impl-rect(vector(x y w h) ui-impl-color(ui "press"))
+    ui-impl-outline(vector(x y w h) ui-impl-color(ui "dim"))
+    ui-impl-text(ui body (x + 6) (y + 5) opts ui-impl-color(ui "text") "left"))
+
+# ---- toasts ----
+
+# Queue a short message. opts: "time" (seconds shown, 2.5), "color" (the
+# text color). Call it any time, before or after ui-end.
+defn ui-toast:
+  (ui text): ui-toast(ui text {})
+  (ui text opts):
+    toast =: hash-map("text" str(text) "until" (get(ui "t" 0) + get(opts "time" 2.5)) "color" get(opts "color"))
+    update-in: ui ["toasts"] fnil(conj vector()) toast
+
+# Draw the live toasts stacked upward from x, y (their bottom edge), aligned
+# by opts "align" ("right", "center" or "left"), and forget the old ones.
+defn ui-toasts:
+  (ui x y): ui-toasts(ui x y {})
+  (ui x y opts):
+    t =: get(ui "t" 0)
+    live =: vec(filter(\(get(_1 "until") > t) get(ui "toasts")))
+    ui =: assoc(ui "toasts" live)
+    to =: ui-impl-text-opts(ui opts)
+    align =: get(opts "align" "right")
+    reduce: partial(ui-impl-lists-toast x y to align opts) ui map-indexed(vector reverse(live))
+
+defn ui-impl-lists-toast(x y to align opts u it):
+        i =: it.0
+        toast =: it.1
+        tx =: get(toast "text")
+        w =: text-width(tx to) + 20
+        h =: text-height(tx to) + 14
+        top =: (y - ((i + 1) * (h + 6)))
+        left =:
+          cond:
+            (align == "left"): x
+            (align == "center"): x - (w / 2)
+            else: x - w
+        r =: vector(left top w h)
+        =>: ui-overlay(u
+          ui-impl-rect(r ui-impl-color(u "press"))
+          ui-impl-outline(r ui-impl-color(u "dim"))
+          ui-impl-text(u tx (left + 10) (top + 7) opts (get(toast "color") || ui-impl-color(u "text")) "left"))
+
+# ---- shortcuts ----
+# A shortcut table maps an action to key combos, like a binding map:
+#   {"undo" ["ctrl+z"] "redo" ["ctrl+shift+z" "ctrl+y"] "delete" ["delete"]}
+# A combo is modifiers (ctrl, shift, alt, meta, or mod for ctrl or meta)
+# then one key name, joined by "+". The modifiers must match exactly, so
+# ctrl+z doesn't fire for ctrl+shift+z.
+
+ui-shortcut-defaults =::
+  undo: [mod+z]
+  redo: [mod+shift+z, mod+y]
+  cut: [mod+x]
+  copy: [mod+c]
+  paste: [mod+v]
+  duplicate: [mod+d]
+  select-all: [mod+a]
+  save: [mod+s]
+  delete: [delete]
+  cancel: [escape]
+
+defn ui-impl-lists-combo(combo):
+  parts =: clojure::string/split(str(combo) re-pattern("[+]"))
+  =>: hash-map("key" last(parts) "mods" set(butlast(parts)))
+
+defn ui-impl-lists-combo-on?(in combo):
+  c =: ui-impl-lists-combo(combo)
+  k =: c.key
+  # A modifier pressed and let go within one update still counts.
+  held =: merge(get(in "keys") get(in "pressed"))
+  ms =: c.mods
+  hit =: get-in(in ["pressed" k]) || get-in(in ["repeated" k])
+  ctrl =: boolean(get(held "ctrl"))
+  meta =: boolean(get(held "meta"))
+  want-mod =: contains?(ms "mod")
+  mods-ok =:
+    if want-mod:
+      then: (ctrl || meta) && (ctrl || not(contains?(ms "ctrl"))) && (meta || not(contains?(ms "meta")))
+      else: (contains?(ms "ctrl") == ctrl) && (contains?(ms "meta") == meta)
+  boolean: hit && mods-ok &&
+    (contains?(ms "shift") == boolean(get(held "shift"))) &&
+    (contains?(ms "alt") == boolean(get(held "alt")))
+
+# True when combo has ctrl, alt, meta or mod: it works while typing.
+defn ui-impl-lists-chord?(combo):
+  ms =: ui-impl-lists-combo(combo).mods
+  boolean: some(\(contains?(ms _1)) ["ctrl" "alt" "meta" "mod"])
+
+# The actions of table whose combos were pressed (or auto-repeated) in this
+# input, as {"undo" true}. While a text widget (kind "text") of ui has the
+# focus, combos without ctrl, alt or meta are left to it, so backspace and
+# letters still type. ui may be nil.
+defn ui-shortcuts(ui in table):
+  typing =: ui && (ui-impl-focus-kind(ui) == "text")
+  into {}:
+    for [a combos] table :when ui-impl-lists-any-on?(in combos typing):
+      vector: a true
+
+defn ui-impl-lists-any-on?(in combos typing):
+  boolean: some(\(ui-impl-lists-combo-on?(in _1) && (not(typing) || ui-impl-lists-chord?(_1))) combos)
+
+# The first combo of action as text for a menu hint, such as "Ctrl+Shift+Z"
+# ("" when it has none). mod shows as Ctrl.
+defn ui-shortcut-text(table action):
+  c =: first(get(table action))
+  if c:
+    then:
+      parts =: clojure::string/split(str(c) re-pattern("[+]"))
+      nice =: fn([p] get(hash-map("mod" "Ctrl" "ctrl" "Ctrl" "meta" "Cmd") p clojure::string/capitalize(p)))
+      join "+": map(nice parts)
+    else: ""
+
+# ---- undo history ----
+# An undo history holds a document (any data: a scene, a level) and the
+# changes made to it. Each change is stored as the differences between the
+# document before and after, so a long history of a big document stays small:
+#   h =: undo-new(scene)
+#   h =: undo-do(h move-entity(undo-doc(h) "box" 10 0) "Move box")
+#   h =: undo-undo(h)     undo-doc(h)     # the scene before the move
+# opts of undo-new: "limit" (the most steps kept, 100).
+
+defn undo-new:
+  (doc): undo-new(doc {})
+  (doc opts): hash-map("doc" doc "past" vector() "future" vector() "limit" get(opts "limit" 100) "serial" 0 "saved" 0)
+
+# The current document.
+defn undo-doc(h): get(h "doc")
+
+# Make doc the current document, as one step called label that undo can take
+# back. Nothing is recorded when doc is unchanged. opts: "merge" (a key:
+# a following undo-do with the same key joins this step instead of making a
+# new one, for drags and typing; undo-seal ends it).
+defn undo-do:
+  (h doc label): undo-do(h doc label {})
+  (h doc label opts):
+    past =: vec(get(h "past"))
+    top =: peek(past)
+    key =: get(opts "merge")
+    joins =: key && top && (get(top "merge") == key)
+    before =: if(joins ui-impl-lists-apply(get(h "doc") get(top "changes") "old") get(h "doc"))
+    ch =: ui-impl-lists-diff(before doc vector())
+    past =: if(joins pop(past) past)
+    serial =: get(h "serial" 0) + 1
+    step =: hash-map("label" str(label) "changes" ch "merge" key "n" serial)
+    past =: if(empty?(ch) past conj(past step))
+    lim =: get(h "limit" 100)
+    past =: if((count(past) > lim) subvec(past (count(past) - lim)) past)
+    if (empty?(ch) && not(joins)):
+      then: h
+      else: assoc(h "doc" doc "past" past "future" vector() "serial" serial)
+
+# Stop the last step from taking more merges (call it when a drag ends).
+defn undo-seal(h):
+  past =: vec(get(h "past"))
+  if empty?(past):
+    then: h
+    else: assoc(h "past" conj(pop(past) dissoc(peek(past) "merge")))
+
+# Take back the last step (nothing when there is none).
+defn undo-undo(h):
+  past =: vec(get(h "past"))
+  if empty?(past):
+    then: h
+    else:
+      step =: peek(past)
+      assoc: h "doc" ui-impl-lists-apply(get(h "doc") get(step "changes") "old") "past" pop(past) "future" conj(vec(get(h "future")) dissoc(step "merge"))
+
+# Do again the last step undone.
+defn undo-redo(h):
+  fut =: vec(get(h "future"))
+  if empty?(fut):
+    then: h
+    else:
+      step =: peek(fut)
+      assoc: h "doc" ui-impl-lists-apply(get(h "doc") get(step "changes") "new") "past" conj(vec(get(h "past")) step) "future" pop(fut)
+
+defn undo-can-undo?(h): not(empty?(get(h "past")))
+defn undo-can-redo?(h): not(empty?(get(h "future")))
+
+# The label of the step undo / redo would take ("" when none), for a menu
+# such as "Undo Move box".
+defn undo-label(h): str(get(peek(vec(get(h "past"))) "label" ""))
+defn undo-redo-label(h): str(get(peek(vec(get(h "future"))) "label" ""))
+
+# Remember the current document as saved; undo-dirty? is true once it differs
+# by any step (undoing back to it makes it clean again).
+defn undo-mark-saved(h): assoc(h "saved" get(peek(vec(get(h "past"))) "n" 0))
+defn undo-dirty?(h): (get(peek(vec(get(h "past"))) "n" 0) != get(h "saved" 0))
+
+# The changes from a to b, as [{"path" "old" "new"}] where a missing "old" or
+# "new" means the key wasn't there. Maps are compared key by key and vectors
+# of the same length item by item; anything else is replaced whole.
+defn ui-impl-lists-diff(a b path):
+  cond:
+    (a == b): vector()
+    (map?(a) && map?(b)):
+      ks =: sort(distinct(concat(keys(a) keys(b))))
+      vec: mapcat(fn([k] ui-impl-lists-diff-key(a b k path)) ks)
+    (sequential?(a) && sequential?(b) && (count(a) == count(b))):
+      vec: mapcat(fn([i] ui-impl-lists-diff(nth(a i) nth(b i) conj(path i))) range(count(a)))
+    else: vector(hash-map("path" path "old" a "new" b))
+
+defn ui-impl-lists-diff-key(a b k path):
+  p =: conj(path k)
+  cond:
+    (contains?(a k) && contains?(b k)): ui-impl-lists-diff(get(a k) get(b k) p)
+    contains?(a k): vector(hash-map("path" p "old" get(a k)))
+    else: vector(hash-map("path" p "new" get(b k)))
+
+# Apply the side ("old" or "new") of each change to doc.
+defn ui-impl-lists-apply(doc changes side):
+  reduce: partial(ui-impl-lists-apply-one side) doc changes
+
+defn ui-impl-lists-apply-one(side d c):
+      p =: vec(get(c "path"))
+      has =: contains?(c side)
+      v =: get(c side)
+      cond:
+        empty?(p): v
+        has: ui-impl-lists-put(d p v)
+        (count(p) == 1): dissoc(d p.0)
+        else: update-in(d pop(p) dissoc peek(p))
+
+# assoc-in that also works on vectors read back from JSON (lists).
+defn ui-impl-lists-put(d p v):
+  k =: first(p)
+  inner =: if((count(p) == 1) v ui-impl-lists-put(get(d k) vec(rest(p)) v))
+  =>: if(sequential?(d) assoc(vec(d) k inner) assoc(d k inner))
