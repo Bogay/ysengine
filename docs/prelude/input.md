@@ -101,5 +101,42 @@ merge s::
 name:: if(in.pressed.enter s.name type-into(s.name in))
 ```
 
+## Tools: clipboard, cursor, clicks and tick rate
+
+For editors and other tools. The effects go back with the state, as in
+`fx(s input-copy(s.text))`.
+
+- `input-copy(text)` is the effect that puts text on the system clipboard.
+- `input-paste(in)` is the text pasted with Ctrl+V (Cmd+V on a Mac) in this
+  update, or `""`. The same update also has `v` pressed, with `ctrl` held on
+  Ctrl+V, so don't let a text box type the `v` too: `type-into` doesn't, since
+  Ctrl+V types no text.
+- `input-cursor(name)` is the effect that sets the mouse cursor: `default pointer
+  text move grab grabbing crosshair ew-resize ns-resize not-allowed`. It stays
+  until the next one, so emit it when the shape should change, not every update.
+- `input-clicks(in)` is 1, 2 or 3 when a mouse button went down in this update as
+  a single, double or triple click (presses of the same button within 500 ms and
+  4 pixels of each other), and 0 otherwise. A fourth quick click is 3 again.
+- `input-double-click?(in)` is true on the second click of a left-button double
+  click (and not on the third).
+- `input-tick-rate(n)` is the effect that changes the update rate while the game
+  runs, until the next `init`; 0 is turn-based. A turn-based tool can go
+  real-time while something is dragged and back when it is let go.
+
+A turn-based game (`tick-rate: 0`) updates only on presses, typing and pastes.
+With `wake: [mouse-move]` in `config()` it also updates when the mouse moves (at
+most once a frame) or a mouse button is let go, which is what hover highlights
+and drags need without running 60 updates a second.
+
+```yaml
+defn config():: {tick-rate: 0, wake: [mouse-move]}
+
+defn update(s in):
+  cond:
+    input-double-click?(in): open-item(s in)
+    (input-paste(in) != ""): insert-text(s input-paste(in))
+    else: s
+```
+
 `games/inputs` shows all of it. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
 can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
