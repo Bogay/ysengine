@@ -108,6 +108,18 @@ monospace web font, and only loads the TTF fonts listed in `config()` under `fon
 The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
 in the URL picks one.
 
+**Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
+screen's resolution: the canvas's drawing buffer is its CSS size times
+`devicePixelRatio`, and the game's logical canvas is placed in it by `scale` (fit,
+integer or stretch). So TTF text, CRT scanlines and shapes stay sharp at any size,
+and integer zoom is a whole number of *device* pixels per game pixel. Mouse positions
+still arrive in game coordinates. When the browser draws on the CPU (SwiftShader or
+llvmpipe: no GPU, or a blocked one, as in headless Chromium in a container), every
+extra pixel costs frame rate (typeset at 2x: 57 fps at game size, 13 at screen size),
+so the page draws at the game's size there and lets the browser scale it up.
+`?res=native` or `?res=game` in the URL overrides that. Canvas 2D always draws at the
+game's size.
+
 ## Physics
 
 `web/physics` builds the engine's physics (`src/physics`, Rapier 2D and 3D) for
