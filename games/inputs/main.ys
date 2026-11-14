@@ -5,6 +5,11 @@
 #   Mouse wheel                          grow or shrink it
 #   Left, right, middle click            drop a ring (or press pad-x)
 #   Type                                 fill the text box; Enter keeps the line
+#   Ctrl+V / Ctrl+C                      paste into the box / copy its line
+#   Double or triple click               a bigger ring (input.mouse.clicks)
+#   Tab                                  turn-based (tick-rate 0) and back; with
+#                                        wake: [mouse-move] the mouse still updates
+# The cursor is a pointer over the dot and a crosshair elsewhere.
 # The bottom line lists every key name held now: mouse buttons and gamepad
 # buttons show up there too, as mouse-right, pad-a, pad-lstick-left and so on.
 
@@ -26,6 +31,7 @@ defn config()::
   width:: W
   height:: H
   tick-rate: 60
+  wake: [mouse-move]
   background: '#14161f'
 
 defn init(env)::
@@ -37,22 +43,51 @@ defn init(env)::
   lines: []
   held: ''
   pad: no gamepad
+  turns: false
+  cursor: default
+  note: ''
 
 defn ring-button(in):
   first: filter(fn([b] get-in(in ["pressed" b])) keys(ring-colors))
 
 defn update(s in):
+  s2 =: move-and-type(s in)
+  ctrl =: get-in(in ["keys" "ctrl"]) || get-in(in ["pressed" "ctrl"])
+  copy =: ctrl && get-in(in ["pressed" "c"])
+  tab =: get-in(in ["pressed" "tab"])
+  over =: hypot((in.mouse.x - s2.x) (in.mouse.y - s2.y)) <= s2.r
+  cursor =: if(over "pointer" "crosshair")
+  turns =: if(tab not(s2.turns) s2.turns)
+  note =:
+    cond:
+      copy: str("copied " pr-str(s2.line))
+      (input-paste(in) != ""): str("pasted " pr-str(input-paste(in)))
+      tab: if(turns "turn-based - updates on input and mouse moves" "real-time again")
+      else: s2.note
+  effects =:
+    remove nil?:
+      vector:
+        when(copy input-copy(s2.line))
+        when((cursor != s2.cursor) input-cursor(cursor))
+        when(tab input-tick-rate(if(turns 0 60)))
+  apply fx: merge(s2 {"cursor" cursor "turns" turns "note" note}) effects
+
+defn hypot(dx dy): clojure::math/sqrt((dx * dx) + (dy * dy))
+
+defn move-and-type(s in):
   mv =: input-move(in input-demo-binds)
   b =: ring-button(in)
   enter =: get-in(in ["pressed" "enter"])
   rx =: if((b == "pad-x") s.x in.mouse.x)
   ry =: if((b == "pad-x") s.y in.mouse.y)
+  rr =: 4 + (6 * max(1 input-clicks(in)))
+  ctrl =: get-in(in ["keys" "ctrl"]) || get-in(in ["pressed" "ctrl"])
   merge s::
     x:: clamp((s.x + (mv.0 * 200 * in.dt)) 0 W)
     y:: clamp((s.y + (mv.1 * 200 * in.dt)) 0 (H - 120))
     r:: clamp((s.r - (2 * mouse-wheel(in))) 4 80)
-    rings:: vec(take-last(12 if(b conj(s.rings {"x" rx "y" ry "color" get(ring-colors b)}) s.rings)))
-    line:: if(enter "" type-into(s.line in))
+    rings:: vec(take-last(12 if(b conj(s.rings {"x" rx "y" ry "r" rr "color" get(ring-colors b)}) s.rings)))
+    line:: if(enter "" str(if(ctrl s.line type-into(s.line in)) input-paste(in)))
     lines:: if(enter vec(take-last(3 conj(s.lines s.line))) s.lines)
     held:: join(" " sort(keys(get(in "keys"))))
     pad:: pad-line(in)
@@ -71,7 +106,7 @@ defn label(t x y color)::
   color:: color
 
 defn ring-view(r)::
-  circle:: vector(r.x r.y 10)
+  circle:: vector(r.x r.y get(r "r" 10))
   color:: r.color
   fill: false
   line: 2
@@ -89,5 +124,6 @@ defn view(s):
      label("type here, Enter keeps the line" 28 (H - 76) "#5c6378")
      label(str("size (scroll the wheel) " int(s.r)) 20 16 "#8a91a3")
      label(s.pad 20 (H - 52) "#8a91a3")
+     label(s.note 20 36 "#6ee7a8")
      label(str("held " s.held) 20 (H - 30) "#ffd166")]
     history)

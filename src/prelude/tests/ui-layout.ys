@@ -1,0 +1,153 @@
+# Tests for 79-ui-layout.ys. ui-lt-frame runs one frame of widgets on in.
+
+defn ui-lt-frame(ui in widgets):
+  ui-end: widgets(ui-begin(ui in))
+
+defn ui-lt-mouse(x y & flags):
+  =>: hash-map("mouse" merge(hash-map("x" x "y" y) zipmap(flags repeat(true))))
+
+# ---- rect helpers ----
+ui-lt-rows =: ui-rows([0 0 640 400] [30 "*" 20])
+ui-lt-cols =: ui-cols([10 0 100 50] ["*" "*"] 10)
+ui-lt-mix =: ui-cols([0 0 120 10] ["25%" "*" "2*"])
+ui-lt-grid =: ui-grid([0 0 100 40] 2 2)
+
+# ---- split: [0 0 300 100] at 100, divider 6 px ----
+ui-lt-sr =:: [0, 0, 300, 100]
+defn ui-lt-sp(v): fn([u] ui-split(u "sp" ui-lt-sr v))
+ui-lt-s0 =: ui-lt-frame(ui-new() ui-lt-mouse(102 50 "pressed" "down") ui-lt-sp(100))
+ui-lt-s1 =: ui-lt-frame(ui-lt-s0 ui-lt-mouse(152 50 "down") ui-lt-sp(100))
+ui-lt-s2 =: ui-lt-frame(ui-lt-s1 ui-lt-mouse(5 50 "down") ui-lt-sp(150))
+ui-lt-s3 =: ui-lt-frame(ui-lt-s2 ui-lt-mouse(5 50 "released") ui-lt-sp(32))
+ui-lt-shover =: ui-lt-frame(ui-new() ui-lt-mouse(103 10) ui-lt-sp(100))
+ui-lt-saway =: ui-lt-frame(ui-new() ui-lt-mouse(50 10) ui-lt-sp(100))
+defn ui-lt-spe(v): fn([u] ui-split(u "sp" ui-lt-sr v {"from" "end"}))
+ui-lt-se0 =: ui-lt-frame(ui-new() ui-lt-mouse(216 50 "pressed" "down") ui-lt-spe(80))
+ui-lt-se1 =: ui-lt-frame(ui-lt-se0 ui-lt-mouse(196 50 "down") ui-lt-spe(80))
+
+# ---- panel: [0 0 200 150]; the bitmap font at size 2 makes a 28 px bar ----
+ui-lt-pr =:: [0, 0, 200, 150]
+defn ui-lt-pn(opts): fn([u] ui-panel(u "p" ui-lt-pr "Scene" opts))
+ui-lt-p0 =: ui-lt-frame(ui-new() {} ui-lt-pn({}))
+ui-lt-pc =: ui-lt-frame(ui-new() {} ui-lt-pn({"open" false}))
+ui-lt-pclick =: ui-lt-frame(ui-new() ui-lt-mouse(50 10 "pressed" "released") ui-lt-pn({"collapsible" true}))
+ui-lt-pkey =: ui-lt-frame(ui-new({"focus" "p"}) {"pressed" {"right" true}} ui-lt-pn({"collapsible" true "open" false}))
+ui-lt-pclose =: ui-lt-frame(ui-new() ui-lt-mouse(190 10 "pressed" "released") ui-lt-pn({"collapsible" true "closable" true}))
+ui-lt-pplain =: ui-lt-frame(ui-new() ui-lt-mouse(50 10 "pressed" "released") ui-lt-pn({}))
+
+# ---- tabs: two 50 px tabs in [0 0 200 24] ----
+defn ui-lt-tb(v opts): fn([u] ui-tabs(u "t" [0 0 200 24] ["A" "BB"] v merge({"width" 50} opts)))
+ui-lt-t0 =: ui-lt-frame(ui-new() ui-lt-mouse(60 10 "pressed" "released") ui-lt-tb(0 {}))
+ui-lt-t1 =: ui-lt-frame(ui-new({"focus" "t"}) {"pressed" {"right" true}} ui-lt-tb(0 {}))
+ui-lt-t2 =: ui-lt-frame(ui-new({"focus" "t"}) {"pressed" {"right" true}} ui-lt-tb(1 {}))
+ui-lt-tx =: ui-lt-frame(ui-new() ui-lt-mouse(40 10 "pressed" "released") ui-lt-tb(0 {"closable" true}))
+ui-lt-tfit =: ui-impl-layout-tab-rects(ui-new() [0 0 200 24] ["A" "BB"] {})
+
+# ---- status bar ----
+ui-lt-st =: ui-status-bar(ui-new() "st" [0 380 640 20] ["Ready" "3 items"] {"right" ["x 10"]})
+
+# ---- scroll view: [0 0 100 100] over content 300 high ----
+defn ui-lt-sc2(v u):
+  u =: ui-scroll-begin(u "sc" [0 0 100 100] v {"content" 300})
+  u =: ui-button(u "b" [0 100 50 20] "B")
+  ui-scroll-end: u
+defn ui-lt-sc(v): partial(ui-lt-sc2 v)
+ui-lt-c0 =: ui-lt-frame(ui-new() hash-map("mouse" {"x" 50 "y" 50 "wheel" 2}) ui-lt-sc([0 0]))
+ui-lt-cclick =: ui-lt-frame(ui-new() ui-lt-mouse(10 50 "pressed" "released") ui-lt-sc([0 64]))
+ui-lt-cout =: ui-lt-frame(ui-new() ui-lt-mouse(10 150 "pressed" "released") ui-lt-sc([0 0]))
+ui-lt-cclamp =: ui-lt-frame(ui-new() {} ui-lt-sc([0 999]))
+ui-lt-cbar0 =: ui-lt-frame(ui-new() ui-lt-mouse(95 10 "pressed" "down") ui-lt-sc([0 0]))
+ui-lt-cbar1 =: ui-lt-frame(ui-lt-cbar0 ui-lt-mouse(95 40 "down") ui-lt-sc([0 0]))
+ui-lt-cjump =: ui-lt-frame(ui-new() ui-lt-mouse(95 99 "pressed" "down") ui-lt-sc([0 0]))
+ui-lt-cgroup =: first(filter(fn([c] contains?(c "group")) ui-view(ui-lt-cclick)))
+defn ui-lt-mid(u):
+  u =: ui-scroll-begin(u "sc" [0 0 100 100] [0 64] {"content" 300})
+  ui-scroll-into: u "sc" [0 200 10 20]
+ui-lt-into =: ui-lt-mid(ui-begin(ui-new() {}))
+defn ui-lt-nest(u):
+  u =: ui-scroll-begin(u "o" [0 0 100 100] [0 0] {"content" [100 100]})
+  u =: ui-scroll-begin(u "i" [10 10 50 50] [0 0] {"content" [50 50]})
+  u =: ui-label(u "hi" 0 0)
+  ui-scroll-end: ui-scroll-end(u)
+ui-lt-n =: ui-lt-frame(ui-new() {} ui-lt-nest)
+defn ui-lt-pop(u):
+  u =: ui-scroll-begin(u "sc" [10 10 100 100] [0 20] {"content" 300})
+  u =: ui-overlay(u {"rect" [0 30 40 40]})
+  u =: ui-block(u "dd" [0 30 40 40])
+  ui-scroll-end: u
+ui-lt-pp =: ui-lt-frame(ui-new() {} ui-lt-pop)
+defn ui-lt-ss(u):
+  u =: ui-scroll-begin(u "sc" [0 0 100 100] [0 0] {"content" 300})
+  u =: ui-slider(u "s" [0 10 80 10] 0 {"min" 0 "max" 8 "step" 1})
+  ui-scroll-end: u
+ui-lt-ss0 =: ui-lt-frame(ui-new() ui-lt-mouse(40 15 "pressed" "down") ui-lt-ss)
+ui-lt-ss1 =: ui-lt-frame(ui-lt-ss0 ui-lt-mouse(40 150 "down") ui-lt-ss)
+# A press below the view that a widget outside takes first: the hidden
+# button at content y 100..120 (screen y 100..120 at offset 0) stays untouched.
+defn ui-lt-under(u):
+  u =: ui-button(u "out" [0 100 50 20] "Out")
+  =>: ui-lt-sc2([0 0] u)
+ui-lt-cunder =: ui-lt-frame(ui-new() ui-lt-mouse(10 110 "pressed" "down") ui-lt-under)
+
+=>: check(
+  expect("rows" ui-lt-rows [[0 0 640 30] [0 30 640 350] [0 380 640 20]])
+  expect("cols gap" ui-lt-cols [[10 0 45 50] [65 0 45 50]])
+  expect("percent and shares" ui-lt-mix [[0 0 30 10] [30 0 30 10] [60 0 60 10]])
+  expect("grid" ui-lt-grid [[0 0 50 20] [50 0 50 20] [0 20 50 20] [50 20 50 20]])
+  expect("rows overfull" ui-rows([0 0 10 20] [15 "*" 15]) [[0 0 10 15] [0 15 10 0] [0 15 10 15]])
+  expect("inset" ui-inset([0 0 100 50] 5) [5 5 90 40])
+  expect("inset xy" ui-inset([0 0 100 50] [10 4]) [10 4 80 42])
+  expect("cut top" ui-cut([0 0 100 50] "top" 10) [[0 0 100 10] [0 10 100 40]])
+  expect("cut right gap" ui-cut([0 0 100 50] "right" 30 2) [[70 0 30 50] [0 0 68 50]])
+  expect("center" ui-center([0 0 100 50] 20 10) [40 20 20 10])
+  expect("split rects" ui-split-rects(ui-lt-sr 100) [[0 0 100 100] [106 0 194 100]])
+  expect("split from end" ui-split-rects(ui-lt-sr 80 {"from" "end"}) [[0 0 214 100] [220 0 80 100]])
+  expect("split stacked" ui-split-rects(ui-lt-sr 40 {"axis" "y"}) [[0 0 300 40] [0 46 300 54]])
+  expect("split press keeps" ui-value(ui-lt-s0 "sp") 100)
+  expect("split press no change" ui-changed?(ui-lt-s0 "sp") false)
+  expect("split drag" ui-value(ui-lt-s1 "sp") 150)
+  expect("split drag change" ui-changed?(ui-lt-s1 "sp") true)
+  expect("split panes" ui-panes(ui-lt-s1 "sp") [[0 0 150 100] [156 0 144 100]])
+  expect("split min" ui-value(ui-lt-s2 "sp") 32)
+  expect("split release" ui-lt-s3.active nil)
+  expect("split keeps focus" ui-lt-s0.focus nil)
+  expect("split cursor" ui-effects(ui-lt-shover) [{"cursor" "ew-resize"}])
+  expect("no cursor" ui-effects(ui-lt-saway) [])
+  expect("split from end drag" ui-value(ui-lt-se1 "sp") 100)
+  expect("panel body" ui-body(ui-lt-p0 "p") [0 28 200 122])
+  expect("panel closed body" ui-body(ui-lt-pc "p") [0 28 200 0])
+  expect("panel draws" count(ui-view(ui-lt-p0)) 3)
+  expect("panel collapse" ui-value(ui-lt-pclick "p") false)
+  expect("panel collapse change" ui-event(ui-lt-pclick "p" "change") {"id" "p" "type" "change" "value" false})
+  expect("panel key opens" ui-value(ui-lt-pkey "p") true)
+  expect("panel close" ui-event(ui-lt-pclose "p" "close") {"id" "p" "type" "close" "value" nil})
+  expect("panel close no collapse" ui-changed?(ui-lt-pclose "p") false)
+  expect("panel plain no events" ui-events(ui-lt-pplain) [])
+  expect("tab click" ui-value(ui-lt-t0 "t") 1)
+  expect("tab change" ui-changed?(ui-lt-t0 "t") true)
+  expect("tab key" ui-value(ui-lt-t1 "t") 1)
+  expect("tab key stops" ui-changed?(ui-lt-t2 "t") false)
+  expect("tab close" ui-event(ui-lt-tx "t" "close") {"id" "t" "type" "close" "value" 0})
+  expect("tab close keeps" ui-changed?(ui-lt-tx "t") false)
+  expect("tabs fit labels" ui-lt-tfit [[0 0 40 24] [42 0 56 24]])
+  expect("status left" get(nth(ui-view(ui-lt-st) 2) "x") 8)
+  expect("status right" get(last(ui-view(ui-lt-st)) "x") 568)
+  expect("scroll wheel" ui-value(ui-lt-c0 "sc") [0 64])
+  expect("scroll change" ui-changed?(ui-lt-c0 "sc") true)
+  expect("scroll click inside" ui-clicked?(ui-lt-cclick "b") true)
+  expect("scroll click outside" ui-clicked?(ui-lt-cout "b") false)
+  expect("press taken outside stays outside" ui-lt-cunder.active "out")
+  expect("scroll clamp" ui-value(ui-lt-cclamp "sc") [0 200])
+  expect("scroll body" ui-body(ui-lt-cclick "sc") [0 64 90 100])
+  expect("scroll group" dissoc(ui-lt-cgroup "group") {"x" 0 "y" -64 "clip" [0 0 90 100]})
+  expect("scroll group holds" count(get(ui-lt-cgroup "group")) 3)
+  expect("scroll restores input" get-in(ui-lt-cclick ["last-mouse"]) [10 50])
+  expect("scroll bar drag" ui-value(ui-lt-cbar1 "sc") [0 90])
+  expect("scroll bar jump" ui-value(ui-lt-cjump "sc") [0 200])
+  expect("scroll into" ui-lt-into [0 120])
+  expect("scroll nests" count(filter(fn([c] contains?(c "group")) get(first(filter(fn([c] contains?(c "group")) ui-view(ui-lt-n))) "group"))) 1)
+  expect("popup scrolls, unclipped" last(ui-view(ui-lt-pp)) {"group" [{"rect" [0 30 40 40]}] "x" 10 "y" -10})
+  expect("popup block in screen space" ui-lt-pp.blocks [["dd" [10 20 40 40]]])
+  expect("drag inside" ui-value(ui-lt-ss0 "s") 4)
+  expect("drag leaves the view" ui-value(ui-lt-ss1 "s") 4)
+  expect("scroll stack empty" contains?(ui-lt-n "ui-impl-layout-scrolls") false))

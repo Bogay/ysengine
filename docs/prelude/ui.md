@@ -5,7 +5,8 @@ work with the mouse, the keyboard and a gamepad. You keep one `ui` map in your
 state. Every update you open it with the input, call the widgets you want on
 screen this frame, close it, and read back what happened. Nothing reads the
 clock, so recordings, `replay` and `shot` see the same ui every time.
-`games/widgets` has a title menu and a settings page.
+`games/widgets` has a title menu and a settings page. For panes, panels, tabs and
+scroll views, see [ui-layout](ui-layout.md).
 
 ## Wiring it up
 
