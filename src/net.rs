@@ -52,12 +52,26 @@
 //! tick: 120
 //! hash: 2113240371
 //! ---
-//! type: leave          # a player disconnected; the game cannot go on
+//! type: away           # a player dropped out of a started game; the relay
+//! player: 0            # holds their seat for `seconds` (see "Rejoining")
+//! seconds: 30
+//! ---
+//! type: back           # they took their seat back
+//! player: 0
+//! ---
+//! type: leave          # a player left for good; the game cannot go on
 //! player: 0
 //! ---
 //! type: error
 //! message: room pong-1 is full
 //! ```
+//!
+//! Rejoining: `welcome` carries a `rejoin` secret. A `hello` with
+//! `rejoin: <secret>` (one or a list) for a started room takes that seat
+//! back: the relay answers `welcome` with `rejoined: true` and `resume` (the
+//! first tick it needs our input for), then `start`, then every input it
+//! logged from the hello's `from` tick on, and tells the others `back`. See
+//! `relay::Room::seat` and `relay::Log`.
 //!
 //! A `hello` may also say `private: true` (the room is not listed) and
 //! `password: ...` (set by the first player, required from the rest). The

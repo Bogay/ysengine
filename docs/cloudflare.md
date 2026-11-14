@@ -69,8 +69,9 @@ Object named after it (`id_from_name(room)`), so every player of a room reaches
 the same object, wherever they are. The object seats the players and forwards
 their inputs, using the same rules as `serve`: the first player sets `players`
 and `delay`, a seat left before the start goes to the next player, a full or
-started room turns people away, and a player who leaves is announced to the
-others.
+started room turns people away, a player who drops out of a started game has
+their seat held for them (and gets it back with its secret, replaying the
+room's input log), and a player who leaves is announced to the others.
 
 Rename the Worker by changing `name`. Keep `class_name` and the migration tag as
 they are once deployed: renaming a Durable Object class needs a
@@ -203,8 +204,15 @@ To test `wss://` locally, give `wrangler dev` a certificate
   the next player to use the name opens a new room with their own settings.
 - **Restarts.** A deploy (or Cloudflare moving the object) drops its sockets
   without a close event, but its storage stays. When the object next wakes, it
-  frees every stored seat that no longer has a socket and announces it as a
-  `leave`, so a room is never stuck waiting for players who are gone.
+  treats every stored seat that no longer has a socket as a player who dropped
+  out: a started game holds it (`away`) and the players' engines reconnect by
+  themselves; a room that has not started frees it (`leave`). Either way a room
+  is never stuck waiting for players who are gone.
+- **The input log** (for players who rejoin) is kept in memory and stored in
+  parts: a part a couple of seconds after the last (one alarm), and at once
+  while a player is away. That is about one storage write every two seconds
+  per started room. A restart can lose the last moment of it, which the
+  reconnecting engines send again (each keeps its last ten seconds of inputs).
 - **The lobby** is one more object (`Lobby`, reached at `/_rooms`). Each room
   posts how it looks to it whenever a player sits down or leaves (and when it
   starts, which takes it off the list), and the lobby keeps the listed rooms in its
@@ -215,6 +223,13 @@ To test `wss://` locally, give `wrangler dev` a certificate
   so leaves the list quickly. One lobby serves every room: it handles one small write
   per seat change, which is far below what a single Durable Object can take for a
   hobby relay. A very busy relay could shard it by game.
+
+### Rejoin timeout (optional)
+
+A started room holds a dropped player's seat for 30 seconds. To change that,
+set the `REJOIN_TIMEOUT` variable (seconds; 0 turns rejoining off) under
+`[vars]` in `wrangler.toml`, or with `npx wrangler dev --var REJOIN_TIMEOUT:10`
+locally.
 
 ## Limits
 

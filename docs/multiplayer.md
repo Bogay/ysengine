@@ -89,7 +89,8 @@ never runs the game, so one small relay serves any number of games and rooms.
 | players, delay | set by the first player to join (`--players N`, `--delay N`; `&players=N&delay=N` in the browser); default 2 and 4 |
 | seed | picked by the relay when the room fills, so every machine starts the same |
 | who is who | players are numbered in the order they joined (a seat left before the start goes to the next to join); `env.net.me` |
-| leaving | when a player disconnects, the others stop and show "player N left the game" |
+| dropping out | the relay holds a started game's seat for 30 s and the others wait ("waiting for player N to come back"); see [Rejoining](#rejoining) |
+| leaving | when a player does not come back in time (or leaves before the start), the others stop and show "player N left the game" |
 | full rooms | a room that is full or already playing turns new players away; use another name |
 | same game | every player in a room must run a game with the same `config().title` |
 
@@ -148,6 +149,48 @@ libys and the browser's ys.wasm. The engine's physics world is not hashed
 itself, only what the game keeps from it in the state. The relay forwards `hash` and `state`
 messages like inputs; with a relay from before this check, it is simply off.
 
+### Rejoining
+
+A dropped Wi-Fi connection, a crashed engine or a closed browser tab no longer
+ends the match:
+
+1. **The relay holds the seat.** When a player of a started game disconnects,
+   the relay keeps their seat for 30 seconds (`serve --rejoin-timeout S`, or
+   `REJOIN_TIMEOUT` on Cloudflare; 0 turns rejoining off) and tells the others
+   `away`. Their games wait, as for a late input, and say "waiting for player 2
+   to come back". If the player is not back in time, the others hear `leave`
+   and the game ends as before.
+2. **The secret takes it back.** Every `welcome` carries a `rejoin` secret for
+   that seat. A `hello` holding it takes the seat back in the same room; without
+   it, a started room turns everyone away as before.
+   - The engine reconnects by itself when its connection drops (it keeps trying
+     for a minute), so a short outage costs a pause, nothing more.
+   - The desktop engine also keeps the secret in a small file in the temporary
+     directory, and the browser in `localStorage`, both by room URL and game. So
+     `gay-engine run --net URL` with the same URL again, or reloading
+     `play.html?net=URL`, puts the player back in their seat. (A game joined from
+     the lobby reconnects by itself, but a restarted engine starts in the lobby.)
+3. **Catch-up from the input log.** The relay keeps every input it forwards in a
+   started room. A player who comes back gets `welcome` (with `rejoined: true`
+   and `resume`, the first tick it needs their input for), then `start`, then
+   the logged inputs, and replays the match from `init` with the room's seed, as
+   fast as it runs and without sounds ("catching up: tick 900 of 1500"). Games
+   are deterministic, so the inputs are all it takes, the engine's physics world
+   included. The others wait meanwhile, since the next input they need is the
+   returning player's. The next desync check (within a second) confirms the
+   machines match again: the terminal or console says "caught up: the state hash
+   matches the others' at tick T".
+
+The log costs the relay memory (about 150 bytes an input, so roughly 1 MB a
+minute for two players at 60 ticks a second), and replaying costs the returning
+player time (a YS tick is a few milliseconds, so ten minutes of play takes a
+minute or two to replay). Past 64 MiB the relay drops a room's log, and from
+then on a disconnect ends that game as before.
+
+Rejoining is keyed on the seat's secret today. Once relays know player accounts,
+the same check (`Seat::claimed_by` in `src/relay.rs`) can let a player's account
+take their seat back too.
+
 ### Recording, replays and tests
 
 `run --net --record FILE` records the merged inputs, with `net` in the header, so
@@ -176,6 +219,8 @@ version: 1             # protocol version
 token: secret          # only for relays started with --token
 private: true          # optional, for the first player: leave the room out of the lobby
 password: hunter2      # optional: the first player sets it, the others must send it
+rejoin: 9f2c...        # optional: a seat's secret (or a list of them), to take it back
+from: 1200             # optional, with rejoin: replay only inputs from this tick on
 ---
 type: input            # my input for a tick
 tick: 120
@@ -194,6 +239,10 @@ state: {...}
 type: welcome          # you are player 1 (from 0) of 2; waiting for the others
 player: 1
 players: 2
+rejoin: 9f2c...        # the secret that takes this seat back after a disconnect
+# rejoined: true       # when a hello's secret took the seat back; then
+# resume: 1504         #   `start` and the logged inputs follow, and the
+#                      #   relay needs our input from tick `resume` on
 ---
 type: start            # the room is full: the shared settings
 seed: 12345
@@ -210,7 +259,14 @@ player: 0
 tick: 120
 hash: 2113240371
 ---
-type: leave            # a player disconnected
+type: away             # a player dropped out of a started game; the relay
+player: 0              #   holds their seat this long for them to come back
+seconds: 30
+---
+type: back             # they came back (their machine replays the game to now)
+player: 0
+---
+type: leave            # a player left for good (or before the start)
 player: 0
 ---
 type: error            # refused: the room is full, wrong game, bad token, ...
@@ -276,4 +332,7 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
-- **Rejoining** a game after a disconnect, and **spectators**, are not supported.
+- **Spectators** are not supported (they could reuse the rejoin catch-up later).
+- **Rejoining from the lobby** after restarting the engine: a lobby game
+  reconnects by itself while the engine runs, but a restarted engine starts in
+  the lobby rather than back in the match.

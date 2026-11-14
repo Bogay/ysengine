@@ -478,6 +478,7 @@ export class Game {
       url, title: this.config.title ?? 'GAY Engine', secret, secrets, sent: [],
       // After rejoining: the first tick of ours the relay did not have;
       // until then the game replays the relay's log, fast and silent.
+      confirmed: false,
       catchUp: welcome?.rejoined ? (welcome.resume ?? 0) : 0,
       away: new Map(), reconnect: null,
     };

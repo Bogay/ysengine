@@ -280,6 +280,9 @@ impl Room {
         }
         // A seat freed by someone who left before the start is taken again.
         let free = self.seats.iter().position(|s| !s.taken());
+        if self.started && !hello.rejoin.is_empty() {
+            return Err(error(format!("room {name} is full or already playing, and your seat there is gone")));
+        }
         if self.started || (free.is_none() && self.seats.len() >= self.players) {
             return Err(error(format!("room {name} is full or already playing; pick another room name")));
         }
