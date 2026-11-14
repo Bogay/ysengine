@@ -63,8 +63,18 @@ try {
   await game.load(await src, { keepState: false });
   document.title = game.config.title ?? document.title;
   fit();
+  // ?net=ws://host:7878/room plays online (see docs/multiplayer.md);
+  // &players=N and &delay=N are for the first player in the room.
+  const params = new URLSearchParams(location.search);
+  const relay = params.get('net');
+  if (relay && !game.error) {
+    say(`connecting to ${relay}…`);
+    await game.goOnline(relay, {
+      players: Number(params.get('players') ?? 2), delay: Number(params.get('delay') ?? 4), say,
+    });
+  }
   if (game.error) say(game.error, true);
-  else say('click the game if keys do nothing');
+  else say(relay ? `online as player ${game.net.lock.me + 1}: click the game if keys do nothing` : 'click the game if keys do nothing');
   game.run();
   canvas.focus();
 } catch (e) {

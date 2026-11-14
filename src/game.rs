@@ -101,10 +101,18 @@ pub struct Game {
     pub data: Map<String, Value>,
     /// How long the last init/update/view call spent inside libys.
     pub ys_time: Duration,
+    /// Online play: `{"me": n, "players": n}`, passed to init as env.net.
+    /// Null for a local game.
+    pub net: Value,
 }
 
 impl Game {
     pub fn open(dir: &Path, seed: u64, saves: Saves) -> Result<Game> {
+        Game::open_net(dir, seed, saves, Value::Null)
+    }
+
+    /// Open a game for online play: init sees `net` as env.net.
+    pub fn open_net(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
         let ys = Ys::open()?;
         let main_path = dir.join("main.ys");
         let mut game = Game {
@@ -127,6 +135,7 @@ impl Game {
             saves,
             data: Map::new(),
             ys_time: Duration::ZERO,
+            net,
         };
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -198,13 +207,16 @@ impl Game {
     /// Call init(env) with a fresh state.
     pub fn start(&mut self) {
         self.tick = 0;
-        let env = json!({
+        let mut env = json!({
             "seed": self.seed % 2147483648,
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
             "data": self.data,
         });
+        if !self.net.is_null() {
+            env["net"] = self.net.clone();
+        }
         let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
         match self.run_step(&src, "init") {
             // Only save effects are honoured from init (the web build applies

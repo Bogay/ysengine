@@ -47,3 +47,18 @@ defn test-idle(s n): test-run(s repeat(n {}))
 
 # Draw commands for a state.
 defn test-view(s): view(s)
+
+# Online games (see the net prelude module): one tick where each player's
+# input is built from opts as test-input builds it, in player order.
+#   test-net-step(s [{"keys" ["up"]} {}])
+defn test-net-input(players-opts):
+  hash-map("dt" engine-test-dt "tick" 0 "players" mapv(test-input players-opts))
+defn test-net-update(s players-opts): engine-split(update(s test-net-input(players-opts)))
+defn test-net-step(s players-opts): test-net-update(s players-opts).0
+
+# The state after running every online tick in order.
+defn test-net-run(s ticks): reduce(test-net-step s ticks)
+
+# The state init returns in an online game, as player me of players.
+defn test-init-net(seed me players):
+  engine-split(init(assoc(engine-env "seed" seed "net" {"me" me "players" players}))).0

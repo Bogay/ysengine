@@ -58,6 +58,10 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-run(state list-of-opts)` | the state after one update per entry |
 | `test-idle(state n)` | the state after `n` updates with no keys |
 | `test-view(state)` | the draw commands `view` returns |
+| `test-init-net(seed me players)` | the state `init` returns in an online game, as player `me` of `players` (env.net, see [multiplayer](multiplayer.md)) |
+| `test-net-update(state list-of-opts)` | `[new-state effects]` after one online update: one `test-input` opts per player, in player order |
+| `test-net-step(state list-of-opts)` | the new state only: `test-net-step(s [{"keys" ["up"]} {}])` |
+| `test-net-run(state ticks)` | the state after one online update per entry of `ticks` |
 
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.

@@ -1,6 +1,7 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute]
+//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]]
+//!   gay-engine serve [--port N] [--host ADDR] [--token T]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
@@ -16,6 +17,7 @@ mod gamepad;
 mod gpu;
 mod input;
 mod mesh;
+mod net;
 mod save;
 mod testrun;
 mod ys;
@@ -83,6 +85,30 @@ fn set_fullscreen(w: &Window, on: bool) {
     w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
 }
 
+//------------------------------------------------------------------ online
+
+/// An online game in progress (`run --net`).
+struct NetPlay {
+    client: net::Client,
+    lock: net::Lockstep,
+    /// Why the game cannot go on (a player left, the relay went away).
+    gone: Option<String>,
+    /// When the game started waiting for someone's input, to say so.
+    stalled: Option<Instant>,
+}
+
+impl NetPlay {
+    /// What to show over the game, if anything.
+    fn problem(&self) -> Option<String> {
+        if let Some(g) = &self.gone {
+            return Some(g.clone());
+        }
+        let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
+        let who: Vec<String> = self.lock.waiting_for().iter().map(|p| (p + 1).to_string()).collect();
+        Some(format!("waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
+    }
+}
+
 //------------------------------------------------------------------ window
 
 struct Win {
@@ -111,6 +137,8 @@ struct App {
     screen: Option<(u32, u32)>,
     /// `fullscreen` from config, to notice it changing on reload.
     cfg_fullscreen: bool,
+    /// Online play, when the game was started with `--net`.
+    net: Option<NetPlay>,
 }
 
 impl App {
@@ -192,6 +220,10 @@ impl App {
             return;
         }
 
+        if self.net.is_some() {
+            self.net_step(elapsed);
+            return;
+        }
         let rate = self.game.config.tick_rate;
         if self.replay.is_some() {
             // Replays feed recorded inputs at the game's own pace
@@ -229,6 +261,74 @@ impl App {
         }
     }
 
+    /// Online play: lockstep. Each network tick sends our input for the tick
+    /// `delay` ahead and runs the next tick once every player's input for it
+    /// is here; until then the game waits (and keeps collecting our input).
+    fn net_step(&mut self, elapsed: f64) {
+        let Some(np) = &mut self.net else { return };
+        while let Some(ev) = np.client.poll() {
+            match ev {
+                net::Event::Message(m) => match m.get("type").and_then(Value::as_str) {
+                    Some("input") => {
+                        let p = m.get("player").and_then(Value::as_u64);
+                        let t = m.get("tick").and_then(Value::as_u64);
+                        if let (Some(p), Some(t), Some(i)) = (p, t, m.get("input")) {
+                            np.lock.receive(p as usize, t, i.clone());
+                        }
+                    }
+                    Some("leave") => {
+                        let p = m.get("player").and_then(Value::as_u64).unwrap_or(0) + 1;
+                        np.gone.get_or_insert(format!("player {p} left the game"));
+                    }
+                    Some("error") => {
+                        let msg = m.get("message").and_then(Value::as_str).unwrap_or("error");
+                        np.gone.get_or_insert(format!("relay: {msg}"));
+                    }
+                    _ => {}
+                },
+                net::Event::Closed(why) => {
+                    np.gone.get_or_insert(format!("lost the relay: {why}"));
+                }
+            }
+        }
+        if np.gone.is_some() {
+            return;
+        }
+        let rate = self.game.config.tick_rate;
+        let turns = rate == 0;
+        let dt = 1.0 / if turns { net::TURN_RATE } else { rate } as f64;
+        self.acc += elapsed;
+        let mut steps = 0;
+        while self.acc >= dt && steps < 5 {
+            let np = self.net.as_mut().unwrap();
+            if !np.lock.ready() {
+                np.stalled.get_or_insert_with(Instant::now);
+                self.acc = self.acc.min(dt);
+                return;
+            }
+            np.stalled = None;
+            // Our input goes through the wire format too, so every machine
+            // hands YS the same values.
+            let mine = net::player_input(self.input.to_json(0.0, 0));
+            let mine = net::decode(&net::encode(&mine)).unwrap_or(mine);
+            self.input.clear_edges();
+            let tick = np.lock.local(mine.clone());
+            np.client.send(json!({"type": "input", "tick": tick, "input": mine}));
+            let players = np.lock.take();
+            self.acc -= dt;
+            steps += 1;
+            // Turn-based games update only when somebody pressed something.
+            if turns && !players.iter().any(net::has_edge) {
+                continue;
+            }
+            let inp = net::merged_input(if turns { 0.0 } else { dt }, self.game.tick, players);
+            self.tick_once(inp);
+        }
+        if steps == 5 {
+            self.acc = 0.0;
+        }
+    }
+
     fn redraw(&mut self) {
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
@@ -251,13 +351,14 @@ impl App {
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
         w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, &self.game.view, logical, scale, ui);
+        let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
             &view,
             size,
             logical,
             self.game.config.background,
             &self.game.view,
-            self.game.error.as_deref(),
+            self.game.error.as_deref().or(net_problem.as_deref()),
         );
         for p in problems.iter().take(3) {
             eprintln!("draw: {p}");
@@ -313,6 +414,10 @@ impl ApplicationHandler for App {
                         if let (Some(w), ElementState::Pressed, false) = (&self.win, event.state, event.repeat) {
                             set_fullscreen(&w.window, w.window.fullscreen().is_none());
                         }
+                        return;
+                    }
+                    // Pausing or rewinding one machine would break lockstep.
+                    if self.net.is_some() && code == KeyCode::F2 {
                         return;
                     }
                     if self.dev_key(code, event.state, event.repeat) {
@@ -379,7 +484,16 @@ impl ApplicationHandler for App {
 
 /// Recording format (JSON lines): first line {"seed": N, "saves": {...}}, then
 /// one input per update. "saves" holds the save slots the game started with.
-fn read_recording(path: &Path) -> Result<(u64, Saves, VecDeque<Value>)> {
+/// An online game's header also has "net" ({"me": n, "players": n}, what
+/// init saw as env.net), and its inputs are the merged ones, with "players".
+struct Recording {
+    seed: u64,
+    saves: Saves,
+    net: Value,
+    inputs: VecDeque<Value>,
+}
+
+fn read_recording(path: &Path) -> Result<Recording> {
     let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let head: Value = serde_json::from_str(&lines.next().context("empty recording")??)?;
@@ -392,7 +506,8 @@ fn read_recording(path: &Path) -> Result<(u64, Saves, VecDeque<Value>)> {
             inputs.push_back(serde_json::from_str(&l).with_context(|| format!("bad input line: {l}"))?);
         }
     }
-    Ok((seed, saves, inputs))
+    let net = head.get("net").cloned().unwrap_or(Value::Null);
+    Ok(Recording { seed, saves, net, inputs })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -411,14 +526,18 @@ struct Args {
     /// `test`: only run test files whose name contains this.
     filter: Option<String>,
     mute: bool,
+    /// `run --net URL`: play online through the relay at URL.
+    net: Option<String>,
+    players: usize,
+    delay: u64,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]]\n  gay-engine serve [--port N] [--host ADDR] [--token T]\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY };
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
@@ -433,6 +552,9 @@ fn parse_args() -> Result<Args> {
             "--ticks" => a.ticks = Some(val()?.parse()?),
             "--state" => a.state = Some(val()?.into()),
             "--saves" => a.saves = Some(val()?.into()),
+            "--net" => a.net = Some(val()?),
+            "--players" => a.players = val()?.parse()?,
+            "--delay" => a.delay = val()?.parse()?,
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
             other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
@@ -451,10 +573,13 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("bundle") {
         return bundle::run(std::env::args().skip(2));
     }
+    if std::env::args().nth(1).as_deref() == Some("serve") {
+        return net::serve(std::env::args().skip(2));
+    }
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false };
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY };
             return run_window(a);
         }
     }
@@ -473,21 +598,44 @@ fn main() -> Result<()> {
 }
 
 fn run_window(args: Args) -> Result<()> {
-    let (seed, saves, replay) = match (&args.cmd[..], &args.input) {
+    let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
-            let (s, saves, q) = read_recording(p)?;
-            (s, saves, Some(q))
+            let r = read_recording(p)?;
+            (r.seed, r.saves, r.net, Some(r.inputs))
         }
         ("replay", None) => bail!("replay needs a recording file"),
-        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, None),
+        // Online games start from the slots of nobody's disk, so every
+        // machine's init sees the same env.
+        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
-    let game = Game::open(&args.dir, seed, saves)?;
+    let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
+    let mut net_play = None;
+    if let Some(url) = &args.net {
+        if let Some(e) = &game.error {
+            bail!("the game does not load: {e}");
+        }
+        let (client, start, me) = net::join(url, &game.config.title, args.players, args.delay)?;
+        let players = start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
+        let delay = start.get("delay").and_then(Value::as_u64).unwrap_or(args.delay);
+        game.seed = start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
+        game.net = json!({"me": me, "players": players});
+        game.start();
+        let neutral = net::player_input(Input::default().to_json(0.0, 0));
+        println!("[net] go: player {} of {players}, {delay} ticks of input delay", me + 1);
+        net_play = Some(NetPlay { client, lock: net::Lockstep::new(me, players, delay, &neutral), gone: None, stalled: None });
+    }
+    let seed = game.seed;
     println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            writeln!(f, "{}", json!({"seed": seed, "saves": start_saves}))?;
+            let mut head = json!({"seed": seed, "saves": start_saves});
+            if !game.net.is_null() {
+                head["net"] = game.net.clone();
+            }
+            writeln!(f, "{head}")?;
             Some(f)
         }
         None => None,
@@ -509,6 +657,7 @@ fn run_window(args: Args) -> Result<()> {
         dev: Default::default(),
         screen: None,
         cfg_fullscreen: false,
+        net: net_play,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
@@ -518,16 +667,19 @@ fn run_window(args: Args) -> Result<()> {
 
 /// Headless: run the game on recorded (or empty) input and save PNG frames.
 fn shot(args: Args) -> Result<()> {
-    let (seed, mut saves, mut inputs) = match &args.input {
-        Some(p) => read_recording(p)?,
-        None => (args.seed.unwrap_or(1), Saves::default(), VecDeque::new()),
+    let (seed, mut saves, net_env, mut inputs) = match &args.input {
+        Some(p) => {
+            let r = read_recording(p)?;
+            (r.seed, r.saves, r.net, r.inputs)
+        }
+        None => (args.seed.unwrap_or(1), Saves::default(), Value::Null, VecDeque::new()),
     };
     let seed = args.seed.unwrap_or(seed);
     if let Some(d) = &args.saves {
         saves = Saves::memory(Saves::read_dir(d)?);
     }
     let out = args.out.clone().context("shot needs --out FILE.png")?;
-    let mut game = Game::open(&args.dir, seed, saves)?;
+    let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
     let mut audio = Audio::silent();
     let instance = gpu::instance();
     let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
