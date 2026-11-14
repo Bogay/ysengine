@@ -518,7 +518,7 @@ impl App {
                 println!("[reload] scenes");
             }
             if self.game.poll_reload() {
-                println!("[reload] main.ys");
+                println!("[reload] code");
                 self.audio.reload();
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
