@@ -85,7 +85,7 @@ try {
   }
   const relay = params.get('net');
   if (relay && !game.error) {
-    say(`connecting to ${relay}…`);
+    say(`connecting to ${relay.split(/[?#]/)[0]}…`);
     await game.goOnline(relay, {
       players: Number(params.get('players') ?? 2), delay: Number(params.get('delay') ?? 4), say,
     });

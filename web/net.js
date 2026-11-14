@@ -39,6 +39,10 @@ export function roomOf(url) {
 }
 
 /** The `token` query parameter of a relay URL, for relays started with --token. */
+/** A relay URL without its query and fragment: the token and login token go
+ *  in hello, not in the WebSocket request line where hosts and proxies log it. */
+export function withoutQuery(url) { return url.split(/[?#]/)[0]; }
+
 export function tokenOf(url) {
   const q = url.split('?')[1]?.split('#')[0];
   return q?.split('&').find((kv) => kv.startsWith('token='))?.slice(6) ?? null;
@@ -225,11 +229,11 @@ export class NetClient {
 
 /** Join a room and wait until it starts: {client, start, me}. `say` reports progress. */
 export async function join(url, game, players, delay, say = () => {}) {
-  const ws = new WebSocket(url);
+  const ws = new WebSocket(withoutQuery(url));
   const client = new NetClient(ws);
   await new Promise((ok, fail) => {
     ws.addEventListener('open', ok, { once: true });
-    ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${url}`)), { once: true });
+    ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${withoutQuery(url)}`)), { once: true });
   });
   const room = roomOf(url);
   client.send(credentials({ type: 'hello', room, players, delay, game, version: VERSION }, url));
@@ -272,9 +276,9 @@ export function cleanRoom(name) {
 /** Open a socket that never throws: failures arrive as client.closed. */
 function openClient(url) {
   let ws;
-  try { ws = new WebSocket(url); } catch (e) {
+  try { ws = new WebSocket(withoutQuery(url)); } catch (e) {
     const c = new NetClient({ readyState: 3, send() {}, close() {} });
-    c.closed = `could not reach the relay at ${url}: ${e.message}`;
+    c.closed = `could not reach the relay at ${withoutQuery(url)}: ${e.message}`;
     return c;
   }
   const client = new NetClient(ws);

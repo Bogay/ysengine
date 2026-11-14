@@ -323,7 +323,10 @@ GAY_LOGIN=<Bob's token> gay-engine run games/pong --relay ws://localhost:7878
 - **Clients.** The desktop sends the relay URL's `login=` query parameter, or else
   `GAY_LOGIN`. The browser player page takes `?login=`, keeps it in the tab's
   session storage and drops it from the address bar; a relay URL's own `login=`
-  works too.
+  works too. Clients send the login token (and `token`) in `hello`, never in the
+  WebSocket URL, so it stays out of hosts' and proxies' request logs. A client hands
+  its login token to whichever relay it joins, so when one issuer serves several
+  relays, give each relay its own `--jwt-audience` and the token that relay's `aud`.
 - **Cloudflare.** The Worker reads the same keys from its `JWT_KEY` secret (and the
   `JWT_ISSUER`, `JWT_AUDIENCE` variables); see [cloudflare.md](cloudflare.md#accounts-optional).
 - **Testing a relay.** `GAY_RELAY_URL=ws://host:port GAY_JWT_KEY=<its signing key>

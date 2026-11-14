@@ -26,7 +26,7 @@
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
-use ed25519_dalek::{Signer, SigningKey, Verifier as _, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
@@ -147,7 +147,8 @@ impl Key {
 
     fn ed_checks(k: &VerifyingKey, data: &[u8], sig: &[u8]) -> bool {
         let Ok(sig) = ed25519_dalek::Signature::from_slice(sig) else { return false };
-        k.verify(data, &sig).is_ok()
+        // Strict: no small-order keys or non-canonical signatures.
+        k.verify_strict(data, &sig).is_ok()
     }
 }
 
@@ -240,10 +241,14 @@ impl Verifier {
     }
 }
 
-/// A display name as other players see it: no control characters, trimmed,
-/// at most `MAX_NAME` characters.
+/// A display name as other players see it: no control characters (nor the
+/// invisible and text-direction ones that make a name pose as another),
+/// trimmed, at most `MAX_NAME` characters.
 pub fn clean_name(name: &str) -> String {
-    let s: String = name.chars().filter(|c| !c.is_control()).collect();
+    let hidden = |c: char| {
+        c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    };
+    let s: String = name.chars().filter(|&c| !hidden(c)).collect();
     s.trim().chars().take(MAX_NAME).collect::<String>().trim().to_string()
 }
 
@@ -317,6 +322,7 @@ mod tests {
         let long = format!(" A\u{7}{} ", "b".repeat(40));
         let t = issue(&key, &json!({"sub": "x", "name": long, "exp": NOW + 60})).unwrap();
         assert_eq!(v.verify(&t, NOW).unwrap().name, format!("A{}", "b".repeat(31)));
+        assert_eq!(clean_name("\u{202E}nnA\u{200B}"), "nnA");
     }
 
     #[test]
