@@ -191,11 +191,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # data/*.json of a game, joined into {name: data} the way
         # src/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ as scenes.json (see game_scenes).
-        m = re.fullmatch(r'/games/([\w-]+)/(data|scenes|sources)\.json', self.path.split('?')[0])
-        if m and os.path.isdir(os.path.join('games', m.group(1))):
+        # The editor game (editor/, for web/edit.html) is served the same way.
+        m = re.fullmatch(r'/(games/[\w-]+|editor)/(data|scenes|sources)\.json', self.path.split('?')[0])
+        if m and os.path.isdir(m.group(1)):
             try:
                 read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources}[m.group(2)]
-                body = json.dumps(read(os.path.join('games', m.group(1)))).encode()
+                body = json.dumps(read(m.group(1))).encode()
             except (OSError, ValueError) as e:
                 # A bad data file is an error, as it is in the native engine.
                 self.send_error(500, f'{m.group(2)}.json: {e}')

@@ -9,6 +9,10 @@ doc =::
   joints:
   - {id: j, a: a, b: b}
 prefabs =:: {box: {look: {color: '#ff0000', rect: [8, 8]}}}
+kit =::
+  ball: {body: {shape: ball, density: 0.002}, tags: [ball]}
+  crate: {body: {shape: box, size: [26, 26]}, look: {rect: [26, 26], color: '#b07a45'}}
+  stone: {body: {type: fixed, shape: box}, look: {color: '#3a4157'}}
 
 moved =: ed-set("lvl" doc "b" "pos" [60 70])
 added =: ed-add("lvl" doc {"id" "a" "pos" [1 1]})
@@ -39,4 +43,7 @@ painted =: ed-set-color("lvl" doc "b" "#00ff00")
   expect("snap" ed-snap(8 13) 16)
   expect("no snap rounds" ed-snap(nil 13.4) 13)
   expect("nearest" ed-nearest("lvl" doc 52 49 10) "b")
-  expect("nothing near" ed-nearest("lvl" doc 300 300 10) nil))
+  expect("nothing near" ed-nearest("lvl" doc 300 300 10) nil)
+  expect("a bare ball gets a radius and a circle" ed-sized(kit {"prefab" "ball"}) {"prefab" "ball" "body" {"radius" 12} "look" {"circle" 12 "color" "#8fb6ff"}})
+  expect("a sized prefab is left alone" ed-sized(kit {"prefab" "crate"}) {"prefab" "crate"})
+  expect("a box prefab gets a size and a rect, keeping its colour" ed-sized(kit {"prefab" "stone"}) {"prefab" "stone" "body" {"size" [32 32]} "look" {"rect" [32 32]}}))

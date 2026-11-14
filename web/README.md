@@ -10,6 +10,7 @@ scripts/build-web-physics.sh  # needed by games that use physics (tumble, domino
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
+# http://localhost:8000/web/edit.html#tumble is the scene editor (docs/editor.md)
 ```
 
 Chrome and Edge 137+ need nothing special. Other browsers need the page served

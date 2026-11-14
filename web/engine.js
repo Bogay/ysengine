@@ -103,8 +103,9 @@ const SAVE_PREFIX = 'gay-engine:';
 const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null }) {
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
+    this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
     // holding games/, like the desktop's current directory.
     this.rootUrl = rootUrl ?? new URL('../../', gameUrl);
@@ -341,6 +342,7 @@ export class Game {
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
+    if (this.edit) env.edit = this.edit;
     this.physics?.reset();
     this.physicsFx = [];
     this.picks = [];

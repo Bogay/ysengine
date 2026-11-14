@@ -76,6 +76,30 @@ defn ed-merged(prefabs e):
   p =: get(prefabs get(e "prefab")) || {}
   =>: merge-with(\(if((map?(_1) && map?(_2)) merge(_1 _2) _2)) p e)
 
+# What a new entity from prefab needs to show up: a prefab that leaves the
+# size to each entity (tumble's ball: "give each ball its radius") gets a
+# small one, in the body and in a look that matches it, and a colour.
+ED-SHAPES =:: [rect, circle, poly, line, sprite, text, mesh]
+
+defn ed-sized(prefabs e):
+  m =: ed-merged(prefabs e)
+  body =: get(m "body")
+  look =: get(m "look")
+  ball? =: map?(body) && (get(body "shape") == "ball")
+  body-fx =:
+    cond:
+      not(map?(body)): hash-map()
+      (ball? && not(get(body "radius"))): hash-map("radius" 12)
+      (not(ball?) && not(get(body "size"))): hash-map("size" [32 32])
+      else: hash-map()
+  r =: get(body-fx "radius" get(body "radius" 12))
+  sz =: get(body-fx "size" get(body "size" [32 32]))
+  shaped? =: map?(look) && some(\(contains?(look _1)) ED-SHAPES)
+  look-fx =: if(shaped? {} if(ball? {"circle" r} {"rect" sz}))
+  look-fx =: if((map?(look) && get(look "color")) look-fx assoc(look-fx "color" "#8fb6ff"))
+  e =: if(seq(body-fx) assoc(e "body" merge(get(e "body" {}) body-fx)) e)
+  =>: if((seq(look-fx) && (map?(body) || not(shaped?))) assoc(e "look" merge(get(e "look" {}) look-fx)) e)
+
 # The colour an entity's look draws in (its own, else its prefab's).
 defn ed-color(prefabs e):
   look =: get(ed-merged(prefabs e) "look")
