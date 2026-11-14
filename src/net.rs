@@ -23,6 +23,14 @@
 //! type: input          # my input for a tick
 //! tick: 120
 //! input: {keys: {up: true}, ...}
+//! ---
+//! type: hash           # the hash of my state after network tick 120
+//! tick: 120            # (every HASH_EVERY ticks), for the desync check
+//! hash: 2113240371
+//! ---
+//! type: state          # my state after tick 120, sent once when the
+//! tick: 120            # hashes disagree, so each side can show the other's
+//! state: {...}
 //! # relay -> client
 //! ---
 //! type: welcome        # you are player 1 of 2; waiting for the others
@@ -38,6 +46,11 @@
 //! player: 0
 //! tick: 120
 //! input: {...}
+//! ---
+//! type: hash           # another player's hash (and `state`), with their
+//! player: 0            # number, forwarded like an input
+//! tick: 120
+//! hash: 2113240371
 //! ---
 //! type: leave          # a player disconnected; the game cannot go on
 //! player: 0
@@ -111,6 +124,130 @@ pub fn has_edge(p: &Value) -> bool {
         || p.get("pads").and_then(Value::as_array).is_some_and(|ps| {
             ps.iter().any(|pad| pad.get("pressed").and_then(Value::as_object).is_some_and(|m| !m.is_empty()))
         })
+}
+
+//------------------------------------------------------------------- desync
+
+/// How often (in network ticks) the players compare state hashes: once a
+/// second at 60 ticks/s.
+pub const HASH_EVERY: u64 = 60;
+/// How many hashes (and hashed states) to keep while the others' arrive.
+pub const HASHES_KEPT: u64 = 10;
+/// A `state` message bigger than this is not sent (the Cloudflare relay
+/// takes messages up to 1 MiB).
+pub const MAX_STATE_BYTES: usize = 512 * 1024;
+
+/// Two machines that disagree: their states after `tick` hash differently.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Desync {
+    pub tick: u64,
+    pub player: usize,
+    pub mine: i64,
+    pub theirs: i64,
+}
+
+impl std::fmt::Display for Desync {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "out of sync with player {} since tick {} or earlier", self.player + 1, self.tick)
+    }
+}
+
+/// The desync check: our state hashes and the others', compared as they
+/// meet. Pure bookkeeping, so it is tested without a network.
+#[derive(Default)]
+pub struct DesyncCheck {
+    mine: BTreeMap<u64, i64>,
+    theirs: BTreeMap<u64, Vec<(usize, i64)>>,
+    /// The first mismatch; later ones are not reported again.
+    pub found: Option<Desync>,
+}
+
+impl DesyncCheck {
+    /// Whether to hash after running up to network tick `next` (exclusive).
+    pub fn due(next: u64) -> bool {
+        next > 0 && next % HASH_EVERY == 0
+    }
+
+    /// The hashed tick to forget when `tick` is hashed.
+    pub fn forget(tick: u64) -> Option<u64> {
+        tick.checked_sub(HASH_EVERY * HASHES_KEPT)
+    }
+
+    /// Our hash for `tick`. Returns the mismatch if this finds the first one.
+    pub fn mine(&mut self, tick: u64, hash: i64) -> Option<Desync> {
+        self.mine.insert(tick, hash);
+        if let Some(old) = Self::forget(tick) {
+            self.mine = self.mine.split_off(&(old + 1));
+            self.theirs = self.theirs.split_off(&(old + 1));
+        }
+        let theirs = self.theirs.get(&tick).cloned().unwrap_or_default();
+        theirs.into_iter().find_map(|(p, h)| self.compare(tick, p, h))
+    }
+
+    /// Another player's hash for `tick`.
+    pub fn theirs(&mut self, player: usize, tick: u64, hash: i64) -> Option<Desync> {
+        if self.mine.contains_key(&tick) {
+            return self.compare(tick, player, hash);
+        }
+        // Not hashed here yet (they are ahead), or long gone (too old).
+        if self.mine.keys().next().is_none_or(|&first| tick > first) {
+            self.theirs.entry(tick).or_default().push((player, hash));
+        }
+        None
+    }
+
+    fn compare(&mut self, tick: u64, player: usize, theirs: i64) -> Option<Desync> {
+        let mine = *self.mine.get(&tick)?;
+        if mine == theirs || self.found.is_some() {
+            return None;
+        }
+        self.found = Some(Desync { tick, player, mine, theirs });
+        self.found.clone()
+    }
+}
+
+/// Where two states differ, as paths like `ball.x: 1.5 vs 1.5000000000000002`,
+/// at most `max` of them, to say what drifted.
+pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
+    fn walk(a: &Value, b: &Value, path: &str, out: &mut Vec<String>, max: usize) {
+        if out.len() >= max {
+            return;
+        }
+        let at = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+                for k in keys {
+                    match (x.get(k), y.get(k)) {
+                        (Some(p), Some(q)) => walk(p, q, &at(k), out, max),
+                        (p, q) => out.push(format!("{}: {} vs {}", at(k), show(p), show(q))),
+                    }
+                    if out.len() >= max {
+                        return;
+                    }
+                }
+            }
+            (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+                for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                    walk(p, q, &at(&i.to_string()), out, max);
+                }
+            }
+            _ if a == b => {}
+            // A browser cannot tell 2 from 2.0 in JSON, so neither can this.
+            (Value::Number(x), Value::Number(y)) if x.as_f64() == y.as_f64() => {}
+            _ => out.push(format!("{}: {} vs {}", if path.is_empty() { "(the state)" } else { path }, short(a), short(b))),
+        }
+    }
+    fn short(v: &Value) -> String {
+        let s = v.to_string();
+        if s.len() > 60 { format!("{}...", &s[..s.floor_char_boundary(57)]) } else { s }
+    }
+    fn show(v: Option<&Value>) -> String {
+        v.map_or("(missing)".into(), short)
+    }
+    let mut out = Vec::new();
+    walk(a, b, "", &mut out, max);
+    out
 }
 
 //------------------------------------------------------------------ lockstep
@@ -509,6 +646,45 @@ fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desync_check_compares_hashes_as_they_meet() {
+        assert!(!DesyncCheck::due(0) && DesyncCheck::due(HASH_EVERY) && !DesyncCheck::due(HASH_EVERY + 1));
+        let mut c = DesyncCheck::default();
+        // Theirs before ours, then ours: equal, nothing to say.
+        assert_eq!(c.theirs(1, 60, 7), None);
+        assert_eq!(c.mine(60, 7), None);
+        // Ours first, then a different one of theirs: found, once.
+        assert_eq!(c.mine(120, 8), None);
+        let d = c.theirs(1, 120, 9).unwrap();
+        assert_eq!(d, Desync { tick: 120, player: 1, mine: 8, theirs: 9 });
+        assert!(d.to_string().contains("player 2 since tick 120"));
+        assert_eq!(c.theirs(2, 120, 10), None, "only the first mismatch is reported");
+        // A mismatch found when ours arrives last.
+        let mut c = DesyncCheck::default();
+        c.theirs(0, 60, 1);
+        assert_eq!(c.mine(60, 2).map(|d| d.player), Some(0));
+        // Old hashes are forgotten.
+        let mut c = DesyncCheck::default();
+        for i in 1..=20 {
+            c.mine(i * HASH_EVERY, 5);
+        }
+        assert_eq!(c.mine.len() as u64, HASHES_KEPT);
+        assert_eq!(c.theirs(1, HASH_EVERY, 6), None, "too old to compare");
+    }
+
+    #[test]
+    fn state_diff_names_the_paths_that_differ() {
+        let a = json!({"ball": {"x": 1.5, "y": 2}, "score": [1, 2], "mode": "play"});
+        let b = json!({"ball": {"x": 1.5000000000000002, "y": 2}, "score": [1, 3], "extra": true, "mode": "play"});
+        assert_eq!(
+            state_diff(&a, &b, 10),
+            vec!["ball.x: 1.5 vs 1.5000000000000002", "extra: (missing) vs true", "score.1: 2 vs 3"]
+        );
+        assert_eq!(state_diff(&a, &b, 1).len(), 1);
+        assert!(state_diff(&a, &a, 10).is_empty());
+        assert!(state_diff(&json!({"p": 255.0}), &json!({"p": 255}), 10).is_empty());
+    }
 
     #[test]
     fn messages_are_yaml_and_json_is_accepted() {

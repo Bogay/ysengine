@@ -71,6 +71,32 @@ In `update`, use the [det](prelude/det.md) versions (`det-sin`, `det-cos`,
 `det-atan2`, `det-exp`, `det-log`, `det-pow`), which give the same bits
 everywhere. The prelude's own helpers already do.
 
+### Desync check
+
+Once a second (every 60 network ticks) each machine hashes its state and
+sends the hash to the others. If the hashes ever differ, the game has broken
+one of the rules above, and every machine says so over the game: "out of sync
+with player 2 since tick 600 or earlier". The game keeps running, but the
+machines are no longer playing the same game.
+
+To find out why, each machine then sends the others its state as it was at
+that tick:
+
+- **Desktop**: both states are saved in the current directory as
+  `desync-tick600-player1.json` and `desync-tick600-player2.json`, and the
+  terminal lists the first places they differ, such as
+  `ball.x: 0.30000000000000004 vs 0.3 (here vs player 2)`.
+- **Browser**: the console says the same, and `game.desync` holds `mine`
+  and `theirs`.
+
+The hash leaves out `net.me` (env.net, kept in the state as the net prelude
+module does), since that is meant to differ. Keep anything else that differs
+per machine out of the state. The hash is Clojure's `hash` of the state, which
+tells `2` from `2.0` and every last bit of a float, and comes out the same in
+libys and the browser's ys.wasm. The engine's physics world is not hashed
+itself, only what the game keeps from it in the state. The relay forwards `hash` and `state`
+messages like inputs; with a relay from before this check, it is simply off.
+
 ### Recording, replays and tests
 
 `run --net --record FILE` records the merged inputs, with `net` in the header, so
@@ -101,6 +127,14 @@ token: secret          # only for relays started with --token
 type: input            # my input for a tick
 tick: 120
 input: {keys: {up: true}, pressed: {}, ...}
+---
+type: hash             # the hash of my state after network tick 120
+tick: 120              # (every 60 ticks), for the desync check
+hash: 2113240371
+---
+type: state            # my state at tick 120, sent once if the hashes differ
+tick: 120
+state: {...}
 
 # relay -> client
 ---
@@ -117,6 +151,11 @@ type: input            # another player's input
 player: 0
 tick: 120
 input: {...}
+---
+type: hash             # another player's hash (or state), with their number
+player: 0
+tick: 120
+hash: 2113240371
 ---
 type: leave            # a player disconnected
 player: 0
@@ -161,8 +200,6 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
 - **Packet loss.** WebSockets run over TCP, so one lost packet holds up everything
   behind it until it is resent. WebTransport datagrams, with each packet repeating
   the last few inputs, would avoid that stall. That is the planned next transport.
-- **Desync detection.** There is no check yet that the machines still agree. A
-  per-second hash of the state would catch a game that breaks the rules above.
 - **Desktop and browser floats.** Native YS and YS in WebAssembly can differ in
   the last bit of some float results (`sin`, `pow`, ...), so a mixed desktop and
   browser game whose state depends on them can drift apart.
