@@ -1,0 +1,225 @@
+# Tests for 79-ui-lists.ys. Frames run as in tests/ui.ys.
+
+defn ul-frame(ui in widgets):
+  ui-end: widgets(ui-begin(ui in))
+
+defn ul-mouse(x y & flags):
+  =>: hash-map("mouse" merge(hash-map("x" x "y" y) zipmap(flags repeat(true))))
+
+defn ul-with(in m): merge-with(merge in m)
+
+ul-items =:: [a, b, c, d, e]
+
+# A list of five 20px rows at y 0..100 (opts "row" 20), multi-select.
+defn ul-list(sel): fn([u] ui-list(u "l" [0 0 100 100] ul-items sel {"multi" true "row" 20 "drag" true}))
+
+# Click selects one; ctrl-click adds; shift-click selects a range.
+ul-c1 =: ul-frame(ui-new() ul-mouse(10 25 "pressed" "down") ul-list([]))
+ul-c1 =: ul-frame(ul-c1 ul-mouse(10 25 "released") ul-list(ui-value(ul-c1 "l")))
+ul-c2 =: ul-frame(ul-c1 ul-with(ul-mouse(10 65 "pressed" "released") {"keys" {"ctrl" true}}) ul-list(["b"]))
+ul-c3 =: ul-frame(ul-c1 ul-with(ul-mouse(10 85 "pressed" "released") {"keys" {"shift" true}}) ul-list(["b"]))
+ul-c4 =: ul-frame(ul-c2 ul-with(ul-mouse(10 25 "pressed" "released") {"keys" {"ctrl" true}}) ul-list(["b" "d"]))
+
+# Keys: down moves the cursor and selects; shift+down extends; enter activates.
+ul-k0 =: ul-frame(ui-new({"focus" "l"}) {"pressed" {"down" true}} ul-list([]))
+ul-k1 =: ul-frame(ul-k0 {"pressed" {"down" true}} ul-list(["a"]))
+ul-k2 =: ul-frame(ul-k1 {"pressed" {"down" true} "keys" {"shift" true}} ul-list(["b"]))
+ul-k3 =: ul-frame(ul-k2 {"pressed" {"enter" true}} ul-list(["b" "c"]))
+ul-k4 =: ul-frame(ul-k3 {"pressed" {"a" true} "keys" {"ctrl" true}} ul-list(["b" "c"]))
+
+# Right click selects and emits context; double click activates.
+ul-r =: ul-frame(ui-new() hash-map("mouse" {"x" 10 "y" 45} "pressed" {"mouse-right" true}) ul-list(["a"]))
+ul-d1 =: ul-frame(ui-new() ul-mouse(10 5 "pressed" "released") ul-list([]))
+ul-d2 =: ul-frame(ul-d1 merge(ul-mouse(10 5 "pressed" "released") {"dt" 0.1}) ul-list(["a"]))
+ul-d3 =: ul-frame(ul-d1 merge(ul-mouse(10 5 "pressed" "released") {"dt" 1}) ul-list(["a"]))
+
+# Wheel scrolls (5 rows of 20 in a 60px list: up to 40 px).
+defn ul-short(sel): fn([u] ui-list(u "l" [0 0 100 60] ul-items sel {"row" 20}))
+ul-w =: ul-frame(ui-new() hash-map("mouse" {"x" 10 "y" 10 "wheel" 5}) ul-short([]))
+ul-w2 =: ul-frame(ul-w ul-mouse(10 10 "pressed" "released") ul-short([]))
+ul-kend =: ul-frame(ui-new({"focus" "l"}) {"pressed" {"end" true}} ul-short([]))
+
+# Drag from the list onto a drop zone.
+defn ul-dd(u):
+  u =: ui-list(u "l" [0 0 100 100] ul-items ["b" "c"] {"multi" true "row" 20 "drag" true})
+  ui-drop-zone: u "bin" [200 0 50 50]
+ul-g0 =: ul-frame(ui-new() ul-mouse(10 25 "pressed" "down") ul-dd)
+ul-g1 =: ul-frame(ul-g0 ul-mouse(30 40 "down") ul-dd)
+ul-g2 =: ul-frame(ul-g1 ul-mouse(210 10 "down") ul-dd)
+ul-g3 =: ul-frame(ul-g2 ul-mouse(210 10 "released") ul-dd)
+
+# Reorder by dragging onto the same list (it takes drops).
+defn ul-re(u): ui-list(u "l" [0 0 100 100] ul-items ["a"] {"row" 20 "drag" true "drop" true})
+ul-o0 =: ul-frame(ui-new() ul-mouse(10 5 "pressed" "down") ul-re)
+ul-o1 =: ul-frame(ul-o0 ul-mouse(10 50 "down") ul-re)
+ul-o2 =: ul-frame(ul-o1 ul-mouse(10 75 "released") ul-re)
+# A finished drag doesn't come back on a later press (no drop on the bin).
+ul-g4 =: ul-frame(ul-g3 ul-mouse(300 300 "pressed" "down") ul-dd)
+ul-g5 =: ul-frame(ul-g4 ul-mouse(210 10 "released") ul-dd)
+# A drop below the last row lands at the end.
+defn ul-tall(u): ui-list(u "l" [0 0 100 200] ul-items ["a"] {"row" 20 "drag" true "drop" true})
+ul-o3 =: ul-frame(ui-new() ul-mouse(10 5 "pressed" "down") ul-tall)
+ul-o4 =: ul-frame(ul-o3 ul-mouse(10 50 "down") ul-tall)
+ul-o5 =: ul-frame(ul-o4 ul-mouse(10 150 "released") ul-tall)
+
+# Tree.
+ul-nodes =:: [{"id": "root", "children": [{"id": "a"}, {"id": "b", "children": [{"id": "b1"}]}]}, {"id": "z"}]
+defn ul-tree(sel): fn([u] ui-tree(u "t" [0 0 200 200] ul-nodes sel {"row" 20}))
+ul-t0 =: ul-frame(ui-new() ul-mouse(30 65 "pressed" "released") ul-tree([]))
+# The arrow of "b" (depth 1, row 2) closes it without selecting.
+ul-t1 =: ul-frame(ui-new() ul-mouse(20 45 "pressed" "released") ul-tree(["a"]))
+ul-t1b =: ul-frame(ul-t1 {} ul-tree(["a"]))
+# Keys: left on b1 goes to b; left closes b; right opens it; right steps in.
+ul-tk0 =: ul-frame(ul-t0 {"pressed" {"left" true}} ul-tree(["b1"]))
+ul-tk1 =: ul-frame(ul-tk0 {"pressed" {"left" true}} ul-tree(["b"]))
+ul-tk2 =: ul-frame(ul-tk1 {"pressed" {"right" true}} ul-tree(["b"]))
+ul-tk3 =: ul-frame(ul-tk2 {"pressed" {"right" true}} ul-tree(["b"]))
+ul-tc =: ul-frame(ui-new() {} fn([u] ui-tree(u "t" [0 0 200 200] ul-nodes [] {"row" 20 "closed" true})))
+
+# Thumbnails: 3 columns of 50 in 160 px; right / down move by one / a row.
+ul-th =:: [{"id": "r", "color": "#f00"}, {"id": "g", "color": "#0f0"}, {"id": "b"}, {"id": "w", "image": "w"}, {"id": "k"}]
+defn ul-thumbs(sel): fn([u] ui-thumbs(u "g" [0 0 160 200] ul-th sel {"cell" 50 "row" 20}))
+ul-h0 =: ul-frame(ui-new({"focus" "g"}) {"pressed" {"right" true}} ul-thumbs([]))
+ul-h1 =: ul-frame(ul-h0 {"pressed" {"down" true}} ul-thumbs(["r"]))
+ul-h2 =: ul-frame(ui-new() ul-mouse(60 80 "pressed" "released") ul-thumbs([]))
+
+# Context menu: opens on a right click in its area, chooses with a click.
+ul-mi =:: ["Rename", "-", {"label": "Delete", "hint": "Del"}, {"label": "Off", "disabled": true}]
+defn ul-ctx(u):
+  u =: ui-button(u "under" [0 0 300 300] "x")
+  ui-context-menu: u "ctx" [0 0 300 300] ul-mi {"row" 20 "width" 100}
+ul-m0 =: ul-frame(ui-new() hash-map("mouse" {"x" 50 "y" 50} "pressed" {"mouse-right" true}) ul-ctx)
+# Menu at 50,50: rows start at 54; Rename 54..74, separator 74..80, Delete 80..100.
+ul-m1 =: ul-frame(ul-m0 ul-mouse(60 90 "pressed" "released") ul-ctx)
+ul-m2 =: ul-frame(ul-m0 ul-mouse(250 250 "pressed" "released") ul-ctx)
+ul-m3 =: ul-frame(ul-m0 {"pressed" {"down" true}} ul-ctx)
+ul-m4 =: ul-frame(ul-m3 {"pressed" {"down" true}} ul-ctx)
+ul-m5 =: ul-frame(ul-m4 {"pressed" {"enter" true}} ul-ctx)
+ul-m6 =: ul-frame(ul-m0 {"pressed" {"escape" true}} ul-ctx)
+ul-m7 =: ul-frame(ul-m0 ul-mouse(60 65 "pressed" "released") ul-ctx)
+
+# Modal: blocks the button under it, enter in its field chooses 0.
+defn ul-modal(u):
+  u =: ui-button(u "under" [0 0 300 300] "x")
+  ui-modal: u "ask" [50 50 200 120] {"title" "Rename" "field" "box" "buttons" ["OK" "Cancel"] "screen" [300, 300]}
+ul-q0 =: ul-frame(ui-new() {} ul-modal)
+ul-q1 =: ul-frame(ul-q0 ul-mouse(10 10 "pressed" "released") ul-modal)
+ul-q2 =: ul-frame(ul-q0 {"text" "!" "pressed" {"enter" true}} ul-modal)
+ul-q3 =: ul-frame(ul-q0 {"pressed" {"escape" true}} ul-modal)
+# Buttons: 84 wide at the bottom right, OK at x 62..146, y 126..158.
+ul-q4 =: ul-frame(ul-q0 ul-mouse(100 145 "pressed" "released") ul-modal)
+
+# Tooltip after 0.5 s of hovering.
+defn ul-tip(u): ui-tooltip(u "tip" [0 0 50 50] "Hello")
+ul-p0 =: ul-frame(ui-new() merge(ul-mouse(10 10) {"dt" 0.3}) ul-tip)
+ul-p1 =: ul-frame(ul-p0 merge(ul-mouse(10 10) {"dt" 0.3}) ul-tip)
+ul-p2 =: ul-frame(ul-p1 merge(ul-mouse(10 10) {"dt" 0.3}) ul-tip)
+ul-p3 =: ul-frame(ul-p2 merge(ul-mouse(100 10) {"dt" 0.3}) ul-tip)
+
+# Toasts expire.
+ul-to =: ui-toast(ui-new() "Saved" {"time" 1})
+ul-to1 =: ul-frame(ul-to {"dt" 0.5} fn([u] ui-toasts(u 300 300)))
+ul-to2 =: ul-frame(ul-to1 {"dt" 0.6} fn([u] ui-toasts(u 300 300)))
+
+# Shortcuts.
+defn ul-sc(in): ui-shortcuts(nil in ui-shortcut-defaults)
+ul-text-ui =: ul-frame(ui-new({"focus" "name"}) {} fn([u] ui-text-field(u "name" [0 0 100 20] "")))
+
+# Undo.
+ul-doc =:: {"name": "lvl", "entities": [{"id": "a", "pos": [1, 2]}, {"id": "b", "pos": [3, 4]}], "tags": {"x": 1}}
+ul-doc2 =: assoc-in(ul-doc ["entities" 1 "pos"] [5 6])
+ul-doc3 =: assoc(ul-doc2 "tags" dissoc(get(ul-doc2 "tags") "x"))
+ul-h =: undo-new(ul-doc)
+ul-u1 =: undo-do(ul-h ul-doc2 "Move b")
+ul-u2 =: undo-do(ul-u1 ul-doc3 "Untag")
+ul-u3 =: undo-undo(ul-u2)
+ul-u4 =: undo-undo(ul-u3)
+ul-u5 =: undo-redo(ul-u4)
+ul-u6 =: undo-do(ul-u4 assoc(ul-doc "name" "new") "Rename")
+ul-m-a =: undo-do(ul-h assoc-in(ul-doc ["entities" 0 "pos"] [2 2]) "Drag" {"merge" "drag"})
+ul-m-b =: undo-do(ul-m-a assoc-in(ul-doc ["entities" 0 "pos"] [3 3]) "Drag" {"merge" "drag"})
+ul-m-c =: undo-do(undo-seal(ul-m-b) assoc-in(ul-doc ["entities" 0 "pos"] [4 4]) "Drag" {"merge" "drag"})
+ul-lim =: reduce(fn([h i] undo-do(h assoc(ul-doc "n" i) "n")) undo-new(ul-doc {"limit" 3}) range(10))
+ul-sv =: undo-mark-saved(ul-u1)
+
+=>: check(
+  expect("click selects one" ui-value(ul-c1 "l") ["b"])
+  expect("ctrl-click adds" ui-value(ul-c2 "l") ["b" "d"])
+  expect("shift-click selects a range" ui-value(ul-c3 "l") ["b" "c" "d" "e"])
+  expect("ctrl-click removes" ui-value(ul-c4 "l") ["d"])
+  truthy("change event" boolean ui-changed?(ul-c2 "l"))
+  expect("down selects the first" ui-value(ul-k0 "l") ["a"])
+  expect("down moves on" ui-value(ul-k1 "l") ["b"])
+  expect("shift+down extends" ui-value(ul-k2 "l") ["b" "c"])
+  expect("enter activates the cursor" get(ui-event(ul-k3 "l" "activate") "value") "c")
+  expect("ctrl+a selects all" ui-value(ul-k4 "l") ["a" "b" "c" "d" "e"])
+  expect("right click selects" ui-value(ul-r "l") ["c"])
+  expect("right click asks for a menu" get(ui-event(ul-r "l" "context") "value") "c")
+  expect("double click activates" get(ui-event(ul-d2 "l" "activate") "value") "a")
+  expect("slow clicks don't" ui-event(ul-d3 "l" "activate") nil)
+  expect("wheel scrolls to the end" get-in(ul-w ["mem" "l" "scroll"]) 40)
+  expect("clicks land on the scrolled row" ui-value(ul-w2 "l") ["c"])
+  expect("end scrolls the cursor into view" [ui-value(ul-kend "l") get-in(ul-kend ["mem" "l" "scroll"])] [["e"] 40])
+  expect("pressing a selected row keeps the selection" ui-value(ul-g0 "l") ["b" "c"])
+  expect("moving starts a drag" get(ui-dragging(ul-g1) "items") ["b" "c"])
+  expect("the drag shows a label" boolean(some(fn([c] (get(c "text") == "2 items")) get(ul-g2 "overlay"))) true)
+  expect("the zone takes the drop" ui-dropped(ul-g3 "bin") {"from" "l" "items" ["b" "c"] "x" 210 "y" 10})
+  expect("no drag after release" ui-dragging(ui-begin(ul-g3 {})) nil)
+  expect("reorder drop" ui-dropped(ul-o2 "l") {"from" "l" "items" ["a"] "onto" "d" "where" "after" "index" 4})
+  expect("a finished drag stays finished" [ui-dragging(ul-g4) ui-dropped(ul-g5 "bin")] [nil nil])
+  expect("drop below the last row" get(ui-dropped(ul-o5 "l") "index") 5)
+  expect("tree rows" ui-value(ul-t0 "t") ["b1"])
+  expect("arrow closes b" [ui-tree-open?(ul-t1 "t" "b") ui-value(ul-t1 "t")] [false ["a"]])
+  expect("arrow emits toggle" get(ui-event(ul-t1 "t" "toggle") "value") {"id" "b" "open" false})
+  expect("closed b hides b1" count(filter(\(get(_1 "group")) get(ul-t1b "draw"))) 1)
+  expect("left goes to the parent" ui-value(ul-tk0 "t") ["b"])
+  expect("left closes" ui-tree-open?(ul-tk1 "t" "b") false)
+  expect("right opens" ui-tree-open?(ul-tk2 "t" "b") true)
+  expect("right steps in" ui-value(ul-tk3 "t") ["b1"])
+  expect("closed trees start closed" ui-tree-open?(ul-tc "t" "root" false) false)
+  expect("right in a grid" ui-value(ul-h0 "g") ["r"])
+  expect("down in a grid" ui-value(ul-h1 "g") ["w"])
+  expect("click in a grid" ui-value(ul-h2 "g") ["k"])
+  expect("right click opens the menu" ui-menu-open?(ul-m0 "ctx") true)
+  expect("the menu takes the focus" get(ul-m0 "focus") "ctx")
+  expect("click chooses" ui-chosen(ul-m1 "ctx") 2)
+  expect("choosing closes" ui-menu-open?(ul-m1 "ctx") false)
+  expect("the button under it isn't clicked" ui-clicked?(ul-m1 "under") false)
+  expect("click outside closes" [ui-menu-open?(ul-m2 "ctx") ui-chosen(ul-m2 "ctx")] [false nil])
+  expect("down skips the separator" get-in(ul-m4 ["mem" "ctx" "sel"]) 2)
+  expect("enter chooses" ui-chosen(ul-m5 "ctx") 2)
+  expect("escape closes" ui-menu-open?(ul-m6 "ctx") false)
+  expect("first row" ui-chosen(ul-m7 "ctx") 0)
+  expect("the modal takes the focus" get(ul-q0 "focus") "ask/field")
+  expect("the modal blocks clicks" ui-clicked?(ul-q1 "under") false)
+  expect("enter in the field chooses" [ui-chosen(ul-q2 "ask") ui-value(ul-q2 "ask")] [0 "box!"])
+  expect("escape cancels" ui-cancelled?(ul-q3 "ask") true)
+  expect("OK button" ui-chosen(ul-q4 "ask") 0)
+  expect("modal draws on top" [count(get(ul-q0 "draw")) pos?(count(get(ul-q0 "overlay")))] [2 true])
+  expect("no tip yet" count(get(ul-p1 "overlay")) 0)
+  expect("tip after a rest" count(get(ul-p2 "overlay")) 3)
+  expect("tip hides" count(get(ul-p3 "overlay")) 0)
+  expect("toast shows" count(get(ul-to1 "overlay")) 3)
+  expect("toast expires" [count(get(ul-to2 "overlay")) get(ul-to2 "toasts")] [0 []])
+  expect("ctrl+z undoes" ul-sc({"pressed" {"z" true} "keys" {"ctrl" true}}) {"undo" true})
+  expect("ctrl+shift+z redoes" ul-sc({"pressed" {"z" true} "keys" {"ctrl" true "shift" true}}) {"redo" true})
+  expect("meta works for mod" ul-sc({"pressed" {"y" true} "keys" {"meta" true}}) {"redo" true})
+  expect("a quick tap of both keys" ul-sc({"pressed" {"ctrl" true "z" true}}) {"undo" true})
+  expect("plain z is nothing" ul-sc({"pressed" {"z" true}}) {})
+  expect("delete" ul-sc({"pressed" {"delete" true}}) {"delete" true})
+  expect("typing keeps plain keys" ui-shortcuts(ul-text-ui {"pressed" {"delete" true}} ui-shortcut-defaults) {})
+  expect("typing keeps chords" ui-shortcuts(ul-text-ui {"pressed" {"s" true} "keys" {"ctrl" true}} ui-shortcut-defaults) {"save" true})
+  expect("shortcut text" [ui-shortcut-text(ui-shortcut-defaults "redo") ui-shortcut-text(ui-shortcut-defaults "delete") ui-shortcut-text({} "x")] ["Ctrl+Shift+Z" "Delete" ""])
+  expect("undo-do" undo-doc(ul-u1) ul-doc2)
+  expect("undo keeps changes small" get-in(ul-u1 ["past" 0 "changes"]) [{"path" ["entities" 1 "pos" 0] "old" 3 "new" 5} {"path" ["entities" 1 "pos" 1] "old" 4 "new" 6}])
+  expect("undo" undo-doc(ul-u3) ul-doc2)
+  expect("undo restores a removed key" get-in(undo-doc(ul-u3) ["tags" "x"]) 1)
+  expect("undo twice" undo-doc(ul-u4) ul-doc)
+  expect("redo" undo-doc(ul-u5) ul-doc2)
+  expect("labels" [undo-label(ul-u3) undo-redo-label(ul-u3) undo-label(ul-h)] ["Move b" "Untag" ""])
+  expect("a new step clears redo" [undo-can-redo?(ul-u6) undo-can-undo?(ul-u6)] [false true])
+  expect("nothing changed, nothing recorded" undo-do(ul-h ul-doc "Same") ul-h)
+  expect("merge joins steps" [count(get(ul-m-b "past")) undo-doc(undo-undo(ul-m-b))] [1 ul-doc])
+  expect("seal stops merging" count(get(ul-m-c "past")) 2)
+  expect("limit" [count(get(ul-lim "past")) get(undo-doc(undo-undo(undo-undo(undo-undo(ul-lim)))) "n")] [3 6])
+  expect("dirty" [undo-dirty?(ul-u1) undo-dirty?(ul-sv) undo-dirty?(undo-undo(ul-sv)) undo-dirty?(undo-redo(undo-undo(ul-sv)))] [true false true false]))
