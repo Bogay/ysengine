@@ -4,7 +4,8 @@
 # Run and jump with a character body, knock crates around, cross a bridge
 # of hinged planks, and dodge a pendulum.
 # Arrows/WASD: move, space/up: jump, click: drop a crate or ball,
-# right click: blast, R: reset.
+# right click: blast, R: reset. Online (--net), player 1 runs the hero and
+# everyone drops crates.
 
 W =: 640
 H =: 360
@@ -179,17 +180,26 @@ defn click(s in):
     get(in.pressed "mouse-right"): blast-ask(s in)
     else: vector(s nil)
 
+# Every player's clicks, in player order (online, everyone drops crates).
+defn click-into(acc p):
+  s e =: click(first(acc) p)
+  =>: vector(s conj(second(acc) e))
+
+defn clicks(s in): reduce(click-into vector(s []) net-inputs(in))
+
+# Online, player 1 runs the hero and resets; alone, that is you.
 defn play(s in):
+  p =: net-input(in 0)
   s =: flashes(s in)
   s =: assoc(s "boom" max((s.boom - in.dt) 0))
   s kicks =: blast-kicks(s)
-  s move =: hero-move(s in)
-  s extra =: click(s in)
-  =>: apply(fx s remove(nil? concat([move aim(s in) extra] kicks)))
+  s move =: hero-move(s p)
+  s extra =: clicks(s in)
+  =>: apply(fx s remove(nil? concat([move aim(s p)] extra kicks)))
 
 defn update(s in):
   s =: phys-sync(s in)
-  if press?(in "r"): apply(fx fresh(s.seed) level-fx()) play(s in)
+  if press?(net-input(in 0) "r"): apply(fx fresh(s.seed) level-fx()) play(s in)
 
 # --- view
 

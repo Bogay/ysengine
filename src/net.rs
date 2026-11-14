@@ -179,6 +179,8 @@ pub struct DesyncCheck {
     theirs: BTreeMap<u64, Vec<(usize, i64)>>,
     /// The first mismatch; later ones are not reported again.
     pub found: Option<Desync>,
+    /// The last tick whose hash matched another player's.
+    pub matched: Option<u64>,
 }
 
 impl DesyncCheck {
@@ -217,6 +219,9 @@ impl DesyncCheck {
 
     fn compare(&mut self, tick: u64, player: usize, theirs: i64) -> Option<Desync> {
         let mine = *self.mine.get(&tick)?;
+        if mine == theirs {
+            self.matched = self.matched.max(Some(tick));
+        }
         if mine == theirs || self.found.is_some() {
             return None;
         }
@@ -1174,6 +1179,7 @@ mod tests {
         // Theirs before ours, then ours: equal, nothing to say.
         assert_eq!(c.theirs(1, 60, 7), None);
         assert_eq!(c.mine(60, 7), None);
+        assert_eq!(c.matched, Some(60));
         // Ours first, then a different one of theirs: found, once.
         assert_eq!(c.mine(120, 8), None);
         let d = c.theirs(1, 120, 9).unwrap();

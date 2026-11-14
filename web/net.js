@@ -75,7 +75,7 @@ export const HASHES_KEPT = 10;
 export const MAX_STATE_BYTES = 512 * 1024;
 
 export class DesyncCheck {
-  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; }
+  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; this.matched = null; }
   static due(next) { return next > 0 && next % HASH_EVERY === 0; }
   static forget(tick) { const old = tick - HASH_EVERY * HASHES_KEPT; return old >= 0 ? old : null; }
   mine(tick, hash) {
@@ -101,6 +101,7 @@ export class DesyncCheck {
   }
   compare(tick, player, theirs) {
     const mine = this.mineAt.get(tick);
+    if (mine !== undefined && mine === theirs) this.matched = Math.max(this.matched ?? 0, tick);
     if (mine === undefined || mine === theirs || this.found) return null;
     this.found = { tick, player, mine, theirs };
     return this.found;

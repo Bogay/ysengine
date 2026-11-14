@@ -598,6 +598,10 @@ export class Game {
       else if (m.type === 'leave') this.netEnd(`player ${m.player + 1} left the game`);
       else if (m.type === 'error') this.netEnd(`relay: ${m.message}`);
     }
+    if (n.catchUp && !n.confirmed && n.check.matched != null && n.check.matched + n.lock.delay >= n.catchUp) {
+      n.confirmed = true;
+      this.log(`caught up: the state hash matches the others' at tick ${n.check.matched}`);
+    }
     // A dropped connection: try to get our seat back (now, then once a
     // second), playing on with the inputs that are here meanwhile.
     if (!n.gone && n.client.closed) {

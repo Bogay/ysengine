@@ -128,6 +128,8 @@ struct NetPlay {
     /// While we are getting our own seat back over a new connection: since
     /// when, and when to try again.
     reconnect: Option<(Instant, Instant)>,
+    /// After rejoining, the desync check confirmed we match the others.
+    confirmed: bool,
 }
 
 /// How many of our own inputs to keep for sending again (10 s at 60 ticks/s).
@@ -160,6 +162,7 @@ impl NetPlay {
             catch_up: j.resume().unwrap_or(0),
             away: Default::default(),
             reconnect: None,
+            confirmed: false,
             client: j.client,
         }
     }
@@ -630,6 +633,10 @@ impl App {
         // After a player leaves, the ticks whose inputs are all here still
         // run, so every machine sees the same last ticks (one of them may
         // be everybody going back to the lobby).
+        if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.lock.delay >= np.catch_up) {
+            np.confirmed = true;
+            println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
+        }
         if np.gone.is_some() && !np.lock.ready() {
             // A game from the lobby goes back there after a moment.
             let since = *np.gone_at.get_or_insert_with(Instant::now);
