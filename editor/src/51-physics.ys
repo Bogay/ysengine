@@ -10,7 +10,8 @@
 # - Joints tab: the scene's joints. New joint, then click two bodies: they
 #   are joined where the second click was. Drag an anchor (the orange dots)
 #   to move it; it snaps to the body's centre, corners and edge middles.
-# Click a body to select it; click empty space to deselect.
+# Click a body to select it and drag it to move it; click empty space to
+# deselect.
 
 ED-PH-TYPES =:: [dynamic, fixed, kinematic, character]
 ED-PH-SHAPES =:: [box, ball, capsule, poly]
@@ -720,6 +721,7 @@ defn ed-ph-link-click(s r m):
     else: ed-ph-make-joint(s a id ed-to-game(s r m))
 
 defn ed-ph-press(s r m):
+  s =: assoc(s "drag" nil)
   st =: ed-tool-state(s)
   link =: get(st "link")
   h =: when(not(link) ed-ph-handle-at(s r m))
@@ -728,7 +730,13 @@ defn ed-ph-press(s r m):
     link: ed-ph-link-click(s r m)
     h: ed-ph-set(s "drag" hash-map("handle" first(h) "id" s.sel "from" m))
     an: ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1 "from" m)}))
-    else: merge(s {"sel" ed-ph-entity-at(s r m false) "id-draft" nil "tags-draft" nil})
+    else: ed-ph-select(s r m)
+
+# A press on a body (or a marker) selects it, and dragging moves it, as in
+# the Select tool (40-view.ys).
+defn ed-ph-select(s r m):
+  id =: ed-ph-entity-at(s r m false)
+  =>: merge(s {"sel" id "drag" ed-drag-from(s id m ed-to-game(s r m)) "id-draft" nil "tags-draft" nil})
 
 defn ed-physics-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
@@ -737,6 +745,8 @@ defn ed-physics-view-input(s ui r in):
   cond:
     (get(st "drag") && get-in(in ["mouse" "down"])): vector(ed-ph-drag(s r m) [])
     get(st "drag"): vector(ed-ph-set(s "drag" nil) [])
+    (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
+    (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
     not(ed-in-view?(ui r m)): vector(s [])
     get-in(in ["mouse" "pressed"]): vector(ed-ph-press(s r m) [])
     (link && get(link "a")): vector(ed-ph-set(s "link" assoc(link "mouse" m)) [])

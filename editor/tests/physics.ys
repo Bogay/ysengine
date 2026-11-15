@@ -57,11 +57,16 @@ off =: vector((corner.0 + 3) (corner.1 + 2))
 still =: test-step(test-step(on-floor click(off)) hold(off))
 still-a =: test-step(grab-a hold(anchor))
 # Removing the floor's body drops j1, which holds it.
+# Drag a body from inside its collider: it moves (the Select tool's drag).
+body-moved =: test-step(on-floor hold(at([40 215])))
+body-click =: test-step(test-step(on-floor hold(at([30 205]))) up(at([30 205])))
 no-floor =: ed-ph-remove-body(assoc(ph "sel" "floor") "floor")
 rope =: ed-ph-set-kind(ph 0 "rope")
 gone =: ed-ph-del-joint(ed-ph-set(ph "joint" 0) 0)
 
 =>: check(
+  expect("dragging a body moves it" get(ed-entity("level" ed-doc(body-moved) "floor") "pos") [110 210])
+  expect("a click on a body doesn't move it" get(ed-entity("level" ed-doc(body-click) "floor") "pos") [100 200])
   expect("physics is a tool" some(\(_ == "physics") ED-TOOLS) true)
   expect("colliders are drawn" (lines(ph) > lines(s2)) true)
   expect("the panel is the physics panel" boolean(some(\(_ == "Physics") map(\(get(_ "text")) ui-view(on-floor.ui)))) true)
