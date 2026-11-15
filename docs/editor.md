@@ -103,8 +103,13 @@ right panel becomes the tile panel:
 - **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
   cells under the mouse (a stroke is one undo step); with Rect on, drag a
   rectangle and let go to fill it. Painting past an edge grows the grid to
-  reach the cell (up to 1024 cells a side). Past the left or top edge the
-  layer's `x`/`y` move back by the cells added, so nothing else moves.
+  reach the cell (clicks more than 1024 cells out are ignored). Past the
+  left or top edge the layer's `x`/`y` move back by the cells added, so
+  nothing else moves. `scene-draw` follows `x`/`y`, but the tilemap
+  helpers (`tilemap-move`, `tilemap-hit?`, `world-to-cell`) work in the
+  grid's own pixels from 0,0: a game that collides with a moved layer
+  subtracts the layer's `x`/`y` first (or uses **+ left** / **+ top**,
+  which keep `x`/`y` and move the entities instead).
 - **Size in cells**: the grid's width and height. Changing them adds or cuts
   columns at the right and rows at the bottom.
 - **The palette**: the layer's tiles, drawn from the game's own sheet. It
@@ -113,9 +118,9 @@ right panel becomes the tile panel:
   those adds it to the legend with a free character. Erasing writes a
   character the legend maps to `null` (a space, added to the legend when it
   has none).
-- **Rows and columns**: add or remove a row or column at an edge. At the top
-  or the left, the scene's entities move along with the cells, so they stay
-  on the same tiles.
+- **+ / - top, bottom, left, right**: add or remove a row or column at an
+  edge. At the top or the left, the scene's entities move along with the
+  cells, so they stay on the same tiles.
 
 The view shows the layer's grid, the cell under the mouse with the brush on
 it, and the rectangle being dragged. `games/maze` is a scene to try it on.

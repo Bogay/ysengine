@@ -112,9 +112,14 @@ defn ed-tile-paint(layer cells value):
       l3 =: ed-tile-set-cells(r.0 mapv(\(vector((_.0 + d.0) (_.1 + d.1))) cells) r.1)
       =>: if((ed-tile-rows(l3) == ed-tile-rows(layer)) layer l3)
 
-# The most cells a side can grow to by painting (a stray click far away
-# doesn't make a huge grid); cells past it are left alone.
+# How far out (in cells) painting can grow the grid, so a stray click far
+# away doesn't make a huge grid; cells past it are left alone.
 ED-TILE-MAX =: 1024
+
+# Can painting reach cell [cx cy] of a cols x rows grid (growing it if
+# need be)? Cells further than ED-TILE-MAX out are left alone.
+defn ed-tile-reach?(cols rows c):
+  (c.0 > (cols - ED-TILE-MAX)) && (c.1 > (rows - ED-TILE-MAX)) && (c.0 < ED-TILE-MAX) && (c.1 < ED-TILE-MAX)
 
 # Grow the grid so it holds cells (each [cx cy] in the layer's cells now).
 # Past the right or bottom it adds empty columns or rows; past the left or
@@ -125,8 +130,7 @@ defn ed-tile-grow(layer cells):
   grid =: ed-tile-rows(layer)
   cols =: ed-tile-cols(grid)
   rows =: count(grid)
-  ok =: \((_.0 > (cols - ED-TILE-MAX)) && (_.1 > (rows - ED-TILE-MAX)) && (_.0 < ED-TILE-MAX) && (_.1 < ED-TILE-MAX))
-  cs =: filter(ok cells)
+  cs =: filter(partial(ed-tile-reach? cols rows) cells)
   left =: max(0 (0 - reduce(min 0 map(first cs))))
   top =: max(0 (0 - reduce(min 0 map(second cs))))
   w =: max(cols reduce(max 0 map(\(_.0 + 1) cs))) + left
@@ -470,7 +474,7 @@ defn ed-tiles-overlay(s r):
       grid =: ed-tile-rows(layer)
       v =: ed-tiles-value(st)
       inside =: hover && (hover.0 >= 0) && (hover.1 >= 0) && (hover.0 < ed-tile-cols(grid)) && (hover.1 < count(grid))
-      grows =: hover && v && (first(ed-tile-grow(layer vector(hover))) != layer)
+      grows =: hover && v && ed-tile-reach?(ed-tile-cols(grid) count(grid) hover)
       on =: inside || grows
       cell =: if(on ed-tiles-screen-rect(s r layer hover hover) nil)
       brush =: if((cell && v && not(from)) vector(assoc(ed-tiles-swatch(layer v cell.0 cell.1 cell.2) "color" "#ffffffa0")) [])
