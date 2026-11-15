@@ -42,7 +42,7 @@ typed-f =: test-step(test-step(in-code {"pressed" ["f"] "text" "f"}) {"pressed" 
   expect("ctrl+s writes the code" map(\(vector(get(_ "path") get(_ "text"))) fs-of(save.1 "write")) [["main.ys" texts.v2]])
   expect("and not the scene" count(fs-of(save.1 "write")) 1)
   expect("clean once saved" ed-code-dirty?(get-in(saved ["tools" "code"])) false)
-  expect("a paused game restarts with the new code" map(\(get(_ "game")) saved-u.1) ["restart" "step"])
+  expect("a paused game restarts with the new code" keep(\(get(_ "game")) saved-u.1) ["restart" "step"])
   expect("no switching away from unsaved code" switch.1 [])
   expect("the game's error is kept for the panel" get-in(err ["tools" "code" "err"]) "main.ys line 2 - oops")
   expect("the view gets the top" (lay.view.3 < ed-layout(1200 720).view.3) true)
