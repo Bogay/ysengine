@@ -26,7 +26,35 @@ fn main() {
     let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
     fs::write(dest, out).unwrap();
 
+    prelude_docs(&files);
     editor_files();
+}
+
+/// For `gay-engine doc`: each prelude module's file name, source and user
+/// guide (`docs/prelude/<name>.md`, if there is one), in file-name order.
+fn prelude_docs(files: &[std::path::PathBuf]) {
+    let root = std::path::PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let guides = root.join("docs/prelude");
+    println!("cargo:rerun-if-changed={}", guides.display());
+    let mut out = String::from("&[\n");
+    for f in files {
+        let file = f.file_name().unwrap().to_str().unwrap();
+        let stem = file.trim_end_matches(".ys");
+        let name = stem.split_once('-').map_or(stem, |(n, rest)| if n.chars().all(|c| c.is_ascii_digit()) { rest } else { stem });
+        let guide = guides.join(format!("{name}.md"));
+        println!("cargo:rerun-if-changed={}", guide.display());
+        let guide = if guide.exists() {
+            format!("Some(include_str!({:?}))", guide.display().to_string())
+        } else {
+            "None".to_string()
+        };
+        out.push_str(&format!(
+            "    ({file:?}, include_str!({:?}), {guide}),\n",
+            root.join(f).display().to_string()
+        ));
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_docs.rs"), out).unwrap();
 }
 
 /// `&[("main.ys", include_bytes!(...).as_slice()), ("src/10-doc.ys", ...), ...]`.

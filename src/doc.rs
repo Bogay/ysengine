@@ -1,0 +1,1324 @@
+//! `gay-engine doc`: a static HTML reference, in the spirit of rustdoc, built
+//! from the comments in YAMLScript source.
+//!
+//! YS drops comments when it parses, so this reads the text itself. The
+//! convention is the one the prelude already follows:
+//!
+//! - The `#` lines directly above a top-level `defn`, `defn-`, `defmacro`,
+//!   `def`, `defshader` or `name =:` (no blank line between) document it.
+//!   Undocumented one-liners that directly follow another definition share
+//!   its entry (`ease-in-sine`, `ease-out-sine`, ...).
+//! - The first comment block in a file, when a blank line follows it, is the
+//!   module's doc. A first line like `# ---- sprite: what it does ----` gives
+//!   the module's one-line summary.
+//! - A standalone block that starts with `# ---` (three or more dashes) opens
+//!   a section; the definitions after it are listed under it.
+//! - In doc text, lines indented by two or more spaces are code examples,
+//!   `backticks` mark inline code, and names of documented definitions
+//!   (`anim-frame`, `hit?`, `fx(...)`) become links.
+//! - Names with `-impl-` in them and `defn-` functions are internal: left out
+//!   unless `--private` is given.
+//!
+//! The prelude modules (and their guides in `docs/prelude/`) are built into
+//! the binary; games are read from their folders (`main.ys`, `src/*.ys`).
+
+use anyhow::{bail, Context, Result};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+/// (file name, source, guide) for each prelude module, in file-name order.
+const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
+
+const USAGE: &str = "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
+  Writes an HTML reference for the prelude and the given games (default: out/doc).
+  --private      include internal definitions (-impl- names, defn-)
+  --no-prelude   only the given games
+  --missing      list the public definitions that have no doc comment";
+
+pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
+    let mut dirs = vec![];
+    let mut out = PathBuf::from("out/doc");
+    let mut private = false;
+    let mut prelude = true;
+    let mut missing = false;
+    let mut it = args;
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = it.next().context(USAGE)?.into(),
+            "--private" => private = true,
+            "--no-prelude" => prelude = false,
+            "--missing" => missing = true,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            s if s.starts_with('-') => bail!("unknown argument {s}\n{USAGE}"),
+            _ => dirs.push(PathBuf::from(a)),
+        }
+    }
+    let mut pkgs = vec![];
+    if prelude {
+        pkgs.push(prelude_package());
+    }
+    for d in &dirs {
+        let mut p = game_package(d)?;
+        // Two folders with the same name (or a game called "prelude") would
+        // write over each other's pages.
+        let base = p.name.clone();
+        let mut n = 2;
+        while pkgs.iter().any(|q: &Package| q.name == p.name) {
+            p.name = format!("{base}-{n}");
+            n += 1;
+        }
+        pkgs.push(p);
+    }
+    if pkgs.is_empty() {
+        bail!("nothing to document\n{USAGE}");
+    }
+    let site = Site::new(pkgs, private);
+    let files = site.render();
+    for (path, text) in &files {
+        let p = out.join(path);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        }
+        std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
+    }
+    let (items, undoc) = site.counts();
+    println!(
+        "doc: {} packages, {} definitions ({} without docs) -> {}",
+        site.pkgs.len(),
+        items,
+        undoc.len(),
+        out.join("index.html").display()
+    );
+    if missing {
+        for (pkg, file, line, name) in &undoc {
+            println!("  {pkg}: {file}:{line}: {name}");
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- model
+
+#[derive(Debug)]
+pub struct Package {
+    /// Url slug and display name: "prelude" or the game folder's name.
+    pub name: String,
+    pub modules: Vec<Module>,
+}
+
+#[derive(Debug, Default)]
+pub struct Module {
+    /// Url slug: "sprite" for 70-sprite.ys, "main", "10-doc" for src/10-doc.ys.
+    pub key: String,
+    /// Path to show: "src/prelude/70-sprite.ys", "games/snake/main.ys".
+    pub file: String,
+    /// One line: from the `# ---- name: summary ----` header, or the doc's first sentence.
+    pub summary: String,
+    pub doc: Vec<String>,
+    pub sections: Vec<Section>,
+    pub source: String,
+    pub guide: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct Section {
+    pub title: Option<String>,
+    pub doc: Vec<String>,
+    pub groups: Vec<Group>,
+}
+
+/// One entry: a doc comment and the definitions it covers.
+#[derive(Debug, Default)]
+pub struct Group {
+    pub doc: Vec<String>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub name: String,
+    /// "fn", "macro", "value" or "shader".
+    pub kind: &'static str,
+    /// What to show as the signature(s): one per arity.
+    pub sigs: Vec<String>,
+    /// 1-based line of the definition.
+    pub line: usize,
+    pub private: bool,
+}
+
+fn prelude_package() -> Package {
+    let modules = PRELUDE_DOCS
+        .iter()
+        .map(|(file, src, guide)| {
+            let stem = file.trim_end_matches(".ys");
+            let key = match stem.split_once('-') {
+                Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
+                _ => stem,
+            };
+            let mut m = parse_module(key, &format!("src/prelude/{file}"), src);
+            m.guide = guide.map(str::to_string);
+            m
+        })
+        .collect();
+    Package { name: "prelude".into(), modules }
+}
+
+fn game_package(dir: &Path) -> Result<Package> {
+    let main = dir.join("main.ys");
+    let text = std::fs::read_to_string(&main).with_context(|| format!("reading {}", main.display()))?;
+    let name = dir
+        .canonicalize()
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| dir.display().to_string());
+    let shown = |f: &Path| f.display().to_string().trim_start_matches("./").to_string();
+    let mut modules = vec![parse_module("main", &shown(&main), &text)];
+    if let Ok(rd) = std::fs::read_dir(dir.join("src")) {
+        let mut files: Vec<PathBuf> =
+            rd.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|x| x == "ys")).collect();
+        files.sort();
+        for f in files {
+            let text = std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
+            let key = f.file_stem().unwrap().to_string_lossy().into_owned();
+            let key = if key == "main" { "src-main".to_string() } else { key };
+            modules.push(parse_module(&key, &shown(&f), &text));
+        }
+    }
+    Ok(Package { name, modules })
+}
+
+// ---------------------------------------------------------------- parsing
+
+/// The text of a comment line: `# foo` -> "foo", `#` -> "".
+fn comment_text(line: &str) -> String {
+    let t = line.strip_prefix('#').unwrap_or(line);
+    t.strip_prefix(' ').unwrap_or(t).trim_end().to_string()
+}
+
+/// `--- effects: return them ...` -> (title, rest of the line as prose).
+fn section_header(text: &str) -> Option<(String, Option<String>)> {
+    let t = text.strip_prefix("---")?.trim_start_matches('-').trim();
+    let t = t.trim_end_matches('-').trim();
+    if t.is_empty() {
+        return None;
+    }
+    Some(match t.split_once(": ") {
+        Some((a, b)) if a.len() <= 40 => (a.trim().to_string(), Some(b.trim().to_string())),
+        _ => (t.to_string(), None),
+    })
+}
+
+fn is_symbol_char(c: char) -> bool {
+    c.is_alphanumeric() || "-_?!*+<>=/.'&$%".contains(c)
+}
+
+/// The text from `open` (an opening bracket at s[0]) to its match, inclusive.
+fn balanced(s: &str) -> Option<&str> {
+    let (open, close) = match s.chars().next()? {
+        '(' => ('(', ')'),
+        '[' => ('[', ']'),
+        _ => return None,
+    };
+    let mut depth = 0;
+    let mut quote: Option<char> = None;
+    for (i, c) in s.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            c if c == open => depth += 1,
+            c if c == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&s[..=i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A short one-line value worth showing next to its name.
+fn short_value(v: &str) -> Option<&str> {
+    let v = v.trim();
+    (!v.is_empty() && v.len() <= 60).then_some(v)
+}
+
+/// Parse a top-level line that defines something. The bool is true for a
+/// multi-arity `defn name:` whose signatures are on the following lines.
+fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
+    let item = |name: &str, kind, sigs: Vec<String>, private| Item { name: name.to_string(), kind, sigs, line: lineno, private };
+    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("def ", "value")] {
+        let Some(rest) = line.strip_prefix(kw) else { continue };
+        let rest = rest.trim_start();
+        let end = rest.find(|c: char| !is_symbol_char(c) || c == ':').unwrap_or(rest.len());
+        let name = &rest[..end];
+        if name.is_empty() {
+            return None;
+        }
+        let after = rest[end..].trim_start();
+        let private = kw == "defn- " || name.contains("-impl-");
+        let shown_kw = kw.trim_end();
+        if let Some(args) = balanced(after) {
+            let sep = if args.starts_with('[') { " " } else { "" };
+            return Some((item(name, kind, vec![format!("{shown_kw} {name}{sep}{args}")], private), false));
+        }
+        if kind == "value" {
+            let v = after.trim_start_matches(':');
+            let sig = match short_value(v) {
+                Some(v) if after.starts_with(": ") => format!("def {name}: {v}"),
+                _ => format!("def {name}"),
+            };
+            return Some((item(name, kind, vec![sig], private), false));
+        }
+        // `defn name:` with the arities on the next lines.
+        let multi = after.trim_end().trim_end_matches(':').is_empty();
+        return Some((item(name, kind, if multi { vec![] } else { vec![format!("{shown_kw} {name}")] }, private), multi));
+    }
+    // NAME =: value / NAME =:: block
+    let (name, rest) = line.split_once(" =:")?;
+    if name.is_empty() || !name.chars().all(is_symbol_char) {
+        return None;
+    }
+    let sig = match rest.strip_prefix(' ').and_then(short_value) {
+        Some(v) => format!("{name} =: {v}"),
+        None => name.to_string(),
+    };
+    Some((item(name, "value", vec![sig], name.contains("-impl-")), false))
+}
+
+pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
+    let mut m = Module { key: key.into(), file: file.into(), source: src.into(), ..Default::default() };
+    m.sections.push(Section::default());
+    let lines: Vec<&str> = src.lines().collect();
+    let mut block: Vec<String> = vec![];
+    let mut seen_def = false;
+    let mut seen_block = false;
+    // Set while the previous line was a one-line definition (for grouping)
+    // or the head of a multi-arity defn (for its signatures).
+    let mut prev_head = false;
+    let mut multi = false;
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with('#') {
+            block.push(comment_text(line));
+            prev_head = false;
+            continue;
+        }
+        if line.trim().is_empty() {
+            if !block.is_empty() {
+                standalone_block(&mut m, std::mem::take(&mut block), !seen_def && !seen_block);
+                seen_block = true;
+            }
+            prev_head = false;
+            multi = false;
+            continue;
+        }
+        if line.starts_with(char::is_whitespace) {
+            // A body line. Collect `(args):` arities of a multi-arity defn.
+            let t = line.trim_start();
+            if multi && line.len() - t.len() == 2 && t.starts_with('(') {
+                if let Some(args) = balanced(t) {
+                    let g = m.sections.last_mut().unwrap().groups.last_mut().unwrap();
+                    let it = g.items.last_mut().unwrap();
+                    it.sigs.push(format!("defn {}{args}", it.name));
+                }
+            }
+            block.clear();
+            prev_head = false;
+            continue;
+        }
+        let Some((item, is_multi)) = parse_head(line, i + 1) else {
+            block.clear();
+            prev_head = false;
+            multi = false;
+            continue;
+        };
+        // A doc block may start with a section header. At the top of the
+        // file the whole block is the module doc.
+        let headed = block.first().is_some_and(|l| section_header(l).is_some());
+        if headed && !seen_def && !seen_block {
+            standalone_block(&mut m, std::mem::take(&mut block), true);
+        } else if headed {
+            let rest = block.split_off(1);
+            standalone_block(&mut m, std::mem::take(&mut block), false);
+            block = rest;
+        }
+        seen_def = true;
+        seen_block = true;
+        let sec = m.sections.last_mut().unwrap();
+        let join = block.is_empty() && prev_head && !sec.groups.is_empty();
+        if join {
+            sec.groups.last_mut().unwrap().items.push(item);
+        } else {
+            sec.groups.push(Group { doc: std::mem::take(&mut block), items: vec![item] });
+        }
+        block.clear();
+        multi = is_multi;
+        prev_head = !is_multi;
+    }
+    if !block.is_empty() {
+        standalone_block(&mut m, block, !seen_def && !seen_block);
+    }
+    m.sections.retain(|s| s.title.is_some() || !s.groups.is_empty());
+    if m.summary.is_empty() {
+        m.summary = first_sentence(&m.doc);
+    }
+    m
+}
+
+/// A comment block with a blank line after it: the module doc (`first`), a
+/// section header, or a loose note (left out).
+fn standalone_block(m: &mut Module, mut block: Vec<String>, first: bool) {
+    while block.first().is_some_and(|l| l.is_empty()) {
+        block.remove(0);
+    }
+    while block.last().is_some_and(|l| l.is_empty()) {
+        block.pop();
+    }
+    let Some(head) = block.first().cloned() else { return };
+    if first {
+        if let Some((title, rest)) = section_header(&head) {
+            // The guide is linked from the page, so drop "(see docs/prelude/x.md)".
+            let mut sum = rest.unwrap_or(title);
+            if let Some(i) = sum.find(" (see docs/").or_else(|| sum.find(" (docs/")) {
+                if sum.ends_with(')') {
+                    sum.truncate(i);
+                }
+            }
+            m.summary = sum;
+            block.remove(0);
+            while block.first().is_some_and(|l| l.is_empty()) {
+                block.remove(0);
+            }
+        }
+        m.doc = block;
+        return;
+    }
+    if let Some((title, rest)) = section_header(&head) {
+        let mut doc: Vec<String> = rest.into_iter().collect();
+        doc.extend(block.into_iter().skip(1));
+        m.sections.push(Section { title: Some(title), doc, groups: vec![] });
+    }
+}
+
+/// The first sentence of a doc (for summaries in lists).
+fn first_sentence(doc: &[String]) -> String {
+    let mut s = String::new();
+    for l in doc {
+        if l.is_empty() || l.starts_with("  ") {
+            break;
+        }
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str(l.trim());
+    }
+    let bytes = s.as_bytes();
+    for (i, c) in s.char_indices() {
+        if c == '.' && (i + 1 == s.len() || bytes[i + 1] == b' ') && !s[..i].ends_with("e.g") && !s[..i].ends_with("i.e") {
+            return s[..=i].to_string();
+        }
+    }
+    s
+}
+
+// ---------------------------------------------------------------- site
+
+pub struct Site {
+    pub pkgs: Vec<Package>,
+    private: bool,
+    /// name -> (package, module key) for each package; games also see the prelude.
+    names: Vec<HashMap<String, (usize, usize)>>,
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// An HTML id for a name: `hit?` -> `hit_3F`.
+fn anchor(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            s.push(c);
+        } else {
+            let _ = write!(s, "_{:02X}", c as u32);
+        }
+    }
+    s
+}
+
+impl Site {
+    pub fn new(pkgs: Vec<Package>, private: bool) -> Site {
+        let prelude = pkgs.iter().position(|p| p.name == "prelude");
+        let own = |pi: usize| {
+            let mut h = HashMap::new();
+            for (mi, m) in pkgs[pi].modules.iter().enumerate() {
+                for s in &m.sections {
+                    for g in &s.groups {
+                        for it in &g.items {
+                            if private || !it.private {
+                                h.entry(it.name.clone()).or_insert((pi, mi));
+                            }
+                        }
+                    }
+                }
+            }
+            h
+        };
+        let mut names = vec![];
+        for pi in 0..pkgs.len() {
+            let mut h = own(pi);
+            if let Some(p) = prelude.filter(|&p| p != pi) {
+                for (k, v) in own(p) {
+                    h.entry(k).or_insert(v);
+                }
+            }
+            names.push(h);
+        }
+        Site { pkgs, private, names }
+    }
+
+    fn shown(&self, it: &Item) -> bool {
+        self.private || !it.private
+    }
+
+    /// (number of definitions shown, the undocumented ones as (package, file, line, name)).
+    pub fn counts(&self) -> (usize, Vec<(String, String, usize, String)>) {
+        let mut n = 0;
+        let mut undoc = vec![];
+        for p in &self.pkgs {
+            for m in &p.modules {
+                for s in &m.sections {
+                    for g in &s.groups {
+                        for it in g.items.iter().filter(|it| self.shown(it)) {
+                            n += 1;
+                            if g.doc.is_empty() {
+                                undoc.push((p.name.clone(), m.file.clone(), it.line, it.name.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (n, undoc)
+    }
+
+    fn url(&self, pi: usize, mi: usize) -> String {
+        format!("{}/{}.html", self.pkgs[pi].name, self.pkgs[pi].modules[mi].key)
+    }
+
+    /// Link target (relative to the site root) for a name used in package pi.
+    fn resolve(&self, pi: usize, name: &str) -> Option<String> {
+        let (p, m) = *self.names[pi].get(name)?;
+        Some(format!("{}#{}", self.url(p, m), anchor(name)))
+    }
+
+    /// Escape text and turn names of definitions into links: names that look
+    /// like code (with a `-`, `?` or `!`, or called with `(`), and, when
+    /// `code` is true, a text that is just one name (`` `fx` ``).
+    fn linkify(&self, pi: usize, root: &str, text: &str, code: bool) -> String {
+        let mut out = String::new();
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let (start, c) = chars[i];
+            if !is_symbol_char(c) || "'&$%.".contains(c) {
+                out.push_str(&esc(&c.to_string()));
+                i += 1;
+                continue;
+            }
+            let mut j = i;
+            while j < chars.len() && is_symbol_char(chars[j].1) {
+                j += 1;
+            }
+            let end = if j < chars.len() { chars[j].0 } else { text.len() };
+            let mut word = &text[start..end];
+            // Trailing punctuation is not part of the name.
+            let trimmed = word.trim_end_matches(['.', ',', ';', '\'']);
+            let tail = &word[trimmed.len()..];
+            word = trimmed;
+            let called = text[end..].starts_with('(') && tail.is_empty();
+            let looks = (code && word == text.trim()) || called || word.contains(['-', '?', '!']);
+            let prev_dot = start > 0 && text[..start].ends_with('.');
+            match self.resolve(pi, word).filter(|_| looks && !prev_dot && !word.is_empty()) {
+                Some(url) => {
+                    let _ = write!(out, "<a class=\"n\" href=\"{root}{url}\">{}</a>", esc(word));
+                }
+                None => out.push_str(&esc(word)),
+            }
+            out.push_str(&esc(tail));
+            i = j;
+        }
+        out
+    }
+
+    /// Inline text: `code` spans and links.
+    fn inline(&self, pi: usize, root: &str, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(a) = rest.find('`') {
+            let Some(b) = rest[a + 1..].find('`') else { break };
+            out.push_str(&self.linkify(pi, root, &rest[..a], false));
+            let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
+            rest = &rest[a + 2 + b..];
+        }
+        out.push_str(&self.linkify(pi, root, rest, false));
+        out
+    }
+
+    /// Doc comment lines to HTML: paragraphs, and code for lines indented
+    /// by two or more spaces.
+    fn doc_html(&self, pi: usize, root: &str, doc: &[String]) -> String {
+        let mut out = String::new();
+        let mut para: Vec<&str> = vec![];
+        let mut code: Vec<&str> = vec![];
+        let flush_para = |out: &mut String, para: &mut Vec<&str>| {
+            if !para.is_empty() {
+                let _ = write!(out, "<p>{}</p>", self.inline(pi, root, &para.join(" ")));
+                para.clear();
+            }
+        };
+        let flush_code = |out: &mut String, code: &mut Vec<&str>| {
+            if !code.is_empty() {
+                let indent = code.iter().map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+                let body: Vec<String> = code.iter().map(|l| self.linkify(pi, root, &l[indent..], true)).collect();
+                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", body.join("\n"));
+                code.clear();
+            }
+        };
+        for l in doc {
+            if l.starts_with("  ") {
+                flush_para(&mut out, &mut para);
+                code.push(l);
+            } else if l.trim().is_empty() {
+                flush_para(&mut out, &mut para);
+                flush_code(&mut out, &mut code);
+            } else {
+                flush_code(&mut out, &mut code);
+                para.push(l.trim());
+            }
+        }
+        flush_para(&mut out, &mut para);
+        flush_code(&mut out, &mut code);
+        out
+    }
+
+    fn page(&self, root: &str, title: &str, sidebar: &str, body: &str) -> String {
+        format!(
+            r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title><link rel="stylesheet" href="{root}style.css"></head>
+<body data-root="{root}">
+<header><a class="brand" href="{root}index.html">GAY Engine docs</a>
+<input id="search" type="search" placeholder="Search (press / )" autocomplete="off" spellcheck="false">
+<a class="all" href="{root}all.html">All items</a></header>
+<div class="wrap"><nav class="side">{sidebar}</nav>
+<main id="main">{body}</main><main id="results" hidden></main></div>
+<script src="{root}search-index.js"></script><script src="{root}search.js"></script>
+</body></html>
+"#,
+            title = esc(title)
+        )
+    }
+
+    fn package_sidebar(&self, pi: usize, root: &str, current: Option<usize>) -> String {
+        let p = &self.pkgs[pi];
+        let mut s = format!("<h3><a href=\"{root}{}/index.html\">{}</a></h3><ul>", p.name, esc(&p.name));
+        for (mi, m) in p.modules.iter().enumerate() {
+            let cls = if current == Some(mi) { " class=\"cur\"" } else { "" };
+            let _ = write!(s, "<li{cls}><a href=\"{root}{}\">{}</a></li>", self.url(pi, mi), esc(&m.key));
+        }
+        s.push_str("</ul>");
+        s
+    }
+
+    fn render_module(&self, pi: usize, mi: usize) -> String {
+        let root = "../";
+        let p = &self.pkgs[pi];
+        let m = &p.modules[mi];
+        let src = format!("src/{}.html", m.key);
+        let mut b = format!(
+            "<div class=\"crumbs\"><a href=\"index.html\">{pkg}</a> :: </div><h1>Module <span class=\"mod\">{key}</span></h1>\
+             <div class=\"meta\"><a href=\"{src}\">{file}</a>",
+            pkg = esc(&p.name),
+            key = esc(&m.key),
+            file = esc(&m.file)
+        );
+        if m.guide.is_some() {
+            let _ = write!(b, " · <a href=\"{}-guide.html\">Guide</a>", m.key);
+        }
+        b.push_str("</div>");
+        if !m.summary.is_empty() && m.summary != first_sentence(&m.doc) {
+            let _ = write!(b, "<p class=\"summary\">{}</p>", self.inline(pi, root, &m.summary));
+        }
+        b.push_str(&self.doc_html(pi, root, &m.doc));
+
+        // Contents: a summary table per section.
+        let mut side = String::new();
+        let mut table = String::new();
+        for s in &m.sections {
+            let rows: Vec<String> = s
+                .groups
+                .iter()
+                .flat_map(|g| {
+                    let sum = first_sentence(&g.doc);
+                    g.items.iter().filter(|it| self.shown(it)).map(move |it| (it, sum.clone()))
+                })
+                .map(|(it, sum)| {
+                    format!(
+                        "<tr><td><a class=\"{k}\" href=\"#{a}\">{n}</a></td><td>{s}</td></tr>",
+                        k = it.kind,
+                        a = anchor(&it.name),
+                        n = esc(&it.name),
+                        s = self.inline(pi, root, &sum)
+                    )
+                })
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            if let Some(t) = &s.title {
+                let _ = write!(table, "<tr class=\"sec\"><th colspan=\"2\">{}</th></tr>", esc(t));
+            }
+            table.push_str(&rows.concat());
+        }
+        if !table.is_empty() {
+            let _ = write!(b, "<h2 id=\"contents\">Contents</h2><table class=\"items\">{table}</table>");
+        }
+
+        // Details.
+        for (si, s) in m.sections.iter().enumerate() {
+            let groups: Vec<&Group> = s.groups.iter().filter(|g| g.items.iter().any(|it| self.shown(it))).collect();
+            if groups.is_empty() {
+                continue;
+            }
+            if let Some(t) = &s.title {
+                let _ = write!(b, "<h2 class=\"section\" id=\"s{si}\">{}</h2>", esc(t));
+                b.push_str(&self.doc_html(pi, root, &s.doc));
+                let _ = write!(side, "<h4>{}</h4>", esc(t));
+            } else if si == 0 && m.sections.len() > 1 {
+                let _ = write!(b, "<h2 class=\"section\" id=\"s{si}\">Definitions</h2>");
+            }
+            side.push_str("<ul>");
+            for g in groups {
+                b.push_str("<div class=\"item\">");
+                for it in g.items.iter().filter(|it| self.shown(it)) {
+                    let _ = write!(side, "<li><a href=\"#{}\">{}</a></li>", anchor(&it.name), esc(&it.name));
+                    let mut sigs = it.sigs.clone();
+                    if sigs.is_empty() {
+                        sigs.push(format!("defn {}", it.name));
+                    }
+                    for (k, sig) in sigs.iter().enumerate() {
+                        let id = if k == 0 { format!(" id=\"{}\"", anchor(&it.name)) } else { String::new() };
+                        let src_link = if k == 0 {
+                            format!("<a class=\"src\" href=\"{src}#L{}\">source</a>", it.line)
+                        } else {
+                            String::new()
+                        };
+                        let priv_tag = if it.private { "<span class=\"tag\">internal</span>" } else { "" };
+                        let _ = write!(
+                            b,
+                            "<div class=\"sig\"{id}>{src_link}<code>{}</code>{priv_tag}</div>",
+                            self.sig_html(&it.name, sig, it.kind)
+                        );
+                    }
+                }
+                if g.doc.is_empty() {
+                    b.push_str("<div class=\"doc none\">No doc comment.</div>");
+                } else {
+                    let _ = write!(b, "<div class=\"doc\">{}</div>", self.doc_html(pi, root, &g.doc));
+                }
+                b.push_str("</div>");
+            }
+            side.push_str("</ul>");
+        }
+        let sidebar = format!("{}<h3>In {}</h3>{side}", self.package_sidebar(pi, root, Some(mi)), esc(&m.key));
+        self.page(root, &format!("{} - {}", m.key, p.name), &sidebar, &b)
+    }
+
+    /// A signature with its keyword and name marked up.
+    fn sig_html(&self, name: &str, sig: &str, kind: &str) -> String {
+        let (kw, rest) = match sig.split_once(' ') {
+            Some((kw, rest)) if kw.starts_with("def") && rest.starts_with(name) => (Some(kw), rest),
+            _ => (None, sig),
+        };
+        let mut s = String::new();
+        if let Some(kw) = kw {
+            let _ = write!(s, "<span class=\"kw\">{kw}</span> ");
+        }
+        match rest.strip_prefix(name) {
+            Some(tail) => {
+                let _ = write!(s, "<span class=\"{kind}\">{}</span>{}", esc(name), esc(tail));
+            }
+            None => s.push_str(&esc(rest)),
+        }
+        s
+    }
+
+    fn render_source(&self, pi: usize, mi: usize) -> String {
+        let root = "../../";
+        let m = &self.pkgs[pi].modules[mi];
+        let mut b = format!(
+            "<div class=\"crumbs\"><a href=\"../index.html\">{}</a> :: <a href=\"../{}.html\">{}</a> :: </div><h1>{}</h1><pre class=\"source\">",
+            esc(&self.pkgs[pi].name),
+            m.key,
+            esc(&m.key),
+            esc(&m.file)
+        );
+        for (i, l) in m.source.lines().enumerate() {
+            let n = i + 1;
+            let cls = if l.trim_start().starts_with('#') { " class=\"c\"" } else { "" };
+            let _ = write!(b, "<span id=\"L{n}\"{cls}><a class=\"ln\" href=\"#L{n}\">{n}</a>{}</span>", esc(l));
+        }
+        b.push_str("</pre>");
+        self.page(root, &m.file, &self.package_sidebar(pi, root, Some(mi)), &b)
+    }
+
+    fn render_guide(&self, pi: usize, mi: usize, md: &str) -> String {
+        let root = "../";
+        let m = &self.pkgs[pi].modules[mi];
+        let body = format!(
+            "<div class=\"crumbs\"><a href=\"index.html\">{p}</a> :: <a href=\"{k}.html\">{k}</a> :: </div><div class=\"guide\">{}</div>",
+            self.markdown(pi, root, md),
+            p = esc(&self.pkgs[pi].name),
+            k = m.key
+        );
+        self.page(root, &format!("{} guide", m.key), &self.package_sidebar(pi, root, Some(mi)), &body)
+    }
+
+    /// Enough Markdown for docs/prelude/*.md: headings, fenced code, lists,
+    /// tables, paragraphs, `code`, **bold** and links.
+    fn markdown(&self, pi: usize, root: &str, md: &str) -> String {
+        let mut out = String::new();
+        let lines: Vec<&str> = md.lines().collect();
+        let mut i = 0;
+        let span = |t: &str| self.md_inline(pi, root, t);
+        while i < lines.len() {
+            let l = lines[i];
+            let t = l.trim();
+            if t.is_empty() {
+                i += 1;
+            } else if t.starts_with("```") {
+                let mut code = vec![];
+                i += 1;
+                while i < lines.len() && !lines[i].trim_start().starts_with("```") {
+                    code.push(self.linkify(pi, root, lines[i], true));
+                    i += 1;
+                }
+                i += 1;
+                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", code.join("\n"));
+            } else if let Some(h) = (1..=6).find(|&n| t.starts_with(&"#".repeat(n)) && t[n..].starts_with(' ')) {
+                let text = t[h..].trim();
+                let id = heading_slug(text);
+                let _ = write!(out, "<h{h} id=\"{id}\">{}</h{h}>", span(text));
+                i += 1;
+            } else if t.starts_with('|') {
+                out.push_str("<table class=\"md\">");
+                let mut first = true;
+                while i < lines.len() && lines[i].trim().starts_with('|') {
+                    let row = lines[i].trim().trim_matches('|');
+                    i += 1;
+                    if row.chars().all(|c| "-:| ".contains(c)) {
+                        continue;
+                    }
+                    let tag = if first { "th" } else { "td" };
+                    out.push_str("<tr>");
+                    for cell in split_cells(row) {
+                        let _ = write!(out, "<{tag}>{}</{tag}>", span(cell.trim()));
+                    }
+                    out.push_str("</tr>");
+                    first = false;
+                }
+                out.push_str("</table>");
+            } else if list_marker(t).is_some() {
+                let ordered = !(t.starts_with("- ") || t.starts_with("* "));
+                let tag = if ordered { "ol" } else { "ul" };
+                let _ = write!(out, "<{tag}>");
+                while i < lines.len() {
+                    let Some(n) = list_marker(lines[i].trim()) else { break };
+                    let mut item = lines[i].trim()[n..].to_string();
+                    i += 1;
+                    while i < lines.len() && lines[i].starts_with("  ") && list_marker(lines[i].trim()).is_none() {
+                        item.push(' ');
+                        item.push_str(lines[i].trim());
+                        i += 1;
+                    }
+                    let _ = write!(out, "<li>{}</li>", span(&item));
+                }
+                let _ = write!(out, "</{tag}>");
+            } else {
+                let mut para = vec![];
+                while i < lines.len() {
+                    let t = lines[i].trim();
+                    if t.is_empty() || t.starts_with("```") || t.starts_with('#') || t.starts_with('|') || list_marker(t).is_some() {
+                        break;
+                    }
+                    para.push(t);
+                    i += 1;
+                }
+                let tag = if para[0].starts_with("> ") { "blockquote" } else { "p" };
+                let text = para.iter().map(|p| p.trim_start_matches("> ")).collect::<Vec<_>>().join(" ");
+                let _ = write!(out, "<{tag}>{}</{tag}>", span(&text));
+            }
+        }
+        out
+    }
+
+    /// Markdown inline: `code`, **bold**, [text](link). Links to another
+    /// guide (`ui.md`) go to its page here; other links keep only their text.
+    fn md_inline(&self, pi: usize, root: &str, text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        loop {
+            let next = rest.find(['`', '[', '*']);
+            let Some(a) = next else { break };
+            let c = rest.as_bytes()[a];
+            if c == b'`' {
+                if let Some(b) = rest[a + 1..].find('`') {
+                    out.push_str(&self.inline(pi, root, &rest[..a]));
+                    let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
+                    rest = &rest[a + 2 + b..];
+                    continue;
+                }
+            } else if c == b'*' && rest[a..].starts_with("**") {
+                if let Some(b) = rest[a + 2..].find("**") {
+                    out.push_str(&self.inline(pi, root, &rest[..a]));
+                    let _ = write!(out, "<strong>{}</strong>", self.md_inline(pi, root, &rest[a + 2..a + 2 + b]));
+                    rest = &rest[a + 4 + b..];
+                    continue;
+                }
+            } else if c == b'[' {
+                if let Some(close) = rest[a..].find("](") {
+                    let label = &rest[a + 1..a + close];
+                    if let Some(end) = rest[a + close..].find(')') {
+                        let target = &rest[a + close + 2..a + close + end];
+                        out.push_str(&self.inline(pi, root, &rest[..a]));
+                        let label_html = self.md_inline(pi, root, label);
+                        match self.guide_link(target) {
+                            Some(href) => {
+                                let _ = write!(out, "<a href=\"{root}{href}\">{label_html}</a>");
+                            }
+                            None if target.starts_with("http") => {
+                                let _ = write!(out, "<a href=\"{}\">{label_html}</a>", esc(target));
+                            }
+                            None => out.push_str(&label_html),
+                        }
+                        rest = &rest[a + close + end + 1..];
+                        continue;
+                    }
+                }
+            }
+            // Not markup: emit up to and including this character.
+            out.push_str(&self.inline(pi, root, &rest[..=a]));
+            rest = &rest[a + 1..];
+        }
+        out.push_str(&self.inline(pi, root, rest));
+        out
+    }
+
+    /// `ui.md#ids` -> "prelude/ui-guide.html#ids", for guides of prelude modules.
+    fn guide_link(&self, target: &str) -> Option<String> {
+        let (file, frag) = target.split_once('#').map_or((target, None), |(f, h)| (f, Some(h)));
+        let key = file.strip_suffix(".md").filter(|k| !k.contains('/'))?;
+        let pkg = self.pkgs.iter().find(|p| p.name == "prelude")?;
+        pkg.modules.iter().find(|m| m.key == key && m.guide.is_some())?;
+        Some(format!("prelude/{key}-guide.html{}", frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default()))
+    }
+
+    fn render_package(&self, pi: usize) -> String {
+        let root = "../";
+        let p = &self.pkgs[pi];
+        let mut b = if p.name == "prelude" {
+            "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>src/prelude/</code>; \
+             they share one namespace with the game.</p>"
+                .to_string()
+        } else {
+            format!("<h1>Game <span class=\"mod\">{}</span></h1>", esc(&p.name))
+        };
+        b.push_str("<table class=\"items\">");
+        for m in &p.modules {
+            let _ = write!(
+                b,
+                "<tr><td><a class=\"mod\" href=\"{}.html\">{}</a></td><td>{}</td></tr>",
+                m.key,
+                esc(&m.key),
+                self.inline(pi, root, &m.summary)
+            );
+        }
+        b.push_str("</table>");
+        self.page(root, &p.name, &self.package_sidebar(pi, root, None), &b)
+    }
+
+    fn render_index(&self) -> String {
+        let root = "";
+        let mut b = String::from("<h1>GAY Engine docs</h1>");
+        let mut side = String::from("<h3>Packages</h3><ul>");
+        for (pi, p) in self.pkgs.iter().enumerate() {
+            let _ = write!(side, "<li><a href=\"{}/index.html\">{}</a></li>", p.name, esc(&p.name));
+            let _ = write!(b, "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">", p.name, esc(&p.name));
+            for (mi, m) in p.modules.iter().enumerate() {
+                let _ = write!(
+                    b,
+                    "<tr><td><a class=\"mod\" href=\"{}\">{}</a></td><td>{}</td></tr>",
+                    self.url(pi, mi),
+                    esc(&m.key),
+                    self.inline(pi, root, &m.summary)
+                );
+            }
+            b.push_str("</table>");
+        }
+        side.push_str("</ul>");
+        self.page(root, "GAY Engine docs", &side, &b)
+    }
+
+    fn render_all(&self) -> String {
+        let root = "";
+        let mut all: BTreeMap<(String, String), String> = BTreeMap::new();
+        for (pi, p) in self.pkgs.iter().enumerate() {
+            for (mi, m) in p.modules.iter().enumerate() {
+                for s in &m.sections {
+                    for g in &s.groups {
+                        for it in g.items.iter().filter(|it| self.shown(it)) {
+                            all.insert(
+                                (it.name.clone(), p.name.clone()),
+                                format!(
+                                    "<li><a class=\"{}\" href=\"{}#{}\">{}</a> <span class=\"where\">{}::{}</span></li>",
+                                    it.kind,
+                                    self.url(pi, mi),
+                                    anchor(&it.name),
+                                    esc(&it.name),
+                                    esc(&p.name),
+                                    esc(&m.key)
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let b = format!("<h1>All items</h1><ul class=\"all\">{}</ul>", all.into_values().collect::<String>());
+        self.page(root, "All items", "", &b)
+    }
+
+    fn search_index(&self) -> String {
+        let mut rows = vec![];
+        for (pi, p) in self.pkgs.iter().enumerate() {
+            for (mi, m) in p.modules.iter().enumerate() {
+                rows.push(serde_json::json!([m.key, "mod", p.name, "", self.url(pi, mi), m.summary]));
+                for s in &m.sections {
+                    for g in &s.groups {
+                        let sum = first_sentence(&g.doc);
+                        for it in g.items.iter().filter(|it| self.shown(it)) {
+                            let url = format!("{}#{}", self.url(pi, mi), anchor(&it.name));
+                            rows.push(serde_json::json!([it.name, it.kind, p.name, m.key, url, sum]));
+                        }
+                    }
+                }
+            }
+        }
+        format!("window.SEARCH_INDEX = {};\n", serde_json::Value::Array(rows))
+    }
+
+    /// Every file of the site: (path relative to the output folder, contents).
+    pub fn render(&self) -> Vec<(String, String)> {
+        let mut files = vec![
+            ("index.html".to_string(), self.render_index()),
+            ("all.html".to_string(), self.render_all()),
+            ("search-index.js".to_string(), self.search_index()),
+            ("search.js".to_string(), SEARCH_JS.to_string()),
+            ("style.css".to_string(), STYLE_CSS.to_string()),
+        ];
+        for (pi, p) in self.pkgs.iter().enumerate() {
+            files.push((format!("{}/index.html", p.name), self.render_package(pi)));
+            for (mi, m) in p.modules.iter().enumerate() {
+                files.push((self.url(pi, mi), self.render_module(pi, mi)));
+                files.push((format!("{}/src/{}.html", p.name, m.key), self.render_source(pi, mi)));
+                if let Some(g) = &m.guide {
+                    files.push((format!("{}/{}-guide.html", p.name, m.key), self.render_guide(pi, mi, g)));
+                }
+            }
+        }
+        files
+    }
+}
+
+/// A heading's id as GitHub makes it, so `ui.md#popups-effects-and-the-cursor`
+/// links work: lowercase, punctuation dropped, spaces to `-`.
+fn heading_slug(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The length of a list marker (`- `, `* `, `1. `) at the start of t.
+fn list_marker(t: &str) -> Option<usize> {
+    if t.starts_with("- ") || t.starts_with("* ") {
+        return Some(2);
+    }
+    let digits = t.chars().take_while(char::is_ascii_digit).count();
+    (digits > 0 && t[digits..].starts_with(". ")).then_some(digits + 2)
+}
+
+/// Table cells, keeping `|` inside backticks.
+fn split_cells(row: &str) -> Vec<&str> {
+    let mut cells = vec![];
+    let mut start = 0;
+    let mut in_code = false;
+    for (i, c) in row.char_indices() {
+        match c {
+            '`' => in_code = !in_code,
+            '|' if !in_code => {
+                cells.push(&row[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    cells.push(&row[start..]);
+    cells
+}
+
+const SEARCH_JS: &str = r#"// Search over window.SEARCH_INDEX: [name, kind, package, module, url, summary].
+(function () {
+  const root = document.body.dataset.root || "";
+  const input = document.getElementById("search");
+  const main = document.getElementById("main");
+  const results = document.getElementById("results");
+  const index = window.SEARCH_INDEX || [];
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function score(row, q) {
+    const n = row[0].toLowerCase();
+    if (n === q) return 0;
+    if (n.startsWith(q)) return 1;
+    if (n.split("-").some((p) => p.startsWith(q))) return 2;
+    if (n.includes(q)) return 3;
+    if ((row[5] || "").toLowerCase().includes(q)) return 5;
+    return -1;
+  }
+  function run() {
+    const q = input.value.trim().toLowerCase();
+    const url = new URL(location.href);
+    if (q) url.searchParams.set("search", q); else url.searchParams.delete("search");
+    history.replaceState(null, "", url);
+    if (!q) { results.hidden = true; main.hidden = false; return; }
+    const hits = [];
+    for (const row of index) {
+      const s = score(row, q);
+      if (s >= 0) hits.push([s, row]);
+    }
+    hits.sort((a, b) => a[0] - b[0] || a[1][0].length - b[1][0].length || a[1][0].localeCompare(b[1][0]));
+    const rows = hits.slice(0, 200).map(([, r]) => {
+      const where = r[3] ? r[2] + "::" + r[3] : r[2];
+      return '<tr><td><a class="' + r[1] + '" href="' + root + r[4] + '">' + esc(r[0]) +
+        '</a> <span class="where">' + esc(where) + "</span></td><td>" + esc(r[5] || "") + "</td></tr>";
+    });
+    results.innerHTML = "<h1>Results for " + esc(q) + "</h1>" +
+      (rows.length ? '<table class="items">' + rows.join("") + "</table>" : "<p>No results.</p>");
+    results.hidden = false; main.hidden = true;
+  }
+  input.addEventListener("input", run);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { input.value = ""; run(); input.blur(); }
+    if (e.key === "Enter") { const a = results.querySelector("a"); if (a) location.href = a.href; }
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.key === "/" || e.key === "s") && document.activeElement !== input) { e.preventDefault(); input.focus(); }
+  });
+  const q = new URL(location.href).searchParams.get("search");
+  if (q) { input.value = q; run(); }
+})();
+"#;
+
+const STYLE_CSS: &str = r#":root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: #d8dee4; --side: #f6f8fa;
+  --code: #f3f4f6; --link: #0b62c4; --fn: #8a3ffc; --value: #b45309; --macro: #0f766e; --mod: #0b62c4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171c; --fg: #e3e6ea; --muted: #9aa3ad; --line: #2c313a; --side: #1b1e24;
+    --code: #22262e; --link: #6cb3ff; --fn: #c4a7ff; --value: #f5b971; --macro: #5fd4c4; --mod: #6cb3ff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+header { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; align-items: center; padding: 10px 16px;
+  background: var(--side); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; color: var(--fg); white-space: nowrap; }
+#search { flex: 1; min-width: 0; max-width: 640px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--fg); font-size: 15px; }
+.all { white-space: nowrap; }
+.wrap { display: flex; align-items: flex-start; }
+.side { position: sticky; top: 53px; width: 240px; flex: none; height: calc(100vh - 53px); overflow: auto;
+  padding: 12px 16px 40px; border-right: 1px solid var(--line); background: var(--side); font-size: 14px; }
+.side:empty { display: none; }
+.side h3 { margin: 12px 0 4px; font-size: 15px; }
+.side h4 { margin: 12px 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.side ul { list-style: none; margin: 0; padding: 0; }
+.side li { padding: 1px 0; overflow-wrap: anywhere; }
+.side li.cur > a { font-weight: 700; color: var(--fg); }
+main { flex: 1; min-width: 0; max-width: 960px; padding: 16px 32px 80px; }
+h1 { font-size: 28px; margin: 4px 0 4px; }
+h1 .mod { color: var(--mod); }
+h2 { font-size: 21px; margin: 32px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.crumbs, .meta, .where { color: var(--muted); font-size: 14px; }
+.summary { font-size: 17px; }
+p code, li code, td code { background: var(--code); padding: 1px 4px; border-radius: 4px; }
+pre.ex { background: var(--code); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+table.items { border-collapse: collapse; width: 100%; }
+table.items td { padding: 4px 12px 4px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+table.items td:first-child { white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+table.items tr.sec th { text-align: left; padding: 14px 0 4px; font-size: 14px; color: var(--muted); }
+a.fn, span.fn { color: var(--fn); }
+a.value, span.value { color: var(--value); }
+a.macro, span.macro, a.shader, span.shader { color: var(--macro); }
+a.mod { color: var(--mod); }
+.item { margin: 18px 0 26px; }
+.sig { padding: 6px 10px; background: var(--code); border-left: 3px solid var(--fn); border-radius: 0 4px 4px 0; margin: 2px 0;
+  overflow-x: auto; scroll-margin-top: 60px; }
+.sig:target { outline: 2px solid var(--link); }
+.sig .kw { color: var(--muted); }
+.sig .src { float: right; font-size: 13px; margin-left: 12px; }
+.tag { margin-left: 10px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 0 5px; border-radius: 8px; }
+.doc { margin: 6px 0 0 14px; }
+.doc p { margin: 6px 0; }
+.doc.none { color: var(--muted); font-style: italic; font-size: 14px; }
+pre.source { background: var(--code); padding: 10px 0; border-radius: 6px; overflow-x: auto; }
+pre.source span { display: block; padding-right: 12px; scroll-margin-top: 60px; }
+pre.source span:target { background: color-mix(in srgb, var(--link) 22%, transparent); }
+pre.source .c { color: var(--muted); }
+pre.source .ln { display: inline-block; width: 4.5em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
+ul.all { columns: 3 260px; padding-left: 18px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+.guide table.md { border-collapse: collapse; }
+.guide table.md td, .guide table.md th { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+blockquote { margin: 8px 0; padding: 2px 14px; border-left: 3px solid var(--line); color: var(--muted); }
+a.n { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent); text-underline-offset: 2px; }
+a.n:hover { color: var(--link); }
+@media (max-width: 760px) {
+  .side { display: none; }
+  main { padding: 12px 16px 60px; }
+  header { gap: 10px; padding: 8px 16px; }
+  .all { display: none; }
+}
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SRC: &str = "!ys-0
+
+# ---- demo: a module for tests ----
+# More about the module.
+#   demo-a(1)
+
+# Add one.
+#   demo-a(1)   # 2
+defn demo-a(x): x + 1
+defn demo-b(x): x + 2
+
+# ---- section two: with prose
+# And more prose.
+
+# Two arities.
+defn demo-c:
+  (a): demo-c(a 1)
+  (a b): a + b
+
+demo-impl-x =: 3
+
+# A value; see `demo-a` and demo-c(1).
+LIMIT =: 10
+
+# Loose note, not attached.
+
+def demo-d: vector(1 2)
+";
+
+    #[test]
+    fn parses_modules_items_and_sections() {
+        let m = parse_module("demo", "demo.ys", SRC);
+        assert_eq!(m.summary, "a module for tests");
+        assert_eq!(m.doc, vec!["More about the module.", "  demo-a(1)"]);
+        assert_eq!(m.sections.len(), 2);
+        let s0 = &m.sections[0];
+        assert_eq!(s0.groups.len(), 1);
+        let names: Vec<_> = s0.groups[0].items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["demo-a", "demo-b"]);
+        assert_eq!(s0.groups[0].items[0].sigs, ["defn demo-a(x)"]);
+        assert_eq!(s0.groups[0].items[0].line, 9);
+        let s1 = &m.sections[1];
+        assert_eq!(s1.title.as_deref(), Some("section two"));
+        assert_eq!(s1.doc, ["with prose", "And more prose."]);
+        let c = &s1.groups[0];
+        assert_eq!(c.doc, ["Two arities."]);
+        assert_eq!(c.items[0].sigs, ["defn demo-c(a)", "defn demo-c(a b)"]);
+        let x = &s1.groups[1].items[0];
+        assert!(x.private && x.name == "demo-impl-x" && s1.groups[1].doc.is_empty());
+        assert_eq!(s1.groups[2].items[0].sigs, ["LIMIT =: 10"]);
+        assert_eq!(s1.groups[3].items[0].sigs, ["def demo-d: vector(1 2)"]);
+        assert!(s1.groups[3].doc.is_empty(), "a note with a blank line after it is not a doc");
+    }
+
+    #[test]
+    fn links_names_and_hides_internals() {
+        let pkg = Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] };
+        let site = Site::new(vec![pkg], false);
+        let html = site.render_module(0, 0);
+        assert!(html.contains("id=\"demo-a\""));
+        assert!(!html.contains("demo-impl-x"), "internal names are hidden");
+        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/demo.html#demo-a\">demo-a</a></code>"));
+        assert!(html.contains("<a class=\"n\" href=\"../prelude/demo.html#demo-c\">demo-c</a>(1)"));
+        // A word that merely matches a short name is not linked in prose.
+        assert_eq!(site.linkify(0, "", "LIMIT is ten", false), "LIMIT is ten");
+        assert_eq!(anchor("hit?"), "hit_3F");
+        let (n, undoc) = site.counts();
+        assert_eq!(n, 5);
+        assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
+        let private = Site::new(vec![Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] }], true);
+        assert!(private.render_module(0, 0).contains("demo-impl-x"));
+    }
+
+    #[test]
+    fn whole_prelude_renders() {
+        let site = Site::new(vec![prelude_package()], false);
+        let files = site.render();
+        let sprite = &files.iter().find(|(p, _)| p == "prelude/sprite.html").unwrap().1;
+        assert!(sprite.contains("id=\"anim-frame\""));
+        assert!(sprite.contains("Name of the frame (atlas region) showing at time t."));
+        assert!(files.iter().any(|(p, _)| p == "prelude/sprite-guide.html"));
+        // Every prelude module has a summary.
+        for m in &site.pkgs[0].modules {
+            assert!(!m.summary.is_empty(), "{} has no summary", m.file);
+        }
+    }
+
+    #[test]
+    fn markdown_guides() {
+        let site = Site::new(vec![prelude_package()], false);
+        let html = site.markdown(0, "../", "# t\n\nSee [ui](ui.md) and `hit?(a b)`.\n\n| a | b |\n|---|---|\n| `x\\|y` | 2 |\n\n- one\n  two\n- three\n");
+        assert!(html.contains("<h1 id=\"t\">t</h1>"));
+        assert!(html.contains("<a href=\"../prelude/ui-guide.html\">ui</a>"));
+        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"));
+        assert!(html.contains("<li>one two</li>"));
+        assert_eq!(heading_slug("Popups, effects and the `cursor`"), "popups-effects-and-the-cursor");
+        assert!(html.contains("<th>a</th>"));
+    }
+}
