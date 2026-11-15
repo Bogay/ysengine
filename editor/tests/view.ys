@@ -54,6 +54,9 @@ framed =: test-step(assoc(s2 "sel" "floor") {"pressed" ["f"]})
 home =: test-step(framed {"pressed" ["home"]})
 fr =: \(ed-from-game(framed r _))
 near =: fn([a b] (abs((a - b)) < 0.01))
+# Panned out of the view, the selection takes its label along (clipped).
+away =: merge(s2 {"sel" "coin" "cam" {"x" 2000 "y" 0 "zoom" 1}})
+label-x =: \(get(first(filter(\(get(_ "text") == "coin") mapcat(\(get(_ "group" [])) ed-markers(_ r)))) "x"))
 lines =: \(count(filter(\(vector?(get(_ "line"))) mapcat(\(get(_ "group" vector(_))) ed-markers(_ r)))))
 
 =>: check(
@@ -71,6 +74,8 @@ lines =: \(count(filter(\(vector?(get(_ "line"))) mapcat(\(get(_ "group" vector(
   expect("a sprite's box from its region" gem-box [4.0 4.0 36.0 36.0])
   expect("no sprite box without the atlas" ed-box-points(s2 ed-entity("level" ed-doc(s2) "gem")) [])
   expect("the selection gets a box" lines(assoc(s2 "sel" "floor")) 4)
+  expect("an off-view selection's label goes with it" (label-x(away) < r.0) true)
+  expect("an on-view one's label is by its box" near(label-x(assoc(s2 "sel" "coin")) at([34 0]).0) true)
   expect("the wheel zooms in" (get(zoomed.cam "zoom") > 1) true)
   expect("at the mouse" (near(under.0 60) && near(under.1 60)) true)
   expect("F frames the floor" (near(fr([0 200]).0 r.0) || (fr([0 200]).0 > r.0)) true)

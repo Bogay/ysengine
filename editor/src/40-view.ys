@@ -248,11 +248,13 @@ defn ed-drag-end(s r m):
 defn ed-in-view?(ui r m):
   ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1)) && empty?(ui-events(ui))
 
-# F and Home, unless a text field or the code has the keys.
+# F and Home, unless a text field, the code (a text area is a "menu"
+# widget) or an open menu has the keys.
 defn ed-view-keys(s ui r in):
   p =: get(in "pressed" {})
   held =: get(in "keys" {})
-  free =: not((ui-impl-focus-kind(ui) == "text")) && not(get(held "ctrl")) && not(get(held "alt")) && not(get(held "meta"))
+  kind =: ui-impl-focus-kind(ui)
+  free =: not(((kind == "text") || (kind == "menu"))) && not(get(held "ctrl")) && not(get(held "alt")) && not(get(held "meta"))
   cond:
     (free && get(p "f")): ed-frame-all(s r)
     (free && get(p "home")): ed-cam-home(s)
@@ -300,12 +302,14 @@ defn ed-sel-marks(s r id e):
   p =: ed-from-game(s r get(e "pos"))
   box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
   edges =: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" ED-SEL-COLOR "width" 1)) box concat(rest(box) take(1 box)))
-  top =: if(seq(box) apply(min map(second box)) p.1)
-  label-y =: max((r.1 + 4) (top - 20))
-  label =: hash-map("text" id "x" max((r.0 + 4) if(seq(box) apply(min map(first box)) (p.0 + 12))) "y" label-y "size" 1.5 "color" ED-SEL-COLOR)
-  =>: vector(
-    hash-map("group" vec(concat(edges [label])) "clip" r)
-    hash-map("circle" [p.0 p.1 5] "fill" false "line" 2 "color" ED-SEL-COLOR))
+  bb =: if(seq(box) ed-box-of(box) vector((p.0 + 12) p.1 (p.0 + 12) p.1))
+  # The label sits over the box, kept inside the view while the box is (an
+  # entity panned out of the view takes its label with it).
+  label-x =: if((bb.2 > r.0) max((r.0 + 4) bb.0) bb.0)
+  label-y =: if((bb.3 > r.1) max((r.1 + 4) (bb.1 - 20)) (bb.1 - 20))
+  label =: hash-map("text" id "x" label-x "y" label-y "size" 1.5 "color" ED-SEL-COLOR)
+  ring =: hash-map("circle" [p.0 p.1 5] "fill" false "line" 2 "color" ED-SEL-COLOR)
+  =>: vector(hash-map("group" vec(concat(edges [label ring])) "clip" r))
 
 defn ed-zoom-label(s r):
   z =: get(s.cam "zoom" 1)
