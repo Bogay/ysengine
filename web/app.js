@@ -92,9 +92,13 @@ function fit() {
 addEventListener('resize', fit);
 document.addEventListener('fullscreenchange', fit);
 
+// Games with scenes/ open in the scene editor; the rest show tumble there.
+const SCENE_GAMES = ['tumble', 'cubes', 'maze'];
+
 async function openGame(name) {
   if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
   $('about').textContent = ABOUT[name] || '';
+  $('open-editor').href = `edit.html#${SCENE_GAMES.includes(name) ? name : 'tumble'}`;
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
