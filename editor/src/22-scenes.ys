@@ -262,7 +262,8 @@ defn ed-scene-row(ui s r):
   x =: r.0
   y =: r.1
   w =: r.2
-  off =: nil?(s.hist) || boolean(get(s "loading"))
+  # Not while playing: a rename or delete would restart the game under it.
+  off =: nil?(s.hist) || boolean(get(s "loading")) || (s.mode == "play")
   cond:
     ((kind == "new") || (kind == "rename")):
       ui =: ui-text-field(ui "scene-name" [x y (w - 88) 26] get(op "text" "") {"max" 40 "placeholder" "name" "size" 14})

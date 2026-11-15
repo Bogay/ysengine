@@ -200,9 +200,12 @@ defn update(s in):
 defn view(s):
   lay =: ed-lay(s)
   r =: lay.view
+  # No game yet: leave out the hosted game, which only shows its "no
+  # main.ys" error.
   vec:
     concat:
-      vector(hash-map("rect" r "color" "#06070a") ed-viewport(s r))
+      vector(hash-map("rect" r "color" "#06070a"))
+      if(get(s "no-game") [] vector(ed-viewport(s r)))
       if(ed-tool-call(s "markers?" [s] true) ed-markers(s r) [])
       if((s.mode == "play") [] ed-tool-call(s "overlay" [s r] []))
       ed-no-game-backdrop(s r)
