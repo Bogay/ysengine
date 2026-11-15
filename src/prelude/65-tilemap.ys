@@ -2,7 +2,9 @@
 # A grid is a vector of rows, each a vector of tile values (anything: a
 # string like "#", a sheet index, a region name). Cells are [cx cy] with
 # integer column and row, (0 0) at the top left. `size` is the tile size in
-# world pixels: a number or [w h].
+# world pixels: a number or [w h]. Pixel positions are from the grid's top
+# left at world (0 0); for a scene layer drawn at "x" / "y", subtract those
+# first.
 # `solid` and `passable` arguments say which tile values count: a function
 # of the tile value, a set or map, a list of values, or one value.
 
