@@ -42,11 +42,14 @@ defn ed-toolbar(ui s r):
   =>: if((count(ED-TOOLS) > 1) ui-dropdown(ui "tool" [(x + 650) y 130 28] ED-TOOLS ed-tool-index(s)) ui)
 
 defn ed-left(ui s r):
-  halves =: ui-cut(r "top" 150)
+  halves =: ui-cut(r "top" 184)
   ui =: ui-panel(ui "scenes-panel" halves.0 "Scenes")
   names =: mapv(\(get(_ "name")) s.scenes)
   shown =: if((s.scene && not(some(\(_ == s.scene) names))) conj(names s.scene) names)
-  ui =: ui-list(ui "scene-list" ui-inset(ui-body(ui "scenes-panel") 4) shown if(s.scene vector(s.scene) []))
+  body =: ui-inset(ui-body(ui "scenes-panel") 4)
+  parts =: ui-cut(body "bottom" 30)
+  ui =: ui-list(ui "scene-list" parts.1 shown if(s.scene vector(s.scene) []))
+  ui =: ed-scene-row(ui s vector(parts.0.0 (parts.0.1 + 4) parts.0.2 26))
   ui =: ui-panel(ui "ents-panel" halves.1 "Entities")
   ids =: if(s.hist mapv(first ed-entries(s.scene ed-doc(s))) [])
   =>: ui-list(ui "ent-list" ui-inset(ui-body(ui "ents-panel") 4) ids if(s.sel vector(s.sel) []))
@@ -120,5 +123,6 @@ defn ed-status(ui s r in):
   st =: host-status(in GAME) || {}
   err =: host-error(in GAME)
   left =: vector((s.msg || "") str("scene " (s.scene || "-")))
-  right =: vector(if(err str("game error - " ed-clip(err 60)) str("game " get(st "status" "starting") ", tick " get(st "tick" 0))) str("mode " s.mode))
+  game =: if(err str("game error - " ed-clip(err 60)) str("game " get(st "status" "starting") ", tick " get(st "tick" 0)))
+  right =: vector(if(get(s "no-game") "no game here yet" game) str("mode " s.mode))
   =>: ui-status-bar(ui "status" r left {"right" right})

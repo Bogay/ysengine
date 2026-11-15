@@ -1188,6 +1188,11 @@ fn run_window(mut args: Args) -> Result<()> {
     let edit_root = if args.cmd == "edit" {
         anyhow::ensure!(args.net.is_none(), "edit: no --net (editing is local)");
         let root = args.dir.clone();
+        // A new folder is made: the editor offers to write a starter game in it.
+        if !root.exists() {
+            std::fs::create_dir_all(&root).with_context(|| format!("edit: making {}", root.display()))?;
+            eprintln!("edit: made the new folder {}", root.display());
+        }
         anyhow::ensure!(root.is_dir(), "edit: {} is not a folder", root.display());
         args.dir = editor_dir(&args)?;
         Some(root)
