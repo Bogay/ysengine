@@ -286,6 +286,7 @@ them for changes yet.
            "wheel": 0, "wheel-x": 0, "clicks": 0},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
+ "close": true,                     // only when the window was closed after an ask-close effect
  "pads": []}                        // connected gamepads, see below
 ```
 
@@ -323,6 +324,13 @@ repeat, typed text, paste or wheel turn; with `wake: [mouse-move]` in `config()`
 the mouse moves (at most once a frame) or a mouse button is let go. A `tick-rate` effect
 switches between the two while the game runs, say to go real-time while dragging.
 
+`close` is only there after the game returned `{"ask-close" true}` (unsaved work) and
+the player then closed the window: the game can ask what to do and quit with
+`{"quit" true}`, or keep going. A game that is stopped by an error, paused in the
+devtools, online, or replaying closes at once, and so does a second close before the
+game has updated. The browser can't ask the game, so there `ask-close` makes the page
+show its own "leave site?" prompt instead.
+
 `update` returns the next state. To ask the engine to do something, return
 `fx(state effect...)` instead:
 
@@ -343,6 +351,7 @@ switches between the two while the game runs, say to go real-time while dragging
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
+| `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
 Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` in
 the browser. `run --record` stores the slots the game started with in the
