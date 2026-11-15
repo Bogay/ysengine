@@ -433,6 +433,7 @@ export class Game {
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
     if ('lobby' in fx) this.lobbyEffect(fx);
     if ('copy' in fx) {
@@ -443,6 +444,21 @@ export class Game {
       if (CURSORS.has(fx.cursor)) this.canvas.style.cursor = fx.cursor;
       else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use ${[...CURSORS].join(' ')})`);
     }
+  }
+
+  /** The `ask-close` effect: while there is unsaved work, leaving or
+   *  reloading the page shows the browser's "leave site?" prompt. (A page
+   *  can't ask the game, so input.close never comes in the browser.) */
+  askClose(on) {
+    if (!this.onBeforeUnload) {
+      this.onBeforeUnload = (e) => {
+        if (!this.unsaved || this.error) return;
+        e.preventDefault();
+        e.returnValue = '';
+      };
+      addEventListener('beforeunload', this.onBeforeUnload);
+    }
+    this.unsaved = on;
   }
 
   /** Fullscreen the page (true, false, or anything else to toggle). Browsers

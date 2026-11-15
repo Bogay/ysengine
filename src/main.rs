@@ -99,9 +99,9 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio, clip:
                 }
                 None => eprintln!("unknown cursor {c} (use default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed)"),
             }
-        } else if e.get("save").is_some() || e.get("lobby").is_some() || host::Hosts::is_effect(e) {
-            // Game::update handles saves, App::tick_once the lobby, and
-            // host_after the hosted games.
+        } else if e.get("save").is_some() || e.get("lobby").is_some() || e.get("ask-close").is_some() || host::Hosts::is_effect(e) {
+            // Game::update handles saves, App::tick_once the lobby and
+            // ask-close, and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -439,6 +439,11 @@ struct App {
     clipboard: clipboard::Clipboard,
     /// Modifier keys held, for Ctrl+V / Cmd+V.
     mods: winit::keyboard::ModifiersState,
+    /// The game asked to be asked before the window closes (an `ask-close`
+    /// effect, for unsaved work): closing the window sends input.close.
+    ask_close: bool,
+    /// The window was asked to close: the next update gets input.close.
+    close_asked: bool,
     /// The games this game hosts (`game` effects, `viewport` commands).
     hosts: host::Hosts,
     /// Draw problems already printed: each is printed once, not every frame.
@@ -494,6 +499,9 @@ impl App {
         let fx: Vec<Value> = if self.quiet { fx.into_iter().filter(|e| e.get("sound").is_none()).collect() } else { fx };
         // A replay leaves the clipboard alone.
         let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
+        if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
+            self.ask_close = a.as_bool().unwrap_or(false);
+        }
         if !apply_effects(&fx, window, &mut self.audio, clip) {
             std::process::exit(0);
         }
@@ -521,6 +529,21 @@ impl App {
         lobby.effect(e);
     }
 
+    /// Should closing the window go to the game as input.close rather than
+    /// quit? Only when it asked (`ask-close`), runs offline and live, and
+    /// can answer: a game stopped by an error, paused in the devtools, or
+    /// already asked and not yet updated closes at once, so a broken game
+    /// never keeps its window open.
+    fn asks_before_close(&self) -> bool {
+        self.ask_close
+            && !self.close_asked
+            && self.net.is_none()
+            && self.replay.is_none()
+            && !self.dev.paused
+            && self.game.error.is_none()
+            && !self.game.load_failed()
+    }
+
     /// The local input for an offline update, with input.lobby in a lobby.
     fn local_input(&mut self, dt: f64) -> Value {
         let mut inp = self.input.to_json(dt, self.game.tick);
@@ -530,6 +553,9 @@ impl App {
         }
         if let Some(edit) = self.game.take_scene_edit() {
             inp["scene-edit"] = edit;
+        }
+        if std::mem::take(&mut self.close_asked) {
+            inp["close"] = Value::Bool(true);
         }
         inp
     }
@@ -661,7 +687,8 @@ impl App {
             // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
             let asked = !self.game.picks.is_empty() || self.game.has_fs_requests() || (self.hosts.used && self.hosts.answered());
-            if self.input.wakes(self.game.config.wake_mouse) || lobby_moved || self.game.has_scene_edit() || asked {
+            let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
+            if woke || lobby_moved || self.game.has_scene_edit() || asked {
                 let inp = self.local_input(0.0);
                 self.input.clear_edges();
                 self.tick_once(inp);
@@ -917,7 +944,15 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => {
+                if self.asks_before_close() {
+                    // The game decides: it may ask about unsaved work, then
+                    // quit with a `quit` effect.
+                    self.close_asked = true;
+                } else {
+                    el.exit();
+                }
+            }
             WindowEvent::Resized(size) => {
                 if let Some(w) = &mut self.win {
                     w.surface_config.width = size.width.max(1);
@@ -1295,6 +1330,8 @@ fn run_window(mut args: Args) -> Result<()> {
         quiet: false,
         clipboard: Default::default(),
         mods: Default::default(),
+        ask_close: false,
+        close_asked: false,
         hosts,
         reported_draw: Default::default(),
     };
