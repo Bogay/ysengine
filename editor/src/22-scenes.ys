@@ -1,0 +1,285 @@
+!ys-0
+
+# Starting a game, and the scene list's New / Rename / Delete.
+#
+# A folder without main.ys (`gay-engine edit` on a new or empty folder) gets
+# a "Create game here" card in the view: it writes a starter game, a
+# platformer with a hero and a floor (ED-NEW-MAIN, ED-NEW-SCENE and
+# ED-NEW-BLOCK below), keeping a scene already made in the editor, and opens
+# it. The Scenes panel's buttons add, rename and delete scene files; opening
+# another scene with unsaved changes asks to save them first.
+#
+# s.no-game: the folder has no main.ys (from the "root" listing).
+# s.scene-op: what the row under the scene list shows instead of its
+# buttons: {"op" "new"|"rename" "text" t}, {"op" "delete"}, or
+# {"op" "switch" "to" name "new" bool} (save before opening name).
+# s.ed-focus: a widget for update to give the focus to (main.ys).
+
+ED-NEW-MAIN =: |
+  !ys-0
+
+  # A new GAY Engine game, made by the editor. The level is
+  # scenes/@scene@.yaml: edit it in the editor (gay-engine edit <this folder>)
+  # and the game shows the change. Arrows or A/D run, space or up jumps, R
+  # starts over. The game API is in the engine's README, the scene and
+  # physics helpers in docs/prelude/scene.md and docs/prelude/physics.md.
+
+  SCENE =: "@scene@"
+
+  defn config()::
+    title: My game
+    width: 640
+    height: 360
+    tick-rate: 60
+    background: '#14161f'
+
+  # Start (or start over) from the scene file. src is env, or the state,
+  # which keeps the scenes and prefabs so R and live edits can load them.
+  defn start(seed src):
+    s =: hash-map("seed" seed "scenes" get(src "scenes") "prefabs" get(src "prefabs") "vy" 0)
+    world =: phys-world({"gravity" [0 900] "unit" 32})
+    r =: engine-split(scene-spawn(s scene-file(s SCENE)))
+    apply fx: r.0 world r.1
+
+  defn init(env): start(env.seed env)
+
+  defn key?(in & ks): boolean(some(\(get(in.keys _1)) ks))
+
+  defn press?(in & ks): boolean(some(\(get(in.pressed _1)) ks))
+
+  # The entity with id "hero" (a character body) runs and jumps.
+  defn hero(s in):
+    if phys-body(s "hero"):
+      then:
+        dir =: if(key?(in "right" "d") 1 0) - if(key?(in "left" "a") 1 0)
+        ground =: phys-grounded?(s "hero")
+        vy =: if((ground && (s.vy > 0)) 60 s.vy)
+        vy =: if((ground && press?(in "space" "up" "w")) -430 vy)
+        vy =: min((vy + (900 * in.dt)) 700)
+        step =: vector((dir * 160 * in.dt) (vy * in.dt))
+        =>: fx(assoc(s "vy" vy) phys-move("hero" step {"step" 6}))
+      else: s
+
+  defn update(s in):
+    s =: phys-sync(s in)
+    if press?(in "r"): start(s.seed s) hero(s in)
+
+  # Every entity's look, where physics has it.
+  defn view(s): scene-draw(s)
+
+ED-NEW-SCENE =::
+  size: [640, 360]
+  entities:
+  - id: hero
+    body: {shape: box, size: [16, 28], type: character}
+    look: {color: '#f0e6d2', rect: [16, 28]}
+    pos: [80, 280]
+  - id: floor
+    prefab: block
+    body: {size: [640, 20]}
+    look: {rect: [640, 20]}
+    pos: [320, 350]
+
+ED-NEW-BLOCK =::
+  body: {shape: box, type: fixed}
+  look: {color: '#3a4157'}
+
+# ---- the folder has no game
+
+# The root listing: is there a main.ys? (A folder that can't be listed has
+# none either; writing makes it.)
+defn ed-on-root(s in):
+  if fs-answer(in "root"):
+    then:
+      names =: set(map(\(get(_ "name")) (fs-entries(in "root") || [])))
+      =>: assoc(s "no-game" not(contains?(names "main.ys")))
+    else: s
+
+defn ed-scene-on-disk?(s name): boolean(some(\(get(_ "name") == name) s.scenes))
+
+# Write the starter game. The scene being edited is kept when it has
+# entities or is on disk; else it becomes the starter level.
+defn ed-create-game(s):
+  name =: s.scene || "main"
+  doc =: ed-doc(s)
+  keep =: ed-scene-on-disk?(s name) || seq(get(doc "entities"))
+  main =: clojure::string/replace(ED-NEW-MAIN "@scene@" name)
+  block =: if(contains?(get(s "prefabs" {}) "block") [] vector(fs-write-yaml("new-block" "prefabs/block.yaml" ED-NEW-BLOCK)))
+  scene =:
+    cond:
+      ed-scene-on-disk?(s name): vector()
+      keep: vector(fs-write-yaml("new-scene" ed-scene-path(s name) doc))
+      else: vector(fs-write-yaml("new-scene" ed-scene-path(s name) ED-NEW-SCENE))
+  s =: if(keep s ed-start-scene(s name ED-NEW-SCENE))
+  =>: vector(merge(s {"creating" true "msg" "creating the game..."}) vec(concat(block scene vector(fs-write-text("new-main" "main.ys" main)))))
+
+# main.ys is written (it goes last): list the files again and open the game.
+defn ed-on-created(s in):
+  cond:
+    not(get(s "creating")): vector(s [])
+    fs-error(in "new-main"): vector(merge(s {"creating" nil "msg" str("not created - " fs-error(in "new-main"))}) [])
+    fs-ok?(in "new-main"):
+      s =: merge(s {"creating" nil "no-game" false "msg" "made main.ys - edit the level, or its code in the Code tool"})
+      s =: assoc-in(s ["tools" "code"] {})
+      s =: if(s.hist assoc(s "hist" undo-mark-saved(s.hist)) s)
+      =>: vector(s vector(fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".")))
+    else: vector(s [])
+
+# The card in the middle of the view while there is no game.
+defn ed-no-game-card(ui s r):
+  if (get(s "no-game") && s.hist):
+    then:
+      w =: 340
+      x =: r.0 + ((r.2 - w) / 2)
+      y =: r.1 + ((r.3 - 130) / 2)
+      ui =: ui-label(ui "This folder has no game yet." (x + 20) (y + 16))
+      ui =: ui-label(ui "Make a starter game - a hero that runs\nand jumps, and a floor - in main.ys." (x + 20) (y + 42) {"color" "#7a8197" "size" 13})
+      ui-button: ui "create-game" [(x + 20) (y + 86) 180 30] if(get(s "creating") "Creating..." "Create game here") {"disabled" boolean(get(s "creating"))}
+    else: ui
+
+defn ed-no-game-backdrop(s r):
+  if (get(s "no-game") && s.hist):
+    then:
+      x =: r.0 + ((r.2 - 340) / 2)
+      y =: r.1 + ((r.3 - 130) / 2)
+      =>: vector(hash-map("rect" [x y 340 130] "color" "#1c1f2b") hash-map("rect" [x y 340 130] "fill" false "line" 1 "color" "#3a4157"))
+    else: vector()
+
+# ---- the scene list's buttons
+
+# Scene names are file names: letters, digits, - and _.
+defn ed-scene-name-error(s name):
+  cond:
+    blank?(name): "type a name"
+    not(re-matches(re-pattern("[A-Za-z0-9_-]+") name)): "use letters, digits, - and _"
+    (ed-scene-on-disk?(s name) || (name == s.scene)): str(name " is taken")
+    else: nil
+
+defn ed-scene-new-path(name): str("scenes/" name ".yaml")
+
+# Start a new, empty scene and write it, so it is in the list at once.
+defn ed-new-scene(s name):
+  doc =: hash-map("entities" vector())
+  s =: ed-start-scene(s name doc)
+  s =: merge(s {"scenes" conj(vec(s.scenes) hash-map("name" name "path" ed-scene-new-path(name))) "scene-op" nil "msg" str("new scene " name " - the view shows it once the game's code loads it")})
+  =>: vector(s vector(fs-write-yaml("scene-new" ed-scene-new-path(name) doc)))
+
+# Rename the open scene: its file too, when it has one.
+defn ed-rename-scene(s name):
+  old =: s.scene
+  on-disk =: ed-scene-on-disk?(s old)
+  path =: ed-scene-path(s old)
+  scenes =: mapv(\(if((get(_ "name") == old) hash-map("name" name "path" ed-scene-new-path(name)) _)) s.scenes)
+  note =: str("renamed " old " to " name " - code that loads " pr-str(old) " needs the new name")
+  s =: merge(s hash-map("scene" name "scenes" scenes "scene-op" nil "renamed" vector(old name path) "msg" note))
+  doc =: ed-doc(s)
+  restart =: if(doc vector(host-restart(GAME {"scenes" hash-map(name doc)}) host-step(GAME)) [])
+  =>: vector(s vec(concat(if(on-disk vector(fs-rename("scene-rename" path ed-scene-new-path(name))) []) restart)))
+
+defn ed-on-scene-rename(s in):
+  r =: get(s "renamed")
+  cond:
+    nil?(r): s
+    fs-error(in "scene-rename"):
+      back =: mapv(\(if((get(_ "name") == r.1) hash-map("name" r.0 "path" r.2) _)) s.scenes)
+      =>: merge(s {"scene" if((s.scene == r.1) r.0 s.scene) "scenes" back "renamed" nil "msg" str("not renamed - " fs-error(in "scene-rename"))})
+    fs-answer(in "scene-rename"): assoc(s "renamed" nil)
+    else: s
+
+# Delete the open scene (its file, if any) and open another one, or a new
+# empty "main" when it was the last.
+defn ed-delete-scene(s):
+  old =: s.scene
+  rm =: if(ed-scene-on-disk?(s old) vector(fs-delete("scene-delete" ed-scene-path(s old))) [])
+  scenes =: vec(remove(\(get(_ "name") == old) s.scenes))
+  s =: merge(s {"scenes" scenes "scene-op" nil})
+  next =:
+    if seq(scenes):
+      then: ed-open-scene(s get(first(scenes) "name"))
+      else: vector(ed-start-scene(s "main" nil) [])
+  =>: vector(assoc(next.0 "msg" str("deleted " old)) vec(concat(rm next.1)))
+
+# Open name after the switch prompt: a new scene, or one in the list.
+defn ed-switch-to(s op):
+  s =: assoc(s "scene-op" nil)
+  if get(op "new"): ed-new-scene(s get(op "to")) ed-open-scene(s get(op "to"))
+
+# The scene-op row's buttons and fields. Returns [s fx].
+defn ed-scene-commands(s ui in):
+  op =: get(s "scene-op")
+  kind =: get(op "op")
+  text =: get(op "text" "")
+  err =: \(ed-scene-name-error(s _))
+  cancel =: ui-clicked?(ui "scene-cancel") || (op && get(in.pressed "escape"))
+  ok =: ui-clicked?(ui "scene-ok") || ui-submitted?(ui "scene-name")
+  s =: if(ui-changed?(ui "scene-name") assoc-in(s ["scene-op" "text"] ui-value(ui "scene-name" "")) s)
+  text =: if(ui-changed?(ui "scene-name") ui-value(ui "scene-name" "") text)
+  dirty =: s.hist && undo-dirty?(s.hist)
+  cond:
+    ui-clicked?(ui "create-game"): ed-create-game(s)
+    (nil?(s.hist) || get(s "loading")): vector(s [])
+    ui-clicked?(ui "scene-add"): vector(merge(s {"scene-op" {"op" "new" "text" ""} "ed-focus" "scene-name"}) [])
+    ui-clicked?(ui "scene-rename"): vector(merge(s {"scene-op" {"op" "rename" "text" s.scene} "ed-focus" "scene-name"}) [])
+    ui-clicked?(ui "scene-delete"): vector(assoc(s "scene-op" {"op" "delete"}) [])
+    cancel: vector(merge(s {"scene-op" nil "msg" ""}) [])
+    ((kind == "new") && ok && err(text)): vector(assoc(s "msg" err(text)) [])
+    ((kind == "new") && ok && dirty): vector(merge(s {"scene-op" {"op" "switch" "to" text "new" true} "msg" str("save the changes to " s.scene " first?")}) [])
+    ((kind == "new") && ok): ed-new-scene(s text)
+    ((kind == "rename") && ok && (text == s.scene)): vector(assoc(s "scene-op" nil) [])
+    ((kind == "rename") && ok && err(text)): vector(assoc(s "msg" err(text)) [])
+    ((kind == "rename") && ok): ed-rename-scene(s text)
+    ((kind == "delete") && ui-clicked?(ui "scene-yes")): ed-delete-scene(s)
+    ((kind == "switch") && ui-clicked?(ui "scene-save")):
+      r =: ed-save(s)
+      =>: vector(assoc(r.0 "after-save" op) r.1)
+    ((kind == "switch") && ui-clicked?(ui "scene-discard")): ed-switch-to(s op)
+    else: vector(s [])
+
+# Saved before a switch: now open the other scene.
+defn ed-on-save-switch(s in):
+  op =: get(s "after-save")
+  cond:
+    nil?(op): vector(s [])
+    fs-error(in "save"): vector(merge(s {"after-save" nil "scene-op" nil}) [])
+    fs-ok?(in "save"): ed-switch-to(assoc(s "after-save" nil) op)
+    else: vector(s [])
+
+# Everything the engine answered for this file. Returns [s fx].
+defn ed-scene-answers(s in):
+  s =: ed-on-scene-rename(ed-on-root(s in) in)
+  s =: if(fs-error(in "scene-new") assoc(s "msg" str("not written - " fs-error(in "scene-new"))) s)
+  s =: if(fs-error(in "scene-delete") assoc(s "msg" str("not deleted - " fs-error(in "scene-delete"))) s)
+  a =: ed-on-created(s in)
+  b =: ed-on-save-switch(a.0 in)
+  =>: vector(b.0 vec(concat(a.1 b.1)))
+
+defn ed-scene-clip(text n): if((count(text) > n) str(subs(text 0 (n - 1)) "~") text)
+
+# The row under the scene list: the buttons, or what one of them asks.
+defn ed-scene-row(ui s r):
+  op =: get(s "scene-op")
+  kind =: get(op "op")
+  x =: r.0
+  y =: r.1
+  w =: r.2
+  # Not while playing: a rename or delete would restart the game under it.
+  off =: nil?(s.hist) || boolean(get(s "loading")) || (s.mode == "play")
+  cond:
+    ((kind == "new") || (kind == "rename")):
+      ui =: ui-text-field(ui "scene-name" [x y (w - 88) 26] get(op "text" "") {"max" 40 "placeholder" "name" "size" 14})
+      ui =: ui-button(ui "scene-ok" [((x + w) - 84) y 40 26] "OK" {"size" 14})
+      ui-button: ui "scene-cancel" [((x + w) - 40) y 40 26] "x" {"size" 14}
+    (kind == "delete"):
+      ui =: ui-label(ui str("Delete " ed-scene-clip(s.scene 10) "?") x (y + 5) {"size" 14})
+      ui =: ui-button(ui "scene-yes" [((x + w) - 104) y 52 26] "Delete" {"size" 14})
+      ui-button: ui "scene-cancel" [((x + w) - 48) y 48 26] "Keep" {"size" 14}
+    (kind == "switch"):
+      bw =: (w - 8) / 3
+      ui =: ui-button(ui "scene-save" [x y bw 26] "Save" {"size" 14})
+      ui =: ui-button(ui "scene-discard" [(x + bw + 4) y bw 26] "Discard" {"size" 14})
+      ui-button: ui "scene-cancel" [(x + (2 * (bw + 4))) y bw 26] "Cancel" {"size" 14}
+    else:
+      bw =: (w - 8) / 3
+      ui =: ui-button(ui "scene-add" [x y bw 26] "New" {"size" 14 "disabled" off})
+      ui =: ui-button(ui "scene-rename" [(x + bw + 4) y bw 26] "Rename" {"size" 14 "disabled" off})
+      ui-button: ui "scene-delete" [(x + (2 * (bw + 4))) y bw 26] "Delete" {"size" 14 "disabled" off}

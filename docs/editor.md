@@ -15,6 +15,16 @@ files with [fs](prelude/fs.md) effects, runs the game with
 ([ui](prelude/ui.md), [ui fields](prelude/ui-fields.md),
 [ui lists](prelude/ui-lists.md)). So anything it does, your own tools can do.
 
+### A new game
+
+`gay-engine edit` on a folder without a `main.ys` (a new folder is made)
+shows **Create game here** in the view. It writes a starter game: `main.ys`
+(a hero that runs and jumps, R starts over), `scenes/main.yaml` (the hero and
+a floor) and `prefabs/block.yaml`, and opens it. A scene you made in the
+editor before that is kept instead of the starter level, and the game loads
+it by its name. In the browser, `web/edit.html#<name>` under `serve.py` works
+the same for a `games/<name>/` that isn't there yet.
+
 ## In a browser
 
 ```bash
@@ -31,8 +41,12 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
 
 ## Using it
 
-- **Scenes** (top left): the scenes in `scenes/`. Click one to open it. Save or
-  undo your changes first; the editor won't drop unsaved work.
+- **Scenes** (top left): the scenes in `scenes/`. Click one to open it; with
+  unsaved changes it asks first (Save, Discard or Cancel). **New** makes an
+  empty scene file, **Rename** renames the open one's file, **Delete** deletes
+  it (it asks first). Names are file names: letters, digits, `-` and `_`. The
+  view shows what the game's code loads, so a new or renamed scene shows up
+  there once the code asks for it by that name.
 - **Entities** (left): the open scene's entities by id. Click one to select it.
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
   each entity. Click anything an entity draws to select it, and drag to move
@@ -200,7 +214,7 @@ first save of a hand-written scene is a bigger diff than later ones.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
-- No new scenes or cameras from the editor, and no layers besides tilemaps.
+- No cameras from the editor, and no layers besides tilemaps.
   Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
   in the YAML.
 

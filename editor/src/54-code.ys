@@ -106,7 +106,7 @@ defn ed-code-panel(ui s r):
   ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "#7a8197" "size" 13})
   err =: get(st "err")
   ui =: if(err ed-code-error(ui err b (y + 80)) ui)
-  =>: ed-code-area(ui st lay.code)
+  =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "#7a8197"}) ed-code-area(ui st lay.code))
 
 defn ed-code-error(ui err b y):
   lines =: take(14 clojure::string/split-lines(text-wrap(str(err) b.2 {"font" "mono" "size" 12})))

@@ -167,9 +167,13 @@ export class ServerFolder extends Folder {
     const m = u.pathname.match(/^\/games\/([\w-]+)\/$/);
     if (!m) return null;
     const base = new URL(`/fs/${m[1]}/`, u);
+    const json = (r) => r.ok && (r.headers.get('content-type') ?? '').includes('json');
     try {
       const r = await fetch(new URL('?list', base));
-      if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) return new ServerFolder(base);
+      if (json(r)) return new ServerFolder(base);
+      // A game folder that isn't there yet (the editor's "Create game
+      // here" makes it): the server is there if it lists games/ itself.
+      if (r.status === 404 && json(await fetch(new URL('/fs/?list', u)))) return new ServerFolder(base);
     } catch {}
     return null;
   }
