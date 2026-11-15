@@ -610,9 +610,11 @@ defn ui-impl-lists-sep?(item): (item == "-")
 defn ui-impl-lists-item-off?(item):
   =>: ui-impl-lists-sep?(item) || (map?(item) && boolean(get(item "disabled")))
 
-# The screen size: opts "screen", input.screen, or none.
+# The screen size as [w h]: opts "screen", input.screen (a map with width
+# and height), or none.
 defn ui-impl-lists-screen(ui opts):
-  =>: get(opts "screen") || get(ui-impl-in(ui) "screen")
+  sc =: get(ui-impl-in(ui) "screen")
+  =>: get(opts "screen") || (sc && vector(get(sc "width") get(sc "height")))
 
 defn ui-impl-lists-menu(ui id items opts):
   mem =: get-in(ui ["mem" id])

@@ -87,7 +87,14 @@ The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
-duplicates, delete deletes, escape deselects (cmd on macOS).
+duplicates, delete deletes, escape deselects (cmd on macOS). While playing,
+only ctrl+s works: the other keys go to the game and leave the scene alone.
+
+Closing the window with unsaved work (the scene, the Code tool's file or the
+open prefab) asks first: **Save** writes them all and closes, **Discard**
+closes without saving, **Cancel** (or escape) keeps editing. In the browser,
+leaving or reloading the page with unsaved work shows the browser's own
+"leave site?" prompt.
 
 ### Tiles
 
