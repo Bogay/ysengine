@@ -96,11 +96,17 @@ Pick **tiles** in the toolbar's Tool menu to paint the scene's tilemap layers
 right panel becomes the tile panel:
 
 - **Layer**: which tilemap layer to paint. **New layer** adds an empty one
-  the size of the current one, with its sheet and cell size (or the first
-  sheet in `assets/` when the scene has none), on top of the others.
+  with the current one's sheet, cell size and `x`/`y` (or the first sheet in
+  `assets/` and 16 px cells when the scene has none), on top of the others.
+  It has enough cells to cover the scene: its `size`, else the game's window
+  (`width` x `height` in `config`).
 - **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
   cells under the mouse (a stroke is one undo step); with Rect on, drag a
-  rectangle and let go to fill it.
+  rectangle and let go to fill it. Painting past an edge grows the grid to
+  reach the cell (up to 1024 cells a side). Past the left or top edge the
+  layer's `x`/`y` move back by the cells added, so nothing else moves.
+- **Size in cells**: the grid's width and height. Changing them adds or cuts
+  columns at the right and rows at the bottom.
 - **The palette**: the layer's tiles, drawn from the game's own sheet. It
   lists the legend's entries (with their characters) and then the sheet's
   atlas regions that the legend doesn't use yet (`+ name`); painting one of
