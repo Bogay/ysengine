@@ -8,7 +8,7 @@
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
-//!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
+//!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
 //!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 
 mod audio;
@@ -17,6 +17,7 @@ mod bench;
 mod bundle;
 mod clipboard;
 mod devtools;
+mod doc;
 mod draw;
 mod files;
 mod fonts;
@@ -1132,6 +1133,9 @@ fn main() -> Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some("host") {
         return host::serve_child(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some("doc") {
+        return doc::run(std::env::args().skip(2));
     }
     if std::env::args().nth(1).as_deref() == Some("bench") {
         return bench::run(std::env::args().skip(2));

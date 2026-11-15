@@ -50,6 +50,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
+| `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
@@ -650,6 +651,10 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [3d](docs/prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
 
 `defshader` is described above.
+
+`gay-engine doc` turns the comments in these modules (and in your game) into a
+searchable HTML reference with every definition, its signature and a link to
+its source; see [docs/doc-comments.md](docs/doc-comments.md).
 
 ## Purity and determinism
 
