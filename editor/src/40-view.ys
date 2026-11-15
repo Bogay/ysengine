@@ -1,8 +1,18 @@
 !ys-0
 
 # The viewport: the hosted game drawn in the middle, with the editor's own
-# camera (pan with the right or middle button, zoom with the wheel), click to
-# select, drag to move, and a marker on every entity.
+# camera (pan with the right or middle button, zoom with the wheel at the
+# mouse, F frames the selection or the scene, Home goes back to the game's
+# own view), click to select, drag to move, a marker on every entity and a
+# box around the selected one.
+
+# How near (screen px) a press must be to an entity's marker to take it
+# when nothing of the game is drawn there, and how far the mouse must move
+# before a press becomes a move (so a click doesn't nudge or snap).
+ED-NEAR =: 14
+ED-MOVE =: 3
+ED-ZOOM-MIN =: 0.1
+ED-ZOOM-MAX =: 8
 
 # The current tool may add host-viewport options (25-tools.ys).
 defn ed-viewport(s r):
@@ -16,60 +26,243 @@ defn ed-to-game(s r p): host-to-game(ed-viewport(s r) get(s "game-config" {}) p)
 
 defn ed-from-game(s r p): host-from-game(ed-viewport(s r) get(s "game-config" {}) p)
 
-defn ed-zoom(s wheel):
+defn ed-dist(a b):
+  dx =: a.0 - b.0
+  dy =: a.1 - b.1
+  =>: clojure::math/sqrt(double(((dx * dx) + (dy * dy))))
+
+# Screen px -> game units at the current zoom.
+defn ed-game-len(s r px):
+  a =: ed-to-game(s r [0 0])
+  b =: ed-to-game(s r vector(px 0))
+  =>: abs(b.0 - a.0)
+
+# ---- the camera
+
+# Move the camera so the game point a shows where b is now.
+defn ed-cam-shift(s a b):
+  cam =: s.cam
+  =>: assoc(s "cam" merge(cam {"x" (get(cam "x" 0) + (a.0 - b.0)) "y" (get(cam "y" 0) + (a.1 - b.1))}))
+
+# Zoom by a step of the wheel, keeping the game point under the mouse put.
+defn ed-zoom(s r m wheel):
   z =: get(s.cam "zoom" 1)
-  z2 =: clamp(if((wheel < 0) (z * 1.25) (z / 1.25)) 0.1 8)
-  =>: assoc-in(s ["cam" "zoom"] z2)
+  z2 =: clamp(if((wheel < 0) (z * 1.25) (z / 1.25)) ED-ZOOM-MIN ED-ZOOM-MAX)
+  s2 =: assoc-in(s ["cam" "zoom"] z2)
+  =>: ed-cam-shift(s2 ed-to-game(s r m) ed-to-game(s2 r m))
 
 # Pan: keep the game point under the mouse where the drag started.
 defn ed-pan(s r m):
   p =: s.pan
   start =: assoc(s "cam" get(p "cam"))
-  a =: ed-to-game(start r get(p "at"))
-  b =: ed-to-game(start r m)
-  cam =: get(p "cam")
-  =>: assoc(s "cam" merge(cam {"x" (get(cam "x" 0) + (a.0 - b.0)) "y" (get(cam "y" 0) + (a.1 - b.1))}))
+  =>: ed-cam-shift(start ed-to-game(start r get(p "at")) ed-to-game(start r m))
 
-# A press in the view: the entity nearest the mouse (within 14 screen px)
-# is selected and starts dragging; the engine's pick (by draw ids) answers
-# next update for things drawn away from their pos.
-defn ed-press(s r m):
+# The game's own view: no pan, no zoom.
+defn ed-cam-home(s): assoc(s "cam" {"x" 0 "y" 0 "zoom" 1})
+
+# Fit the box [x0 y0 x1 y1] (game units) in the view, with a margin (a
+# small thing zooms in to 400% at most).
+defn ed-frame-box(s r bb):
+  home =: ed-cam-home(s)
+  a =: ed-to-game(home r vector(r.0 r.1))
+  b =: ed-to-game(home r vector((r.0 + r.2) (r.1 + r.3)))
+  bw =: max(16 ((bb.2 - bb.0) * 1.15))
+  bh =: max(16 ((bb.3 - bb.1) * 1.15))
+  z =: clamp(min(((b.0 - a.0) / bw) ((b.1 - a.1) / bh)) ED-ZOOM-MIN 4)
+  s2 =: assoc-in(home ["cam" "zoom"] z)
+  c =: ed-to-game(s2 r vector((r.0 + (r.2 / 2)) (r.1 + (r.3 / 2))))
+  =>: ed-cam-shift(s2 vector(((bb.0 + bb.2) / 2.0) ((bb.1 + bb.3) / 2.0)) c)
+
+# F: frame the selected entity, else every entity (else the game's view).
+defn ed-frame-all(s r):
   doc =: ed-doc(s)
-  g =: ed-to-game(s r m)
-  g2 =: ed-to-game(s r vector((m.0 + 14) m.1))
-  id =: doc && ed-nearest(s.scene doc g.0 g.1 abs(g2.0 - g.0))
-  e =: id && ed-entity(s.scene doc id)
-  drag =: if(e hash-map("id" id "off" vector((g.0 - get(e "pos").0) (g.1 - get(e "pos").1))) nil)
-  s2 =: merge(s {"sel" id "drag" drag "id-draft" nil "tags-draft" nil})
+  ents =: if(doc ed-entries(s.scene doc) [])
+  sel =: if(s.sel filter(\(first(_) == s.sel) ents) [])
+  pick =: if(seq(sel) sel ents)
+  pts =: mapcat(\(ed-box-points(s second(_))) pick)
+  if seq(pts):
+    then: assoc(ed-frame-box(s r ed-box-of(pts)) "msg" if(seq(sel) str("framed " s.sel) "framed the scene"))
+    else: ed-cam-home(s)
+
+defn ed-box-of(pts):
+  xs =: map(first pts)
+  ys =: map(second pts)
+  =>: vector(apply(min xs) apply(min ys) apply(max xs) apply(max ys))
+
+# ---- an entity's bounds
+
+defn ed-num(v d): if(number?(v) v d)
+
+defn ed-scale2(scale):
+  cond:
+    number?(scale): vector(scale scale)
+    (sequential?(scale) && (count(scale) == 2)): vector(ed-num(scale.0 1) ed-num(scale.1 1))
+    else: vector(1 1)
+
+# The size [w h] of an atlas region, if the Assets tool has read its atlas.
+defn ed-region-size(s sheet region):
+  rg =: get-in(s ["tools" "assets" "atlases" str(sheet) "regions" region])
+  rc =: if(map?(rg) get(rg "rect") rg)
+  when (sequential?(rc) && (count(rc) == 4)): vector(nth(rc 2) nth(rc 3))
+
+# [x0 y0 x1 y1] of one look around the entity's pos, before turning (sx sy:
+# the entity's scale), or nil for looks without a size we know here.
+defn ed-look-box(s look sx sy):
+  cond:
+    not(map?(look)): nil
+    sequential?(get(look "rect")):
+      w =: (nth(get(look "rect") 0) * sx) / 2.0
+      h =: (nth(get(look "rect") 1) * sy) / 2.0
+      =>: vector((0 - w) (0 - h) w h)
+    number?(get(look "circle")):
+      c =: get(look "circle") * sx
+      =>: vector((0 - c) (0 - c) c c)
+    sequential?(get(look "poly")): ed-box-of(map(\(vector((nth(_ 0) * sx) (nth(_ 1) * sy))) get(look "poly")))
+    sequential?(get(look "line")):
+      l =: get(look "line")
+      =>: ed-box-of(vector(vector((l.0 * sx) (l.1 * sy)) vector((l.2 * sx) (l.3 * sy))))
+    contains?(look "sprite"): ed-sprite-box(s look sx sy)
+    else: nil
+
+defn ed-sprite-box(s look sx sy):
+  sz =:
+    if (number?(get(look "w")) && number?(get(look "h"))):
+      then: vector(get(look "w") get(look "h"))
+      else: ed-region-size(s get(look "sprite") get(look "region"))
+  pv =: get(look "pivot")
+  pv =: if(ed-pos2?(pv) pv [0 0])
+  if sz:
+    then:
+      w =: sz.0 * sx
+      h =: sz.1 * sy
+      x0 =: 0 - (pv.0 * w)
+      y0 =: 0 - (pv.1 * h)
+      =>: vector(x0 y0 (x0 + w) (y0 + h))
+    else: nil
+
+# A body's box, for entities without a look we can size.
+defn ed-body-box(body sx sy):
+  b =: if(map?(body) body {})
+  sh =: get(b "shape" "box")
+  r0 =: ed-num(get(b "radius") 8)
+  r =: r0 * sx
+  h =: (ed-num(get(b "height") (2 * r0)) * sy) / 2.0
+  sz =: get(b "size")
+  sz =: if(ed-pos2?(sz) vector(((sz.0 * sx) / 2.0) ((sz.1 * sy) / 2.0)) nil)
+  cond:
+    not(map?(body)): nil
+    ((sh == "ball") || (sh == "circle")): vector((0 - r) (0 - r) r r)
+    (sh == "capsule"): vector((0 - r) (0 - h) r h)
+    sz: vector((0 - sz.0) (0 - sz.1) sz.0 sz.1)
+    else: nil
+
+# The corners of the entity's box in game units (turned with it), or [].
+defn ed-box-points(s e):
+  m =: ed-merged(get(s "prefabs" {}) e)
+  pos =: get(e "pos")
+  sxy =: ed-scale2(get(m "scale" 1))
+  look =: get(m "look")
+  looks =: if(sequential?(look) look if(look vector(look) []))
+  boxes =: keep(\(ed-look-box(s _ sxy.0 sxy.1)) looks)
+  boxes =: if(seq(boxes) boxes keep(identity vector(ed-body-box(get(m "body") sxy.0 sxy.1))))
+  if (ed-pos2?(pos) && seq(boxes)):
+    then:
+      bb =: ed-box-of(mapcat(\(vector(vector(_.0 _.1) vector(_.2 _.3))) boxes))
+      rot =: ed-num(get(m "rot") 0)
+      c =: clojure::math/cos(rot)
+      n =: clojure::math/sin(rot)
+      at =: fn([x y] vector((pos.0 + ((x * c) - (y * n))) (pos.1 + ((x * n) + (y * c)))))
+      =>: vector(at(bb.0 bb.1) at(bb.2 bb.1) at(bb.2 bb.3) at(bb.0 bb.3))
+    else: vector()
+
+# ---- select and move
+
+# A press in the view asks the engine which of the game's draws are under
+# the mouse (answered next update, ed-on-pick); until then the drag waits.
+defn ed-press(s r m):
+  drag =: hash-map("at" m "g" ed-to-game(s r m) "last" m "pending" true)
+  s2 =: merge(s {"drag" drag "id-draft" nil "tags-draft" nil})
   =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
 
-# The pick answer, when the press found nothing by position: the topmost
-# draw id that is one of the scene's entities.
+# A drag of entity id from a press at screen point m (game point g).
+defn ed-drag-from(s id m g):
+  e =: id && ed-entity(s.scene ed-doc(s) id)
+  p =: e && get(e "pos")
+  =>: when(ed-pos2?(p) hash-map("id" id "at" m "last" m "off" vector((g.0 - p.0) (g.1 - p.1))))
+
+# The pick answer: select the topmost entity drawn there; an entity without
+# a look under the mouse wins (it has only its marker to click); with
+# nothing drawn there, the nearest marker. The drag goes on from the press.
 defn ed-on-pick(s in):
   ids =: picked(in "sel")
+  d =: s.drag
+  if (nil?(ids) || not(get(d "pending"))): s ed-pick-hit(s ids)
+
+defn ed-pick-hit(s ids):
+  d =: s.drag
   doc =: ed-doc(s)
-  if (nil?(ids) || nil?(doc) || s.drag): s ed-pick-hit(s doc ids)
+  r =: ed-lay(s).view
+  near =: ed-game-len(s r ED-NEAR)
+  g =: d.g
+  ents =: if(doc ed-entries(s.scene doc) [])
+  known =: set(map(first ents))
+  bare =: filter(\(nil?(get(ed-merged(get(s "prefabs" {}) second(_)) "look"))) ents)
+  hit =: ed-nearest-of(bare g (near / 2)) || first(filter(known ids)) || ed-nearest-of(ents g near)
+  drag =: ed-drag-from(s hit d.at g)
+  drag =: drag && merge(drag select-keys(d ["last" "up"]))
+  =>: merge(s {"sel" hit "drag" drag})
 
-defn ed-pick-hit(s doc ids):
-  known =: set(map(first ed-entries(s.scene doc)))
-  hit =: first(filter(known ids))
-  =>: if(hit assoc(s "sel" hit) s)
+# The id of the entry whose 2D pos is nearest g, within r; the later one
+# (drawn on top) wins a tie.
+defn ed-nearest-of(entries g r):
+  d2 =: fn([p] (((p.0 - g.0) * (p.0 - g.0)) + ((p.1 - g.1) * (p.1 - g.1))))
+  pos =: \(get(second(_) "pos"))
+  hits =: filter(\(ed-pos2?(pos(_)) && (d2(pos(_)) <= (r * r))) entries)
+  =>: first(first(sort-by(\(d2(pos(_))) reverse(hits))))
 
+# Move the dragged entity with the mouse, once it has left the press point.
 defn ed-drag(s r m):
   d =: s.drag
-  g =: ed-to-game(s r m)
-  grid =: if(s.snap 8 nil)
-  pos =: vector(ed-snap(grid (g.0 - d.off.0)) ed-snap(grid (g.1 - d.off.1)))
-  doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
-  =>: assoc(s "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)}))
+  moved =: get(d "moved") || (ed-dist(m d.at) >= ED-MOVE)
+  if (moved && d.id):
+    then:
+      g =: ed-to-game(s r m)
+      grid =: if(s.snap 8 nil)
+      pos =: vector(ed-snap(grid (g.0 - d.off.0)) ed-snap(grid (g.1 - d.off.1)))
+      doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
+      =>: merge(s {"drag" merge(d {"moved" true "last" m}) "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)})})
+    else: assoc(s "drag" assoc(d "last" m))
+
+# The mouse is up: a pick still on its way finishes the drag when it comes.
+defn ed-drag-end(s r m):
+  d =: s.drag
+  if get(d "pending"):
+    then: if(get(d "up") s assoc(s "drag" merge(d {"up" true "last" m})))
+    else:
+      s2 =: ed-drag(s r get(d "last" m))
+      =>: merge(s2 {"drag" nil "hist" undo-seal(s2.hist)})
 
 # Is the mouse at m over the view, and not over a popup? Tools use it too.
+# A frame where a widget took the mouse (a menu item over the view was
+# chosen, a popup closed) doesn't reach the view either.
 defn ed-in-view?(ui r m):
-  ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1))
+  ed-inside?(r m.0 m.1) && not(ui-impl-in-block?(get(ui "blocks") m.0 m.1)) && empty?(ui-events(ui))
 
-# Mouse work in the view, in edit mode. Returns [s effects]. Pan and zoom
-# are the editor's unless the tool's camera? hook says no; a tool with a
-# view-input hook gets the rest.
+# F and Home, unless a text field, the code (a text area is a "menu"
+# widget) or an open menu has the keys.
+defn ed-view-keys(s ui r in):
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  kind =: ui-impl-focus-kind(ui)
+  free =: not(((kind == "text") || (kind == "menu"))) && not(get(held "ctrl")) && not(get(held "alt")) && not(get(held "meta"))
+  cond:
+    (free && get(p "f")): ed-frame-all(s r)
+    (free && get(p "home")): ed-cam-home(s)
+    else: s
+
+# Mouse work in the view, in edit mode. Returns [s effects]. Pan, zoom and
+# F / Home are the editor's unless the tool's camera? hook says no; a tool
+# with a view-input hook gets the rest.
 defn ed-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
   p =: get(in "pressed" {})
@@ -77,33 +270,48 @@ defn ed-view-input(s ui r in):
   inside =: ed-in-view?(ui r m)
   wheel =: get-in(in ["mouse" "wheel"] 0)
   cam =: ed-tool-call(s "camera?" [s] true)
+  s =: if((cam && (s.mode != "play")) ed-view-keys(s ui r in) s)
   cond:
     (s.mode == "play"): vector(s [])
     (cam && s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
     (cam && s.pan): vector(assoc(s "pan" nil) [])
     (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
-    (cam && inside && not(zero?(wheel))): vector(ed-zoom(s wheel) [])
+    (cam && inside && not(zero?(wheel))): vector(ed-zoom(s r m wheel) [])
     ed-tool-has?(s "view-input"): ed-tool-call(s "view-input" [s ui r in] vector(s []))
-    (s.drag && get-in(in ["mouse" "down"])): vector(ed-drag(s r m) [])
-    s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
+    (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
+    (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
     not(inside): vector(s [])
     get-in(in ["mouse" "pressed"]): ed-press(s r m)
     else: vector(s [])
 
-# Markers over the game: a dot on every entity, a ring on the selected one.
+# ---- drawn over the view
+
+ED-SEL-COLOR =: "#ffd23d"
+
+# Markers over the game: a dot on every entity, the selected one's box and
+# a ring at its pos, and the zoom in the view's corner.
 defn ed-markers(s r):
   doc =: ed-doc(s)
   ents =: if(doc filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
   dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r get(second(pair) "pos")) [3])) "color" "#ffffff70"))
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
-  ring =:
-    if sel:
-      then:
-        p =: ed-from-game(s r get(second(sel) "pos"))
-        =>: vector(
-          hash-map("circle" [p.0 p.1 9] "fill" false "line" 2 "color" "#ffd23d")
-          hash-map("line" [(p.0 - 14) p.1 (p.0 + 14) p.1] "color" "#ffd23d" "width" 1)
-          hash-map("line" [p.0 (p.1 - 14) p.0 (p.1 + 14)] "color" "#ffd23d" "width" 1)
-          hash-map("text" s.sel "x" (p.0 + 12) "y" (p.1 - 22) "size" 1.5 "color" "#ffd23d"))
-      else: vector()
-  =>: if((s.mode == "play") [] vec(concat(map(dot ents) ring)))
+  ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
+  =>: if((s.mode == "play") [] vec(concat(map(dot ents) ring ed-zoom-label(s r))))
+
+defn ed-sel-marks(s r id e):
+  p =: ed-from-game(s r get(e "pos"))
+  box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
+  edges =: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" ED-SEL-COLOR "width" 1)) box concat(rest(box) take(1 box)))
+  bb =: if(seq(box) ed-box-of(box) vector((p.0 + 12) p.1 (p.0 + 12) p.1))
+  # The label sits over the box, kept inside the view while the box is (an
+  # entity panned out of the view takes its label with it).
+  label-x =: if((bb.2 > r.0) max((r.0 + 4) bb.0) bb.0)
+  label-y =: if((bb.3 > r.1) max((r.1 + 4) (bb.1 - 20)) (bb.1 - 20))
+  label =: hash-map("text" id "x" label-x "y" label-y "size" 1.5 "color" ED-SEL-COLOR)
+  ring =: hash-map("circle" [p.0 p.1 5] "fill" false "line" 2 "color" ED-SEL-COLOR)
+  =>: vector(hash-map("group" vec(concat(edges [label ring])) "clip" r))
+
+defn ed-zoom-label(s r):
+  z =: get(s.cam "zoom" 1)
+  pct =: clojure::math/round(double((z * 100)))
+  =>: vector(hash-map("text" str(pct "%   F frame   Home reset") "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60"))

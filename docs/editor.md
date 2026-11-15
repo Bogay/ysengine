@@ -35,9 +35,15 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   undo your changes first; the editor won't drop unsaved work.
 - **Entities** (left): the open scene's entities by id. Click one to select it.
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
-  each entity; click near one to select it and drag to move it. Right or middle
-  drag pans; the wheel zooms. Every change restarts the game from the edited
-  scene, so what you see is what `init` makes of it.
+  each entity. Click anything an entity draws to select it, and drag to move
+  it: where things overlap, the one drawn on top wins (by the engine's pick,
+  see [pick](prelude/pick.md)); an entity with no look is clicked on its dot.
+  A click that doesn't move the mouse doesn't move the entity. The selected
+  one gets a box around its look (or its body). Right or middle drag pans; the
+  wheel zooms at the mouse; F frames the selected entity, or the whole scene;
+  Home goes back to the game's own view. The zoom shows in the view's bottom
+  left corner. Every change restarts the game from the edited scene, so what
+  you see is what `init` makes of it.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
   scale, colour and tags. Dragging a number or the colour is one undo step.
   Enter keeps a new id or tag list; renaming an entity fixes the joints that
@@ -87,8 +93,9 @@ The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
-duplicates, delete deletes, escape deselects (cmd on macOS). While playing,
-only ctrl+s works: the other keys go to the game and leave the scene alone.
+duplicates, delete deletes, escape deselects (cmd on macOS); F frames, Home
+resets the view. While playing, only ctrl+s works: the other keys go to the
+game and leave the scene alone.
 
 Closing the window with unsaved work (the scene, the Code tool's file or the
 open prefab) asks first: **Save** writes them all and closes, **Discard**
@@ -139,7 +146,7 @@ colliders and joints. Every entity's collider (its `body`, merged with its
 prefab's) is drawn over the view: blue for dynamic, grey for fixed, purple for
 kinematic, green for character bodies, faint for sensors. Orange dots and lines
 are the joints' anchors. Click a body to select it (the smallest collider
-under the mouse wins), empty space to deselect.
+under the mouse wins) and drag it to move it, empty space to deselect.
 
 - **Body** tab: the selected entity's body type, shape (box, ball, capsule,
   poly), size or radius and height, density, friction, bounce and sensor. Add
