@@ -60,14 +60,15 @@ defn ed-pan(s r m):
 # The game's own view: no pan, no zoom.
 defn ed-cam-home(s): assoc(s "cam" {"x" 0 "y" 0 "zoom" 1})
 
-# Fit the box [x0 y0 x1 y1] (game units) in the view, with a margin.
+# Fit the box [x0 y0 x1 y1] (game units) in the view, with a margin (a
+# small thing zooms in to 400% at most).
 defn ed-frame-box(s r bb):
   home =: ed-cam-home(s)
   a =: ed-to-game(home r vector(r.0 r.1))
   b =: ed-to-game(home r vector((r.0 + r.2) (r.1 + r.3)))
   bw =: max(16 ((bb.2 - bb.0) * 1.15))
   bh =: max(16 ((bb.3 - bb.1) * 1.15))
-  z =: clamp(min(((b.0 - a.0) / bw) ((b.1 - a.1) / bh)) ED-ZOOM-MIN ED-ZOOM-MAX)
+  z =: clamp(min(((b.0 - a.0) / bw) ((b.1 - a.1) / bh)) ED-ZOOM-MIN 4)
   s2 =: assoc-in(home ["cam" "zoom"] z)
   c =: ed-to-game(s2 r vector((r.0 + (r.2 / 2)) (r.1 + (r.3 / 2))))
   =>: ed-cam-shift(s2 vector(((bb.0 + bb.2) / 2.0) ((bb.1 + bb.3) / 2.0)) c)
