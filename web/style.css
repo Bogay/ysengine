@@ -8,6 +8,7 @@ header label { color: var(--dim); display: flex; gap: 6px; align-items: center; 
 button, select { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
 button:hover { border-color: var(--acc); }
+#open-editor { color: inherit; font-size: 13px; white-space: nowrap; }
 #status { color: var(--dim); margin-left: auto; font-variant-numeric: tabular-nums; }
 #about { margin: 0; padding: 6px var(--gutter-r) 6px var(--gutter-l); color: var(--dim); font-size: 13px; border-bottom: 1px solid var(--line); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; height: calc(100% - 82px); }
