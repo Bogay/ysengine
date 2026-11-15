@@ -62,7 +62,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         pkgs.push(prelude_package());
     }
     for d in &dirs {
-        pkgs.push(game_package(d)?);
+        let mut p = game_package(d)?;
+        // Two folders with the same name (or a game called "prelude") would
+        // write over each other's pages.
+        let base = p.name.clone();
+        let mut n = 2;
+        while pkgs.iter().any(|q: &Package| q.name == p.name) {
+            p.name = format!("{base}-{n}");
+            n += 1;
+        }
+        pkgs.push(p);
     }
     if pkgs.is_empty() {
         bail!("nothing to document\n{USAGE}");
@@ -810,7 +819,7 @@ impl Site {
                 let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", code.join("\n"));
             } else if let Some(h) = (1..=6).find(|&n| t.starts_with(&"#".repeat(n)) && t[n..].starts_with(' ')) {
                 let text = t[h..].trim();
-                let id = anchor(&text.to_lowercase().replace(' ', "-"));
+                let id = heading_slug(text);
                 let _ = write!(out, "<h{h} id=\"{id}\">{}</h{h}>", span(text));
                 i += 1;
             } else if t.starts_with('|') {
@@ -1041,6 +1050,19 @@ impl Site {
         }
         files
     }
+}
+
+/// A heading's id as GitHub makes it, so `ui.md#popups-effects-and-the-cursor`
+/// links work: lowercase, punctuation dropped, spaces to `-`.
+fn heading_slug(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The length of a list marker (`- `, `* `, `1. `) at the start of t.
@@ -1296,6 +1318,7 @@ def demo-d: vector(1 2)
         assert!(html.contains("<a href=\"../prelude/ui-guide.html\">ui</a>"));
         assert!(html.contains("<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"));
         assert!(html.contains("<li>one two</li>"));
+        assert_eq!(heading_slug("Popups, effects and the `cursor`"), "popups-effects-and-the-cursor");
         assert!(html.contains("<th>a</th>"));
     }
 }
