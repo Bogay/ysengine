@@ -46,7 +46,7 @@ defn ed-toolbar(ui s r):
   ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
   ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
   # The Tool menu, once there is more than the Select tool (25-tools.ys).
-  =>: if((count(ED-TOOLS) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ED-TOOLS ed-tool-index(s)) ui)
+  =>: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)
@@ -57,9 +57,51 @@ defn ed-left(ui s r):
   parts =: ui-cut(body "bottom" 30)
   ui =: ui-list(ui "scene-list" parts.1 shown if(s.scene vector(s.scene) []))
   ui =: ed-scene-row(ui s vector(parts.0.0 (parts.0.1 + 4) parts.0.2 26))
-  ui =: ui-panel(ui "ents-panel" halves.1 "Entities")
-  ids =: if(s.hist mapv(first ed-entries(s.scene ed-doc(s))) [])
-  =>: ui-list(ui "ent-list" ui-inset(ui-body(ui "ents-panel") 4) ids ed-sels(s) {"multi" true})
+  all =: if(s.hist ed-entries(s.scene ed-doc(s)) [])
+  ids =: ed-filtered-ids(s all)
+  q =: get(s "ent-filter" "")
+  title =: if(blank?(q) "Entities" str("Entities (" count(ids) " of " count(all) ")"))
+  ui =: ui-panel(ui "ents-panel" halves.1 title)
+  parts =: ui-cut(ui-inset(ui-body(ui "ents-panel") 4) "top" 32)
+  ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
+  =>: ui-list(ui "ent-list" parts.1 ids ed-sels(s) {"multi" true})
+
+# ---- the entity filter
+
+# Does entity e (id id) match the filter q? Every word of q must be in its
+# id, prefab or tags, ignoring case.
+defn ed-ent-match?(q id e):
+  hay =: clojure::string/lower-case(clojure::string/join(" " concat(vector(id get(e "prefab" "")) ed-tag-list(e))))
+  words =: clojure::string/split(clojure::string/lower-case(clojure::string/trim(str(q))) /\s+/)
+  every?: \(clojure::string/includes?(hay _)) words
+
+defn ed-tag-list(e):
+  t =: get(e "tags")
+  cond:
+    sequential?(t): map(str t)
+    nil?(t): vector()
+    else: vector(str(t))
+
+# The ids the entity list shows: all of them, or those the filter matches.
+defn ed-filtered-ids(s entries):
+  q =: get(s "ent-filter" "")
+  if blank?(q):
+    then: mapv(first entries)
+    else: mapv(first filter(\(ed-ent-match?(q first(_) second(_))) entries))
+
+# ctrl+f (cmd+f): the Code tool's find, else the entity filter.
+defn ed-find-key?(in): boolean(ui-impl-lists-combo-on?(in "mod+f"))
+
+# The filter field: typing filters, enter selects the first match, escape
+# clears it. Ctrl+f gives it the focus (outside the Code tool).
+defn ed-filter-edits(s ui in):
+  s =: if(ui-changed?(ui "ent-filter") assoc(s "ent-filter" ui-value(ui "ent-filter" "")) s)
+  esc =: ui-focused?(ui "ent-filter") && get-in(in ["pressed" "escape"])
+  s =: if(esc assoc(s "ent-filter" "") s)
+  first-id =: s.hist && first(ed-filtered-ids(s ed-entries(s.scene ed-doc(s))))
+  s =: if((ui-submitted?(ui "ent-filter") && first-id) merge(s {"sel" first-id "id-draft" nil "tags-draft" nil}) s)
+  find =: ed-find-key?(in) && (get(s "tool") != "code") && (s.mode != "play")
+  =>: if(find assoc(s "ed-focus" "ent-filter") s)
 
 defn ed-field-label(ui text x y):
   ui-label: ui text x (y + 8) {"color" "#7a8197"}

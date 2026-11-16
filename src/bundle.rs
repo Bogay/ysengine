@@ -185,12 +185,13 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
 
     sink.file("game/main.ys", &fs::read(o.game.join("main.ys"))?, false)?;
-    // src/*.ys load before main.ys; the browser can't list a folder, so
-    // sources.json says which, in load order.
+    // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
+    // can't list a folder, so sources.json says which, in load order.
     let mut names = Vec::new();
-    let src_dir = o.game.join("src");
-    for p in crate::game::sources(&o.game).into_iter().filter(|p| p.parent() == Some(src_dir.as_path())) {
-        let name = format!("src/{}", p.file_name().unwrap_or_default().to_string_lossy());
+    let main = o.game.join("main.ys");
+    for p in crate::game::sources(&o.game).into_iter().filter(|p| *p != main) {
+        let rel = p.strip_prefix(&o.game).unwrap_or(&p);
+        let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
         names.push(name);
     }
@@ -378,6 +379,8 @@ mod tests {
         fs::write(g.join("main.ys"), "!ys-0\n").unwrap();
         fs::create_dir_all(g.join("src")).unwrap();
         fs::write(g.join("src/util.ys"), "!ys-0\n").unwrap();
+        fs::create_dir_all(g.join("plugins/trail")).unwrap();
+        fs::write(g.join("plugins/trail/05-trail.ys"), "!ys-0\n").unwrap();
         fs::write(g.join("assets/sub/a.png"), [1, 2, 3]).unwrap();
         fs::write(g.join("data/level.json"), r#"{"n": 1}"#).unwrap();
         fs::create_dir_all(g.join("scenes")).unwrap();
@@ -400,9 +403,11 @@ mod tests {
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
             .unwrap();
         for f in ["index.html", "play.js", "engine.js", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
-                  "game/main.ys", "game/src/util.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
+                  "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
+        let names: Vec<String> = serde_json::from_str(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
+        assert_eq!(names, ["plugins/trail/05-trail.ys", "src/util.ys"]);
         assert!(!out.join("game/saves").exists());
         let data: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
         assert_eq!(data["level"]["n"], 1);
