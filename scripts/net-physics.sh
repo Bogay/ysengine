@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Play the physics games online in every peer combination and check that the
 # machines stay in sync (web/net-physics.e2e.mjs: the engine's desync check,
-# random clicks and keys on every peer). Two to seven minutes per match.
+# random clicks and keys on every peer). Two to twelve minutes per match (tumble with a
+# browser is the slow one, as the crates pile up).
 #
 #   scripts/net-physics.sh                 # tumble and dominoes: dd, bb, db; 5000 ticks
 #   scripts/net-physics.sh --ticks 600     # quicker

@@ -225,7 +225,7 @@ That is Linux x86-64 desktops and headless Chromium. Macs (ARM) and other
 browsers are not run by the script; the prelude and these games use the
 [det](prelude/det.md) functions wherever a transcendental feeds the state,
 which is what makes those differ. Run it yourself with
-`scripts/net-physics.sh` (two to seven minutes a match, as the crates pile up; `GAMES`, `PEERS` and
+`scripts/net-physics.sh` (two to twelve minutes a match, as the crates pile up; `GAMES`, `PEERS` and
 `--ticks` pick fewer).
 
 While online, F2 (pause and time travel) is off, since rewinding one machine would
