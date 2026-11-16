@@ -559,8 +559,9 @@ defn ui-impl-fields-splice(t a b s):
 # line. Keys: arrows (shift selects), home / end, backspace / delete, enter
 # for a new line, ctrl+a selects all, ctrl+c / ctrl+x copy and cut (a
 # {"copy" text} effect, see ui-effects), and pasted text (input.paste) goes
-# in. The wheel scrolls; the view follows the cursor. Tab leaves it. opts:
-# "read-only", "placeholder", "pad" (6). Emits "change" with the new text.
+# in. The wheel scrolls (shift+wheel sideways); the view follows the cursor.
+# Tab leaves it. opts: "read-only", "placeholder", "pad" (6), "line-numbers"
+# (a gutter with each line's number). Emits "change" with the new text.
 defn ui-text-area:
   (ui id r value): ui-text-area(ui id r value {})
   (ui id r value opts):
@@ -580,12 +581,14 @@ defn ui-impl-fields-area-geom(ui r opts):
   to =: ui-impl-text-opts(ui opts)
   pad =: get(opts "pad" 6)
   lh =: text-line-height(to)
+  gw =: if(get(opts "line-numbers") (text-width("0000" to) + 10) 0)
   =>::
     to:: to
     pad:: pad
     lh:: lh
+    gutter:: gw
     rows:: max(1 int(clojure::math/floor(double((r.3 - (2 * pad)) / lh))))
-    inner:: vector((r.0 + pad) (r.1 + pad) (r.2 - (2 * pad)) (r.3 - (2 * pad)))
+    inner:: vector((r.0 + pad + gw) (r.1 + pad) ((r.2 - (2 * pad)) - gw) (r.3 - (2 * pad)))
 
 # The text index under the mouse.
 defn ui-impl-fields-area-hit(t g top sx mx my):
@@ -723,6 +726,11 @@ defn ui-impl-fields-area-step(ui id r value opts w):
   lines2 =: ui-impl-fields-lines(t2)
   nl =: count(lines2)
   wheel =: if(w.over int(get(m "wheel" 0)) 0)
+  # Shift+wheel scrolls sideways, as far as the longest line goes.
+  side =: ui-impl-fields-shift?(ui) && not(zero?(wheel))
+  widest =: if(side reduce(max 0 map(\(text-width(_ g.to)) lines2)) 0)
+  sx =: if(side clamp((sx + (wheel * 3 * g.lh)) 0 max(0 ((widest - g.inner.2) + 8))) sx)
+  wheel =: if(side 0 wheel)
   top =: clamp((top + wheel) 0 max(0 (nl - g.rows)))
   follow =: (st.cur != cur) || (t2 != value) || get(st "drag")
   lc2 =: ui-impl-fields-line-col(ui-impl-fields-starts(lines2) st.cur)
@@ -773,7 +781,10 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
   selc =: color-alpha(ui-impl-color(ui "focus") 0.35)
   tc =: ui-impl-color(ui if(w.off "dim" "text"))
   row =: partial(ui-impl-fields-area-row lines starts g a b top sx opts selc tc)
-  ui =: reduce(row ui range(top min(count(lines) (top + g.rows))))
+  shown-rows =: range(top min(count(lines) (top + g.rows)))
+  ui =: reduce(row ui shown-rows)
+  num =: fn([u ln] ui-impl-draw(u ui-impl-text(u str((ln + 1)) (in.0 - 8) (in.1 + ((ln - top) * g.lh)) opts ui-impl-color(u "dim") "right")))
+  ui =: if((g.gutter > 0) reduce(num ui shown-rows) ui)
   lc =: ui-impl-fields-line-col(starts cur)
   cx =: nth(ui-impl-fields-xs(nth(lines lc.0) g.to) lc.1) - sx
   shown =: (top <= lc.0) && (lc.0 < (top + g.rows)) && (0 <= cx) && (cx <= in.2)

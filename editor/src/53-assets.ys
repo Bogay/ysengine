@@ -208,7 +208,14 @@ defn ed-assets-prefabs-panel(ui s st r):
       else: ui-thumbs(ui "as-prefabs" grid mapv(partial(ed-assets-prefab-item s) names) if(name vector(name) []) {"drag" true "cell" ED-ASSET-CELL})
   y =: r.1 + 176
   sel? =: boolean(s.sel && s.hist && ed-entity(s.scene ed-doc(s) s.sel))
-  ui =: ui-button(ui "as-new" [r.0 y 160 28] "New from selected" {"disabled" not(sel?)})
+  naming =: get(st "naming")
+  ui =:
+    if naming:
+      then:
+        ui =: ui-text-field(ui "as-new-name" [r.0 y (r.2 - 116) 28] naming {"max" 40 "placeholder" "prefab name"})
+        ui =: ui-button(ui "as-new-ok" [((r.0 + r.2) - 108) y 60 28] "Make")
+        ui-button: ui "as-new-cancel" [((r.0 + r.2) - 44) y 44 28] "x"
+      else: ui-button(ui "as-new" [r.0 y 160 28] "New from selected" {"disabled" not(sel?)})
   b =: vector(r.0 (y + 40) r.2 (r.3 - 216))
   if (name && contains?(get(s "prefabs" {}) name)):
     then: ed-assets-prefab-fields(ui s st name b)
@@ -348,22 +355,40 @@ defn ed-assets-drop(s ui lay):
       =>: vector(if(res.1 assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) s) [])
     else: vector(s [])
 
-# New from selected, unless the open prefab has unsaved changes (they would
-# be lost, and the game would keep showing them).
-defn ed-assets-new-clicked(s ui):
+# A prefab name is a file name: letters, digits, - and _, and not taken.
+defn ed-assets-name-error(s name):
   cond:
+    blank?(name): "type a name for the prefab"
+    not(re-matches(/[A-Za-z0-9_-]+/ name)): "prefab names use letters, digits, - and _"
+    contains?(set(get(s "prefab-names" [])) name): str("there is a prefab " name " already")
+    else: nil
+
+# New from selected asks for a name (the entity's, made free), unless the
+# open prefab has unsaved changes (they would be lost, and the game would
+# keep showing them). Make (or enter) makes it.
+defn ed-assets-new-clicked(s ui):
+  st =: ed-tool-state(s)
+  st =: if(ui-changed?(ui "as-new-name") assoc(st "naming" ui-value(ui "as-new-name" "")) st)
+  s =: ed-tool-set(s st)
+  name =: get(st "naming")
+  err =: name && ed-assets-name-error(s name)
+  cond:
+    ui-clicked?(ui "as-new-cancel"): vector(ed-tool-set(s dissoc(st "naming")) [])
+    (ui-clicked?(ui "as-new-ok") || ui-submitted?(ui "as-new-name")):
+      if err:
+        then: vector(assoc(s "msg" err) [])
+        else: ed-assets-new-prefab(ed-tool-set(s dissoc(st "naming")) name)
     not(ui-clicked?(ui "as-new")): vector(s [])
-    ed-assets-dirty?(s ed-tool-state(s)): vector(assoc(s "msg" "save or revert the prefab before making another") [])
-    else: ed-assets-new-prefab(s)
+    ed-assets-dirty?(s st): vector(assoc(s "msg" "save or revert the prefab before making another") [])
+    else: vector(merge(ed-tool-set(s assoc(st "naming" ed-assets-fresh-prefab(s s.sel))) {"ed-focus" "as-new-name"}) [])
 
 # A new prefab from the selected entity: write prefabs/<name>.yaml, and the
 # entity keeps only its id, place and the prefab (one undo step).
-defn ed-assets-new-prefab(s):
+defn ed-assets-new-prefab(s name):
   doc =: ed-doc(s)
   e =: s.sel && doc && ed-entity(s.scene doc s.sel)
   if e:
     then:
-      name =: ed-assets-fresh-prefab(s s.sel)
       data =: ed-assets-prefab-of(s e)
       kept =: merge(select-keys(e ["id" "pos" "rot" "scale"]) {"prefab" name})
       doc2 =: ed-change(s.scene doc s.sel constantly(kept))
