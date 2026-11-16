@@ -430,6 +430,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 |---|---|
 | `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
+| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` (rects, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
@@ -440,7 +441,9 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
-uses it to say what is under a point (see [pick](docs/prelude/pick.md)).
+uses it to say what is under a point (see [pick](docs/prelude/pick.md)). On a
+batch command the id covers the outline around all of its shapes, so give
+pickable things their own commands.
 
 A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The

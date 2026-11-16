@@ -143,6 +143,28 @@ fn nums(v: Option<&Value>) -> Vec<f32> {
         .unwrap_or_default()
 }
 
+/// The flat number list of a batch command (`rects`, `circles`): `per`
+/// numbers for each item, all of them numbers.
+fn batch_nums(v: &Value, per: usize, what: &str) -> Result<Vec<f32>, String> {
+    let Value::Array(a) = v else { return Err(format!("{what} needs a flat list of numbers")) };
+    if a.len() % per != 0 {
+        return Err(format!("{what} needs {per} numbers per item, got {} numbers", a.len()));
+    }
+    a.iter().map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {x} is not a number"))).collect()
+}
+
+/// A batch command's `colors`: one color per item, or None to use `color`.
+fn batch_colors(cmd: &Value, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
+    let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
+    let Value::Array(cs) = cs else { return Err(format!("{what}: colors needs a list")) };
+    let per = if what == "rects" { 4 } else { 3 };
+    let n = cmd.get(what).and_then(Value::as_array).map_or(0, |a| a.len() / per);
+    if cs.len() != n {
+        return Err(format!("{what}: {n} items but {} colors", cs.len()));
+    }
+    cs.iter().map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {c}"))).collect::<Result<_, _>>().map(Some)
+}
+
 fn num(cmd: &Value, k: &str, d: f32) -> f32 {
     cmd.get(k).and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d)
 }
@@ -980,6 +1002,28 @@ impl<'a> Builder<'a> {
         problem
     }
 
+    fn rect_shape(&mut self, r: [f32; 4], rot: f32, fill: bool, lw: f32, color: [f32; 4]) {
+        let pts = rotated(r, rot);
+        if fill {
+            self.solid_quad(pts, color);
+        } else {
+            self.polygon(&pts, false, lw, color);
+        }
+    }
+
+    fn circle_shape(&mut self, [x, y, r]: [f32; 3], fill: bool, lw: f32, color: [f32; 4]) {
+        // More segments when a group scales the circle up.
+        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+        let n = ((r * k * 0.8) as usize).clamp(12, 64);
+        let pts: Vec<[f32; 2]> = (0..n)
+            .map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                [x + r * a.cos(), y + r * a.sin()]
+            })
+            .collect();
+        self.polygon(&pts, fill, lw, color);
+    }
+
     fn shape(&mut self, cmd: &Value) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(Value::as_bool).unwrap_or(true);
@@ -988,25 +1032,26 @@ impl<'a> Builder<'a> {
         if let Some(r) = cmd.get("rect") {
             let r = nums(Some(r));
             let [x, y, w, h] = r[..] else { return Err("rect needs [x y w h]".into()) };
-            let pts = rotated([x, y, w, h], rot);
-            if fill {
-                self.solid_quad(pts, color);
-            } else {
-                self.polygon(&pts, false, lw, color);
-            }
+            self.rect_shape([x, y, w, h], rot, fill, lw, color);
         } else if let Some(c) = cmd.get("circle") {
             let c = nums(Some(c));
             let [x, y, r] = c[..] else { return Err("circle needs [x y r]".into()) };
-            // More segments when a group scales the circle up.
-            let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
-            let n = ((r * k * 0.8) as usize).clamp(12, 64);
-            let pts: Vec<[f32; 2]> = (0..n)
-                .map(|i| {
-                    let a = i as f32 / n as f32 * std::f32::consts::TAU;
-                    [x + r * a.cos(), y + r * a.sin()]
-                })
-                .collect();
-            self.polygon(&pts, fill, lw, color);
+            self.circle_shape([x, y, r], fill, lw, color);
+        } else if let Some(r) = cmd.get("rects") {
+            // Many rects in one command: [x y w h x y w h ...], each in its
+            // own `colors` entry if given. Far cheaper for a game to build
+            // (and to send as JSON) than one map per rect.
+            let colors = batch_colors(cmd, "rects")?;
+            for (i, q) in batch_nums(r, 4, "rects")?.chunks_exact(4).enumerate() {
+                let c = colors.as_ref().map_or(color, |cs| cs[i]);
+                self.rect_shape([q[0], q[1], q[2], q[3]], rot, fill, lw, c);
+            }
+        } else if let Some(r) = cmd.get("circles") {
+            let colors = batch_colors(cmd, "circles")?;
+            for (i, q) in batch_nums(r, 3, "circles")?.chunks_exact(3).enumerate() {
+                let c = colors.as_ref().map_or(color, |cs| cs[i]);
+                self.circle_shape([q[0], q[1], q[2]], fill, lw, c);
+            }
         } else if let Some(l) = cmd.get("line") {
             let l = nums(Some(l));
             let [x1, y1, x2, y2] = l[..] else { return Err("line needs [x1 y1 x2 y2]".into()) };
@@ -1590,6 +1635,30 @@ mod tests {
         assert!(b.command(&json!({"tilemap": [[0]], "sheet": "hero"})).is_err());
         assert!(b.command(&json!({"tilemap": [[0]], "sheet": "nope", "tile": 16})).is_err());
         assert!(b.command(&json!({"tilemap": [["missing"]], "sheet": "hero", "tile": 16})).is_err());
+    }
+
+    #[test]
+    fn batches_draw_like_single_commands() {
+        let mut t = NoTex;
+        let verts = |cmds: &[Value]| {
+            let mut t = NoTex;
+            let mut b = Builder::new(&mut t);
+            for c in cmds {
+                b.command(c).unwrap();
+            }
+            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color))).collect::<Vec<_>>()
+        };
+        let one = verts(&[json!({"rect": [0, 0, 10, 10], "color": "red"}), json!({"rect": [20, 5, 4, 4], "color": "blue"})]);
+        let batch = verts(&[json!({"rects": [0, 0, 10, 10, 20, 5, 4, 4], "colors": ["red", "blue"]})]);
+        assert_eq!(one, batch);
+        let one = verts(&[json!({"circle": [5, 5, 3], "fill": false}), json!({"circle": [9, 9, 2], "fill": false})]);
+        assert_eq!(one, verts(&[json!({"circles": [5, 5, 3, 9, 9, 2], "fill": false})]));
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"rects": []})).is_ok());
+        assert!(b.command(&json!({"rects": [1, 2, 3]})).unwrap_err().contains("4 numbers per item"));
+        assert!(b.command(&json!({"circles": [1, 2, "x"]})).unwrap_err().contains("not a number"));
+        assert!(b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]})).unwrap_err().contains("1 items but 2 colors"));
+        assert!(b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]})).unwrap_err().contains("bad color"));
     }
 
     #[test]

@@ -160,19 +160,25 @@ defn particle-view(em):
   colors =: mapv(particle-impl-unit particle-impl-stops(e.color))
   sizes =: particle-impl-stops(e.size)
   rect? =: e.shape == "rect"
-  draw =:
-    fn(p):
+  # One batch command (rects or circles, see the README) for them all: much
+  # cheaper to build and to send than one map per particle.
+  step =:
+    fn(acc p):
       # A particle born with life 0 is already dead: skip it (and the 0 / 0).
       # add/sub/mul/nth for speed: this runs for every particle (see mix).
       age =: nth(p 4)
       life =: nth(p 5)
-      when (age < life):
-        u =: div(age life)
-        s =: particle-impl-along(sizes u)
-        c =: particle-impl-along(colors u)
-        when (s > 0):
-          r =: mul(s 0.5)
-          if rect?:
-            hash-map("rect" vector(sub(nth(p 0) r) sub(nth(p 1) r) s s) "color" c)
-            hash-map("circle" vector(nth(p 0) nth(p 1) r) "color" c)
-  =>: vec(keep(draw e.parts))
+      u =: if((age < life) div(age life) nil)
+      s =: when(u particle-impl-along(sizes u))
+      if (s && (s > 0)):
+        particle-impl-draw(acc p s particle-impl-along(colors u) rect?)
+        acc
+  out =: reduce(step vector(vector() vector()) e.parts)
+  =>: if(empty?(nth(out 1)) vector() vector(hash-map(if(rect? "rects" "circles") nth(out 0) "colors" nth(out 1))))
+
+# Add one particle to particle-view's [numbers colors].
+defn particle-impl-draw(acc p s c rect?):
+  r =: mul(s 0.5)
+  xs =: nth(acc 0)
+  more =: if(rect? conj(xs sub(nth(p 0) r) sub(nth(p 1) r) s s) conj(xs nth(p 0) nth(p 1) r))
+  =>: vector(more conj(nth(acc 1) c))
