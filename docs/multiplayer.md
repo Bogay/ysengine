@@ -209,6 +209,25 @@ secret stays as the way back on relays without accounts. Both checks are in
 player's recording. In game tests, `test-init-net`, `test-net-step` and
 `test-net-run` build online inputs (see [testing](testing.md)).
 
+### Tested combinations
+
+The physics games are checked online with `scripts/net-physics.sh`
+(web/net-physics.e2e.mjs): two machines in one room on a local relay, random
+clicks, keys and resets on both, until the desync check has matched the
+state hashes past tick 5,000.
+
+| game | desktop + desktop | browser + browser | desktop + browser |
+|---|---|---|---|
+| `tumble` (2D: a character, joints, rays, areas, crates from both players) | in sync | in sync | in sync |
+| `dominoes` (3D: balls thrown along the camera ray) | in sync | in sync | in sync |
+
+That is Linux x86-64 desktops and headless Chromium. Macs (ARM) and other
+browsers are not run by the script; the prelude and these games use the
+[det](prelude/det.md) functions wherever a transcendental feeds the state,
+which is what makes those differ. Run it yourself with
+`scripts/net-physics.sh` (two to twelve minutes a match, as the crates pile up; `GAMES`, `PEERS` and
+`--ticks` pick fewer).
+
 While online, F2 (pause and time travel) is off, since rewinding one machine would
 put it out of step. F1 still shows the overlay. Hot reload still works, but only
 on the machine whose file changed, so the games can drift apart.

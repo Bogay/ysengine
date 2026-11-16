@@ -1271,6 +1271,53 @@ mod tests {
         }
     }
 
+    /// Helpers whose results go into the state must give the same bits on
+    /// every machine (docs/prelude/det.md): `clojure::math/sin` and friends
+    /// differ between the desktop on ARM and the browser, so an online
+    /// dominoes or cubes game (cam3-ray picks where a ball is thrown from)
+    /// drifted apart. They use the det- versions instead.
+    #[test]
+    fn state_helpers_use_det_math() {
+        let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
+        let helpers = [
+            "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
+            "quat-slerp", "quat-impl-slerp",
+        ];
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
+        let mut seen = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".ys") {
+                continue;
+            }
+            let mut current: Option<String> = None;
+            for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                // A top-level line starts (or ends) a definition.
+                if !line.starts_with(' ') && !line.is_empty() {
+                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ']).next().unwrap_or("").to_string());
+                    if current.as_deref().is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-")) {
+                        seen.push(current.clone().unwrap());
+                    } else {
+                        current = None;
+                    }
+                }
+                let Some(f) = &current else { continue };
+                let code = line.split(" #").next().unwrap_or("");
+                for m in fns {
+                    assert!(
+                        !code.contains(&format!("clojure::math/{m}(")),
+                        "{name}:{}: {f} goes into game states, so use det-{m} (docs/prelude/det.md)",
+                        n + 1
+                    );
+                }
+            }
+        }
+        for h in helpers {
+            assert!(seen.iter().any(|s| s == h), "{h} not found in the prelude");
+        }
+    }
+
     /// Runs every `src/prelude/tests/*.ys` against the prelude (skipped when
     /// libys is absent). libys shares definitions across runtimes, so a name
     /// a test file defines is still visible to the files after it.

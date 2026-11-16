@@ -40,7 +40,9 @@ with its enhanced-determinism option), so a recording replays it exactly without
 storing it, `shot` renders the same frames every time, and the browser build
 gives the same numbers as the desktop. F2 time travel keeps world snapshots
 next to the states it keeps, so stepping back puts the bodies back too. Online
-lockstep games work the same way: every machine steps the same world. Hot
+lockstep games work the same way: every machine steps the same world, desktop
+and browser players in one room included ([tested
+combinations](../multiplayer.md#tested-combinations)). Hot
 reload keeps the world, like the state. Restarting the game (calling `init`
 again) starts with no world.
 

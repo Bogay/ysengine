@@ -22,7 +22,7 @@ defn config()::
 defn domino-at(i):
   a =: i * 0.3
   r =: 2.2 + (i * 0.06)
-  vector: vector((r * clojure::math/cos(a)) 0.5 (r * clojure::math/sin(a))) ((0 - a) - (clojure::math/PI / 2))
+  vector: vector((r * det-cos(a)) 0.5 (r * det-sin(a))) ((0 - a) - (clojure::math/PI / 2))
 
 defn domino(i):
   p =: domino-at(i)
