@@ -1,0 +1,93 @@
+# Tests for 72-timeline.ys.
+
+tl-t-loop =::
+  length: 2.0
+  loop: true
+  tracks:
+  - path: pos
+    add: true
+    keys:
+    - {t: 0, v: [0, 0]}
+    - {t: 1.0, v: [120, 0], ease: in-out-sine}
+    - {t: 2.0, v: [0, 0]}
+  - path: look.color
+    keys: [{t: 0, v: '#ffffff'}, {t: 0.1, v: '#ff0000'}, {t: 0.3, v: '#ffffff'}]
+  - path: look.region
+    keys: [{t: 0, v: idle}, {t: 1.0, v: run-1}]
+  - path: props.empty
+    keys: []
+  events:
+  - {t: 1.5, name: spawn, data: {what: coin}}
+  - {t: 0.5, name: footstep}
+  - {t: 0, name: start}
+
+tl-t-once =::
+  tracks:
+  - path: rot
+    keys: [{t: 1, v: 1}, {t: 0, v: 0}]
+  - path: scale
+    keys: [{t: 0, v: 1}, {t: 0.5, v: 3, ease: step}]
+  - path: props.on
+    keys: [{t: 0, v: false}, {t: 0.5, v: true}]
+  events:
+  - {t: 0.25, name: half}
+
+tl-t-ent =::
+  id: box
+  pos: [10, 20]
+  rot: 0.5
+  look: {rect: [8, 8], color: red}
+
+tl-t-a =: tl-apply(tl-t-ent tl-t-loop 0.05)
+tl-t-b =: tl-apply(tl-t-ent tl-t-once 0.75)
+
+defn tl-t-throws(f):
+  try(do(f() "no error") catch(Exception e ex-message(e)))
+
+tl-t-names =: \(mapv(\(get(_ "name")) _))
+
+=>: check(
+  near("length given" tl-length(tl-t-loop) 2.0)
+  near("length from keys" tl-length(tl-t-once) 1)
+  near("start" get(tl-sample(tl-t-loop 0) "pos") [0 0])
+  near("in-out-sine mid" get(tl-sample(tl-t-loop 0.5) "pos") [60 0])
+  near("eased" get(tl-sample(tl-t-loop 0.25) "pos") [(120 * ease-in-out-sine(0.25)) 0])
+  near("at a key" get(tl-sample(tl-t-loop 1.0) "pos") [120 0])
+  near("loops" get(tl-sample(tl-t-loop 2.5) "pos") [60 0])
+  expect("colour blends" get(tl-sample(tl-t-loop 0.05) "look.color") "#ff8080")
+  expect("colour at a key stays as written" get(tl-sample(tl-t-loop 0.1) "look.color") "#ff0000")
+  expect("strings step" get(tl-sample(tl-t-loop 0.99) "look.region") "idle")
+  expect("strings step at the key" get(tl-sample(tl-t-loop 1.0) "look.region") "run-1")
+  expect("tracks without keys are left out" contains?(tl-sample(tl-t-loop 0) "props.empty") false)
+  near("keys sorted by time" get(tl-sample(tl-t-once 0.5) "rot") 0.5)
+  near("step holds" get(tl-sample(tl-t-once 0.49) "scale") 1)
+  near("step lands" get(tl-sample(tl-t-once 0.5) "scale") 3)
+  expect("booleans step" get(tl-sample(tl-t-once 0.4) "props.on") false)
+  near("non-looping holds the end" get(tl-sample(tl-t-once 9) "rot") 1)
+  near("before the start" get(tl-sample(tl-t-once -1) "rot") 0)
+  near("add moves from the entity's own pos" get(tl-t-a "pos") [(10 + (120 * ease-in-out-sine(0.05))) 20])
+  expect("replace writes look fields" get-in(tl-t-a ["look" "region"]) "idle")
+  expect("other look fields are kept" get-in(tl-t-a ["look" "rect"]) [8 8])
+  near("replace" get(tl-t-b "rot") 0.75)
+  near("scale" get(tl-t-b "scale") 3)
+  expect("props are created" get-in(tl-t-b ["props" "on"]) true)
+  near("add with defaults" get(tl-apply({} {"tracks" [{"path" "rot" "add" true "keys" [{"t" 0 "v" 2}]}]} 0) "rot") 2)
+  near("add a number to a list" get(tl-apply({"scale" [1 2]} {"tracks" [{"path" "scale" "add" true "keys" [{"t" 0 "v" 1}]}]} 0) "scale") [2 3])
+  truthy("add on a colour throws" \(clojure::string/includes?(_ "not numbers")) tl-t-throws(\(tl-apply(tl-t-ent {"tracks" [{"path" "look.color" "add" true "keys" [{"t" 0 "v" "red"}]}]} 0))))
+  truthy("a bad path throws and names it" \(clojure::string/includes?(_ "\"velocity\"")) tl-t-throws(\(tl-apply(tl-t-ent {"tracks" [{"path" "velocity" "keys" [{"t" 0 "v" 1}]}]} 0))))
+  truthy("pos.x is not a path" \(clojure::string/includes?(_ "\"pos.x\"")) tl-t-throws(\(tl-path("pos.x"))))
+  expect("paths" tl-path("look.color") ["look" "color"])
+  expect("events in time order" tl-t-names(tl-events(tl-t-loop 0 1.6)) ["footstep" "spawn"])
+  expect("t0 is exclusive, t1 inclusive" tl-t-names(tl-events(tl-t-loop 0.5 1.5)) ["spawn"])
+  expect("nil t0 fires events at 0" tl-t-names(tl-events(tl-t-loop nil 0.5)) ["start" "footstep"])
+  expect("events keep their data" get(first(tl-events(tl-t-loop 1 2)) "data") {"what" "coin"})
+  expect("looping wraps" tl-t-names(tl-events(tl-t-loop 1.9 2.6)) ["start" "footstep"])
+  near("at counts passes" mapv(\(get(_ "at")) tl-events(tl-t-loop 1.9 2.6)) [2.0 2.5])
+  expect("several passes" count(tl-events(tl-t-loop 0 6)) 9)
+  expect("non-looping doesn't wrap" tl-t-names(tl-events(tl-t-once 0 9)) ["half"])
+  expect("nothing between" tl-events(tl-t-once 0.3 0.4) [])
+  expect("not done" tl-done?(tl-t-once 0.9) false)
+  expect("done" tl-done?(tl-t-once 1) true)
+  expect("looping is never done" tl-done?(tl-t-loop 99) false)
+  near("tl-time wraps" tl-time(tl-t-loop 5) 1.0)
+  expect("works with sprite players" tl-time(tl-t-once get(anim-step(anim-play(nil "x") 0.5) "t")) 0.5))

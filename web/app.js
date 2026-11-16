@@ -69,6 +69,7 @@ const ABOUT = {
   maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
+  timeline: 'Keyframe clips: a sliding platform fires bump events, a coin bobs and flashes, a sign steps through words. Space pops the box.',
   sparks: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.',
   pixels: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.',
   cubes: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.',

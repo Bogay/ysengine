@@ -1,0 +1,105 @@
+# timeline (`src/prelude/72-timeline.ys`)
+
+Keyframe clips that animate an entity's fields over time: move a platform, bob
+a coin, flash a colour, swap sprite regions, and fire events such as
+`footstep` or `spawn` at set times. The module is pure: you pass it a clip, an
+entity and a time, and it gives back values. `games/timeline` shows it working.
+
+## Clips
+
+A clip is a map, usually a file in `animations/` (one clip per file). A file
+with `tracks` is a timeline clip; a file with `frames` is a frame clip for the
+[sprite](sprite.md) module.
+
+```yaml
+# animations/platform-loop.yaml
+length: 2.0            # seconds (or turns in a turn-based game)
+loop: true             # default false; a non-looping clip holds its last values
+tracks:
+- path: pos            # what it changes on the entity
+  add: true            # add to the entity's own pos, so the clip works anywhere
+  keys:
+  - {t: 0,   v: [0, 0]}
+  - {t: 1.0, v: [120, 0], ease: in-out-sine}
+  - {t: 2.0, v: [0, 0]}
+- path: look.color
+  keys: [{t: 0, v: '#ffffff'}, {t: 0.1, v: '#ff4040'}, {t: 0.3, v: '#ffffff'}]
+- path: look.region    # strings step, so this is a frame animation as a track
+  keys: [{t: 0, v: idle}, {t: 1.0, v: run-1}]
+events:
+- {t: 0.5, name: footstep}
+- {t: 1.5, name: spawn, data: {what: coin}}
+```
+
+- **`length`**: seconds for one pass. Without it, the last key or event time.
+- **`loop`**: default `false`. A looping clip wraps its time; the others hold
+  their first values before 0 and their last values after the end.
+- **`path`**: where the track writes on the entity: `pos`, `rot`, `scale`,
+  `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
+  too). Anything else throws an error that names the path.
+- **`keys`**: `{t, v}` pairs. They are sorted by `t`, so their order in the
+  file doesn't matter. A track without keys is skipped.
+- **Values**: numbers and lists of numbers (of the same length) interpolate.
+  Colours (`'#rrggbb'`, `'#rgb'`, with alpha, or a name like `red`) blend in
+  RGB and come out as `"#rrggbb"`; at a key's own time you get the value
+  exactly as written. Anything else (other strings, booleans, maps) holds
+  until the next key.
+- **`ease`** on a key shapes the segment that *ends* at that key. Any curve
+  name from the [ease](ease.md) module (`in-out-sine`, `out-quad`, ...), or
+  `step` to hold the previous value until the key. Default `linear`.
+- **`add: true`** adds the track's value to the entity's own value instead of
+  replacing it. `pos` defaults to `[0 0]`, `rot` to 0 and `scale` to 1 when the
+  entity doesn't set them; a number added to a list is added to each item.
+  Adding needs numbers, so `add` on a colour or a string throws.
+- **`events`**: `{t, name}` plus anything else you like (`data`, ...).
+
+## Functions
+
+| Function | What it does |
+|---|---|
+| `tl-sample(clip t)` | `{path value}` for every track at time `t`. |
+| `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). |
+| `tl-events(clip t0 t1)` | Events with `t0 < t <= t1`, in time order, each with `"at"`, the time it happened. A looping clip fires them on every pass (at most 1000 passes per call). Pass `nil` as `t0` when the clip starts so events at `t: 0` fire too. |
+| `tl-done?(clip t)` | True once a non-looping clip has finished (`t >= length`). |
+| `tl-length(clip)` | Seconds for one pass. |
+| `tl-time(clip t)` | The clip time `t` lands on: wrapped when looping, else held in `0..length`. |
+| `tl-path(path)` | The entity keys a path writes (`"look.color"` gives `["look" "color"]`), or an error. |
+
+Time is whatever you step it by: seconds of game time (`input.dt`), or 1 per
+turn in a turn-based game. The player map from the [sprite](sprite.md) module
+(`{"name" "t"}` with `anim-play` and `anim-step`) works for timeline clips too.
+
+## Using it in a game
+
+Keep the authored entity as it is and pose a copy when you need it, so the
+clip always starts from the same place:
+
+```yaml
+defn update(s in):
+  t1 =: s.t + in.dt
+  bumps =: tl-events(CLIPS.slide s.t t1)
+  # a sound for each event (or spawn something, using get(ev "data"))
+  apply fx: assoc(s "t" t1) map(\(play-sound(get(_ "name"))) bumps)
+
+defn view(s):
+  platform =: tl-apply(PLATFORM CLIPS.slide s.t)
+  # draw from platform's pos and look, or pass posed entities to scene-draw:
+  =>: scene-draw(hash-map("entities" hash-map("platform" platform)))
+```
+
+To play a one-shot clip again, set its time back to 0; `tl-done?` says when it
+has finished.
+
+## Determinism
+
+Everything is plain arithmetic on the times you pass in, plus the ease curves,
+which use the [det](det.md) functions. Events come back from a function your
+`update` calls, so recordings, `shot`, time travel and online play give the
+same results everywhere.
+
+## Not here yet
+
+Scene files can't name a clip on an entity yet (`anim: {clip: ...}`,
+`scene-animate`), and the editor has no timeline panel; those come next.
+Clips don't move physics bodies: animating `pos` of an entity with a body only
+changes what you draw from the returned entity.
