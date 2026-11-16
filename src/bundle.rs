@@ -1,7 +1,7 @@
 //! `gay-engine bundle`: package one game so it runs without the repo.
 //!
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]
-//!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE]
+//!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]
 //!
 //! The desktop bundle holds this binary, libys in `lib/` and the game in
 //! `game/`. Started with no arguments, the binary runs `game/` next to it (see
@@ -9,7 +9,10 @@
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
 //! engine, ys.wasm, the prelude and driver this binary was built with, and the
-//! game. The page and scripts are compiled in, so only ys.wasm is read from disk.
+//! game. The page and scripts are compiled in; ys.wasm and the wasm renderer
+//! and physics (scripts/build-web.sh builds all three) are read from disk. A
+//! game that uses shaders or physics is refused when the package it needs is
+//! not built, unless `--allow-missing` says to bundle it anyway.
 
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -46,13 +49,14 @@ struct Opts {
     web: bool,
     libys: Option<PathBuf>,
     wasm: Option<PathBuf>,
+    allow_missing: bool,
 }
 
-const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE]";
+const USAGE: &str = "usage:\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]\n  gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
-    let (mut out, mut web, mut libys, mut wasm) = (None, false, None, None);
+    let (mut out, mut web, mut libys, mut wasm, mut allow_missing) = (None, false, None, None, false);
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -60,11 +64,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
             "--web" => web = true,
             "--libys" => libys = Some(val()?),
             "--wasm" => wasm = Some(val()?),
+            "--allow-missing" => allow_missing = true,
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
     let out = out.with_context(|| format!("bundle needs --out\n{USAGE}"))?;
-    Ok(Opts { game, out, web, libys, wasm })
+    Ok(Opts { game, out, web, libys, wasm, allow_missing })
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -137,6 +142,15 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 //---------------------------------------------------------------------- web
 
 fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
+    // Check the wasm packages before anything else, so a game that needs one
+    // that is not built fails at once instead of exporting a page that
+    // silently draws without shaders or stops at its first physics call.
+    let render_pkg = find_render_pkg();
+    let physics_pkg = find_physics_pkg();
+    let scenes = crate::scenes::Scenes::read(&o.game)?;
+    let uses = Uses::of(&o.game, &scenes)?;
+    check_packages(name, &uses, render_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
+
     let wasm = match &o.wasm {
         Some(p) => p.clone(),
         None => find_wasm().context(
@@ -150,25 +164,25 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file("ys-gz.wasm", &bytes, false)?;
     // The wgpu renderer (scripts/build-web-render.sh), when it is built;
     // without it the page draws with Canvas 2D and no shaders.
-    match find_render_pkg() {
+    match render_pkg {
         Some(pkg) => {
             for f in ["gay_render_web.js", "gay_render_web_bg.wasm"] {
                 let p = pkg.join(f);
                 sink.file(&format!("render/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
             }
         }
-        None => eprintln!("note: web/render/pkg is not built (scripts/build-web-render.sh), so the export draws without shaders"),
+        None => eprintln!("note: web/render/pkg is not built (scripts/build-web.sh), so the export draws with Canvas 2D"),
     }
     // The physics (scripts/build-web-physics.sh), when it is built; games
     // that use physics need it.
-    match find_physics_pkg() {
+    match physics_pkg {
         Some(pkg) => {
             for f in ["gay_physics_web.js", "gay_physics_web_bg.wasm"] {
                 let p = pkg.join(f);
                 sink.file(&format!("physics/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
             }
         }
-        None => eprintln!("note: web/physics/pkg is not built (scripts/build-web-physics.sh), so games that use physics will not run"),
+        None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
     }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
@@ -208,7 +222,6 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
     // scenes/ and prefabs/ go the same way, already parsed, as one scenes.json.
-    let scenes = crate::scenes::Scenes::read(&o.game)?;
     if !scenes.is_empty() {
         sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
     }
@@ -234,6 +247,84 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::WEB_NOTICES.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
+}
+
+/// Which optional browser packages a game's code and scene files ask for.
+/// It reads the source text, so it can be fooled (a shader made with `eval`,
+/// say), but it catches every way the prelude and the docs show.
+#[derive(Debug, Default, PartialEq)]
+struct Uses {
+    /// `defshader` anywhere in the game's .ys files.
+    shaders: bool,
+    /// A `phys-` call or a `"physics"` effect in its .ys files, or an entity
+    /// with a `body` in its scenes or prefabs (scene-load adds those).
+    physics: bool,
+}
+
+impl Uses {
+    fn of(game: &Path, scenes: &crate::scenes::Scenes) -> Result<Uses> {
+        let mut u = Uses::default();
+        for p in crate::game::sources(game) {
+            let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+            for line in text.lines() {
+                let code = strip_comment(line);
+                u.shaders |= has_word(code, "defshader");
+                u.physics |= has_word(code, "phys-") || code.contains("\"physics\"");
+            }
+        }
+        u.physics |= has_body(&scenes.0);
+        Ok(u)
+    }
+}
+
+/// Fails (or with `allow_missing`, warns) when the game uses a package that
+/// is not built.
+fn check_packages(name: &str, uses: &Uses, have_render: bool, have_physics: bool, allow_missing: bool) -> Result<()> {
+    let mut missing = Vec::new();
+    if uses.shaders && !have_render {
+        missing.push("it uses shaders (defshader), and web/render/pkg is not built, so the export would draw without them");
+    }
+    if uses.physics && !have_physics {
+        missing.push("it uses physics, and web/physics/pkg is not built, so the export would stop at the first physics call");
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let why = missing.iter().map(|m| format!("  - {m}")).collect::<Vec<_>>().join("\n");
+    if allow_missing {
+        eprintln!("warning: bundling {name} anyway (--allow-missing):\n{why}");
+        return Ok(());
+    }
+    bail!(
+        "not bundling {name} for the web:\n{why}\n\
+         Run scripts/build-web.sh to build what the browser needs, \
+         or pass --allow-missing to bundle it anyway."
+    )
+}
+
+/// A YS line without its `#` comment (a `#` at the start or after a space).
+fn strip_comment(line: &str) -> &str {
+    let t = line.trim_start();
+    if t.starts_with('#') {
+        return "";
+    }
+    line.find(" #").map_or(line, |i| &line[..i])
+}
+
+/// `word` in `code` where it is not the tail of a longer name.
+fn has_word(code: &str, word: &str) -> bool {
+    code.match_indices(word).any(|(i, _)| {
+        !code[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '?' | '!' | '*' | '/'))
+    })
+}
+
+/// Any object in a scene or prefab with a `body` map.
+fn has_body(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Object(m) => m.iter().any(|(k, v)| (k == "body" && v.is_object()) || has_body(v)),
+        serde_json::Value::Array(a) => a.iter().any(has_body),
+        _ => false,
+    }
 }
 
 fn html_escape(s: &str) -> String {
@@ -427,6 +518,46 @@ mod tests {
         // A second bundle into the same, now non-empty, folder is refused.
         assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()])).is_err());
         let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn what_a_game_uses() {
+        let g = sample_game("uses");
+        let scenes = |g: &Path| crate::scenes::Scenes::read(g).unwrap();
+        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
+        // Comments and longer names don't count.
+        fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and defshader, \"physics\"\ndefn my-phys-x(): 1 # defshader\n").unwrap();
+        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
+        fs::write(g.join("src/fx.ys"), "!YS-v0\ndefshader glow(uv color): color\n").unwrap();
+        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses { shaders: true, physics: false });
+        fs::write(g.join("main.ys"), "!YS-v0\ndefn init(): phys-world({})\n").unwrap();
+        assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
+        fs::write(g.join("main.ys"), "!YS-v0\ndefn push(): hash-map(\"physics\" \"push\")\n").unwrap();
+        assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
+        // A scene entity with a body is physics too (scene-load adds it).
+        fs::write(g.join("main.ys"), "!YS-v0\n").unwrap();
+        fs::create_dir_all(g.join("prefabs")).unwrap();
+        fs::write(g.join("prefabs/ball.yaml"), "body: {shape: ball}\n").unwrap();
+        assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
+        // The real games.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
+        for (game, shaders, physics) in [("glow", true, false), ("tumble", false, true), ("dominoes", false, true), ("pong", false, false)] {
+            let d = root.join(game);
+            assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { shaders, physics }, "{game}");
+        }
+        let _ = fs::remove_dir_all(&g);
+    }
+
+    #[test]
+    fn missing_packages_refuse_the_web_export() {
+        let both = Uses { shaders: true, physics: true };
+        let e = check_packages("g", &both, false, false, false).unwrap_err().to_string();
+        assert!(e.contains("shaders") && e.contains("physics") && e.contains("scripts/build-web.sh"), "{e}");
+        let e = check_packages("g", &both, true, false, false).unwrap_err().to_string();
+        assert!(!e.contains("shaders") && e.contains("physics"), "{e}");
+        assert!(check_packages("g", &both, true, true, false).is_ok());
+        assert!(check_packages("g", &both, false, false, true).is_ok());
+        assert!(check_packages("g", &Uses::default(), false, false, false).is_ok());
     }
 
     #[test]
