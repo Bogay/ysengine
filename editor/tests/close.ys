@@ -37,7 +37,7 @@ failed =: test-step(saving {"fs" {"save" {"error" "disk full"}}})
 playing =: assoc(picked "mode" "play")
 play-del =: test-step(playing {"pressed" ["delete"]})
 play-esc =: test-step(playing {"pressed" ["escape"]})
-play-save =: filter(\(get(_ "fs") == "write") test-effects(playing {"pressed" ["s"] "keys" ["ctrl"]}))
+play-save =: filter(\(get(_ "id") == "save-check") test-effects(playing {"pressed" ["s"] "keys" ["ctrl"]}))
 
 =>: check(
   expect("an edit turns ask-close on" asks(del-fx) [true])

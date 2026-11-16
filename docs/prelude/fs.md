@@ -44,12 +44,32 @@ are inside the **root**:
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
+| `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
 
 Any failure answers `{"error" "message"}` instead. Several requests can go out
 in one update; they run in order, and a later one with the same id wins.
 Writes make missing parent folders, and go to a temp file that is then renamed
 over the target, so a crash never leaves half a file. `rename` refuses to
 replace an existing file.
+
+## Watching files
+
+`fs-watch(id paths)` asks to hear about files that something else changes: another
+program, an agent, `git pull`. Each path is a file, or a folder whose files (not
+its subfolders) are watched; a path that doesn't exist yet is fine. When a watched
+file is added, changed or removed, a later input has
+`input.fs.<id>` = `{"changed" ["scenes/level1.yaml" ...]}`, and a turn-based game
+gets an update for it. `fs-changed(in id)` reads the list.
+
+- The game's own writes, renames and deletes are not reported.
+- The desktop looks at modification times and sizes about three times a second;
+  the browser compares the files' text about once a second.
+- A new watch with the same id replaces the old one; `fs-watch(id [])` stops it.
+  A restart (or a new `init`) drops every watch.
+- `replay`, `shot` and `test` never report changes (the recorded inputs have them).
+
+The scene editor watches `scenes/`, `prefabs/`, `main.ys` and `src/` this way
+(docs/editor.md).
 
 ## YAML out
 
@@ -82,14 +102,14 @@ entities:
 
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-delete(id path)`, `fs-mkdir(id path)` make the effects. `fs-read` reads
+  `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
   `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when
-  it isn't there).
+  it isn't there). `fs-changed(in id)` is a watch's changed paths.
 
 ## Notes
 

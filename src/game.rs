@@ -173,6 +173,9 @@ pub struct Game {
     /// The last update's (or init's) `fs` effects, answered in the next
     /// input as input.fs (see `answer_fs`).
     pub fs_requests: Vec<Value>,
+    /// Watched files that changed (see Files::poll_watches), for the next
+    /// input's fs.
+    fs_events: Map<String, Value>,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -252,6 +255,7 @@ impl Game {
             init_games: Vec::new(),
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
+            fs_events: Map::new(),
             edit: Value::Null,
         };
         Ok(game)
@@ -389,6 +393,8 @@ impl Game {
             self.config.tick_rate = self.config_rate;
         }
         self.fs_requests.clear();
+        self.fs_events.clear();
+        self.files.clear_watches();
         match self.run_step(&src, "init") {
             // Only save, physics, fs and game effects are honoured from init
             // (the web build applies all of them; saves and physics must
@@ -499,19 +505,38 @@ impl Game {
 
     /// Are `fs` requests waiting for the next input?
     pub fn has_fs_requests(&self) -> bool {
-        !self.fs_requests.is_empty()
+        !self.fs_requests.is_empty() || !self.fs_events.is_empty()
+    }
+
+    /// Did a watched file change (an fs `watch`)? The change waits for the
+    /// next input's fs. Returns true when one did.
+    pub fn poll_watches(&mut self) -> bool {
+        match self.files.poll_watches() {
+            Some(events) => {
+                self.fs_events.extend(events);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Answer the waiting `fs` requests as input.fs. An input that already
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
     pub fn answer_fs(&mut self, input: &mut Value) {
-        if self.fs_requests.is_empty() || !input.is_object() {
+        if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
             return;
         }
         let reqs = std::mem::take(&mut self.fs_requests);
+        let events = std::mem::take(&mut self.fs_events);
         if input.get("fs").is_none() {
-            input["fs"] = self.files.answer(&reqs);
+            let mut fs = match self.files.answer(&reqs) {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            // A change wins over the watch's own "ok" in the same input.
+            fs.extend(events);
+            input["fs"] = Value::Object(fs);
         }
     }
 

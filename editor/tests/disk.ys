@@ -1,0 +1,116 @@
+!ys-0
+# Files changed by something else while the editor is open, and saves that
+# don't lose them (src/15-merge.ys, src/21-disk.ys).
+
+base =::
+  entities:
+  - {id: a, pos: [10, 20]}
+  - {id: b, pos: [50, 50], look: {rect: [8, 8], color: '#fff'}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+path =: "scenes/level.yaml"
+
+defn ents(doc): get(doc "entities")
+defn ids(doc): mapv(\(get(_ "id")) ents(doc))
+defn pos-of(doc id): get(first(filter(\(get(_ "id") == id) ents(doc))) "pos")
+defn with-ents(es): hash-map("entities" es)
+defn moved(doc id p): with-ents(mapv(\(if((get(_ "id") == id) assoc(_ "pos" p) _)) ents(doc)))
+defn added(doc e): with-ents(conj(ents(doc) e))
+defn dropped(doc id): with-ents(vec(remove(\(get(_ "id") == id) ents(doc))))
+defn of-kind(fx k): filter(\(get(_ "fs") == k) fx)
+defn changed(p): hash-map("fs" hash-map("disk" hash-map("changed" vector(p))))
+defn disk-scene(doc): hash-map("fs" hash-map("disk-scene" hash-map("data" doc)))
+defn check-answer(doc): hash-map("fs" hash-map("save-check" hash-map("data" doc)))
+
+c =: hash-map("id" "c" "pos" [1 1])
+# An fs error as the engine words it ("read <path>" colon, space, why).
+defn err(id why): hash-map("fs" hash-map(id hash-map("error" str("read scenes/level.yaml" ":" " " why))))
+
+# ---- merging
+m1 =: ed-merge3(base moved(base "a" [99 99]) added(base c))
+m2 =: ed-merge3(base moved(base "a" [1 2]) moved(base "a" [3 4]))
+m3 =: ed-merge3(base base dropped(base "b"))
+m4 =: ed-merge3(base moved(base "b" [0 0]) dropped(base "b"))
+m5 =: ed-merge3(base dropped(base "a") moved(base "b" [5 5]))
+m6 =: ed-merge3(base dropped(base "a") moved(base "a" [5 5]))
+nulled =: with-ents(vector(hash-map("id" "a" "pos" [10 20] "look" nil) nth(ents(base) 1)))
+m7 =: ed-merge3(base nulled added(base c))
+deep =: with-ents(mapv(\(if((get(_ "id") == "b") assoc-in(_ ["look" "color"] "#000") _)) ents(base)))
+m8 =: ed-merge3(base deep with-ents(mapv(\(if((get(_ "id") == "b") assoc-in(_ ["look" "rect"] [9 9]) _)) ents(base))))
+m9 =: ed-merge3(base added(base c) added(base hash-map("id" "d")))
+m10 =: ed-merge3(nil base added(base c))
+
+# ---- the editor
+init-fx =: engine-split(init(assoc(engine-env "seed" 1 "edit" {"dir" "."}))).1
+s1 =: test-step(test-init(1) listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" base}}})
+asked =: test-effects(s2 changed(path))
+other =: test-effects(s2 changed("scenes/other.yaml"))
+pf =: test-effects(s2 changed("prefabs/coin.yaml"))
+
+# A clean scene reloads, as one undo step.
+theirs =: added(base c)
+reloaded =: test-step(s2 disk-scene(theirs))
+undone =: assoc(reloaded "hist" undo-undo(reloaded.hist))
+same =: test-step(s2 disk-scene(base))
+
+# With changes here, the two merge.
+dirty =: assoc(s2 "hist" undo-do(s2.hist moved(base "a" [99 99]) "Move a" {}))
+merged =: test-step(dirty disk-scene(theirs))
+clash =: test-step(dirty disk-scene(moved(base "a" [7 7])))
+took =: ed-use-disk(clash moved(base "a" [7 7]))
+gone =: test-step(s2 err("disk-scene" "not found"))
+broken =: test-step(dirty err("disk-scene" "bad yaml"))
+
+# Save: check the file, merge, then write.
+checking =: test-update(dirty {"pressed" ["s"] "keys" ["ctrl"]})
+plain =: test-update(checking.0 check-answer(base))
+outside =: test-update(checking.0 check-answer(theirs))
+blocked =: test-update(checking.0 check-answer(moved(base "a" [7 7])))
+written =: test-step(outside.0 {"fs" {"save" {"ok" true}}})
+new-file =: test-update(checking.0 err("save-check" "not found"))
+bad-file =: test-update(checking.0 err("save-check" "bad yaml"))
+
+# The Code tool's file.
+code =: assoc-in(assoc(s2 "tool" "code") ["tools" "code"] {"file" "main.ys" "text" "x" "saved" "x" "listed" true})
+code-fx =: ed-code-on-disk(code changed("main.ys"))
+code-dirty =: ed-code-on-disk(assoc-in(code ["tools" "code" "text"] "y") changed("main.ys"))
+code-off =: ed-code-on-disk(assoc(code "tool" "select") changed("main.ys"))
+code-src =: ed-code-on-disk(code changed("src/a.ys"))
+
+=>: check(
+  expect("edits on both sides merge" vector(pos-of(m1.0 "a") ids(m1.0) m1.1) [[99 99] ["a" "b" "c"] []])
+  expect("the same thing changed twice - mine wins, and says where" vector(pos-of(m2.0 "a") m2.1) [[1 2] ["entities/a/pos"]])
+  expect("deleted there, unchanged here - gone" ids(m3.0) ["a"])
+  expect("deleted there, changed here - kept" vector(ids(m4.0) m4.1) [["a" "b"] ["entities/b"]])
+  expect("deleted here, changed elsewhere there - both kept" vector(ids(m5.0) pos-of(m5.0 "b") m5.1) [["b"] [5 5] []])
+  expect("deleted here, changed there - a conflict" vector(ids(m6.0) m6.1) [["b"] ["entities/a"]])
+  expect("a null stays a null" vector(contains?(first(ents(m7.0)) "look") get(first(ents(m7.0)) "look") m7.1) [true nil []])
+  expect("inside an entity, key by key" vector(get-in(nth(ents(m8.0) 1) ["look"]) m8.1) [{"rect" [9 9] "color" "#000"} []])
+  expect("both added - both kept" ids(m9.0) ["a" "b" "c" "d"])
+  expect("no base (a new file) - theirs added to mine" ids(m10.0) ["a" "b" "c"])
+  expect("init watches the files" filter(\(get(_ "fs") == "watch") init-fx) [{"fs" "watch" "id" "disk" "paths" ["scenes" "prefabs" "main.ys" "src"]}])
+  expect("the open scene changed - read it and the list" map(\(get(_ "id")) concat(of-kind(asked "read") of-kind(asked "list"))) ["disk-scene" "scenes"])
+  expect("another scene - only the list" map(\(get(_ "id")) concat(of-kind(other "read") of-kind(other "list"))) ["scenes"])
+  expect("a prefab - the prefabs" map(\(get(_ "id")) of-kind(pf "list")) ["prefabs"])
+  expect("clean - reloads" vector(ed-doc(reloaded) undo-dirty?(reloaded.hist) reloaded.disk) [theirs false theirs])
+  expect("and says so" clojure::string/starts-with?(reloaded.msg "reloaded level") true)
+  expect("undo takes the outside change back" ids(ed-doc(undone)) ["a" "b"])
+  expect("the same as on disk - nothing happens" vector(same.hist same.msg) [s2.hist s2.msg])
+  expect("dirty - merges, still unsaved" vector(ids(ed-doc(merged)) pos-of(ed-doc(merged) "a") undo-dirty?(merged.hist) merged.disk) [["a" "b" "c"] [99 99] true theirs])
+  expect("a clash keeps mine and asks" vector(pos-of(ed-doc(clash) "a") get(clash "scene-op")) [[99 99] {"op" "conflict" "theirs" moved(base "a" [7 7]) "paths" ["entities/a/pos"]}])
+  expect("Disk takes theirs, saved" vector(pos-of(ed-doc(took) "a") undo-dirty?(took.hist) get(took "scene-op")) [[7 7] false nil])
+  expect("the file is gone - kept here, saved again later" vector(ed-doc(gone) gone.disk) [base nil])
+  expect("a broken file is left alone" vector(ed-doc(broken) clojure::string/includes?(broken.msg "bad yaml")) [ed-doc(dirty) true])
+  expect("save reads the file first" vector(map(\(get(_ "id")) of-kind(checking.1 "read")) checking.0.save-check) [["save-check"] path])
+  expect("unchanged on disk - writes mine" map(\(get(_ "yaml")) of-kind(plain.1 "write")) [ed-doc(dirty)])
+  expect("changed on disk - writes both" map(\(ids(get(_ "yaml"))) of-kind(outside.1 "write")) [["a" "b" "c"]])
+  expect("a clash - doesn't write" vector(of-kind(blocked.1 "write") get(get(blocked.0 "scene-op") "op")) [[] "conflict"])
+  expect("written - the file is the new base" vector(written.disk undo-dirty?(written.hist)) [ed-doc(outside.0) false])
+  expect("no file yet - writes" count(of-kind(new-file.1 "write")) 1)
+  expect("a broken file - doesn't write" vector(of-kind(bad-file.1 "write") clojure::string/starts-with?(bad-file.0.msg "not saved")) [[] true])
+  expect("code - reloads the shown file" map(\(get(_ "path")) code-fx.1) ["main.ys"])
+  expect("code with changes - says so" vector(code-dirty.1 clojure::string/includes?(get-in(code-dirty.0 ["tools" "code" "msg"]) "changed on disk")) [[] true])
+  expect("code tool off - starts afresh" get-in(code-off.0 ["tools" "code"]) {})
+  expect("a src file - the list again" contains?(get-in(code-src.0 ["tools" "code"]) "listed") false)
+  )

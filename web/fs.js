@@ -54,16 +54,24 @@ class NotFound extends Error {}
 export class Folder {
   /** Answer requests as input.fs: {id: answer}. They run in order; a later
    *  request with the same id wins. */
-  async answer(requests) {
+  async answer(requests, watches = null) {
     const out = {};
+    const wrote = [];
     for (const r of requests) {
       const id = r.id == null ? 'fs' : typeof r.id === 'string' ? r.id : JSON.stringify(r.id);
       try {
-        out[id] = await this.run(r);
+        if (r.fs === 'watch') {
+          if (!watches) throw new Error('watch: files here are not watched');
+          out[id] = await watches.watch(this, id, r);
+        } else {
+          out[id] = await this.run(r);
+          wrote.push(...writtenPaths(r));
+        }
       } catch (e) {
         out[id] = { error: e.message ?? String(e) };
       }
     }
+    if (wrote.length && watches) await watches.restamp(this, wrote);
     return out;
   }
 
@@ -128,9 +136,83 @@ export class Folder {
         await io('mkdir', () => this.mkdir(parts));
         return { ok: true };
       default:
-        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir)`);
+        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir, watch)`);
     }
   }
+}
+
+/** The paths a successful request changed (src/files.rs written_paths). */
+function writtenPaths(r) {
+  if (r.fs === 'write' || r.fs === 'delete') return typeof r.path === 'string' ? [r.path] : [];
+  if (r.fs === 'rename') return [r.path, r.to].filter((p) => typeof p === 'string');
+  return [];
+}
+
+/** `watch` requests (see src/files.rs): each has paths, and the text of
+ *  the files under them (a path that is a file, or the files directly in a
+ *  folder) as last seen. poll() reads them again and reports what changed.
+ *  The browser can't ask for modification times everywhere, so it compares
+ *  the text; the engine polls about once a second. */
+export class Watches {
+  constructor() { this.byId = new Map(); }
+
+  get size() { return this.byId.size; }
+
+  clear() { this.byId.clear(); }
+
+  async watch(folder, id, r) {
+    const paths = Array.isArray(r.paths) ? r.paths : r.paths == null ? (typeof r.path === 'string' ? [r.path] : []) : null;
+    if (!paths || paths.some((p) => typeof p !== 'string')) throw new Error('watch: paths must be a list of strings');
+    paths.forEach(parsePath);
+    this.byId.delete(id);
+    if (paths.length) this.byId.set(id, { paths, stamp: await stampOf(folder, paths) });
+    return { ok: true };
+  }
+
+  /** The game wrote these paths: take them as seen. */
+  async restamp(folder, wrote) {
+    for (const w of this.byId.values()) {
+      const now = await stampOf(folder, w.paths);
+      for (const p of wrote) {
+        if (now.has(p)) w.stamp.set(p, now.get(p));
+        else w.stamp.delete(p);
+      }
+    }
+  }
+
+  /** {id: {changed: [path ...]}} for each watch whose files changed since
+   *  the last look, else null. */
+  async poll(folder) {
+    const out = {};
+    for (const [id, w] of this.byId) {
+      const now = await stampOf(folder, w.paths);
+      const changed = [...now.keys()].filter((k) => w.stamp.get(k) !== now.get(k));
+      changed.push(...[...w.stamp.keys()].filter((k) => !now.has(k)));
+      w.stamp = now;
+      if (changed.length) out[id] = { changed: changed.sort(cmpCodePoints) };
+    }
+    return Object.keys(out).length ? out : null;
+  }
+}
+
+/** path -> text for the files under these paths. */
+async function stampOf(folder, paths) {
+  const out = new Map();
+  for (const p of paths) {
+    const parts = parsePath(p);
+    let entries = null;
+    try { entries = await folder.list(parts); } catch { /* a file, or missing */ }
+    if (entries) {
+      for (const e of entries) {
+        if (e.dir) continue;
+        const key = [...parts, e.name].join('/');
+        try { out.set(key, await folder.read([...parts, e.name])); } catch { /* gone meanwhile */ }
+      }
+    } else {
+      try { out.set(parts.join('/'), await folder.read(parts)); } catch { /* missing */ }
+    }
+  }
+  return out;
 }
 
 /** The game's folder through serve.py's /fs/ endpoints. `base` is the URL

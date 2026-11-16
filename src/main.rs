@@ -634,6 +634,7 @@ impl App {
             if self.game.poll_scenes() {
                 println!("[reload] scenes");
             }
+            self.game.poll_watches();
             if self.game.poll_reload() {
                 println!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit

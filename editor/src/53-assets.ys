@@ -399,3 +399,13 @@ defn ed-assets-new-prefab(s name):
       s =: assoc(ed-tool-set(ed-edit(s doc2 str("Make prefab " name) nil) st) "msg" str("made prefabs/" name ".yaml"))
       =>: vector(s vec(concat([fs-write("as-new-file" str("prefabs/" name ".yaml") data)] ed-assets-show(s name data))))
     else: vector(s [])
+
+# The prefabs were read again (changed on disk): the open prefab follows
+# its file when it has no changes here.
+defn ed-assets-follow-disk(s old):
+  st =: get-in(s ["tools" "assets"] {})
+  name =: get(st "prefab")
+  new =: get(get(s "prefabs" {}) name)
+  if (name && (get(st "draft") == get(old name)) && (new != get(old name)) && some?(new)):
+    then: assoc-in(s ["tools" "assets" "draft"] new)
+    else: s
