@@ -99,5 +99,33 @@ const names = (m) => Object.keys(m).sort().join(' ');
   check('position is the latest', [i.mouse.x, i.mouse.y, i.mouse.down], [50, 60, true]);
 }
 
+{
+  // A held key: one press, repeats while held, the release after the last
+  // update that saw it down, nothing left held.
+  const g = newGame();
+  g.keyDown(key('a'));
+  const a = g.takeInput(0);
+  g.keyDown({ ...key('a'), repeat: true });
+  const b = g.takeInput(0);
+  g.keyDown({ ...key('a'), repeat: true }); g.keyUp(key('a'));
+  const c = g.takeInput(0);
+  const row = (i) => [names(i.keys), names(i.pressed), names(i.repeated), names(i.released)];
+  check('held key', [row(a), row(b), row(c)], [['a', 'a', '', ''], ['a', '', 'a', ''], ['', '', 'a', 'a']]);
+  check('held key, nothing held back', [g.later.length, g.hasEdge()], [0, false]);
+}
+{
+  // A drag: down across several updates while the mouse moves, released
+  // once, with no button left held.
+  const g = newGame();
+  down(g, 10, 20);
+  const ins = [g.takeInput(0)];
+  for (const x of [30, 60, 90]) { g.mouseMove({ clientX: x, clientY: 20, button: 0 }); ins.push(g.takeInput(0)); }
+  up(g, 90, 20);
+  ins.push(g.takeInput(0), g.takeInput(0));
+  check('drag', ins.map((i) => [i.mouse.x, ...mouse(i)]),
+    [[10, true, true, false, 1], [30, true, false, false, 0], [60, true, false, false, 0], [90, true, false, false, 0],
+     [90, false, false, true, 0], [90, false, false, false, 0]]);
+}
+
 console.log(`${cases - failed}/${cases} input checks passed`);
 process.exit(failed ? 1 : 0);
