@@ -492,6 +492,9 @@ optional `pivot`. Draw one with `region:`:
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
   over regions, written in code or kept as clip files (`animations/<name>.yaml`)
   that scene entities can play from their `look`. `games/sprites` shows all of this.
+- The scene editor's Assets tool slices a sheet into regions and sets their
+  pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
+  as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
 
 ### Tilemaps
 

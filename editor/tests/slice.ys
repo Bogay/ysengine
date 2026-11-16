@@ -1,0 +1,147 @@
+!ys-0
+# Sprite sheet slicing (src/53-assets-slice.ys): the Assets tool's slicer and
+# the slice command.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+assets =::
+  fs:
+    as-list:
+      entries:
+      - {name: tiles.atlas.json, dir: false, size: 10}
+      - {name: tiles.png, dir: false, size: 10}
+
+atlas =:: {fs: {as-atlas/tiles: {data: {regions: {wall: [16, 0, 16, 16], hero: {rect: [0, 0, 16, 16], pivot: [0.5, 1]}}}}}}
+
+notpng =:: {error: 'read assets/tiles.png: not a PNG image'}
+noatlas =:: {error: 'read assets/tiles.atlas.json: not found'}
+notpng-msg =:: "can't slice - read assets/tiles.png: not a PNG image"
+
+text-ab =:: |
+  {"regions": {
+    "a": [0, 0, 16, 16],
+    "b": {"rect": [1, 2, 3, 4], "pivot": [0.5, 1]}
+  }}
+
+text-saved =:: |
+  {"regions": {
+    "hero": {"rect": [0, 0, 16, 16], "pivot": [0.5, 1]},
+    "tiles-0": [32, 16, 16, 16],
+    "wall": [16, 0, 16, 16]
+  }}
+
+text-cut =:: |
+  {"regions": {
+    "extra": [0, 0, 8, 8],
+    "tiles-0": {"rect": [0, 0, 32, 32], "pivot": [0.5, 1]},
+    "tiles-1": {"rect": [32, 0, 32, 32], "pivot": [0.5, 1]}
+  }}
+
+defn fs-of(fx kind): filter(\(get(_ "fs") == kind) fx)
+defn with-events(s evs): assoc(s.ui "events" evs)
+defn with-values(s evs vals): assoc(with-events(s evs) "values" vals)
+defn sl(s): ed-slice(s)
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+t1 =: test-step(assoc(s2 "tool" "assets") {})
+t2 =: test-step(test-step(t1 assets) atlas)
+lay =: ed-layout(t2.screen.0 t2.screen.1)
+r =: lay.view
+
+# Slice: select the hero region, press Slice; the image's size comes back.
+picked =: assoc-in(t2 ["tools" "assets" "sel"] ["region:tiles:hero"])
+opened =: ed-assets-slice-edits(picked with-events(picked [{"id" "as-slice" "type" "click"}]) {})
+o1 =: ed-slice-edits(opened.0 with-events(opened.0 []) {"fs" {"sl-size" {"data" {"size" [64 32]}}}}).0
+missing =: ed-slice-edits(opened.0 with-events(opened.0 []) {"fs" {"sl-size" notpng}}).0
+z =: ed-slice-zoom(sl(o1) r)
+o =: ed-slice-origin(sl(o1) r)
+at =: \(vector((o.0 + (_1 * z)) (o.1 + (_2 * z))))
+none =: with-events(o1 [])
+
+# The mouse: draw a region from pixel (32, 16) to (47, 31).
+defn mouse(p opts): hash-map("mouse" merge(hash-map("x" p.0 "y" p.1) opts))
+v =: \(ed-slice-view-input(_1 with-events(_1 []) r _2).0)
+p1 =: v(o1 mouse(at(32.5 16.5) {"down" true "pressed" true}))
+p2 =: v(p1 mouse(at(47.5 31.5) {"down" true}))
+p3 =: v(p2 mouse(at(47.5 31.5) {}))
+# Then move it 2 px left, and set its pivot with shift.
+m1 =: v(p3 mouse(at(40 20) {"down" true "pressed" true}))
+m2 =: v(m1 mouse(at(38 20) {"down" true}))
+m3 =: v(m2 mouse(at(38 20) {}))
+pv =: v(m3 merge(mouse(at(38 24) {"down" true "pressed" true}) {"keys" {"shift" true}}))
+# A click on nothing selects nothing; the wheel zooms at the mouse.
+off =: v(m3 mouse(at(60 2) {"down" true "pressed" true}))
+off2 =: v(off mouse(at(60 2) {}))
+zin =: v(o1 mouse(at(10 10) {"wheel" -1}))
+
+# The panel: a grid of 16x16 named f, then edits to f-1.
+gridded =: ed-slice-edits(o1 with-values(o1 [{"id" "sl-cell" "type" "change"} {"id" "sl-prefix" "type" "change"} {"id" "sl-grid" "type" "click"}] {"sl-cell" [16 16] "sl-prefix" "f"}) {}).0
+g-regions =: get(sl(gridded) "regions")
+picked1 =: ed-slice-edits(gridded with-values(gridded [{"id" "sl-list" "type" "change"}] {"sl-list" ["f-1"]}) {}).0
+edited =: ed-slice-edits(picked1 with-values(picked1 [{"id" "sl-rect" "type" "change"} {"id" "sl-feet" "type" "click"}] {"sl-rect" [60 0 16 16]}) {}).0
+renamed =: ed-slice-edits(edited with-values(edited [{"id" "sl-name" "type" "submit"}] {"sl-name" "run-1"}) {}).0
+clash =: ed-slice-edits(edited with-values(edited [{"id" "sl-name" "type" "submit"}] {"sl-name" "wall"}) {}).0
+deleted =: ed-slice-edits(renamed with-events(renamed [{"id" "sl-delete" "type" "click"}]) {}).0
+closing =: ed-slice-edits(renamed with-events(renamed [{"id" "sl-close" "type" "click"}]) {}).0
+reverted =: ed-slice-edits(renamed with-events(renamed [{"id" "sl-revert" "type" "click"}]) {}).0
+closed =: ed-slice-edits(reverted with-events(reverted [{"id" "sl-close" "type" "click"}]) {}).0
+
+# Save writes the atlas; the answer makes it the saved state.
+saving =: ed-slice-edits(p3 with-events(p3 [{"id" "sl-save" "type" "click"}]) {})
+written =: first(fs-of(saving.1 "write"))
+saved =: ed-slice-edits(saving.0 with-events(saving.0 []) {"fs" {"sl-save" {"ok" true}}}).0
+
+# The command: read, cut, write, reply.
+asked =: test-update(s2 {"cmd" {"cmd" "slice" "image" "tiles.png" "grid" {"cell" [32 32]} "pivot" [0.5 1] "regions" {"wall" nil "extra" [0 0 8 8]}}})
+cut =: test-update(asked.0 {"fs" {"sl-cmd-size" {"data" {"size" [64 32]}} "sl-cmd-atlas" {"data" {"regions" {"wall" [16 0 16 16]}}}}})
+done =: test-update(cut.0 {"fs" {"sl-cmd-save" {"ok" true}}})
+fresh =: test-update(test-update(s2 {"cmd" {"cmd" "slice" "image" "tiles"}}).0 {"fs" {"sl-cmd-size" {"data" {"size" [64 32]}} "sl-cmd-atlas" noatlas}})
+bad =: test-update(test-update(s2 {"cmd" {"cmd" "slice" "image" "tiles" "regions" {"x" [60 0 8 8]}}}).0 {"fs" {"sl-cmd-size" {"data" {"size" [64 32]}} "sl-cmd-atlas" noatlas}})
+
+=>: check(
+  expect("grid cells, left to right then down" ed-slice-grid-rects([40 20] {"cell" [16 8] "offset" [2 1] "gap" [4 2]}) [[2 1 16 8] [22 1 16 8] [2 11 16 8] [22 11 16 8]])
+  expect("no cell fits" ed-slice-grid-error([8 8] {"cell" [16 16] "name" "a"}) "no cell of that size fits the image")
+  expect("a grid keeps the pivots its cells had and drops its old extra cells" ed-slice-make-grid({"a-0" {"rect" [0 0 4 4] "pivot" [0 0]} "a-9" {"rect" [0 0 1 1]} "ab-1" {"rect" [1 1 1 1]}} [32 16] {"cell" [16 16] "name" "a"} nil) {"a-0" {"rect" [0 0 16 16] "pivot" [0 0]} "a-1" {"rect" [16 0 16 16]} "ab-1" {"rect" [1 1 1 1]}})
+  expect("free names" ed-slice-free-name({"f-0" {} "f-1" {}} "f") "f-2")
+  expect("rects are kept inside the image" ed-slice-clamp-rect([64 32] [60 -3 16 0]) [48 0 16 1])
+  expect("pivots snap to half pixels" ed-slice-pivot-at([0 0 16 16] [8.2 15.9]) [0.5 1.0])
+  expect("the atlas text is one region a line" ed-slice-atlas-text({"regions" {"b" {"rect" [1 2 3 4] "pivot" [0.5 1]} "a" [0 0 16 16]}}) text-ab)
+  expect("other keys go to the JSON writer" ed-slice-atlas-text({"regions" {} "meta" 1}) nil)
+  expect("Slice reads the image's size" map(\(get(_ "path")) fs-of(opened.1 "read")) ["assets/tiles.png"])
+  expect("as an image" get(first(fs-of(opened.1 "read")) "as") "image")
+  expect("the slicer has the atlas's regions, the region picked selected" select-keys(sl(o1) ["stem" "size" "sel" "regions"]) {"stem" "tiles" "size" [64 32] "sel" "hero" "regions" {"wall" {"rect" [16 0 16 16]} "hero" {"rect" [0 0 16 16] "pivot" [0.5 1]}}})
+  expect("not a PNG closes it" vector(sl(missing) missing.msg) vector(nil notpng-msg))
+  expect("the view shows the sheet, the markers go" vector(ed-assets-markers?(o1) ed-assets-camera?(o1) ed-assets-markers?(t2)) [false false true])
+  expect("the sheet is drawn" boolean(some(\(get(_ "sprite") == host-asset(GAME "tiles")) flatten(map(\(get(_ "group")) ed-assets-overlay(o1 r))))) true)
+  expect("a drag draws a region named like the grid" get(sl(p3) "sel") "tiles-0")
+  expect("whole pixels, both ends in" get-in(sl(p3) ["regions" "tiles-0"]) {"rect" [32 16 16 16]})
+  expect("dragging it moves it" get-in(sl(m3) ["regions" "tiles-0" "rect"]) [30 16 16 16])
+  expect("shift-click sets its pivot" get-in(sl(pv) ["regions" "tiles-0" "pivot"]) [0.5 0.5])
+  expect("a click on nothing selects nothing" get(sl(off2) "sel") nil)
+  expect("the wheel zooms in" (ed-slice-zoom(sl(zin) r) > z) true)
+  expect("keeping the pixel under the mouse" mapv(\(clojure::math/round(double(_))) ed-slice-to-image(sl(zin) r at(10 10))) [10 10])
+  expect("Grid cuts the sheet" sort(keys(g-regions)) ["f-0" "f-1" "f-2" "f-3" "f-4" "f-5" "f-6" "f-7" "hero" "wall"])
+  expect("and selects the first cell" get(sl(gridded) "sel") "f-0")
+  expect("rect edits stay inside the image; Feet sets the pivot" get-in(sl(edited) ["regions" "f-1"]) {"rect" [48 0 16 16] "pivot" [0.5 1]})
+  expect("rename" vector(get(sl(renamed) "sel") contains?(get(sl(renamed) "regions") "run-1") contains?(get(sl(renamed) "regions") "f-1")) ["run-1" true false])
+  expect("a taken name is refused" clash.msg "there is a region wall already")
+  expect("delete" vector(get(sl(deleted) "sel") contains?(get(sl(deleted) "regions") "run-1")) [nil false])
+  expect("close waits for save or revert" vector(boolean(sl(closing)) closing.msg) [true "save or revert the regions before closing"])
+  expect("unsaved regions count when closing the window" ed-unsaved(renamed) ["assets/tiles.atlas.json"])
+  expect("revert, then close" vector(ed-slice-dirty?(sl(reverted)) sl(closed)) [false nil])
+  expect("save writes the atlas as text" select-keys(written ["path" "text"]) {"path" "assets/tiles.atlas.json" "text" text-saved})
+  expect("saved - not dirty, and the Files tab has the new regions" vector(ed-slice-dirty?(sl(saved)) sort(keys(get-in(saved ["tools" "assets" "atlases" "tiles" "regions"])))) [false ["hero" "tiles-0" "wall"]])
+  expect("the command reads the image and the atlas" map(\(get(_ "path")) fs-of(asked.1 "read")) ["assets/tiles.png" "assets/tiles.atlas.json"])
+  expect("and waits" replies(asked.1) [])
+  expect("then writes the cut" get(first(fs-of(cut.1 "write")) "text") text-cut)
+  expect("and replies once written" select-keys(first(replies(done.1)) ["ok" "path" "size" "written"]) {"ok" true "path" "assets/tiles.atlas.json" "size" [64 32] "written" true})
+  expect("no atlas yet and nothing to change - a reply, no write" vector(select-keys(first(replies(fresh.1)) ["ok" "regions" "written"]) count(fs-of(fresh.1 "write"))) [{"ok" true "regions" {} "written" false} 0])
+  expect("a rect outside the image is refused" get(first(replies(bad.1)) "error") "region \"x\" - rect is [x, y, w, h] in whole pixels inside the 64x32 image")
+  )

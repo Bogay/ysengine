@@ -39,12 +39,16 @@ are inside the **root**:
 | `{"fs" "list" "id" i "path" p}` | `{"entries" [{"name" n "dir" bool "size" bytes} ...]}`, sorted by name |
 | `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
+| `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
+
+A write, rename or delete under `assets/` makes the engine load sprites and
+atlases again (the editor's slicer saves an atlas and the game shows it).
 
 Any failure answers `{"error" "message"}` instead. Several requests can go out
 in one update; they run in order, and a later one with the same id wins.
@@ -103,7 +107,7 @@ entities:
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
   `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)` make the effects. `fs-read` reads
-  `.yaml`/`.yml` as yaml, `.json` as json and anything else as text unless `as`
+  `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no

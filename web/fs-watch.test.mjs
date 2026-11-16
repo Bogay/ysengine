@@ -1,7 +1,7 @@
 // node web/fs-watch.test.mjs: fs watch requests in the browser (web/fs.js
 // Watches), as src/files.rs's watches_report_outside_changes_only test does
 // them on the desktop.
-import { MemoryFolder, Watches } from './fs.js';
+import { MemoryFolder, Watches, pngSize } from './fs.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -37,6 +37,14 @@ await folder.answer([{ fs: 'watch', id: 'disk', paths: [] }], w);
 await folder.write(['main.ys'], 'x');
 check('no paths stop it', [w.size, await w.poll(folder)], [0, null]);
 check('without watches, a watch fails', Object.keys((await folder.answer([{ fs: 'watch', id: 'x', paths: [] }])).x), ['error']);
+
+// Reading a PNG's size (the editor's sprite sheet slicer), as src/files.rs does.
+const png = new Uint8Array(24);
+png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 2, 0, 0, 0, 40]);
+check('a PNG header gives its size', pngSize(png), [258, 40]);
+check('anything else gives null', pngSize(new TextEncoder().encode('not a png at all, really no')), null);
+const bin = new MemoryFolder({ 'a.png': 'nope' });
+check('read as image', (await bin.answer([{ fs: 'read', id: 'i', path: 'a.png', as: 'image' }])).i, { error: 'read a.png: not a PNG image' });
 
 console.log(failed ? `${failed} failed` : 'ok');
 process.exit(failed ? 1 : 0);
