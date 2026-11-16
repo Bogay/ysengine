@@ -48,7 +48,7 @@ defn ed-code-on-list(st in):
 
 defn ed-code-on-open(st in):
   cond:
-    fs-error(in "code-open"): merge(st {"opening" nil "msg" fs-error(in "code-open")})
+    fs-error(in "code-open"): merge(dissoc(st "goto-after") {"opening" nil "msg" fs-error(in "code-open")})
     fs-answer(in "code-open"):
       t =: fs-text(in "code-open") || ""
       st =: merge(st {"file" get(st "opening") "opening" nil "text" t "saved" t "msg" nil})
@@ -96,7 +96,7 @@ defn ed-code-edits(s ui in lay):
   keys =: ui-shortcuts(ui in ui-shortcut-defaults)
   sv =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
   reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
-  f =: ed-code-find-edits(sv.0 ui in)
+  f =: ed-code-find-edits(sv.0 ui in (s.mode == "play"))
   g =: ed-code-error-edits(f.0 ui)
   st =: dissoc(g.0 "focus-code")
   focus =: if(get(g.0 "focus-code") ed-code-text-id(st) f.1)
@@ -179,8 +179,9 @@ defn ed-code-find-first(st):
   from =: get-in(st ["find" "from"] 0)
   =>: first(keep-indexed(\(when((_2 >= from) _1)) ms)) || 0
 
-# The find bar's keys and buttons. Returns [st focus-id or nil].
-defn ed-code-find-edits(st ui in):
+# The find bar's keys and buttons. Returns [st focus-id or nil]. While
+# playing, ctrl+f belongs to the game unless the code or the bar has the focus.
+defn ed-code-find-edits(st ui in play):
   id =: ed-code-text-id(st)
   open =: get-in(st ["find" "open"])
   mem =: ui-impl-fields-mem(ui id)
@@ -189,7 +190,7 @@ defn ed-code-find-edits(st ui in):
   esc =: ui-focused?(ui "code-find") && get-in(in ["pressed" "escape"])
   cond:
     not(get(st "file")): vector(st nil)
-    ed-find-key?(in):
+    (ed-find-key?(in) && (not(play) || ui-focused?(ui id) || ui-focused?(ui "code-find"))):
       st =: assoc(st "find" merge(get(st "find" {}) hash-map("open" true "from" here)))
       =>: vector(if(blank?(get-in(st ["find" "q"])) st ed-code-find-show(st ed-code-find-first(st))) "code-find")
     not(open): vector(st nil)
