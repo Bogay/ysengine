@@ -236,7 +236,7 @@ defn scene-impl-cmd(look pos rot scale id):
   x =: nth(pos 0)
   y =: nth(pos 1)
   r =: if(number?(rot) rot 0)
-  sxy =: scene-impl-scale2(if(contains?(look "mesh") 1 scale))
+  sxy =: scene-impl-scale2(if(some?(get(look "mesh")) 1 scale))
   sx =: sxy.0
   sy =: sxy.1
   cond:

@@ -222,8 +222,11 @@ defn ed-shape-row(ctx ui i):
   ui =: ed-label-from(ui ctx "Shape" i o "f-shape")
   items =: vec(cons("(none)" ED-EDIT-SHAPES))
   idx =: first(keep-indexed(\(when((_2 == shape) _1)) items))
-  if (nil?(shape) || idx):
-    then: ed-greyed(ui (get(o "from") == "prefab") "f-shape" \(ui-dropdown(_ "f-shape" ed-row-r(b i) items (idx || 0))))
+  look =: get(get(ctx "m") "look")
+  cond:
+    sequential?(look):
+      ui-label: ui str(count(look) " looks (edit them in the YAML)") ((b.0 + LABELW) + 8) ((b.1 + (i * ROWH)) + 8) {"color" DIM "size" 13}
+    (nil?(shape) || idx): ed-greyed(ui (get(o "from") == "prefab") "f-shape" \(ui-dropdown(_ "f-shape" ed-row-r(b i) items (idx || 0))))
     else: ui-label(ui str(shape " (edit it in the YAML)") ((b.0 + LABELW) + 8) ((b.1 + (i * ROWH)) + 8) {"color" DIM "size" 13})
 
 # A rect's [w h] or a circle's radius.
