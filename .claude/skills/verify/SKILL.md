@@ -1,0 +1,61 @@
+---
+name: verify
+description: Check a GAY Engine change before a push, PR or merge. Runs scripts/check.sh (build, Rust, web and game tests), then shows the change working in a headless shot, a window under Xvfb or the browser, and reports what passed, failed or was skipped.
+---
+
+# /verify
+
+Use this after changing the engine, the prelude, a game, the editor or `web/`, before you
+push, open a PR, or say a change works. Arguments: `--full` for the full check (use it in
+review threads and before a merge), or a game folder to look at, such as `games/pong`.
+
+## 1. Setup (once per container)
+
+```bash
+dpkg -s libasound2-dev libudev-dev >/dev/null 2>&1 || apt-get install -y libasound2-dev libudev-dev
+ls lib/libys.* >/dev/null 2>&1 || scripts/get-libys.sh
+```
+
+Without the two packages the build fails in `alsa-sys` or `libudev-sys`. Without libys
+most tests skip or fail.
+
+## 2. Run the checks
+
+```bash
+scripts/check.sh           # build, cargo test, web unit tests, tests of changed games
+scripts/check.sh --full    # also every game and the editor, clippy, browser e2e
+```
+
+- Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
+  working on step 3 while it runs.
+- Without `--full`, a change under `src/` or `editor/` still runs every game's tests,
+  because the prelude and the driver are shared. A change to one game runs only that game's.
+- Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
+  again. Never skip, delete or weaken a test to get green.
+- The browser e2e step needs `scripts/get-ys-wasm.sh` first; it is reported as `skip`
+  without it. Run that script when the change touches `web/`.
+- When the change is on a hot path (`src/game.rs`, `src/driver.ys`, `src/draw.rs`,
+  `src/prelude/`, `web/engine.js`), also run `scripts/perf.sh` and report any slowdown.
+
+## 3. See the change working
+
+Tests passing isn't the same as the feature working. Pick what fits the change:
+
+| Change | How to see it |
+|---|---|
+| Game logic, prelude | Add or extend a test in `<game>/tests/*.ys` (see `docs/testing.md`) and run `gay-engine test <game>`. |
+| Drawing, shaders, 3D, UI kit | `./target/release/gay-engine shot games/<g> --out out/<g>.png --ticks 30` (add `--input FILE` for recorded input) and look at the PNG. |
+| Input, window, hot reload, audio | Run in a window under Xvfb and drive it with `xdotool`, capture with `import` (the commands are in CLAUDE.md). |
+| Scene editor | `gay-engine edit <game> --cmd '...'` with a `{cmd: shot, out: out/x.png}` at the end (see `docs/editor.md`), or Xvfb for mouse work. |
+| Browser (`web/`) | Build what the change needs (`get-ys-wasm.sh`, `build-web-render.sh`, `build-web-physics.sh`), serve with `python3 web/serve.py`, and drive the page with the preinstalled Playwright Chromium. Check both WebGL2 and Canvas 2D when drawing changed. |
+| Multiplayer | `gay-engine serve` plus two clients (two desktop `run --net`, or desktop and a browser page), and compare their states. |
+
+Look at every screenshot you take before you describe it. Screenshots for the person go
+in `/mnt/project-files/<topic>/`, at device scale 2; scratch ones in `out/`.
+
+## 4. Report
+
+Give a short table of what ran, with `ok`, `FAIL` or `skip`, the time it took, and the
+reason for each skip. Then a line on what you saw in step 3, with the screenshots attached.
+Say a change is verified only when every step that applies passed. A skipped step that
+applies to the change, such as no ys.wasm for a `web/` change, means it's not verified yet.

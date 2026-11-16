@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Check the repo before a push or a merge: build, run the tests, and print one
+# summary line per step. Exits 1 if any step failed.
+#
+#   scripts/check.sh            # build, Rust tests, web unit tests, and the
+#                               # game tests of what changed since origin/main
+#   scripts/check.sh --full     # the same, with every game's and the editor's
+#                               # tests, clippy, and the browser e2e test
+#   scripts/check.sh --base REF # compare with REF instead of origin/main
+#
+# Steps that need something missing (libys, node, ys.wasm, Playwright) are
+# reported as "skip", not as a failure. The full run takes about 12 minutes in
+# a cloud container, most of it `cargo test`. Logs go to out/check/.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+full=0
+base=origin/main
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --full) full=1 ;;
+    --base) base="$2"; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+logs=out/check
+rm -rf "$logs"
+mkdir -p "$logs"
+results=()
+failed=0
+
+# step NAME COMMAND...: run COMMAND with its output in out/check/NAME.log.
+step() {
+  local name="$1"; shift
+  local log="$logs/$name.log" start=$SECONDS
+  printf '%-24s ' "$name"
+  if "$@" >"$log" 2>&1; then
+    printf 'ok    %4ss\n' $((SECONDS - start))
+    results+=("ok    $name")
+  else
+    printf 'FAIL  %4ss  (see %s)\n' $((SECONDS - start)) "$log"
+    tail -n 20 "$log" | sed 's/^/    /'
+    results+=("FAIL  $name")
+    failed=1
+  fi
+}
+
+skip() {
+  printf '%-24s skip  (%s)\n' "$1" "$2"
+  results+=("skip  $1: $2")
+}
+
+have_libys=0
+if ls lib/libys.* >/dev/null 2>&1 || [ -n "${YS_LIBYS:-}" ]; then have_libys=1; fi
+
+# --- Build -------------------------------------------------------------------
+step build cargo build --release
+if [ ! -x target/release/gay-engine ]; then
+  echo "no binary, stopping"; exit 1
+fi
+
+# --- Rust tests ----------------------------------------------------------------
+if [ $have_libys = 0 ]; then
+  echo "note: no libys in ./lib (scripts/get-libys.sh): libys tests will skip or fail"
+fi
+step rust-tests cargo test --release
+
+if [ $full = 1 ]; then
+  step clippy cargo clippy --release --quiet
+fi
+
+# --- Web unit tests ------------------------------------------------------------
+if command -v node >/dev/null; then
+  web_units() {
+    local rc=0
+    for t in web/*.test.mjs; do
+      echo "== $t"
+      node "$t" || rc=1
+    done
+    return $rc
+  }
+  step web-unit web_units
+else
+  skip web-unit "no node"
+fi
+
+# --- Game, editor and plugin tests (gay-engine test) ---------------------------
+# Which folders: all with --full. Otherwise only the games changed since $base,
+# or all of them when the engine side (src/, editor/) changed.
+all_suites() {
+  for d in games/*/ editor/ plugins/*/; do
+    [ -d "$d/tests" ] && echo "${d%/}"
+  done
+}
+suites=()
+if [ $full = 1 ]; then
+  mapfile -t suites < <(all_suites)
+else
+  changed=$( { git diff --name-only "$base"...HEAD 2>/dev/null; git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u)
+  if ! git rev-parse --verify -q "$base" >/dev/null; then
+    echo "note: no $base to compare with: testing every game"
+    mapfile -t suites < <(all_suites)
+  elif echo "$changed" | grep -qE '^(src/|editor/|build\.rs|Cargo\.)'; then
+    mapfile -t suites < <(all_suites)
+  else
+    mapfile -t suites < <(echo "$changed" | grep -oE '^(games|plugins)/[^/]+' | sort -u |
+      while read -r d; do [ -d "$d/tests" ] && echo "$d"; done)
+  fi
+fi
+
+if [ $have_libys = 0 ]; then
+  skip game-tests "no libys"
+elif [ ${#suites[@]} = 0 ]; then
+  skip game-tests "no changed game has tests"
+else
+  # The suites are independent processes, so run them side by side.
+  jobs=$(nproc 2>/dev/null || echo 2)
+  game_tests() {
+    printf '%s\n' "${suites[@]}" |
+      xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" > "$2/test-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
+  }
+  echo "game tests: ${suites[*]}"
+  step game-tests game_tests
+fi
+
+# --- Browser e2e (only with --full) ----------------------------------------------
+if [ $full = 1 ]; then
+  if [ ! -f web/ys.wasm.gz ]; then
+    skip web-e2e "no web/ys.wasm.gz (scripts/get-ys-wasm.sh)"
+  elif ! NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
+    skip web-e2e "no Playwright"
+  else
+    step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
+  fi
+fi
+
+echo
+echo "summary:"
+printf '  %s\n' "${results[@]}"
+exit $failed
