@@ -40,6 +40,7 @@ without audio, use `cargo build --no-default-features`.
 
 | Command | What it does |
 |---|---|
+| `gay-engine --version` | Print the engine version and the file formats it reads. |
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
@@ -211,7 +212,14 @@ defn config()::
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  engine: "0.1"      # optional: the GAY Engine version the game was made for
 ```
+
+`engine` makes a game fail with a clear error on an engine older than it needs
+(`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
+newer release line, which may have changed what it uses. `gay-engine --version` prints
+the running version, and `init` sees it as `env.engine`. What each release promises is in
+[docs/stability.md](docs/stability.md).
 
 How the canvas fills the window:
 
@@ -234,7 +242,8 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 
 ### `init(env)`
 
-`env` holds `seed` (an integer), `width` and `height`, plus:
+`env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
+like `"0.1.0"`), plus:
 
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json` in the game folder, `{name: data}`.
@@ -258,6 +267,11 @@ the [scene](docs/prelude/scene.md) prelude module reads them, and
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
 `layers`, `joints`, `camera` and `size`.
+
+A file may say which format it is written in with a top-level `format: 1`; a file
+without one is format 1. A file in a newer format than the engine reads stops the game
+with an error that names it, and the editor won't open it, so an old engine never
+half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
 While `run` is going, saving a scene or prefab file applies it to the running
 game without a restart. The next update's input carries what changed:

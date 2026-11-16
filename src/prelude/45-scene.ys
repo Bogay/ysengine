@@ -36,6 +36,21 @@ defn scene-view(state table):
 # joints) and keeps the file in s["scene-files"], so scene-draw can draw it
 # and scene-edited can apply live edits to it.
 
+# The newest scene and prefab file format this engine reads (src/version.rs).
+# A file says its format with a top-level `format:` key (none is format 1);
+# the engine doesn't start a game with a newer file, and a tool that writes
+# scene files should not open one, or it would save it back in an older one.
+scene-format =: 1
+
+# nil when doc (a scene or prefab file) is a format this engine reads, else
+# why not, naming it by name.   scene-format-error("scenes/a.yaml" doc)
+defn scene-format-error(name doc):
+  f =: if(map?(doc) get(doc "format" 1) 1)
+  cond:
+    not(integer?(f) && (f >= 1)): str(name ":" " format should be a whole number from 1, got " pr-str(f))
+    (f > scene-format): str(name " is format " f ", but this engine reads up to format " scene-format ":" " update the engine to open it")
+    else: nil
+
 # The scene file `name`, with each entity's prefab merged under it (maps such
 # as look and body are merged key by key). src is env, or a state: a state
 # answers with a spawned file (s["scene-files"]), or from "scenes" and
