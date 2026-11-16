@@ -174,8 +174,9 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
   (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
-- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module: a
-  platform that slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
+- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module, played
+  on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
+  slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a

@@ -16,6 +16,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   returns `[s events]` with an `end` event when a non-looping clip finishes;
   `scene-anim-play` switches clips. New sprite helpers `anim-clip` and `anim-check`.
   Code-defined animation maps work as before.
+- **Timeline clips on scene entities:** an entity with `anim: {clip: name}` (optional
+  `t`, `speed`, `paused`) plays the timeline clip `animations/<name>.yaml`.
+  `scene-animate` steps it and returns its events (with the entity `id`), `scene-draw`
+  draws the entity posed by the clip, and `scene-posed(s id)` gives the posed entity;
+  the stored entity keeps its authored values. New `scene-anim-restart`, `tl-check` and
+  `tl-clip?`. The scene player now names its clip `clip` (`scene-anim-play` used to
+  write `name`, which is still read).
 
 ## 0.1.0
 

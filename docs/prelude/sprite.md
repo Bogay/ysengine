@@ -98,7 +98,8 @@ A player keeps the current animation and its time in the state:
   `nil` to start a new player.
 - `anim-step(player dt)`: advance its time.
 - `anim-region(anims player)`: the region to draw, from a map of animations
-  (code-defined, or `env.animations`).
+  (code-defined, or `env.animations`). `anim-play` and `anim-region` also
+  read a scene entity's player, which names its clip `clip`.
 
 ```yaml
 defn update(s in):

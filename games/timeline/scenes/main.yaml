@@ -1,0 +1,19 @@
+# Each entity's anim names the timeline clip it plays (animations/<clip>.yaml).
+# The box starts at the end of its one-shot pop, so it rests until space.
+entities:
+- id: platform
+  pos: [120, 200]
+  anim: {clip: slide}
+  look: {rect: [80, 12], color: '#8a93b8'}
+- id: coin
+  pos: [80, 110]
+  anim: {clip: bob}
+  look: {circle: 10, color: '#ffd23f'}
+- id: sign
+  pos: [240, 40]
+  anim: {clip: sign}
+  look: {text: READY, size: 3, align: center, color: white}
+- id: box
+  pos: [400, 110]
+  anim: {clip: pop, t: 0.6}
+  look: {rect: [36, 36], color: '#7fb2ff'}
