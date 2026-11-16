@@ -96,7 +96,8 @@ defn scene-find(s tag):
 # every entity's look, in file order (a look's "z" sorts it, default 0).
 # Bodies are drawn where physics has them. Each command carries "id", the
 # entity id or the layer name. A look with "anim": clip draws the clip's
-# frame at the entity's "anim" player time (scene-animate).
+# frame at the entity's "anim" player time (scene-animate), and an entity
+# whose player plays a timeline clip is drawn posed by it (scene-posed).
 defn scene-draw(s):
   files =: scene-impl-files(s)
   tiles =: map(\(get(_ "draw")) mapcat(scene-tilemaps files))
@@ -111,23 +112,46 @@ defn scene-draw(s):
 defn scene-clips(s):
   apply merge: concat(map(\(get(_ "animations" {})) scene-impl-files(s)) vector(get(s "animations" {})))
 
-# Step the "anim" player of every live entity with an animated look by dt
-# (call it from update with input.dt). An entity without a player starts
-# one at 0. Returns [s events]: {"id" id "name" "end" "clip" name} for each
-# non-looping clip that reached its end in this step, by entity id.
+# Step the "anim" player of every live entity that plays a clip (an
+# animated look, or a player with "clip") by dt times the player's "speed"
+# (default 1); a player with "paused" true stays put. Call it from update
+# with input.dt. An entity without a player starts one at 0. Returns
+# [s events], by entity id: a timeline clip's events that this step passed
+# (the event's map with "id", "clip" and "at" added), then {"id" id "name"
+# "end" "clip" name} for each non-looping clip that reached its end.
 defn scene-animate(s dt):
   ents =: get(s "entities" {})
   ids =: filter(\(scene-impl-animated?(get(ents _))) sort(keys(ents)))
   r =: reduce(partial(scene-impl-animate-one scene-clips(s) dt) vector(ents []) ids)
   =>: vector(assoc(s "entities" r.0) r.1)
 
-# Switch entity id to the clip called name (anim-play: the clip already on
-# keeps its time). The player's clip replaces the look's until it is
-# switched again.
+# Switch entity id's player to the clip called name: a timeline clip, or a
+# frame clip, which replaces the look's until it is switched again. The
+# clip already playing keeps its time; another one starts from 0 (and
+# fires its events at 0). The player's speed and paused stay.
 defn scene-anim-play(s id name):
-  if scene-entity(s id):
-    then: assoc-in(s ["entities" id "anim"] anim-play(get(scene-entity(s id) "anim") name))
+  e =: scene-entity(s id)
+  if e:
+    then:
+      player =: scene-impl-player(e)
+      same =: (scene-impl-player-clip(player) == name)
+      assoc-in: s ["entities" id "anim"] if(same player scene-impl-fresh(player name))
     else: s
+
+# scene-anim-play, but always from the start, even when name is playing.
+defn scene-anim-restart(s id name):
+  e =: scene-entity(s id)
+  if e:
+    then: assoc-in(s ["entities" id "anim"] scene-impl-fresh(scene-impl-player(e) name))
+    else: s
+
+# Entity id as scene-draw draws it: where its body is, then posed by the
+# timeline clip its player plays (tl-apply at the player's time). The
+# stored entity keeps the authored values. nil for an unknown id.
+defn scene-posed(s id):
+  e =: scene-entity(s id)
+  when e:
+    scene-impl-posed: s scene-clips(s) e
 
 # The file's tilemap layers (layers with "tilemap": name), in order, each
 # with "grid" (rows of cells: legend[char], or the char when the legend has
@@ -178,18 +202,49 @@ defn scene-impl-checked(file):
   =>: file
 
 defn scene-impl-check-looks(file anims e):
+  scene-impl-check-player: file anims e
   dorun: map(partial(scene-impl-check-anim file anims e) scene-impl-looks(e))
+
+defn scene-impl-where(file e):
+  =>: str("scene " pr-str(get(file "name")) " entity " pr-str(get(e "id")))
+
+# The clip called clip-name, after checking it is there and right.
+defn scene-impl-check-clip(where anims clip-name):
+  when-not contains?(anims clip-name):
+    known =: pr-str(vec(sort(keys(anims))))
+    throw: ex-info(str(where " plays clip " pr-str(clip-name) ", which is not in animations/ (clips are " known ")") {})
+  clip =: get(anims clip-name)
+  bad =: if(tl-clip?(clip) tl-check(clip) anim-check(clip))
+  when seq(bad):
+    throw: ex-info(str(where " plays clip animations/" clip-name ".yaml, which is wrong (" apply(str interpose("; " bad)) ")") {})
+  =>: clip
 
 defn scene-impl-check-anim(file anims e look):
   clip-name =: map?(look) && get(look "anim")
   when clip-name:
-    where =: str("scene " pr-str(get(file "name")) " entity " pr-str(get(e "id")))
-    when-not contains?(anims clip-name):
-      known =: pr-str(vec(sort(keys(anims))))
-      throw: ex-info(str(where " plays clip " pr-str(clip-name) ", which is not in animations/ (clips are " known ")") {})
-    bad =: anim-check(get(anims clip-name))
-    when seq(bad):
-      throw: ex-info(str(where " plays clip animations/" clip-name ".yaml, which is wrong (" apply(str interpose("; " bad)) ")") {})
+    where =: scene-impl-where(file e)
+    clip =: scene-impl-check-clip(where anims clip-name)
+    when tl-clip?(clip):
+      throw: ex-info(str(where " has a look that plays timeline clip " pr-str(clip-name) "; a look's anim takes frame clips, so name timeline clips in the entity's anim clip") {})
+
+# The entity's own player: anim {clip, t, speed, paused}, every key optional.
+defn scene-impl-check-player(file anims e):
+  a =: get(e "anim")
+  where =: scene-impl-where(file e)
+  bad =:
+    cond:
+      nil?(a): nil
+      not(map?(a)): "anim must be a map with clip, t, speed or paused"
+      (contains?(a "t") && not(number?(get(a "t")))): "anim t must be a number"
+      (contains?(a "speed") && not(number?(get(a "speed")))): "anim speed must be a number"
+      (contains?(a "paused") && not(boolean?(get(a "paused")))): "anim paused must be true or false"
+      (contains?(a "clip") && not(string?(get(a "clip")))): "anim clip must be the name of a clip in animations/"
+      else: nil
+  when bad:
+    throw: ex-info(str(where " has a wrong anim (" bad ")") {})
+  name =: map?(a) && scene-impl-player-clip(a)
+  when name:
+    scene-impl-check-clip: where anims name
 
 # Maps merge key by key; anything else (vectors too) is replaced. A null in
 # the entity drops the prefab's key (look: {rect: null, circle: 8} turns a
@@ -283,34 +338,77 @@ defn scene-impl-looks(e):
   =>: if(sequential?(look) look if(look vector(look) []))
 
 defn scene-impl-look-draws(s clips e):
+  p =: scene-impl-posed(s clips e)
+  looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
+  map: \(scene-impl-cmd(_ get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id"))) looks
+
+# ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
+
+defn scene-impl-player(e):
+  a =: get(e "anim")
+  if map?(a): a {}
+
+# The clip a player names ("name" is the sprite module's spelling).
+defn scene-impl-player-clip(player):
+  get(player "clip") || get(player "name")
+
+defn scene-impl-fresh(player name):
+  assoc: dissoc(player "name" "t") "clip" name
+
+# The timeline clip the entity's player plays, or nil.
+defn scene-impl-timeline(clips e):
+  name =: scene-impl-player-clip(scene-impl-player(e))
+  clip =: name && anim-clip(clips name)
+  when tl-clip?(clip): clip
+
+# The entity where its body is, posed by its timeline clip.
+defn scene-impl-posed(s clips e):
   pose =: scene-impl-pose(s e)
-  scale =: get(e "scale" 1)
-  looks =: map(partial(scene-impl-anim-look clips e) scene-impl-looks(e))
-  map: \(scene-impl-cmd(_ pose.0 pose.1 scale get(e "id"))) looks
+  placed =: if(phys-body(s get(e "id")) assoc(e "pos" pose.0 "rot" pose.1) e)
+  tl =: scene-impl-timeline(clips e)
+  if tl: tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed
 
 defn scene-impl-look-clip(e):
   some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)
 
 defn scene-impl-animate-one(clips dt acc id):
   ents evs =: acc
-  player =: get(get(ents id) "anim") || {}
-  stepped =: anim-step(player dt)
-  name =: get(player "name") || scene-impl-look-clip(get(ents id))
-  clip =: get(clips name)
-  ended =: map?(clip) && (not(anim-done?(clip get(player "t" 0))) && anim-done?(clip get(stepped "t")))
-  ev =: if(ended vector(hash-map("id" id "name" "end" "clip" name)) [])
-  =>: vector(assoc-in(ents [id "anim"] stepped) into(evs ev))
+  e =: get(ents id)
+  player =: scene-impl-player(e)
+  if get(player "paused" false):
+    then: acc
+    else:
+      name =: scene-impl-player-clip(player) || scene-impl-look-clip(e)
+      t0 =: get(player "t")
+      t1 =: (t0 || 0) + (dt * get(player "speed" 1))
+      fired =: scene-impl-step-events(id name get(clips name) t0 t1)
+      =>: vector(assoc-in(ents [id "anim"] assoc(player "t" t1)) into(evs fired))
+
+# The events of one step from t0 (nil: the clip starts now) to t1.
+defn scene-impl-step-events(id name clip t0 t1):
+  timeline =: tl-clip?(clip)
+  fin =: if(timeline tl-done? anim-done?)
+  ended =: map?(clip) && (not(fin(clip (t0 || 0))) && fin(clip t1))
+  marks =: if(timeline tl-events(clip t0 t1) [])
+  tagged =: map(\(merge(_ hash-map("id" id "clip" name))) marks)
+  end =: if(ended vector(hash-map("id" id "name" "end" "clip" name)) [])
+  vec: concat(tagged end)
 
 defn scene-impl-animated?(e):
-  boolean: some(\(map?(_) && some?(get(_ "anim"))) scene-impl-looks(e))
+  some?(scene-impl-player-clip(scene-impl-player(e))) || boolean(some(\(map?(_) && some?(get(_ "anim"))) scene-impl-looks(e)))
 
 # An animated look as the sprite it shows now: the clip's frame as its
-# region, the clip's sheet when the look names no sprite.
+# region, the clip's sheet when the look names no sprite. A player playing
+# a frame clip replaces the look's clip; one playing a timeline doesn't.
 defn scene-impl-anim-look(clips e look):
   if (map?(look) && some?(get(look "anim"))):
     then:
-      player =: get(e "anim") || {}
-      clip =: anim-clip(clips (get(player "name") || get(look "anim")))
+      player =: scene-impl-player(e)
+      own =: scene-impl-player-clip(player)
+      frame-name =: if((own && not(tl-clip?(get(clips own)))) own get(look "anim"))
+      clip =: anim-clip(clips frame-name)
+      when tl-clip?(clip):
+        throw: ex-info(str("entity " pr-str(get(e "id")) " has a look that plays timeline clip " pr-str(frame-name) "; a look's anim takes frame clips") {})
       sheet =: get(look "sprite") || get(clip "sheet")
       when-not sheet:
         throw: ex-info(str("entity " pr-str(get(e "id")) " plays a clip with no sheet; give the look a sprite or the clip a sheet") {})

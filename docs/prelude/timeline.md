@@ -36,7 +36,8 @@ events:
   their first values before 0 and their last values after the end.
 - **`path`**: where the track writes on the entity: `pos`, `rot`, `scale`,
   `look.<field>` or `props.<field>` (deeper paths such as `props.a.b` work
-  too). Anything else throws an error that names the path.
+  too). Anything else throws an error that names the path. A `look.anim`
+  track switches the look's frame clip (from the [sprite](sprite.md) module).
 - **`keys`**: `{t, v}` pairs. They are sorted by `t`, so their order in the
   file doesn't matter. A track without keys is skipped.
 - **Values**: numbers and lists of numbers (of the same length) interpolate.
@@ -64,6 +65,8 @@ events:
 | `tl-length(clip)` | Seconds for one pass. |
 | `tl-time(clip t)` | The clip time `t` lands on: wrapped when looping, else held in `0..length`. |
 | `tl-path(path)` | The entity keys a path writes (`"look.color"` gives `["look" "color"]`), or an error. |
+| `tl-clip?(clip)` | True for a timeline clip (a map with `tracks`); frame clips have `frames`. |
+| `tl-check(clip)` | What is wrong with a clip, as a list of messages (`[]` when nothing is). Scene files check the clips their entities play with it. |
 
 Time is whatever you step it by: seconds of game time (`input.dt`), or 1 per
 turn in a turn-based game. The player map from the [sprite](sprite.md) module
@@ -71,7 +74,12 @@ turn in a turn-based game. The player map from the [sprite](sprite.md) module
 
 ## Using it in a game
 
-Keep the authored entity as it is and pose a copy when you need it, so the
+In a game with scene files, give the entity `anim: {clip: <name>}` and let the
+[scene](scene.md#scene-files) module play it: `scene-animate` steps every
+player and returns the events, `scene-draw` draws entities posed, and
+`scene-posed(s id)` gives one posed entity. `games/timeline` works this way.
+
+Without scene files, keep the authored entity as it is and pose a copy when you need it, so the
 clip always starts from the same place:
 
 ```yaml
@@ -99,7 +107,6 @@ same results everywhere.
 
 ## Not here yet
 
-Scene files can't name a clip on an entity yet (`anim: {clip: ...}`,
-`scene-animate`), and the editor has no timeline panel; those come next.
-Clips don't move physics bodies: animating `pos` of an entity with a body only
-changes what you draw from the returned entity.
+The editor has no timeline panel yet; that comes next. Clips don't move
+physics bodies: animating `pos` of an entity with a body only changes what you
+draw from the returned entity (and where `scene-draw` draws its look).

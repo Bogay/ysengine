@@ -1,10 +1,13 @@
 !ys-0
 
-# TIMELINE: keyframe clips from the timeline prelude module (72-timeline.ys).
-# A platform slides back and forth (an `add` track, so it moves from wherever
-# it stands) and fires a "bump" event at each end. A coin bobs, pulses and
-# flashes. A sign steps through words. Space plays a one-shot "pop" on the
-# box, which holds its last values once it is done.
+# TIMELINE: keyframe clips (72-timeline.ys) played on scene entities.
+# scenes/main.yaml gives each entity an `anim: {clip: name}`, and the clips are
+# files in animations/. scene-animate steps them and returns their events;
+# scene-draw draws every entity posed by its clip. A platform slides back and
+# forth (an `add` track, so it moves from wherever it stands) and fires a
+# "bump" event at each end. A coin bobs, pulses and flashes. A sign steps
+# through words. Space plays a one-shot "pop" on the box, which holds its
+# last values once it is done.
 
 W =: 480
 H =: 270
@@ -17,90 +20,32 @@ defn config()::
   tick-rate: 60
   background: '#161a26'
 
-# The clips. In a game with scene files they live in animations/*.yaml.
-CLIPS =::
-  slide:
-    length: 2.0
-    loop: true
-    tracks:
-    - path: pos
-      add: true
-      keys:
-      - {t: 0, v: [0, 0]}
-      - {t: 1.0, v: [160, 0], ease: in-out-sine}
-      - {t: 2.0, v: [0, 0], ease: in-out-sine}
-    events:
-    - {t: 1.0, name: bump, data: {side: right}}
-    - {t: 2.0, name: bump, data: {side: left}}
-  bob:
-    length: 1.2
-    loop: true
-    tracks:
-    - path: pos
-      add: true
-      keys:
-      - {t: 0, v: [0, 0]}
-      - {t: 0.6, v: [0, -14], ease: out-quad}
-      - {t: 1.2, v: [0, 0], ease: in-quad}
-    - path: scale
-      keys: [{t: 0, v: 1}, {t: 0.6, v: 1.25, ease: in-out-sine}, {t: 1.2, v: 1, ease: in-out-sine}]
-    - path: look.color
-      keys: [{t: 0, v: '#ffd23f'}, {t: 0.5, v: '#ffd23f'}, {t: 0.6, v: '#ffffff'}, {t: 0.8, v: '#ffd23f'}]
-  sign:
-    length: 3
-    loop: true
-    tracks:
-    - path: look.text
-      keys: [{t: 0, v: READY}, {t: 1, v: STEADY}, {t: 2, v: GO!}]
-    - path: look.color
-      keys: [{t: 0, v: '#ff5a5a'}, {t: 1, v: '#ffb23f'}, {t: 2, v: '#5aff7a'}, {t: 3, v: '#ff5a5a'}]
-  pop:
-    length: 0.6
-    tracks:
-    - path: scale
-      keys: [{t: 0, v: 1}, {t: 0.15, v: [1.6, 0.6], ease: out-quad}, {t: 0.6, v: 1, ease: out-expo}]
-    - path: rot
-      keys: [{t: 0, v: 0}, {t: 0.6, v: 6.283185307179586, ease: in-out-quad}]
-    - path: look.color
-      keys: [{t: 0, v: '#7fb2ff'}, {t: 0.1, v: white}, {t: 0.6, v: '#7fb2ff'}]
+defn init(env):
+  s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "rings" [])
+  =>: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
 
-ENTITIES =::
-- {id: platform, pos: [120, 200], clip: slide, look: {rect: [80, 12], color: '#8a93b8'}}
-- {id: coin, pos: [80, 110], clip: bob, look: {circle: 10, color: '#ffd23f'}}
-- {id: sign, pos: [240, 40], clip: sign, look: {text: READY, size: 3, align: center, color: white}}
-- {id: box, pos: [400, 110], clip: pop, look: {rect: [36, 36], color: '#7fb2ff'}}
-
-defn init(env)::
-  t: 0
-  pop: 0.6
-  rings: []
-
-defn clip-of(e): get(CLIPS get(e "clip"))
-
-# Every entity as drawn now. The box plays its own player time, s.pop.
-defn posed(s):
-  for e ENTITIES:
-    tl-apply: e clip-of(e) if((get(e "id") == "box") s.pop s.t)
-
+# A ring under the platform, where it is drawn now.
 defn ring-at(s ev):
-  p =: get(tl-apply(first(ENTITIES) CLIPS.slide get(ev "at")) "pos")
+  p =: get(scene-posed(s get(ev "id")) "pos")
   =>: hash-map("x" p.0 "y" (p.1 + 6) "age" 0)
 
 defn update(s in):
-  t1 =: s.t + in.dt
-  bumps =: tl-events(CLIPS.slide s.t t1)
-  rings =: concat(s.rings map(partial(ring-at s) bumps))
-  merge s::
-    t:: t1
-    pop:: if(in.pressed.space 0 (s.pop + in.dt))
-    rings:: vec(filter(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings)))
+  r =: scene-animate(s in.dt)
+  s1 =: if(in.pressed.space scene-anim-restart(r.0 "box" "pop") r.0)
+  bumps =: filter(\(get(_ "name") == "bump") r.1)
+  rings =: concat(s.rings map(partial(ring-at s1) bumps))
+  assoc s1 "rings":
+    vec: filter(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings))
 
 defn ring-view(r):
   k =: get(r "age") / 0.5
   =>: hash-map("circle" vector(get(r "x") get(r "y") (6 + (40 * k))) "color" color-alpha("#ffffff" (1 - k)) "fill" false "line" 2)
 
 defn view(s):
-  ents =: into(hash-map() map(\(vector(get(_ "id") _)) posed(s)))
-  clock =: str("slide t = " format("%.2f" double(tl-time(CLIPS.slide s.t))) if(tl-done?(CLIPS.pop s.pop) "" "   popping"))
+  slide =: get(scene-clips(s) "slide")
+  plat =: get(scene-entity(s "platform") "anim")
+  box =: get(scene-entity(s "box") "anim")
+  popping =: not(tl-done?(get(scene-clips(s) "pop") get(box "t" 0)))
+  clock =: str("slide t = " format("%.2f" double(tl-time(slide get(plat "t" 0)))) if(popping "   popping" ""))
   hud =: vector(hash-map("text" clock "x" 8 "y" (H - 16) "size" 1) hash-map("text" HELP "x" (W - 8) "y" (H - 16) "size" 1 "align" "right"))
-  vec: concat(scene-draw(hash-map("entities" ents)) map(ring-view s.rings) hud)
+  vec: concat(scene-draw(s) map(ring-view s.rings) hud)

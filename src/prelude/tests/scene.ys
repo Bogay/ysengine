@@ -141,6 +141,72 @@ sa-end =: scene-animate(sa-s0 0.45)
 sa-ends =: vector(sa-end.1 scene-animate(sa-end.0 0.1).1 scene-animate(sa-s0 0.1).1)
 sa-own =: assoc(sa-s1 "animations" {"run" {"frames" ["own"] "fps" 1}})
 
+# ---- timeline clips on entities (anim {clip}, scene-posed)
+
+st-env =::
+  scenes:
+    stage:
+      entities:
+      - {id: plat, pos: [100, 50], anim: {clip: slide}, look: {rect: [10, 4], color: '#ffffff'}}
+      - {id: slow, pos: [0, 0], anim: {clip: slide, speed: 0.5}, look: {rect: [2, 2]}}
+      - {id: held, pos: [0, 0], anim: {clip: slide, paused: true, t: 0.5}, look: {rect: [2, 2]}}
+      - {id: hero, pos: [10, 10], anim: {clip: walkline}, look: {sprite: hero, anim: run}}
+      - {id: pop, pos: [0, 0], anim: {clip: pop}, look: {circle: 1}}
+      - {id: crate, pos: [5, 5], body: {shape: box, size: [2, 2]}, anim: {clip: slide}, look: {rect: [2, 2]}}
+    looktl:
+      entities:
+      - {id: a, look: {anim: slide}}
+    missing:
+      entities:
+      - {id: b, anim: {clip: nope}, look: {circle: 1}}
+    badspeed:
+      entities:
+      - {id: c, anim: {clip: slide, speed: fast}, look: {circle: 1}}
+    broken:
+      entities:
+      - {id: d, anim: {clip: broken}, look: {circle: 1}}
+  prefabs: {}
+  animations:
+    slide:
+      length: 2
+      loop: true
+      tracks:
+      - {path: pos, add: true, keys: [{t: 0, v: [0, 0]}, {t: 1, v: [10, 0]}, {t: 2, v: [0, 0]}]}
+      - {path: look.color, keys: [{t: 0, v: '#ffffff'}, {t: 1, v: '#000000'}]}
+      events:
+      - {t: 0, name: start}
+      - {t: 1, name: far, data: {side: right}}
+    walkline:
+      length: 1
+      loop: true
+      tracks:
+      - {path: look.anim, keys: [{t: 0, v: run}, {t: 0.5, v: jump}]}
+    run: {frames: [r1, r2], fps: 10}
+    jump: {frames: [j1], fps: 10}
+    pop:
+      length: 0.5
+      tracks:
+      - {path: scale, keys: [{t: 0, v: 1}, {t: 0.5, v: 2}]}
+    broken:
+      tracks:
+      - {path: hp, keys: [{t: 0, v: 1}]}
+      events:
+      - {t: x}
+
+st-s0 =: engine-split(scene-spawn({} scene-file(st-env "stage"))).0
+st-r1 =: scene-animate(st-s0 0.5)
+st-r2 =: scene-animate(st-r1.0 0.5)
+st-ids =: \(map(\(get(_ "id")) _))
+st-of =: fn([evs id] filterv(\(get(_ "id") == id) evs))
+st-draw =: fn([s id] first(filter(\(get(_ "id") == id) scene-draw(s))))
+st-err =: fn([name] first(lines(try(scene-file(st-env name) catch(Exception e ex-message(e))))))
+st-restart =: scene-anim-restart(st-r1.0 "pop" "pop")
+st-slide2 =:: {"length": 2, "loop": true, "tracks": [{"path": "pos", "add": true, "keys": [{"t": 0, "v": [0, 0]}, {"t": 1, "v": [20, 0]}]}]}
+st-clip-edit =: engine-split(scene-edited(st-r1.0 {"animations" {"slide" st-slide2}})).0
+st-scrub-scene =: assoc-in(get-in(st-env ["scenes" "stage"]) ["entities" 0 "anim"] {"clip" "slide" "t" 1 "paused" true})
+st-scrubbed =: engine-split(scene-edited(st-r1.0 {"scenes" {"stage" st-scrub-scene}})).0
+st-moved =: assoc(st-r1.0 "physics" {"bodies" {"crate" {"x" 50 "y" 60 "rot" 0}}})
+
 sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
 
 =>: check(
@@ -215,11 +281,38 @@ sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
   expect("and leaves the others alone" get(scene-entity(sa-s1 "box") "anim") nil)
   expect("the frame follows the time" get(sa-d1.0 "region") "run-2")
   expect("durations" get(sa-d1.1 "region") "c2")
-  expect("scene-anim-play switches the clip" get(scene-entity(sa-s2 "hero") "anim") {"name" "spin" "t" 0})
+  expect("scene-anim-play switches the clip" get(scene-entity(sa-s2 "hero") "anim") {"clip" "spin"})
   expect("and the look draws it" get(sa-d2.0 "region") "c1")
   expect("an unknown player id is ignored" scene-anim-play(sa-s1 "nobody" "run") sa-s1)
   expect("a missing clip names the entity" first(lines(sa-err-missing)) "scene \"lost\" entity \"ghost\" plays clip \"float\", which is not in animations/ (clips are [\"bad\" \"run\" \"spin\"])")
   expect("a bad clip says what is wrong" first(lines(sa-err-bad)) "scene \"broken\" entity \"bad\" plays clip animations/bad.yaml, which is wrong (frames is empty; fps must be a number above 0)")
   expect("scene-clips are the files' clips" sort(keys(scene-clips(sa-s0))) ["bad" "run" "spin"])
   expect("a live edit of a clip reaches the draw" get(scene-draw(sa-e1).0 "region") "r9")
-  expect("the state's own clips win" get(scene-draw(sa-own).0 "region") "own"))
+  expect("the state's own clips win" get(scene-draw(sa-own).0 "region") "own")
+  expect("a timeline's events at 0 fire when it starts" st-of(st-r1.1 "plat") [{"t" 0 "name" "start" "at" 0 "id" "plat" "clip" "slide"}])
+  expect("then the ones the step passes, with data" st-of(st-r2.1 "plat") [{"t" 1 "name" "far" "data" {"side" "right"} "at" 1 "id" "plat" "clip" "slide"}])
+  expect("events come by entity id" st-ids(st-r1.1) ["crate" "plat" "pop" "slow"])
+  expect("a non-looping timeline ends" st-of(st-r1.1 "pop") [{"id" "pop" "name" "end" "clip" "pop"}])
+  expect("speed scales the step" get(scene-entity(st-r1.0 "slow") "anim") {"clip" "slide" "speed" 0.5 "t" 0.25})
+  expect("paused stays put" get(scene-entity(st-r2.0 "held") "anim") {"clip" "slide" "paused" true "t" 0.5})
+  expect("no events while paused" st-of(st-r1.1 "held") [])
+  near("scene-posed adds the pos track" get(scene-posed(st-r1.0 "plat") "pos") [105 50])
+  expect("the stored entity keeps its pos" get(scene-entity(st-r1.0 "plat") "pos") [100 50])
+  expect("scene-posed of an unknown id" scene-posed(st-r1.0 "nobody") nil)
+  near("the draw is posed" get(st-draw(st-r2.0 "plat") "rect") [105 48 10 4])
+  expect("look tracks reach the draw" get(st-draw(st-r2.0 "plat") "color") "#000000")
+  near("a paused clip poses at its t" get(scene-posed(st-r1.0 "held") "pos") [5 0])
+  expect("a timeline can switch the look's frame clip" vector(get(st-draw(st-s0 "hero") "region") get(st-draw(st-r1.0 "hero") "region")) ["r1" "j1"])
+  near("a one-shot holds its end" get(scene-posed(st-r2.0 "pop") "scale") 2)
+  expect("scene-anim-restart starts it again" get(scene-entity(st-restart "pop") "anim") {"clip" "pop"})
+  near("from its first values" get(scene-posed(st-restart "pop") "scale") 1)
+  expect("scene-anim-play keeps the clip that is on" get(scene-entity(scene-anim-play(st-r1.0 "plat" "slide") "plat") "anim") {"clip" "slide" "t" 0.5})
+  expect("and keeps speed when it switches" get(scene-entity(scene-anim-play(st-r1.0 "slow" "pop") "slow") "anim") {"clip" "pop" "speed" 0.5})
+  near("a body poses from where physics has it" get(scene-posed(st-moved "crate") "pos") [55 60])
+  near("a live edit of a timeline clip reaches the pose" get(scene-posed(st-clip-edit "plat") "pos") [110 50])
+  expect("a live edit of the entity's anim sets the player" get(scene-entity(st-scrubbed "plat") "anim") {"clip" "slide" "t" 1 "paused" true})
+  near("and poses it there" get(scene-posed(st-scrubbed "plat") "pos") [110 50])
+  expect("a look can't play a timeline clip" st-err("looktl") "scene \"looktl\" entity \"a\" has a look that plays timeline clip \"slide\"; a look's anim takes frame clips, so name timeline clips in the entity's anim clip")
+  expect("a player's missing clip names it" st-err("missing") "scene \"missing\" entity \"b\" plays clip \"nope\", which is not in animations/ (clips are [\"broken\" \"jump\" \"pop\" \"run\" \"slide\" \"walkline\"])")
+  expect("a wrong anim field" st-err("badspeed") "scene \"badspeed\" entity \"c\" has a wrong anim (anim speed must be a number)")
+  expect("a broken timeline says what is wrong" st-err("broken") "scene \"broken\" entity \"d\" plays clip animations/broken.yaml, which is wrong (track 1 path \"hp\" is not one of pos, rot, scale, look.<field>, props.<field>; event 1 must have a number t and a name)"))
