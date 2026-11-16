@@ -30,6 +30,7 @@ sprite-t-err =: try(anim-clip(sprite-t-anims "fly") catch(Exception e ex-message
   expect("play same keeps time" anim-play(sprite-t-p1 "run") sprite-t-p1)
   expect("play other restarts" anim-play(sprite-t-p1 "idle") {"name" "idle" "t" 0})
   expect("region" anim-region(sprite-t-anims sprite-t-p1) "r2")
+  expect("a scene player's clip works too" vector(anim-region(sprite-t-anims {"clip" "run" "t" 0.15}) anim-play({"clip" "run" "t" 0.15} "run")) ["r2" {"clip" "run" "t" 0.15}])
   expect("clip by name" anim-clip(sprite-t-anims "idle") {"frames" ["i"] "fps" 1})
   expect("a missing clip lists the clips" first(lines(sprite-t-err)) "no animation clip \"fly\"; clips are [\"idle\" \"run\"]")
   expect("good clips" map(anim-check [sprite-t-run sprite-t-hit {"frames" ["a"] "sheet" "s" "tracks" {}}]) [[] [] []])
