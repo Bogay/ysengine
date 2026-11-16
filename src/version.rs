@@ -42,7 +42,8 @@ pub fn check_format(what: &str, v: &Value, newest: u64) -> Result<u64> {
 
 /// `major.minor[.patch]`, each a whole number.
 fn parse(v: &str) -> Option<(u64, u64, u64)> {
-    let mut it = v.trim().trim_start_matches('v').split('.');
+    let v = v.trim();
+    let mut it = v.strip_prefix('v').unwrap_or(v).split('.');
     let major = it.next()?.parse().ok()?;
     let minor = it.next()?.parse().ok()?;
     let patch = match it.next() {
@@ -127,6 +128,7 @@ mod tests {
         assert!(need("0.1").unwrap().unwrap().contains("made for GAY Engine 0.1"));
         assert!(need("0.2.x").unwrap_err().to_string().contains("like \"0.2\""));
         assert!(need("2").is_err());
+        assert!(need("vv0.2").is_err());
         assert!(check_engine_against(Some(&json!(0.2)), "0.2.3").is_err());
         // From 1.0 on, the whole major is one line.
         let need1 = |s: &str| check_engine_against(Some(&json!(s)), "1.4.0");

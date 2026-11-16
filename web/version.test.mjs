@@ -27,6 +27,7 @@ check('newer major', !!checkEngine('1.0', have)?.error);
 check('older line warns', checkEngine('0.1', have)?.warning?.includes('made for GAY Engine 0.1'));
 check('bad text', checkEngine('0.2.x', have)?.error?.includes('like "0.2"'));
 check('one number', !!checkEngine('2', have)?.error);
+check('two v prefixes', !!checkEngine('vv0.2', have)?.error);
 check('a number', !!checkEngine(0.2, have)?.error);
 check('1.x line', checkEngine('1.0', '1.4.0') === null);
 check('1.x older major warns', !!checkEngine('0.9', '1.4.0')?.warning);
