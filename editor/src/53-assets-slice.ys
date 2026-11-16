@@ -459,7 +459,8 @@ defn ed-slice-drop(sl):
   d =: get(sl "drag")
   rect =: ed-slice-drag-rect(d)
   regions =: get(sl "regions")
-  name =: ed-slice-free-name(regions get-in(sl ["grid" "name"] "region"))
+  prefix =: get-in(sl ["grid" "name"])
+  name =: ed-slice-free-name(regions if(ed-slice-name-ok?(prefix) prefix "region"))
   cond:
     get(d "move"): dissoc(sl "drag")
     (rect && (get(d "new") != get(d "to"))): merge(dissoc(sl "drag") {"regions" assoc(regions name hash-map("rect" rect)) "sel" name "name-draft" nil})

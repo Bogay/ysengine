@@ -752,7 +752,7 @@ export class Game {
       g.sprites = new Map();
       g.atlases = new Map();
     }
-    this.fetching.clear();
+    this.fetching = new Set();
     this.renderer?.clearAssets();
   }
 
@@ -1289,7 +1289,9 @@ export class Game {
     const h = this.hostedAsset(name);
     if (h) return h[0].atlas(h[1]);
     if (!this.atlases.has(name)) {
-      this.atlases.set(name, null);
+      // Set into this map: after assetsChanged a late answer is dropped.
+      const atlases = this.atlases;
+      atlases.set(name, null);
       fetch(new URL(`assets/${name}.atlas.json`, this.gameUrl))
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`assets/${name}.atlas.json: ${r.status}`))))
         .then((a) => {
@@ -1303,7 +1305,7 @@ export class Game {
           return m;
         })
         .catch((e) => { this.log?.(`sprite ${name}: ${e.message}`); return e; })
-        .then((v) => { this.atlases.set(name, v); this.onAsset ? this.onAsset() : this.render(); });
+        .then((v) => { atlases.set(name, v); this.onAsset ? this.onAsset() : this.render(); });
     }
     const a = this.atlases.get(name);
     return a instanceof Map ? a : null;
@@ -1387,12 +1389,19 @@ export class Game {
     // and draw again when it arrives.
     for (const file of renderer.takeWanted()) {
       if (this.fetching.has(file)) continue;
-      this.fetching.add(file);
-      // A hosted game's asset (a scoped name) comes from its own folder.
+      const fetching = this.fetching;
+      fetching.add(file);
+      // A hosted game's asset (a scoped name) comes from its own folder. A
+      // file fetched before assetsChanged is dropped: it may be the old one.
+      const fresh = () => fetching === this.fetching;
       fetch(this.hosts.assetUrl(file) ?? new URL(`assets/${file}`, this.gameUrl))
-        .then(async (r) => (r.ok ? renderer.addFile(file, new Uint8Array(await r.arrayBuffer())) : renderer.addMissing(file)))
-        .catch(() => renderer.addMissing(file))
-        .finally(() => { this.fetching.delete(file); this.render(); });
+        .then(async (r) => {
+          const bytes = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+          if (!fresh()) return;
+          if (bytes) renderer.addFile(file, bytes); else renderer.addMissing(file);
+        })
+        .catch(() => { if (fresh()) renderer.addMissing(file); })
+        .finally(() => { fetching.delete(file); this.render(); });
     }
   }
 
