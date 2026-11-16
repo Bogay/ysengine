@@ -176,6 +176,9 @@ pub struct Game {
     /// Watched files that changed (see Files::poll_watches), for the next
     /// input's fs.
     fs_events: Map<String, Value>,
+    /// An answered `fs` request changed a file under assets/ (the editor
+    /// sliced a sheet): the renderer should forget what it loaded.
+    pub assets_written: bool,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -256,6 +259,7 @@ impl Game {
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
+            assets_written: false,
             edit: Value::Null,
         };
         Ok(game)
@@ -535,6 +539,10 @@ impl Game {
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
+            self.assets_written |= reqs.iter().any(|r| {
+                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
+                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
+            });
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
             input["fs"] = Value::Object(fs);

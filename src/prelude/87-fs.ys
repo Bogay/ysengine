@@ -9,10 +9,11 @@
 #     =>: if(got assoc(s "level" got) s)
 
 # What a path's extension says to read or write it as: yaml for .yaml and
-# .yml, json for .json, text for anything else.
+# .yml, json for .json, image for .png (read only), text for anything else.
 defn fs-impl-kind(path):
   p =: clojure::string/lower-case(str(path))
   cond:
+    clojure::string/ends-with?(p ".png"): "image"
     clojure::string/ends-with?(p ".yaml"): "yaml"
     clojure::string/ends-with?(p ".yml"): "yaml"
     clojure::string/ends-with?(p ".json"): "json"
@@ -23,7 +24,8 @@ defn fs-list(id path=""):
   =>: hash-map("fs" "list" "id" id "path" path)
 
 # Read a file as "text", "yaml" or "json" (by default from its extension):
-# the answer is {"text" s} or {"data" d}.
+# the answer is {"text" s} or {"data" d}. "image" (a .png's default) reads a
+# PNG's size: {"data" {"size" [w h]}}.
 defn fs-read(id path as=nil):
   =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
 

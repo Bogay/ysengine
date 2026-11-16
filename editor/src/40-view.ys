@@ -261,6 +261,18 @@ defn ed-view-keys(s ui r in):
     (free && get(p "home")): ed-cam-home(s)
     else: s
 
+# The Select tool's mouse in the view: select and drag (a tool's
+# view-input can fall back on it).
+defn ed-select-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  inside =: ed-in-view?(ui r m)
+  cond:
+    (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
+    (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
+    not(inside): vector(s [])
+    get-in(in ["mouse" "pressed"]): ed-press-sel(s r m in)
+    else: vector(s [])
+
 # Mouse work in the view, in edit mode. Returns [s effects]. Pan, zoom and
 # F / Home are the editor's unless the tool's camera? hook says no; a tool
 # with a view-input hook gets the rest.
@@ -279,11 +291,7 @@ defn ed-view-input(s ui r in):
     (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
     (cam && inside && not(zero?(wheel))): vector(ed-zoom(s r m wheel) [])
     ed-tool-has?(s "view-input"): ed-tool-call(s "view-input" [s ui r in] vector(s []))
-    (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
-    (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
-    not(inside): vector(s [])
-    get-in(in ["mouse" "pressed"]): ed-press-sel(s r m in)
-    else: vector(s [])
+    else: ed-select-view-input(s ui r in)
 
 # ---- drawn over the view
 

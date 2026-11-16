@@ -140,6 +140,36 @@ still selects and moves things):
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
+### Slicing a sprite sheet
+
+Select an image (or one of its regions) in **Files** and press **Slice**. The
+view then shows the sheet, zoomed to fit, with its regions (from
+`assets/<name>.atlas.json`, if there is one) drawn over it; the panel edits
+them:
+
+- **Grid**: cut the whole sheet into cells of **Cell** `w h` pixels, after
+  **Offset** `x y` and with **Gap** `x y` between cells, named **Name**`-0`,
+  `-1`, ... left to right, then top to bottom. The grid's lines show over
+  the sheet as you type. Cutting again with the same name replaces those
+  cells (a cell keeps the pivot it had); other regions stay.
+- **Drag** on the sheet to draw a region (whole pixels; it gets the next
+  free `name-N`), drag a region to move it, click one to select it, click
+  nothing to select nothing. **Shift-click** sets the selected region's
+  pivot at the mouse, snapped to half pixels. The wheel zooms at the mouse;
+  the right or middle button pans.
+- **Regions** lists them; the selected one's **Name** (enter renames it),
+  **Rect** `x y w h` and **Pivot** `x y` (0 to 1 of its size) are fields.
+  **Centre** and **Feet** set the pivot to `[0.5, 0.5]` and `[0.5, 1]`,
+  **None** removes it, **Delete** (or the delete key) removes the region.
+- **Save** writes `assets/<name>.atlas.json`, one region a line as in the
+  [README](../README.md#sprite-sheets) (anything else the file holds is
+  kept). The game's sprites and the thumbnails pick the new regions up at
+  once, on the desktop and in the browser. **Revert** goes back to the
+  file; **Close** (after Save or Revert) goes back to the browser.
+
+Closing the window with unsaved regions asks first, as for the scene.
+The slicer's changes are not on the scene's undo history: Revert is their undo.
+
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+a
 selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
 duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
@@ -147,8 +177,8 @@ duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
 resets the view. While playing, only ctrl+s works: the other keys go to the
 game and leave the scene alone.
 
-Closing the window with unsaved work (the scene, the Code tool's file or the
-open prefab) asks first: **Save** writes them all and closes, **Discard**
+Closing the window with unsaved work (the scene, the Code tool's file, the
+open prefab, the regions being sliced) asks first: **Save** writes them all and closes, **Discard**
 closes without saving, **Cancel** (or escape) keeps editing. In the browser,
 leaving or reloading the page with unsaved work shows the browser's own
 "leave site?" prompt.
@@ -277,6 +307,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
+| `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: undo}` / `{cmd: redo}` | one step; replies what it undid or redid |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
@@ -365,6 +396,7 @@ name order before `main.ys`:
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
+| `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
 | `5x-<tool>.ys` | One file per tool. |
 

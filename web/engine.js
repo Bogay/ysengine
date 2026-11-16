@@ -736,6 +736,24 @@ export class Game {
     const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
       && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
+    // An asset written (the editor sliced a sheet): sprites and atlases are
+    // loaded again, as the desktop's renderer forgets them.
+    const assets = reqs.some((r) => ['write', 'rename', 'delete'].includes(r.fs)
+      && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
+      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    if (assets) this.assetsChanged();
+  }
+
+  /** Forget the loaded sprites and atlases, this game's and its hosted
+   *  games', so changed files are fetched again. */
+  assetsChanged() {
+    for (const g of [this, ...[...(this.hosts?.games.values() ?? [])].map((h) => h.game)]) {
+      if (!g) continue;
+      g.sprites = new Map();
+      g.atlases = new Map();
+    }
+    this.fetching.clear();
+    this.renderer?.clearAssets();
   }
 
   /** Look at the watched files (about once a second): changes wait for

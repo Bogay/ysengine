@@ -48,8 +48,17 @@ export async function writers() {
 
 class NotFound extends Error {}
 
+/** [width, height] from a PNG's header, or null when it is not a PNG. */
+export function pngSize(b) {
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (b.length < 24 || sig.some((v, i) => b[i] !== v) || String.fromCharCode(...b.subarray(12, 16)) !== 'IHDR') return null;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return [v.getUint32(16), v.getUint32(20)];
+}
+
 /** What every folder shares: running requests. Subclasses implement
- *  list(parts) -> [{name, dir, size}], read(parts) -> text, write(parts,
+ *  list(parts) -> [{name, dir, size}], read(parts) -> text, readBytes(parts)
+ *  -> Uint8Array, write(parts,
  *  text), rename(parts, to), remove(parts), mkdir(parts), exists(parts). */
 export class Folder {
   /** Answer requests as input.fs: {id: answer}. They run in order; a later
@@ -95,8 +104,13 @@ export class Folder {
         return { entries };
       }
       case 'read': {
-        const text = await io('read', () => this.read(parts));
         const as = r.as ?? 'text';
+        if (as === 'image') {
+          const size = pngSize(await io('read', () => this.readBytes(parts)));
+          if (!size) throw new Error(`read ${shown}: not a PNG image`);
+          return { data: { size } };
+        }
+        const text = await io('read', () => this.read(parts));
         if (as === 'text') return { text };
         if (as === 'yaml') {
           try { return { data: loadYaml(text) ?? null }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
@@ -104,7 +118,7 @@ export class Folder {
         if (as === 'json') {
           try { return { data: JSON.parse(text) }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
         }
-        throw new Error(`read: unknown "as" ${JSON.stringify(as)} (use text, yaml or json)`);
+        throw new Error(`read: unknown "as" ${JSON.stringify(as)} (use text, yaml, json or image)`);
       }
       case 'write': {
         let text;
@@ -235,6 +249,7 @@ export class ServerFolder extends Folder {
 
   async list(parts) { return (await (await this.call(parts, {}, '?list')).json()).entries; }
   async read(parts) { return (await this.call(parts, {})).text(); }
+  async readBytes(parts) { return new Uint8Array(await (await this.call(parts, {})).arrayBuffer()); }
   async write(parts, text) { await this.call(parts, { method: 'PUT', body: text }); }
   async exists(parts) { return (await fetch(this.url(parts, '?stat'))).ok; }
   post(parts, body) { return this.call(parts, { method: 'POST', body: JSON.stringify(body) }); }
@@ -301,6 +316,12 @@ export class HandleFolder extends Folder {
     const up = await this.dir(parts.slice(0, -1));
     const f = await up.getFileHandle(parts[parts.length - 1]);
     return (await f.getFile()).text();
+  }
+
+  async readBytes(parts) {
+    const up = await this.dir(parts.slice(0, -1));
+    const f = await up.getFileHandle(parts[parts.length - 1]);
+    return new Uint8Array(await (await f.getFile()).arrayBuffer());
   }
 
   /** createWritable writes to a swap file and swaps it in on close, the
@@ -387,6 +408,11 @@ export class MemoryFolder extends Folder {
     const path = parts.join('/');
     if (!this.files.has(path)) throw new NotFound();
     return this.files.get(path);
+  }
+
+  async readBytes(parts) {
+    const v = await this.read(parts);
+    return v instanceof Uint8Array ? v : new TextEncoder().encode(v);
   }
 
   async write(parts, text) {

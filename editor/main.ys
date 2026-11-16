@@ -297,7 +297,8 @@ defn update(s in):
 
 # ---- unsaved work and closing the window
 
-# What isn't saved: the scene, the Code tool's file, the open prefab (paths).
+# What isn't saved: the scene, the Code tool's file, the open prefab, the
+# sheet being sliced (paths).
 defn ed-unsaved(s):
   code =: get-in(s ["tools" "code"] {})
   pf =: get-in(s ["tools" "assets"] {})
@@ -306,6 +307,7 @@ defn ed-unsaved(s):
       if((s.hist && undo-dirty?(s.hist)) vector(ed-scene-path(s s.scene)) [])
       if(ed-code-dirty?(code) vector(get(code "file")) [])
       if(ed-assets-dirty?(s pf) vector(str("prefabs/" get(pf "prefab") ".yaml")) [])
+      if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-path(get(pf "slice"))) [])
 
 # Tell the engine when there starts or stops being unsaved work: closing the
 # window then asks (input.close), and the browser asks before leaving.
@@ -342,7 +344,8 @@ defn ed-close-mark-saved(s in):
   code =: get-in(s ["tools" "code"] {})
   pf =: get-in(s ["tools" "assets"] {})
   s =: if(fs-ok?(in "close-code") assoc-in(s ["tools" "code" "saved"] get(code "text")) s)
-  =>: if(fs-ok?(in "close-prefab") assoc-in(s ["prefabs" get(pf "prefab")] get(pf "draft")) s)
+  s =: if(fs-ok?(in "close-prefab") assoc-in(s ["prefabs" get(pf "prefab")] get(pf "draft")) s)
+  =>: if(fs-ok?(in "close-atlas") ed-slice-saved(s ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"]))) s)
 
 # Save: write everything unsaved; quit when the writes are answered.
 defn ed-close-save(s):
@@ -354,6 +357,7 @@ defn ed-close-save(s):
         if((s.hist && undo-dirty?(s.hist)) vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))) [])
         if(ed-code-dirty?(code) vector(fs-write("close-code" get(code "file") get(code "text"))) [])
         if(ed-assets-dirty?(s pf) vector(fs-write("close-prefab" str("prefabs/" get(pf "prefab") ".yaml") get(pf "draft"))) [])
+        if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-write("close-atlas" ed-slice-path(get(pf "slice")) ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"])))) [])
   if empty?(w):
     then: vector(s [{"quit" true}])
     else: vector(merge(s {"close-wait" vec(map(\(get(_ "id")) w)) "msg" "saving..."}) w)

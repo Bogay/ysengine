@@ -483,6 +483,11 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        if std::mem::take(&mut self.game.assets_written) {
+            if let Some(w) = self.win.as_mut() {
+                w.gpu.reload_assets();
+            }
+        }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
         }

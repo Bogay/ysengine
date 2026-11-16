@@ -48,6 +48,11 @@ impl Runner {
         let places = host_before(&mut self.hosts, &mut self.game, self.gpu.as_mut(), &mut input);
         answer_picks(&self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        if std::mem::take(&mut self.game.assets_written) {
+            if let Some(g) = self.gpu.as_mut() {
+                g.reload_assets();
+            }
+        }
         let fx = self.game.update(&input);
         host_after(&mut self.hosts, &self.game, self.gpu.as_mut(), &input, &fx, &places);
         for e in &fx {

@@ -5,7 +5,8 @@
 //! in `input.fs` = `{"lvl": {"data" ...}}`. The operations:
 //!
 //! - `list` path → `{"entries" [{"name" n "dir" bool "size" n} ...]}`
-//! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`
+//! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`; `as`
+//!   image reads a PNG's size: `{"data" {"size" [w h]}}`
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
 //! - `watch` `paths` [p ...] → `{"ok" true}`; from then on, when a file in
@@ -279,6 +280,10 @@ impl Files {
             }
             "read" => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
+                if r.get("as").and_then(Value::as_str) == Some("image") {
+                    let (w, h) = png_size(&bytes).ok_or_else(|| format!("read {shown}: not a PNG image"))?;
+                    return Ok(json!({ "data": { "size": [w, h] } }));
+                }
                 let text = String::from_utf8(bytes).map_err(|_| format!("read {shown}: not UTF-8 text"))?;
                 match r.get("as").and_then(Value::as_str).unwrap_or("text") {
                     "text" => Ok(json!({ "text": text })),
@@ -290,7 +295,7 @@ impl Files {
                         Ok(d) => Ok(json!({ "data": d })),
                         Err(e) => Err(format!("read {shown}: {e}")),
                     },
-                    other => Err(format!("read: unknown \"as\" {other:?} (use text, yaml or json)")),
+                    other => Err(format!("read: unknown \"as\" {other:?} (use text, yaml, json or image)")),
                 }
             }
             "write" => {
@@ -358,13 +363,23 @@ impl Files {
 
 /// The paths a successful request changed: a write's, a rename's two, a
 /// delete's.
-fn written_paths(r: &Value) -> Vec<String> {
+/// The paths a write, rename or delete request changes.
+pub fn written_paths(r: &Value) -> Vec<String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     match r.get("fs").and_then(Value::as_str) {
         Some("write" | "delete") => s("path").into_iter().collect(),
         Some("rename") => s("path").into_iter().chain(s("to")).collect(),
         _ => Vec::new(),
     }
+}
+
+/// The width and height in a PNG's header, or None when it is not a PNG.
+pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
+    if b.len() < 24 || &b[..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
+        return None;
+    }
+    let n = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    Some((n(16), n(20)))
 }
 
 /// Write to a temp file beside `p`, then rename it over `p`, so a crash
@@ -412,6 +427,20 @@ mod tests {
             assert!(parse_path(good).is_ok(), "{good}");
             assert!(!escapes(good), "{good}");
         }
+    }
+
+    #[test]
+    fn read_a_png_size() {
+        let root = tmp("png");
+        let mut f = Files::new(&root, Access::Read);
+        image::RgbaImage::new(48, 20).save(root.join("sheet.png")).unwrap();
+        std::fs::write(root.join("bad.png"), "not a png").unwrap();
+        let a = ask(&mut f, json!([
+            {"fs": "read", "id": "ok", "path": "sheet.png", "as": "image"},
+            {"fs": "read", "id": "bad", "path": "bad.png", "as": "image"},
+        ]));
+        assert_eq!(a["ok"], json!({"data": {"size": [48, 20]}}));
+        assert_eq!(a["bad"], json!({"error": "read bad.png: not a PNG image"}));
     }
 
     #[test]
