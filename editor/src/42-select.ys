@@ -267,7 +267,8 @@ defn ed-nudge(s in):
 
 defn ed-nudge-by(s ids delta):
   doc =: ed-doc(s)
-  move =: \(ed-set-in(s.scene _1 _2 ["pos"] ed-shift(delta.0 delta.1 ed-entity(s.scene _1 _2)).pos))
+  # While the Timeline records, the entity moves from where it is drawn.
+  move =: \(ed-set-in(s.scene _1 _2 ["pos"] ed-shift(delta.0 delta.1 ed-tl-insp-entity(s ed-entity(s.scene _1 _2))).pos))
   ids =: filter(\(ed-pos2?(get(ed-entity(s.scene doc _) "pos"))) ids)
   label =: if((count(ids) == 1) str("Move " first(ids)) str("Move " count(ids) " entities"))
   =>: ed-edit(s reduce(move doc ids) label str("nudge:" clojure::string/join(" " ids)))

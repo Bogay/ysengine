@@ -26,7 +26,7 @@ defn ed-layout(w h)::
 
 # The layout as the current tool has it (its layout hook may split the view).
 defn ed-lay(s):
-  lay =: ed-layout(s.screen.0 s.screen.1)
+  lay =: ed-tl-layout(s ed-layout(s.screen.0 s.screen.1))
   =>: ed-tool-call(s "layout" [s lay] lay)
 
 defn ed-add-items(s): vec(cons("plain box" get(s "prefab-names" [])))
@@ -37,8 +37,9 @@ defn ed-toolbar(ui s r):
   dirty =: s.hist && undo-dirty?(s.hist)
   ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play"))
   ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
-  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not(s.hist && undo-can-undo?(s.hist))})
-  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not(s.hist && undo-can-redo?(s.hist))})
+  # Undo and Redo also take back timeline edits (45-timeline.ys).
+  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s))})
+  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s))})
   # The grid: shown, and moves snap to it, while on; its cell size.
   ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
   ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")
@@ -46,7 +47,10 @@ defn ed-toolbar(ui s r):
   ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
   ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
   # The Tool menu, once there is more than the Select tool (25-tools.ys).
-  =>: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
+  ui =: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
+  # The Timeline panel along the bottom (45-timeline.ys).
+  ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
+  =>: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)
@@ -119,6 +123,8 @@ defn ed-inspector(ui s r):
   ui =: ui-panel(ui "insp-panel" r "Inspector")
   b =: ui-inset(ui-body(ui "insp-panel") 8)
   e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
+  # Recording, it shows the entity as posed at the playhead.
+  e =: e && ed-tl-insp-entity(s e)
   if e:
     then:
       h =: ed-fields-height(s e)
@@ -199,19 +205,21 @@ defn ed-field-row(ctx ui i row):
   m =: get(ctx "m")
   pf =: get(ctx "prefabs")
   kind =: first(row)
-  case kind:
-    "id":
+  # cond, not case: ys.wasm (Glojure) crashed compiling this case (a GC
+  # fault in its sort of the case keys).
+  cond:
+    (kind == "id"):
       ui =: ed-field-label(ui "Id" x y)
       ui-text-field: ui "f-id" ed-row(b i) (s.id-draft || s.sel) {"max" 40}
-    "prefab":
+    (kind == "prefab"):
       ui =: ed-field-label(ui "Prefab" x y)
       ui-dropdown: ui "f-prefab" ed-row(b i) vec(cons("(none)" get(s "prefab-names" []))) ed-prefab-index(s e)
-    "pos":
+    (kind == "pos"):
       pos =: get(e "pos")
       if (vector?(pos) && every?(number? pos)):
         then: ui-vector(ed-field-label(ui "Pos" x y) "f-pos" ed-row(b i) pos {"decimals" 2})
         else: ed-field-label(ui "Pos -" x y)
-    "rot":
+    (kind == "rot"):
       rot =: get(m "rot")
       o =: ed-origin(pf e ["rot"])
       if (nil?(rot) || number?(rot)):
@@ -219,7 +227,7 @@ defn ed-field-row(ctx ui i row):
           ui =: ed-label-from(ui ctx "Rot" i o "f-rot")
           ed-greyed: ui (get(o "from") == "prefab") "f-rot" \(ui-number(_ "f-rot" ed-row-r(b i) (rot || 0) {"step" 0.05 "decimals" 2}))
         else: ed-field-label(ui "Rot -" x y)
-    "scale":
+    (kind == "scale"):
       sc =: get(m "scale")
       o =: ed-origin(pf e ["scale"])
       if (nil?(sc) || number?(sc)):
@@ -227,24 +235,24 @@ defn ed-field-row(ctx ui i row):
           ui =: ed-label-from(ui ctx "Scale" i o "f-scale")
           ed-greyed: ui (get(o "from") == "prefab") "f-scale" \(ui-number(_ "f-scale" ed-row-r(b i) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2}))
         else: ed-field-label(ui "Scale -" x y)
-    "tags":
+    (kind == "tags"):
       o =: ed-origin(pf e ["tags"])
       ui =: ed-label-from(ui ctx "Tags" i o "f-tags")
       ed-greyed: ui ((get(o "from") == "prefab") && not(s.tags-draft)) "f-tags" \(ui-text-field(_ "f-tags" ed-row-r(b i) (s.tags-draft || ed-tags-text(m)) {"placeholder" "tag, tag"}))
-    "head": ed-heading(ui second(row) x y b)
-    "shape": ed-shape-row(ctx ui i)
-    "size": ed-size-row(ctx ui i)
-    "color":
+    (kind == "head"): ed-heading(ui second(row) x y b)
+    (kind == "shape"): ed-shape-row(ctx ui i)
+    (kind == "size"): ed-size-row(ctx ui i)
+    (kind == "color"):
       o =: ed-origin(pf e ["look" "color"])
       ui =: ed-label-from(ui ctx "Colour" i o "f-color")
       ed-greyed: ui (get(o "from") == "prefab") "f-color" \(ui-color(_ "f-color" ed-row-r(b i) (ed-color(pf e) || "#ffffff")))
-    "prop": ed-prop-row(ctx ui i second(row))
-    "new-prop": ed-new-prop-row(ctx ui i)
-    "body":
+    (kind == "prop"): ed-prop-row(ctx ui i second(row))
+    (kind == "new-prop"): ed-new-prop-row(ctx ui i)
+    (kind == "body"):
       body =: get(m "body")
       text =: if(map?(body) ed-clip(clojure::string/join(", " map(\(str(key(_) " " ed-value-text(val(_)))) sort-by(key body))) 40) "none (the physics tool adds one)")
       ui-label: ui text x (y + 8) {"color" DIM "size" 13}
-    "buttons":
+    (kind == "buttons"):
       ui =: ui-button(ui "dup" [x (y + 4) 100 28] "Duplicate")
       ui-button: ui "del" [(x + 108) (y + 4) 80 28] "Delete"
     else: ui

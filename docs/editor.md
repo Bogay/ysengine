@@ -250,6 +250,48 @@ under the mouse wins) and drag it to move it, empty space to deselect.
 Note that the Delete key still deletes the selected entity (and its joints)
 in this tool; delete a joint with its Delete button.
 
+## Timeline
+
+The **Timeline** toggle in the toolbar shows the Timeline panel along the
+bottom of the view, for timeline clips (`animations/<name>.yaml` with
+`tracks`, see [timeline](prelude/timeline.md)). Selecting an entity whose
+`anim` plays a timeline clip opens it on that clip. It works next to any
+tool.
+
+- **The clip**: pick one in the list, **New** makes an empty one (2 s,
+  looping), **Dup** copies the one shown, and the name field renames it on
+  enter (its file too, and the `anim` of entities in the open scene that play
+  it). **Save** (or ctrl+s while the panel is open) writes the file;
+  **Revert** goes back to it. **len** and **Loop** are the clip's length and
+  loop. An unsaved clip has a `*` in the list, and closing the window asks
+  about it as it does for the scene.
+- **The rows**: one per track (a track that adds to the entity's own value
+  shows `(+)`) and one for events, with a key or event as a diamond. Click or
+  drag the ruler, or empty space in the rows, to move the playhead (it
+  stops on a key or event a few pixels away; shift snaps to 0.1 s). **Play**
+  runs it in real time. The wheel scrolls the rows when there are more than
+  fit.
+- **Keys**: click one to select it (the playhead jumps to it), then drag it
+  in time (shift snaps to 0.1 s), give it an ease (the segment that ends at
+  it) or **Del** it. Click a track's name to select the track: **Add** makes
+  it add to the entity's own value; **Del** removes it. **+ Event** adds an
+  event called `event` at the playhead; select it to rename it.
+- **The preview**: the selected entity plays the clip shown, held at the
+  playhead, in the game in the view. The scene isn't changed by this: the
+  game gets the entity with `anim: {clip, t, paused: true}`. Entities that
+  play a clip are drawn posed, and their selection box is where they are
+  drawn.
+- **Rec**: with it on, moving the selected entity in the view (or with the
+  arrows) or changing a field in the inspector puts a key at the playhead on
+  that path (`pos`, `rot`, `scale`, `look.<field>`, `props.<field>`) instead
+  of changing the scene; a track is made when there is none. On a track that
+  adds, the key is the new value less the entity's own. The inspector shows
+  the entity as posed at the playhead. An entity that played another clip (or
+  none) gets `anim: {clip: <name>}`.
+
+Undo and Redo take back the last timeline edit when that was the last edit
+made; each clip has its own history.
+
 ## Code
 
 Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
@@ -327,7 +369,7 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 Other programs can change the game's files while the editor is open: a
 text editor, `git pull`, or another agent. The editor watches `scenes/`,
-`prefabs/`, `main.ys` and `src/` (an `fs-watch`, docs/prelude/fs.md) and
+`prefabs/`, `animations/`, `main.ys` and `src/` (an `fs-watch`, docs/prelude/fs.md) and
 picks the change up within about a second:
 
 - **The open scene, with no unsaved changes here**, reloads. Undo takes the
@@ -346,7 +388,8 @@ picks the change up within about a second:
   file on disk doesn't parse (someone is half way through an edit), Save
   refuses and says why.
 - The scene list and the prefabs are read again when their files change. A
-  prefab open in the Assets tool follows its file unless you changed it.
+  prefab open in the Assets tool follows its file unless you changed it, and
+  so does a timeline clip.
 - The Code tool reloads the file it shows when you haven't changed it, else
   it says the file changed on disk (Save then writes yours over it).
 
@@ -356,6 +399,8 @@ any edit.
 
 ## Not yet
 
+- The Timeline panel has no curve editor and no `--cmd` commands yet. Saving
+  a clip drops the comments in its file, as saving a scene does.
 - The 3D tool turns around y only; other rotations are edited as numbers.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
