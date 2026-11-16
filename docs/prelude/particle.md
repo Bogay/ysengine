@@ -65,7 +65,7 @@ runs evenly over each particle's life.
 | `particle-restart(em)` | Starts a timed (`duration`) emitter over. |
 | `particle-count(em)` | How many particles are alive. |
 | `particle-done?(em)` | True when nothing is alive and nothing more will come on its own. |
-| `particle-view(em)` | Draw commands (`circle` or `rect`, color as `[r g b a]`) for the live particles, oldest first. |
+| `particle-view(em)` | Draw commands for the live particles, oldest first: one `circles` (or `rects`) batch with a `colors` entry (`[r g b a]`) per particle, or none when nothing is alive. |
 
 Settings are plain keys, so `assoc(em "rate" 0)` or `assoc(em "color" ...)`
 change an emitter on the fly.

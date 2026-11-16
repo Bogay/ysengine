@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
+  many shapes in one command, with one `color` or a `colors` list (one per shape), plus
+  `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a
+  map per shape (see docs/performance.md). An `id` on a batch covers all of its shapes.
+- **`particle-view` returns one batch:** a single `circles` (or `rects`) command with a
+  `colors` entry per particle, instead of one `circle`/`rect` command per particle. It
+  draws the same; a game that reads the commands it returns needs to read the batch.
 - **Animation clip files:** `animations/<name>.yaml` (frames, fps or durations, loop,
   optional sheet; `format:` as for scenes) reach `init` as `env.animations`, live-reload
   while `run` is going, and ship in bundles and the browser. A scene look
