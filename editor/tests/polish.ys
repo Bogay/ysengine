@@ -1,0 +1,38 @@
+!ys-0
+# Small fixes (editor polish item 7): the status bar, stale messages.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+  - {id: b, pos: [50, 50]}
+
+listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+to =: hash-map("font" "outfit" "size" 15)
+long =: apply(str repeat(200 "oops, "))
+fit =: ed-fit(long 300 to)
+err =: test-step(s2 {"games" {"game" {"status" "error" "error" str("main.ys line 2\n" long)}}})
+texts =: map(\(get(_ "text")) filter(\(string?(get(_ "text"))) ui-view(err.ui)))
+saved =: assoc(s2 "msg" "saved scenes/level.yaml")
+moved =: test-step(assoc(saved "sel" "a") {"pressed" ["delete"]})
+kept =: test-step(saved {})
+
+# The Code tool's text area: line numbers, and shift+wheel scrolls sideways.
+wide =: str("short\n" apply(str repeat(80 "x")) "\nend")
+defn area(in): ui-end(ui-text-area(ui-begin(ui-new({}) test-input(in)) "t" [0 0 200 100] wide {"line-numbers" true}))
+plain =: area({"mouse" {"x" 50 "y" 20}})
+nums =: set(keep(\(get(_ "text")) ui-view(plain)))
+side =: area({"keys" ["shift"] "mouse" {"x" 50 "y" 20 "wheel" 1}})
+
+=>: check(
+  expect("line numbers" every?(\(contains?(nums _)) ["1" "2" "3"]) true)
+  expect("shift+wheel scrolls sideways" (get-in(side ["mem" "t" "sx"] 0) > 0) true)
+  expect("the wheel alone doesn't" get-in(plain ["mem" "t" "sx"] 0) 0)
+  expect("one line" ed-fit("a\n  b\tc" 300 to) "a b c")
+  expect("cut to fit" vector((text-width(fit to) <= 300) clojure::string/ends-with?(fit "...")) [true true])
+  expect("a game error in the status bar is its first line" boolean(some(\(_ == "game error - main.ys line 2") texts)) true)
+  expect("and nothing in the bar is longer than the window" every?(\(text-width(_ to) <= 1200) texts) true)
+  expect("an edit clears an old message" moved.msg "")
+  expect("no edit keeps it" kept.msg "saved scenes/level.yaml")
+  )

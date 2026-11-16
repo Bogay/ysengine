@@ -104,8 +104,9 @@ still selects and moves things):
   Save or revert before opening another prefab or making a new one.
 - **New from selected** makes a prefab from the selected entity: everything
   it has but its id, position, rotation and scale (its own prefab's fields
-  included) goes into `prefabs/<name>.yaml`, named after its id without the
-  trailing number (`crate3` makes `crate`, or `crate2` when that is taken).
+  included) goes into `prefabs/<name>.yaml`. It asks for the name first,
+  offering the entity's id without the trailing number (`crate3` offers
+  `crate`, or `crate2` when that is taken); Make or enter makes it.
   The entity then uses the new prefab and keeps only its id, place and
   prefab: one undo step, though the prefab file stays.
 
@@ -113,7 +114,8 @@ The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
-duplicates, delete deletes, escape deselects (cmd on macOS); F frames, Home
+duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
+`coin3`), delete deletes, escape deselects (cmd on macOS); F frames, Home
 resets the view. While playing, only ctrl+s works: the other keys go to the
 game and leave the scene alone.
 
@@ -194,7 +196,8 @@ in this tool; delete a joint with its Delete button.
 
 Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
 `src/*.ys`. The view keeps the top of the window and the code takes the rest,
-in a mono text area. The right panel lists the files (switching asks you to
+in a mono text area with line numbers (shift+wheel scrolls long lines
+sideways). The right panel lists the files (switching asks you to
 save first); **Save code** or ctrl+s writes the file shown (in this tool,
 ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay-engine run`; in edit mode it starts

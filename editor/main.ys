@@ -246,6 +246,7 @@ defn ed-redraw(s ui in lay):
 
 defn update(s in):
   before =: ed-doc(s)
+  msg0 =: s.msg
   s =: ed-screen(s in)
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
   a =: ed-answers(s in)
@@ -264,6 +265,9 @@ defn update(s in):
   # A button that opens a text field (New, Rename) gives it the focus.
   ui =: if(get(s "ed-focus") ui-focus(ui get(s "ed-focus")) ui)
   s =: dissoc(s "ed-focus")
+  # An edit that says nothing new clears the last message ("saved ...",
+  # "no scenes yet ..."), so the status bar doesn't keep stale news.
+  s =: if(((ed-doc(s) != before) && (s.msg == msg0) && some?(before)) assoc(s "msg" "") s)
   ui2 =: ed-redraw(s ui in lay)
   s =: assoc(s "ui" ui2)
   k =: ed-ask-close(s)

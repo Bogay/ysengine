@@ -36,6 +36,15 @@ defn ed-add(scene doc e):
   id =: ed-fresh-id(scene doc get(e "id" "entity"))
   =>: vector(assoc(doc "entities" conj(ed-ents(doc) assoc(e "id" id))) id)
 
+# The id for a copy of id: the next number up that is free (coin -> coin2,
+# coin2 -> coin3). Only the last 9 digits count, so a long number can't overflow.
+defn ed-copy-id(scene doc id):
+  m =: re-matches(/(.*?)(\d{1,9})/ str(id))
+  base =: if(m m.1 str(id))
+  start =: if(m (parse-long(m.2) + 1) 2)
+  used =: set(map(first ed-entries(scene doc)))
+  =>: first(remove(\(contains?(used _1)) map(\(str(base _1)) iterate(inc start))))
+
 # A copy of an entity, moved a little, with a fresh id.
 defn ed-duplicate(scene doc id):
   e =: ed-entity(scene doc id)
@@ -43,7 +52,7 @@ defn ed-duplicate(scene doc id):
     then:
       p =: get(e "pos")
       moved =: if(ed-pos2?(p) assoc(e "pos" vector((p.0 + 16) (p.1 + 16))) e)
-      =>: ed-add(scene doc assoc(moved "id" str(id "-copy")))
+      =>: ed-add(scene doc assoc(moved "id" ed-copy-id(scene doc id)))
     else: vector(doc nil)
 
 # Remove an entity and the joints that hold it.
