@@ -1,0 +1,260 @@
+!ys-0
+
+# Commands: the editor driven without its window, by an agent or a script
+# (`gay-engine edit <dir> --cmd '<yaml>'`, or `--cmd -` for JSON lines on
+# stdin; docs/editor.md). The engine puts one command in input.cmd, and the
+# editor answers it with one {"cmd-reply" {...}} effect: at once, or after
+# the file it wrote or read is answered (save, open, new-scene,
+# prefab-from, create-game). The engine sends the next command only after
+# the reply.
+#
+# The commands call the same functions the panels and the view do (ed-add,
+# ed-set-in, ed-edit, ed-save, ed-assets-new-prefab, ed-tile-paint...), so
+# an agent gets the same ids, prefab rules, undo steps and YAML as a person.
+#
+# A reply: {"ok" true "cmd" name "scene" open-scene "dirty" bool ...} plus
+# what the command gives back ("id" of an added entity...), or
+# {"ok" false "error" text}. A command's "tag" comes back as it was.
+
+defn ed-cmd-dirty?(s): boolean(s.hist && undo-dirty?(s.hist))
+
+defn ed-cmd-reply(s c m):
+  r =: merge(hash-map("ok" true "cmd" get(c "cmd") "scene" s.scene "dirty" ed-cmd-dirty?(s)) m)
+  r =: if(contains?(c "tag") assoc(r "tag" get(c "tag")) r)
+  =>: hash-map("cmd-reply" r)
+
+defn ed-cmd-error(s c text): ed-cmd-reply(s c hash-map("ok" false "error" text))
+
+# [s [reply]]
+defn ed-cmd-ok(s c m): vector(s vector(ed-cmd-reply(s c m)))
+defn ed-cmd-fail(s c text): vector(s vector(ed-cmd-error(s c text)))
+
+# Reply once the fs request id is answered. r is the [s fx] that asked.
+defn ed-cmd-wait(r c id m):
+  vector: assoc(r.0 "cmd-wait" hash-map("fs" id "cmd" c "reply" m)) r.1
+
+defn ed-cmd-waited(s in):
+  w =: get(s "cmd-wait")
+  id =: get(w "fs")
+  c =: get(w "cmd")
+  cond:
+    nil?(w): vector(s [])
+    fs-error(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in id))))
+    fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c get(w "reply" {}))))
+    else: vector(s [])
+
+# A path: a list (["look" "color"]) or a dotted string ("look.color"). Parts
+# that are whole numbers index lists.
+defn ed-cmd-path(p):
+  parts =: if(sequential?(p) vec(p) clojure::string/split(str(p) /\./))
+  =>: mapv(\(if((string?(_) && re-matches(/\d+/ _)) parse-long(_) _)) parts)
+
+defn ed-cmd-names(xs): clojure::string/join(", " xs)
+
+# ---- the commands: (s c) -> [s effects]
+
+# What is there: the scenes, the prefabs, and whether the folder has a game.
+defn ed-cmd-scenes(s c):
+  m =: hash-map("scenes" mapv(\(get(_ "name")) s.scenes) "prefabs" get(s "prefab-names" []) "no-game" boolean(get(s "no-game")) "selected" s.sel "message" s.msg)
+  =>: ed-cmd-ok(s c m)
+
+# The open scene, one entity (as written, and merged with its prefab), or a
+# prefab.
+defn ed-cmd-get(s c):
+  doc =: ed-doc(s)
+  id =: get(c "id")
+  pf =: get(c "prefab")
+  prefabs =: get(s "prefabs" {})
+  cond:
+    pf:
+      if contains?(prefabs pf):
+        then: ed-cmd-ok(s c hash-map("prefab" get(prefabs pf)))
+        else: ed-cmd-fail(s c str("no prefab " pr-str(pf) " (prefabs " ed-cmd-names(get(s "prefab-names" [])) ")"))
+    id:
+      e =: ed-entity(s.scene doc str(id))
+      =>: ed-cmd-ok(s c hash-map("entity" e "merged" ed-merged(prefabs e)))
+    else: ed-cmd-ok(s c hash-map("doc" doc))
+
+defn ed-cmd-open(s c):
+  name =: str(get(c "scene"))
+  discard =: boolean(get(c "discard"))
+  cond:
+    not(ed-scene-on-disk?(s name)): ed-cmd-fail(s c str("no scene " pr-str(name) " (scenes " ed-cmd-names(map(\(get(_ "name")) s.scenes)) ")"))
+    (ed-cmd-dirty?(s) && not(discard)): ed-cmd-fail(s c str("unsaved changes in " s.scene " - save first, or open with discard true"))
+    ((name == s.scene) && not(discard)): ed-cmd-ok(s c {})
+    else: ed-cmd-wait(ed-open-scene(s name) c "open" {})
+
+defn ed-cmd-new-scene(s c):
+  name =: str(get(c "scene" ""))
+  err =: ed-scene-name-error(s name)
+  cond:
+    err: ed-cmd-fail(s c err)
+    (ed-cmd-dirty?(s) && not(get(c "discard"))): ed-cmd-fail(s c str("unsaved changes in " s.scene " - save first, or pass discard true"))
+    else: ed-cmd-wait(ed-new-scene(s name) c "scene-new" {})
+
+defn ed-cmd-create-game(s c):
+  if get(s "no-game"):
+    then: ed-cmd-wait(ed-create-game(s) c "new-main" {})
+    else: ed-cmd-fail(s c "this folder has a main.ys already")
+
+# Add an entity: {"entity" {...}}. Its id is made free (crate, crate2...);
+# one with a prefab gets the size the Add button gives.
+defn ed-cmd-add(s c):
+  e =: get(c "entity")
+  prefabs =: get(s "prefabs" {})
+  pf =: get(e "prefab")
+  cond:
+    not(map?(e)): ed-cmd-fail(s c "add needs an entity map (id, pos, look or prefab...)")
+    (pf && not(contains?(prefabs pf))): ed-cmd-fail(s c str("no prefab " pr-str(pf) " (prefabs " ed-cmd-names(get(s "prefab-names" [])) ")"))
+    else:
+      e =: if((pf && not(contains?(e "id"))) assoc(e "id" pf) e)
+      e =: if(pf ed-sized(prefabs e) e)
+      res =: ed-add(s.scene ed-doc(s) e)
+      =>: ed-cmd-ok(assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) c hash-map("id" res.1))
+
+# Set values on an entity, as one undo step: {"id" "path" "value"}, or
+# {"id" "set" {path value ...}}. A null value drops the entity's own value
+# (the prefab's shows again). The id is changed by rename.
+defn ed-cmd-set(s c):
+  id =: str(get(c "id"))
+  pairs =:
+    cond:
+      map?(get(c "set")): vec(get(c "set"))
+      (contains?(c "path") || contains?(c "key")): vector(vector(get(c "path" get(c "key")) get(c "value")))
+      else: vector()
+  paths =: mapv(\(ed-cmd-path(first(_))) pairs)
+  cond:
+    empty?(pairs): ed-cmd-fail(s c "set needs path and value, or a set map of path to value")
+    some(\(empty?(_) || (first(_) == "id")) paths): ed-cmd-fail(s c "use rename to change an id")
+    else:
+      put =: \(if(nil?(second(_2)) ed-unset(s.scene _1 id first(_2)) ed-set-in(s.scene _1 id first(_2) second(_2))))
+      doc =: reduce(put ed-doc(s) map(vector paths map(second pairs)))
+      =>: ed-cmd-ok(ed-edit(s doc str("Set " id) nil) c hash-map("entity" ed-entity(s.scene doc id)))
+
+defn ed-cmd-delete(s c):
+  id =: str(get(c "id"))
+  s =: ed-edit(s ed-delete(s.scene ed-doc(s) id) str("Delete " id) nil)
+  =>: ed-cmd-ok(if((s.sel == id) assoc(s "sel" nil) s) c {})
+
+defn ed-cmd-rename(s c):
+  id =: str(get(c "id"))
+  to =: clojure::string/trim(str(get(c "to" "")))
+  res =: ed-rename(s.scene ed-doc(s) id to)
+  if res.1:
+    then: ed-cmd-ok(merge(ed-edit(s res.0 str("Rename " id) nil) if((s.sel == id) {"sel" to} {})) c hash-map("id" to))
+    else: ed-cmd-fail(s c str("can't rename " id " to " pr-str(to) " (empty, the same, or taken)"))
+
+defn ed-cmd-duplicate(s c):
+  id =: str(get(c "id"))
+  res =: ed-duplicate(s.scene ed-doc(s) id)
+  =>: ed-cmd-ok(assoc(ed-edit(s res.0 str("Duplicate " id) nil) "sel" res.1) c hash-map("id" res.1))
+
+# Select an entity (as a click does; a shot shows its box), or nothing.
+defn ed-cmd-select(s c):
+  ed-cmd-ok: merge(s hash-map("sel" get(c "id") "id-draft" nil "tags-draft" nil)) c hash-map()
+
+# Make a prefab from an entity, as the Assets tool's New from selected does:
+# prefabs/<name>.yaml gets its look, body, tags and props, and the entity
+# keeps its id, place and the prefab. The name is the entity's (made free)
+# unless "name" gives one.
+defn ed-cmd-prefab-from(s c):
+  id =: str(get(c "id"))
+  name =: get(c "name") || ed-assets-fresh-prefab(s id)
+  err =: ed-assets-name-error(s name)
+  tool =: get(s "tool")
+  if err:
+    then: ed-cmd-fail(s c err)
+    else:
+      r =: ed-assets-new-prefab(merge(s {"sel" id "tool" "assets"}) name)
+      =>: ed-cmd-wait(vector(assoc(r.0 "tool" tool) r.1) c "as-new-file" hash-map("prefab" name))
+
+# Paint tiles on a tilemap layer, as the Tiles tool does: {"layer" name or
+# index (among the tilemap layers; the only one when left out), "cells"
+# [[cx cy] ...] and/or "rect" [[cx cy] [cx cy]], "tile" value}. A null
+# tile (or "erase" true) erases. Cells count in the layer's grid as it is
+# before the command; painting past an edge grows it (past the left or top
+# edge the layer's x / y move back, so nothing else moves).
+defn ed-cmd-paint(s c):
+  doc =: ed-doc(s)
+  ls =: ed-tile-layers(doc)
+  want =: get(c "layer")
+  hit =:
+    cond:
+      nil?(want): when((count(ls) == 1) first(ls))
+      number?(want): get(ls want)
+      else: first(filter(\(get(second(_) "tilemap") == want) ls))
+  cell? =: \(sequential?(_) && (count(_) == 2) && every?(integer? _))
+  rect =: get(c "rect")
+  cells =: vec(concat(get(c "cells" []) if(rect ed-tile-rect-cells(first(rect) second(rect)) [])))
+  value =: if(get(c "erase") nil get(c "tile"))
+  cond:
+    empty?(ls): ed-cmd-fail(s c "the scene has no tilemap layer")
+    nil?(hit): ed-cmd-fail(s c str("which layer? one of " ed-cmd-names(map(\(get(second(_) "tilemap")) ls)) " (or its index)"))
+    not((sequential?(get(c "cells" [])) && every?(cell? get(c "cells" [])))): ed-cmd-fail(s c "cells is a list of [cx, cy] whole numbers")
+    (rect && not(sequential?(rect) && (count(rect) == 2) && every?(cell? rect))): ed-cmd-fail(s c "rect is [[cx, cy], [cx, cy]]")
+    (nil?(value) && not(get(c "erase")) && not(contains?(c "tile"))): ed-cmd-fail(s c "paint needs a tile value (null, or erase true, erases)")
+    else:
+      layer =: ed-tile-paint(second(hit) cells value)
+      doc2 =: assoc-in(doc ["layers" first(hit)] layer)
+      s =: if((doc2 == doc) s ed-edit(s doc2 str(if(nil?(value) "Erase " "Paint ") get(layer "tilemap")) nil))
+      grid =: ed-tile-rows(layer)
+      =>: ed-cmd-ok(s c hash-map("layer" get(layer "tilemap") "x" get(layer "x" 0) "y" get(layer "y" 0) "cols" ed-tile-cols(grid) "rows" count(grid)))
+
+defn ed-cmd-undo(s c):
+  if undo-can-undo?(s.hist):
+    then: ed-cmd-ok(assoc(s "hist" undo-undo(s.hist)) c hash-map("undone" undo-label(s.hist)))
+    else: ed-cmd-fail(s c "nothing to undo")
+
+defn ed-cmd-redo(s c):
+  if undo-can-redo?(s.hist):
+    then: ed-cmd-ok(assoc(s "hist" undo-redo(s.hist)) c hash-map("redone" undo-redo-label(s.hist)))
+    else: ed-cmd-fail(s c "nothing to redo")
+
+defn ed-cmd-save(s c):
+  ed-cmd-wait: ed-save(s) c "save" hash-map("path" ed-scene-path(s s.scene))
+
+# name -> [handler needs]: needs is nil, "scene" (a scene is open) or
+# "entity" (and "id" names one of its entities).
+ED-CMDS =::
+  scenes:: vector(ed-cmd-scenes nil)
+  get:: vector(ed-cmd-get "scene")
+  open:: vector(ed-cmd-open nil)
+  new-scene:: vector(ed-cmd-new-scene nil)
+  create-game:: vector(ed-cmd-create-game nil)
+  add:: vector(ed-cmd-add "scene")
+  set:: vector(ed-cmd-set "entity")
+  delete:: vector(ed-cmd-delete "entity")
+  rename:: vector(ed-cmd-rename "entity")
+  duplicate:: vector(ed-cmd-duplicate "entity")
+  select:: vector(ed-cmd-select "scene")
+  prefab-from:: vector(ed-cmd-prefab-from "entity")
+  paint:: vector(ed-cmd-paint "scene")
+  undo:: vector(ed-cmd-undo "scene")
+  redo:: vector(ed-cmd-redo "scene")
+  save:: vector(ed-cmd-save "scene")
+
+defn ed-cmd-run(s c):
+  name =: get(c "cmd")
+  h =: get(ED-CMDS name)
+  id =: get(c "id")
+  has =: \(boolean(ed-doc(s) && ed-entity(s.scene ed-doc(s) str(_))))
+  cond:
+    not(map?(c)): ed-cmd-fail(s {} "a command is a map with cmd")
+    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(keys(ED-CMDS))) ", shot)"))
+    get(s "cmd-wait"): ed-cmd-fail(s c "busy with the last command")
+    (h.1 && nil?(s.hist)): ed-cmd-fail(s c "no scene is open")
+    ((h.1 == "entity") && nil?(id)): ed-cmd-fail(s c str(name " needs id"))
+    ((h.1 == "entity") && not(has(id))): ed-cmd-fail(s c str("no entity " pr-str(id) " in " s.scene))
+    (((name == "get") || (name == "select")) && id && not(has(id))): ed-cmd-fail(s c str("no entity " pr-str(id) " in " s.scene))
+    else: apply(first(h) [s c])
+
+# This update's command (input.cmd) and the reply to a waiting one.
+# Returns [s effects].
+defn ed-cmd(s in):
+  w =: ed-cmd-waited(s in)
+  c =: get(in "cmd")
+  if c:
+    then:
+      r =: ed-cmd-run(w.0 c)
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    else: w
