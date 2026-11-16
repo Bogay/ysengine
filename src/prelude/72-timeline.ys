@@ -1,0 +1,155 @@
+# ---- timeline: keyframe clips that animate an entity's fields ----
+# A timeline clip is a map (usually a file in animations/, see
+# docs/prelude/timeline.md):
+#   {"length" 2 "loop" true
+#    "tracks" [{"path" "pos" "add" true
+#               "keys" [{"t" 0 "v" [0 0]} {"t" 1 "v" [120 0] "ease" "in-out-sine"}]}
+#              {"path" "look.color" "keys" [{"t" 0 "v" "#ffffff"} {"t" 0.1 "v" "#ff4040"}]}]
+#    "events" [{"t" 0.5 "name" "footstep"}]}
+# Numbers and number lists interpolate, colours blend in RGB, and anything
+# else (strings, booleans, maps) holds until the next key. A key's "ease"
+# shapes the segment that ends at it: any curve from the ease module, or
+# "step". Time is seconds of game time (or turns), like the sprite module,
+# so a player {"name" "t"} with anim-play and anim-step drives a timeline too.
+# Everything here is plain arithmetic and det-* eases, so it is deterministic.
+
+# Seconds one pass of the clip takes: its "length", or else its last key or
+# event time.
+defn tl-length(clip):
+  if contains?(clip "length"):
+    then: get(clip "length")
+    else:
+      ks =: mapcat(\(get(_ "keys" [])) get(clip "tracks" []))
+      ts =: map(\(get(_ "t" 0)) concat(ks get(clip "events" [])))
+      if seq(ts): apply(max ts) 0
+
+defn tl-impl-loop?(clip): get(clip "loop" false)
+
+# The clip time t lands on: wrapped for a looping clip, held at the end for
+# the others.
+defn tl-time(clip t):
+  len =: tl-length(clip)
+  cond:
+    (len <= 0): 0
+    tl-impl-loop?(clip): mod(t len)
+    else: max(0 min(t len))
+
+# True once a non-looping clip has played to its end.
+defn tl-done?(clip t):
+  not(tl-impl-loop?(clip)) && (t >= tl-length(clip))
+
+# ---- sampling
+
+defn tl-impl-color?(v):
+  string?(v) && (contains?(color-impl-names v) || boolean(re-matches(color-impl-hex-re v)))
+
+defn tl-impl-nums?(v):
+  sequential?(v) && every?(number? v)
+
+# Blend a to b by k, or hold a when they don't blend.
+defn tl-impl-mix(a b k):
+  cond:
+    (number?(a) && number?(b)): a + ((b - a) * k)
+    (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b))):
+      mapv: fn([x y] (x + ((y - x) * k))) a b
+    (tl-impl-color?(a) && tl-impl-color?(b)): color-mix(a b k)
+    else: a
+
+defn tl-impl-keys(track):
+  sort-by: \(get(_ "t" 0)) get(track "keys" [])
+
+# The value of one track at clip time t (already wrapped or held).
+defn tl-impl-value(track t):
+  ks =: tl-impl-keys(track)
+  before =: last(filter(\(get(_ "t" 0) <= t) ks))
+  after =: first(filter(\(get(_ "t" 0) > t) ks))
+  cond:
+    empty?(ks): nil
+    nil?(before): get(first(ks) "v")
+    nil?(after): get(before "v")
+    else:
+      t0 =: get(before "t" 0)
+      span =: get(after "t" 0) - t0
+      kind =: get(after "ease" "linear")
+      k =: if((kind == "step") 0 ease(kind ((t - t0) / span)))
+      if zero?(k): get(before "v") tl-impl-mix(get(before "v") get(after "v") k)
+
+# {path value} for every track of the clip at time t. Tracks without keys
+# are left out.
+defn tl-sample(clip t):
+  ct =: tl-time(clip t)
+  tracks =: filter(\(seq(get(_ "keys"))) get(clip "tracks" []))
+  into: hash-map() map(\(vector(get(_ "path") tl-impl-value(_ ct))) tracks)
+
+# ---- applying
+
+tl-impl-roots =: set(["pos" "rot" "scale"])
+
+# The entity keys a track path writes: "pos" -> ["pos"],
+# "look.color" -> ["look" "color"]. Anything else throws, naming the path.
+defn tl-path(path):
+  ks =: if(string?(path) clojure::string/split(path /\./) [])
+  ok =:
+    cond:
+      (count(ks) == 1): contains?(tl-impl-roots ks.0)
+      (count(ks) >= 2): contains?(set(["look" "props"]) ks.0) && every?(seq ks)
+      else: false
+  when-not ok:
+    throw: ex-info(str("timeline can't animate " pr-str(path) " -- use pos, rot, scale, look.<field> or props.<field>") {})
+  =>: ks
+
+defn tl-impl-base(ks):
+  get: hash-map("pos" [0 0] "rot" 0 "scale" 1) ks.0
+
+defn tl-impl-add(path a b):
+  cond:
+    (number?(a) && number?(b)): a + b
+    (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b))): mapv(+ a b)
+    (number?(a) && tl-impl-nums?(b)): mapv(\(a + _) b)
+    (tl-impl-nums?(a) && number?(b)): mapv(\(_ + b) a)
+    else: throw(ex-info(str("timeline track " pr-str(path) " has add -- true but its values are not numbers") {}))
+
+defn tl-impl-put(e track v):
+  path =: get(track "path")
+  ks =: tl-path(path)
+  if get(track "add" false):
+    then:
+      own =: get-in(e ks)
+      base =: if(nil?(own) tl-impl-base(ks) own)
+      assoc-in: e ks if(nil?(base) v tl-impl-add(path base v))
+    else: assoc-in(e ks v)
+
+# The entity with the clip's values at time t written in. A track with
+# "add" true adds its value to the entity's own (pos defaults to [0 0], rot
+# to 0, scale to 1) instead of replacing it.
+defn tl-apply(entity clip t):
+  ct =: tl-time(clip t)
+  tracks =: filter(\(seq(get(_ "keys"))) get(clip "tracks" []))
+  reduce: fn([e tr] tl-impl-put(e tr tl-impl-value(tr ct))) entity tracks
+
+# ---- events
+
+defn tl-impl-in?(lo hi at):
+  ok =: if(nil?(lo) (at >= 0) (at > lo))
+  =>: ok && (at <= hi)
+
+# The events that happen as time goes from t0 to t1: those with
+# t0 < t <= t1, in time order, each with "at", the time it happened (t plus
+# whole passes of a looping clip). A looping clip fires its events on every
+# pass (at most 1000 passes per call). Pass nil as t0 when a clip starts, so
+# events at t 0 fire too.
+defn tl-events(clip t0 t1):
+  len =: tl-length(clip)
+  evs =: get(clip "events" [])
+  lo =: if(nil?(t0) 0 t0)
+  passes =:
+    if (tl-impl-loop?(clip) && (len > 0)):
+      then:
+        # One extra pass on each side: t / len can round across a whole
+        # number (9.1 / 1.3 is 6.99...), and the filter below drops extras.
+        p0 =: long(clojure::math/floor(lo / len)) - 1
+        p1 =: long(clojure::math/floor(t1 / len)) + 1
+        range: p0 (min(p1 (p0 + 1001)) + 1)
+      else: vector(0)
+  hits =: for([p passes e evs] assoc(e "at" ((p * len) + get(e "t" 0))))
+  vec: sort-by(\(get(_ "at")) filter(\(tl-impl-in?(t0 t1 get(_ "at"))) hits))

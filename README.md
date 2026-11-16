@@ -153,6 +153,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
   (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
+- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module: a
+  platform that slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
@@ -675,6 +677,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
+- [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
