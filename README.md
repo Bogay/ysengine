@@ -730,3 +730,22 @@ The engine reads the state back only when it needs it (`shot --state`).
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and the engine's wgpu renderer
   on WebGPU or WebGL2 (see `web/README.md`). ys.wasm is still a 9 MB download.
+
+## License
+
+GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`gay-engine`,
+`web/physics`, `web/render`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
+
+Third-party code keeps its own license:
+
+- `libys` and `ys.wasm` (YAMLScript) are MIT. They are downloaded by `scripts/get-libys.sh` and
+  `scripts/get-ys-wasm.sh`, not committed.
+- `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
+- Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
+  except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
+  file-level copyleft: it does not affect this crate's license, but a shipped binary must say
+  where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
+  which asks for their notices to travel with binaries.
+
+A release bundle should include a third-party notices file (for example generated with
+`cargo about` or `cargo deny`). That is not done yet.
