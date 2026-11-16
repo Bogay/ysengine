@@ -5,7 +5,8 @@
 #   scripts/check.sh            # build, Rust tests, web unit tests, and the
 #                               # game tests of what changed since origin/main
 #   scripts/check.sh --full     # the same, with every game's and the editor's
-#                               # tests, clippy, and the browser e2e test
+#                               # tests, clippy, the browser e2e test and a
+#                               # short desktop + browser physics match
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
@@ -20,7 +21,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --full) full=1 ;;
     --base) base="$2"; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -134,6 +135,15 @@ if [ $full = 1 ]; then
     skip web-e2e "no Playwright"
   else
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
+    # A short mixed desktop/browser physics match (scripts/net-physics.sh
+    # runs the long ones, every combination).
+    if [ ! -d web/physics/pkg ]; then
+      skip net-physics "no web/physics/pkg (scripts/build-web-physics.sh)"
+    elif ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
+      skip net-physics "no Xvfb or xdotool"
+    else
+      step net-physics env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200
+    fi
   fi
 fi
 

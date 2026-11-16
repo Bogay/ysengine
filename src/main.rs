@@ -228,6 +228,9 @@ struct NetPlay {
     reconnect: Option<(Instant, Instant)>,
     /// After rejoining, the desync check confirmed we match the others.
     confirmed: bool,
+    /// GAY_NET_SYNC_LOG=1: print each tick whose state hash matched the
+    /// others' (scripts/net-physics.sh reads it); the last one printed.
+    sync_log: Option<Option<u64>>,
 }
 
 /// How many of our own inputs to keep for sending again (10 s at 60 ticks/s).
@@ -261,6 +264,7 @@ impl NetPlay {
             away: Default::default(),
             reconnect: None,
             confirmed: false,
+            sync_log: std::env::var_os("GAY_NET_SYNC_LOG").map(|_| None),
             client: j.client,
         }
     }
@@ -792,6 +796,12 @@ impl App {
         // After a player leaves, the ticks whose inputs are all here still
         // run, so every machine sees the same last ticks (one of them may
         // be everybody going back to the lobby).
+        if let Some(logged) = &mut np.sync_log {
+            if np.check.matched > *logged {
+                *logged = np.check.matched;
+                println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
+            }
+        }
         if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.lock.delay >= np.catch_up) {
             np.confirmed = true;
             println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
