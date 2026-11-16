@@ -1,0 +1,58 @@
+!ys-0
+
+# ---- ruler: an editor tool that measures distances in the view ----
+# The example editor plugin (docs/plugins.md): a folder in editor/plugins/
+# whose ed-ruler-* hooks make it a tool in the Tool menu. Drag in the view to
+# measure, in game units; the panel shows the last measurement. The file is
+# numbered 60 so it loads after the editor's helpers (editor/src/40-view.ys).
+
+RULER-COLOR =: "#5ce1e6"
+
+# The measurement, as two game points, or nil.
+defn ruler-line(s): get(ed-tool-state(s) "line")
+
+defn ed-ruler-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  g =: ed-to-game(s r m)
+  st =: ed-tool-state(s)
+  cond:
+    (get-in(in ["mouse" "pressed"]) && ed-in-view?(ui r m)):
+      vector(ed-tool-set(s merge(st {"line" [g g] "drag" true})) [])
+    (get(st "drag") && get-in(in ["mouse" "down"])):
+      vector(ed-tool-set(s assoc(st "line" vector(first(get(st "line")) g))) [])
+    get(st "drag"): vector(ed-tool-set(s dissoc(st "drag")) [])
+    else: vector(s [])
+
+# dx, dy and the length of a line of two points.
+defn ruler-measure(line):
+  a =: first(line)
+  b =: second(line)
+  =>: vector((b.0 - a.0) (b.1 - a.1) ed-dist(a b))
+
+defn ruler-num(x): str(clojure::math/round(double(x)))
+
+defn ed-ruler-overlay(s r):
+  line =: ruler-line(s)
+  if line:
+    then:
+      a =: ed-from-game(s r first(line))
+      b =: ed-from-game(s r second(line))
+      d =: ruler-measure(line)
+      =>: vector(
+        hash-map("line" vector(a.0 a.1 b.0 b.1) "color" RULER-COLOR "width" 2)
+        hash-map("circle" vector(a.0 a.1 4) "color" RULER-COLOR)
+        hash-map("circle" vector(b.0 b.1 4) "color" RULER-COLOR)
+        hash-map("text" ruler-num(d.2) "x" (b.0 + 8) "y" (b.1 + 6) "size" 1.5 "color" RULER-COLOR))
+    else: vector()
+
+defn ed-ruler-panel(ui s r):
+  ui =: ui-panel(ui "ruler-panel" r "Ruler")
+  b =: ui-inset(ui-body(ui "ruler-panel") 10)
+  line =: ruler-line(s)
+  if line:
+    then:
+      d =: ruler-measure(line)
+      ui =: ui-label(ui str("length " ruler-num(d.2)) b.0 b.1)
+      ui =: ui-label(ui str("dx " ruler-num(d.0)) b.0 (b.1 + 24))
+      ui-label: ui str("dy " ruler-num(d.1)) b.0 (b.1 + 48)
+    else: ui-label(ui "Drag in the view to measure." b.0 b.1)

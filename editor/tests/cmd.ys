@@ -1,0 +1,49 @@
+!ys-0
+# Editor commands (90-cmd.ys): input.cmd in, one cmd-reply effect out.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+  - {id: b, pos: [50, 50], prefab: crate}
+
+crate =:: {look: {rect: [16, 16], color: '#a0522d'}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}, {name: two.yaml, dir: false, size: 10}]}, prefabs: {entries: [{name: crate.yaml, dir: false, size: 10}]}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s {"cmd" c})))
+defn run(s c): test-step(s {"cmd" c})
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "prefab:crate" {"data" crate}}})
+
+added =: test-update(s2 {"cmd" {"cmd" "add" "entity" {"prefab" "crate" "pos" [1 2]} "tag" 7}})
+s3 =: added.0
+set1 =: test-update(s3 {"cmd" {"cmd" "set" "id" "a" "set" {"pos" [5 6] "look.color" "#fff"}}})
+unset =: reply(set1.0 {"cmd" "set" "id" "a" "path" ["look" "color"] "value" nil})
+renamed =: run(s3 {"cmd" "rename" "id" "a" "to" "hero"})
+saving =: test-update(s3 {"cmd" {"cmd" "save"}})
+saved =: test-update(saving.0 {"fs" {"save" {"ok" true}}})
+failed =: test-update(saving.0 {"fs" {"save" {"error" "disk full"}}})
+undone =: test-update(s3 {"cmd" {"cmd" "undo"}})
+
+=>: check(
+  expect("add replies with the free id and the tag" select-keys(first(replies(added.1)) ["ok" "id" "tag" "dirty"]) {"ok" true "id" "crate" "tag" 7 "dirty" true})
+  expect("add is one undo step" ed-ents(ed-doc(s3)) conj(get(doc "entities") {"id" "crate" "prefab" "crate" "pos" [1 2]}))
+  expect("set changes several paths at once" get(first(replies(set1.1)) "entity") {"id" "a" "pos" [5 6] "look" {"color" "#fff"}})
+  expect("a null value drops it" get(unset "entity") {"id" "a" "pos" [5 6]})
+  expect("rename goes through ed-rename" map(\(get(_ "id")) ed-ents(ed-doc(renamed))) ["hero" "b" "crate"])
+  expect("save waits for the write" replies(saving.1) [])
+  expect("save writes the scene" map(\(get(_ "path")) filter(\(get(_ "fs") == "write") saving.1)) ["scenes/level.yaml"])
+  expect("then replies, clean" select-keys(first(replies(saved.1)) ["ok" "dirty" "path"]) {"ok" true "dirty" false "path" "scenes/level.yaml"})
+  expect("a failed write is an error" select-keys(first(replies(failed.1)) ["ok" "error"]) {"ok" false "error" "disk full"})
+  expect("undo says what it undid" get(first(replies(undone.1)) "undone") "Add crate")
+  expect("unknown prefab" get(reply(s2 {"cmd" "add" "entity" {"prefab" "nope"}}) "ok") false)
+  expect("unknown entity" get(reply(s2 {"cmd" "delete" "id" "zz"}) "error") "no entity \"zz\" in level")
+  expect("unknown command" get(reply(s2 {"cmd" "fly"}) "ok") false)
+  expect("no id change through set" get(reply(s2 {"cmd" "set" "id" "a" "path" "id" "value" "x"}) "error") "use rename to change an id")
+  expect("open asks to save first" get(reply(s3 {"cmd" "open" "scene" "two"}) "ok") false)
+  expect("open with discard reads the file" map(\(get(_ "path")) filter(\(get(_ "fs") == "read") test-effects(s3 {"cmd" {"cmd" "open" "scene" "two" "discard" true}}))) ["scenes/two.yaml"])
+  expect("paint needs a tilemap layer" get(reply(s2 {"cmd" "paint" "cells" [[0 0]] "tile" "x"}) "error") "the scene has no tilemap layer")
+  )
