@@ -184,6 +184,18 @@ pub struct Game {
     pub edit: Value,
 }
 
+/// The YS program for one tick: `call` (Clojure, with `engine-input`
+/// bound to `input`). The input goes in as a JSON string in a `!clj` block
+/// rather than as a YS literal: libys's compiler keeps a little memory for
+/// every node it builds, never freed (about 4.7 KB a tick for a YS literal
+/// input, 1.3 KB this way; see scripts/soak.py), and json/load reads JSON
+/// about 3x faster than a literal. The browser hands over its input as
+/// JSON too.
+pub fn tick_source(input_json: &str, call: &str) -> String {
+    let text = serde_json::to_string(input_json).expect("a string serializes");
+    format!("!ys-0\n=>: !clj |\n  (let [engine-input (ys.v0.json/load {text})] {call})\n")
+}
+
 impl Game {
     pub fn open(dir: &Path, seed: u64, saves: Saves) -> Result<Game> {
         Game::open_net(dir, seed, saves, Value::Null)
@@ -459,22 +471,20 @@ impl Game {
         }
         let keep = (self.history > 0).then_some(self.next_keep);
         // Physics steps first, and update sees the result as input.physics.
-        // It goes in through json/load, which reads JSON ~3x faster than a
-        // YS literal. (If update then fails, the world is a step ahead of
-        // the state; that only happens while the game shows an error.)
+        // (If update then fails, the world is a step ahead of the state;
+        // that only happens while the game shows an error.)
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
-        let (bind, arg) = match self.physics.tick(dt) {
-            Some(report) => {
-                let text = serde_json::to_string(&report).expect("a string serializes");
-                (format!("engine-physics =: ys::v0::json/load({text})\n"), "assoc(engine-input \"physics\" engine-physics)")
-            }
-            None => (String::new(), "engine-input"),
-        };
+        let mut text = input.to_string();
+        if let Some(report) = self.physics.tick(dt) {
+            // The report is JSON text already: put it in as input.physics.
+            let rest = text.strip_prefix('{').filter(|r| *r != "}").map(|r| format!(",{r}")).unwrap_or_else(|| "}".into());
+            text = format!("{{\"physics\":{report}{rest}");
+        }
         let call = match keep {
-            Some(id) => format!("engine-keep({id} {} engine-tick({arg}))", self.to_forget()),
-            None => format!("engine-tick({arg})"),
+            Some(id) => format!("(engine-keep {id} {} (engine-tick engine-input))", self.to_forget()),
+            None => "(engine-tick engine-input)".to_string(),
         };
-        let src = format!("!ys-0\nengine-input =:: {input}\n{bind}=>: {call}\n");
+        let src = tick_source(&text, &call);
         // This input answered the last update's picks and fs requests (or,
         // online, they go unanswered: see answer_fs).
         self.picks.clear();
@@ -1743,7 +1753,7 @@ mod bench {
         let game = "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): vector()\n";
         ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n")).unwrap();
         let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
-        let tick = format!("!ys-0\nengine-input =:: {input}\n=>: engine-tick(engine-input)\n");
+        let tick = tick_source(&input.to_string(), "(engine-tick engine-input)");
         let reps = 20;
         eprintln!("entities  state bytes  literal ms  json/load ms  resident ms  view-of-n ms");
         for n in [10usize, 100, 1000, 5000] {

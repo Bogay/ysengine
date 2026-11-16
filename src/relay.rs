@@ -23,9 +23,9 @@ pub const DEFAULT_DELAY: u64 = 4;
 /// come back (`serve --rejoin-timeout`), in seconds.
 pub const DEFAULT_REJOIN_TIMEOUT: u64 = 30;
 /// A room stops keeping its input log past this size, and from then on a
-/// disconnect ends the game as it did before rejoining existed. At about
-/// 150 bytes an input, that is over an hour of a two-player game at 60
-/// ticks a second.
+/// disconnect ends the game as it did before rejoining existed. A desktop
+/// input is about 240 bytes of YAML (measured with scripts/soak.py), so a
+/// two-player game at 60 ticks a second fills it in about 37 minutes.
 pub const MAX_LOG_BYTES: usize = 64 << 20;
 
 //------------------------------------------------------------------ messages
