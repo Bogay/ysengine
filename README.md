@@ -27,7 +27,7 @@ Input, draw commands and effects cross the boundary as JSON, through the stock
 ## Quick start
 
 ```bash
-scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel)
+scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
 cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
@@ -100,8 +100,14 @@ and host the game on Cloudflare Pages.
 ### In a browser (proof of concept)
 
 ```bash
-scripts/get-ys-wasm.sh && python3 web/serve.py   # open http://localhost:8000/web/
+scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 ```
+
+`scripts/build-web.sh` fetches ys.wasm (`scripts/get-ys-wasm.sh`; a 9 MB download for
+players too) and builds the wgpu renderer and the physics to wasm
+(`scripts/build-web-render.sh`, `scripts/build-web-physics.sh`), installing the wasm32
+target and the matching `wasm-bindgen-cli` when they are missing. The first run takes a
+few minutes; later runs only rebuild what changed.
 
 An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
 
@@ -122,9 +128,11 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   with, and the game, with `data/*.json` joined into one `data.json`. Any static host
   works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
   headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
-  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders. Games that use
-  physics also need `web/physics/pkg` (`scripts/build-web-physics.sh`), which it includes when built.
+  Run `scripts/build-web.sh` first: it builds the wgpu renderer (`web/render/pkg`, for
+  shaders) and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
+  physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
+  it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
+  Without the renderer, other games draw with Canvas 2D.
 
 ## Sample games
 
