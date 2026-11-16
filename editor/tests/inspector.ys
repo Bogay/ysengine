@@ -1,0 +1,65 @@
+!ys-0
+# The inspector's look, props and prefab values: `gay-engine test editor`.
+
+in-doc =::
+  entities:
+  - {id: a, pos: [10, 20], look: {rect: [8, 8], color: '#ff0000'}}
+  - {id: c, prefab: coin, pos: [50, 50]}
+  - {id: d, prefab: coin, pos: [80, 50], rot: 1, tags: [gold], props: {value: 5, hp: 2}}
+in-prefabs =:: {coin: {look: {circle: 6, color: '#ffd23d'}, tags: [coin], rot: 0.5, props: {value: 1}}}
+
+in-ec =: ed-entity("lvl" in-doc "c")
+in-ed =: ed-entity("lvl" in-doc "d")
+in-rect-c =: ed-set-shape(in-prefabs "lvl" in-doc "c" "rect")
+in-rect-c-e =: ed-entity("lvl" in-rect-c "c")
+in-back =: ed-reset-shape("lvl" in-rect-c "c")
+in-none-c =: ed-set-shape(in-prefabs "lvl" in-doc "c" nil)
+in-circle-a =: ed-set-shape(in-prefabs "lvl" in-doc "a" "circle")
+in-built =: scene-file(hash-map("scenes" hash-map("lvl" in-rect-c) "prefabs" in-prefabs) "lvl")
+in-draws =: vec(filter(\(get(_ "id") == "c") mapcat(\(scene-impl-look-draws({} _)) scene-entities(in-built))))
+in-reset-rot =: ed-unset("lvl" in-doc "d" ["rot"])
+in-reset-hp =: ed-unset("lvl" in-doc "d" ["props" "hp"])
+in-reset-value =: ed-unset("lvl" in-doc "d" ["props" "value"])
+in-prop-a =: ed-set-in("lvl" in-doc "a" ["props" "speed"] 3)
+
+# The inspector's events, as ed-field-edits reads them.
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+in-s =: merge(test-init(1) {"scene" "lvl" "sel" "c" "hist" undo-new(in-doc) "prefabs" in-prefabs "prefab-names" ["coin"]})
+in-added =: ed-field-edits(in-s in-ui(in-s [{"id" "p-new-key" "type" "change"} {"id" "p-new-val" "type" "change"} {"id" "p-new-val" "type" "submit"}] {"p-new-key" "hp" "p-new-val" "4"}) "c" in-doc)
+in-shaped =: ed-field-edits(in-s in-ui(in-s [{"id" "f-shape" "type" "change"}] {"f-shape" 1}) "c" in-doc)
+in-sized =: ed-field-edits(in-shaped in-ui(in-shaped [{"id" "f-size" "type" "change"}] {"f-size" [40 10]}) "c" ed-doc(in-shaped))
+in-reset =: ed-field-edits(in-sized in-ui(in-sized [{"id" "f-shape-reset" "type" "click"}] {}) "c" ed-doc(in-sized))
+in-rows =: ed-field-rows(in-added ed-entity("lvl" ed-doc(in-added) "c"))
+
+=>: check(
+  expect("enter in a new prop adds it" get(ed-entity("lvl" ed-doc(in-added) "c") "props") {"hp" 4})
+  expect("and empties the new row" get(in-added "prop-drafts") {"id" "c"})
+  expect("the props list shows both" filter(\(first(_) == "prop") in-rows) [["prop" "hp"] ["prop" "value"]])
+  expect("shape rect" get-in(ed-entity("lvl" ed-doc(in-shaped) "c") ["look" "rect"]) [12 12])
+  expect("size" get-in(ed-entity("lvl" ed-doc(in-sized) "c") ["look" "rect"]) [40 10])
+  expect("reset shape" ed-entity("lvl" ed-doc(in-reset) "c") in-ec)
+
+  expect("own and prefab rot" ed-origin(in-prefabs in-ed ["rot"]) {"from" "own" "over" true})
+  expect("rot from the prefab" ed-origin(in-prefabs in-ec ["rot"]) {"from" "prefab" "over" false})
+  expect("colour from the prefab" get(ed-origin(in-prefabs in-ec ["look" "color"]) "from") "prefab")
+  expect("no value anywhere" get(ed-origin(in-prefabs in-ec ["scale"]) "from") nil)
+  expect("prefab tags show" get(ed-merged(in-prefabs in-ec) "tags") ["coin"])
+  expect("shape of the merged look" ed-shape(get(ed-merged(in-prefabs in-ec) "look")) "circle")
+  expect("rect over a circle prefab hides the circle" get(in-rect-c-e "look") {"rect" [12 12] "circle" nil})
+  expect("the merged look is a rect" get(ed-merged(in-prefabs in-rect-c-e) "look") {"rect" [12 12] "color" "#ffd23d"})
+  expect("the scene draws it as a rect" boolean(some(\(get(_ "rect")) in-draws)) true)
+  expect("and only that" count(in-draws) 1)
+  expect("with no circle key" contains?(first(in-draws) "circle") false)
+  expect("reset shape goes in-back to the prefab" ed-entity("lvl" in-back "c") in-ec)
+  expect("no look over a prefab look" get(ed-merged(in-prefabs ed-entity("lvl" in-none-c "c")) "look") nil)
+  expect("own shape" ed-own-shape?(in-rect-c-e) true)
+  expect("prefab shape" ed-own-shape?(in-ec) false)
+  expect("rect to circle keeps the size" get-in(ed-entity("lvl" in-circle-a "a") ["look"]) {"circle" 4 "color" "#ff0000"})
+  expect("reset rot" get(ed-merged(in-prefabs ed-entity("lvl" in-reset-rot "d")) "rot") 0.5)
+  expect("remove an own prop" get(ed-entity("lvl" in-reset-hp "d") "props") {"value" 5})
+  expect("reset an overridden prop" get(ed-merged(in-prefabs ed-entity("lvl" in-reset-value "d")) "props") {"value" 1 "hp" 2})
+  expect("a new prop" get(ed-entity("lvl" in-prop-a "a") "props") {"speed" 3})
+  expect("empty props go" get(ed-entity("lvl" ed-unset("lvl" in-prop-a "a" ["props" "speed"]) "a") "props") nil)
+  expect("parse numbers" mapv(ed-parse-value ["3" "-2" "1.5" " true" "false" "null" "hi there" "[1, 2, x]" "[]"]) [3 -2 1.5 true false nil "hi there" [1 2 "x"] []])
+  expect("value text" mapv(ed-value-text [3 "a" [1 "b"] true nil]) ["3" "a" "[1, b]" "true" "null"])
+  expect("maps are not plain" ed-plain-value?({"a" 1}) false))

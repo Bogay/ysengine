@@ -70,16 +70,160 @@ defn ed-rename(scene doc id new):
       fix =: \(merge(_1 if((get(_1 "a") == id) {"a" new} {}) if((get(_1 "b") == id) {"b" new} {})))
       =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
 
+# The keys that give a look its shape.
+ED-SHAPES =:: [rect, circle, poly, line, sprite, text, mesh]
+
 # The entity with its prefab merged under it, as the scene module does
-# (maps key by key, anything else replaced), for showing defaults.
+# (maps key by key, anything else replaced; a null drops the prefab's key),
+# for showing defaults.
 defn ed-merged(prefabs e):
-  p =: get(prefabs get(e "prefab")) || {}
-  =>: merge-with(\(if((map?(_1) && map?(_2)) merge(_1 _2) _2)) p e)
+  ed-merge: ed-prefab-of(prefabs e) e
+
+defn ed-prefab-of(prefabs e): get(prefabs get(e "prefab")) || {}
+
+defn ed-merge(a b):
+  if (map?(a) && map?(b)):
+    then:
+      m =: merge-with(ed-merge a b)
+      =>: reduce(\(if(nil?(get(b _2)) dissoc(_1 _2) _1)) m keys(b))
+    else: b
+
+# ---- own and prefab values (the inspector's grey and reset)
+
+# Where the value at path (["rot"], ["look" "color"], ["props" "hp"]) comes
+# from: "own" (the entity sets it, over the prefab or not), "prefab" (only
+# its prefab does) or nil. "over" is true when both do: the entity overrides.
+defn ed-has-in?(m path):
+  p =: butlast(path)
+  inner =: if(seq(p) get-in(m vec(p)) m)
+  =>: map?(inner) && contains?(inner last(path))
+
+defn ed-origin(prefabs e path):
+  own =: ed-has-in?(e path)
+  pf =: ed-has-in?(ed-prefab-of(prefabs e) path) && not(nil?(get-in(ed-prefab-of(prefabs e) path)))
+  =>: hash-map("from" if(own "own" if(pf "prefab" nil)) "over" boolean(own && pf))
+
+# Drop the entity's own value at path, so the prefab's shows again; a map
+# left empty (look, props) goes too.
+defn ed-unset(scene doc id path):
+  ed-change: scene doc id \(ed-dissoc-in(_ path))
+
+defn ed-dissoc-in(m path):
+  k =: first(path)
+  cond:
+    not(map?(m)): m
+    (count(path) == 1): dissoc(m k)
+    else:
+      inner =: ed-dissoc-in(get(m k) vec(rest(path)))
+      =>: if((map?(inner) && empty?(inner)) dissoc(m k) if(contains?(m k) assoc(m k inner) m))
+
+# Set the entity's own value at path (making the maps on the way).
+defn ed-set-in(scene doc id path value):
+  ed-change: scene doc id \(ed-assoc-in(_ path value))
+
+defn ed-assoc-in(m path value):
+  k =: first(path)
+  m =: if(map?(m) m {})
+  if (count(path) == 1):
+    then: assoc(m k value)
+    else: assoc(m k ed-assoc-in(get(m k) vec(rest(path)) value))
+
+# ---- the look's shape and size
+
+# The shape key a look draws with (rect, circle, ...), or nil.
+defn ed-shape(look):
+  when map?(look): first(filter(\(not(nil?(get(look _)))) ED-SHAPES))
+
+# The shapes the inspector edits, and the size each starts with.
+ED-EDIT-SHAPES =:: [rect, circle]
+
+defn ed-shape-size(shape look):
+  old =: ed-shape(look)
+  v =: when(old get(look old))
+  cond:
+    (shape == "rect"):
+      cond:
+        (old == "circle"): vector((2 * v) (2 * v))
+        else: vector(32 32)
+    (shape == "circle"):
+      cond:
+        (old == "rect"): (max(v.0 v.1) / 2)
+        else: 16
+    else: nil
+
+# Give the entity a rect or a circle look (nil: no look). The prefab's
+# other shape keys are set to null in the entity's own look, which drops
+# them in the merge, so the new shape is the one drawn.
+defn ed-set-shape(prefabs scene doc id shape):
+  ed-change: scene doc id \(ed-shaped(prefabs _ shape))
+
+defn ed-shaped(prefabs e shape):
+  pf-look =: get(ed-prefab-of(prefabs e) "look")
+  look =: get(ed-merged(prefabs e) "look")
+  own =: get(e "look")
+  if nil?(shape):
+    then: if(map?(pf-look) assoc(e "look" nil) dissoc(e "look"))
+    else:
+      base =: reduce(dissoc if(map?(own) own {}) ED-SHAPES)
+      hide =: filter(\((_ != shape) && not(nil?(get(pf-look _)))) if(map?(pf-look) ED-SHAPES []))
+      base =: reduce(\(assoc(_1 _2 nil)) base hide)
+      sized =: assoc(base shape ed-shape-size(shape look))
+      =>: assoc(e "look" if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" "#8fb6ff"))))
+
+# Reset the shape: the entity's own shape keys (and an own "no look") go,
+# so the prefab's look shows again.
+defn ed-reset-shape(scene doc id):
+  ed-change: scene doc id \(ed-unshaped(_))
+
+defn ed-unshaped(e):
+  own =: get(e "look")
+  cond:
+    (contains?(e "look") && nil?(own)): dissoc(e "look")
+    map?(own):
+      left =: reduce(dissoc own ED-SHAPES)
+      =>: if(empty?(left) dissoc(e "look") assoc(e "look" left))
+    else: e
+
+# Does the entity choose its own shape (or no look) over its prefab's?
+defn ed-own-shape?(e):
+  own =: get(e "look")
+  boolean: (contains?(e "look") && nil?(own)) || (map?(own) && some(\(contains?(own _)) ED-SHAPES))
+
+# ---- props: free values, typed as text
+
+# A prop as text: numbers and words as they are, a list as [a, b].
+defn ed-value-text(v):
+  cond:
+    string?(v): v
+    nil?(v): "null"
+    sequential?(v): str("[" clojure::string/join(", " map(ed-value-text v)) "]")
+    else: str(v)
+
+# Values the inspector can edit as text (not maps, nor lists of lists).
+defn ed-plain-value?(v):
+  cond:
+    map?(v): false
+    sequential?(v): every?(\(not(coll?(_))) v)
+    else: true
+
+# Text back to a value: true / false, a number, [a, b] a list of those,
+# null, else the text itself.
+defn ed-parse-value(text):
+  t =: clojure::string/trim(str(text))
+  cond:
+    (clojure::string/starts-with?(t "[") && clojure::string/ends-with?(t "]")):
+      inner =: clojure::string/trim(subs(t 1 (count(t) - 1)))
+      =>: if(blank?(inner) vector() mapv(ed-parse-value clojure::string/split(inner re-pattern(","))))
+    (t == "true"): true
+    (t == "false"): false
+    ((t == "null") || (t == "~")): nil
+    re-matches(re-pattern("-?[0-9]+") t): parse-long(t)
+    re-matches(re-pattern("-?([0-9]+[.][0-9]*|[.][0-9]+)") t): parse-double(t)
+    else: t
 
 # What a new entity from prefab needs to show up: a prefab that leaves the
 # size to each entity (tumble's ball: "give each ball its radius") gets a
 # small one, in the body and in a look that matches it, and a colour.
-ED-SHAPES =:: [rect, circle, poly, line, sprite, text, mesh]
 
 defn ed-sized(prefabs e):
   m =: ed-merged(prefabs e)
