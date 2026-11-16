@@ -128,15 +128,17 @@ sa-env =::
     bad: {frames: [], fps: 0}
 
 sa-s0 =: engine-split(scene-spawn({} scene-file(sa-env "walk"))).0
-sa-s1 =: scene-animate(sa-s0 0.15)
+sa-s1 =: scene-animate(sa-s0 0.15).0
 sa-s2 =: scene-anim-play(sa-s1 "hero" "spin")
 sa-d0 =: scene-draw(sa-s0)
 sa-d1 =: scene-draw(sa-s1)
-sa-d2 =: scene-draw(scene-animate(sa-s2 0.05))
+sa-d2 =: scene-draw(scene-animate(sa-s2 0.05).0)
 sa-err-missing =: try(scene-file(sa-env "lost") catch(Exception e ex-message(e)))
 sa-err-bad =: try(scene-file(sa-env "broken") catch(Exception e ex-message(e)))
 sa-run2 =:: {"frames": ["r9"], "fps": 1}
 sa-e1 =: engine-split(scene-edited(sa-s1 {"animations" {"run" sa-run2}})).0
+sa-end =: scene-animate(sa-s0 0.45)
+sa-ends =: vector(sa-end.1 scene-animate(sa-end.0 0.1).1 scene-animate(sa-s0 0.1).1)
 sa-own =: assoc(sa-s1 "animations" {"run" {"frames" ["own"] "fps" 1}})
 
 sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
@@ -207,6 +209,9 @@ sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
   expect("the clip's sheet stands in for a missing sprite" sa-d0.1 {"sprite" "coins" "region" "c1" "x" 50 "y" 20 "rot" 0 "id" "coin"})
   expect("other looks are as they were" get(sa-d0.2 "rect") [-2 -2 4 4])
   expect("scene-animate steps animated entities" get(scene-entity(sa-s1 "hero") "anim") {"t" 0.15})
+  expect("a non-looping clip tells when it ends (looping ones never do)" sa-ends.0 [{"id" "coin" "name" "end" "clip" "spin"}])
+  expect("only in the step that reaches the end" sa-ends.1 [])
+  expect("and not before" sa-ends.2 [])
   expect("and leaves the others alone" get(scene-entity(sa-s1 "box") "anim") nil)
   expect("the frame follows the time" get(sa-d1.0 "region") "run-2")
   expect("durations" get(sa-d1.1 "region") "c2")

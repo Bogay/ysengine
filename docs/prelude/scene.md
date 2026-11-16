@@ -94,7 +94,7 @@ defn view(s): scene-draw(s)
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
 | `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look. Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). |
-| `scene-animate(s dt)` | Steps the `anim` player of every live entity with an animated look by `dt` (see "Animated looks"). |
+| `scene-animate(s dt)` | Steps the `anim` player of every live entity with an animated look by `dt` and returns `[s events]`: `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end in this step (see "Animated looks"). |
 | `scene-anim-play(s id name)` | Switches entity `id` to the clip `name` (`anim-play`: the clip already playing keeps its time). |
 | `scene-clips(s)` | The clips looks can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
@@ -124,7 +124,8 @@ defn view(s): scene-draw(s)
   as a sprite whose `region` is the clip's frame, from the look's `sprite`,
   or the clip's `sheet` when the look names none. The time is the entity's
   `anim` player (`{"name" clip "t" seconds}`, 0 without one): call
-  `scene-animate(s input.dt)` in `update` to move it, and
+  `scene-animate(s input.dt).0` in `update` to move it (`.1` holds the
+  entities whose non-looping clip just ended), and
   `scene-anim-play(s id name)` to switch clips (the player's `name` replaces
   the look's clip). A scene file can start an entity part way in with
   `anim: {t: 0.25}`. Everything else about the look (`w`, `h`, `pivot`,

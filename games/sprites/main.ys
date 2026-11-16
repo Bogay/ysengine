@@ -48,7 +48,7 @@ defn update(s in):
     vy:: vy
     facing:: if((dx == 0) s.facing dx)
     anim:: anim-step(anim-play(s.anim name) in.dt)
-    entities:: scene-animate(s in.dt).entities
+    entities:: scene-animate(s in.dt).0.entities
 
 defn view(s):
   ground =: hash-map("rect" vector(0 FLOOR W (H - FLOOR)) "color" "#2c3550")

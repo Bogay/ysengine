@@ -113,12 +113,13 @@ defn scene-clips(s):
 
 # Step the "anim" player of every live entity with an animated look by dt
 # (call it from update with input.dt). An entity without a player starts
-# one at 0.
+# one at 0. Returns [s events]: {"id" id "name" "end" "clip" name} for each
+# non-looping clip that reached its end in this step, by entity id.
 defn scene-animate(s dt):
   ents =: get(s "entities" {})
   ids =: filter(\(scene-impl-animated?(get(ents _))) sort(keys(ents)))
-  stepped =: reduce(fn([m id] assoc-in(m [id "anim"] anim-step(get(get(m id) "anim" {}) dt))) ents ids)
-  assoc: s "entities" stepped
+  r =: reduce(partial(scene-impl-animate-one scene-clips(s) dt) vector(ents []) ids)
+  =>: vector(assoc(s "entities" r.0) r.1)
 
 # Switch entity id to the clip called name (anim-play: the clip already on
 # keeps its time). The player's clip replaces the look's until it is
@@ -286,6 +287,19 @@ defn scene-impl-look-draws(s clips e):
   scale =: get(e "scale" 1)
   looks =: map(partial(scene-impl-anim-look clips e) scene-impl-looks(e))
   map: \(scene-impl-cmd(_ pose.0 pose.1 scale get(e "id"))) looks
+
+defn scene-impl-look-clip(e):
+  some: \(map?(_) && get(_ "anim")) scene-impl-looks(e)
+
+defn scene-impl-animate-one(clips dt acc id):
+  ents evs =: acc
+  player =: get(get(ents id) "anim") || {}
+  stepped =: anim-step(player dt)
+  name =: get(player "name") || scene-impl-look-clip(get(ents id))
+  clip =: get(clips name)
+  ended =: map?(clip) && (not(anim-done?(clip get(player "t" 0))) && anim-done?(clip get(stepped "t")))
+  ev =: if(ended vector(hash-map("id" id "name" "end" "clip" name)) [])
+  =>: vector(assoc-in(ents [id "anim"] stepped) into(evs ev))
 
 defn scene-impl-animated?(e):
   boolean: some(\(map?(_) && some?(get(_ "anim"))) scene-impl-looks(e))

@@ -231,6 +231,10 @@ mod tests {
         let old = Scenes(json!({"scenes": {}, "prefabs": {}}));
         assert_eq!(Scenes::default().hash(), old.hash());
         assert_ne!(s.hash(), old.hash());
+        // Clip files follow the scene `format:` rule.
+        fs::write(g.join("animations/new.yaml"), "format: 2\nframes: [a]\n").unwrap();
+        let err = Scenes::read(&g).unwrap_err().to_string();
+        assert!(err.contains("animations/new.yaml") && err.contains("format 2"), "{err}");
     }
 
     #[test]

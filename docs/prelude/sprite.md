@@ -53,6 +53,7 @@ The format, version 1. These keys are read; their meaning won't change:
 | `fps` | Frames per second, above 0. | 10 |
 | `durations` | Seconds per frame (or turns), one number above 0 per frame. Use this or `fps`, not both. | |
 | `loop` | `true` wraps around; `false` holds the last frame. | `true` |
+| `format` | The file format (see [stability](../stability.md#file-formats)); a newer one than the engine reads is refused by name. | 1 |
 | `sheet` | The sprite (`assets/<sheet>.png`) the regions belong to. A look that names a `sprite` uses its own; tools use this one to preview the clip. | |
 
 Other keys are passed through as they are and ignored here, so a file can
