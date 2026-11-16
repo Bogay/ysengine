@@ -151,7 +151,8 @@ defn ed-cmd-duplicate(s c):
 
 # Select an entity (as a click does; a shot shows its box), or nothing.
 defn ed-cmd-select(s c):
-  ed-cmd-ok: merge(s hash-map("sel" get(c "id") "id-draft" nil "tags-draft" nil)) c hash-map()
+  id =: get(c "id")
+  ed-cmd-ok: merge(s hash-map("sel" when(id str(id)) "id-draft" nil "tags-draft" nil)) c hash-map()
 
 # Make a prefab from an entity, as the Assets tool's New from selected does:
 # prefabs/<name>.yaml gets its look, body, tags and props, and the entity
@@ -159,7 +160,7 @@ defn ed-cmd-select(s c):
 # unless "name" gives one.
 defn ed-cmd-prefab-from(s c):
   id =: str(get(c "id"))
-  name =: get(c "name") || ed-assets-fresh-prefab(s id)
+  name =: if(get(c "name") str(get(c "name")) ed-assets-fresh-prefab(s id))
   err =: ed-assets-name-error(s name)
   tool =: get(s "tool")
   if err:
