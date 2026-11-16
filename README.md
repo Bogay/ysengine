@@ -177,6 +177,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module, played
   on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
   slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
+  [docs/animation.md](docs/animation.md) shows how clip files, scenes, the editor's Timeline panel and its
+  commands fit together.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a

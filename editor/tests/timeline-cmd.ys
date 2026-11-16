@@ -1,0 +1,122 @@
+!ys-0
+# Timeline clip commands (90-cmd.ys anim-*) and the delete key on a
+# selected timeline key (main.ys).
+
+tc-doc =::
+  entities:
+  - {id: coin, pos: [100, 50], anim: {clip: bob}, look: {rect: [10, 10], color: '#ffd23f'}}
+  - {id: box, pos: [200, 80], look: {rect: [20, 20]}}
+
+tc-bob =::
+  length: 2
+  loop: true
+  tracks:
+  - path: pos
+    add: true
+    keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, -20], ease: in-out-sine}]
+
+tc-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, tl-list: {entries: [{name: bob.yaml, dir: false, size: 10}]}}}
+
+defn tc-replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn tc-run(s c): test-update(s {"cmd" c})
+defn tc-reply(s c): first(tc-replies(test-effects(s {"cmd" c})))
+# Commands in order: [s [reply ...]].
+defn tc-run1(acc c):
+  r =: tc-run(acc.0 c)
+  =>: vector(r.0 conj(acc.1 first(tc-replies(r.1))))
+defn tc-runs(s cs): reduce(tc-run1 vector(s []) cs)
+
+tc-s0 =: test-update(test-init(1) tc-listed)
+tc-s1 =: test-step(test-step(tc-s0.0 {"fs" {"open" {"data" tc-doc}}}) {"fs" {"tl:bob" {"data" tc-bob}}})
+
+tc-listing =: tc-reply(tc-s1 {"cmd" "anim-get"})
+tc-got =: tc-reply(tc-s1 {"cmd" "anim-get" "clip" "bob"})
+# anim-get with a clip shows it, so the next command can leave clip out.
+tc-got-then =: tc-runs(tc-s1 [{"cmd" "anim-get" "clip" "bob"} {"cmd" "anim-set" "length" 3}])
+
+# A new clip, keys on it, an event, a key replaced, a track's add.
+tc-made =: tc-runs(tc-s1 [{"cmd" "anim-new" "clip" "flash" "length" 1 "loop" false}
+                          {"cmd" "anim-key" "path" "look.color" "keys" [{"t" 0 "v" "#ffffff"} {"t" 0.5 "v" "#ff0000" "ease" "out-quad"}]}
+                          {"cmd" "anim-key" "clip" "flash" "path" ["pos"] "t" 1 "v" [10 0]}
+                          {"cmd" "anim-key" "path" "pos" "add" true}
+                          {"cmd" "anim-event" "t" 0.5 "name" "pop" "data" {"n" 1}}
+                          {"cmd" "anim-event" "t" 0.25 "name" "tick"}
+                          {"cmd" "anim-key" "path" "look.color" "t" 0.5 "v" "#00ff00"}])
+tc-flash =: ed-tl-draft(tc-made.0 "flash")
+tc-color =: first(filter(\(get(_ "path") == "look.color") get(tc-flash "tracks")))
+
+# Refused: bad path, past the length, unknown ease, no such clip, bad name.
+tc-bad-path =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "body.vel" "t" 0 "v" 1})
+tc-past =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 3 "v" 1})
+tc-bad-ease =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 0 "v" 1 "ease" "wobble"})
+tc-no-clip =: tc-reply(tc-made.0 {"cmd" "anim-key" "clip" "nope" "path" "rot" "t" 0 "v" 1})
+tc-taken =: tc-reply(tc-made.0 {"cmd" "anim-new" "clip" "bob"})
+
+# Unkey, remove an event, drop a track.
+tc-cut =: tc-runs(tc-made.0 [{"cmd" "anim-unkey" "path" "look.color" "t" 0}
+                             {"cmd" "anim-event" "t" 0.25 "remove" true}
+                             {"cmd" "anim-unkey" "path" "pos"}])
+tc-cut-clip =: ed-tl-draft(tc-cut.0 "flash")
+tc-no-key =: tc-reply(tc-cut.0 {"cmd" "anim-unkey" "path" "look.color" "t" 0.9})
+
+# Undo takes the last clip edit back; a scene edit after it comes first.
+tc-undo =: tc-run(tc-made.0 {"cmd" "undo"})
+tc-then-set =: tc-runs(tc-made.0 [{"cmd" "set" "id" "box" "path" "rot" "value" 1} {"cmd" "undo"}])
+
+# Save writes the clip, then replies clean.
+tc-saving =: tc-run(tc-made.0 {"cmd" "anim-save"})
+tc-saved =: test-update(tc-saving.0 {"fs" {"tl-save" {"ok" true}}})
+
+# Scrub: the coin previews bob at 1 s, paused, and the reply poses it.
+tc-scrub =: tc-run(tc-s1 {"cmd" "anim-scrub" "clip" "bob" "t" 1 "id" "coin"})
+tc-shown =: ed-shown(tc-scrub.0)
+# Previewing flash on the box (it plays no clip) sticks after an update.
+tc-scrub2 =: test-step(first(tc-run(tc-made.0 {"cmd" "anim-scrub" "t" 0.5 "id" "box"})) {})
+
+# Rename: the file moves, the scene's anims follow, the reply waits.
+tc-ren =: tc-run(tc-s1 {"cmd" "anim-rename" "clip" "bob" "to" "hover"})
+tc-ren-done =: test-update(tc-ren.0 {"fs" {"tl-rename" {"ok" true}}})
+
+# The scenes command lists unsaved clips.
+tc-unsaved =: get(tc-reply(tc-made.0 {"cmd" "scenes"}) "unsaved")
+
+# The delete key with a timeline key selected deletes the key, not the
+# entity; once another entity is selected it deletes the entity.
+tc-ksel =: ed-tl-merge(assoc(tc-s1 "sel" "coin") {})
+tc-ksel =: ed-tl-merge(test-step(tc-ksel {}) {"ksel" {"kind" "key" "track" 0 "key" 1}})
+tc-del-key =: test-step(tc-ksel {"pressed" ["delete"]})
+tc-other =: test-step(assoc(tc-ksel "sel" "box") {})
+tc-del-ent =: test-step(tc-other {"pressed" ["delete"]})
+
+=>: check(
+  expect("anim-get lists the timeline clips" select-keys(tc-listing ["ok" "clips" "unsaved"]) {"ok" true "clips" ["bob"] "unsaved" []})
+  expect("and gives one clip as edited" [get(tc-got "anim") get(tc-got "problems") get(tc-got "clip-dirty")] [tc-bob [] false])
+  expect("then later commands use that clip" [get(second(tc-got-then.1) "ok") get(ed-tl-draft(tc-got-then.0 "bob") "length")] [true 3])
+  expect("every command answers ok" mapv(\(get(_ "ok")) tc-made.1) [true true true true true true true])
+  expect("anim-new makes an unsaved clip, shown" [get(first(tc-made.1) "path") get(ed-tl(tc-made.0) "clip") ed-tl-dirty?(tc-made.0 "flash")] ["animations/flash.yaml" "flash" true])
+  expect("with its length and loop" select-keys(tc-flash ["length" "loop"]) {"length" 1 "loop" false})
+  expect("keys make tracks, a key at the same t is replaced and keeps its ease" get(tc-color "keys") [{"t" 0 "v" "#ffffff"} {"t" 0.5 "v" "#00ff00" "ease" "out-quad"}])
+  expect("a list path, and add on a track" first(filter(\(get(_ "path") == "pos") get(tc-flash "tracks"))) {"path" "pos" "add" true "keys" [{"t" 1 "v" [10 0]}]})
+  expect("events in time order, with data" get(tc-flash "events") [{"t" 0.25 "name" "tick"} {"t" 0.5 "name" "pop" "data" {"n" 1}}])
+  expect("anim-key replies the track" get(get(nth(tc-made.1 1) "track") "path") "look.color")
+  expect("a path that can't animate is refused" [get(tc-bad-path "ok") boolean(re-find(/body\.vel/ get(tc-bad-path "error")))] [false true])
+  expect("past the length is refused" get(tc-past "error") "t 3 is past the clip's length 1 (anim-set its length first)")
+  expect("an unknown ease is refused" boolean(re-find(/unknown ease "wobble"/ get(tc-bad-ease "error"))) true)
+  expect("an unknown clip says which there are" get(tc-no-clip "error") "no timeline clip \"nope\" (clips bob, flash)")
+  expect("a taken name is refused" get(tc-taken "error") "bob is taken")
+  expect("unkey, event remove and track delete" [get(first(filter(\(get(_ "path") == "look.color") get(tc-cut-clip "tracks"))) "keys") get(tc-cut-clip "events") count(get(tc-cut-clip "tracks"))] [[{"t" 0.5 "v" "#00ff00" "ease" "out-quad"}] [{"t" 0.5 "name" "pop" "data" {"n" 1}}] 1])
+  expect("no key there says where the keys are" get(tc-no-key "error") "no key at t 0.9 on look.color (keys at 0.5)")
+  expect("undo takes the last key back" [get(first(tc-replies(tc-undo.1)) "undone") get(first(get(ed-tl-draft(tc-undo.0 "flash") "tracks")) "keys")] ["Key look.color" [{"t" 0 "v" "#ffffff"} {"t" 0.5 "v" "#ff0000" "ease" "out-quad"}]])
+  expect("after a scene edit, undo takes that back" [get(second(tc-then-set.1) "undone") tc-color] ["Set box" first(filter(\(get(_ "path") == "look.color") get(ed-tl-draft(tc-then-set.0 "flash") "tracks")))])
+  expect("anim-save writes the YAML and waits" [mapv(\(get(_ "path")) filter(\(get(_ "fs") == "write") tc-saving.1)) tc-replies(tc-saving.1)] [["animations/flash.yaml"] []])
+  expect("then replies, clean" select-keys(first(tc-replies(tc-saved.1)) ["ok" "path" "clip-dirty"]) {"ok" true "path" "animations/flash.yaml"})
+  expect("clean once saved" ed-tl-dirty?(tc-saved.0 "flash") false)
+  expect("scrub previews the entity paused at t" get(ed-entity("level" tc-shown.0 "coin") "anim") {"clip" "bob" "t" 1 "paused" true})
+  expect("and replies it posed" get(get(first(tc-replies(tc-scrub.1)) "posed") "pos") [100 30])
+  expect("a scrubbed entity keeps the panel's clip" [get(ed-tl(tc-scrub2) "clip") get(ed-tl(tc-scrub2) "t") ed-tl-target(tc-scrub2)] ["flash" 0.5 "box"])
+  expect("rename moves the file and waits" [tc-replies(tc-ren.1) map(\(get(_ "to")) filter(\(get(_ "fs") == "rename") tc-ren.1))] [[] ["animations/hover.yaml"]])
+  expect("then replies, and the coin plays hover" [get(first(tc-replies(tc-ren-done.1)) "clip") get(ed-entity("level" ed-doc(tc-ren-done.0) "coin") "anim")] ["hover" {"clip" "hover"}])
+  expect("scenes lists unsaved clips" tc-unsaved ["animations/flash.yaml"])
+  expect("delete with a key selected deletes the key" [count(get(first(get(ed-tl-draft(tc-del-key "bob") "tracks")) "keys")) boolean(ed-entity("level" ed-doc(tc-del-key) "coin"))] [1 true])
+  expect("selecting another entity drops the key's selection" get(ed-tl(tc-other) "ksel") nil)
+  expect("then delete deletes the entity" boolean(ed-entity("level" ed-doc(tc-del-ent) "box")) false))

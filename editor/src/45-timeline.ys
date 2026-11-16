@@ -12,7 +12,8 @@
 #   scrub (it stops on a key or event within a few pixels); Play runs the
 #   playhead in real time.
 # - Click a key to select it; drag it in time (shift snaps to 0.1 s); give
-#   it an ease or delete it. Click a track's name to select the track (its
+#   it an ease or delete it (Del, or the delete key; selecting another
+#   entity drops the key's selection). Click a track's name to select the track (its
 #   add toggle, or delete it). + Event adds an event at the playhead.
 # - Rec: with the playhead at t, moving the selected entity in the view (or
 #   with the arrows) or changing a field in the inspector adds or updates a
@@ -467,7 +468,9 @@ defn ed-tl-follow(s):
       e =: id && s.hist && ed-entity(s.scene ed-doc(s) id)
       name =: e && ed-anim-clip(e)
       t =: get(get(e "anim") "t" 0)
-      s =: ed-tl-merge(s {"follow" id})
+      # A key picked before belonged to the last selection (delete would
+      # take it, not the entity).
+      s =: ed-tl-merge(s {"follow" id "ksel" nil})
       if (name && ed-tl-clip-of(s name) && (s.mode != "play")):
         then: ed-tl-merge(s hash-map("open" true "clip" name "t" if(number?(t) t 0) "ksel" nil "playing" false "name-draft" nil))
         else: s
