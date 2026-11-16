@@ -273,7 +273,9 @@ tool.
   fit.
 - **Keys**: click one to select it (the playhead jumps to it), then drag it
   in time (shift snaps to 0.1 s), give it an ease (the segment that ends at
-  it) or **Del** it. Click a track's name to select the track: **Add** makes
+  it) or **Del** it (the delete key deletes it too, while it is selected;
+  selecting another entity drops the key's selection, and the delete key
+  goes back to deleting entities). Click a track's name to select the track: **Add** makes
   it add to the entity's own value; **Del** removes it. **+ Event** adds an
   event called `event` at the playhead; select it to rename it.
 - **The preview**: the selected entity plays the clip shown, held at the
@@ -290,7 +292,8 @@ tool.
   none) gets `anim: {clip: <name>}`.
 
 Undo and Redo take back the last timeline edit when that was the last edit
-made; each clip has its own history.
+made; each clip has its own history. [Animation](animation.md) shows how
+clip files, scenes, this panel and the `anim-*` commands fit together.
 
 ## Code
 
@@ -337,7 +340,7 @@ stderr). A `tag` in a command comes back in its reply.
 
 | Command | Does |
 |---|---|
-| `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection |
+| `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection, and the files with unsaved changes (`unsaved`) |
 | `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written and `merged` with its prefab; a prefab |
 | `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
@@ -350,9 +353,29 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
-| `{cmd: undo}` / `{cmd: redo}` | one step; replies what it undid or redid |
+| `{cmd: anim-get}` / `{cmd: anim-get, clip: c}` | the timeline clips (`clips`) and the unsaved ones (`unsaved`); with `clip`, that clip as edited (`anim`) |
+| `{cmd: anim-new, clip: c, length: 2, loop: true}` | a new timeline clip (2 s and looping unless given; `from: other` copies one), shown in the Timeline panel and unsaved until `anim-save` |
+| `{cmd: anim-set, length: 1.5, loop: false}` | the clip's length and loop |
+| `{cmd: anim-key, path: pos, t: 0.5, v: [0, -20], ease: out-quad}` | put a key on the track for `path` (`pos`, `rot`, `scale`, `look.<field>`, `props.<field>`; a track is made when there is none). A key at the same `t` is replaced (it keeps its ease unless `ease` is given). `keys: [{t, v, ease}, ...]` puts several in one undo step; `add: true` (or false) sets the track's add, with keys or alone |
+| `{cmd: anim-unkey, path: pos, t: 0.5}` | delete the key at `t`; without `t`, the whole track |
+| `{cmd: anim-event, t: 0.5, name: step, data: {...}}` | add an event (`data` optional). `remove: true` removes the events at `t` (only those called `name`, when given) |
+| `{cmd: anim-save}` | write `animations/<clip>.yaml` (replies once it is written) |
+| `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
+| `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
+| `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
+
+The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see
+[Animation](animation.md#4-authoring-from-an-agent-or-a-script)) as the
+Timeline panel does. Each one takes `clip`, the clip's name; left out, it is
+the clip the panel shows (the one the last anim command used). Each replies
+with the clip as edited (`anim`), `clip-dirty` (it has unsaved changes) and
+`problems` (what [`tl-check`](prelude/timeline.md#functions) finds wrong in
+it). A change that would make something in the clip wrong (a path that can't
+animate, an unknown ease, a key past the clip's length) is refused, and the
+clip stays as it was. Clips are written only by `anim-save`; a run that ends
+with unsaved clips names them on stderr.
 
 Several agents (or an agent and a person) editing the same scene file in
 separate editors still overwrite each other on save: each one saves its own
@@ -399,8 +422,8 @@ any edit.
 
 ## Not yet
 
-- The Timeline panel has no curve editor and no `--cmd` commands yet. Saving
-  a clip drops the comments in its file, as saving a scene does.
+- The Timeline panel has no curve editor yet. Saving a clip drops the
+  comments in its file, as saving a scene does.
 - The 3D tool turns around y only; other rotations are edited as numbers.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of

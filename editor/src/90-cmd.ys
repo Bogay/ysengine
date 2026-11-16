@@ -57,7 +57,7 @@ defn ed-cmd-names(xs): clojure::string/join(", " xs)
 
 # What is there: the scenes, the prefabs, and whether the folder has a game.
 defn ed-cmd-scenes(s c):
-  m =: hash-map("scenes" mapv(\(get(_ "name")) s.scenes) "prefabs" get(s "prefab-names" []) "no-game" boolean(get(s "no-game")) "selected" s.sel "message" s.msg)
+  m =: hash-map("scenes" mapv(\(get(_ "name")) s.scenes) "prefabs" get(s "prefab-names" []) "no-game" boolean(get(s "no-game")) "selected" s.sel "message" s.msg "unsaved" ed-unsaved(s))
   =>: ed-cmd-ok(s c m)
 
 # The open scene, one entity (as written, and merged with its prefab), or a
@@ -285,14 +285,215 @@ defn ed-cmd-slice-show(s img data):
     then: ed-slice-set(s merge(sl hash-map("atlas" data "orig" ed-slice-regions-of(data) "regions" ed-slice-regions-of(data))))
     else: s
 
+# ---- timeline clips (animations/<name>.yaml with tracks, 45-timeline.ys)
+#
+# The anim-* commands edit a clip the way the Timeline panel does: through
+# its draft and undo history, shown in the panel (so a shot shows it), and
+# written only by anim-save. "clip" names the clip; left out, the one the
+# panel shows.
+
+defn ed-cmd-clip-name(s c):
+  if contains?(c "clip"): str(get(c "clip")) get(ed-tl(s) "clip")
+
+# Show the clip called name in the panel (the playhead stays when it was
+# already shown).
+defn ed-cmd-tl-show(s name):
+  tl =: ed-tl(s)
+  same =: (get(tl "clip") == name)
+  =>: ed-tl-merge(s merge({"open" true "clip" name "playing" false "name-draft" nil} if(same {} {"t" 0 "ksel" nil "scroll" 0})))
+
+# A reply about clip name: it as edited, unsaved or not, and what is wrong
+# with it (tl-check).
+defn ed-cmd-tl-reply(s name m):
+  clip =: ed-tl-draft(s name)
+  =>: merge(hash-map("clip" name "anim" clip "clip-dirty" ed-tl-dirty?(s name) "problems" tl-check(clip)) m)
+
+# Run f(s c name clip) on the named timeline clip, or fail saying which
+# clips there are.
+defn ed-cmd-with-clip(s c f):
+  name =: ed-cmd-clip-name(s c)
+  clip =: name && ed-tl-clip-of(s name)
+  cond:
+    nil?(name): ed-cmd-fail(s c str("which clip? (clips " ed-cmd-names(ed-tl-names(s)) ")"))
+    nil?(clip): ed-cmd-fail(s c str("no timeline clip " pr-str(name) " (clips " ed-cmd-names(ed-tl-names(s)) ")"))
+    else: f(s c name clip)
+
+# Make clip2 the clip called name, as one undo step labelled label, unless
+# that makes something in it wrong (then nothing changes).
+defn ed-cmd-tl-put(s c name clip clip2 label m):
+  before =: set(tl-check(clip))
+  bad =: remove(\(contains?(before _)) tl-check(clip2))
+  cond:
+    seq(bad): ed-cmd-fail(s c clojure::string/join("; " bad))
+    (clip2 == clip): ed-cmd-ok(ed-cmd-tl-show(s name) c ed-cmd-tl-reply(s name m))
+    else:
+      s =: ed-tl-put(ed-cmd-tl-show(s name) name clip2 label nil)
+      =>: ed-cmd-ok(s c ed-cmd-tl-reply(s name m))
+
+defn ed-cmd-tl-path(p):
+  if sequential?(p): clojure::string/join("." p) str(p)
+
+defn ed-cmd-time?(t): (number?(t) && (t >= 0))
+
+# The clips, and which have unsaved changes; with clip (or a clip shown),
+# that clip as edited.
+defn ed-cmd-anim-get(s c):
+  name =: ed-cmd-clip-name(s c)
+  base =: hash-map("clips" ed-tl-names(s) "unsaved" ed-tl-dirty-names(s) "t" get(ed-tl(s) "t" 0))
+  cond:
+    nil?(name): ed-cmd-ok(s c base)
+    ed-tl-clip-of(s name): ed-cmd-ok(s c ed-cmd-tl-reply(s name base))
+    else: ed-cmd-fail(s c str("no timeline clip " pr-str(name) " (clips " ed-cmd-names(ed-tl-names(s)) ")"))
+
+# A new clip: {"clip" name "length" "loop" "from" other}. It is shown and
+# unsaved until anim-save.
+defn ed-cmd-anim-new(s c):
+  name =: str(get(c "clip" ""))
+  err =: ed-tl-name-error(s name)
+  from =: get(c "from")
+  src =: if(from ed-tl-clip-of(s str(from)) ED-TL-NEW)
+  clip =: merge(src select-keys(c ["length" "loop"]))
+  cond:
+    err: ed-cmd-fail(s c err)
+    nil?(src): ed-cmd-fail(s c str("no timeline clip " pr-str(from) " to copy (clips " ed-cmd-names(ed-tl-names(s)) ")"))
+    seq(tl-check(clip)): ed-cmd-fail(s c clojure::string/join("; " tl-check(clip)))
+    else:
+      s =: ed-cmd-tl-show(assoc-in(s ["tl" "hists" name] undo-new(clip)) name)
+      s =: merge(ed-tl-merge(s {"t" 0 "ksel" nil "scroll" 0 "last" false}) {"msg" str("new clip " name)})
+      =>: ed-cmd-ok(s c ed-cmd-tl-reply(s name hash-map("path" ed-tl-path(name))))
+
+# The clip's own fields: {"length" "loop"}.
+defn ed-cmd-anim-set-on(s c name clip):
+  ed-cmd-tl-put: s c name clip merge(clip select-keys(c ["length" "loop"])) "Clip" {}
+
+defn ed-cmd-anim-set(s c): ed-cmd-with-clip(s c ed-cmd-anim-set-on)
+
+# One key {t v ease} on the track for path (a key there keeps its ease
+# unless ease is given).
+defn ed-cmd-tl-key(clip path k):
+  t =: ed-tl-num(get(k "t"))
+  clip =: ed-tl-set-key(clip path t ed-tl-tidy(get(k "v")))
+  i =: ed-tl-track-index(clip path)
+  j =: first(keep-indexed(\(when((abs((get(_2 "t" 0) - t)) < 0.0005) _1)) get(nth(ed-tl-tracks(clip) i) "keys")))
+  =>: if(contains?(k "ease") ed-tl-set-ease(clip i j get(k "ease")) clip)
+
+# Keys on the track for path: {"path" "t" "v" "ease"}, or {"path" "keys"
+# [{t v ease} ...]}; "add" true/false sets the track's add (alone too, on a
+# track that is there). A key at the same t is replaced; a track is made
+# when there is none. A new key's ease is linear unless given.
+defn ed-cmd-anim-key-on(s c name clip):
+  path =: ed-cmd-tl-path(get(c "path" ""))
+  ks =: if(contains?(c "keys") get(c "keys") when(contains?(c "t") vector(select-keys(c ["t" "v" "ease"]))))
+  len =: get(clip "length")
+  past =: when(sequential?(ks) first(filter(\(number?(len) && number?(get(_ "t")) && (get(_ "t") > len)) ks)))
+  i =: ed-tl-track-index(clip path)
+  cond:
+    blank?(path): ed-cmd-fail(s c "anim-key needs path (pos, rot, scale, look.<field>, props.<field>)")
+    (nil?(ks) && not(contains?(c "add"))): ed-cmd-fail(s c "anim-key needs t and v, or keys [{t, v, ease}], or add")
+    (nil?(ks) && nil?(i)): ed-cmd-fail(s c str("no track " pr-str(path) " - give it keys first"))
+    (ks && not(sequential?(ks) && every?(\(map?(_) && ed-cmd-time?(get(_ "t")) && contains?(_ "v")) ks))): ed-cmd-fail(s c "each key needs t (a number, 0 or more) and v")
+    (ks && some(\(contains?(_ "ease") && not(string?(get(_ "ease")))) ks)): ed-cmd-fail(s c str("ease is one of " ed-cmd-names(ed-tl-eases())))
+    past: ed-cmd-fail(s c str("t " get(past "t") " is past the clip's length " len " (anim-set its length first)"))
+    (contains?(c "add") && not(boolean?(get(c "add")))): ed-cmd-fail(s c "add is true or false")
+    else:
+      clip2 =: reduce(\(ed-cmd-tl-key(_1 path _2)) clip (ks || []))
+      clip2 =: if(contains?(c "add") ed-tl-set-add(clip2 ed-tl-track-index(clip2 path) get(c "add")) clip2)
+      =>: ed-cmd-tl-put(s c name clip clip2 str("Key " path) hash-map("track" get(ed-tl-tracks(clip2) ed-tl-track-index(clip2 path))))
+
+defn ed-cmd-anim-key(s c): ed-cmd-with-clip(s c ed-cmd-anim-key-on)
+
+# Drop the key at t on the track for path, or with no t the whole track.
+defn ed-cmd-anim-unkey-on(s c name clip):
+  path =: ed-cmd-tl-path(get(c "path" ""))
+  i =: ed-tl-track-index(clip path)
+  t =: get(c "t")
+  j =: when((i && number?(t)) first(keep-indexed(\(when((abs((get(_2 "t" 0) - t)) < 0.0005) _1)) get(nth(ed-tl-tracks(clip) i) "keys"))))
+  cond:
+    nil?(i): ed-cmd-fail(s c str("no track " pr-str(path) " (tracks " ed-cmd-names(map(\(get(_ "path")) ed-tl-tracks(clip))) ")"))
+    nil?(t): ed-cmd-tl-put(s c name clip assoc(clip "tracks" ed-tl-drop(ed-tl-tracks(clip) i)) str("Delete track " path) {})
+    nil?(j): ed-cmd-fail(s c str("no key at t " t " on " path " (keys at " ed-cmd-names(map(\(get(_ "t")) get(nth(ed-tl-tracks(clip) i) "keys"))) ")"))
+    else: ed-cmd-tl-put(s c name clip ed-tl-unkey(clip i j) str("Delete key " path) {})
+
+defn ed-cmd-anim-unkey(s c): ed-cmd-with-clip(s c ed-cmd-anim-unkey-on)
+
+# An event: {"t" "name" "data"} adds one (in time order); with "remove"
+# true it removes the events at t (with that name, when given).
+defn ed-cmd-anim-event-on(s c name clip):
+  t =: get(c "t")
+  ev =: get(c "name")
+  evs =: ed-tl-events(clip)
+  hit? =: \((abs((get(_ "t" 0) - t)) < 0.0005) && (nil?(ev) || (get(_ "name") == ev)))
+  cond:
+    not(ed-cmd-time?(t)): ed-cmd-fail(s c "anim-event needs t (a number, 0 or more)")
+    get(c "remove"):
+      if some(hit? evs):
+        then: ed-cmd-tl-put(s c name clip assoc(clip "events" vec(remove(hit? evs))) "Delete event" {})
+        else: ed-cmd-fail(s c str("no event at t " t if(ev str(" called " ev) "")))
+    not(string?(ev) && not(blank?(ev))): ed-cmd-fail(s c "anim-event needs a name")
+    (number?(get(clip "length")) && (t > get(clip "length"))): ed-cmd-fail(s c str("t " t " is past the clip's length " get(clip "length")))
+    else:
+      e =: merge(hash-map("t" ed-tl-num(t) "name" ev) if(contains?(c "data") hash-map("data" get(c "data")) {}))
+      clip2 =: assoc(clip "events" vec(sort-by(\(get(_ "t" 0)) conj(evs e))))
+      =>: ed-cmd-tl-put(s c name clip clip2 "Add event" {})
+
+defn ed-cmd-anim-event(s c): ed-cmd-with-clip(s c ed-cmd-anim-event-on)
+
+# Write the clip to animations/<name>.yaml; replies once it is written.
+defn ed-cmd-anim-save-on(s c name clip):
+  r =: ed-tl-save(ed-cmd-tl-show(s name) name)
+  =>: ed-cmd-wait(r c "tl-save" hash-map("clip" name "path" ed-tl-path(name)))
+
+defn ed-cmd-anim-save(s c): ed-cmd-with-clip(s c ed-cmd-anim-save-on)
+
+# Back to the file (a clip not saved yet goes away).
+defn ed-cmd-anim-revert-on(s c name clip):
+  on-disk =: contains?(get(ed-tl(s) "clips" {}) name)
+  s =: ed-tl-revert(ed-cmd-tl-show(s name))
+  =>: ed-cmd-ok(s c if(on-disk ed-cmd-tl-reply(s name {}) hash-map("clip" name "gone" true)))
+
+defn ed-cmd-anim-revert(s c): ed-cmd-with-clip(s c ed-cmd-anim-revert-on)
+
+# Rename the clip, its file, and the anims in the open scene that play it.
+defn ed-cmd-anim-rename-on(s c name clip):
+  to =: clojure::string/trim(str(get(c "to" "")))
+  err =: ed-tl-name-error(s to)
+  on-disk =: contains?(get(ed-tl(s) "clips" {}) name)
+  cond:
+    err: ed-cmd-fail(s c str("can't rename to " pr-str(to) " - " err))
+    on-disk: ed-cmd-wait(ed-tl-rename(ed-cmd-tl-show(s name) to) c "tl-rename" hash-map("clip" to))
+    else: ed-cmd-ok(first(ed-tl-rename(ed-cmd-tl-show(s name) to)) c hash-map("clip" to))
+
+defn ed-cmd-anim-rename(s c): ed-cmd-with-clip(s c ed-cmd-anim-rename-on)
+
+# Move the playhead: {"t" "clip" "id"}. The panel shows the clip at t, and
+# the entity id (or the one selected) previews it there, in the game in the
+# view, as scrubbing does; a shot after shows it. Replies "posed": the
+# entity as drawn at t.
+defn ed-cmd-anim-scrub-on(s c name clip):
+  t =: get(c "t" get(ed-tl(s) "t" 0))
+  id =: if(contains?(c "id") when(get(c "id") str(get(c "id"))) s.sel)
+  e =: id && s.hist && ed-entity(s.scene ed-doc(s) id)
+  cond:
+    not(ed-cmd-time?(t)): ed-cmd-fail(s c "t is a number, 0 or more")
+    (id && nil?(e)): ed-cmd-fail(s c str("no entity " pr-str(id) " in " s.scene))
+    else:
+      s =: ed-tl-merge(ed-cmd-tl-show(merge(s hash-map("sel" id "id-draft" nil "tags-draft" nil)) name) hash-map("t" ed-tl-num(min(t ed-tl-len(clip))) "follow" id))
+      posed =: when(e ed-posed(s ed-merged(get(s "prefabs" {}) e)))
+      =>: ed-cmd-ok(s c hash-map("clip" name "t" get(ed-tl(s) "t") "id" id "posed" posed))
+
+defn ed-cmd-anim-scrub(s c): ed-cmd-with-clip(s c ed-cmd-anim-scrub-on)
+
+# As ctrl+z: the last timeline edit when that was the last edit made.
 defn ed-cmd-undo(s c):
-  if undo-can-undo?(s.hist):
-    then: ed-cmd-ok(assoc(s "hist" undo-undo(s.hist)) c hash-map("undone" undo-label(s.hist)))
+  cond:
+    ed-tl-can-undo?(s): ed-cmd-ok(ed-tl-undo(s) c hash-map("undone" undo-label(ed-tl-hist(s)) "clip" get(ed-tl(s) "clip")))
+    (s.hist && undo-can-undo?(s.hist)): ed-cmd-ok(assoc(s "hist" undo-undo(s.hist)) c hash-map("undone" undo-label(s.hist)))
     else: ed-cmd-fail(s c "nothing to undo")
 
 defn ed-cmd-redo(s c):
-  if undo-can-redo?(s.hist):
-    then: ed-cmd-ok(assoc(s "hist" undo-redo(s.hist)) c hash-map("redone" undo-redo-label(s.hist)))
+  cond:
+    ed-tl-can-redo?(s): ed-cmd-ok(ed-tl-redo(s) c hash-map("redone" undo-redo-label(ed-tl-hist(s)) "clip" get(ed-tl(s) "clip")))
+    (s.hist && undo-can-redo?(s.hist)): ed-cmd-ok(assoc(s "hist" undo-redo(s.hist)) c hash-map("redone" undo-redo-label(s.hist)))
     else: ed-cmd-fail(s c "nothing to redo")
 
 defn ed-cmd-save(s c):
@@ -315,8 +516,18 @@ ED-CMDS =::
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
   slice:: vector(ed-cmd-slice nil)
-  undo:: vector(ed-cmd-undo "scene")
-  redo:: vector(ed-cmd-redo "scene")
+  anim-get:: vector(ed-cmd-anim-get nil)
+  anim-new:: vector(ed-cmd-anim-new nil)
+  anim-set:: vector(ed-cmd-anim-set nil)
+  anim-key:: vector(ed-cmd-anim-key nil)
+  anim-unkey:: vector(ed-cmd-anim-unkey nil)
+  anim-event:: vector(ed-cmd-anim-event nil)
+  anim-save:: vector(ed-cmd-anim-save nil)
+  anim-revert:: vector(ed-cmd-anim-revert nil)
+  anim-rename:: vector(ed-cmd-anim-rename nil)
+  anim-scrub:: vector(ed-cmd-anim-scrub nil)
+  undo:: vector(ed-cmd-undo nil)
+  redo:: vector(ed-cmd-redo nil)
   save:: vector(ed-cmd-save "scene")
 
 defn ed-cmd-run(s c):
@@ -344,5 +555,10 @@ defn ed-cmd(s in):
   if c:
     then:
       r =: ed-cmd-run(w.0 c)
-      =>: vector(r.0 vec(concat(w.1 r.1)))
+      h0 =: get(w.0 "hist")
+      h1 =: get(r.0 "hist")
+      stepped =: boolean(h0 && h1 && (get(h1 "serial" 0) > get(h0 "serial" 0)))
+      # A scene edit makes the scene's history the one undo takes back.
+      s =: if(stepped ed-tl-merge(r.0 {"last" false}) r.0)
+      =>: vector(s vec(concat(w.1 r.1)))
     else: w

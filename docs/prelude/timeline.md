@@ -108,6 +108,8 @@ same results everywhere.
 ## Not here yet
 
 The editor's Timeline panel ([editor](../editor.md#timeline)) edits clips:
-scrub, play, keys and recording. Its `--cmd` commands come later. Clips don't move
+scrub, play, keys and recording, and the `anim-*`
+[editor commands](../editor.md#commands-for-agents-and-scripts) do the same for
+agents and scripts. [Animation](../animation.md) walks through all of it. Clips don't move
 physics bodies: animating `pos` of an entity with a body only changes what you
 draw from the returned entity (and where `scene-draw` draws its look).

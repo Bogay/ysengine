@@ -230,9 +230,17 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
             }
         }
     }
-    let dirty = r.run(&json!({"cmd": "scenes"}))?.get("dirty") == Some(&json!(true));
-    if dirty {
+    let last = r.run(&json!({"cmd": "scenes"}))?;
+    if last.get("dirty") == Some(&json!(true)) {
         eprintln!("[cmd] the scene has unsaved changes (add {{cmd: save}} to keep them)");
+    }
+    let clips: Vec<&str> = last
+        .get("unsaved")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).filter(|p| p.starts_with("animations/")).collect())
+        .unwrap_or_default();
+    if !clips.is_empty() {
+        eprintln!("[cmd] unsaved clips: {} (add {{cmd: anim-save, clip: NAME}} to keep them)", clips.join(", "));
     }
     if failed {
         std::process::exit(1);

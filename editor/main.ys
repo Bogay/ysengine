@@ -235,7 +235,10 @@ defn ed-commands(s ui in lay):
   s =: if(ui-changed?(ui "tool") ed-pick-tool(s ui-value(ui "tool" 0)) s)
   s =: if((ui-clicked?(ui "add") && s.hist) ed-add-entity(s lay) s)
   s =: if((sel? && (ui-clicked?(ui "dup") || get(keys "duplicate"))) ed-duplicate-sels(s) s)
-  s =: if((sel? && (ui-clicked?(ui "del") || get(keys "delete"))) ed-delete-sels(s) s)
+  # With a timeline key, event or track selected, delete deletes that.
+  tl-del? =: boolean(get(keys "delete") && get(ed-tl(s) "open") && get(ed-tl(s) "ksel") && not(ed-tl-off?(s)))
+  s =: if(tl-del? ed-tl-delete(s) s)
+  s =: if((sel? && (ui-clicked?(ui "del") || (get(keys "delete") && not(tl-del?)))) ed-delete-sels(s) s)
   s =: if(get(keys "cancel") merge(s {"sel" nil "id-draft" nil "tags-draft" nil}) s)
   s =: ed-filter-edits(s ui in)
   s =: if(ui-changed?(ui "ent-list") ed-list-select(s ui-value(ui "ent-list" [])) s)
