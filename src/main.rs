@@ -1,7 +1,7 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
 //!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
-//!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute]
+//!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
@@ -20,6 +20,7 @@ mod clipboard;
 mod devtools;
 mod doc;
 mod draw;
+mod editcmd;
 mod files;
 mod fonts;
 mod game;
@@ -1117,14 +1118,17 @@ struct Args {
     /// `edit --editor DIR`: run the editor game from DIR instead of the
     /// one built into the binary.
     editor: Option<PathBuf>,
+    /// `edit --cmd CMDS`: run editor commands without a window
+    /// (src/editcmd.rs); "-" reads them from stdin.
+    cmds: Option<String>,
 }
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
+    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
@@ -1142,6 +1146,7 @@ fn parse_args() -> Result<Args> {
             "--net" => a.net = Some(val()?),
             "--relay" => a.relay = Some(val()?),
             "--editor" => a.editor = Some(val()?.into()),
+            "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
             "--delay" => a.delay = val()?.parse()?,
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
@@ -1180,12 +1185,17 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None };
+            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
             return run_window(a);
         }
     }
     let args = parse_args()?;
     match args.cmd.as_str() {
+        "edit" if args.cmds.is_some() => {
+            let root = edit_root(&args)?;
+            let cmds = args.cmds.clone().unwrap_or_default();
+            editcmd::run(args, cmds, root)
+        }
         "run" | "replay" | "edit" => run_window(args),
         "shot" => shot(args),
         "test" => {
@@ -1224,17 +1234,23 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
 /// The editor game (editor/main.ys, editor/src/*.ys and editor/assets/; see build.rs).
 const EDITOR_FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/editor_files.rs"));
 
+/// The folder `edit <dir>` edits (a new folder is made: the editor offers
+/// to write a starter game in it).
+fn edit_root(args: &Args) -> Result<PathBuf> {
+    anyhow::ensure!(args.net.is_none(), "edit: no --net (editing is local)");
+    let root = args.dir.clone();
+    if !root.exists() {
+        std::fs::create_dir_all(&root).with_context(|| format!("edit: making {}", root.display()))?;
+        eprintln!("edit: made the new folder {}", root.display());
+    }
+    anyhow::ensure!(root.is_dir(), "edit: {} is not a folder", root.display());
+    Ok(root)
+}
+
 fn run_window(mut args: Args) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
     let edit_root = if args.cmd == "edit" {
-        anyhow::ensure!(args.net.is_none(), "edit: no --net (editing is local)");
-        let root = args.dir.clone();
-        // A new folder is made: the editor offers to write a starter game in it.
-        if !root.exists() {
-            std::fs::create_dir_all(&root).with_context(|| format!("edit: making {}", root.display()))?;
-            eprintln!("edit: made the new folder {}", root.display());
-        }
-        anyhow::ensure!(root.is_dir(), "edit: {} is not a folder", root.display());
+        let root = edit_root(&args)?;
         args.dir = editor_dir(&args)?;
         Some(root)
     } else {

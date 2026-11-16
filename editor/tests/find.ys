@@ -1,0 +1,93 @@
+!ys-0
+# Finding things (round 2 item E): the entity filter, the Code tool's find
+# (ctrl+f) and going to the line of a game error.
+
+doc =::
+  entities:
+  - {id: a, prefab: coin, pos: [10, 20]}
+  - {id: b, tags: [enemy, flying], pos: [50, 50]}
+  - {id: crate, pos: [80, 50]}
+
+listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: [{name: coin.yaml, dir: false}]}}}
+src =:: {fs: {code-src: {entries: [{name: 10-a.ys, dir: false}]}}}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+defn focused(s id): assoc-in(s ["ui" "focus"] id)
+defn shown-ids(s): ed-filtered-ids(s ed-entries(s.scene ed-doc(s)))
+
+# The entity filter.
+f-typed =: test-step(focused(s2 "ent-filter") {"text" "co"})
+f-enter =: test-step(f-typed {"pressed" ["enter"]})
+f-tag =: assoc(s2 "ent-filter" "ENEMY fly")
+f-esc =: test-step(f-typed {"pressed" ["escape"]})
+f-key =: test-step(s2 {"pressed" ["f"] "keys" ["ctrl"]})
+f-enter-esc =: test-step(f-enter {"pressed" ["escape"]})
+
+# The Code tool's find.
+text =: "alpha\nbeta alpha\ngamma\n"
+c0 =: test-step(test-step(assoc(s2 "tool" "code") {}) src)
+c1 =: test-step(c0 {"fs" {"code-open" {"text" text}}})
+k1 =: test-step(focused(c1 "code:main.ys") {"pressed" ["f"] "keys" ["ctrl"]})
+k2 =: test-step(k1 {"text" "ALPHA"})
+k3 =: test-step(k2 {"pressed" ["enter"]})
+k4 =: test-step(k3 {"pressed" ["enter"]})
+k5 =: test-step(k4 {"pressed" ["enter"] "keys" ["shift"]})
+k6 =: test-step(k5 {"pressed" ["escape"]})
+k7 =: test-step(k6 {"pressed" ["f"] "keys" ["ctrl"]})
+# While playing, ctrl+f is the game's unless the code has the focus.
+p1 =: test-step(assoc(c1 "mode" "play") {"pressed" ["f"] "keys" ["ctrl"]})
+p2 =: test-step(focused(assoc(c1 "mode" "play") "code:main.ys") {"pressed" ["f"] "keys" ["ctrl"]})
+defn area-sel(s):
+  m =: get-in(s ["ui" "mem" "code:main.ys"])
+  =>: vector(get(m "anc") get(m "cur"))
+
+# Going to the line of a game error.
+yerr =: "src/10-a.ys: go-yaml load error in scanner at L3.C9: mapping values"
+merr =: "main.ys: compile error at L2.C1 - oops"
+defn clicked(id): ui-impl-emit(ui-new({}) id "click" true)
+g-here =: ed-code-error-edits(assoc(get-in(c1 ["tools" "code"]) "err" merr) clicked("code-err-go"))
+g-other =: ed-code-error-edits(assoc(get-in(c1 ["tools" "code"]) "err" yerr) clicked("code-err-go"))
+g-dirty =: ed-code-error-edits(merge(get-in(c1 ["tools" "code"]) {"err" yerr "text" "changed"}) clicked("code-err-go"))
+# The other file opens, then its line is selected and has the focus.
+o1 =: assoc-in(c1 ["tools" "code"] g-other.0)
+o2 =: test-step(o1 {"fs" {"code-open" {"text" "!ys-0\none\nthree 3\n"}}})
+o2-mem =: get-in(o2 ["ui" "mem" "code:src/10-a.ys"])
+# A file that fails to open forgets the line to go to.
+o-fail =: test-step(o1 {"fs" {"code-open" {"error" "gone"}}})
+
+=>: check(
+  expect("typing filters the list" shown-ids(f-typed) ["a"])
+  expect("matches the prefab" get(f-typed "ent-filter") "co")
+  expect("enter selects the first match" f-enter.sel "a")
+  expect("every word, in tags too, ignoring case" shown-ids(f-tag) ["b"])
+  expect("no filter shows all" shown-ids(s2) ["a" "b" "crate"])
+  expect("escape clears it" shown-ids(f-esc) ["a" "b" "crate"])
+  expect("but keeps the selection" f-enter-esc.sel "a")
+  expect("ctrl+f focuses the filter" get-in(f-key ["ui" "focus"]) "ent-filter")
+  expect("the panel says how many" boolean(some(\(_ == "Entities (1 of 3)") keep(\(get(_ "text")) ui-view(f-typed.ui)))) true)
+  expect("matches ignore case" ed-code-matches("aXa xa" "XA") [1 4])
+  expect("no query, no matches" ed-code-matches("abc" "") [])
+  expect("ctrl+f in the code opens find" get-in(k1 ["tools" "code" "find" "open"]) true)
+  expect("and focuses it" get-in(k1 ["ui" "focus"]) "code-find")
+  expect("not the entity filter" get-in(k1 ["ui" "focus"]) "code-find")
+  expect("typing selects the first match" area-sel(k2) [0 5])
+  expect("the bar counts them" boolean(some(\(_ == "1 of 2") keep(\(get(_ "text")) ui-view(k2.ui)))) true)
+  expect("enter goes to the next" area-sel(k3) [11 16])
+  expect("and wraps" area-sel(k4) [0 5])
+  expect("shift+enter goes back" area-sel(k5) [11 16])
+  expect("escape closes find" get-in(k6 ["tools" "code" "find" "open"]) false)
+  expect("and gives the code the focus" get-in(k6 ["ui" "focus"]) "code:main.ys")
+  expect("the text is unchanged" get-in(k6 ["tools" "code" "text"]) text)
+  expect("ctrl+f again keeps the query" get-in(k7 ["tools" "code" "find" "q"]) "ALPHA")
+  expect("while playing ctrl+f is the game's" boolean(get-in(p1 ["tools" "code" "find" "open"])) false)
+  expect("unless the code has the focus" get-in(p2 ["tools" "code" "find" "open"]) true)
+  expect("a YS error's file and line" ed-code-error-at(yerr) {"file" "src/10-a.ys" "line" 3})
+  expect("a plain line number" ed-code-error-at("main.ys line 2 - oops") {"file" "main.ys" "line" 2})
+  expect("no line, no button" ed-code-error-at("main.ys - something broke") nil)
+  expect("an error here goes to its line" get(g-here.0 "goto") {"line" 2 "n" 1})
+  expect("in another file opens it" map(\(get(_ "path")) g-other.1) ["src/10-a.ys"])
+  expect("not with unsaved code" g-dirty.1 [])
+  expect("then selects the line" vector(get(o2-mem "anc") get(o2-mem "cur")) [10 17])
+  expect("with the focus" get-in(o2 ["ui" "focus"]) "code:src/10-a.ys")
+  expect("a failed open drops the goto" get-in(o-fail ["tools" "code" "goto-after"]) nil)
+  )

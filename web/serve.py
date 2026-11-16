@@ -14,6 +14,7 @@ file (?list lists a folder, ?stat says whether it exists), PUT writes one,
 and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
 "mkdir"} do the rest. The server only listens on 127.0.0.1.
 """
+from sources import game_sources
 import http.server, json, os, re, sys, urllib.parse
 
 FS_ROOT = 'games'
@@ -60,13 +61,6 @@ def game_scenes(game_dir):
         out[kind] = {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
                      for f in files if f.endswith(('.yaml', '.yml'))}
     return {'yaml': out}
-
-def game_sources(game_dir):
-    """The game's src/*.ys files in load order (src/game.rs `sources`), as
-    paths relative to the game folder; main.ys loads after them."""
-    d = os.path.join(game_dir, 'src')
-    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
-    return [f'src/{f}' for f in files if f.endswith('.ys') and os.path.isfile(os.path.join(d, f))]
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,

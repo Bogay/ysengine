@@ -286,8 +286,9 @@ impl Game {
         }
         // The YS header line + prelude come first, then the game's files;
         // errors report each file's own line numbers.
-        let (body, map) = join_sources(1 + PRELUDE.lines().count() as i64, &texts);
-        let src = format!("!ys-0\n{PRELUDE}{body}{DRIVER}\n=>: nil\n");
+        let pre = format!("{PRELUDE}{}", plugins_line(&plugin_names(texts.iter().map(|(n, _)| n.as_str()))));
+        let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
+        let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
         match self.ys.eval(&src) {
             Ok(_) => {
                 self.error = None;
@@ -644,7 +645,7 @@ impl Game {
         self.stamp != self.good_stamp
     }
 
-    /// Hot reload: if main.ys or a `src/*.ys` file changed (or one was
+    /// Hot reload: if main.ys, a `src/*.ys` or a plugin's file changed (or one was
     /// added or removed), recompile and keep the current state. Returns true
     /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
@@ -689,6 +690,21 @@ impl Game {
             self.state_cache = Some(v);
         }
         self.state_cache.as_ref().unwrap()
+    }
+
+    /// Parts of the state, `{name path}` -> `{name value}` (driver.ys
+    /// engine-get-paths): a hosting editor reads one entity often without
+    /// the whole state crossing as JSON.
+    pub fn state_paths(&mut self, paths: &Value) -> Value {
+        if !self.has_state {
+            return Value::Null;
+        }
+        let text = serde_json::to_string(&paths.to_string()).expect("a string serializes");
+        let src = format!("!ys-0\n=>: engine-get-paths(ys::v0::json/load({text}))\n");
+        self.ys.eval(&src).unwrap_or_else(|e| {
+            eprintln!("reading state paths: {e}");
+            Value::Null
+        })
     }
 
     /// Replace the state (and redraw it with view()), e.g. to resume from a
@@ -836,16 +852,54 @@ pub fn fix_lines(msg: &str, offset: i64) -> String {
     format!("main.ys: {out}")
 }
 
-/// The game's source files in load order: `src/*.ys` by file name, then
-/// main.ys. The prelude comes before them and the driver after.
+/// The game's source files in load order, then main.ys: `src/*.ys` and its
+/// plugins' `plugins/<name>/*.ys`, together by file name (a file in src/
+/// first, then plugins by name, when two have the same file name). So a
+/// plugin numbers its files the way the game's own are: a library loads
+/// before the game files that use it (`05-trail.ys` before `10-game.ys`),
+/// and an editor tool after the editor's helpers (`60-paths.ys`). The
+/// prelude comes before them all and the driver after.
 pub fn sources(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("src"))
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+    let ys_in = |d: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d)
+            .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default();
+        v.retain(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys"));
+        v
+    };
+    let mut files = ys_in(&dir.join("src"));
+    let mut plugins: Vec<PathBuf> = std::fs::read_dir(dir.join("plugins"))
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect())
         .unwrap_or_default();
-    files.retain(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys"));
-    files.sort();
+    plugins.sort();
+    for p in &plugins {
+        files.extend(ys_in(p));
+    }
+    let plugin_dir = dir.join("plugins");
+    files.sort_by_key(|p| (p.file_name().map(|n| n.to_os_string()), p.starts_with(&plugin_dir), p.clone()));
     files.push(dir.join("main.ys"));
     files
+}
+
+/// The names of the plugins among a game's source files (as paths relative
+/// to the game folder, `plugins/<name>/<file>.ys`), sorted, each once.
+pub fn plugin_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = names
+        .into_iter()
+        .filter_map(|n| {
+            let mut parts = n.split('/');
+            (parts.next() == Some("plugins")).then(|| parts.next()).flatten().map(str::to_string)
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The line that tells the prelude's `plugins()` which plugins the game
+/// has; it goes right after the prelude (web/engine.js does the same).
+pub fn plugins_line(names: &[String]) -> String {
+    format!("engine-plugins =:: {}\n", serde_json::to_string(names).unwrap_or_else(|_| "[]".into()))
 }
 
 fn stamp(files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
@@ -1008,6 +1062,61 @@ mod tests {
         std::fs::write(dir.join("src/c-new.ys"), "!ys-0\ndefn multi-new(): 1\n").unwrap();
         assert!(game.poll_reload());
         assert!(!game.poll_reload());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A game's plugins/<name>/*.ys files load with its src/*.ys, together by
+    /// file name; plugins() names them; errors name the plugin's file; adding
+    /// a plugin hot-reloads the game.
+    #[test]
+    fn plugins_load_with_the_game_files() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
+        std::fs::create_dir_all(dir.join("plugins/later")).unwrap();
+        // A library the game's src file uses, and a plugin file that uses
+        // the game's helper (it sorts after it).
+        std::fs::write(dir.join("plugins/twice/05-twice.ys"), "!ys-0\ndefn twice(x): x * 2\n").unwrap();
+        std::fs::write(dir.join("plugins/twice/README.md"), "not code").unwrap();
+        std::fs::write(dir.join("src/10-base.ys"), "!ys-0\ndefn plug-base(): twice(20)\n").unwrap();
+        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): merge(s {\"n\" plug-more() \"plugins\" plugins() \"has\" plugin?(\"twice\") \"not\" plugin?(\"nope\")})\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        let rel: Vec<String> =
+            sources(&dir).iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(rel, ["plugins/twice/05-twice.ys", "src/10-base.ys", "plugins/later/20-later.ys", "main.ys"]);
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        let s = game.state().clone();
+        assert_eq!(s["n"], 42);
+        assert_eq!(s["plugins"], json!(["later", "twice"]));
+        assert_eq!(s["has"], true);
+        assert_eq!(s["not"], false);
+
+        // An error in a plugin names its file and line.
+        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\n\ndefn plug-more(): plug-base( + 2\n").unwrap();
+        assert!(game.poll_reload());
+        let e = game.error.clone().unwrap_or_default();
+        assert!(e.starts_with("plugins/later/20-later.ys: "), "{e}");
+
+        // A new plugin is a reload, and the state is kept.
+        std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();
+        std::fs::create_dir_all(dir.join("plugins/extra")).unwrap();
+        std::fs::write(dir.join("plugins/extra/x.ys"), "!ys-0\ndefn plug-extra(): 1\n").unwrap();
+        assert!(game.poll_reload());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["plugins"], json!(["extra", "later", "twice"]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

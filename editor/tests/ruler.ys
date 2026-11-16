@@ -1,0 +1,39 @@
+!ys-0
+# The ruler plugin (plugins/ruler/): a plugin's ed-<t>-* hooks make it a tool.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+i =: first(keep-indexed(fn([i x] when((x == "ruler") i)) ed-tools()))
+ruler =: ed-pick-tool(s2 i)
+a =: ed-from-game(s2 lay.view [10 20])
+b =: ed-from-game(s2 lay.view [40 60])
+pressed =: test-step(ruler hash-map("mouse" {"x" a.0 "y" a.1 "pressed" true "down" true}))
+dragged =: test-step(pressed hash-map("mouse" {"x" b.0 "y" b.1 "down" true}))
+let-go =: test-step(dragged hash-map("mouse" {"x" b.0 "y" b.1}))
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+near-pt =: \(and((abs(_1.0 - _2.0) < 0.5) (abs(_1.1 - _2.1) < 0.5)))
+line =: get-in(let-go ["tools" "ruler" "line"])
+
+=>: check(
+  expect("the editor has the ruler plugin" plugin?("ruler") true)
+  expect("built-in tools come first" take(count(ED-TOOLS) ed-tools()) ED-TOOLS)
+  expect("the ruler is a tool" some(\(_ == "ruler") ed-tools()) true)
+  expect("a plugin without hooks is not" ed-plugin-tool?("nope") false)
+  expect("picked from the menu" ruler.tool "ruler")
+  expect("the menu shows it" ed-tool-index(ruler) i)
+  expect("its panel" contains?(texts(test-step(ruler {})) "Drag in the view to measure.") true)
+  expect("from" near-pt(first(line) [10 20]) true)
+  expect("to" near-pt(second(line) [40 60]) true)
+  expect("the drag ends" get-in(let-go ["tools" "ruler" "drag"]) nil)
+  expect("the panel shows the length" contains?(texts(let-go) "length 50") true)
+  expect("the overlay too" contains?(texts(let-go) "50") true)
+  expect("no selection" let-go.sel nil)
+  )
