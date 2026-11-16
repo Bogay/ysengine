@@ -651,8 +651,8 @@ defn ed-physics-edits(s ui in lay):
 
 # What a handle at q (in the collider's frame) makes of the body.
 defn ed-ph-handle-kvs(s b kind q):
-  half =: if(s.snap 4 nil)
-  grid =: if(s.snap 8 nil)
+  grid =: ed-grid(s)
+  half =: when(grid if(even?(grid) quot(grid 2) (grid / 2.0)))
   cond:
     (kind == "radius"): hash-map("radius" max(1 ed-snap(half ed-ph-len(q))))
     (kind == "height"): hash-map("height" max((2 * ed-ph-num(b "radius" 8)) (2 * ed-snap(half abs(q.1)))))
