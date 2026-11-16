@@ -29,7 +29,26 @@ What is left:
   libys has no other entry point (`load_ys_to_json` and the `ys_evaluate` behind it
   both compile), so this is the floor for one tick on desktop.
 - **The view** still crosses as JSON every tick: about 1.5 ms per 250 draw
-  commands on top of building them.
+  commands on top of building them. Building a map per shape costs more than
+  sending it, so many shapes of one kind belong in one batch command (below).
+
+### Batch commands for many shapes
+
+`rects: [x y w h x y w h ...]` and `circles: [x y r ...]` draw many shapes in
+one command, with one `color` or a `colors` list (one per shape). A game builds
+one flat vector of numbers instead of a map per shape, and the engine gets one
+command instead of hundreds. The swarm probe (1000 moving entities, one 4x4 rect
+each, 4-core cloud box, median per tick):
+
+| view | desktop (libys) | browser (ys.wasm, Chromium) |
+|---|---|---|
+| a map per rect: `mapv(fn([e] {"rect" [e.x e.y 4 4] "color" "red"}) s.ents)` | 14.3 ms | 57 ms |
+| one batch: `vector({"rects" vec(mapcat(fn([e] [e.x e.y 4 4]) s.ents)) "color" "red"})` | 10.9 ms | 42 ms |
+| no view at all (the floor for this update) | 9.7 ms | 29 ms |
+
+The batch cuts the view part by about 75% on desktop and about half in the
+browser. `particle-view` draws one batch per emitter; there the per-particle
+color and size math costs more than the maps did, so sparks gains only 5-10%.
 
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).

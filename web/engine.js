@@ -135,6 +135,26 @@ export function cssColor(v, fallback = 'white') {
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
 }
 
+/** A batch command's flat numbers (`rects`, `circles`), checked as src/draw.rs does. */
+export function batchNums(a, per, what) {
+  if (!Array.isArray(a)) throw new Error(`${what} needs a flat list of numbers`);
+  if (a.length % per) throw new Error(`${what} needs ${per} numbers per item, got ${a.length} numbers`);
+  for (const x of a) if (typeof x !== 'number') throw new Error(`${what}: ${JSON.stringify(x)} is not a number`);
+  return a;
+}
+
+/** A batch command's `colors` as CSS colors, one per item, or null to use `color`. */
+export function batchColors(cmd, n, what) {
+  if (cmd.colors == null) return null;
+  if (!Array.isArray(cmd.colors)) throw new Error(`${what}: colors needs a list`);
+  if (cmd.colors.length !== n) throw new Error(`${what}: ${n} items but ${cmd.colors.length} colors`);
+  return cmd.colors.map((c) => {
+    const css = cssColor(c, null);
+    if (css == null) throw new Error(`${what}: bad color ${JSON.stringify(c)}`);
+    return css;
+  });
+}
+
 // Physics (src/physics compiled to wasm by scripts/build-web-physics.sh),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
@@ -1488,6 +1508,26 @@ export class Game {
       const [x, y, w, h] = cmd.rect;
       rotate(x, y, w, h);
       fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
+    } else if (cmd.rects || cmd.circles) {
+      // Batches, as src/draw.rs: [x y w h ...] or [x y r ...], each item in
+      // its own `colors` entry if given.
+      const rects = !!cmd.rects;
+      const per = rects ? 4 : 3;
+      const a = batchNums(rects ? cmd.rects : cmd.circles, per, rects ? 'rects' : 'circles');
+      const colors = batchColors(cmd, a.length / per, rects ? 'rects' : 'circles');
+      for (let i = 0; i < a.length; i += per) {
+        if (colors) ctx.fillStyle = ctx.strokeStyle = colors[i / per];
+        if (rects) {
+          const [x, y, w, h] = [a[i], a[i + 1], a[i + 2], a[i + 3]];
+          if (cmd.rot) { ctx.save(); rotate(x, y, w, h); }
+          fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
+          if (cmd.rot) ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.arc(a[i], a[i + 1], a[i + 2], 0, Math.PI * 2);
+          fill ? ctx.fill() : ctx.stroke();
+        }
+      }
     } else if (cmd.circle) {
       const [x, y, r] = cmd.circle;
       ctx.beginPath();
@@ -1739,6 +1779,27 @@ export class Game {
       const [x, y, w, h] = cmd.rect;
       const pts = pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot);
       return (fill ? pts : outline(pts, lw)).map(ap);
+    }
+    if (cmd.rects) {
+      const a = cmd.rects;
+      const out = [];
+      for (let i = 0; i + 3 < a.length; i += 4) {
+        const pts = pivoted([a[i] + a[i + 2] / 2, a[i + 1] + a[i + 3] / 2], [a[i + 2], a[i + 3]], [0.5, 0.5], rot);
+        out.push(...(fill ? pts : outline(pts, lw)).map(ap));
+      }
+      return out;
+    }
+    if (cmd.circles) {
+      const a = cmd.circles;
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      const out = [];
+      for (let j = 0; j + 2 < a.length; j += 3) {
+        const [x, y, r] = [a[j], a[j + 1], a[j + 2]];
+        const n = Math.min(64, Math.max(12, Math.trunc(r * k * 0.8)));
+        const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
+        out.push(...(fill ? pts : outline(pts, lw)).map(ap));
+      }
+      return out;
     }
     if (cmd.circle) {
       const [x, y, r] = cmd.circle;
