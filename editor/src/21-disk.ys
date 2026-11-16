@@ -67,12 +67,16 @@ defn ed-take-disk(s theirs):
       s =: if((r.0 == theirs) assoc(s "hist" undo-mark-saved(s.hist)) s)
       if empty?(r.1):
         then: assoc(s "msg" str("merged the changes on disk into " s.scene))
-        else: merge(s {"scene-op" hash-map("op" "conflict" "theirs" theirs "paths" r.1) "msg" str("changed here and on disk - kept yours for " clojure::string/join(", " r.1))})
+        else: merge(s {"scene-op" hash-map("op" "conflict" "base" base "theirs" theirs "paths" r.1) "msg" str("changed here and on disk - kept yours for " clojure::string/join(", " r.1))})
 
-# Mine / Disk after a conflict.
-defn ed-use-disk(s theirs):
-  s =: ed-disk-step(s theirs "Use the file on disk")
-  =>: ed-keep-sel(merge(s {"hist" undo-mark-saved(s.hist) "disk" theirs "scene-op" nil "msg" str("took " s.scene " from disk")}))
+# Mine / Disk after a conflict. Disk takes the file's side of what clashed
+# (merging again from the old base, so other changes here stay).
+defn ed-use-disk(s op):
+  theirs =: get(op "theirs")
+  doc =: ed-merge3(get(op "base") ed-doc(s) theirs "" "theirs").0
+  s =: ed-disk-step(s doc "Use the file on disk")
+  s =: if((doc == theirs) assoc(s "hist" undo-mark-saved(s.hist)) s)
+  =>: ed-keep-sel(merge(s {"disk" theirs "scene-op" nil "msg" str("took the file's version of " clojure::string/join(", " get(op "paths")))}))
 
 defn ed-on-disk-scene(s in):
   err =: fs-error(in "disk-scene")

@@ -5,8 +5,9 @@
 # editor last read or wrote it, mine the scene in the editor, theirs the
 # file now. Maps merge key by key, lists of maps with ids (entities) item by
 # item, and anything else is taken whole from the side that changed it.
-# Where both sides changed the same thing differently, mine wins and the
-# path is reported as a conflict ("entities/coin/pos").
+# Where both sides changed the same thing differently, mine wins (theirs
+# with win="theirs") and the path is reported as a conflict
+# ("entities/coin/pos").
 
 # A key or an entity that isn't there (nil is a value: a null in a scene
 # drops a prefab's key).
@@ -17,45 +18,45 @@ defn ed-id-list?(v): vector?(v) && every?(\(map?(_) && contains?(_ "id")) v)
 defn ed-sub(path k): if(blank?(path) str(k) str(path "/" k))
 
 # Returns [merged conflicts].
-defn ed-merge3(base mine theirs path=""):
+defn ed-merge3(base mine theirs path="" win="mine"):
   cond:
     (mine == theirs): vector(mine [])
     (theirs == base): vector(mine [])
     (mine == base): vector(theirs [])
-    (map?(mine) && map?(theirs)): ed-merge-maps(if(map?(base) base {}) mine theirs path)
-    (ed-id-list?(mine) && ed-id-list?(theirs)): ed-merge-ids(if(ed-id-list?(base) base []) mine theirs path)
-    else: vector(mine vector(path))
+    (map?(mine) && map?(theirs)): ed-merge-maps(if(map?(base) base {}) mine theirs path win)
+    (ed-id-list?(mine) && ed-id-list?(theirs)): ed-merge-ids(if(ed-id-list?(base) base []) mine theirs path win)
+    else: vector(if((win == "theirs") theirs mine) vector(path))
 
-defn ed-merge-key(base mine theirs path acc k):
-  r =: ed-merge3(get(base k ED-NONE) get(mine k ED-NONE) get(theirs k ED-NONE) ed-sub(path k))
+defn ed-merge-key(base mine theirs path win acc k):
+  r =: ed-merge3(get(base k ED-NONE) get(mine k ED-NONE) get(theirs k ED-NONE) ed-sub(path k) win)
   m =: if((r.0 == ED-NONE) dissoc(acc.0 k) assoc(acc.0 k r.0))
   =>: vector(m vec(concat(acc.1 r.1)))
 
-defn ed-merge-maps(base mine theirs path):
+defn ed-merge-maps(base mine theirs path win):
   ks =: distinct(concat(keys(base) keys(mine) keys(theirs)))
-  =>: reduce(partial(ed-merge-key base mine theirs path) vector({} []) ks)
+  =>: reduce(partial(ed-merge-key base mine theirs path win) vector({} []) ks)
 
 defn ed-by-id(v): into({} map(\(vector(get(_ "id") _)) v))
 
 # Mine's items in mine's order (an item they deleted goes, unless changed
 # here), then the ones only they have (unless deleted here).
-defn ed-merge-ids(base mine theirs path):
+defn ed-merge-ids(base mine theirs path win):
   b =: ed-by-id(base)
   m =: ed-by-id(mine)
   t =: ed-by-id(theirs)
-  r =: reduce(partial(ed-merge-mine b t path) vector([] []) mine)
-  =>: reduce(partial(ed-merge-theirs b m path) r theirs)
+  r =: reduce(partial(ed-merge-mine b t path win) vector([] []) mine)
+  =>: reduce(partial(ed-merge-theirs b m path win) r theirs)
 
 defn ed-merge-put(acc r):
   items =: if((r.0 == ED-NONE) acc.0 conj(acc.0 r.0))
   =>: vector(items vec(concat(acc.1 r.1)))
 
-defn ed-merge-mine(b t path acc e):
+defn ed-merge-mine(b t path win acc e):
   id =: get(e "id")
-  =>: ed-merge-put(acc ed-merge3(get(b id ED-NONE) e get(t id ED-NONE) ed-sub(path id)))
+  =>: ed-merge-put(acc ed-merge3(get(b id ED-NONE) e get(t id ED-NONE) ed-sub(path id) win))
 
-defn ed-merge-theirs(b m path acc e):
+defn ed-merge-theirs(b m path win acc e):
   id =: get(e "id")
   if contains?(m id):
     then: acc
-    else: ed-merge-put(acc ed-merge3(get(b id ED-NONE) ED-NONE e ed-sub(path id)))
+    else: ed-merge-put(acc ed-merge3(get(b id ED-NONE) ED-NONE e ed-sub(path id) win))

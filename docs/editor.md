@@ -233,7 +233,7 @@ picks the change up within about a second:
 - **The same thing changed on both sides** (both moved `coin`): the
   editor's change stays, the status bar names it (`entities/coin/pos`), and
   the Scenes panel asks **Mine** (keep it; Save writes it) or **Disk** (take
-  the file's version).
+  the file's version of what clashed; other changes here stay).
 - **Save** reads the file first, and merges in the same way if it changed
   since the editor last read or wrote it, so a change made a moment before
   isn't lost. On a clash it doesn't write until you pick Mine or Disk. If the

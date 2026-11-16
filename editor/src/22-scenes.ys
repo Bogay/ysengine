@@ -234,7 +234,7 @@ defn ed-scene-commands(s ui in):
       =>: vector(assoc(r.0 "after-save" op) r.1)
     ((kind == "switch") && ui-clicked?(ui "scene-discard")): ed-switch-to(s op)
     ((kind == "conflict") && ui-clicked?(ui "scene-mine")): vector(merge(s {"scene-op" nil "msg" "kept your changes - Save writes them"}) [])
-    ((kind == "conflict") && ui-clicked?(ui "scene-disk")): vector(ed-use-disk(s get(op "theirs")) [])
+    ((kind == "conflict") && ui-clicked?(ui "scene-disk")): vector(ed-use-disk(s op) [])
     else: vector(s [])
 
 # Saved before a switch: now open the other scene.
