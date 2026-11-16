@@ -121,6 +121,11 @@ defn view(s): scene-draw(s)
   `tilemap-path` with the layer's `size` (they assume the layer's `x`/`y` are 0).
 - **Determinism.** Everything is pure and runs in file order, so spawns and
   edits give the same effects on every machine and in replays.
+- **Format.** A file may start with `format: 1` (none means 1). The engine
+  refuses a newer one by name before `init`; `scene-format` is the newest it
+  reads, and `scene-format-error(name doc)` gives nil or the reason, for tools
+  that open scene files themselves (the editor does). See
+  [docs/stability.md](../stability.md#file-formats).
 
 ### Live edits
 
