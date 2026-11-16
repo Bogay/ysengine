@@ -464,6 +464,10 @@ struct App {
     fatal: Option<anyhow::Error>,
     /// `GAY_ENGINE_CRASH_TEST`: panic at this tick, to try the crash screen.
     crash_test: Option<u64>,
+    /// Frames of the crash screen still to draw: a few, not one, since a
+    /// frame can fail to show (no texture, or a driver that shows frames
+    /// late); after them it is drawn when the window asks.
+    crash_frames: u8,
 }
 
 impl App {
@@ -983,6 +987,7 @@ impl App {
         let msg = crash::payload_text(&*payload);
         let log = crash::last().map(|(_, p)| p);
         self.crashed = Some(crash::screen_text(&msg, log.as_deref()));
+        self.crash_frames = 5;
         self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));
         self.audio = Audio::silent();
         match &self.win {
@@ -1009,7 +1014,10 @@ impl App {
                     w.window.request_redraw();
                 }
             }
-            WindowEvent::RedrawRequested => self.draw_crash_screen(),
+            WindowEvent::RedrawRequested => {
+                self.crash_frames = self.crash_frames.saturating_sub(1);
+                self.draw_crash_screen();
+            }
             _ => {}
         }
     }
@@ -1160,9 +1168,12 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
-        // The crash screen is drawn when the window asks (resize, expose).
-        if let (Some(w), None) = (&self.win, &self.crashed) {
-            w.window.request_redraw();
+        // After its first few frames, the crash screen is drawn when the
+        // window asks (resize, expose).
+        if let Some(w) = &self.win {
+            if self.crashed.is_none() || self.crash_frames > 0 {
+                w.window.request_redraw();
+            }
         }
     }
 }
@@ -1501,6 +1512,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         crashed: None,
         fatal: None,
         crash_test: crash::test_panic_tick(),
+        crash_frames: 0,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);

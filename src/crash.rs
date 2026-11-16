@@ -139,8 +139,8 @@ pub fn test_panic_tick() -> Option<u64> {
 pub fn screen_text(msg: &str, log: Option<&Path>) -> String {
     let mut t = format!("[crash] Something went wrong inside the engine, so the game stopped.\n\n{}\n\n", first_lines(msg, 6));
     match log {
-        Some(p) => t += &format!("The details are in {}\n", p.display()),
-        None => t += "No crash log could be written.\n",
+        Some(p) => t += &format!("The details are in {}\n\n", p.display()),
+        None => t += "No crash log could be written.\n\n",
     }
     t + "Press Esc or close the window to quit."
 }
@@ -152,7 +152,7 @@ pub fn player_error_text(err: &str, log: Option<&Path>) -> String {
     let err = err.split("GLJ Stack:").next().unwrap_or(err);
     let mut t = format!("[stopped] The game hit an error and can't go on.\n\n{}\n\n", first_lines(err, 6));
     if let Some(p) = log {
-        t += &format!("The details are in {}\nSending that file to the game's maker helps them fix it.\n", p.display());
+        t += &format!("The details are in {}\nSending that file to the game's maker helps them fix it.\n\n", p.display());
     }
     t + "Press Esc or close the window to quit."
 }
