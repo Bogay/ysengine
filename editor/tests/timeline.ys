@@ -1,0 +1,130 @@
+!ys-0
+# The Timeline panel (src/45-timeline.ys): clips from animations/, the
+# preview, keys, recording, saving and undo.
+
+tl-doc =::
+  entities:
+  - {id: coin, pos: [100, 50], anim: {clip: bob}, look: {rect: [10, 10], color: '#ffd23f'}}
+  - {id: box, pos: [200, 80], look: {rect: [20, 20]}}
+
+tl-bob =::
+  length: 2
+  loop: true
+  tracks:
+  - path: pos
+    add: true
+    keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, -20]}]
+
+tl-walk =:: {frames: [a, b], fps: 8}
+
+tl-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, tl-list: {entries: [{name: bob.yaml, dir: false, size: 10}, {name: walk.yaml, dir: false, size: 10}]}}}
+
+tl-s0 =: test-update(test-init(1) tl-listed)
+tl-s1 =: test-step(test-step(tl-s0.0 {"fs" {"open" {"data" tl-doc}}}) {"fs" {"tl:bob" {"data" tl-bob} "tl:walk" {"data" tl-walk}}})
+tl-reads =: vec(filter(\(clojure::string/starts-with?(str(get(_ "id")) "tl:")) tl-s0.1))
+
+# Selecting the coin (it plays bob) opens the panel on bob.
+tl-sel =: test-step(assoc(tl-s1 "sel" "coin") {})
+tl-lay =: ed-lay(tl-sel)
+# Scrub: the playhead at 1 s, the coin is previewed paused there.
+tl-at1 =: ed-tl-merge(tl-sel {"t" 1})
+tl-shown =: ed-shown(tl-at1)
+tl-sync =: ed-sync(tl-at1 ed-shown(tl-sel))
+# The selection box is where the coin is drawn: 20 up at 1 s.
+tl-box =: ed-box-of(ed-box-points(tl-at1 ed-entity("level" ed-doc(tl-at1) "coin")))
+# Not previewed (another one selected), it is drawn at its own anim t (0).
+tl-box0 =: ed-box-of(ed-box-points(assoc(tl-at1 "sel" "box") ed-entity("level" ed-doc(tl-at1) "coin")))
+
+# Pure edits.
+tl-k1 =: ed-tl-set-key(tl-bob "scale" 0.5 2)
+tl-k2 =: ed-tl-set-key(tl-k1 "scale" 0.5 3)
+tl-k3 =: ed-tl-set-key(tl-k2 "scale" 0.25 1)
+tl-u1 =: ed-tl-unkey(tl-k3 1 0)
+tl-u2 =: ed-tl-unkey(tl-u1 1 0)
+tl-sorted =: ed-tl-sort-keys(ed-tl-key-t(tl-bob 0 0 1.5) 0 0)
+
+# Recording: Rec on at 1 s, an inspector-like edit moves the box. The scene
+# keeps the box where it was; bob gets a key; the box plays bob.
+tl-rec =: ed-tl-merge(assoc(tl-at1 "sel" "box") {"rec" true})
+tl-h0 =: tl-rec.hist
+tl-moved =: ed-edit(tl-rec ed-set("level" ed-doc(tl-rec) "box" "pos" [230 60]) "Move box" "move:box")
+tl-recd =: ed-tl-record(tl-moved tl-h0)
+tl-box-e =: ed-entity("level" ed-doc(tl-recd) "box")
+tl-bob2 =: ed-tl-draft(tl-recd "bob")
+# bob's pos track adds: the key is the move less the box's own pos.
+tl-pos-key =: first(filter(\(get(_ "t") == 1) get(first(get(tl-bob2 "tracks")) "keys")))
+# A rot change makes a new track (replacing).
+tl-turned =: ed-tl-record(ed-edit(tl-recd ed-set("level" ed-doc(tl-recd) "box" "rot" 0.5) "Turn box" "rot:box") tl-recd.hist)
+tl-rot =: first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tl-turned "bob") "tracks")))
+# The inspector shows the box posed while recording.
+tl-insp =: ed-tl-insp-entity(tl-turned ed-entity("level" ed-doc(tl-turned) "box"))
+# ctrl+z takes the last key back (the clip's history), not the scene's.
+tl-undone =: test-step(tl-turned {"pressed" ["z"] "keys" ["ctrl"]})
+# Without Rec, a move is a move.
+tl-norec =: ed-tl-record(ed-edit(tl-at1 ed-set("level" ed-doc(tl-at1) "box" "pos" [5 5]) "Move box" nil) tl-at1.hist)
+
+# Save writes the YAML; the answer makes it clean.
+tl-save =: ed-tl-save(tl-recd "bob")
+tl-saved =: test-step(tl-save.0 {"fs" {"tl-save" {"ok" true}}})
+# New and duplicate.
+tl-new =: ed-tl-new(tl-sel ED-TL-NEW "clip")
+tl-dup =: ed-tl-new(tl-new "x" "clip")
+# Rename an unsaved clip; the scene's anims follow a rename.
+tl-ren =: ed-tl-rename(tl-new "fade")
+tl-ren-bob =: ed-tl-rename(tl-sel "hover")
+# Events: + Event at the playhead, then they sort by time.
+tl-ev =: ed-tl-add-event(ed-tl-merge(tl-sel {"t" 1.5}))
+tl-ev2 =: ed-tl-add-event(ed-tl-merge(tl-ev {"t" 0.5}))
+# Play: the playhead runs with dt and loops; the tick rate goes to 60.
+tl-play =: test-update(ed-tl-play(tl-at1 true) {"dt" 0.05})
+tl-play2 =: test-update(ed-tl-merge(tl-play.0 {"t" 1.98}) {"dt" 0.05})
+# Unsaved clips are listed for the close dialog.
+tl-unsaved =: ed-unsaved(tl-new)
+# The panel draws the track and events rows.
+tl-texts =: set(keep(\(get(_ "text")) ui-view(tl-sel.ui)))
+
+=>: check(
+  expect("init-like listing reads each clip" mapv(\(get(_ "path")) tl-reads) ["animations/bob.yaml" "animations/walk.yaml"])
+  expect("frame clips are not timeline clips" ed-tl-names(tl-s1) ["bob"])
+  expect("not open before" boolean(get(ed-tl(tl-s1) "open")) false)
+  expect("selecting a playing entity opens the panel" get(ed-tl(tl-sel) "open") true)
+  expect("on its clip" get(ed-tl(tl-sel) "clip") "bob")
+  expect("the panel takes the bottom of the view" get(tl-lay "tl") vector(tl-lay.view.0 (tl-lay.view.1 + tl-lay.view.3) tl-lay.view.2 ED-TL-H))
+  expect("the preview pauses the coin at the playhead" get(ed-entity("level" tl-shown.0 "coin") "anim") {"clip" "bob" "t" 1 "paused" true})
+  expect("the scene itself is unchanged" get(ed-entity("level" ed-doc(tl-at1) "coin") "anim") {"clip" "bob"})
+  expect("scrubbing restarts the game with the preview" get-in(first(tl-sync) ["scenes" "level" "entities" 0 "anim" "t"]) 1)
+  expect("the box follows the pose" tl-box [95.0 25.0 105.0 35.0])
+  expect("others are posed at their own t" tl-box0 [95.0 45.0 105.0 55.0])
+  expect("a key makes a track" get(last(get(tl-k1 "tracks")) "keys") [{"t" 0.5 "v" 2}])
+  expect("a key at the same t is updated" get(last(get(tl-k2 "tracks")) "keys") [{"t" 0.5 "v" 3}])
+  expect("keys stay in time order" mapv(\(get(_ "t")) get(last(get(tl-k3 "tracks")) "keys")) [0.25 0.5])
+  expect("unkey drops a key" count(get(last(get(tl-u1 "tracks")) "keys")) 1)
+  expect("and the track with its last key" count(get(tl-u2 "tracks")) 1)
+  expect("sorting keeps track of the moved key" [mapv(\(get(_ "t")) get(first(get(tl-sorted.0 "tracks")) "keys")) tl-sorted.1] [[1 1.5] 1])
+  expect("recording leaves the scene's pos" get(tl-box-e "pos") [200 80])
+  expect("and makes the box play the clip" get(tl-box-e "anim") {"clip" "bob"})
+  expect("the key adds to the own pos" tl-pos-key {"t" 1 "v" [30 -20]})
+  expect("a new track replaces" get(tl-rot "keys") [{"t" 1 "v" 0.5}])
+  expect("rot stays as placed in the scene" get(ed-entity("level" ed-doc(tl-turned) "box") "rot") nil)
+  expect("the inspector shows the posed entity" [get(tl-insp "pos") get(tl-insp "rot")] [[230 60] 0.5])
+  expect("ctrl+z takes the last key back" boolean(first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tl-undone "bob") "tracks")))) false)
+  expect("but not the move key" tl-pos-key first(filter(\(get(_ "t") == 1) get(first(get(ed-tl-draft(tl-undone "bob") "tracks")) "keys"))))
+  expect("without Rec a move is a move" get(ed-entity("level" ed-doc(tl-norec) "box") "pos") [5 5])
+  expect("dirty after recording" ed-tl-dirty?(tl-recd "bob") true)
+  expect("save writes the clip" mapv(\(get(_ "path")) tl-save.1) ["animations/bob.yaml"])
+  expect("as yaml" boolean(get(first(tl-save.1) "yaml")) true)
+  expect("clean once saved" ed-tl-dirty?(tl-saved "bob") false)
+  expect("new names a fresh clip" get(ed-tl(tl-new) "clip") "clip")
+  expect("a new clip is unsaved" ed-tl-dirty?(tl-new "clip") true)
+  expect("duplicate numbers the name" get(ed-tl(tl-dup) "clip") "clip2")
+  expect("rename an unsaved clip, no file to move" [get(ed-tl(tl-ren.0) "clip") tl-ren.1 ed-tl-names(tl-ren.0)] ["fade" [] ["bob" "fade"]])
+  expect("rename moves the file" tl-ren-bob.1 [{"fs" "rename" "id" "tl-rename" "path" "animations/bob.yaml" "to" "animations/hover.yaml"}])
+  expect("and the anims that play it" get(ed-entity("level" ed-doc(tl-ren-bob.0) "coin") "anim") {"clip" "hover"})
+  expect("a bad name is refused" ed-tl-name-error(tl-sel "a b") "use letters, digits, - and _")
+  expect("events sort by time" mapv(\(get(_ "t")) get(ed-tl-draft(tl-ev2 "bob") "events")) [0.5 1.5])
+  expect("the new event is selected" get(ed-tl(tl-ev2) "ksel") {"kind" "event" "event" 0})
+  expect("play runs the playhead" get(ed-tl(tl-play.0) "t") 1.05)
+  expect("at 60 ticks a second" boolean(some(\(_ == {"tick-rate" 60}) tl-play.1)) true)
+  expect("a looping clip wraps" get(ed-tl(tl-play2.0) "t") 0.03)
+  expect("unsaved clips ask before closing" tl-unsaved ["animations/clip.yaml"])
+  expect("the panel shows the rows" every?(\(contains?(tl-texts _)) ["events" "pos (+)" "Timeline" "0 s"]) true))

@@ -1,0 +1,814 @@
+!ys-0
+
+# The Timeline panel: author timeline clips (animations/<name>.yaml with
+# "tracks", docs/prelude/timeline.md) along the bottom of the view. The
+# toolbar's Timeline toggle shows it, and selecting an entity whose anim
+# plays a timeline clip opens it on that clip.
+#
+# - The clip picker (New, Duplicate, a name field that renames on enter),
+#   Save and Revert, the clip's length and loop.
+# - One row per track and an events row, keys drawn as diamonds, a ruler
+#   and a playhead. Click or drag the ruler (or empty space in the rows) to
+#   scrub; Play runs the playhead in real time.
+# - Click a key to select it; drag it in time (shift snaps to 0.1 s); give
+#   it an ease or delete it. Click a track's name to select the track (its
+#   add toggle, or delete it). + Event adds an event at the playhead.
+# - Rec: with the playhead at t, moving the selected entity in the view (or
+#   with the arrows) or changing a field in the inspector adds or updates a
+#   key at t on that path (a track is made when needed) instead of changing
+#   the scene. The inspector shows the entity as posed at t. The entity gets
+#   anim {clip} if it played another clip or none.
+#
+# The selected entity previews the clip at the playhead: the hosted game is
+# sent the scene with that entity's anim set to {clip, t, paused: true}
+# (ed-shown), so the scene itself is not changed by scrubbing. Edited clips
+# go to the game as "animations" overrides, like unsaved scenes do.
+#
+# Clip edits have their own undo history per clip (s.tl.hists); ctrl+z
+# takes back the last timeline edit when that was the last edit made.
+#
+# State (s.tl): open, clip (the name shown), t (the playhead), playing,
+# ticking (the tick rate is 60 for Play), rec, clips (timeline clips as on
+# disk), hists ({name undo history} of clips edited here), ksel (the
+# selected key {"kind" "key" "track" "key"}, event {"kind" "event" "event"}
+# or track {"kind" "track" "track"}), drag (the mouse in the rows), scroll
+# (rows scrolled), name-draft, follow (the selection last seen), last (the
+# last edit was the timeline's), saving ([name clip]).
+
+ED-TL-H =: 214
+ED-TL-LABELW =: 130
+ED-TL-ROWH =: 20
+ED-TL-RULER =: 18
+ED-TL-TOP =: 66
+ED-TL-SNAP =: 0.1
+ED-TL-NEW =:: {length: 2, loop: true, tracks: [], events: []}
+ED-TL-KEY =: '#8fb6ff'
+ED-TL-EVENT =: '#ffb35a'
+ED-TL-HEAD =: '#ff5a5a'
+
+defn ed-tl(s): get(s "tl") || {}
+
+defn ed-tl-merge(s m): assoc(s "tl" merge(ed-tl(s) m))
+
+# ---- clips
+
+# The clip called name as edited here, else as on disk (nil: no such clip).
+defn ed-tl-draft(s name):
+  h =: get-in(s ["tl" "hists" name])
+  if h: undo-doc(h) get-in(s ["tl" "clips" name])
+
+defn ed-tl-names(s):
+  tl =: ed-tl(s)
+  vec: sort(distinct(concat(keys(get(tl "clips" {})) keys(get(tl "hists" {})))))
+
+# Changed here and not saved (a clip not on disk yet counts).
+defn ed-tl-dirty?(s name):
+  h =: get-in(s ["tl" "hists" name])
+  boolean: h && (undo-dirty?(h) || not(contains?(get-in(s ["tl" "clips"] {}) name)))
+
+defn ed-tl-dirty-names(s): vec(filter(\(ed-tl-dirty?(s _)) ed-tl-names(s)))
+
+defn ed-tl-path(name): str("animations/" name ".yaml")
+
+# The clips edited here, {name clip}, for the hosted game.
+defn ed-tl-drafts(s):
+  into: hash-map() map(\(vector(key(_) undo-doc(val(_)))) get-in(s ["tl" "hists"] {}))
+
+# Make clip the clip called name, as one undo step (steps with the same
+# merge key join until the mouse is let go).
+defn ed-tl-put(s name clip label merge-key):
+  h0 =: get-in(s ["tl" "hists" name])
+  base =: get-in(s ["tl" "clips" name])
+  h =: h0 || undo-new(base || clip)
+  h =: undo-do(h clip label if(merge-key {"merge" merge-key} {}))
+  =>: assoc-in(ed-tl-merge(s {"last" true}) ["tl" "hists" name] h)
+
+# Change the clip shown with f(clip).
+defn ed-tl-edit(s f label merge-key):
+  name =: get(ed-tl(s) "clip")
+  clip =: name && ed-tl-draft(s name)
+  if clip: ed-tl-put(s name f(clip) label merge-key) s
+
+defn ed-tl-fresh(s base):
+  used =: set(ed-tl-names(s))
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+# A timeline clip's own name for the entity's anim, if it has one.
+defn ed-anim-clip(e):
+  a =: get(e "anim")
+  when map?(a): get(a "clip") || get(a "name")
+
+defn ed-tl-clip-of(s name):
+  c =: name && ed-tl-draft(s name)
+  when tl-clip?(c): c
+
+# ---- the entity the panel previews and records on
+
+# The selected entity, while the panel is open on a clip and not playing.
+defn ed-tl-target(s):
+  tl =: ed-tl(s)
+  id =: s.sel
+  when (get(tl "open") && get(tl "clip") && id && s.hist && (s.mode != "play") && ed-entity(s.scene ed-doc(s) id)): id
+
+# Entity e as drawn: posed by its timeline clip at its anim's t, or by the
+# panel's clip at the playhead for the entity the panel previews. A clip
+# with something wrong in it leaves e as placed.
+defn ed-posed(s e):
+  tl =: ed-tl(s)
+  prev =: (get(e "id") == ed-tl-target(s))
+  name =: if(prev get(tl "clip") ed-anim-clip(e))
+  clip =: ed-tl-clip-of(s name)
+  t =: if(prev get(tl "t" 0) get(get(e "anim") "t" 0))
+  if (clip && number?(t) && empty?(tl-check(clip))): tl-apply(e clip t) e
+
+# What the hosted game is sent: [scene-doc {name clip}]. The previewed
+# entity's anim holds the playhead.
+defn ed-shown(s):
+  doc =: ed-doc(s)
+  id =: ed-tl-target(s)
+  tl =: ed-tl(s)
+  pose =: \(assoc(_ "anim" merge(dissoc(get(_ "anim") "name") hash-map("clip" get(tl "clip") "t" get(tl "t" 0) "paused" true))))
+  =>: vector(if((doc && id) ed-change(s.scene doc id pose) doc) ed-tl-drafts(s))
+
+# The host-restart options that show the scene being edited.
+defn ed-host-opts(s):
+  sh =: ed-shown(s)
+  if sh.0:
+    then: hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1)
+    else: hash-map("animations" sh.1)
+
+# ---- the panel's place: a strip across the bottom of the view
+
+defn ed-tl-layout(s lay):
+  r =: lay.view
+  if (get(ed-tl(s) "open") && (r.3 > (ED-TL-H + 120))):
+    then: merge(lay hash-map("view" vector(r.0 r.1 r.2 (r.3 - ED-TL-H)) "tl" vector(r.0 ((r.1 + r.3) - ED-TL-H) r.2 ED-TL-H)))
+    else: lay
+
+# The rows: [x y w h] under the two rows of buttons.
+defn ed-tl-area(r): vector(r.0 (r.1 + ED-TL-TOP) r.2 ((r.3 - ED-TL-TOP) - 4))
+
+# Where time goes across the rows: [x0 width].
+defn ed-tl-span(r):
+  x0 =: (r.0 + ED-TL-LABELW) + 8
+  =>: vector(x0 max(40 ((r.2 - ED-TL-LABELW) - 22)))
+
+defn ed-tl-len(clip):
+  l =: tl-length(clip)
+  if (number?(l) && (l > 0)): l 1
+
+defn ed-tl-x(r clip t):
+  sp =: ed-tl-span(r)
+  =>: sp.0 + ((t / ed-tl-len(clip)) * sp.1)
+
+defn ed-tl-t-at(r clip x):
+  sp =: ed-tl-span(r)
+  =>: clamp((((x - sp.0) / sp.1) * ed-tl-len(clip)) 0 ed-tl-len(clip))
+
+# How many rows fit, and the first one shown.
+defn ed-tl-fit(r): max(1 quot(int(((ed-tl-area(r).3 - ED-TL-RULER) - 2)) ED-TL-ROWH))
+
+defn ed-tl-row-y(r i scroll):
+  a =: ed-tl-area(r)
+  =>: (a.1 + ED-TL-RULER) + ((i - scroll) * ED-TL-ROWH)
+
+defn ed-tl-tracks(clip): vec(get(clip "tracks" []))
+defn ed-tl-events(clip): vec(get(clip "events" []))
+
+# ---- numbers
+
+# t (or a value) to 3 decimals, whole numbers as integers.
+defn ed-tl-num(v):
+  if number?(v):
+    then:
+      n =: clojure::math/round(double((v * 1000)))
+      if zero?(rem(n 1000)):
+        then: quot(n 1000)
+        else: n / 1000.0
+    else: v
+
+defn ed-tl-tidy(v):
+  cond:
+    number?(v): ed-tl-num(v)
+    (sequential?(v) && every?(number? v)): mapv(ed-tl-num v)
+    else: v
+
+defn ed-tl-text(v):
+  cond:
+    number?(v): str(ed-tl-num(v))
+    (sequential?(v) && every?(number? v)): str("[" clojure::string/join(", " map(ed-tl-num v)) "]")
+    else: str(v)
+
+# ---- pure edits on a clip
+
+defn ed-tl-track-index(clip path):
+  first: keep-indexed(\(when((get(_2 "path") == path) _1)) ed-tl-tracks(clip))
+
+defn ed-tl-drop(v i): vec(concat(subvec(v 0 i) subvec(v (i + 1))))
+
+# Set the key at t on the track for path to v (a new track or key when
+# there is none at t).
+defn ed-tl-set-key(clip path t v):
+  tracks =: ed-tl-tracks(clip)
+  i =: ed-tl-track-index(clip path)
+  tr =: if(i nth(tracks i) hash-map("path" path "keys" vector()))
+  ks =: vec(get(tr "keys" []))
+  j =: first(keep-indexed(\(when((abs((get(_2 "t" 0) - t)) < 0.0005) _1)) ks))
+  ks =: if(j assoc-in(ks vector(j "v") v) vec(sort-by(\(get(_ "t" 0)) conj(ks hash-map("t" t "v" v)))))
+  tr =: assoc(tr "keys" ks)
+  =>: assoc(clip "tracks" if(i assoc(tracks i tr) conj(tracks tr)))
+
+# Drop key j of track i (and the track, once it has no keys).
+defn ed-tl-unkey(clip i j):
+  tracks =: ed-tl-tracks(clip)
+  ks =: ed-tl-drop(vec(get(nth(tracks i) "keys" [])) j)
+  =>: assoc(clip "tracks" if(empty?(ks) ed-tl-drop(tracks i) assoc-in(tracks vector(i "keys") ks)))
+
+defn ed-tl-key(clip i j): get-in(clip vector("tracks" i "keys" j))
+
+defn ed-tl-key-t(clip i j t): assoc-in(clip vector("tracks" i "keys" j "t") t)
+
+# Sort track i's keys by time; returns [clip j2], j2 being where key j went.
+defn ed-tl-sort-keys(clip i j):
+  ks =: vec(get-in(clip vector("tracks" i "keys")))
+  order =: vec(sort-by(\(get(nth(ks _) "t" 0)) range(count(ks))))
+  j2 =: first(keep-indexed(\(when((_2 == j) _1)) order))
+  =>: vector(assoc-in(clip vector("tracks" i "keys") mapv(\(nth(ks _)) order)) j2)
+
+defn ed-tl-sort-events(clip j):
+  evs =: ed-tl-events(clip)
+  order =: vec(sort-by(\(get(nth(evs _) "t" 0)) range(count(evs))))
+  j2 =: first(keep-indexed(\(when((_2 == j) _1)) order))
+  =>: vector(assoc(clip "events" mapv(\(nth(evs _)) order)) j2)
+
+# A key's ease: "linear" (no ease key) or a name.
+defn ed-tl-set-ease(clip i j ease):
+  k =: ed-tl-key(clip i j)
+  k2 =: if((ease == "linear") dissoc(k "ease") assoc(k "ease" ease))
+  =>: assoc-in(clip vector("tracks" i "keys" j) k2)
+
+defn ed-tl-eases(): vec(concat(["linear"] sort(remove(\(_ == "linear") keys(ease-curves))) ["step"]))
+
+# ---- recording
+
+ED-TL-BASE =:: {pos: [0, 0], rot: 0, scale: 1}
+
+defn ed-tl-ks(path): clojure::string/split(path /\./)
+
+# The animatable paths whose value changed from entity eb to ea (and is
+# still set): pos, rot, scale, look.<field>, props.<field>.
+defn ed-tl-changed-paths(eb ea):
+  roots =: filter(\(some?(get(ea _)) && (get(eb _) != get(ea _))) ["pos" "rot" "scale"])
+  =>: vec(concat(roots ed-tl-sub-paths("look" eb ea) ed-tl-sub-paths("props" eb ea)))
+
+defn ed-tl-sub-paths(root eb ea):
+  a =: get(ea root)
+  b =: get(eb root)
+  b =: if(map?(b) b {})
+  if map?(a):
+    then: vec(keep(\(when((some?(get(a _)) && (get(a _) != get(b _))) str(root "." _))) sort(keys(a))))
+    else: vector()
+
+defn ed-tl-minus(a b):
+  cond:
+    (number?(a) && number?(b)): a - b
+    (sequential?(a) && sequential?(b) && (count(a) == count(b))): mapv(- a b)
+    (sequential?(a) && number?(b)): mapv(\(_ - b) a)
+    else: a
+
+# The key path gets at t: the entity's new value, less its own (placed)
+# value on a track that adds.
+defn ed-tl-key-for(clip path t mb ea):
+  ks =: ed-tl-ks(path)
+  v =: get-in(ea ks)
+  i =: ed-tl-track-index(clip path)
+  add =: i && get(nth(ed-tl-tracks(clip) i) "add")
+  base =: get-in(mb ks)
+  base =: if(nil?(base) get(ED-TL-BASE path) base)
+  =>: ed-tl-set-key(clip path t ed-tl-tidy(if(add ed-tl-minus(v base) v)))
+
+defn ed-tl-restore(eb e path):
+  ks =: ed-tl-ks(path)
+  bv =: get-in(eb ks)
+  if nil?(bv): ed-dissoc-in(e ks) ed-assoc-in(e ks bv)
+
+# After this update's edits (h0: the history before them): with Rec on, a
+# change to the previewed entity's animatable fields becomes keys at the
+# playhead, and the scene keeps its values.
+defn ed-tl-record(s h0):
+  h1 =: s.hist
+  stepped =: boolean(h0 && h1 && (get(h1 "serial" 0) > get(h0 "serial" 0)))
+  s =: if(stepped ed-tl-merge(s {"last" false}) s)
+  id =: ed-tl-target(s)
+  if (stepped && id && get(ed-tl(s) "rec")): ed-tl-record-diff(s h0 id) s
+
+defn ed-tl-record-diff(s h0 id):
+  sc =: s.scene
+  name =: get(ed-tl(s) "clip")
+  before =: undo-doc(h0)
+  doc =: ed-doc(s)
+  eb =: ed-entity(sc before id)
+  ea =: ed-entity(sc doc id)
+  paths =: if((eb && ea) ed-tl-changed-paths(eb ea) [])
+  clip =: ed-tl-clip-of(s name)
+  if (seq(paths) && clip):
+    then:
+      t =: ed-tl-num(get(ed-tl(s) "t" 0))
+      mb =: ed-merged(get(s "prefabs" {}) eb)
+      clip2 =: reduce(\(ed-tl-key-for(_1 _2 t mb ea)) clip paths)
+      ea2 =: reduce(partial(ed-tl-restore eb) ea paths)
+      ea2 =: if((ed-anim-clip(ea2) == name) ea2 assoc(ea2 "anim" hash-map("clip" name)))
+      doc2 =: ed-change(sc doc id constantly(ea2))
+      h =: if((doc2 == before) h0 undo-do(h0 doc2 str("Animate " id) {}))
+      s =: assoc(s "hist" h)
+      =>: ed-tl-put(s name clip2 str("Key " clojure::string/join(", " paths)) str("rec:" id ":" clojure::string/join(" " paths)))
+    else: s
+
+# The inspector shows the previewed entity posed while recording.
+defn ed-tl-insp-entity(s e):
+  if (get(ed-tl(s) "rec") && (get(e "id") == ed-tl-target(s))): ed-posed(s e) e
+
+# ---- undo: the last timeline edit, when that was the last edit
+
+defn ed-tl-hist(s): get-in(s ["tl" "hists" get(ed-tl(s) "clip")])
+
+defn ed-tl-can-undo?(s):
+  h =: ed-tl-hist(s)
+  =>: boolean(get(ed-tl(s) "last") && h && undo-can-undo?(h))
+
+defn ed-tl-can-redo?(s):
+  h =: ed-tl-hist(s)
+  =>: boolean(h && undo-can-redo?(h) && (get(ed-tl(s) "last") || not(s.hist && undo-can-redo?(s.hist))))
+
+defn ed-tl-undo(s):
+  h =: undo-undo(ed-tl-hist(s))
+  s =: assoc-in(s ["tl" "hists" get(ed-tl(s) "clip")] h)
+  =>: ed-tl-merge(s {"ksel" nil "drag" nil "last" undo-can-undo?(h)})
+
+defn ed-tl-redo(s):
+  h =: undo-redo(ed-tl-hist(s))
+  s =: assoc-in(s ["tl" "hists" get(ed-tl(s) "clip")] h)
+  =>: ed-tl-merge(s {"ksel" nil "drag" nil "last" true})
+
+defn ed-tl-seal(s):
+  h =: ed-tl-hist(s)
+  if h: assoc-in(s ["tl" "hists" get(ed-tl(s) "clip")] undo-seal(h)) s
+
+# ---- files: animations/
+
+# init and a change on disk list animations/; each .yaml file is read.
+defn ed-tl-list(): fs-list("tl-list" "animations")
+
+defn ed-tl-on-list(s in):
+  if fs-answer(in "tl-list"):
+    then:
+      files =: ed-yaml-files("animations" fs-entries(in "tl-list"))
+      names =: set(map(\(get(_ "name")) files))
+      gone =: remove(\(contains?(names _)) keys(get(ed-tl(s) "clips" {})))
+      s =: reduce(ed-tl-gone s gone)
+      =>: vector(s mapv(\(fs-read(str("tl:" get(_ "name")) get(_ "path"))) files))
+    else: vector(s [])
+
+# A clip's file is gone: forget it, unless it has changes here.
+defn ed-tl-gone(s name):
+  dirty =: ed-tl-dirty?(s name)
+  s =: assoc-in(s ["tl" "clips"] dissoc(get-in(s ["tl" "clips"] {}) name))
+  if dirty: s assoc-in(s ["tl" "hists"] dissoc(get-in(s ["tl" "hists"] {}) name))
+
+# A clip's file was read: keep it if it is a timeline clip (frame clips live
+# in animations/ too). Unchanged here, the clip shown becomes the file's.
+defn ed-tl-on-read(s in):
+  answers =: filter(\(clojure::string/starts-with?(str(key(_)) "tl:")) get(in "fs" {}))
+  =>: reduce(ed-tl-read-one s answers)
+
+defn ed-tl-read-one(s a):
+  name =: subs(key(a) 3)
+  data =: get(val(a) "data")
+  dirty =: ed-tl-dirty?(s name)
+  cond:
+    not(tl-clip?(data)): s
+    dirty: assoc-in(s ["tl" "clips" name] data)
+    else: assoc-in(assoc-in(s ["tl" "clips" name] data) ["tl" "hists"] dissoc(get-in(s ["tl" "hists"] {}) name))
+
+defn ed-tl-on-save(s in):
+  sv =: get(ed-tl(s) "saving")
+  cond:
+    fs-error(in "tl-save"): merge(ed-tl-merge(s {"saving" nil}) {"msg" str("not saved - " fs-error(in "tl-save"))})
+    (fs-ok?(in "tl-save") && sv): ed-tl-saved(ed-tl-merge(s {"saving" nil}) sv.0 sv.1)
+    else: s
+
+# name is on disk as clip: it counts as saved (when not changed since).
+defn ed-tl-saved(s name clip):
+  s =: assoc-in(s ["tl" "clips" name] clip)
+  h =: get-in(s ["tl" "hists" name])
+  s =: if((h && (undo-doc(h) == clip)) assoc-in(s ["tl" "hists" name] undo-mark-saved(h)) s)
+  =>: assoc(s "msg" str("saved " ed-tl-path(name)))
+
+defn ed-tl-on-rename(s in):
+  cond:
+    fs-error(in "tl-rename"): assoc(s "msg" str("not renamed - " fs-error(in "tl-rename")))
+    fs-ok?(in "tl-rename"): assoc(s "msg" "renamed")
+    else: s
+
+# Everything the engine answered for the panel. Returns [s fx].
+defn ed-tl-answers(s in):
+  l =: ed-tl-on-list(s in)
+  =>: vector(ed-tl-on-rename(ed-tl-on-save(ed-tl-on-read(l.0 in) in) in) l.1)
+
+# Save the clip called name. Returns [s fx].
+defn ed-tl-save(s name):
+  clip =: name && ed-tl-draft(s name)
+  if clip:
+    then: vector(merge(ed-tl-merge(s {"saving" vector(name clip)}) {"msg" "saving..."}) vector(fs-write-yaml("tl-save" ed-tl-path(name) clip)))
+    else: vector(s [])
+
+# Clip names are file names: letters, digits, - and _.
+defn ed-tl-name-error(s name):
+  cond:
+    blank?(name): "type a name"
+    not(re-matches(re-pattern("[A-Za-z0-9_-]+") name)): "use letters, digits, - and _"
+    some(\(_ == name) ed-tl-names(s)): str(name " is taken")
+    else: nil
+
+# Rename the clip shown: its file (when it has one) and the anims in the
+# open scene that play it. Returns [s fx].
+defn ed-tl-rename(s new):
+  tl =: ed-tl(s)
+  old =: get(tl "clip")
+  err =: ed-tl-name-error(s new)
+  if (old && not(err)):
+    then:
+      on-disk =: contains?(get(tl "clips" {}) old)
+      h =: get-in(tl ["hists" old]) || undo-new(get-in(tl ["clips" old]))
+      tl =: merge(tl hash-map("clip" new "name-draft" nil "clips" ed-tl-rekey(get(tl "clips" {}) old new) "hists" assoc(dissoc(get(tl "hists" {}) old) new h)))
+      s =: assoc(s "tl" tl)
+      doc =: ed-doc(s)
+      ids =: if(doc keep(\(when((ed-anim-clip(second(_)) == old) first(_))) ed-entries(s.scene doc)) [])
+      doc2 =: reduce(\(ed-change(s.scene _1 _2 partial(ed-tl-reclip new))) doc ids)
+      s =: if((doc && (doc2 != doc)) ed-edit(s doc2 str("Rename clip " old) nil) s)
+      =>: vector(assoc(s "msg" str("renamed " old " to " new)) if(on-disk vector(fs-rename("tl-rename" ed-tl-path(old) ed-tl-path(new))) []))
+    else: vector(merge(ed-tl-merge(s {"name-draft" nil}) {"msg" str("can't rename - " (err || "no clip"))}) [])
+
+defn ed-tl-reclip(name e): assoc(e "anim" assoc(dissoc(get(e "anim") "name") "clip" name))
+
+defn ed-tl-rekey(m old new):
+  if contains?(m old): assoc(dissoc(m old) new get(m old)) m
+
+# ---- following the selection
+
+# Selecting an entity that plays a timeline clip opens the panel on it.
+defn ed-tl-follow(s):
+  tl =: ed-tl(s)
+  id =: s.sel
+  if (id == get(tl "follow")):
+    then: s
+    else:
+      e =: id && s.hist && ed-entity(s.scene ed-doc(s) id)
+      name =: e && ed-anim-clip(e)
+      t =: get(get(e "anim") "t" 0)
+      s =: ed-tl-merge(s {"follow" id})
+      if (name && ed-tl-clip-of(s name) && (s.mode != "play")):
+        then: ed-tl-merge(s hash-map("open" true "clip" name "t" if(number?(t) t 0) "ksel" nil "playing" false "name-draft" nil))
+        else: s
+
+# ---- the panel
+
+defn ed-tl-off?(s): boolean((s.mode == "play") || nil?(s.hist))
+
+defn ed-tl-panel(ui s r):
+  tl =: ed-tl(s)
+  name =: get(tl "clip")
+  clip =: ed-tl-clip-of(s name)
+  off =: ed-tl-off?(s)
+  rec =: boolean(get(tl "rec"))
+  ui =: ui-draw(ui hash-map("rect" r "color" "#141720") hash-map("rect" vector(r.0 r.1 r.2 2) "color" if(rec ED-TL-HEAD "#2a2f3d")))
+  ui =: ed-tl-row1(ui s r tl name clip off)
+  ui =: ed-tl-row2(ui s r tl name clip off)
+  if clip:
+    then: ed-tl-rows(ui s r tl clip)
+    else: ui-label(ui if(off "Stop the game to edit clips." "No clip - New makes one (animations/<name>.yaml).") (r.0 + 12) (r.1 + 80) {"color" DIM})
+
+defn ed-tl-row1(ui s r tl name clip off):
+  x =: r.0 + 6
+  y =: r.1 + 6
+  names =: ed-tl-names(s)
+  idx =: first(keep-indexed(\(when((_2 == name) _1)) names))
+  labels =: mapv(\(if(ed-tl-dirty?(s _) str(_ "*") _)) names)
+  ui =: ui-dropdown(ui "tl-clip" [x y 150 26] if(seq(names) labels ["(no clips)"]) (idx || 0) {"disabled" (off || empty?(names))})
+  ui =: ui-button(ui "tl-new" [(x + 156) y 50 26] "New" {"disabled" off})
+  ui =: ui-button(ui "tl-dup" [(x + 210) y 50 26] "Dup" {"disabled" (off || nil?(clip))})
+  ui =: ui-tooltip(ui "tl-dup-tip" [(x + 210) y 50 26] "Duplicate this clip")
+  ui =: ui-text-field(ui "tl-name" [(x + 266) y 120 26] (get(tl "name-draft") || name || "") {"max" 40 "disabled" (off || nil?(clip)) "placeholder" "name"})
+  ui =: ui-tooltip(ui "tl-name-tip" [(x + 266) y 120 26] "Enter renames the clip (and its file)")
+  dirty =: boolean(name && ed-tl-dirty?(s name))
+  ui =: ui-button(ui "tl-save" [(x + 392) y 56 26] if(dirty "Save*" "Save") {"disabled" (off || not(dirty))})
+  ui =: ui-button(ui "tl-revert" [(x + 452) y 62 26] "Revert" {"disabled" (off || not(dirty))})
+  =>: ui-button(ui "tl-close" [((r.0 + r.2) - 32) y 26 26] "×" {"size" 14})
+
+defn ed-tl-row2(ui s r tl name clip off):
+  x =: r.0 + 6
+  y =: r.1 + 36
+  no =: (off || nil?(clip))
+  target =: ed-tl-target(s)
+  ui =: ui-toggle(ui "tl-play" [x y 66 26] "Play" boolean(get(tl "playing")) {"disabled" no})
+  ui =: ui-toggle(ui "tl-rec" [(x + 70) y 60 26] "Rec" boolean(get(tl "rec")) {"disabled" no})
+  ui =: ui-tooltip(ui "tl-rec-tip" [(x + 70) y 60 26] "Moves and inspector changes of the selected entity become keys at the playhead")
+  ui =: ui-label(ui str(ed-tl-text(get(tl "t" 0)) " s") (x + 136) (y + 5) {"color" if(get(tl "rec") ED-TL-HEAD "#c8cddb")})
+  ui =: ui-number(ui "tl-len" [(x + 196) y 84 26] if(clip ed-tl-len(clip) 1) {"min" 0.05 "step" 0.1 "decimals" 2 "label" "len" "disabled" no})
+  ui =: ui-toggle(ui "tl-loop" [(x + 284) y 64 26] "Loop" boolean(clip && get(clip "loop")) {"disabled" no})
+  ui =: ui-button(ui "tl-ev-add" [(x + 352) y 62 26] "+ Event" {"disabled" no})
+  ui =: ed-tl-sel-row(ui s (x + 420) y ((r.0 + r.2) - (x + 426)) tl clip no)
+  hint =: not(target || no || get(tl "ksel"))
+  =>: if(hint ui-label(ui "select an entity to preview" (x + 424) (y + 6) {"color" GREY "size" 13}) ui)
+
+# What the selected key, event or track can change.
+defn ed-tl-sel-row(ui s x y w tl clip off):
+  k =: get(tl "ksel")
+  kind =: get(k "kind")
+  cond:
+    (off || nil?(k)): ui
+    (kind == "key"):
+      key =: ed-tl-key(clip get(k "track") get(k "key"))
+      eases =: ed-tl-eases()
+      i =: first(keep-indexed(\(when((_2 == get(key "ease" "linear")) _1)) eases))
+      ui =: ui-dropdown(ui "tl-ease" vector(x y 120 26) eases (i || 0))
+      ui =: ui-tooltip(ui "tl-ease-tip" vector(x y 120 26) "The ease of the segment that ends at this key")
+      ui =: ui-button(ui "tl-del" vector((x + 124) y 52 26) "Del")
+      ui-label: ui ed-clip(ed-tl-text(get(key "v")) 18) (x + 182) (y + 5) {"color" DIM "size" 13}
+    (kind == "event"):
+      ev =: get(ed-tl-events(clip) get(k "event"))
+      ui =: ui-text-field(ui "tl-ev-name" vector(x y 120 26) (get(tl "ev-draft") || get(ev "name" "")) {"max" 40 "placeholder" "event name"})
+      ui-button: ui "tl-del" vector((x + 124) y 52 26) "Del"
+    (kind == "track"):
+      tr =: get(ed-tl-tracks(clip) get(k "track"))
+      ui =: ui-toggle(ui "tl-add" vector(x y 70 26) "Add" boolean(get(tr "add")))
+      ui =: ui-tooltip(ui "tl-add-tip" vector(x y 70 26) "Add the values to the entity's own instead of replacing them")
+      ui-button: ui "tl-del" vector((x + 74) y 52 26) "Del"
+    else: ui
+
+# The ruler, one row per track, the events row and the playhead.
+defn ed-tl-rows(ui s r tl clip):
+  a =: ed-tl-area(r)
+  tracks =: ed-tl-tracks(clip)
+  n =: count(tracks) + 1
+  fit =: ed-tl-fit(r)
+  scroll =: clamp(get(tl "scroll" 0) 0 max(0 (n - fit)))
+  sp =: ed-tl-span(r)
+  k =: get(tl "ksel")
+  ui =: ui-draw(ui hash-map("rect" a "color" "#0f1118"))
+  ui =: ui-draw(ui hash-map("group" vec(ed-tl-ruler(r clip)) "clip" a))
+  rows =: range(scroll min(n (scroll + fit)))
+  ui =: reduce(\(ed-tl-row(_1 s r clip tracks scroll k _2)) ui rows)
+  hx =: ed-tl-x(r clip clamp(get(tl "t" 0) 0 ed-tl-len(clip)))
+  ui =: ui-draw(ui hash-map("rect" vector((hx - 1) a.1 2 a.3) "color" ED-TL-HEAD) hash-map("poly" vector(vector((hx - 6) a.1) vector((hx + 6) a.1) vector(hx (a.1 + 8))) "color" ED-TL-HEAD))
+  =>: if((n > fit) ui-label(ui str((scroll + 1) "-" min(n (scroll + fit)) " of " n " rows (wheel)") (a.0 + 6) (a.1 + 2) {"color" GREY "size" 11}) ui)
+
+# Ticks every 0.1 s (or wider, so they stay 8 px apart), labels every 5.
+defn ed-tl-step(len w):
+  steps =: vector(0.05 0.1 0.25 0.5 1 2 5 10 30 60)
+  =>: first(filter(\((w * (_ / len)) >= 8) steps)) || 60
+
+defn ed-tl-ruler(r clip):
+  a =: ed-tl-area(r)
+  sp =: ed-tl-span(r)
+  len =: ed-tl-len(clip)
+  step =: ed-tl-step(len sp.1)
+  n =: int(clojure::math/floor(((len / step) + 0.0001)))
+  ticks =: map(\(ed-tl-tick(r clip step a _)) range((n + 1)))
+  =>: concat(vector(hash-map("rect" vector(a.0 a.1 a.2 ED-TL-RULER) "color" "#1b1f2a")) apply(concat ticks))
+
+defn ed-tl-tick(r clip step a i):
+  t =: i * step
+  x =: ed-tl-x(r clip t)
+  major =: zero?(rem(i 5))
+  y0 =: a.1 + if(major 4 10)
+  y1 =: a.1 + ED-TL-RULER
+  line =: hash-map("line" vector(x y0 x y1) "color" if(major "#7a8197" "#3a4157") "width" 1)
+  =>: if(major vector(line hash-map("text" str(ed-tl-num(t)) "x" (x + 3) "y" (a.1 + 3) "size" 1.25 "color" "#7a8197")) vector(line))
+
+defn ed-tl-diamond(cx cy d color):
+  =>: hash-map("poly" vector(vector(cx (cy - d)) vector((cx + d) cy) vector(cx (cy + d)) vector((cx - d) cy)) "color" color)
+
+# Row i: track i, or the events row after the last track.
+defn ed-tl-row(ui s r clip tracks scroll k i):
+  a =: ed-tl-area(r)
+  y =: ed-tl-row-y(r i scroll)
+  ev? =: (i == count(tracks))
+  tr =: get(tracks i)
+  selt =: (get(k "kind") == "track") && (get(k "track") == i)
+  bg =: hash-map("rect" vector(a.0 y a.2 (ED-TL-ROWH - 1)) "color" if(selt "#262c3d" if(even?(i) "#151923" "#12151d")))
+  label =: if(ev? "events" str(get(tr "path") if(get(tr "add") " (+)" "")))
+  ui =: ui-draw(ui bg)
+  ui =: ui-label(ui ed-clip(label 18) (a.0 + 8) (y + 2) {"color" if(ev? ED-TL-EVENT if(selt "#ffffff" "#c8cddb")) "size" 13})
+  cy =: y + quot(ED-TL-ROWH 2)
+  marks =:
+    if ev?:
+      then: map-indexed(\(ed-tl-diamond(ed-tl-x(r clip get(_2 "t" 0)) cy 6 if(((get(k "kind") == "event") && (get(k "event") == _1)) ED-SEL-COLOR ED-TL-EVENT))) ed-tl-events(clip))
+      else: map-indexed(\(ed-tl-diamond(ed-tl-x(r clip get(_2 "t" 0)) cy 6 if(((get(k "kind") == "key") && (get(k "track") == i) && (get(k "key") == _1)) ED-SEL-COLOR ED-TL-KEY))) get(tr "keys" []))
+  =>: ui-draw(ui hash-map("group" vec(marks) "clip" a))
+
+# ---- the panel's widgets. Returns [s fx].
+
+defn ed-tl-edits(s ui):
+  tl =: ed-tl(s)
+  s =: if(ui-changed?(ui "tl-open") ed-tl-merge(s {"open" ui-value(ui "tl-open" false) "playing" false}) s)
+  s =: if(ui-clicked?(ui "tl-close") ed-tl-merge(s {"open" false "playing" false}) s)
+  if (get(ed-tl(s) "open") && not(ed-tl-off?(s))): ed-tl-panel-edits(s ui) vector(s [])
+
+defn ed-tl-panel-edits(s ui):
+  names =: ed-tl-names(s)
+  pick =: \(ed-tl-merge(_1 hash-map("clip" _2 "t" 0 "ksel" nil "name-draft" nil "playing" false "scroll" 0)))
+  s =: if((ui-changed?(ui "tl-clip") && seq(names)) pick(s nth(names ui-value(ui "tl-clip" 0))) s)
+  s =: if(ui-clicked?(ui "tl-new") ed-tl-new(s ED-TL-NEW "clip") s)
+  name =: get(ed-tl(s) "clip")
+  clip =: ed-tl-clip-of(s name)
+  s =: if((ui-clicked?(ui "tl-dup") && clip) ed-tl-new(s clip name) s)
+  s =: if(ui-changed?(ui "tl-name") ed-tl-merge(s {"name-draft" ui-value(ui "tl-name" "")}) s)
+  rn =: if(ui-submitted?(ui "tl-name") ed-tl-rename(s clojure::string/trim(str(ui-value(ui "tl-name" "")))) vector(s []))
+  s =: rn.0
+  sv =: if(ui-clicked?(ui "tl-save") ed-tl-save(s get(ed-tl(s) "clip")) vector(s []))
+  s =: sv.0
+  s =: if(ui-clicked?(ui "tl-revert") ed-tl-revert(s) s)
+  s =: if(ui-changed?(ui "tl-play") ed-tl-play(s ui-value(ui "tl-play" false)) s)
+  s =: if(ui-changed?(ui "tl-rec") ed-tl-merge(s {"rec" ui-value(ui "tl-rec" false) "playing" false}) s)
+  s =: if(ui-changed?(ui "tl-len") ed-tl-edit(s \(assoc(_ "length" ed-tl-num(max(0.05 ui-value(ui "tl-len" 1))))) "Clip length" "tl-len") s)
+  s =: if(ui-changed?(ui "tl-loop") ed-tl-edit(s \(assoc(_ "loop" ui-value(ui "tl-loop" false))) "Clip loop" nil) s)
+  s =: if(ui-clicked?(ui "tl-ev-add") ed-tl-add-event(s) s)
+  =>: vector(ed-tl-sel-edits(s ui) vec(concat(rn.1 sv.1)))
+
+# A new clip (a copy of clip) named base, base2, ...; it is shown.
+defn ed-tl-new(s clip base):
+  name =: ed-tl-fresh(s base)
+  s =: assoc-in(s ["tl" "hists" name] undo-new(clip))
+  =>: merge(ed-tl-merge(s hash-map("clip" name "t" 0 "ksel" nil "name-draft" nil "playing" false "scroll" 0 "last" false)) {"msg" str("new clip " name " - Save writes " ed-tl-path(name))})
+
+# Back to the file (a clip not on disk yet goes away).
+defn ed-tl-revert(s):
+  tl =: ed-tl(s)
+  name =: get(tl "clip")
+  s =: assoc-in(s ["tl" "hists"] dissoc(get(tl "hists" {}) name))
+  on-disk =: contains?(get(tl "clips" {}) name)
+  =>: ed-tl-merge(s hash-map("ksel" nil "drag" nil "name-draft" nil "clip" if(on-disk name first(ed-tl-names(s)))))
+
+defn ed-tl-play(s on):
+  tl =: ed-tl(s)
+  clip =: ed-tl-clip-of(s get(tl "clip"))
+  t =: get(tl "t" 0)
+  at-end =: clip && not(get(clip "loop")) && (t >= ed-tl-len(clip))
+  =>: ed-tl-merge(s hash-map("playing" boolean(on && clip) "t" if((on && at-end) 0 t)))
+
+defn ed-tl-add-event(s):
+  t =: ed-tl-num(get(ed-tl(s) "t" 0))
+  s =: ed-tl-edit(s \(assoc(_ "events" conj(ed-tl-events(_) hash-map("t" t "name" "event")))) "Add event" nil)
+  clip =: ed-tl-clip-of(s get(ed-tl(s) "clip"))
+  res =: ed-tl-sort-events(clip (count(ed-tl-events(clip)) - 1))
+  s =: ed-tl-edit(s constantly(res.0) "Add event" nil)
+  =>: ed-tl-merge(s hash-map("ksel" hash-map("kind" "event" "event" res.1) "ev-draft" nil))
+
+defn ed-tl-sel-edits(s ui):
+  tl =: ed-tl(s)
+  k =: get(tl "ksel")
+  kind =: get(k "kind")
+  eases =: ed-tl-eases()
+  s =: if((ui-changed?(ui "tl-ease") && (kind == "key")) ed-tl-edit(s \(ed-tl-set-ease(_ get(k "track") get(k "key") nth(eases ui-value(ui "tl-ease" 0)))) "Ease" nil) s)
+  s =: if((ui-changed?(ui "tl-ev-name") && (kind == "event")) ed-tl-merge(s {"ev-draft" ui-value(ui "tl-ev-name" "")}) s)
+  evname =: clojure::string/trim(str(ui-value(ui "tl-ev-name" "")))
+  s =: if((ui-submitted?(ui "tl-ev-name") && (kind == "event") && not(blank?(evname))) ed-tl-merge(ed-tl-edit(s \(assoc-in(_ vector("events" get(k "event") "name") evname)) "Event name" nil) {"ev-draft" nil}) s)
+  s =: if((ui-changed?(ui "tl-add") && (kind == "track")) ed-tl-edit(s \(ed-tl-set-add(_ get(k "track") ui-value(ui "tl-add" false))) "Track add" nil) s)
+  =>: if(ui-clicked?(ui "tl-del") ed-tl-delete(s) s)
+
+defn ed-tl-set-add(clip i on):
+  tr =: get(ed-tl-tracks(clip) i)
+  =>: assoc-in(clip vector("tracks" i) if(on assoc(tr "add" true) dissoc(tr "add")))
+
+defn ed-tl-delete(s):
+  k =: get(ed-tl(s) "ksel")
+  kind =: get(k "kind")
+  f =:
+    cond:
+      (kind == "key"): \(ed-tl-unkey(_ get(k "track") get(k "key")))
+      (kind == "event"): \(assoc(_ "events" ed-tl-drop(ed-tl-events(_) get(k "event"))))
+      (kind == "track"): \(assoc(_ "tracks" ed-tl-drop(ed-tl-tracks(_) get(k "track"))))
+      else: identity
+  =>: ed-tl-merge(ed-tl-edit(s f "Delete" nil) {"ksel" nil})
+
+# ---- the mouse in the rows. Returns s.
+
+defn ed-tl-hit-key(r clip scroll m):
+  a =: ed-tl-area(r)
+  i =: quot(int(((m.1 - a.1) - ED-TL-RULER)) ED-TL-ROWH) + scroll
+  tracks =: ed-tl-tracks(clip)
+  pts =:
+    cond:
+      ((m.1 < (a.1 + ED-TL-RULER)) || (i < 0)): vector()
+      (i < count(tracks)): map-indexed(\(vector(hash-map("kind" "key" "track" i "key" _1) get(_2 "t" 0))) get(get(tracks i) "keys" []))
+      (i == count(tracks)): map-indexed(\(vector(hash-map("kind" "event" "event" _1) get(_2 "t" 0))) ed-tl-events(clip))
+      else: vector()
+  near =: filter(\(abs((ed-tl-x(r clip second(_)) - m.0)) <= 7) pts)
+  =>: first(last(sort-by(\(second(_)) near)))
+
+# The track whose name is at m, or nil.
+defn ed-tl-hit-label(r clip scroll m):
+  a =: ed-tl-area(r)
+  i =: quot(int(((m.1 - a.1) - ED-TL-RULER)) ED-TL-ROWH) + scroll
+  when ((m.0 < (a.0 + ED-TL-LABELW)) && (m.1 >= (a.1 + ED-TL-RULER)) && (i >= 0) && (i < count(ed-tl-tracks(clip)))): i
+
+defn ed-tl-mouse(s ui r in):
+  tl =: ed-tl(s)
+  clip =: ed-tl-clip-of(s get(tl "clip"))
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  a =: ed-tl-area(r)
+  d =: get(tl "drag")
+  down =: get-in(in ["mouse" "down"])
+  cond:
+    nil?(clip): s
+    (d && down): ed-tl-drag(s r clip d m in)
+    d: ed-tl-drag-end(s clip d)
+    not(ed-in-view?(ui a m)): s
+    not(zero?(get-in(in ["mouse" "wheel"] 0))): ed-tl-merge(s {"scroll" max(0 (get(tl "scroll" 0) + if((get-in(in ["mouse" "wheel"] 0) > 0) 1 -1)))})
+    get-in(in ["mouse" "pressed"]): ed-tl-press(s r clip m)
+    else: s
+
+defn ed-tl-press(s r clip m):
+  tl =: ed-tl(s)
+  scroll =: get(tl "scroll" 0)
+  hit =: ed-tl-hit-key(r clip scroll m)
+  lab =: ed-tl-hit-label(r clip scroll m)
+  cond:
+    hit:
+      t =: if((get(hit "kind") == "key") get(ed-tl-key(clip get(hit "track") get(hit "key")) "t" 0) get(get(ed-tl-events(clip) get(hit "event")) "t" 0))
+      =>: ed-tl-merge(s hash-map("ksel" hit "ev-draft" nil "drag" hash-map("kind" "move" "at" m "t0" t) "t" t "playing" false))
+    lab: ed-tl-merge(s hash-map("ksel" hash-map("kind" "track" "track" lab) "drag" nil))
+    (m.0 >= (r.0 + ED-TL-LABELW)): ed-tl-merge(s hash-map("ksel" nil "drag" hash-map("kind" "scrub") "t" ed-tl-num(ed-tl-t-at(r clip m.0)) "playing" false))
+    else: s
+
+defn ed-tl-snap(t in):
+  if get-in(in ["keys" "shift"]): ed-tl-num((clojure::math/round(double((t / ED-TL-SNAP))) * ED-TL-SNAP)) ed-tl-num(t)
+
+defn ed-tl-drag(s r clip d m in):
+  tl =: ed-tl(s)
+  if (get(d "kind") == "scrub"):
+    then: ed-tl-merge(s {"t" ed-tl-snap(ed-tl-t-at(r clip m.0) in)})
+    else:
+      sp =: ed-tl-span(r)
+      dt =: ((m.0 - d.at.0) / sp.1) * ed-tl-len(clip)
+      t =: ed-tl-snap(clamp((get(d "t0") + dt) 0 ed-tl-len(clip)) in)
+      k =: get(tl "ksel")
+      moved =: get(d "moved") || (abs((m.0 - d.at.0)) >= ED-MOVE)
+      f =: if((get(k "kind") == "key") \(ed-tl-key-t(_ get(k "track") get(k "key") t)) \(assoc-in(_ vector("events" get(k "event") "t") t)))
+      if moved:
+        then: ed-tl-merge(ed-tl-edit(s f "Move key" "tl-move") hash-map("t" t "drag" assoc(d "moved" true)))
+        else: s
+
+# A moved key or event goes to its place in time order.
+defn ed-tl-drag-end(s clip d):
+  k =: get(ed-tl(s) "ksel")
+  s =: ed-tl-seal(ed-tl-merge(s {"drag" nil}))
+  cond:
+    not(get(d "moved")): s
+    (get(k "kind") == "key"):
+      res =: ed-tl-sort-keys(clip get(k "track") get(k "key"))
+      s =: if((res.0 == clip) s ed-tl-seal(ed-tl-edit(s constantly(res.0) "Move key" nil)))
+      =>: ed-tl-merge(s {"ksel" assoc(k "key" res.1)})
+    (get(k "kind") == "event"):
+      res =: ed-tl-sort-events(clip get(k "event"))
+      s =: if((res.0 == clip) s ed-tl-seal(ed-tl-edit(s constantly(res.0) "Move event" nil)))
+      =>: ed-tl-merge(s {"ksel" assoc(k "event" res.1)})
+    else: s
+
+# ---- each update. Returns [s fx].
+
+# Play: the playhead runs with the update's dt (the editor ticks at 60
+# while it does); a clip that doesn't loop stops at its end.
+defn ed-tl-advance(s in):
+  tl =: ed-tl(s)
+  clip =: ed-tl-clip-of(s get(tl "clip"))
+  if (get(tl "playing") && clip && not(ed-tl-off?(s)) && get(tl "open")):
+    then:
+      len =: ed-tl-len(clip)
+      t =: get(tl "t" 0) + min(0.1 get(in "dt" 0))
+      cond:
+        get(clip "loop"): ed-tl-merge(s {"t" ed-tl-num(mod(t len))})
+        (t >= len): ed-tl-merge(s {"t" len "playing" false})
+        else: ed-tl-merge(s {"t" ed-tl-num(t)})
+    else: if(get(tl "playing") ed-tl-merge(s {"playing" false}) s)
+
+# The tick rate follows Play (only in edit mode: playing the game has its own).
+defn ed-tl-tick-rate(s):
+  tl =: ed-tl(s)
+  want =: boolean(get(tl "playing") && (s.mode != "play"))
+  cond:
+    (want == boolean(get(tl "ticking"))): vector(s [])
+    want: vector(ed-tl-merge(s {"ticking" true}) [{"tick-rate" 60}])
+    (s.mode == "play"): vector(ed-tl-merge(s {"ticking" false}) [])
+    else: vector(ed-tl-merge(s {"ticking" false}) [{"tick-rate" 0}])
+
+defn ed-tl-input(s ui lay in):
+  s =: ed-tl-follow(s)
+  e =: ed-tl-edits(s ui)
+  s =: e.0
+  r =: get(ed-lay(s) "tl")
+  s =: if((r && not(ed-tl-off?(s))) ed-tl-mouse(s ui r in) s)
+  s =: ed-tl-advance(s in)
+  k =: ed-tl-tick-rate(s)
+  =>: vector(k.0 vec(concat(e.1 k.1)))

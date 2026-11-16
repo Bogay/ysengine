@@ -153,7 +153,7 @@ defn ed-assets-show(s name data):
   prefabs =: assoc(get(s "prefabs" {}) name data)
   if (s.mode == "play"):
     then: vector(host-scene-edit(GAME {"scenes" {} "prefabs" hash-map(name data)}))
-    else: vector(host-restart(GAME merge({"prefabs" prefabs} if(doc {"scenes" hash-map(s.scene doc)} {}))) host-step(GAME))
+    else: vector(host-restart(GAME merge(ed-host-opts(s) {"prefabs" prefabs})) host-step(GAME))
 
 # ---- the panel
 

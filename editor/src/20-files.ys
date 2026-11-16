@@ -101,17 +101,21 @@ defn ed-save(s):
 # The scene changed (an edit, undo, or a newly opened scene): show it in the
 # game. Edit mode restarts the game from it; while playing, the game gets it
 # as a live edit (its scene-edited applies it).
+# before is ed-shown(s) from the start of the update (45-timeline.ys): the
+# Timeline panel's preview and edited clips count as changes too.
 defn ed-sync(s before):
-  doc =: ed-doc(s)
+  sh =: ed-shown(s)
   cond:
-    (nil?(doc) || (doc == before)): vector()
-    (s.mode == "play"): vector(host-scene-edit(GAME {"scenes" hash-map(s.scene doc) "prefabs" {}}))
-    else: vector(host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-step(GAME))
+    (nil?(sh.0) || (sh == before)): vector()
+    (s.mode == "play"): vector(host-scene-edit(GAME {"scenes" hash-map(s.scene sh.0) "prefabs" {} "animations" sh.1}))
+    else: vector(host-restart(GAME ed-host-opts(s)) host-step(GAME))
 
 defn ed-play(s):
-  vector: merge(s {"mode" "play" "drag" nil "msg" "playing - Stop goes back to the scene"}) vector(host-play(GAME) {"tick-rate" 60})
+  # A Timeline preview (an entity paused at the playhead) goes first.
+  pre =: if(ed-tl-target(s) vector(host-restart(GAME merge(ed-host-opts(s) {"scenes" hash-map(s.scene ed-doc(s))}))) [])
+  s2 =: ed-tl-merge(s {"playing" false "ticking" false})
+  =>: vector(merge(s2 {"mode" "play" "drag" nil "msg" "playing - Stop goes back to the scene"}) vec(concat(pre vector(host-play(GAME) {"tick-rate" 60}))))
 
 defn ed-stop(s):
-  doc =: ed-doc(s)
-  restart =: if(doc host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-restart(GAME))
-  =>: vector(merge(s {"mode" "edit" "msg" "stopped"}) vector(host-pause(GAME) restart host-step(GAME) {"tick-rate" 0}))
+  s =: merge(s {"mode" "edit" "msg" "stopped"})
+  =>: vector(s vector(host-pause(GAME) host-restart(GAME ed-host-opts(s)) host-step(GAME) {"tick-rate" 0}))
