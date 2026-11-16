@@ -35,6 +35,10 @@ tl-box =: ed-box-of(ed-box-points(tl-at1 ed-entity("level" ed-doc(tl-at1) "coin"
 # Not previewed (another one selected), it is drawn at its own anim t (0).
 tl-box0 =: ed-box-of(ed-box-points(assoc(tl-at1 "sel" "box") ed-entity("level" ed-doc(tl-at1) "coin")))
 
+# Scrubbing stops on a key a few pixels away, else goes where the mouse is.
+tl-r =: get(tl-lay "tl")
+tl-scrub-key =: ed-tl-scrub-t(tl-r tl-bob (ed-tl-x(tl-r tl-bob 1) - 3) {})
+tl-scrub-free =: ed-tl-scrub-t(tl-r tl-bob (ed-tl-x(tl-r tl-bob 0.5) + 0.4) {})
 # Pure edits.
 tl-k1 =: ed-tl-set-key(tl-bob "scale" 0.5 2)
 tl-k2 =: ed-tl-set-key(tl-k1 "scale" 0.5 3)
@@ -60,6 +64,8 @@ tl-rot =: first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tl-turned "bob"
 tl-insp =: ed-tl-insp-entity(tl-turned ed-entity("level" ed-doc(tl-turned) "box"))
 # ctrl+z takes the last key back (the clip's history), not the scene's.
 tl-undone =: test-step(tl-turned {"pressed" ["z"] "keys" ["ctrl"]})
+# The arrows move it from where it is drawn (posed 20 up at 1 s).
+tl-nudged =: ed-tl-record(ed-nudge-by(tl-rec ["box"] [1 0]) tl-h0)
 # Without Rec, a move is a move.
 tl-norec =: ed-tl-record(ed-edit(tl-at1 ed-set("level" ed-doc(tl-at1) "box" "pos" [5 5]) "Move box" nil) tl-at1.hist)
 
@@ -95,6 +101,8 @@ tl-texts =: set(keep(\(get(_ "text")) ui-view(tl-sel.ui)))
   expect("scrubbing restarts the game with the preview" get-in(first(tl-sync) ["scenes" "level" "entities" 0 "anim" "t"]) 1)
   expect("the box follows the pose" tl-box [95.0 25.0 105.0 35.0])
   expect("others are posed at their own t" tl-box0 [95.0 45.0 105.0 55.0])
+  expect("scrubbing near a key stops on it" tl-scrub-key 1)
+  expect("elsewhere it doesn't" (abs((tl-scrub-free - 0.5)) < 0.01) true)
   expect("a key makes a track" get(last(get(tl-k1 "tracks")) "keys") [{"t" 0.5 "v" 2}])
   expect("a key at the same t is updated" get(last(get(tl-k2 "tracks")) "keys") [{"t" 0.5 "v" 3}])
   expect("keys stay in time order" mapv(\(get(_ "t")) get(last(get(tl-k3 "tracks")) "keys")) [0.25 0.5])
@@ -109,6 +117,7 @@ tl-texts =: set(keep(\(get(_ "text")) ui-view(tl-sel.ui)))
   expect("the inspector shows the posed entity" [get(tl-insp "pos") get(tl-insp "rot")] [[230 60] 0.5])
   expect("ctrl+z takes the last key back" boolean(first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tl-undone "bob") "tracks")))) false)
   expect("but not the move key" tl-pos-key first(filter(\(get(_ "t") == 1) get(first(get(ed-tl-draft(tl-undone "bob") "tracks")) "keys"))))
+  expect("a nudge keys from the posed pos" first(filter(\(get(_ "t") == 1) get(first(get(ed-tl-draft(tl-nudged "bob") "tracks")) "keys"))) {"t" 1 "v" [1 -20]})
   expect("without Rec a move is a move" get(ed-entity("level" ed-doc(tl-norec) "box") "pos") [5 5])
   expect("dirty after recording" ed-tl-dirty?(tl-recd "bob") true)
   expect("save writes the clip" mapv(\(get(_ "path")) tl-save.1) ["animations/bob.yaml"])

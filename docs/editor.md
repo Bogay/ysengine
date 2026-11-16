@@ -267,7 +267,8 @@ tool.
   about it as it does for the scene.
 - **The rows**: one per track (a track that adds to the entity's own value
   shows `(+)`) and one for events, with a key or event as a diamond. Click or
-  drag the ruler, or empty space in the rows, to move the playhead. **Play**
+  drag the ruler, or empty space in the rows, to move the playhead (it
+  stops on a key or event a few pixels away; shift snaps to 0.1 s). **Play**
   runs it in real time. The wheel scrolls the rows when there are more than
   fit.
 - **Keys**: click one to select it (the playhead jumps to it), then drag it

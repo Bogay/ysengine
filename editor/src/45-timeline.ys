@@ -9,7 +9,8 @@
 #   Save and Revert, the clip's length and loop.
 # - One row per track and an events row, keys drawn as diamonds, a ruler
 #   and a playhead. Click or drag the ruler (or empty space in the rows) to
-#   scrub; Play runs the playhead in real time.
+#   scrub (it stops on a key or event within a few pixels); Play runs the
+#   playhead in real time.
 # - Click a key to select it; drag it in time (shift snaps to 0.1 s); give
 #   it an ease or delete it. Click a track's name to select the track (its
 #   add toggle, or delete it). + Event adds an event at the playhead.
@@ -739,16 +740,30 @@ defn ed-tl-press(s r clip m):
       t =: if((get(hit "kind") == "key") get(ed-tl-key(clip get(hit "track") get(hit "key")) "t" 0) get(get(ed-tl-events(clip) get(hit "event")) "t" 0))
       =>: ed-tl-merge(s hash-map("ksel" hit "ev-draft" nil "drag" hash-map("kind" "move" "at" m "t0" t) "t" t "playing" false))
     lab: ed-tl-merge(s hash-map("ksel" hash-map("kind" "track" "track" lab) "drag" nil))
-    (m.0 >= (r.0 + ED-TL-LABELW)): ed-tl-merge(s hash-map("ksel" nil "drag" hash-map("kind" "scrub") "t" ed-tl-num(ed-tl-t-at(r clip m.0)) "playing" false))
+    (m.0 >= (r.0 + ED-TL-LABELW)): ed-tl-merge(s hash-map("ksel" nil "drag" hash-map("kind" "scrub") "t" ed-tl-scrub-t(r clip m.0 {}) "playing" false))
     else: s
 
 defn ed-tl-snap(t in):
   if get-in(in ["keys" "shift"]): ed-tl-num((clojure::math/round(double((t / ED-TL-SNAP))) * ED-TL-SNAP)) ed-tl-num(t)
 
+# Every key and event time in the clip.
+defn ed-tl-times(clip):
+  keys-t =: mapcat(\(map(\(get(_ "t" 0)) get(_ "keys" []))) ed-tl-tracks(clip))
+  =>: distinct(concat(keys-t map(\(get(_ "t" 0)) ed-tl-events(clip))))
+
+# The playhead for a scrub at x: on a key or event within a few pixels (so
+# Rec updates that key instead of adding one next to it), else snapped with
+# shift as a drag is.
+defn ed-tl-scrub-t(r clip x in):
+  near =: filter(\(abs((ed-tl-x(r clip _) - x)) <= 5) ed-tl-times(clip))
+  if seq(near):
+    then: ed-tl-num(first(sort-by(\(abs((ed-tl-x(r clip _) - x))) near)))
+    else: ed-tl-snap(ed-tl-t-at(r clip x) in)
+
 defn ed-tl-drag(s r clip d m in):
   tl =: ed-tl(s)
   if (get(d "kind") == "scrub"):
-    then: ed-tl-merge(s {"t" ed-tl-snap(ed-tl-t-at(r clip m.0) in)})
+    then: ed-tl-merge(s {"t" ed-tl-scrub-t(r clip m.0 in)})
     else:
       sp =: ed-tl-span(r)
       dt =: ((m.0 - d.at.0) / sp.1) * ed-tl-len(clip)
