@@ -43,7 +43,7 @@ defn ed-toolbar(ui s r):
   ui =: ui-dropdown(ui "add-what" [(x + 420) y 150 28] ed-add-items(s) get(s "add" 0))
   ui =: ui-button(ui "add" [(x + 578) y 60 28] "Add" {"disabled" nil?(s.hist)})
   # The Tool menu, once there is more than the Select tool (25-tools.ys).
-  =>: if((count(ED-TOOLS) > 1) ui-dropdown(ui "tool" [(x + 650) y 130 28] ED-TOOLS ed-tool-index(s)) ui)
+  =>: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 650) y 130 28] ed-tools() ed-tool-index(s)) ui)
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)

@@ -15,6 +15,8 @@
 #   40-view    the viewport: camera, select, drag, markers
 #   50-54      the tools: tiles, physics, 3d, assets, and code (the game's
 #              YAMLScript, saved and hot reloaded)
+#   90-cmd     commands from an agent or a script (`--cmd`), run through
+#              the same functions as the panels
 #
 # Mouse: click to select, drag to move, right/middle drag pans, wheel zooms.
 # Keys: ctrl+z / ctrl+shift+z (or ctrl+y) undo and redo, ctrl+s saves,
@@ -267,7 +269,9 @@ defn update(s in):
   asking =: get(s "closing")
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
   v =: if(asking vector(c.0 []) ed-view-input(c.0 ui lay.view in))
-  s =: v.0
+  # A command from an agent or script (90-cmd.ys), and the reply to one.
+  x =: ed-cmd(v.0 in)
+  s =: x.0
   # A button that opens a text field (New, Rename) gives it the focus.
   ui =: if(get(s "ed-focus") ui-focus(ui get(s "ed-focus")) ui)
   s =: dissoc(s "ed-focus")
@@ -279,7 +283,7 @@ defn update(s in):
   k =: ed-ask-close(s)
   live =: ed-live-poll(k.0 ui in)
   s =: live.0
-  apply fx: s vec(concat(a.1 b.1 q.1 c.1 v.1 k.1 live.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  apply fx: s vec(concat(a.1 b.1 q.1 c.1 v.1 x.1 k.1 live.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 # ---- unsaved work and closing the window
 

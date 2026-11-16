@@ -217,6 +217,53 @@ The browser's YS runtime (ys.wasm) never gives memory back, so after about
 five reloads it runs out; the game then starts again from the scene in a
 new runtime (it loses its play state, and that reload takes longer).
 
+## Commands (for agents and scripts)
+
+```bash
+gay-engine edit games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
+gay-engine edit games/hop --cmd -     # one command per line on stdin
+```
+
+runs the editor without a window and drives it with commands. Each command
+goes through the same functions as the panels and the view
+(`editor/src/90-cmd.ys`), so an agent gets the same ids (`coin`, `coin2`...),
+prefab sizes, undo steps and YAML as a person. The game is hosted beside it as
+usual, so `shot` shows the edited scene.
+
+`--cmd` takes YAML (or JSON): one command map, or a list run in order that
+stops at the first failure (exit code 1). With `--cmd -` it reads one command
+per line from stdin, answers each as it comes and goes on after a failure.
+Starting takes a few seconds (loading the editor) and then each command a few
+milliseconds, so send many commands to one run rather than one per run.
+
+Every command gets one JSON line on stdout:
+`{"ok": true, "cmd": "add", "scene": "main", "dirty": true, "id": "coin2"}`,
+or `{"ok": false, "error": "..."}`. `dirty` says the open scene has unsaved
+changes: nothing is written until `save` (a run that ends dirty says so on
+stderr). A `tag` in a command comes back in its reply.
+
+| Command | Does |
+|---|---|
+| `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection |
+| `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written and `merged` with its prefab; a prefab |
+| `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
+| `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
+| `{cmd: create-game}` | write the starter game in a folder with no `main.ys` |
+| `{cmd: add, entity: {...}}` | add an entity; its id is made free, and one with a `prefab` gets the size Add gives. Replies `id` |
+| `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows |
+| `{cmd: rename, id: x, to: y}` | rename an entity and the joints that name it |
+| `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (delete drops its joints too) |
+| `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
+| `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
+| `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
+| `{cmd: undo}` / `{cmd: redo}` | one step; replies what it undid or redid |
+| `{cmd: save}` | write the open scene (replies once it is written) |
+| `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
+
+Several agents (or an agent and a person) editing the same scene file in
+separate editors still overwrite each other on save: each one saves its own
+copy.
+
 ## What saving does
 
 The scene is written with the engine's YAML writer: keys sorted with `id`
@@ -294,3 +341,8 @@ merge-key)`: one undo step, joined with the next ones that have the same
 merge key until the mouse is let go. `ed-to-game(s r [x y])` and
 `ed-from-game(s r [x y])` convert between the window and the game's canvas.
 `editor/tests/tools.ys` shows each hook on a test tool.
+
+A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools):
+a folder `editor/plugins/t/` whose files define the hooks for `t`. It needs no
+entry in `ED-TOOLS`; the Tool menu lists it after the built-in tools
+(`ed-tools()`). `editor/plugins/ruler/` is the example.

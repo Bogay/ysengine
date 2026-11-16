@@ -6,3 +6,4 @@
 /web/render/pkg
 /web/physics/target
 /web/physics/pkg
+__pycache__/

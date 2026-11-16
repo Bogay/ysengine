@@ -26,3 +26,15 @@ defn engine-split(r):
     vector: get(r "__state") get(r "__fx")
     vector: r []
 
+
+# ---- plugins
+# A game's plugins are the folders in its plugins/ folder; their .ys files
+# load with the game's own (see docs/plugins.md). The engine sets
+# engine-plugins to their names right after the prelude.
+engine-plugins =: vector()
+
+# The names of the game's plugins, sorted: ["paths" "trail"].
+defn plugins(): engine-plugins
+
+# Does the game have the plugin called name?   plugin?("trail")
+defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))

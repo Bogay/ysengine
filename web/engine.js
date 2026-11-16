@@ -176,8 +176,8 @@ export class Game {
   }
 
   /**
-   * The game's src/*.ys files (src/game.rs `sources`), which load before
-   * main.ys in this order. sources.json lists them: serve.py,
+   * The game's src/*.ys and plugins/<name>/*.ys files (src/game.rs
+   * `sources`), which load before main.ys in this order. sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
   async loadSources() {
@@ -291,11 +291,12 @@ export class Game {
 
   async loadNow(text, { keepState = true } = {}) {
     this.sourceText = text;
-    const first = 1 + this.prelude.replace(/\n$/, '').split('\n').length;
     const files = [...(this.sources ?? []), { name: 'main.ys', text }];
+    const pre = `${this.prelude.replace(/\n?$/, '\n')}${pluginsLine(files)}`;
+    const first = 1 + pre.replace(/\n$/, '').split('\n').length;
     const { body, map } = joinSources(first, files);
     const t0 = performance.now();
-    const r = await this.ys.eval(`!ys-0\n${this.prelude}${body}${this.driver}\n=>: nil\n`);
+    const r = await this.ys.eval(`!ys-0\n${pre}${body}${this.driver}\n=>: nil\n`);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
       this.error = fixLines(r.error, map);
@@ -1854,6 +1855,13 @@ function cmap(v, at) {
     }
   }
   return out;
+}
+
+// The line after the prelude that names the game's plugins, the folders
+// its plugins/<name>/*.ys files are in (src/game.rs plugins_line).
+export function pluginsLine(files) {
+  const names = [...new Set(files.map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))].sort();
+  return `engine-plugins =:: ${JSON.stringify(names)}\n`;
 }
 
 // The game's files joined without their `!ys` headers, the first body line
