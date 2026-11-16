@@ -186,6 +186,14 @@ good load. Hot reload watches every file, including new and deleted ones, and
 from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
 `bundle --web` write; its editor still edits `main.ys`.
 
+### Plugins
+
+Folders in a game's `plugins/` are plugins: their `*.ys` files load with
+`src/*.ys`, by file name, so a library plugin numbered `05-` is there for
+`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game has. The
+editor's own plugins (`editor/plugins/`) can add tools to it. See
+[docs/plugins.md](docs/plugins.md).
+
 ### `config()` (optional)
 
 ```yaml

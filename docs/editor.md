@@ -334,3 +334,8 @@ merge-key)`: one undo step, joined with the next ones that have the same
 merge key until the mouse is let go. `ed-to-game(s r [x y])` and
 `ed-from-game(s r [x y])` convert between the window and the game's canvas.
 `editor/tests/tools.ys` shows each hook on a test tool.
+
+A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools):
+a folder `editor/plugins/t/` whose files define the hooks for `t`. It needs no
+entry in `ED-TOOLS`; the Tool menu lists it after the built-in tools
+(`ed-tools()`). `editor/plugins/ruler/` is the example.
