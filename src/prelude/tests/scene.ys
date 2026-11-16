@@ -106,7 +106,14 @@ sf-looks =::
   - {id: two, pos: [0, 0], look: [{circle: 1}, {circle: 2}]}
 sf-ldraw =: scene-draw(engine-split(scene-spawn({} {"name" "looks" "entities" sf-looks})).0)
 
+sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
+
 =>: check(
+  expect("no format is 1" sf-fmt({"entities" []}) nil)
+  expect("format 1" sf-fmt({"format" 1}) nil)
+  expect("empty file" sf-fmt(nil) nil)
+  expect("newer format" sf-fmt({"format" 2}) str("scenes/a.yaml is format 2, but this engine reads up to format 1:" " update the engine to open it"))
+  expect("bad format" sf-fmt({"format" "x"}) str("scenes/a.yaml:" " format should be a whole number from 1, got \"x\""))
   expect("stays on title" scene-update(sc-s0 {} sc-ups) sc-s0)
   expect("go switches" sc-s1.scene "play")
   expect("go keeps prev" sc-s1.scene-prev "title")

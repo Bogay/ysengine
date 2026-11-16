@@ -38,6 +38,7 @@ mod physics;
 mod save;
 mod scenes;
 mod testrun;
+mod version;
 mod yaml_out;
 mod ys;
 
@@ -616,7 +617,7 @@ impl App {
     /// for the input and the clock.
     fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
-            let mut head = json!({"seed": self.game.seed, "saves": self.game.saves.slots, "scenes": self.game.scenes.hash()});
+            let mut head = json!({"format": version::RECORDING_FORMAT, "engine": version::VERSION, "seed": self.game.seed, "saves": self.game.saves.slots, "scenes": self.game.scenes.hash()});
             if !self.game.net.is_null() {
                 head["net"] = self.game.net.clone();
             }
@@ -1050,8 +1051,10 @@ impl ApplicationHandler for App {
 
 //--------------------------------------------------------------- recording
 
-/// Recording format (JSON lines): first line {"seed": N, "saves": {...},
-/// "scenes": "hash"}, then one input per update. "saves" holds the save slots
+/// Recording format (JSON lines): first line {"format": 1, "engine":
+/// "0.1.0", "seed": N, "saves": {...}, "scenes": "hash"}, then one input per
+/// update. "format" is `version::RECORDING_FORMAT` (missing is 1, a newer one
+/// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
 /// the game started with, "scenes" a hash of its scene and prefab files.
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
@@ -1081,6 +1084,7 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let head: Value = serde_json::from_str(&lines.next().context("empty recording")??)?;
+    version::check_format(&path.display().to_string(), &head, version::RECORDING_FORMAT)?;
     let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
     let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
     let mut inputs = VecDeque::new();
@@ -1127,7 +1131,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
@@ -1166,6 +1170,10 @@ fn time_seed() -> u64 {
 }
 
 fn main() -> Result<()> {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
+        println!("gay-engine {} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("bundle") {
         return bundle::run(std::env::args().skip(2));
     }
@@ -1320,7 +1328,7 @@ fn run_window(mut args: Args) -> Result<()> {
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            let mut head = json!({"seed": seed, "saves": start_saves, "scenes": game.scenes.hash()});
+            let mut head = json!({"format": version::RECORDING_FORMAT, "engine": version::VERSION, "seed": seed, "saves": start_saves, "scenes": game.scenes.hash()});
             if !game.net.is_null() {
                 head["net"] = game.net.clone();
             }

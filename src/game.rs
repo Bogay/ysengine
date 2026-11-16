@@ -2,8 +2,8 @@
 //!
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
-//!                                fullscreen, scale, resizable, zoom)
-//!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data",
+//!                                fullscreen, scale, resizable, zoom, engine)
+//!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
@@ -301,6 +301,11 @@ impl Game {
                         if let Some(r) = self.rate_override {
                             self.config.tick_rate = r;
                         }
+                        match crate::version::check_engine(v.get("engine")) {
+                            Ok(None) => {}
+                            Ok(Some(warning)) => eprintln!("warning: {warning}"),
+                            Err(e) => self.error = Some(format!("config(): {e}")),
+                        }
                         self.raw_config = if v.is_object() { v } else { json!({}) };
                     }
                     Err(e) => self.error = Some(format!("config(): {e}")),
@@ -369,6 +374,7 @@ impl Game {
         self.tick = 0;
         let mut env = json!({
             "seed": self.seed % 2147483648,
+            "engine": crate::version::VERSION,
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
