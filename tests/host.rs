@@ -89,12 +89,12 @@ fn state_paths_answer_only_those_parts() {
     std::fs::create_dir_all(&dir).unwrap();
     let game = r#"!ys-0
 defn init(env):
-  paths =:: {"id": ["entities", "crate1", "id"], "pos": ["entities", "crate1", "pos"], "nope": ["nothing", "here"]}
-  fx: {"got" nil} host-open("g" "games/tumble") host-step("g") host-state("g" paths)
+  paths =: hash-map("id" ["entities" "crate1" "id"] "pos" ["entities" "crate1" "pos"] "nope" ["nothing" "here"])
+  fx: hash-map("got" nil) host-open("g" "games/tumble") host-step("g") host-state("g" paths)
 defn update(s in):
   st =: host-state-of(in "g")
   if st: assoc(s "got" st) s
-defn view(s): []
+defn view(s): vector()
 "#;
     std::fs::write(dir.join("main.ys"), game).unwrap();
     std::fs::write(dir.join("in.jsonl"), "{\"seed\": 1}\n{}\n{}\n{}\n").unwrap();
