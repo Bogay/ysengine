@@ -47,7 +47,8 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   it (it asks first). Names are file names: letters, digits, `-` and `_`. The
   view shows what the game's code loads, so a new or renamed scene shows up
   there once the code asks for it by that name.
-- **Entities** (left): the open scene's entities by id. Click one to select it.
+- **Entities** (left): the open scene's entities by id. Click one to select it;
+  ctrl-click adds or removes one, shift-click selects a range.
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
   each entity. Click anything an entity draws to select it, and drag to move
   it: where things overlap, the one drawn on top wins (by the engine's pick,
@@ -58,6 +59,22 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   Home goes back to the game's own view. The zoom shows in the view's bottom
   left corner. Every change restarts the game from the edited scene, so what
   you see is what `init` makes of it.
+- **Several at once**: shift-click in the view adds an entity to the
+  selection, or takes it out. A drag from empty space draws a box and selects
+  every entity whose position is in it (with shift held, it adds them).
+  Dragging one of several selected moves them all, and delete, ctrl+d,
+  ctrl+c and the arrows act on all of them. The inspector shows the last one
+  picked; the status bar counts them.
+- **Copy and paste**: ctrl+c copies the selected entities (and the joints
+  between them), ctrl+x cuts, ctrl+v pastes them selected. Pasted where they
+  came from, they go a step over (a grid cell, or 16 pixels), and each paste
+  again a step further; in another scene, they keep their places. An id
+  already in use gets the next number. The copy also goes on the system
+  clipboard as JSON (`{"entities": [...], "joints": [...]}`, which is YAML
+  too), so another editor window can paste it, and it can go into a scene file.
+- **Arrow keys** move the selection one pixel (shift: 10), or a grid cell
+  with the grid on (shift: 10 cells). Each press is one undo step. A text
+  field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
   scale and tags; its look's shape (none, rect or circle), size and colour;
   and its `props`. Dragging a number or the colour is one undo step. Enter
@@ -71,7 +88,9 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   physics tool edits it). The panel scrolls when it doesn't fit.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
   edited, saved or not), and Stop goes back to the scene. Save writes the scene
-  file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or
+  file. **Grid** shows a grid over the view in cells of the size beside it (8
+  pixels at first; a far zoom draws every 2nd or 4th line) and snaps dragged
+  and added positions, and the arrow keys, to it. Add puts a plain box, or
   one of the prefabs, in the middle of the view.
 - **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
   positions (games/cubes): the view shows the game through an orbit camera of
@@ -79,7 +98,7 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   orbits, middle drag pans, the wheel zooms. Click an entity to select it
   (the mesh under the mouse, by its draw id) and drag it to move it over its
   ground plane. The selected one gets arrows (drag to move along x, y or z)
-  and a ring (drag to turn it around y, its `rot`). With Snap on, moves go in
+  and a ring (drag to turn it around y, its `rot`). With Grid on, moves go in
   half units and turns in 15 degrees. Play shows the game's own camera again.
 
 ## Assets and prefabs
@@ -113,9 +132,10 @@ still selects and moves things):
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
-Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+d
+Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+a
+selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
 duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
-`coin3`), delete deletes, escape deselects (cmd on macOS); F frames, Home
+`coin3`), delete deletes, the arrows move, escape deselects (cmd on macOS); F frames, Home
 resets the view. While playing, only ctrl+s works: the other keys go to the
 game and leave the scene alone.
 

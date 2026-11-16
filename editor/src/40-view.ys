@@ -3,8 +3,9 @@
 # The viewport: the hosted game drawn in the middle, with the editor's own
 # camera (pan with the right or middle button, zoom with the wheel at the
 # mouse, F frames the selection or the scene, Home goes back to the game's
-# own view), click to select, drag to move, a marker on every entity and a
-# box around the selected one.
+# own view), click to select, drag to move, a marker on every entity, a
+# box around each selected one, and the grid. Shift-click, box select and
+# moving several are in 42-select.ys.
 
 # How near (screen px) a press must be to an entity's marker to take it
 # when nothing of the game is drawn there, and how far the mouse must move
@@ -208,9 +209,7 @@ defn ed-pick-hit(s ids):
   known =: set(map(first ents))
   bare =: filter(\(nil?(get(ed-merged(get(s "prefabs" {}) second(_)) "look"))) ents)
   hit =: ed-nearest-of(bare g (near / 2)) || first(filter(known ids)) || ed-nearest-of(ents g near)
-  drag =: ed-drag-from(s hit d.at g)
-  drag =: drag && merge(drag select-keys(d ["last" "up"]))
-  =>: merge(s {"sel" hit "drag" drag})
+  =>: ed-pick-select(s d hit g)
 
 # The id of the entry whose 2D pos is nearest g, within r; the later one
 # (drawn on top) wins a tie.
@@ -227,17 +226,19 @@ defn ed-drag(s r m):
   if (moved && d.id):
     then:
       g =: ed-to-game(s r m)
-      grid =: if(s.snap 8 nil)
+      grid =: ed-grid(s)
       pos =: vector(ed-snap(grid (g.0 - d.off.0)) ed-snap(grid (g.1 - d.off.1)))
-      doc =: ed-set(s.scene ed-doc(s) d.id "pos" pos)
-      =>: merge(s {"drag" merge(d {"moved" true "last" m}) "hist" undo-do(s.hist doc str("Move " d.id) {"merge" str("move:" d.id)})})
+      doc =: ed-move-group(s.scene ed-set(s.scene ed-doc(s) d.id "pos" pos) d pos)
+      label =: if(get(d "group") str("Move " count(get(d "group")) " entities") str("Move " d.id))
+      =>: merge(s {"drag" merge(d {"moved" true "last" m}) "hist" undo-do(s.hist doc label {"merge" str("move:" d.id)})})
     else: assoc(s "drag" assoc(d "last" m))
 
 # The mouse is up: a pick still on its way finishes the drag when it comes.
 defn ed-drag-end(s r m):
   d =: s.drag
-  if get(d "pending"):
-    then: if(get(d "up") s assoc(s "drag" merge(d {"up" true "last" m})))
+  cond:
+    get(d "pending"): if(get(d "up") s assoc(s "drag" merge(d {"up" true "last" m})))
+    get(d "box"): ed-box-end(s m)
     else:
       s2 =: ed-drag(s r get(d "last" m))
       =>: merge(s2 {"drag" nil "hist" undo-seal(s2.hist)})
@@ -281,27 +282,38 @@ defn ed-view-input(s ui r in):
     (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
     (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
     not(inside): vector(s [])
-    get-in(in ["mouse" "pressed"]): ed-press(s r m)
+    get-in(in ["mouse" "pressed"]): ed-press-sel(s r m in)
     else: vector(s [])
 
 # ---- drawn over the view
 
 ED-SEL-COLOR =: "#ffd23d"
+ED-SEL-DIM =: "#ffd23d90"
 
-# Markers over the game: a dot on every entity, the selected one's box and
-# a ring at its pos, and the zoom in the view's corner.
+# Markers over the game: the grid, a dot on every entity, a box around
+# each selected one (the main one also gets its id and a ring at its pos),
+# a box being dragged out, and the zoom in the view's corner.
 defn ed-markers(s r):
   doc =: ed-doc(s)
   ents =: if(doc filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
   dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r get(second(pair) "pos")) [3])) "color" "#ffffff70"))
+  sels =: set(ed-sels(s))
+  others =: filter(\(contains?(sels first(_)) && (first(_) != s.sel)) ents)
+  boxes =: mapcat(\(ed-sel-box(s r second(_) ED-SEL-DIM)) others)
+  boxes =: if(seq(boxes) vector(hash-map("group" vec(boxes) "clip" r)) [])
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
   ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
-  =>: if((s.mode == "play") [] vec(concat(map(dot ents) ring ed-zoom-label(s r))))
+  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) map(dot ents) boxes ring ed-box-marks(s r) ed-zoom-label(s r))))
+
+# The edges of an entity's box (screen lines).
+defn ed-sel-box(s r e color):
+  box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
+  =>: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" color "width" 1)) box concat(rest(box) take(1 box)))
 
 defn ed-sel-marks(s r id e):
   p =: ed-from-game(s r get(e "pos"))
   box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
-  edges =: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" ED-SEL-COLOR "width" 1)) box concat(rest(box) take(1 box)))
+  edges =: ed-sel-box(s r e ED-SEL-COLOR)
   bb =: if(seq(box) ed-box-of(box) vector((p.0 + 12) p.1 (p.0 + 12) p.1))
   # The label sits over the box, kept inside the view while the box is (an
   # entity panned out of the view takes its label with it).
