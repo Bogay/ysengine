@@ -1197,6 +1197,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A game can't end the engine with System/exit or YS's exit (the
+    /// editor and hosts would go with it): the call stops the game with an
+    /// error, after a reload too, and the other System functions still work.
+    #[test]
+    fn games_cannot_exit_the_engine() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = |call: &str| {
+            format!(
+                "!ys-0\n\
+                 defn init(env)::\n  home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)\n\
+                 defn update(s in):\n  when (in.tick == 1): {call}\n  =>: s\n\
+                 defn view(s): vector()\n"
+            )
+        };
+        for call in ["System/exit(3)", "exit()"] {
+            std::fs::write(dir.join("main.ys"), src(call)).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            for _ in 0..2 {
+                assert!(game.error.is_none(), "{call}: {:?}", game.error);
+                assert_eq!(game.state()["up"], true);
+                assert!(game.state()["home"].is_string(), "{:?}", game.state());
+                game.update(&json!({"dt": 0.0, "tick": 0}));
+                assert!(game.error.is_none(), "{call}: {:?}", game.error);
+                game.update(&json!({"dt": 0.0, "tick": 1}));
+                let e = game.error.clone().unwrap_or_default();
+                assert!(e.contains("can't quit the engine"), "{call}: {e}");
+                // A reload loads the prelude again: still blocked.
+                std::fs::write(dir.join("main.ys"), src(call) + "# again\n").unwrap();
+                assert!(game.poll_reload());
+                game.start();
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `Math/sin` and friends cost ~170 µs per use in the browser's ys.wasm,
     /// ~80 times `clojure::math/sin` (docs/performance.md). Shader bodies
     /// are translated to WGSL, not run, so 90-shader.ys may name them.

@@ -19,6 +19,7 @@ mod bench;
 mod bundle;
 mod licenses;
 mod clipboard;
+mod crash;
 mod devtools;
 mod doc;
 mod draw;
@@ -454,6 +455,22 @@ struct App {
     hosts: host::Hosts,
     /// Draw problems already printed: each is printed once, not every frame.
     reported_draw: std::collections::HashSet<String>,
+    /// A bundled game (started with no arguments): a YS error gets a
+    /// screen for players and a crash log (src/crash.rs).
+    bundled: bool,
+    /// That screen, for the error being shown.
+    player_error: Option<String>,
+    /// The engine panicked: the crash screen's text. The game no longer runs.
+    crashed: Option<String>,
+    /// An error that stopped the engine inside the event loop (no window,
+    /// no GPU); `run_window` returns it.
+    fatal: Option<anyhow::Error>,
+    /// `GAY_ENGINE_CRASH_TEST`: panic at this tick, to try the crash screen.
+    crash_test: Option<u64>,
+    /// Frames of the crash screen still to draw: a few, not one, since a
+    /// frame can fail to show (no texture, or a driver that shows frames
+    /// late); after them it is drawn when the window asks.
+    crash_frames: u8,
 }
 
 impl App {
@@ -656,12 +673,24 @@ impl App {
         }
         if self.game.error.is_some() {
             if self.game.error != self.reported_error {
-                eprintln!("{}", self.game.error.as_deref().unwrap_or(""));
+                let e = self.game.error.as_deref().unwrap_or("");
+                eprintln!("{e}");
+                if self.bundled {
+                    let log = crash::write("the game stopped with a YS error", e);
+                    if let Some(p) = &log {
+                        eprintln!("crash log: {}", p.display());
+                    }
+                    self.player_error = Some(crash::player_error_text(e, log.as_deref()));
+                }
                 self.reported_error = self.game.error.clone();
             }
             return;
         }
         self.reported_error = None;
+        self.player_error = None;
+        if self.crash_test.is_some_and(|t| self.game.tick >= t) {
+            panic!("GAY_ENGINE_CRASH_TEST: a test panic at tick {}", self.game.tick);
+        }
         self.gamepads.poll(&mut self.input.pads);
         if self.dev.paused {
             return;
@@ -911,7 +940,7 @@ impl App {
             logical,
             self.game.config.background,
             &self.game.view,
-            self.game.error.as_deref().or(net_problem.as_deref()),
+            self.player_error.as_deref().or(self.game.error.as_deref()).or(net_problem.as_deref()),
         );
         for p in problems.into_iter().take(3) {
             if self.reported_draw.insert(p.clone()) {
@@ -922,34 +951,98 @@ impl App {
     }
 }
 
-impl ApplicationHandler for App {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.win.is_some() {
-            return;
-        }
+/// What to say when no window can be opened.
+const NO_DISPLAY: &str = "could not open a window (on Linux: is a desktop running, with DISPLAY or WAYLAND_DISPLAY set?)";
+
+/// What to tell a player whose machine has no GPU the engine can use.
+const NO_GPU: &str = "no graphics adapter the engine can use. GAY Engine draws with Vulkan, Metal, \
+DirectX 12 or OpenGL; updating the graphics drivers usually fixes this";
+
+impl App {
+    /// Open the window and set up the GPU, with readable errors.
+    fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
         let cfg = &self.game.config;
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
             .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
             .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
         self.cfg_fullscreen = cfg.fullscreen;
-        let window = Arc::new(el.create_window(attrs).expect("create window"));
-        let surface = self.instance.create_surface(window.clone()).expect("create surface");
+        let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
+        let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
         let (gpu, adapter) =
             pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, self.game.dir.join("assets")))
-                .expect("init GPU");
+                .context(NO_GPU)?;
         let size = window.inner_size();
         let mut surface_config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .expect("surface not supported by adapter");
+            .context("the graphics adapter can't draw to this window; updating the graphics drivers may help")?;
         surface_config.format = gpu.format;
         surface.configure(&gpu.device, &surface_config);
         self.last = Instant::now();
         self.win = Some(Win { window, surface, surface_config, gpu });
         self.update_screen();
+        Ok(())
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    /// The engine panicked while handling an event (the panic hook has
+    /// written the crash log): stop the game and show the crash screen.
+    fn crash(&mut self, el: &ActiveEventLoop, payload: Box<dyn std::any::Any + Send>) {
+        let msg = crash::payload_text(&*payload);
+        let log = crash::last().map(|(_, p)| p);
+        self.crashed = Some(crash::screen_text(&msg, log.as_deref()));
+        self.crash_frames = 5;
+        self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));
+        self.audio = Audio::silent();
+        match &self.win {
+            Some(w) => w.window.request_redraw(),
+            None => el.exit(),
+        }
+    }
+
+    /// Events after a crash: only closing, Esc, resizing and drawing the
+    /// crash screen. A crash screen that can't be drawn ends the run.
+    fn crashed_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::KeyboardInput { event, .. }
+                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) && event.state == ElementState::Pressed =>
+            {
+                el.exit()
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(w) = &mut self.win {
+                    w.surface_config.width = size.width.max(1);
+                    w.surface_config.height = size.height.max(1);
+                    w.surface.configure(&w.gpu.device, &w.surface_config);
+                    w.window.request_redraw();
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                self.crash_frames = self.crash_frames.saturating_sub(1);
+                self.draw_crash_screen();
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_crash_screen(&mut self) {
+        let logical = self.logical();
+        let (Some(w), Some(text)) = (&mut self.win, &self.crashed) else { return };
+        let frame = match w.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            _ => {
+                w.surface.configure(&w.gpu.device, &w.surface_config);
+                return;
+            }
+        };
+        let view = frame.texture.create_view(&Default::default());
+        let size = (w.surface_config.width, w.surface_config.height);
+        w.gpu.hud.clear();
+        w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[], Some(text));
+        w.gpu.queue.present(frame);
+    }
+
+    fn on_window_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
                 if self.asks_before_close() {
@@ -1042,9 +1135,48 @@ impl ApplicationHandler for App {
         }
     }
 
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.win.is_some() || self.crashed.is_some() || self.fatal.is_some() {
+            return;
+        }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.open_window(el))) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                self.fatal = Some(e);
+                el.exit();
+            }
+            Err(p) => self.crash(el, p),
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.crashed.is_some() {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.crashed_event(el, event))).is_err() {
+                el.exit();
+            }
+            return;
+        }
+        // A bundled game stopped by an error: Esc quits, as the screen says.
+        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) = (self.bundled, &self.player_error, &event) {
+            if k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
+                return el.exit();
+            }
+        }
+        if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.on_window_event(el, event))) {
+            self.crash(el, p);
+        }
+    }
+
     fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+        // After its first few frames, the crash screen is drawn when the
+        // window asks (resize, expose).
         if let Some(w) = &self.win {
-            w.window.request_redraw();
+            if self.crashed.is_none() || self.crash_frames > 0 {
+                w.window.request_redraw();
+            }
         }
     }
 }
@@ -1199,7 +1331,11 @@ fn main() -> Result<()> {
     if std::env::args().len() == 1 {
         if let Some(dir) = bundle::bundled_game() {
             let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
-            return run_window(a);
+            return run_window(a, true).inspect_err(|e| {
+                if let Some(p) = crash::log_error(e) {
+                    eprintln!("crash log: {}", p.display());
+                }
+            });
         }
     }
     let args = parse_args()?;
@@ -1209,7 +1345,7 @@ fn main() -> Result<()> {
             let cmds = args.cmds.clone().unwrap_or_default();
             editcmd::run(args, cmds, root)
         }
-        "run" | "replay" | "edit" => run_window(args),
+        "run" | "replay" | "edit" => run_window(args, false),
         "shot" => shot(args),
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
@@ -1260,7 +1396,8 @@ fn edit_root(args: &Args) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn run_window(mut args: Args) -> Result<()> {
+/// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
+fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
     let edit_root = if args.cmd == "edit" {
         let root = edit_root(&args)?;
@@ -1269,6 +1406,14 @@ fn run_window(mut args: Args) -> Result<()> {
     } else {
         None
     };
+    // crash.log goes next to a bundle's binary, in the folder being edited,
+    // or in the game's folder (src/crash.rs).
+    let log_dir = match (&edit_root, bundled) {
+        (Some(root), _) => root.clone(),
+        (None, true) => args.dir.parent().map(Path::to_path_buf).unwrap_or_else(|| args.dir.clone()),
+        (None, false) => args.dir.clone(),
+    };
+    crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);
     let mut recording = None;
     let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
@@ -1324,6 +1469,7 @@ fn run_window(mut args: Args) -> Result<()> {
         game.start();
     }
     let seed = game.seed;
+    crash::set_title(&game.config.title);
     println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
     let record = match &args.record {
         Some(p) => {
@@ -1337,7 +1483,7 @@ fn run_window(mut args: Args) -> Result<()> {
         }
         None => None,
     };
-    let event_loop = EventLoop::new()?;
+    let event_loop = EventLoop::new().context(NO_DISPLAY)?;
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
     // Replays and recordings wait for every answer, so hosted games advance
@@ -1374,11 +1520,27 @@ fn run_window(mut args: Args) -> Result<()> {
         close_asked: false,
         hosts,
         reported_draw: Default::default(),
+        bundled,
+        player_error: None,
+        crashed: None,
+        fatal: None,
+        crash_test: crash::test_panic_tick(),
+        crash_frames: 0,
     };
     app.game.history = devtools::HISTORY;
     app.dev_snapshot(None);
     event_loop.run_app(&mut app)?;
-    Ok(())
+    match app.fatal.take() {
+        // A panic was logged by the hook; an error (no window or GPU) is
+        // logged here.
+        Some(e) => {
+            if let Some(p) = crash::log_error(&e) {
+                eprintln!("crash log: {}", p.display());
+            }
+            Err(e)
+        }
+        None => Ok(()),
+    }
 }
 
 /// Fill in what a recorded or hand-written input leaves out (`dt`, the key

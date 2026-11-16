@@ -10,6 +10,52 @@ const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
 const status = $('status');
 const say = (text, err = false) => { status.textContent = text; status.classList.toggle('err', err); };
 
+// The crash screen. A crash is the game loop dying, the game not loading, or
+// a YS error stopping the game: the page shows what happened and offers a
+// crash log to save (the desktop engine writes crash.log, see src/crash.rs).
+// Other uncaught errors (an input handler, a sound that can't play) don't
+// stop the game; they are kept to go in the log.
+const recentErrors = [];
+const keep = (text) => { recentErrors.push(`${new Date().toISOString()} ${text}`); recentErrors.splice(0, recentErrors.length - 10); };
+addEventListener('error', (e) => keep(String(e.error?.stack ?? e.message)));
+addEventListener('unhandledrejection', (e) => keep(String(e.reason?.stack ?? e.reason)));
+let crashLog = '';
+let crashShown = null;
+function showCrash(what, details) {
+  if (crashShown === details) return;
+  crashShown = details;
+  const title = globalThis.game?.config?.title ?? document.title;
+  crashLog = [
+    'GAY Engine crash log', '', what, '',
+    `time:    ${new Date().toISOString()}`,
+    `engine:  GAY Engine in a browser (${navigator.userAgent})`,
+    `game:    ${title} (${gameUrl.href})`,
+    `page:    ${location.href}`,
+    '', details, '',
+    ...(recentErrors.length ? ['other errors on the page:', ...recentErrors, ''] : []),
+  ].join('\n');
+  console.error(crashLog);
+  say(what, true);
+  $('crash-what').textContent = what;
+  // libys's stack of calls is for the log, not the screen.
+  $('crash-details').textContent = details.split('GLJ Stack:')[0].trim();
+  $('crash').hidden = false;
+  $('crash-save').focus();
+}
+$('crash-save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([crashLog], { type: 'text/plain' }));
+  a.download = 'crash.log';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('crash-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(crashLog); $('crash-copy').textContent = 'Copied'; } catch { $('crash-copy').textContent = 'Copy failed'; }
+};
+$('crash-reload').onclick = () => location.reload();
+$('crash-close').onclick = () => { $('crash').hidden = true; };
+const errorText = (e) => String(e?.stack ?? e?.message ?? e);
+
 // Where src/ (prelude and driver) and the game live, relative to this file.
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = meta('ysweb-game-name') ?? (location.hash.slice(1) || 'hello');
@@ -21,6 +67,7 @@ try {
   ys = new Ys(wasm ? new URL(wasm, import.meta.url).href : undefined);
 } catch (e) {
   say(e.message, true);
+  showCrash('The YAMLScript runtime could not start in this browser.', errorText(e));
   throw e;
 }
 ys.onStderr = (t) => console.error(t);
@@ -97,9 +144,17 @@ try {
   if (game.error) say(game.error, true);
   else if (relay) say(`online as player ${game.net.lock.me + 1}: click the game if keys do nothing`);
   else say(lobby ? `lobby at ${game.lobby.shownRelay()}: click the game if keys do nothing` : 'click the game if keys do nothing');
-  game.run();
+  game.run().catch((e) => {
+    say(String(e?.message ?? e), true);
+    showCrash('Something went wrong inside the engine, so the game stopped.', errorText(e));
+  });
   canvas.focus();
+  // A YS error stops the game (it waits for a fix that a player can't make).
+  setInterval(() => {
+    if (game.error) showCrash('The game hit an error and can\'t go on.', game.error);
+  }, 250);
 } catch (e) {
   say(String(e.message ?? e), true);
+  showCrash(game.error ? 'The game hit an error and can\'t go on.' : 'The game could not load.', game.error ?? errorText(e));
   throw e;
 }

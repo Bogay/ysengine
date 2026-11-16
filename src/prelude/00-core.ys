@@ -38,3 +38,34 @@ defn plugins(): engine-plugins
 
 # Does the game have the plugin called name?   plugin?("trail")
 defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))
+
+
+# ---- no quitting from game code
+# System/exit (and YS's exit, which calls it) would end the whole engine:
+# the editor with its unsaved work, a host and its hosted games. A game
+# that calls them stops with an error instead, like any other YS error.
+# System/... names resolve through the alias below, so the other System
+# functions are passed through. libys looks names up when code runs, so
+# the real ones are kept as values, and only on the first load (a reload
+# would find the alias and keep itself).
+defn- engine-no-exit(& _):
+  die: "a game can't quit the engine (System/exit or exit); use the quit effect"
+
+when-not find-ns(symbol("gay.system")):
+  create-ns: symbol("gay.system")
+  intern: symbol("gay.system") symbol("exit") engine-no-exit
+  intern: symbol("gay.system") symbol("getenv") System/getenv
+  intern: symbol("gay.system") symbol("getProperty") System/getProperty
+  intern: symbol("gay.system") symbol("getProperties") System/getProperties
+  intern: symbol("gay.system") symbol("setProperty") System/setProperty
+  intern: symbol("gay.system") symbol("clearProperty") System/clearProperty
+  intern: symbol("gay.system") symbol("currentTimeMillis") System/currentTimeMillis
+  intern: symbol("gay.system") symbol("nanoTime") System/nanoTime
+  intern: symbol("gay.system") symbol("lineSeparator") System/lineSeparator
+  intern: symbol("gay.system") symbol("gc") System/gc
+  intern: symbol("gay.system") symbol("in") System/in
+  intern: symbol("gay.system") symbol("out") System/out
+  intern: symbol("gay.system") symbol("err") System/err
+  alias: symbol("System") symbol("gay.system")
+
+defn- exit(& _): engine-no-exit()
