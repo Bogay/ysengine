@@ -52,6 +52,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
+| `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
@@ -125,6 +126,9 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
   (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders. Games that use
   physics also need `web/physics/pkg` (`scripts/build-web-physics.sh`), which it includes when built.
+
+Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
+(see [Third-party notices](#third-party-notices)).
 
 ## Sample games
 
@@ -747,5 +751,18 @@ Third-party code keeps its own license:
   where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
   which asks for their notices to travel with binaries.
 
-A release bundle should include a third-party notices file (for example generated with
-`cargo about` or `cargo deny`). That is not done yet.
+### Third-party notices
+
+The engine carries its own notices. At build time `build/notices.rs` reads `cargo metadata`
+(offline, for the target and features being built) and lists every crate in the binary with its
+license and the license files the crate ships, each text printed once. Crates that ship no
+license file get the standard text from `licenses/`. The list also covers libys and the editor's
+fonts. A second list covers a web export: the `web/render` and `web/physics` wasm crates,
+`ys.wasm` and js-yaml.
+
+- `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
+  and `--self` GAY Engine's own license.
+- `gay-engine bundle` puts `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` in every bundle,
+  desktop or web.
+
+A game's own assets (fonts, images, sounds) are the game author's to credit.

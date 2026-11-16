@@ -52,6 +52,10 @@ wgpu = "30"
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 
+[build-dependencies]
+# build/notices.rs reads `cargo metadata` output.
+serde_json = "1"
+
 [features]
 default = ["audio", "gamepad", "clipboard"]
 audio = ["dep:rodio"]
