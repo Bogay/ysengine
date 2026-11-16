@@ -380,6 +380,13 @@ export class Game {
     return r.error ? null : r.data;
   }
 
+  /** Parts of the state, {name: path} -> {name: value} (engine-get-paths). */
+  async getStatePaths(paths) {
+    if (!this.hasState) return null;
+    const r = await this.ys.call('engine-get-paths', paths);
+    return r.error ? null : r.data;
+  }
+
   /** Call a driver function (see src/driver.ys) and take the view and fx. */
   async step(fn, args, what) {
     const t0 = performance.now();

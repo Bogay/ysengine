@@ -36,6 +36,10 @@ defn engine-edited(edit input):
   =>: apply(fx b.0 concat(a.1 b.1))
 defn engine-redraw(): engine-step(deref(engine-current))
 defn engine-get-state(): deref(engine-current)
+# Parts of the state, {name path}: the same names with get-in's answers.
+defn engine-get-paths(paths):
+  s =: deref(engine-current)
+  reduce-kv _ {} (paths || {}): fn([m k path] assoc(m k get-in(s path)))
 defn engine-set-state(s): engine-step(s)
 
 # States kept for time travel, by id. They share structure with each other,

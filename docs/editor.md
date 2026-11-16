@@ -87,10 +87,18 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   show as text: edit those in the YAML. The body shows as a summary (the
   physics tool edits it). The panel scrolls when it doesn't fit.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
-  edited, saved or not), and Stop goes back to the scene. Save writes the scene
-  file. **Grid** shows a grid over the view in cells of the size beside it (8
-  pixels at first; a far zoom draws every 2nd or 4th line) and snaps dragged
-  and added positions, and the arrow keys, to it. Add puts a plain box, or
+  edited, saved or not), and Stop goes back to the scene. While it plays, the
+  inspector shows the selected entity as the game has it now, read only: its
+  position (its body's, when physics moves it), rot, scale, tags and props,
+  any data the game added to it, and its body's velocity. Values that differ
+  from the scene file are yellow. It reads the entities the scene helpers
+  spawned (`s["entities"]`), so a thing the game removed (a collected coin)
+  says so, and a game that keeps its own copy elsewhere (maze's player and
+  ghost) shows the scene's values. Pick a name on the left to watch another
+  one. Save writes the scene file. **Grid** shows a grid over the view in cells of
+  the size beside it (8 pixels at first; a far zoom draws every 2nd or 4th
+  line) and snaps dragged and added positions, and the arrow keys, to it. Add
+  puts a plain box, or
   one of the prefabs, in the middle of the view.
 - **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
   positions (games/cubes): the view shows the game through an orbit camera of

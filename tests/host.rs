@@ -76,3 +76,47 @@ fn play_keep_recall_and_pick_through_a_viewport() {
     let picked = studio("pick", &inputs);
     assert_eq!(picked["picked"], json!(["crate1"]));
 }
+
+/// `host-state(id paths)` answers only those parts of the hosted state (the
+/// editor's live inspector reads one entity this way).
+#[test]
+fn state_paths_answer_only_those_parts() {
+    if !have_libys() {
+        eprintln!("libys not found; skipping");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("gay-host-{}-paths", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let game = r#"!ys-0
+defn init(env):
+  paths =: hash-map("id" ["entities" "crate1" "id"] "pos" ["entities" "crate1" "pos"] "nope" ["nothing" "here"])
+  fx: hash-map("got" nil) host-open("g" "games/tumble") host-step("g") host-state("g" paths)
+defn update(s in):
+  st =: host-state-of(in "g")
+  if st: assoc(s "got" st) s
+defn view(s): vector()
+"#;
+    std::fs::write(dir.join("main.ys"), game).unwrap();
+    std::fs::write(dir.join("in.jsonl"), "{\"seed\": 1}\n{}\n{}\n{}\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(root())
+        .arg("shot")
+        .arg(&dir)
+        .arg("--out")
+        .arg(dir.join("shot.png"))
+        .arg("--input")
+        .arg(dir.join("in.jsonl"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let got = &state["got"];
+    assert_eq!(got["id"], "crate1", "{state}");
+    assert!(got["pos"].is_array(), "{state}");
+    assert!(got["nope"].is_null(), "{state}");
+    assert_eq!(got.as_object().unwrap().len(), 3, "{state}");
+}
