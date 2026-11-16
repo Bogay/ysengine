@@ -5,23 +5,14 @@
 # wrap it in their own document skeleton.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -f web/ys.wasm.gz ] || scripts/get-ys-wasm.sh
+# ys.wasm, the wgpu renderer and the physics; the REPL's games need all three.
+scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
 cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
-# The wgpu renderer, when it is built (else the page draws with Canvas 2D).
-if [ -d web/render/pkg ] || scripts/build-web-render.sh; then
-  mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
-else
-  echo "note: web/render not built; the bundle draws with Canvas 2D (no shaders)" >&2
-fi
-# The physics, when it is built (games that use physics need it).
-if [ -d web/physics/pkg ] || scripts/build-web-physics.sh; then
-  mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
-else
-  echo "note: web/physics not built; games that use physics will not run" >&2
-fi
+mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
+mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.
 cp web/ys.wasm.gz "$out/ys-gz.wasm"

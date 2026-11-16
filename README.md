@@ -27,7 +27,7 @@ Input, draw commands and effects cross the boundary as JSON, through the stock
 ## Quick start
 
 ```bash
-scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel)
+scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
 cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
@@ -40,6 +40,7 @@ without audio, use `cargo build --no-default-features`.
 
 | Command | What it does |
 |---|---|
+| `gay-engine --version` | Print the engine version and the file formats it reads. |
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
@@ -100,8 +101,14 @@ and host the game on Cloudflare Pages.
 ### In a browser (proof of concept)
 
 ```bash
-scripts/get-ys-wasm.sh && python3 web/serve.py   # open http://localhost:8000/web/
+scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 ```
+
+`scripts/build-web.sh` fetches ys.wasm (`scripts/get-ys-wasm.sh`; a 9 MB download for
+players too) and builds the wgpu renderer and the physics to wasm
+(`scripts/build-web-render.sh`, `scripts/build-web-physics.sh`), installing the wasm32
+target and the matching `wasm-bindgen-cli` when they are missing. The first run takes a
+few minutes; later runs only rebuild what changed.
 
 An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
 
@@ -122,9 +129,11 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   with, and the game, with `data/*.json` joined into one `data.json`. Any static host
   works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
   headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  It draws with the wgpu renderer (shaders included) when `web/render/pkg` is built
-  (`scripts/build-web-render.sh`), else with Canvas 2D and no shaders. Games that use
-  physics also need `web/physics/pkg` (`scripts/build-web-physics.sh`), which it includes when built.
+  Run `scripts/build-web.sh` first: it builds the wgpu renderer (`web/render/pkg`, for
+  shaders) and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
+  physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
+  it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
+  Without the renderer, other games draw with Canvas 2D.
 
 ## Sample games
 
@@ -144,6 +153,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
   (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
+- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module: a
+  platform that slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
@@ -211,7 +222,14 @@ defn config()::
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  engine: "0.1"      # optional: the GAY Engine version the game was made for
 ```
+
+`engine` makes a game fail with a clear error on an engine older than it needs
+(`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
+newer release line, which may have changed what it uses. `gay-engine --version` prints
+the running version, and `init` sees it as `env.engine`. What each release promises is in
+[docs/stability.md](docs/stability.md).
 
 How the canvas fills the window:
 
@@ -234,7 +252,8 @@ F11 or Alt+Enter toggles fullscreen in any game; the game does not see those key
 
 ### `init(env)`
 
-`env` holds `seed` (an integer), `width` and `height`, plus:
+`env` holds `seed` (an integer), `width` and `height`, `engine` (the engine version,
+like `"0.1.0"`), plus:
 
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json` in the game folder, `{name: data}`.
@@ -258,6 +277,11 @@ the [scene](docs/prelude/scene.md) prelude module reads them, and
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
 `layers`, `joints`, `camera` and `size`.
+
+A file may say which format it is written in with a top-level `format: 1`; a file
+without one is format 1. A file in a newer format than the engine reads stops the game
+with an error that names it, and the editor won't open it, so an old engine never
+half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
 While `run` is going, saving a scene or prefab file applies it to the running
 game without a restart. The next update's input carries what changed:
@@ -656,6 +680,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
+- [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
