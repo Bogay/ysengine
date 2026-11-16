@@ -1302,19 +1302,23 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     // Online play's problems (a player left, waiting for input) are not the
     // game's fault: they come as "[net] ..." and get their own heading.
     // A bad scene or prefab file comes as "[scene] ..." (src/scenes.rs).
+    // "[crash] " and "[stopped] " are the crash screens (src/crash.rs).
     let (head, msg) = if let Some(m) = msg.strip_prefix("[net] ") {
         ("ONLINE GAME", m)
     } else if let Some(m) = msg.strip_prefix("[scene] ") {
         ("SCENE ERROR - fix the file and save", m)
+    } else if let Some(m) = msg.strip_prefix("[crash] ") {
+        // A panic the window survived (src/crash.rs).
+        ("THE ENGINE CRASHED", m)
+    } else if let Some(m) = msg.strip_prefix("[stopped] ") {
+        // A bundled game's YS error, told to a player (src/crash.rs).
+        ("THE GAME STOPPED", m)
     } else {
         ("YS ERROR - fix the code and save", msg)
     };
     let mut lines = vec![head.to_string(), String::new()];
     for l in msg.lines() {
-        let chars: Vec<char> = l.chars().collect();
-        for chunk in chars.chunks(cols.max(10)) {
-            lines.push(chunk.iter().collect());
-        }
+        lines.extend(wrap(l, cols.max(10)));
     }
     let lh = 10.0 * size;
     let box_h = (lines.len() as f32 * lh + 24.0).min(h);
@@ -1326,6 +1330,31 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     }
 }
 
+/// Break a line into lines of at most `cols` characters, at spaces where it
+/// can, keeping its indent. An empty line stays one empty line.
+fn wrap(line: &str, cols: usize) -> Vec<String> {
+    let rest = line.trim_start_matches(' ');
+    let mut cur = " ".repeat((line.len() - rest.len()).min(cols / 2));
+    let indent = cur.chars().count();
+    let mut out = vec![];
+    for word in rest.split(' ') {
+        let n = cur.chars().count();
+        if n > indent && n + 1 + word.chars().count() > cols {
+            out.push(std::mem::take(&mut cur));
+        } else if n > indent {
+            cur.push(' ');
+        }
+        cur.push_str(word);
+        // A word longer than a line is cut.
+        while cur.chars().count() > cols {
+            out.push(cur.chars().take(cols).collect());
+            cur = cur.chars().skip(cols).collect();
+        }
+    }
+    out.push(cur);
+    out
+}
+
 pub fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
 }
@@ -1333,6 +1362,14 @@ pub fn instance() -> wgpu::Instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_wraps_at_spaces() {
+        assert_eq!(wrap("", 10), vec![""]);
+        assert_eq!(wrap("one two three four", 10), vec!["one two", "three four"]);
+        assert_eq!(wrap("  ab cd", 10), vec!["  ab cd"]);
+        assert_eq!(wrap("abcdefghijklmnop", 10), vec!["abcdefghij", "klmnop"]);
+    }
 
     /// Every shader in src/testdata/shaders.ys converts to valid WGSL, and the
     /// bad-* ones are reported without stopping the game from loading.

@@ -1,0 +1,124 @@
+# Versions and stability
+
+What a GAY Engine release promises, so you know what an update can break.
+
+## The engine version
+
+The engine follows [Semantic Versioning](https://semver.org) the way Cargo reads it:
+
+- Before 1.0, the **minor** number is the breaking one. `0.1.x` releases only fix
+  things and add things; a game made for `0.1.0` runs on every `0.1.x`. A change that
+  can break a game waits for `0.2.0`.
+- From 1.0 on, the **major** number is the breaking one.
+
+Every change that a game author could notice goes into [CHANGELOG.md](../CHANGELOG.md),
+with breaking ones marked and a note on what to change.
+
+`gay-engine --version` prints the version and the file formats it reads. A game sees
+the version as `env.engine` in `init`, and can say which one it was made for:
+
+```yaml
+defn config()::
+  title: My Game
+  engine: "0.1"     # or "0.1.2": the oldest release with what the game uses
+```
+
+| The running engine is | What happens |
+|---|---|
+| the same release line, same or newer (`0.1.0` runs `engine: "0.1"`) | The game runs. |
+| older than `engine` (`0.1.0` runs `engine: "0.2"` or `"0.1.3"`) | The game doesn't start: *this game needs GAY Engine 0.2 or newer, but this is 0.1.0: update the engine to play it*. |
+| a newer release line (`0.2.0` runs `engine: "0.1"`) | The game runs, with a warning that it was made for 0.1 and something it uses may have changed. |
+
+Without `engine`, nothing is checked.
+
+## What is public
+
+These are covered by the promise above. Anything not listed is internal and may change
+in any release.
+
+- **The game contract:** the four functions `config()`, `init(env)`, `update(state
+  input)` and `view(state)`, plus `scene-edited(state edit)`, and the keys of `config`,
+  `env` and `input` documented in the [README](../README.md#the-game-api).
+- **Effects and draw commands:** the keys documented in the README and in
+  [docs/prelude](prelude/) (`save`, `sound`, `log`, `physics`, `fs`, `net`, `rect`,
+  `sprite`, `text`, `group`, `mesh`, and the rest).
+- **The prelude:** every function and value that `gay-engine doc` lists without
+  `--private`. Names with `-impl-`, `defn-` functions, the `engine-*` names that the
+  driver uses, and anything only `--private` shows are internal.
+- **Command-line commands and flags** listed by `gay-engine` with no arguments.
+- **The file formats below.**
+
+Not covered: the Rust code (the crate is a program, not a library), the editor's own
+`editor/src/*.ys` functions, the web page's JavaScript, and draw output down to the
+pixel (renderers may round differently). Performance can get better or worse.
+
+The [relay protocol](multiplayer.md) has its own version number (`relay::VERSION`),
+checked when a player connects, and changes only with a new relay protocol version.
+
+## File formats
+
+Each kind of file the engine reads has a format number, separate from the engine
+version, so a file can stay readable across many engine releases.
+
+| Files | Format now | Where the number is |
+|---|---|---|
+| `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml` | 1 | an optional top-level `format:` key |
+| recordings (`run --record`, read by `replay` and `shot`) | 1 | `"format"` in the header line |
+| save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
+| `data/*.json` | the game's own | the engine doesn't look inside |
+
+The rules:
+
+1. **A file without a format number is format 1.** Files written before format numbers
+   existed keep working, and you don't need to add `format: 1` by hand.
+2. **An engine reads every format up to its own.** When a format changes, the engine
+   upgrades older files as it reads them; the old format stays readable for the rest
+   of that engine's major version (for 0.x, at least until the next minor).
+3. **A file newer than the engine reads is refused by name.** The game doesn't start
+   (`scenes/level1.yaml is format 2, but GAY Engine 0.1.0 reads up to format 1: update
+   the engine to open it`), `replay` and `shot` stop, and the editor won't open the
+   file, so an old engine never half-loads a newer file or saves it back in an older
+   format.
+4. **Adding a new optional key is not a format change.** Old engines ignore keys they
+   don't know, so a format number only goes up when an old engine would misread a file.
+   The engine never adds or removes keys in your files on its own.
+
+Inside a format, the meaning of the documented keys (the `entities` list with `id`,
+`prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags`, `props`, and `layers`, `joints`,
+`camera`, `size`) is part of the public API above.
+
+Recordings are for replaying the same game on the same engine: the format number
+promises the file can be read, not that a game plays out the same after you change its
+code, its scene files or the engine. `replay` already warns when the scene files have
+changed since the recording; the header also notes the engine version that wrote it.
+
+### Save data
+
+A save slot holds exactly the value the game saved, as JSON, and nothing else: its shape
+belongs to the game, so the game decides how to version it. The [save](prelude/save.md)
+prelude has two helpers for that:
+
+- `load-save(env defaults)` merges a slot over defaults, so keys added since the save
+  was made still get a value. That covers most changes without a version number.
+- For a change that renames or reshapes data, put a `version` in what you save and
+  upgrade older saves when they're loaded:
+
+```yaml
+defn upgrade(data):
+  cond:
+    nil?(data): data
+    (get(data "version" 1) == 1): upgrade(assoc(data "version" 2 "coins" get(data "gold" 0)))
+    else: data
+
+defn init(env):
+  saved =: upgrade(saved-data(env))
+```
+
+## Making a format change (for engine developers)
+
+1. Raise the number in `src/version.rs`, `web/engine.js` and `scene-format` in
+   `src/prelude/45-scene.ys` (a test checks they match).
+2. Teach the reader to upgrade the previous format as it loads, and add a test with a
+   file in the old format.
+3. Have the editor write the new number into files it saves.
+4. Note it in CHANGELOG.md.

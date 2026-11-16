@@ -5,7 +5,8 @@ See README.md for the game API.
 
 ## Setup
 
-- `scripts/get-libys.sh` downloads `libys` into `./lib`. The engine and the libys-dependent tests need it.
+- `scripts/get-libys.sh` downloads `libys` into `./lib` and checks the wheel against a pinned SHA-256
+  (`LIBYS_SHA256=<hex>` for an unpinned version). The engine and the libys-dependent tests need it.
 - In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
 
 ## Build and test
@@ -49,6 +50,8 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 ## Browser REPL (web/)
 
+`scripts/build-web.sh` builds everything below in one go, installing the wasm32 target and
+`wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that).
 `scripts/get-ys-wasm.sh` fetches `web/ys.wasm.gz` (gitignored). `scripts/build-web-render.sh` builds the
 wgpu renderer into `web/render/pkg` (needs the wasm32 target and a matching `wasm-bindgen-cli`); without
 it the page uses Canvas 2D. `scripts/build-web-physics.sh` builds `web/physics/pkg` the same way; games that

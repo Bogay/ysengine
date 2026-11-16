@@ -1,0 +1,16 @@
+!ys-0
+
+s0 =: test-init(1)
+s1 =: test-idle(s0 61)
+popped =: test-step(s1 {"pressed" ["space"]})
+box =: \(first(filter(\(get(_ "id") == "box") posed(_))))
+
+=>: check(
+  expect("no rings before the first bump" s0.rings [])
+  expect("a bump at the right end makes a ring" count(s1.rings) 1)
+  near("the ring is under the platform's right end" get(s1.rings.0 "x") 280)
+  expect("the box rests after its pop" get(box(s0) "scale") 1)
+  expect("space restarts the pop" popped.pop 0)
+  near("the pop squashes the box" get(box(test-idle(popped 9)) "scale") [1.6 0.6])
+  expect("the sign steps" get-in(first(filter(\(get(_ "id") == "sign") posed(s1))) ["look" "text"]) "STEADY")
+  truthy("view draws" seq test-view(s1)))

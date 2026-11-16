@@ -106,7 +106,49 @@ sf-looks =::
   - {id: two, pos: [0, 0], look: [{circle: 1}, {circle: 2}]}
 sf-ldraw =: scene-draw(engine-split(scene-spawn({} {"name" "looks" "entities" sf-looks})).0)
 
+# ---- animated looks (clips from animations/)
+
+sa-env =::
+  scenes:
+    walk:
+      entities:
+      - {id: hero, pos: [10, 20], look: {sprite: hero, anim: run, pivot: [0.5, 1]}}
+      - {id: coin, pos: [50, 20], look: {anim: spin}}
+      - {id: box, pos: [0, 0], look: {rect: [4, 4]}}
+    lost:
+      entities:
+      - {id: ghost, pos: [0, 0], look: {anim: float}}
+    broken:
+      entities:
+      - {id: bad, pos: [0, 0], look: {sprite: hero, anim: bad}}
+  prefabs: {}
+  animations:
+    run: {frames: [run-1, run-2, run-3], fps: 10}
+    spin: {sheet: coins, frames: [c1, c2], durations: [0.1, 0.3], loop: false}
+    bad: {frames: [], fps: 0}
+
+sa-s0 =: engine-split(scene-spawn({} scene-file(sa-env "walk"))).0
+sa-s1 =: scene-animate(sa-s0 0.15).0
+sa-s2 =: scene-anim-play(sa-s1 "hero" "spin")
+sa-d0 =: scene-draw(sa-s0)
+sa-d1 =: scene-draw(sa-s1)
+sa-d2 =: scene-draw(scene-animate(sa-s2 0.05).0)
+sa-err-missing =: try(scene-file(sa-env "lost") catch(Exception e ex-message(e)))
+sa-err-bad =: try(scene-file(sa-env "broken") catch(Exception e ex-message(e)))
+sa-run2 =:: {"frames": ["r9"], "fps": 1}
+sa-e1 =: engine-split(scene-edited(sa-s1 {"animations" {"run" sa-run2}})).0
+sa-end =: scene-animate(sa-s0 0.45)
+sa-ends =: vector(sa-end.1 scene-animate(sa-end.0 0.1).1 scene-animate(sa-s0 0.1).1)
+sa-own =: assoc(sa-s1 "animations" {"run" {"frames" ["own"] "fps" 1}})
+
+sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
+
 =>: check(
+  expect("no format is 1" sf-fmt({"entities" []}) nil)
+  expect("format 1" sf-fmt({"format" 1}) nil)
+  expect("empty file" sf-fmt(nil) nil)
+  expect("newer format" sf-fmt({"format" 2}) str("scenes/a.yaml is format 2, but this engine reads up to format 1:" " update the engine to open it"))
+  expect("bad format" sf-fmt({"format" "x"}) str("scenes/a.yaml:" " format should be a whole number from 1, got \"x\""))
   expect("stays on title" scene-update(sc-s0 {} sc-ups) sc-s0)
   expect("go switches" sc-s1.scene "play")
   expect("go keeps prev" sc-s1.scene-prev "title")
@@ -162,4 +204,22 @@ sf-ldraw =: scene-draw(engine-split(scene-spawn({} {"name" "looks" "entities" sf
   expect("sprite scaled by a group" sf-ldraw.3 {"group" [{"sprite" "hero" "x" 0 "y" 0 "id" "sg"}] "x" 10 "y" 10 "rot" 0 "scale" [2 2]})
   expect("text" sf-ldraw.4 {"text" "hi" "x" 10 "y" 10 "size" 2 "id" "t"})
   expect("mesh" sf-ldraw.5 {"mesh" "cube" "pos" [1 2 3] "rot" [0 1 0] "scale" 2 "id" "m"})
-  expect("a list of looks" map(\(get(_ "circle")) drop(6 sf-ldraw)) [[0 0 1] [0 0 2]]))
+  expect("a list of looks" map(\(get(_ "circle")) drop(6 sf-ldraw)) [[0 0 1] [0 0 2]])
+  expect("an anim look draws the clip's first frame" sa-d0.0 {"sprite" "hero" "region" "run-1" "pivot" [0.5 1] "x" 10 "y" 20 "rot" 0 "id" "hero"})
+  expect("the clip's sheet stands in for a missing sprite" sa-d0.1 {"sprite" "coins" "region" "c1" "x" 50 "y" 20 "rot" 0 "id" "coin"})
+  expect("other looks are as they were" get(sa-d0.2 "rect") [-2 -2 4 4])
+  expect("scene-animate steps animated entities" get(scene-entity(sa-s1 "hero") "anim") {"t" 0.15})
+  expect("a non-looping clip tells when it ends (looping ones never do)" sa-ends.0 [{"id" "coin" "name" "end" "clip" "spin"}])
+  expect("only in the step that reaches the end" sa-ends.1 [])
+  expect("and not before" sa-ends.2 [])
+  expect("and leaves the others alone" get(scene-entity(sa-s1 "box") "anim") nil)
+  expect("the frame follows the time" get(sa-d1.0 "region") "run-2")
+  expect("durations" get(sa-d1.1 "region") "c2")
+  expect("scene-anim-play switches the clip" get(scene-entity(sa-s2 "hero") "anim") {"name" "spin" "t" 0})
+  expect("and the look draws it" get(sa-d2.0 "region") "c1")
+  expect("an unknown player id is ignored" scene-anim-play(sa-s1 "nobody" "run") sa-s1)
+  expect("a missing clip names the entity" first(lines(sa-err-missing)) "scene \"lost\" entity \"ghost\" plays clip \"float\", which is not in animations/ (clips are [\"bad\" \"run\" \"spin\"])")
+  expect("a bad clip says what is wrong" first(lines(sa-err-bad)) "scene \"broken\" entity \"bad\" plays clip animations/bad.yaml, which is wrong (frames is empty; fps must be a number above 0)")
+  expect("scene-clips are the files' clips" sort(keys(scene-clips(sa-s0))) ["bad" "run" "spin"])
+  expect("a live edit of a clip reaches the draw" get(scene-draw(sa-e1).0 "region") "r9")
+  expect("the state's own clips win" get(scene-draw(sa-own).0 "region") "own"))

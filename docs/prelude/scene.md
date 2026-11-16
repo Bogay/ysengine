@@ -86,7 +86,7 @@ defn view(s): scene-draw(s)
 
 | Function | What it does |
 |---|---|
-| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"` and `"prefabs"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab is an error that names it. |
+| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"` and `"animations"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, or a look that plays a clip that is missing or wrong (`anim-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
 | `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
@@ -94,6 +94,9 @@ defn view(s): scene-draw(s)
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
 | `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look. Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). |
+| `scene-animate(s dt)` | Steps the `anim` player of every live entity with an animated look by `dt` and returns `[s events]`: `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end in this step (see "Animated looks"). |
+| `scene-anim-play(s id name)` | Switches entity `id` to the clip `name` (`anim-play`: the clip already playing keeps its time). |
+| `scene-clips(s)` | The clips looks can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
 
 - **Prefabs** are merged under the entity: maps such as `look`, `body` and
@@ -116,21 +119,46 @@ defn view(s): scene-draw(s)
   and `z` orders looks (default 0; equal ones keep file order). A body is
   drawn where physics has it (`phys-body`), so `phys-sync` keeps the picture
   moving.
+- **Animated looks.** A look with `anim: <clip>` plays a clip from
+  `animations/<clip>.yaml` (see [sprite](sprite.md), "Clip files"): it draws
+  as a sprite whose `region` is the clip's frame, from the look's `sprite`,
+  or the clip's `sheet` when the look names none. The time is the entity's
+  `anim` player (`{"name" clip "t" seconds}`, 0 without one): call
+  `scene-animate(s input.dt).0` in `update` to move it (`.1` holds the
+  entities whose non-looping clip just ended), and
+  `scene-anim-play(s id name)` to switch clips (the player's `name` replaces
+  the look's clip). A scene file can start an entity part way in with
+  `anim: {t: 0.25}`. Everything else about the look (`w`, `h`, `pivot`,
+  `flip-x`, `z`, ...) is as for a sprite.
+
+  ```yaml
+  # scenes/level1.yaml
+  entities:
+  - id: coin
+    pos: [120, 80]
+    look: {sprite: items, anim: spin, w: 32, h: 32}
+  ```
 - **Tilemaps.** A cell is `legend[char]` (or the char without a legend entry;
   `null` is empty), so the grid is ready for `tile-at`, `tilemap-move` and
   `tilemap-path` with the layer's `size` (they assume the layer's `x`/`y` are 0).
 - **Determinism.** Everything is pure and runs in file order, so spawns and
   edits give the same effects on every machine and in replays.
+- **Format.** A file may start with `format: 1` (none means 1). The engine
+  refuses a newer one by name before `init`; `scene-format` is the newest it
+  reads, and `scene-format-error(name doc)` gives nil or the reason, for tools
+  that open scene files themselves (the editor does). See
+  [docs/stability.md](../stability.md#file-formats).
 
 ### Live edits
 
-While `run` is going, changed scene and prefab files reach the game as
-`input.scene-edit` = `{"scenes": {name: scene-or-null}, "prefabs": {...}}`
-(only the changed files; null means deleted), and the engine calls
-`scene-edited(s edit)` before `update`. The default:
+While `run` is going, changed scene, prefab and clip files reach the game as
+`input.scene-edit` = `{"scenes": {name: scene-or-null}, "prefabs": {...},
+"animations": {...}}` (only the changed files; null means deleted), and the
+engine calls `scene-edited(s edit)` before `update`. The default:
 
-- refreshes `s["scenes"]` and `s["prefabs"]` when the state keeps them;
-- rebuilds every spawned file from the new scene and prefabs and compares it
+- refreshes `s["scenes"]`, `s["prefabs"]` and `s["animations"]` when the state
+  keeps them;
+- rebuilds every spawned file from the new scene, prefabs and clips and compares it
   with the old one by entity id;
 - spawns new entities and removes deleted ones (bodies too);
 - writes only the fields that changed in the file into a live entity, so data

@@ -4,6 +4,7 @@ Run GAY Engine games in a browser tab, edit `main.ys` with hot reload, and poke 
 the running game from a REPL.
 
 ```bash
+scripts/build-web.sh          # all three below, installing the wasm tools when missing
 scripts/get-ys-wasm.sh        # fetches ys.wasm (YAMLScript 0.3.7, WASI build) as web/ys.wasm.gz
 scripts/build-web-render.sh   # optional: the wgpu renderer, for shaders (see Rendering)
 scripts/build-web-physics.sh  # needed by games that use physics (tumble, dominoes)

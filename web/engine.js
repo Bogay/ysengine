@@ -12,6 +12,46 @@ import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { toJson, toYaml } from './yaml-out.js';
 
+// Version numbers, as in src/version.rs (a Rust test keeps them the same):
+// the engine's, and the newest format of scene/prefab files it reads.
+export const ENGINE_VERSION = '0.1.0';
+export const FILE_FORMAT = 1;
+
+/** A data file's `format` (missing is 1), or an error naming `what` when it
+ *  is newer than this engine reads or not a whole number. */
+export function checkFormat(what, data, newest = FILE_FORMAT) {
+  const f = data && typeof data === 'object' ? data.format : undefined;
+  if (f == null) return 1;
+  if (!Number.isInteger(f) || f < 1) throw new Error(`${what}: format should be a whole number from 1, got ${JSON.stringify(f)}`);
+  if (f > newest) {
+    throw new Error(`${what} is format ${f}, but GAY Engine ${ENGINE_VERSION} reads up to format ${newest}: update the engine to open it`);
+  }
+  return f;
+}
+
+const parseVersion = (v) => {
+  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v).trim());
+  return m && [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+};
+
+/** Config `engine:` against this engine, as src/version.rs check_engine:
+ *  null when it fits, {warning} for an older release line, {error} for a
+ *  newer engine or a bad value. */
+export function checkEngine(need, have = ENGINE_VERSION) {
+  if (need == null) return null;
+  const short = have.split('.').slice(0, 2).join('.');
+  if (typeof need !== 'string') return { error: `config engine: want a version string like "${short}", got ${JSON.stringify(need)}` };
+  const n = parseVersion(need), h = parseVersion(have);
+  if (!n) return { error: `config engine: want a version like "${short}", got ${JSON.stringify(need)}` };
+  const cmp = n[0] - h[0] || n[1] - h[1] || n[2] - h[2];
+  if (cmp > 0) return { error: `this game needs GAY Engine ${need} or newer, but this is ${have}: update the engine to play it` };
+  const line = (v) => v[0] === 0 ? `0.${v[1]}` : `${v[0]}`;
+  if (line(n) !== line(h)) {
+    return { warning: `this game was made for GAY Engine ${need}; this is ${have}, which may have changed what it uses (see CHANGELOG.md)` };
+  }
+  return null;
+}
+
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   ' ': 'space', Enter: 'enter', Escape: 'escape', Tab: 'tab', Backspace: 'backspace',
@@ -108,6 +148,9 @@ async function newPhysicsWorld() {
   }
 }
 
+// The folders of scene data files, as in src/scenes.rs KINDS.
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations'];
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -130,7 +173,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {} };   // see loadScenes
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -218,28 +261,37 @@ export class Game {
   }
 
   /**
-   * scenes/*.yaml and prefabs/*.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/ and animations/*.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {} };
+    this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
       const got = r.ok ? await r.json() : none;
       this.sceneTexts = got.yaml ?? null;   // for the in-memory folder (see fs.js)
       if (!got.yaml) {
+        // A bundle's scenes.json, already parsed (and checked) by the engine.
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {} };
-      for (const kind of ['scenes', 'prefabs']) {
+      const out = { scenes: {}, prefabs: {}, animations: {} };
+      for (const kind of SCENE_KINDS) {
         for (const [name, text] of Object.entries(got.yaml[kind] ?? {})) {
           try {
             out[kind][name] = loadYaml(text) ?? null;
           } catch (e) {
             throw new Error(`${kind}/${name}.yaml: ${e.message}`);
+          }
+          try {
+            checkFormat(`${kind}/${name}.yaml`, out[kind][name]);
+          } catch (e) {
+            // As on the desktop, the game doesn't start without the file.
+            this.sceneError = `[scene] ${e.message}`;
+            throw e;
           }
         }
       }
@@ -307,12 +359,15 @@ export class Game {
       this.render();
       return false;
     }
-    this.error = null;
+    this.error = this.sceneError ?? null;
     this.loadFailed = false;
     this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
+    const need = cfg.error ? null : checkEngine(cfg.data?.engine);
     if (cfg.error) this.error = `config(): ${cfg.error}`;
-    else {
+    else if (need?.error) this.error = `config(): ${need.error}`;
+    if (need?.warning) this.log(`warning: ${need.warning}`);
+    if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
       this.configRate = this.config['tick-rate'];
@@ -355,11 +410,12 @@ export class Game {
   async startNow(seed = this.seed ?? 1) {
     this.tick = 0;
     const env = {
-      seed: seed % 2147483648, width: this.config.width, height: this.config.height,
+      seed: seed % 2147483648, engine: ENGINE_VERSION, width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
+      animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
@@ -707,7 +763,7 @@ export class Game {
     for (const { name, text } of this.sources ?? []) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
-    for (const kind of ['scenes', 'prefabs']) {
+    for (const kind of SCENE_KINDS) {
       for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
         files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }

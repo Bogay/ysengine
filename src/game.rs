@@ -2,9 +2,9 @@
 //!
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
-//!                                fullscreen, scale, resizable, zoom)
-//!   init(env)           -> state           (env has "seed", "width", "height", "saves", "data",
-//!                                             "scenes", "prefabs"; "edit" for the editor)
+//!                                fullscreen, scale, resizable, zoom, engine)
+//!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
+//!                                             "scenes", "prefabs", "animations"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -136,8 +136,8 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
-    /// `scenes/*.yaml` and `prefabs/*.yaml`, passed to init as env.scenes
-    /// and env.prefabs (see src/scenes.rs).
+    /// `scenes/*.yaml`, `prefabs/*.yaml` and `animations/*.yaml`, passed to
+    /// init as env.scenes, env.prefabs and env.animations (see src/scenes.rs).
     pub scenes: Scenes,
     scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
     /// The error came from a scene file (so fixing the file clears it).
@@ -313,6 +313,11 @@ impl Game {
                         if let Some(r) = self.rate_override {
                             self.config.tick_rate = r;
                         }
+                        match crate::version::check_engine(v.get("engine")) {
+                            Ok(None) => {}
+                            Ok(Some(warning)) => eprintln!("warning: {warning}"),
+                            Err(e) => self.error = Some(format!("config(): {e}")),
+                        }
                         self.raw_config = if v.is_object() { v } else { json!({}) };
                     }
                     Err(e) => self.error = Some(format!("config(): {e}")),
@@ -381,12 +386,14 @@ impl Game {
         self.tick = 0;
         let mut env = json!({
             "seed": self.seed % 2147483648,
+            "engine": crate::version::VERSION,
             "width": self.config.width,
             "height": self.config.height,
             "saves": self.saves.slots,
             "data": self.data,
             "scenes": self.env_scenes("scenes"),
             "prefabs": self.env_scenes("prefabs"),
+            "animations": self.env_scenes("animations"),
         });
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
@@ -443,7 +450,7 @@ impl Game {
             .collect()
     }
 
-    /// env.scenes or env.prefabs: the files, with `scene_overrides` in place
+    /// env.scenes, env.prefabs or env.animations: the files, with `scene_overrides` in place
     /// of the ones of the same names.
     fn env_scenes(&self, kind: &str) -> Value {
         let mut m = self.scenes.get(kind).clone();
@@ -1163,7 +1170,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);
@@ -1198,6 +1205,48 @@ mod tests {
         game.update(&json!({"dt": 0.0, "scene-edit": {"scenes": {"level": {"n": 4}}, "prefabs": {}}}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["scene"], before["scene"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A game can't end the engine with System/exit or YS's exit (the
+    /// editor and hosts would go with it): the call stops the game with an
+    /// error, after a reload too, and the other System functions still work.
+    #[test]
+    fn games_cannot_exit_the_engine() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = |call: &str| {
+            format!(
+                "!ys-0\n\
+                 defn init(env)::\n  home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)\n\
+                 defn update(s in):\n  when (in.tick == 1): {call}\n  =>: s\n\
+                 defn view(s): vector()\n"
+            )
+        };
+        for call in ["System/exit(3)", "exit()"] {
+            std::fs::write(dir.join("main.ys"), src(call)).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            for _ in 0..2 {
+                assert!(game.error.is_none(), "{call}: {:?}", game.error);
+                assert_eq!(game.state()["up"], true);
+                assert!(game.state()["home"].is_string(), "{:?}", game.state());
+                game.update(&json!({"dt": 0.0, "tick": 0}));
+                assert!(game.error.is_none(), "{call}: {:?}", game.error);
+                game.update(&json!({"dt": 0.0, "tick": 1}));
+                let e = game.error.clone().unwrap_or_default();
+                assert!(e.contains("can't quit the engine"), "{call}: {e}");
+                // A reload loads the prelude again: still blocked.
+                std::fs::write(dir.join("main.ys"), src(call) + "# again\n").unwrap();
+                assert!(game.poll_reload());
+                game.start();
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

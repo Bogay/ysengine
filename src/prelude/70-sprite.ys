@@ -1,7 +1,9 @@
 # ---- sprite: frame animation over named atlas regions ----
-# An animation is a map of region names and timing:
+# An animation (a clip) is a map of region names and timing:
 #   {"frames" ["run-1" "run-2" "run-3"] "fps" 10}          (loops by default)
 #   {"frames" ["hit-1" "hit-2"] "durations" [0.05 0.3] "loop" false}
+# Clips can be written in code or kept as files, animations/<name>.yaml,
+# which init gets as env.animations {name clip} (docs/prelude/sprite.md).
 # A player is a map kept in the game state: {"name" "run" "t" 0}.
 # Times are in seconds of game time (sum input.dt), or in turns for a
 # turn-based game that steps by 1.
@@ -56,3 +58,53 @@ defn anim-step(player dt):
 #     region:: anim-region(hero-anims s.anim)
 defn anim-region(anims player):
   anim-frame: get(anims get(player "name")) get(player "t" 0)
+
+# The clip called name in anims, or an error that lists the clips there.
+defn anim-clip(anims name):
+  clip =: get(anims name)
+  when-not map?(clip):
+    known =: pr-str(vec(sort(keys(anims))))
+    throw: ex-info(str("no animation clip " pr-str(name) "; clips are " known) {})
+  =>: clip
+
+# What is wrong with a sprite clip, as a vector of messages ([]: nothing).
+# It checks the keys this module reads (frames, fps, durations, loop,
+# sheet) and lets other keys pass, so files can carry more.
+defn anim-check(clip):
+  if map?(clip):
+    then: vec(keep(\(_(clip)) [anim-impl-check-frames anim-impl-check-fps anim-impl-check-durations anim-impl-check-loop anim-impl-check-sheet]))
+    else: vector("a clip must be a map with frames")
+
+#---------------------------------------------------------------- internals
+
+defn anim-impl-check-frames(clip):
+  fs =: get(clip "frames")
+  cond:
+    not(sequential?(fs)): "frames must be a list of region names"
+    empty?(fs): "frames is empty"
+    not(every?(string? fs)): "frames must all be region names (strings)"
+    else: nil
+
+defn anim-impl-check-fps(clip):
+  f =: get(clip "fps")
+  cond:
+    not(contains?(clip "fps")): nil
+    contains?(clip "durations"): "give fps or durations, not both"
+    (number?(f) && (f > 0)): nil
+    else: "fps must be a number above 0"
+
+defn anim-impl-check-durations(clip):
+  ds =: get(clip "durations")
+  cond:
+    not(contains?(clip "durations")): nil
+    not(sequential?(ds) && every?(\(number?(_) && (_ > 0)) ds)): "durations must be a list of numbers above 0"
+    not(count(ds) == count(get(clip "frames" []))): "durations must have one number per frame"
+    else: nil
+
+defn anim-impl-check-loop(clip):
+  when (contains?(clip "loop") && not(boolean?(get(clip "loop")))):
+    =>: "loop must be true or false"
+
+defn anim-impl-check-sheet(clip):
+  when (contains?(clip "sheet") && not(string?(get(clip "sheet")))):
+    =>: "sheet must be the name of a sprite sheet"
