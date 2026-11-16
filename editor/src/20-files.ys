@@ -57,10 +57,18 @@ defn ed-on-prefab-data(s in):
   answers =: filter(\(clojure::string/starts-with?(str(key(_)) "prefab:")) get(in "fs" {}))
   =>: reduce(fn([s a] assoc-in(s ["prefabs" subs(key(a) 7)] get(val(a) "data"))) s answers)
 
+# A scene file in a newer format than this engine reads is not opened:
+# saving it would write it back in the older one (scene-format-error).
+defn ed-opened(s doc):
+  bad =: scene-format-error(ed-scene-path(s s.loading) doc)
+  if bad:
+    merge(s {"loading" nil "msg" str("not opened - " bad)})
+    assoc(ed-start-scene(s s.loading doc) "msg" str("editing " s.loading))
+
 defn ed-on-open(s in):
   cond:
     fs-error(in "open"): merge(s {"loading" nil "msg" fs-error(in "open")})
-    fs-answer(in "open"): assoc(ed-start-scene(s s.loading fs-data(in "open")) "msg" str("editing " s.loading))
+    fs-answer(in "open"): ed-opened(s fs-data(in "open"))
     else: s
 
 defn ed-saved(s):

@@ -4,8 +4,10 @@
 //! `scenes/<name>.yaml`, `prefabs/<name>.yaml` and `animations/<name>.yaml`
 //! in the game folder are read with the source, like `data/`, and reach
 //! `init` as `env.scenes`, `env.prefabs` and `env.animations` (`{name: data}`,
-//! raw: prefabs are not merged in). The engine never looks inside them; the
-//! scene and sprite prelude modules do.
+//! raw: prefabs are not merged in). The engine never looks inside them, except
+//! for the top-level `format:` key: a file newer than this engine reads is an
+//! error that names it (src/version.rs). The scene and sprite prelude modules
+//! read the rest.
 //!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...}}`,
@@ -44,7 +46,9 @@ impl Scenes {
                 if m.contains_key(&name) {
                     anyhow::bail!("{kind}/{name}: both a .yaml and a .yml file");
                 }
-                m.insert(name, read_yaml(&p)?);
+                let v = read_yaml(&p)?;
+                crate::version::check_format(&format!("{kind}/{}", p.file_name().unwrap_or_default().to_string_lossy()), &v, crate::version::FILE_FORMAT)?;
+                m.insert(name, v);
             }
             out.insert(kind.to_string(), Value::Object(m));
         }
@@ -237,6 +241,17 @@ mod tests {
         fs::write(g.join("scenes/broken.yaml"), "a: [1, 2\n").unwrap();
         let e = format!("{:#}", Scenes::read(&g).unwrap_err());
         assert!(e.contains("broken.yaml"), "{e}");
+    }
+
+    #[test]
+    fn newer_formats_are_refused_by_name() {
+        let g = tmp("format");
+        fs::create_dir_all(g.join("prefabs")).unwrap();
+        fs::write(g.join("prefabs/old.yaml"), "format: 1\nlook: {}\n").unwrap();
+        assert!(Scenes::read(&g).is_ok());
+        fs::write(g.join("prefabs/new.yaml"), "format: 2\nlook: {}\n").unwrap();
+        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        assert!(e.contains("prefabs/new.yaml is format 2"), "{e}");
     }
 
     #[test]
