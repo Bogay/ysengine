@@ -119,10 +119,26 @@ defn ed-summary(ui s e x y):
 
 defn ed-clip(text n): if((count(text) > n) str(subs(text 0 (n - 3)) "...") text)
 
+# The status bar: the message, the scene, and on the right the game's
+# status (or its error) and the mode. Every item is one line, and long ones
+# are cut to fit (a game error can be pages long; the Code tool shows it all).
 defn ed-status(ui s r in):
   st =: host-status(in GAME) || {}
   err =: host-error(in GAME)
-  left =: vector((s.msg || "") str("scene " (s.scene || "-")))
-  game =: if(err str("game error - " ed-clip(err 60)) str("game " get(st "status" "starting") ", tick " get(st "tick" 0)))
-  right =: vector(if(get(s "no-game") "no game here yet" game) str("mode " s.mode))
-  =>: ui-status-bar(ui "status" r left {"right" right})
+  to =: ui-impl-text-opts(ui {})
+  game =: if(err str("game error - " first(clojure::string/split-lines(str(err)))) str("game " get(st "status" "starting") ", tick " get(st "tick" 0)))
+  game =: ed-fit(if(get(s "no-game") "no game here yet" game) (r.2 * 0.45) to)
+  mode =: str("mode " s.mode)
+  scene =: str("scene " (s.scene || "-"))
+  used =: text-width(game to) + text-width(mode to) + text-width(scene to) + 88
+  msg =: ed-fit((s.msg || "") max(40 (r.2 - used)) to)
+  =>: ui-status-bar(ui "status" r if(blank?(msg) vector(scene) vector(msg scene)) {"right" vector(game mode)})
+
+# text on one line, cut with "..." to fit w px.
+defn ed-fit(text w to):
+  t =: clojure::string/trim(clojure::string/replace(str(text) /\s+/ " "))
+  if (text-width(t to) <= w): t ed-fit-cut(subs(t 0 min(count(t) (int((w / 4)) + 4))) w to)
+
+defn ed-fit-cut(t w to):
+  cut =: str(subs(t 0 max(0 (count(t) - 4))) "...")
+  if ((text-width(cut to) <= w) || (count(t) < 8)): cut ed-fit-cut(subs(t 0 max(0 (count(t) - 4))) w to)

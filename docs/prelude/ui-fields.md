@@ -97,13 +97,15 @@ Several lines of text, with a cursor, a selection and scrolling.
 
 - **Mouse:** a press places the cursor, a drag or shift-press selects, a double
   click selects a word and a triple click a line (with the engine's
-  `input.mouse.clicks`). The wheel scrolls.
+  `input.mouse.clicks`). The wheel scrolls, and shift+wheel scrolls sideways.
 - **Keys:** arrows (shift selects), home / end, backspace / delete, enter for a
   new line, ctrl+a selects all, ctrl+c and ctrl+x copy and cut with a
   `{"copy" text}` effect (see `ui-effects`), and pasted text (`input.paste`) is
   inserted. Up / down stay in the area; tab leaves it. The view follows the
   cursor.
-- `opts`: `"read-only"` (select and copy only), `"placeholder"`, `"pad"` (6).
+- `opts`: `"read-only"` (select and copy only), `"placeholder"`, `"pad"` (6),
+  `"line-numbers"` (a gutter with each line's number, as the editor's Code
+  tool has).
 
 Only the lines and characters inside the box are drawn, so it needs no clipping.
 
