@@ -107,6 +107,7 @@ same results everywhere.
 
 ## Not here yet
 
-The editor has no timeline panel yet; that comes next. Clips don't move
+The editor's Timeline panel ([editor](../editor.md#timeline)) edits clips:
+scrub, play, keys and recording. Its `--cmd` commands come later. Clips don't move
 physics bodies: animating `pos` of an entity with a body only changes what you
 draw from the returned entity (and where `scene-draw` draws its look).

@@ -157,10 +157,11 @@ defn ed-body-box(body sx sy):
     sz: vector((0 - sz.0) (0 - sz.1) sz.0 sz.1)
     else: nil
 
-# The corners of the entity's box in game units (turned with it), or [].
+# The corners of the entity's box in game units (turned with it), or [],
+# where it is drawn: posed by its timeline clip (ed-posed, 45-timeline.ys).
 defn ed-box-points(s e):
-  m =: ed-merged(get(s "prefabs" {}) e)
-  pos =: get(e "pos")
+  m =: ed-merged(get(s "prefabs" {}) ed-posed(s e))
+  pos =: get(m "pos")
   sxy =: ed-scale2(get(m "scale" 1))
   look =: get(m "look")
   looks =: if(sequential?(look) look if(look vector(look) []))
@@ -185,10 +186,11 @@ defn ed-press(s r m):
   s2 =: merge(s {"drag" drag "id-draft" nil "tags-draft" nil})
   =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
 
-# A drag of entity id from a press at screen point m (game point g).
+# A drag of entity id from a press at screen point m (game point g). While
+# the Timeline records, it moves the entity from where it is drawn.
 defn ed-drag-from(s id m g):
   e =: id && ed-entity(s.scene ed-doc(s) id)
-  p =: e && get(e "pos")
+  p =: e && get(ed-tl-insp-entity(s e) "pos")
   =>: when(ed-pos2?(p) hash-map("id" id "at" m "last" m "off" vector((g.0 - p.0) (g.1 - p.1))))
 
 # The pick answer: select the topmost entity drawn there; an entity without
@@ -304,7 +306,9 @@ ED-SEL-DIM =: "#ffd23d90"
 defn ed-markers(s r):
   doc =: ed-doc(s)
   ents =: if(doc filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
-  dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r get(second(pair) "pos")) [3])) "color" "#ffffff70"))
+  # Each at its posed pos (the box poses for itself, ed-box-points).
+  at =: \(get(ed-posed(s _) "pos"))
+  dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r at(second(pair))) [3])) "color" "#ffffff70"))
   sels =: set(ed-sels(s))
   others =: filter(\(contains?(sels first(_)) && (first(_) != s.sel)) ents)
   boxes =: mapcat(\(ed-other-marks(s r second(_))) others)
@@ -323,10 +327,10 @@ defn ed-other-marks(s r e):
   edges =: ed-sel-box(s r e ED-SEL-DIM)
   if seq(edges):
     then: edges
-    else: vector(hash-map("circle" vec(concat(ed-from-game(s r get(e "pos")) [10])) "fill" false "line" 2 "color" ED-SEL-COLOR))
+    else: vector(hash-map("circle" vec(concat(ed-from-game(s r get(ed-posed(s e) "pos")) [10])) "fill" false "line" 2 "color" ED-SEL-COLOR))
 
 defn ed-sel-marks(s r id e):
-  p =: ed-from-game(s r get(e "pos"))
+  p =: ed-from-game(s r get(ed-posed(s e) "pos"))
   box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
   edges =: ed-sel-box(s r e ED-SEL-COLOR)
   bb =: if(seq(box) ed-box-of(box) vector((p.0 + 12) p.1 (p.0 + 12) p.1))

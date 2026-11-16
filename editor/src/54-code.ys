@@ -69,11 +69,9 @@ defn ed-code-on-save(st in):
 # from the scene, and a restart runs the code as saved, as every edit
 # does in edit mode; a YS error in it stays until the code is fixed.
 defn ed-code-reload(s):
-  doc =: ed-doc(s)
   cond:
     (s.mode == "play"): vector()
-    doc: vector(host-restart(GAME {"scenes" hash-map(s.scene doc)}) host-step(GAME))
-    else: vector(host-restart(GAME) host-step(GAME))
+    else: vector(host-restart(GAME ed-host-opts(s)) host-step(GAME))
 
 defn ed-code-save(st):
   if ed-code-dirty?(st):
