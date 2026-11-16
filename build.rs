@@ -1,7 +1,8 @@
 //! Concatenates the prelude modules in `src/prelude/*.ys` (in file-name
 //! order) into one `prelude.ys` that `src/game.rs` embeds, and lists the
 //! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
-//! `gay-engine edit` to embed (`editor_files.rs`).
+//! `gay-engine edit` to embed (`editor_files.rs`). It also writes the
+//! third-party notices for this build (`notices.txt`, see `build/notices.rs`).
 
 use std::{env, fs, path::Path};
 
@@ -28,7 +29,11 @@ fn main() {
 
     prelude_docs(&files);
     editor_files();
+    notices::write();
 }
+
+#[path = "build/notices.rs"]
+mod notices;
 
 /// For `gay-engine doc`: each prelude module's file name, source and user
 /// guide (`docs/prelude/<name>.md`, if there is one), in file-name order.
