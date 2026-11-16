@@ -49,8 +49,9 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 ## Browser REPL (web/)
 
-`scripts/build-web.sh` does all of the following in one go (and installs the wasm32 target and
-`wasm-bindgen-cli` when missing). `scripts/get-ys-wasm.sh` fetches `web/ys.wasm.gz` (gitignored). `scripts/build-web-render.sh` builds the
+`scripts/build-web.sh` builds everything below in one go, installing the wasm32 target and
+`wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that).
+`scripts/get-ys-wasm.sh` fetches `web/ys.wasm.gz` (gitignored). `scripts/build-web-render.sh` builds the
 wgpu renderer into `web/render/pkg` (needs the wasm32 target and a matching `wasm-bindgen-cli`); without
 it the page uses Canvas 2D. `scripts/build-web-physics.sh` builds `web/physics/pkg` the same way; games that
 use physics need it in the browser. Headless Chromium has WebGL2; for WebGPU launch it with
