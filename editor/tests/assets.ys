@@ -53,10 +53,12 @@ stone =: drop("as-prefabs" ["stone"])
 
 # A new prefab from crate1.
 picked =: assoc(t2 "sel" "crate1")
-ask =: ed-assets-new-clicked(picked with-events(picked [{"id" "as-new" "type" "click"}]))
-named =: \(ed-assets-new-clicked(ask.0 assoc(with-events(ask.0 [{"id" "as-new-name" "type" "change"} {"id" "as-new-ok" "type" "click"}]) "values" {"as-new-name" _})))
+ask =: ed-assets-new-clicked(picked with-events(picked [{"id" "as-new" "type" "click"}]) {})
+named =: \(ed-assets-new-clicked(ask.0 assoc(with-events(ask.0 [{"id" "as-new-name" "type" "change"} {"id" "as-new-ok" "type" "click"}]) "values" {"as-new-name" _}) {}))
 bad =: named("stone")
 made =: named("crate")
+esc =: ed-assets-new-clicked(ask.0 with-events(ask.0 []) {"pressed" {"escape" true}})
+lost =: ed-assets-new-clicked(dissoc(ask.0 "sel") assoc(with-events(ask.0 [{"id" "as-new-ok" "type" "click"}]) "values" {"as-new-name" "crate"}) {})
 made-e =: ed-entity(made.0.scene ed-doc(made.0) "crate1")
 made-st =: ed-tool-state(made.0)
 
@@ -65,7 +67,7 @@ ed1 =: ed-assets-field-edits(made.0 assoc(with-events(made.0 [{"id" "pf-color" "
 draft =: get(ed-tool-state(ed1) "draft")
 saving =: ed-assets-save(ed1 with-events(ed1 [{"id" "pf-save" "type" "click"}]))
 saved =: ed-assets-on-saved(saving.0 {"fs" {"as-save" {"ok" true}}})
-blocked =: ed-assets-new-clicked(assoc(ed1 "sel" "b") with-events(ed1 [{"id" "as-new" "type" "click"}]))
+blocked =: ed-assets-new-clicked(assoc(ed1 "sel" "b") with-events(ed1 [{"id" "as-new" "type" "click"}]) {})
 reverted =: ed-assets-field-edits(ed1 with-events(ed1 [{"id" "pf-revert" "type" "click"}]))
 
 # The game sees an edited prefab: a restart while editing, a live edit while playing.
@@ -96,6 +98,8 @@ shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#
   expect("a taken name is refused" vector(bad.0.msg get(ed-tool-state(bad.0) "naming")) ["there is a prefab stone already" "stone"])
   expect("the name typed is used" made-st.prefab "crate")
   expect("and the name field goes" get(made-st "naming") nil)
+  expect("escape cancels the name" get(ed-tool-state(esc.0) "naming") nil)
+  expect("no selection makes nothing" vector(lost.0.msg lost.1 get(ed-tool-state(lost.0) "naming")) ["select an entity to make the prefab from" [] "crate"])
   expect("it holds the entity's look and body" get(made-st "draft") {"look" {"rect" [26 26] "color" "#b07a45"} "body" {"shape" "box" "size" [26 26]}})
   expect("the entity now uses it" made-e {"id" "crate1" "pos" [10 20] "rot" 0.5 "prefab" "crate"})
   expect("it is written" map(\(get(_ "path")) fs-of(made.1 "write")) ["prefabs/crate.yaml"])
