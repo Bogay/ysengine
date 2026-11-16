@@ -139,3 +139,53 @@ itself, so a game's own update has to get noticeably slower to cross 25%. The
 The baseline in the repository was written in a cloud container (Linux x86_64,
 libys 0.3.7) with `--runs 5`. Updating libys changes the floor and the ratios, so
 rewrite the baseline when you do.
+
+## Memory over a long run (soak test)
+
+```bash
+scripts/soak.py                 # about an hour
+scripts/soak.py --minutes 10    # a shorter look
+scripts/soak.py --no-windows    # the relay and its bot rooms only
+```
+
+It is not part of `scripts/check.sh`: it takes an hour. It runs, under a private
+Xvfb display:
+
+- a relay (`gay-engine serve --stats 10`), with bot rooms (Python WebSocket clients,
+  no game) that play, end and start again, drop out and rejoin, drop out for good
+  (the seat expires) or give up before the room starts, and a lobby that lists rooms
+  every few seconds;
+- Pong online: two windows in one room for the whole run, fed random keys;
+- Tumble alone (Rapier physics): random keys and clicks, and R (a new physics world)
+  about once a minute.
+
+Every 10 seconds it samples each process's RSS, threads and open files into
+`out/soak/samples.csv`, with the relay's `stats` line (rooms, seats, input-log bytes).
+After a warm-up it compares the first and last tenth of the samples and fails a
+process whose RSS grew more than `--budget-mb` (and `--budget-pct` of where it
+started), or that died. The relay's input logs are meant to grow up to their cap
+(`relay::MAX_LOG_BYTES`), so their size is subtracted first. `out/soak/report.txt`
+has the verdict, the trend in MB an hour, and threads and file counts.
+
+What the first runs found (libys 0.3.7), all in libys rather than in the engine:
+
+- **libys kept every result.** Each `load_ys_to_json` call appends the value of
+  its YS document to the YS stream (`stream()`, the atom
+  `ys::v0::global/stream-values`) and never clears it, so every tick's view and
+  effects stayed in memory: games grew by about 10 MB a second. `Ys::eval` now empties
+  it every 16 calls.
+- **The YS compiler keeps a little of everything it builds**, about 1.5 KB a call plus
+  more for every node of a YS literal. Ticks now send their input as JSON inside a
+  `!clj` block (`game::tick_source`), which keeps about 0.7 KB a tick instead of 4.7.
+- **Glojure caches every `.method` lookup by the address of the object** (`fomCache`
+  in its `pkg/lang/struct.go`) and never forgets one. Clojure walks vectors a chunk
+  at a time with `(.nth chunk i)` on a fresh chunk each time, so `for` and `doseq`
+  over a vector kept a few hundred bytes every time they ran. The engine (and the
+  browser's `ys-worker.js`) redefine `chunked-seq?` to always say no, which sends
+  them down the plain path. Core functions compiled into libys itself still go the
+  chunked way: in game code that runs every tick, prefer `map`, `filter`, `reduce`,
+  `mapv` and `into` over `keep`, `keep-indexed`, `map-indexed`, `group-by`,
+  `frequencies` and `zipmap`, which leak 150 to 400 bytes a call.
+
+What is left is about 1 KB a tick that the YS compiler keeps when it builds the
+`=>:` of the tick program. It needs a fix in YAMLScript or Glojure.

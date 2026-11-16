@@ -6,6 +6,10 @@
 import { makeWasi } from './wasi.js';
 
 const SERVER = `
+# Glojure caches every .method lookup by the object's address and never
+# forgets one, so walking vectors a chunk at a time (for, doseq) leaked a
+# little on every loop. No seq is chunked here (see src/ys.rs NO_CHUNKS).
+ysweb-nochunks =: alter-var-root(resolve(symbol("clojure.core/chunked-seq?")) constantly(fn([s] false)))
 ysweb-dump =: ys::v0::json/dump
 ysweb-load =: ys::v0::json/load
 ysweb-eval =: eval

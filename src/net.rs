@@ -1134,7 +1134,7 @@ struct Relay {
 
 const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
     [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
-    [--wt-port N] [--cert PEM --key PEM] [--no-wt]";
+    [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS]";
 
 /// A key list given on the command line: the text itself, or a file that
 /// holds it.
@@ -1146,7 +1146,7 @@ pub fn read_keys(arg: &str) -> Result<String> {
 }
 
 /// `gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]
-/// [--rejoin-timeout S] [--wt-port N] [--cert PEM --key PEM] [--no-wt]`:
+/// [--rejoin-timeout S] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S]`:
 /// the relay. It pairs players into rooms and forwards each one's inputs
 /// to the others; it never runs a game. With `--token`, only clients that
 /// send that token in their hello (`?token=T` in their URL) get a seat.
@@ -1156,7 +1156,7 @@ pub fn read_keys(arg: &str) -> Result<String> {
 /// `--rejoin-timeout` seconds (30 by default, 0 for none) to come back.
 /// It also offers WebTransport on UDP (the same port number by default),
 /// with a self-signed certificate unless `--cert` and `--key` give one;
-/// see src/wt.rs.
+/// see src/wt.rs. `--stats S` prints what it holds every S seconds.
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
@@ -1165,6 +1165,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let (mut keys, mut issuer, mut audience) = (env("GAY_JWT_KEY"), env("GAY_JWT_ISSUER"), env("GAY_JWT_AUDIENCE"));
     let (mut wt_port, mut cert, mut key, mut no_wt) = (None, None, None, false);
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
+    let mut stats = None;
     let mut it = args;
     while let Some(a) = it.next() {
         let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
@@ -1180,6 +1181,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             "--key" => key = Some(val()?),
             "--no-wt" => no_wt = true,
             "--rejoin-timeout" => grace = val()?.parse()?,
+            "--stats" => stats = Some(Duration::from_secs_f64(val()?.parse()?)),
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
     }
@@ -1224,7 +1226,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
     };
-    serve_with(listener, Gate { token, accounts }, Duration::from_secs(grace), wt)
+    serve_with(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats)
 }
 
 const TOKEN_USAGE: &str = "usage:
@@ -1304,12 +1306,20 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
 /// Accept connections forever (tests start this on a thread).
 #[allow(dead_code)]
 pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
-    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), None)
+    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), None, None)
 }
 
-/// `serve_on` with a rejoin timeout, offering WebTransport too.
-pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>) -> Result<()> {
+/// `serve_on` with a rejoin timeout, offering WebTransport too, and
+/// printing a `stats` line every `stats` (see `stats_line`).
+pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>, stats: Option<Duration>) -> Result<()> {
     let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt };
+    if let Some(every) = stats {
+        let relay = relay.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(every);
+            println!("{}", stats_line(&relay));
+        });
+    }
     if let Some(wt) = &relay.wt {
         // Inputs that come as datagrams first also go to everyone over
         // their WebSockets, and into the log (see Room::heard).
@@ -1334,6 +1344,22 @@ pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option
         });
     }
     Ok(())
+}
+
+/// What the relay holds right now, as one line for `serve --stats`:
+/// `[relay] stats: rooms 3 seats 6 connected 5 logs 123456 connections 42`
+/// (`logs` is the input logs' size in bytes, `connections` counts every
+/// seated connection since the start). scripts/soak.py reads it.
+fn stats_line(relay: &Relay) -> String {
+    let rooms = relay.rooms.lock().unwrap();
+    let seats: usize = rooms.values().map(|r| r.state.seats.iter().filter(|s| s.taken()).count()).sum();
+    let connected: usize = rooms.values().map(|r| r.members.iter().flatten().count()).sum();
+    format!(
+        "[relay] stats: rooms {} seats {seats} connected {connected} logs {} connections {}",
+        rooms.len(),
+        LOGS_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+        relay.conns.load(std::sync::atomic::Ordering::Relaxed),
+    )
 }
 
 fn send_text(ws: &mut WebSocket<TcpStream>, v: &Value) -> Result<()> {
@@ -1969,7 +1995,7 @@ mod tests {
     fn a_held_seat_runs_out() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("ws://{}/short", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300), None));
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300), None, None));
         let u = url.clone();
         let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
         std::thread::sleep(Duration::from_millis(200));
@@ -2028,7 +2054,7 @@ mod tests {
         let base = format!("ws://{}", listener.local_addr().unwrap());
         let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
         let w = wt.clone();
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(w)));
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(w), None));
         (base, wt)
     }
 
@@ -2155,7 +2181,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("ws://{}", listener.local_addr().unwrap());
         let blocked = wt.offering(silent.port());
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(blocked)));
+        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(blocked), None));
         let url = format!("{base}/fallback");
         let a = Client::connect_with(&url, Transports { webtransport: true, ws_inputs: false }).unwrap();
         let b = Client::connect(&url).unwrap();

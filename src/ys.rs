@@ -23,7 +23,30 @@ pub struct Ys {
     thread: *mut c_void,
     load: LoadYsToJson,
     pub path: PathBuf,
+    /// Calls since the stream was last emptied (see `FORGET_STREAM`).
+    calls: std::cell::Cell<u32>,
 }
+
+/// libys appends the value of every YS document it evaluates to the YS
+/// stream (`stream()`, the atom `ys::v0::global/stream-values`) and never
+/// lets go of them, across calls. For a game that is every tick's view and
+/// effects: hundreds of MB an hour (found by scripts/soak.py). Every this
+/// many calls, `eval` empties it. Nothing in the engine reads the stream
+/// across calls; a document can still refer to the earlier documents of
+/// its own call.
+const FORGET_STREAM_EVERY: u32 = 16;
+const FORGET_STREAM: &str = "!ys-0\nreset! ys::v0::global/stream-values:: []\n=>: nil\n";
+
+/// Glojure (the Clojure inside libys and ys.wasm) caches every `.method`
+/// lookup by the address of the object it was made on, and never forgets
+/// one (`fomCache` in its pkg/lang/struct.go). `for`, `doseq` and the other
+/// sequence code walk a vector a chunk at a time with `(.nth chunk i)`, on a
+/// new chunk every time, so each loop over a vector kept a few hundred bytes
+/// for good. Saying no seq is chunked sends them down their plain path,
+/// which never calls a method. Core functions compiled into libys (`keep`,
+/// `map-indexed`, `group-by`...) still take the chunked path; see
+/// docs/performance.md.
+pub const NO_CHUNKS: &str = "!ys-0\n=>: !clj |\n  (do (alter-var-root (var clojure.core/chunked-seq?) (constantly (fn [s] false))) nil)\n";
 
 /// libys keeps one global YS namespace for the whole process, even across
 /// isolates, so tests that load games or the prelude would overwrite each
@@ -59,12 +82,25 @@ impl Ys {
             if create(std::ptr::null_mut(), &mut isolate, &mut thread) != 0 {
                 bail!("libys: failed to create isolate");
             }
-            Ok(Ys { _lib: lib, thread, load, path })
+            let ys = Ys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0) };
+            ys.eval_raw(NO_CHUNKS).map_err(|e| anyhow!("libys: {e}"))?;
+            Ok(ys)
         }
     }
 
     /// Compile and evaluate a YS program, returning its value as JSON.
     pub fn eval(&self, source: &str) -> Result<Value, YsError> {
+        let calls = self.calls.get() + 1;
+        self.calls.set(calls % FORGET_STREAM_EVERY);
+        if calls == FORGET_STREAM_EVERY {
+            if let Err(e) = self.eval_raw(FORGET_STREAM) {
+                eprintln!("libys: could not empty the YS stream: {e}");
+            }
+        }
+        self.eval_raw(source)
+    }
+
+    fn eval_raw(&self, source: &str) -> Result<Value, YsError> {
         let src = CString::new(source).map_err(|_| YsError("source contains NUL byte".into()))?;
         let text = unsafe {
             let ptr = (self.load)(self.thread, src.as_ptr());
@@ -123,4 +159,26 @@ pub fn find_libys() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// libys keeps every document's value in the YS stream; `eval` empties
+    /// it every FORGET_STREAM_EVERY calls, so it stays small (scripts/soak.py
+    /// found games growing by hundreds of MB an hour without this).
+    #[test]
+    fn the_stream_does_not_keep_every_result() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(ys) = Ys::open() else {
+            eprintln!("libys not found; skipping");
+            return;
+        };
+        let held = || ys.eval_raw("!ys-0\n=>: count(deref(ys::v0::global/stream-values))\n").unwrap().as_u64().unwrap();
+        for _ in 0..100 {
+            ys.eval("!ys-0\n=>: vec(range(100))\n").unwrap();
+        }
+        assert!(held() <= FORGET_STREAM_EVERY as u64 + 1, "the stream holds {} values", held());
+    }
 }

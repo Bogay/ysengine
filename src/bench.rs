@@ -187,7 +187,7 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
-    let tick = format!("!ys-0\nengine-input =:: {input}\n=>: engine-tick(engine-input)\n");
+    let tick = crate::game::tick_source(&input.to_string(), "(engine-tick engine-input)");
     let mut ticks = Vec::new();
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();

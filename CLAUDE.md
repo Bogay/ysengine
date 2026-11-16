@@ -14,6 +14,7 @@ See README.md for the game API.
 cargo build --release
 cargo test        # the delve replay and defshader tests skip or fail without ./lib/libys
 scripts/check.sh  # everything before a push: build, Rust, web unit and game tests (--full for all)
+scripts/soak.py   # about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 ```
 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
