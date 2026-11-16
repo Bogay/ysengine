@@ -147,6 +147,8 @@ export class Game {
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
     this.pasted = ''; this.clicks = 0; this.moved = false;
     this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
+    this.later = [];          // [apply, key]: input events held for a later update (see edge)
+    this.latched = false;     // the next input has events that were held back
     this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
     this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
@@ -564,7 +566,7 @@ export class Game {
 
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
-    return Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
+    return this.latched || Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
       this.typed !== '' || this.pasted !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
   }
 
@@ -608,7 +610,33 @@ export class Game {
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     this.resized = false;
+    // The events held back for this update come now, up to the next one
+    // that has to wait again.
+    const later = this.later;
+    this.later = [];
+    this.latched = later.length > 0;
+    for (const [apply, key] of later) this.edge(apply, key);
     return input;
+  }
+
+  /**
+   * Carry out a key or button event now, or hold it back for the next
+   * input when it lets go of `key` before an update saw the press: a click
+   * or tap quicker than an update then still gives the game one update
+   * with the button down and the next with it released, as a slower one
+   * does (a game that waits for the press to land, such as the editor's
+   * pick, would miss it otherwise). Several quick presses of a key land in
+   * as many updates instead of one. Events after a held one wait too, so
+   * the order stays. A long backlog (nothing updating, e.g. paused) is
+   * carried out at once, as before.
+   */
+  edge(apply, key) {
+    if (this.later.length >= 64) {
+      for (const [f] of this.later) f();
+      this.later = [];
+    }
+    if (this.later.length || (key && this.pressed[key])) this.later.push([apply, key]);
+    else apply();
   }
 
   /** Answer the last update's pick effects as input.picks: which draw ids
@@ -1102,19 +1130,23 @@ export class Game {
     }
     // Typed text: one character, not a shortcut.
     const typed = [...e.key].length === 1 && !e.ctrlKey && !e.metaKey;
-    if (typed) this.typed += e.key;
     const k = keyName(e);
+    // Text keeps its place among the held-back key presses (see edge).
+    if (typed) this.edge(() => { this.typed += e.key; });
     if (!k) return typed;
     // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
     // send the paste event (see attachInput).
     const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
     this.audio.unlock();
-    if (e.repeat) {
-      this.repeated[k] = true;
-      // Turn-based games take a held key's repeats as presses, as on the desktop.
-      if (this.config['tick-rate'] === 0) this.pressed[k] = true;
-    } else if (!this.held[k]) this.pressed[k] = true;
-    this.held[k] = true;
+    const repeat = e.repeat;
+    this.edge(() => {
+      if (repeat) {
+        this.repeated[k] = true;
+        // Turn-based games take a held key's repeats as presses, as on the desktop.
+        if (this.config['tick-rate'] === 0) this.pressed[k] = true;
+      } else if (!this.held[k]) this.pressed[k] = true;
+      this.held[k] = true;
+    });
     return !paste;
   }
   /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
@@ -1125,8 +1157,10 @@ export class Game {
   keyUp(e) {
     const k = keyName(e);
     if (!k) return false;
-    if (this.held[k]) this.released[k] = true;
-    delete this.held[k];
+    this.edge(() => {
+      if (this.held[k]) this.released[k] = true;
+      delete this.held[k];
+    }, k);
     return true;
   }
   mouseMove(e, down) {
@@ -1139,19 +1173,25 @@ export class Game {
     const b = MOUSE_BUTTONS[e.button];
     if (down === undefined || !b) return;
     if (down) {
-      if (!this.held[b]) {
-        this.pressed[b] = true;
-        const l = this.lastClick, t = performance.now();
-        const again = l && l.b === b && t - l.t <= CLICK_TIME && Math.abs(x - l.x) <= CLICK_SLOP && Math.abs(y - l.y) <= CLICK_SLOP;
-        const n = again ? Math.min(l.n + 1, 3) : 1;
-        this.lastClick = { b, t, x, y, n };
-        this.clicks = n;
-      }
-      this.held[b] = true;
+      // Double clicks count by the time between the real presses.
+      const l = this.lastClick, t = performance.now();
+      const again = l && l.b === b && t - l.t <= CLICK_TIME && Math.abs(x - l.x) <= CLICK_SLOP && Math.abs(y - l.y) <= CLICK_SLOP;
+      const n = again ? Math.min(l.n + 1, 3) : 1;
+      this.lastClick = { b, t, x, y, n };
       this.audio.unlock();
-    } else if (this.held[b]) {
-      delete this.held[b];
-      this.released[b] = true;
+      this.edge(() => {
+        if (!this.held[b]) {
+          this.pressed[b] = true;
+          this.clicks = n;
+        }
+        this.held[b] = true;
+      });
+    } else {
+      this.edge(() => {
+        if (!this.held[b]) return;
+        delete this.held[b];
+        this.released[b] = true;
+      }, b);
     }
   }
   /** Wheel, in lines with +y down (as on the desktop). */
