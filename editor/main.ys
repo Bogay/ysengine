@@ -121,17 +121,78 @@ defn ed-inspector-edits(s ui):
 
 defn ed-field-edits(s ui id doc):
   sc =: s.scene
+  pf =: get(s "prefabs" {})
+  s =: if(ui-changed?(ui "insp-scroll") assoc(s "insp-scroll" ui-value(ui "insp-scroll" [0 0])) s)
   s =: if(ui-changed?(ui "f-pos") ed-edit(s ed-set(sc doc id "pos" ui-value(ui "f-pos" nil)) str("Move " id) str("pos:" id)) s)
   s =: if(ui-changed?(ui "f-rot") ed-edit(s ed-set(sc ed-doc(s) id "rot" ui-value(ui "f-rot" 0)) str("Turn " id) str("rot:" id)) s)
   s =: if(ui-changed?(ui "f-scale") ed-edit(s ed-set(sc ed-doc(s) id "scale" ui-value(ui "f-scale" 1)) str("Scale " id) str("scale:" id)) s)
   s =: if(ui-changed?(ui "f-color") ed-edit(s ed-set-color(sc ed-doc(s) id ui-value(ui "f-color" nil)) str("Colour " id) str("color:" id)) s)
+  s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-shape(pf sc ed-doc(s) id get(ED-EDIT-SHAPES (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
+  s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
   pi =: ui-value(ui "f-prefab" 0)
   prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
   s =: if(ui-changed?(ui "f-prefab") ed-edit(s ed-set(sc ed-doc(s) id "prefab" prefab) str("Prefab " id) nil) s)
   s =: if(ui-submitted?(ui "f-tags") merge(ed-edit(s ed-set(sc ed-doc(s) id "tags" ed-parse-tags(ui-value(ui "f-tags" ""))) str("Tags " id) nil) {"tags-draft" nil}) s)
   s =: if(ui-changed?(ui "f-tags") assoc(s "tags-draft" ui-value(ui "f-tags" "")) s)
+  s =: ed-reset-edits(s ui id)
+  s =: ed-prop-edits(s ui id)
   s =: if(ui-changed?(ui "f-id") assoc(s "id-draft" ui-value(ui "f-id" "")) s)
   =>: if(ui-submitted?(ui "f-id") ed-rename-sel(s ui-value(ui "f-id" "")) s)
+
+# A look size from the inspector: a rect's [w h] or a circle's radius.
+defn ed-set-size(prefabs scene doc id v):
+  e =: ed-entity(scene doc id)
+  shape =: ed-shape(get(ed-merged(prefabs e) "look"))
+  if (shape && not(nil?(v))): ed-set-in(scene doc id ["look" shape] v) doc
+
+# The reset buttons: drop the entity's own value, so the prefab's shows.
+ED-RESETS =::
+  f-rot-reset: [rot]
+  f-scale-reset: [scale]
+  f-tags-reset: [tags]
+  f-color-reset: [look, color]
+
+defn ed-reset-edits(s ui id):
+  sc =: s.scene
+  s =: reduce(\(if(ui-clicked?(ui key(_2)) ed-edit(_1 ed-unset(sc ed-doc(_1) id val(_2)) str("Reset " id) nil) _1)) s ED-RESETS)
+  s =: if(ui-clicked?(ui "f-tags-reset") assoc(s "tags-draft" nil) s)
+  s =: if(ui-clicked?(ui "f-shape-reset") ed-edit(s ed-reset-shape(sc ed-doc(s) id) str("Reset " id) nil) s)
+  e =: ed-entity(sc ed-doc(s) id)
+  shape =: e && ed-shape(get(ed-merged(get(s "prefabs" {}) e) "look"))
+  =>: if((ui-clicked?(ui "f-size-reset") && shape) ed-edit(s ed-unset(sc ed-doc(s) id vector("look" shape)) str("Reset " id) nil) s)
+
+# The props list: enter keeps a value, the x removes (or resets) one, and
+# the last row adds one. What is being typed is kept per entity.
+defn ed-prop-edits(s ui id):
+  sc =: s.scene
+  e =: ed-entity(sc ed-doc(s) id)
+  props =: e && get(ed-merged(get(s "prefabs" {}) e) "props")
+  ks =: if(map?(props) keys(props) [])
+  d =: ed-prop-drafts(s)
+  d =: if(seq(d) d hash-map("id" id))
+  d =: reduce(\(if(ui-changed?(ui str("p-val/" _2)) assoc-in(_1 ["vals" _2] ui-value(ui str("p-val/" _2) "")) _1)) d ks)
+  d =: if(ui-changed?(ui "p-new-key") assoc(d "key" ui-value(ui "p-new-key" "")) d)
+  d =: if(ui-changed?(ui "p-new-val") assoc(d "val" ui-value(ui "p-new-val" "")) d)
+  s =: assoc(s "prop-drafts" d)
+  s =: reduce(partial(ed-prop-key-edits ui id) s ks)
+  nk =: clojure::string/trim(get(d "key" ""))
+  add? =: not(blank?(nk)) && (ui-clicked?(ui "p-add") || ui-submitted?(ui "p-new-val") || ui-submitted?(ui "p-new-key"))
+  if add?:
+    then:
+      s =: ed-edit(s ed-set-in(sc ed-doc(s) id vector("props" nk) ed-parse-value(get(d "val" ""))) str("Prop " nk) nil)
+      =>: assoc(s "prop-drafts" hash-map("id" id) "ed-focus" "p-new-key")
+    else: s
+
+defn ed-prop-key-edits(ui id s k):
+  sc =: s.scene
+  cond:
+    ui-submitted?(ui str("p-val/" k)):
+      s =: ed-edit(s ed-set-in(sc ed-doc(s) id vector("props" k) ed-parse-value(ui-value(ui str("p-val/" k) ""))) str("Prop " k) nil)
+      =>: update-in(s ["prop-drafts" "vals"] dissoc k)
+    ui-clicked?(ui str("p-x/" k)):
+      s =: ed-edit(s ed-unset(sc ed-doc(s) id vector("props" k)) str("Remove prop " k) nil)
+      =>: update-in(s ["prop-drafts" "vals"] dissoc k)
+    else: s
 
 # Buttons, lists and shortcuts. Returns [s effects].
 defn ed-commands(s ui in lay):
@@ -173,7 +234,7 @@ defn ed-commands(s ui in lay):
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [hist, sel, mode, msg, snap, add, scene, id-draft, tags-draft, tool, tools, scene-op, no-game, creating, closing, close-wait]
+ED-SHOWN =:: [hist, sel, mode, msg, snap, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):

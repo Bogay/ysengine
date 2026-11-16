@@ -121,7 +121,7 @@ defn ed-look-box(s look sx sy):
     sequential?(get(look "line")):
       l =: get(look "line")
       =>: ed-box-of(vector(vector((l.0 * sx) (l.1 * sy)) vector((l.2 * sx) (l.3 * sy))))
-    contains?(look "sprite"): ed-sprite-box(s look sx sy)
+    some?(get(look "sprite")): ed-sprite-box(s look sx sy)
     else: nil
 
 defn ed-sprite-box(s look sx sy):

@@ -97,7 +97,9 @@ defn view(s): scene-draw(s)
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
 
 - **Prefabs** are merged under the entity: maps such as `look`, `body` and
-  `props` key by key, anything else (like `tags`) replaced. An entity without
+  `props` key by key, anything else (like `tags`) replaced. A `null` in the
+  entity drops the prefab's key: `look: {rect: null, circle: 8}` draws a
+  circle over a prefab's rect, and `look: null` draws nothing. An entity without
   an `id` gets `"<scene>/<index>"`; a joint without one gets
   `"<scene>/joint/<index>"`.
 - **Bodies** are added at the entity's `pos` and `rot` with the `body` map as

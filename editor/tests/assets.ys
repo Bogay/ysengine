@@ -43,13 +43,13 @@ lay =: ed-layout(t2.screen.0 t2.screen.1)
 mid =: ed-from-game(t2 lay.view [100 80])
 
 # Dropping the wall region and the image at the same place.
-drop =: \(ed-assets-drop(t2 with-events(t2 [{"id" "as-drop" "type" "drop" "value" {"from" _ "items" _2 "x" mid.0 "y" mid.1}}]) lay).0)
-dropped =: drop("as-grid" ["region:tiles:wall" "image:tiles"])
+drop-on =: \(ed-assets-drop(t2 with-events(t2 [{"id" "as-drop" "type" "drop" "value" {"from" _ "items" _2 "x" mid.0 "y" mid.1}}]) lay).0)
+dropped =: drop-on("as-grid" ["region:tiles:wall" "image:tiles"])
 ents =: ed-ents(ed-doc(dropped))
 wall =: ed-entity(dropped.scene ed-doc(dropped) "wall")
 img =: ed-entity(dropped.scene ed-doc(dropped) "tiles")
-sound =: drop("as-grid" ["sound:hit"])
-stone =: drop("as-prefabs" ["stone"])
+sound =: drop-on("as-grid" ["sound:hit"])
+stone =: drop-on("as-prefabs" ["stone"])
 
 # A new prefab from crate1.
 picked =: assoc(t2 "sel" "crate1")

@@ -11,6 +11,10 @@ RIGHT =: 300
 BOTTOM =: 26
 ROWH =: 34
 LABELW =: 64
+# The inspector's reset buttons, its labels, and values from a prefab.
+RESETW =: 26
+DIM =: '#7a8197'
+GREY =: '#5f667a'
 
 # Where everything goes for a window of w x h.
 defn ed-layout(w h)::
@@ -64,58 +68,222 @@ defn ed-hint(s):
     get(s "preview"): "A preview - this editor has no\nfolder or game of its own."
     else: "Loading..."
 
-# The inspector for the selected entity.
+# The inspector for the selected entity, in a scroll view: the content is
+# laid out from [0 0] (ed-fields) and scrolls when it is taller than the panel.
 defn ed-inspector(ui s r):
   ui =: ui-panel(ui "insp-panel" r "Inspector")
   b =: ui-inset(ui-body(ui "insp-panel") 8)
   e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
   if e:
-    then: ed-fields(ui s e b)
+    then:
+      h =: ed-fields-height(s e)
+      ui =: ui-scroll-begin(ui "insp-scroll" b get(s "insp-scroll" [0 0]) {"content" h})
+      vis =: ui-body(ui "insp-scroll")
+      ui =: ed-fields(ui s e vector(0 0 (vis.2 - 2) h))
+      ui-scroll-end: ui
     else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "#7a8197"})
 
+# A field's rect in row i; with reset room, it leaves space for the reset
+# button at the right (ed-reset).
 defn ed-row(b i): vector((b.0 + LABELW) (b.1 + (i * ROWH)) (b.2 - LABELW) 28)
+defn ed-row-r(b i): vector((b.0 + LABELW) (b.1 + (i * ROWH)) ((b.2 - LABELW) - RESETW) 28)
 
 defn ed-prefab-index(s e):
   i =: first(keep-indexed(\(when((_2 == get(e "prefab")) _1)) get(s "prefab-names" [])))
   =>: if(i (i + 1) 0)
 
-defn ed-fields(ui s e b):
-  x =: b.0
-  y =: \(b.1 + (_ * ROWH))
-  pos =: get(e "pos")
-  rot =: get(e "rot")
-  sc =: get(e "scale")
-  color =: ed-color(get(s "prefabs" {}) e) || "#ffffff"
-  ui =: ed-field-label(ui "Id" x y(0))
-  ui =: ui-text-field(ui "f-id" ed-row(b 0) (s.id-draft || s.sel) {"max" 40})
-  ui =: ed-field-label(ui "Prefab" x y(1))
-  ui =: ui-dropdown(ui "f-prefab" ed-row(b 1) vec(cons("(none)" get(s "prefab-names" []))) ed-prefab-index(s e))
-  ui =:
-    if (vector?(pos) && every?(number? pos)):
-      then: ui-vector(ed-field-label(ui "Pos" x y(2)) "f-pos" ed-row(b 2) pos {"decimals" 2})
-      else: ed-field-label(ui "Pos -" x y(2))
-  ui =:
-    if (nil?(rot) || number?(rot)):
-      then: ui-number(ed-field-label(ui "Rot" x y(3)) "f-rot" ed-row(b 3) (rot || 0) {"step" 0.05 "decimals" 2})
-      else: ed-field-label(ui "Rot -" x y(3))
-  ui =:
-    if (nil?(sc) || number?(sc)):
-      then: ui-number(ed-field-label(ui "Scale" x y(4)) "f-scale" ed-row(b 4) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2})
-      else: ed-field-label(ui "Scale -" x y(4))
-  ui =: ed-field-label(ui "Colour" x y(5))
-  ui =: ui-color(ui "f-color" ed-row(b 5) color)
-  ui =: ed-field-label(ui "Tags" x y(6))
-  ui =: ui-text-field(ui "f-tags" ed-row(b 6) (s.tags-draft || ed-tags-text(e)) {"placeholder" "tag, tag"})
-  ui =: ui-button(ui "dup" [x y(7) 100 28] "Duplicate")
-  ui =: ui-button(ui "del" [(x + 108) y(7) 80 28] "Delete")
-  =>: ed-summary(ui s e x y(8))
-
-# The rest of the entity (look, body, props), read only for now: edit the
-# YAML for those.
-defn ed-summary(ui s e x y):
+# The rows the inspector shows: [kind ...] in order, each ROWH tall. The
+# look rows depend on its shape; the props rows on the props.
+defn ed-field-rows(s e):
   m =: ed-merged(get(s "prefabs" {}) e)
-  lines =: keep(\(when(get(m _) str(_ " = " pr-str(get(m _))))) ["look" "body" "props"])
-  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y {"color" "#7a8197" "size" 13})
+  shape =: ed-shape(get(m "look"))
+  props =: get(m "props")
+  pkeys =: if(map?(props) sort(keys(props)) [])
+  top =: mapv(vector ["id" "prefab" "pos" "rot" "scale" "tags"])
+  vec:
+    concat:
+      top
+      vector(vector("head" "Look") vector("shape"))
+      if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
+      if(shape vector(vector("color")) [])
+      vector(vector("head" "Props"))
+      map(\(vector("prop" _)) pkeys)
+      vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
+
+defn ed-fields-height(s e): (count(ed-field-rows(s e)) * ROWH) + 8
+
+defn ed-fields(ui s e b):
+  ctx =: hash-map("s" s "e" e "b" b "prefabs" get(s "prefabs" {}) "m" ed-merged(get(s "prefabs" {}) e))
+  rows =: ed-field-rows(s e)
+  reduce: \(ed-field-row(ctx _1 _2 nth(rows _2))) ui range(count(rows))
+
+defn ed-field-label(ui text x y):
+  ui-label: ui text x (y + 8) {"color" DIM}
+
+# A value from the prefab draws grey (until the field has the focus).
+defn ed-greyed(ui grey? id f):
+  if (grey? && not(ui-impl-fields-owns-focus?(ui id))):
+    then:
+      text =: get-in(ui ["theme" "text"])
+      u =: f(assoc-in(ui ["theme" "text"] GREY))
+      =>: assoc-in(u ["theme" "text"] text)
+    else: f(ui)
+
+# The label of a field whose value may come from the prefab: grey with a
+# tooltip when it does; a reset button at the row's end when the entity
+# overrides it.
+defn ed-label-from(ui ctx text i o id):
+  b =: get(ctx "b")
+  y =: b.1 + (i * ROWH)
+  from =: get(o "from")
+  pf =: get(get(ctx "e") "prefab")
+  ui =: ui-label(ui text b.0 (y + 8) {"color" if((from == "prefab") GREY DIM)})
+  ui =: if((from == "prefab") ui-tooltip(ui str(id "-tip") vector(b.0 y (LABELW - 4) 28) str("From the prefab " pf)) ui)
+  =>: if(get(o "over") ed-reset(ui str(id "-reset") vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) str("Back to the prefab's value (" pf ")")) ui)
+
+defn ed-reset(ui id r tip):
+  ui =: ui-button(ui id r "×" {"size" 14})
+  ui-tooltip: ui str(id "-tip") r tip
+
+defn ed-field-row(ctx ui i row):
+  s =: get(ctx "s")
+  e =: get(ctx "e")
+  b =: get(ctx "b")
+  x =: b.0
+  y =: b.1 + (i * ROWH)
+  m =: get(ctx "m")
+  pf =: get(ctx "prefabs")
+  kind =: first(row)
+  case kind:
+    "id":
+      ui =: ed-field-label(ui "Id" x y)
+      ui-text-field: ui "f-id" ed-row(b i) (s.id-draft || s.sel) {"max" 40}
+    "prefab":
+      ui =: ed-field-label(ui "Prefab" x y)
+      ui-dropdown: ui "f-prefab" ed-row(b i) vec(cons("(none)" get(s "prefab-names" []))) ed-prefab-index(s e)
+    "pos":
+      pos =: get(e "pos")
+      if (vector?(pos) && every?(number? pos)):
+        then: ui-vector(ed-field-label(ui "Pos" x y) "f-pos" ed-row(b i) pos {"decimals" 2})
+        else: ed-field-label(ui "Pos -" x y)
+    "rot":
+      rot =: get(m "rot")
+      o =: ed-origin(pf e ["rot"])
+      if (nil?(rot) || number?(rot)):
+        then:
+          ui =: ed-label-from(ui ctx "Rot" i o "f-rot")
+          ed-greyed: ui (get(o "from") == "prefab") "f-rot" \(ui-number(_ "f-rot" ed-row-r(b i) (rot || 0) {"step" 0.05 "decimals" 2}))
+        else: ed-field-label(ui "Rot -" x y)
+    "scale":
+      sc =: get(m "scale")
+      o =: ed-origin(pf e ["scale"])
+      if (nil?(sc) || number?(sc)):
+        then:
+          ui =: ed-label-from(ui ctx "Scale" i o "f-scale")
+          ed-greyed: ui (get(o "from") == "prefab") "f-scale" \(ui-number(_ "f-scale" ed-row-r(b i) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2}))
+        else: ed-field-label(ui "Scale -" x y)
+    "tags":
+      o =: ed-origin(pf e ["tags"])
+      ui =: ed-label-from(ui ctx "Tags" i o "f-tags")
+      ed-greyed: ui ((get(o "from") == "prefab") && not(s.tags-draft)) "f-tags" \(ui-text-field(_ "f-tags" ed-row-r(b i) (s.tags-draft || ed-tags-text(m)) {"placeholder" "tag, tag"}))
+    "head": ed-heading(ui second(row) x y b)
+    "shape": ed-shape-row(ctx ui i)
+    "size": ed-size-row(ctx ui i)
+    "color":
+      o =: ed-origin(pf e ["look" "color"])
+      ui =: ed-label-from(ui ctx "Colour" i o "f-color")
+      ed-greyed: ui (get(o "from") == "prefab") "f-color" \(ui-color(_ "f-color" ed-row-r(b i) (ed-color(pf e) || "#ffffff")))
+    "prop": ed-prop-row(ctx ui i second(row))
+    "new-prop": ed-new-prop-row(ctx ui i)
+    "body":
+      body =: get(m "body")
+      text =: if(map?(body) ed-clip(clojure::string/join(", " map(\(str(key(_) " " ed-value-text(val(_)))) sort-by(key body))) 40) "none (the physics tool adds one)")
+      ui-label: ui text x (y + 8) {"color" DIM "size" 13}
+    "buttons":
+      ui =: ui-button(ui "dup" [x (y + 4) 100 28] "Duplicate")
+      ui-button: ui "del" [(x + 108) (y + 4) 80 28] "Delete"
+    else: ui
+
+defn ed-heading(ui text x y b):
+  ui =: ui-draw(ui hash-map("rect" vector(x (y + 30) b.2 1) "color" "#2a2f3d"))
+  ui-label: ui text x (y + 12) {"color" "#c8cddb" "size" 14}
+
+# The look's shape: (none), rect or circle; other shapes (sprite, text,
+# mesh...) show their name and are edited in the YAML or the assets tool.
+defn ed-shape-row(ctx ui i):
+  e =: get(ctx "e")
+  b =: get(ctx "b")
+  shape =: ed-shape(get(get(ctx "m") "look"))
+  own =: ed-own-shape?(e)
+  # Only a prefab shape can come back: a prefab look of just a colour
+  # draws nothing on its own.
+  has-pf =: boolean(ed-shape(get(ed-prefab-of(get(ctx "prefabs") e) "look")))
+  o =: hash-map("from" if(own "own" if(has-pf "prefab" nil)) "over" boolean(own && has-pf))
+  ui =: ed-label-from(ui ctx "Shape" i o "f-shape")
+  items =: vec(cons("(none)" ED-EDIT-SHAPES))
+  idx =: first(keep-indexed(\(when((_2 == shape) _1)) items))
+  look =: get(get(ctx "m") "look")
+  cond:
+    sequential?(look):
+      ui-label: ui str(count(look) " looks (edit them in the YAML)") ((b.0 + LABELW) + 8) ((b.1 + (i * ROWH)) + 8) {"color" DIM "size" 13}
+    (nil?(shape) || idx): ed-greyed(ui (get(o "from") == "prefab") "f-shape" \(ui-dropdown(_ "f-shape" ed-row-r(b i) items (idx || 0))))
+    else: ui-label(ui str(shape " (edit it in the YAML)") ((b.0 + LABELW) + 8) ((b.1 + (i * ROWH)) + 8) {"color" DIM "size" 13})
+
+# A rect's [w h] or a circle's radius.
+defn ed-size-row(ctx ui i):
+  look =: get(get(ctx "m") "look")
+  shape =: ed-shape(look)
+  v =: get(look shape)
+  o =: ed-origin(get(ctx "prefabs") get(ctx "e") ["look" shape])
+  grey =: (get(o "from") == "prefab")
+  r =: ed-row-r(get(ctx "b") i)
+  ui =: ed-label-from(ui ctx "Size" i o "f-size")
+  cond:
+    ((shape == "rect") && vector?(v) && (count(v) == 2) && every?(number? v)):
+      ed-greyed: ui grey "f-size" \(ui-vector(_ "f-size" r v {"labels" ["w" "h"] "min" 0 "decimals" 2}))
+    ((shape == "circle") && number?(v)):
+      ed-greyed: ui grey "f-size" \(ui-number(_ "f-size" r v {"label" "r" "min" 0 "decimals" 2}))
+    else: ui
+
+# The text a prop field shows: a draft being typed, else the value.
+defn ed-prop-drafts(s):
+  d =: get(s "prop-drafts")
+  if (d && (get(d "id") == s.sel)): d {}
+
+# One prop: its key, its value as text (enter keeps it) and a remove (own
+# only) or reset (over the prefab's) button. Maps and nested lists show as
+# text only.
+defn ed-prop-row(ctx ui i k):
+  s =: get(ctx "s")
+  b =: get(ctx "b")
+  y =: b.1 + (i * ROWH)
+  v =: get-in(get(ctx "m") ["props" k])
+  o =: ed-origin(get(ctx "prefabs") get(ctx "e") ["props" k])
+  from =: get(o "from")
+  kw =: LABELW + 36
+  ui =: ui-label(ui ed-clip(str(k) 12) b.0 (y + 8) {"color" if((from == "prefab") GREY DIM)})
+  ui =: ui-tooltip(ui str("p-tip/" k) vector(b.0 y (kw - 4) 28) if((from == "prefab") str(k " - from the prefab " get(get(ctx "e") "prefab")) str(k)))
+  r =: vector((b.0 + kw) y ((b.2 - kw) - RESETW) 28)
+  draft =: get-in(ed-prop-drafts(s) ["vals" k])
+  ui =:
+    if ed-plain-value?(v):
+      then: ed-greyed(ui ((from == "prefab") && not(draft)) str("p-val/" k) \(ui-text-field(_ str("p-val/" k) r (draft || ed-value-text(v)) {})))
+      else: ui-label(ui ed-clip(pr-str(v) 24) (r.0 + 8) (y + 8) {"color" DIM "size" 13})
+  br =: vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28)
+  cond:
+    get(o "over"): ed-reset(ui str("p-x/" k) br str("Back to the prefab's value (" get(get(ctx "e") "prefab") ")"))
+    (from == "own"): ed-reset(ui str("p-x/" k) br "Remove this prop")
+    else: ui
+
+# A new prop: its key and value; enter in the value or + adds it.
+defn ed-new-prop-row(ctx ui i):
+  d =: ed-prop-drafts(get(ctx "s"))
+  b =: get(ctx "b")
+  y =: b.1 + (i * ROWH)
+  kw =: LABELW + 36
+  ui =: ui-text-field(ui "p-new-key" vector(b.0 y (kw - 4) 28) get(d "key" "") {"placeholder" "key" "max" 40})
+  ui =: ui-text-field(ui "p-new-val" vector((b.0 + kw) y ((b.2 - kw) - RESETW) 28) get(d "val" "") {"placeholder" "value"})
+  ui-button: ui "p-add" vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "+" {"disabled" blank?(get(d "key" ""))}
 
 defn ed-clip(text n): if((count(text) > n) str(subs(text 0 (n - 3)) "...") text)
 

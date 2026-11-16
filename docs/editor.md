@@ -59,10 +59,16 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   left corner. Every change restarts the game from the edited scene, so what
   you see is what `init` makes of it.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
-  scale, colour and tags. Dragging a number or the colour is one undo step.
-  Enter keeps a new id or tag list; renaming an entity fixes the joints that
-  name it. Below the fields, a summary of what the entity has that the
-  inspector doesn't edit (`look`, `body`, `props`).
+  scale and tags; its look's shape (none, rect or circle), size and colour;
+  and its `props`. Dragging a number or the colour is one undo step. Enter
+  keeps a new id, tag list or prop value; renaming an entity fixes the joints
+  that name it. A value the entity gets from its prefab shows grey; editing it
+  gives the entity its own, and a **×** at the row's end goes back to the
+  prefab's. Props are typed as text: numbers, `true`/`false`, `[a, b]` lists
+  and words; the last row adds one (key, value, Enter or **+**), and **×**
+  removes one. Other look shapes (sprite, text, mesh...) and map-valued props
+  show as text: edit those in the YAML. The body shows as a summary (the
+  physics tool edits it). The panel scrolls when it doesn't fit.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
   edited, saved or not), and Stop goes back to the scene. Save writes the scene
   file. Snap rounds dragged positions to 8 pixels. Add puts a plain box, or

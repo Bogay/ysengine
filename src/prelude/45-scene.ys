@@ -126,9 +126,13 @@ defn scene-impl-build(name raw prefabs):
   layers =: vec(map(scene-impl-layer get(raw "layers" [])))
   merge: raw hash-map("name" name "source" raw "prefabs" prefabs "entities" ents "joints" joints "layers" layers)
 
-# Maps merge key by key; anything else (vectors too) is replaced.
+# Maps merge key by key; anything else (vectors too) is replaced. A null in
+# the entity drops the prefab's key (look: {rect: null, circle: 8} turns a
+# prefab's rect into a circle).
 defn scene-impl-merge(a b):
-  if((map?(a) && map?(b)) merge-with(scene-impl-merge a b) b)
+  if (map?(a) && map?(b)):
+    then: reduce(fn([m k] if(nil?(get(b k)) dissoc(m k) m)) merge-with(scene-impl-merge a b) keys(b))
+    else: b
 
 defn scene-impl-entity(name prefabs i e):
   pf =: get(e "prefab")
@@ -228,21 +232,21 @@ defn scene-impl-xform(p x y rot sx sy):
   vector: (x + ((px * c) - (py * n))) (y + ((px * n) + (py * c)))
 
 defn scene-impl-cmd(look pos rot scale id):
-  base =: assoc(dissoc(look "z") "id" id)
+  base =: assoc(reduce(fn([m k] if(nil?(get(m k)) dissoc(m k) m)) dissoc(look "z") keys(look)) "id" id)
   x =: nth(pos 0)
   y =: nth(pos 1)
   r =: if(number?(rot) rot 0)
-  sxy =: scene-impl-scale2(if(contains?(look "mesh") 1 scale))
+  sxy =: scene-impl-scale2(if(some?(get(look "mesh")) 1 scale))
   sx =: sxy.0
   sy =: sxy.1
   cond:
-    contains?(look "mesh"): merge(base hash-map("pos" pos "rot" rot "scale" scale))
-    contains?(look "rect"): scene-impl-rect(base x y r sx sy)
-    contains?(look "circle"): assoc(base "circle" vector(x y (get(look "circle") * sx)))
-    contains?(look "poly"): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
-    contains?(look "line"): scene-impl-line(base x y r sx sy)
-    contains?(look "sprite"): scene-impl-sprite(base x y r sx sy)
-    contains?(look "text"): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
+    some?(get(look "mesh")): merge(base hash-map("pos" pos "rot" rot "scale" scale))
+    some?(get(look "rect")): scene-impl-rect(base x y r sx sy)
+    some?(get(look "circle")): assoc(base "circle" vector(x y (get(look "circle") * sx)))
+    some?(get(look "poly")): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
+    some?(get(look "line")): scene-impl-line(base x y r sx sy)
+    some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
+    some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
     else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, line, sprite, text or mesh") {}))
 
 defn scene-impl-rect(base x y r sx sy):
