@@ -143,8 +143,8 @@ defn quat-norm(q):
 # A turn of angle radians about axis.
 defn quat-axis-angle(axis angle):
   n =: v3-norm(axis)
-  s =: clojure::math/sin(angle / 2)
-  =>: vector((n.0 * s) (n.1 * s) (n.2 * s) clojure::math/cos(angle / 2))
+  s =: det-sin(angle / 2)
+  =>: vector((n.0 * s) (n.1 * s) (n.2 * s) det-cos(angle / 2))
 
 # a * b: the rotation that applies b first, then a.
 defn quat-mul(a b):
@@ -174,9 +174,11 @@ defn quat-rotate(q v):
 
 # Spherical interpolation from a (t=0) to b (t=1), the short way round.
 defn quat-impl-slerp(a b t d):
-  th =: clojure::math/acos(d)
-  sa =: clojure::math/sin((1 - t) * th) / clojure::math/sin(th)
-  sb =: clojure::math/sin(t * th) / clojure::math/sin(th)
+  # acos(d), as det-atan2 (d is in [0, 0.9995] here).
+  th =: det-atan2(clojure::math/sqrt(1 - (d * d)) d)
+  st =: det-sin(th)
+  sa =: det-sin((1 - t) * th) / st
+  sb =: det-sin(t * th) / st
   =>: mapv(fn([x y] ((x * sa) + (y * sb))) a b)
 
 defn quat-slerp(a b t):
@@ -204,7 +206,8 @@ defn cam3(pos target):
 # A camera circling target: yaw 0 puts it on target's +Z side, pitch > 0
 # raises it, dist is how far away it is.
 defn cam3-orbit(target yaw pitch dist):
-  off =: vector((clojure::math/sin(yaw) * clojure::math/cos(pitch)) clojure::math/sin(pitch) (clojure::math/cos(yaw) * clojure::math/cos(pitch)))
+  cp =: det-cos(pitch)
+  off =: vector((det-sin(yaw) * cp) det-sin(pitch) (det-cos(yaw) * cp))
   =>: cam3(v3-add(target v3-scale(off dist)) target)
 
 # Move cam smoothly toward goal + offset and look at goal. rate is how
@@ -252,7 +255,7 @@ defn cam3-ray(cam x y w h):
   r =: cam3-right(cam)
   u =: cam3-up(cam)
   o =: get(cam "ortho")
-  t =: clojure::math/tan((cam3-impl-get(cam "fov") * (clojure::math/PI / 180)) / 2)
+  t =: det-tan((cam3-impl-get(cam "fov") * (clojure::math/PI / 180)) / 2)
   half =: if(o (o / 2) 1)
   side =: v3-add(v3-scale(r (nx * half * aspect)) v3-scale(u (ny * half)))
   =>: if(o

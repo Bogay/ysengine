@@ -1,0 +1,14 @@
+# The coin bobs, pulses and flashes white at the top.
+length: 1.2
+loop: true
+tracks:
+- path: pos
+  add: true
+  keys:
+  - {t: 0, v: [0, 0]}
+  - {t: 0.6, v: [0, -14], ease: out-quad}
+  - {t: 1.2, v: [0, 0], ease: in-quad}
+- path: scale
+  keys: [{t: 0, v: 1}, {t: 0.6, v: 1.25, ease: in-out-sine}, {t: 1.2, v: 1, ease: in-out-sine}]
+- path: look.color
+  keys: [{t: 0, v: '#ffd23f'}, {t: 0.5, v: '#ffd23f'}, {t: 0.6, v: '#ffffff'}, {t: 0.8, v: '#ffd23f'}]

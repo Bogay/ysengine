@@ -1,0 +1,8 @@
+# Strings step: the sign shows each word until the next key.
+length: 3
+loop: true
+tracks:
+- path: look.text
+  keys: [{t: 0, v: READY}, {t: 1, v: STEADY}, {t: 2, v: GO!}]
+- path: look.color
+  keys: [{t: 0, v: '#ff5a5a'}, {t: 1, v: '#ffb23f'}, {t: 2, v: '#5aff7a'}, {t: 3, v: '#ff5a5a'}]

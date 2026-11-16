@@ -203,6 +203,88 @@ defn ed-cmd-paint(s c):
       grid =: ed-tile-rows(layer)
       =>: ed-cmd-ok(s c hash-map("layer" get(layer "tilemap") "x" get(layer "x" 0) "y" get(layer "y" 0) "cols" ed-tile-cols(grid) "rows" count(grid)))
 
+# Slice a sprite sheet, as the Assets tool's slicer does (53-assets-slice.ys):
+# {"image" "tiles" (or "tiles.png", in assets/), "grid" {"cell" [w h]
+# "offset" [x y] "gap" [x y] "name" n} (cuts the sheet into n-0, n-1, ...;
+# the name defaults to the image's), "pivot" [px py] (for the grid's cells),
+# "regions" {name [x y w h], or {"rect" "pivot"} (merged into the region
+# there), or null (removes it)}, "clear" true (drops the regions there
+# first)}. Writes assets/<image>.atlas.json when that changes it; with
+# none of those it only reads it. Replies "path", "size" (the image's) and
+# "regions" (as written), once the file is written.
+defn ed-cmd-slice(s c):
+  img =: clojure::string/replace(str(get(c "image" "")) /\.png$/ "")
+  grid =: get(c "grid")
+  regions =: get(c "regions")
+  pivot =: get(c "pivot")
+  cond:
+    not(ed-slice-name-ok?(img)): ed-cmd-fail(s c "slice needs image, a PNG in assets/ (tiles or tiles.png)")
+    (contains?(c "grid") && not(map?(grid))): ed-cmd-fail(s c "grid is a map with cell [w, h], offset, gap and name")
+    (contains?(c "regions") && not(map?(regions))): ed-cmd-fail(s c "regions is a map of name to [x, y, w, h], {rect, pivot} or null")
+    (contains?(c "pivot") && not(ed-slice-pair?(pivot))): ed-cmd-fail(s c "pivot is [px, py], each 0 to 1")
+    else:
+      fx =: vector(fs-read("sl-cmd-size" str("assets/" img ".png") "image") fs-read("sl-cmd-atlas" str("assets/" img ".atlas.json") "json"))
+      =>: vector(assoc(s "cmd-wait" hash-map("slice" img "cmd" c)) fx)
+
+# The slice command's reads answered: cut, then write (or reply).
+# Returns [s effects].
+defn ed-cmd-slice-step(s in):
+  w =: get(s "cmd-wait")
+  img =: get(w "slice")
+  c =: get(w "cmd")
+  aerr =: fs-error(in "sl-cmd-atlas")
+  cond:
+    not(img && fs-answer(in "sl-cmd-size")): vector(s [])
+    fs-error(in "sl-cmd-size"): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in "sl-cmd-size"))))
+    (aerr && not(clojure::string/ends-with?(aerr "not found"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c aerr)))
+    else: ed-cmd-slice-cut(dissoc(s "cmd-wait") c img get(fs-data(in "sl-cmd-size") "size") fs-data(in "sl-cmd-atlas"))
+
+defn ed-cmd-slice-cut(s c img size atlas):
+  path =: str("assets/" img ".atlas.json")
+  before =: ed-slice-regions-of(atlas)
+  grid =: when(get(c "grid") merge({"cell" nil "offset" [0 0] "gap" [0 0] "name" img} get(c "grid")))
+  gerr =: grid && ed-slice-grid-error(size grid)
+  rs =: if(get(c "clear") {} before)
+  rs =: if((grid && not(gerr)) ed-slice-make-grid(rs size grid get(c "pivot")) rs)
+  rs =: reduce(ed-cmd-slice-put rs get(c "regions" {}))
+  bad =: first(remove(\(ed-cmd-slice-ok?(size key(_) val(_))) rs))
+  data =: ed-slice-atlas-data(atlas rs)
+  reply =: hash-map("path" path "size" size "regions" get(data "regions"))
+  cond:
+    gerr: ed-cmd-fail(s c gerr)
+    bad: ed-cmd-fail(s c str("region " pr-str(key(bad)) " - " ed-cmd-slice-problem(size key(bad) val(bad))))
+    (rs == before): ed-cmd-ok(s c assoc(reply "written" false))
+    else:
+      s =: ed-cmd-slice-show(s img data)
+      =>: ed-cmd-wait(vector(s vector(ed-slice-write("sl-cmd-save" path data))) c "sl-cmd-save" assoc(reply "written" true))
+
+# One entry of the command's regions: null removes; a list is the rect; a
+# map is merged into the region (a null in it drops that key).
+defn ed-cmd-slice-put(rs [k v]):
+  k =: str(k)
+  cond:
+    nil?(v): dissoc(rs k)
+    map?(v): assoc(rs k into({} remove(\(nil?(val(_))) merge(get(rs k {}) v))))
+    else: assoc(rs k hash-map("rect" v))
+
+defn ed-cmd-slice-problem(size k m):
+  cond:
+    not(ed-slice-name-ok?(k)): "names use letters, digits, -, _ and ."
+    not(ed-slice-rect-ok?(size get(m "rect"))): str("rect is [x, y, w, h] in whole pixels inside the " size.0 "x" size.1 " image")
+    (contains?(m "pivot") && not(ed-slice-pair?(get(m "pivot")))): "pivot is [px, py]"
+    else: nil
+
+defn ed-cmd-slice-ok?(size k m): nil?(ed-cmd-slice-problem(size k m))
+
+# The Assets tool shows what was written: its region thumbnails, and the
+# sheet if it is open in the slicer without changes of its own.
+defn ed-cmd-slice-show(s img data):
+  s =: if(get-in(s ["tools" "assets" "files"]) assoc-in(s ["tools" "assets" "atlases" img] data) s)
+  sl =: ed-slice(s)
+  if (sl && (get(sl "stem") == img) && not(ed-slice-dirty?(sl))):
+    then: ed-slice-set(s merge(sl hash-map("atlas" data "orig" ed-slice-regions-of(data) "regions" ed-slice-regions-of(data))))
+    else: s
+
 defn ed-cmd-undo(s c):
   if undo-can-undo?(s.hist):
     then: ed-cmd-ok(assoc(s "hist" undo-undo(s.hist)) c hash-map("undone" undo-label(s.hist)))
@@ -232,6 +314,7 @@ ED-CMDS =::
   select:: vector(ed-cmd-select "scene")
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
+  slice:: vector(ed-cmd-slice nil)
   undo:: vector(ed-cmd-undo "scene")
   redo:: vector(ed-cmd-redo "scene")
   save:: vector(ed-cmd-save "scene")
@@ -254,7 +337,9 @@ defn ed-cmd-run(s c):
 # This update's command (input.cmd) and the reply to a waiting one.
 # Returns [s effects].
 defn ed-cmd(s in):
-  w =: ed-cmd-waited(s in)
+  sl =: ed-cmd-slice-step(s in)
+  w0 =: ed-cmd-waited(sl.0 in)
+  w =: vector(w0.0 vec(concat(sl.1 w0.1)))
   c =: get(in "cmd")
   if c:
     then:

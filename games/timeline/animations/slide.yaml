@@ -1,0 +1,14 @@
+# The platform slides right and back. `add` moves it from wherever it stands,
+# so the same clip works for any platform. It fires "bump" at each end.
+length: 2.0
+loop: true
+tracks:
+- path: pos
+  add: true
+  keys:
+  - {t: 0, v: [0, 0]}
+  - {t: 1.0, v: [160, 0], ease: in-out-sine}
+  - {t: 2.0, v: [0, 0], ease: in-out-sine}
+events:
+- {t: 1.0, name: bump, data: {side: right}}
+- {t: 2.0, name: bump, data: {side: left}}

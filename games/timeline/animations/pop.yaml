@@ -1,0 +1,9 @@
+# A one-shot: squash, spin and flash, then hold the last values.
+length: 0.6
+tracks:
+- path: scale
+  keys: [{t: 0, v: 1}, {t: 0.15, v: [1.6, 0.6], ease: out-quad}, {t: 0.6, v: 1, ease: out-expo}]
+- path: rot
+  keys: [{t: 0, v: 0}, {t: 0.6, v: 6.283185307179586, ease: in-out-quad}]
+- path: look.color
+  keys: [{t: 0, v: '#7fb2ff'}, {t: 0.1, v: white}, {t: 0.6, v: '#7fb2ff'}]

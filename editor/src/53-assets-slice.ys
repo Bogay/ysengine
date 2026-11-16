@@ -1,0 +1,513 @@
+!ys-0
+
+# Sprite sheet slicing, part of the Assets tool (53-assets.ys): cut a PNG in
+# assets/ into named regions and save them as assets/<name>.atlas.json, the
+# file `region:` and tilemaps read (README "Sprite sheets").
+#
+# Select an image (or one of its regions) in the Files tab and press Slice.
+# The view then shows the sheet instead of the game:
+#   - drag on the sheet to draw a region; drag a region to move it
+#   - shift-click sets the selected region's pivot (snapped to half pixels)
+#   - the wheel zooms at the mouse, the right or middle button pans
+# The panel cuts the whole sheet into a grid (cell size, offset, gap, and
+# the name the regions get: name-0, name-1, ... left to right, then top to
+# bottom), lists the regions, and edits the selected one's name, rect and
+# pivot. Save writes the atlas (keeping anything else the file has), Revert
+# goes back to it, Close leaves (after Save or Revert).
+#
+# The state is s.tools.assets.slice: "stem" "file" "size" ([w h], once
+# read) "atlas" (the file as read) "orig" and "regions" ({name {"rect"
+# [x y w h] "pivot" [px py]}}) "sel" "grid" ({"cell" "offset" "gap"
+# "name"}) "zoom" (nil: fit) "pan" "drag" "pan-at" "name-draft" "saving".
+#
+# `gay-engine edit <dir> --cmd` has the same as the slice command
+# (90-cmd.ys), through the helpers below.
+
+ED-SLICE-ZOOM-MIN =: 0.25
+ED-SLICE-ZOOM-MAX =: 64
+ED-SLICE-GRID-MAX =: 4096
+
+# ---- regions as data (the panel and the slice command share these)
+
+# A region as a map: [x y w h] -> {"rect" [x y w h]}.
+defn ed-slice-region-map(v): if(map?(v) v hash-map("rect" v))
+
+# The regions of an atlas's data, as {name {"rect" ...}}.
+defn ed-slice-regions-of(atlas):
+  rs =: if(map?(atlas) get(atlas "regions") nil)
+  =>: if(map?(rs) into({} map(\(vector(key(_) ed-slice-region-map(val(_)))) rs)) {})
+
+# How a region is written: a region with only a rect as [x y w h].
+defn ed-slice-region-out(m):
+  if (contains?(m "rect") && (count(m) == 1)): get(m "rect") m
+
+# The atlas file's data: what it had, with these regions.
+defn ed-slice-atlas-data(atlas regions):
+  base =: if(map?(atlas) atlas {})
+  =>: assoc(base "regions" into({} map(\(vector(key(_) ed-slice-region-out(val(_)))) regions)))
+
+# The atlas as text, one region a line, the way the README writes one:
+#   {"regions": {
+#     "idle": {"rect": [0, 0, 16, 16], "pivot": [0.5, 1]},
+#     "coin-1": [0, 16, 16, 16]
+#   }}
+# nil when the data holds more than that (then the engine's JSON writer
+# writes it).
+defn ed-slice-atlas-text(data):
+  regions =: get(data "regions" {})
+  plain =: \(every?(\(contains?(set(["rect" "pivot"]) _)) keys(ed-slice-region-map(_))))
+  simple =: (keys(data) == ["regions"]) && every?(\(ed-slice-name-ok?(key(_)) && plain(val(_))) regions)
+  if simple:
+    then:
+      lines =: map(\(str("  \"" key(_) "\"" ":" " " ed-slice-region-text(val(_)))) map(\(find(regions _)) ed-slice-sorted(keys(regions))))
+      =>: str("{\"regions\"" ":" " {\n" clojure::string/join(",\n" lines) if(seq(lines) "\n" "") "}}\n")
+    else: nil
+
+defn ed-slice-nums-text(v): str("[" clojure::string/join(", " map(str v)) "]")
+
+defn ed-slice-region-text(v):
+  if map?(v):
+    then:
+      pv =: get(v "pivot")
+      =>: str("{\"rect\"" ":" " " ed-slice-nums-text(get(v "rect")) if(pv str(", \"pivot\"" ":" " " ed-slice-nums-text(pv)) "") "}")
+    else: ed-slice-nums-text(v)
+
+# The effect that writes the atlas.
+defn ed-slice-write(id path data):
+  text =: ed-slice-atlas-text(data)
+  if text: fs-write-text(id path text) fs-write-json(id path data)
+
+defn ed-slice-name-ok?(name): boolean(string?(name) && re-matches(/[A-Za-z0-9_.-]+/ name))
+
+# The first name-N that no region has.
+defn ed-slice-free-name(regions name):
+  names =: map(\(str(name "-" _)) iterate(inc 0))
+  =>: first(remove(\(contains?(regions _)) names))
+
+# Names in order, numbers by value: run-2 before run-10.
+defn ed-slice-sorted(names):
+  part =: \(let([m re-matches(/(.*?)(\d+)/ _)] if(m vector(m.1 parse-long(m.2) _) vector(_ -1 _))))
+  =>: vec(sort-by(part names))
+
+defn ed-slice-num?(v): boolean(number?(v))
+
+defn ed-slice-pair?(v): boolean(sequential?(v) && (count(v) == 2) && every?(ed-slice-num? v))
+
+# Is rect [x y w h] whole pixels, not empty, and inside an image of size?
+defn ed-slice-rect-ok?(size r):
+  ok =: sequential?(r) && (count(r) == 4) && every?(integer? r)
+  pos =: ok && (r.0 >= 0) && (r.1 >= 0) && (r.2 > 0) && (r.3 > 0)
+  inside =: nil?(size) || (((r.0 + r.2) <= size.0) && ((r.1 + r.3) <= size.1))
+  =>: boolean((pos && inside))
+
+# A rect made to fit: whole pixels, at least 1x1, inside the image.
+defn ed-slice-clamp-rect(size r):
+  n =: \(clojure::math/round(double(_)))
+  w =: clamp(n(r.2) 1 size.0)
+  h =: clamp(n(r.3) 1 size.1)
+  =>: vector(clamp(n(r.0) 0 (size.0 - w)) clamp(n(r.1) 0 (size.1 - h)) w h)
+
+defn ed-slice-clamp-pivot(p): mapv(\(clamp(double(_) 0 1)) p)
+
+# The cells of a grid over an image of size, left to right, then top to
+# bottom: grid is {"cell" [w h] "offset" [x y] "gap" [x y]}.
+defn ed-slice-grid-rects(size grid):
+  cell =: get(grid "cell" [16 16])
+  off =: get(grid "offset" [0 0])
+  gap =: get(grid "gap" [0 0])
+  fits =: \(if((_2 > 0) max(0 quot(((_1 - _3) + _4) (_2 + _4))) 0))
+  cols =: fits(size.0 cell.0 off.0 gap.0)
+  rows =: fits(size.1 cell.1 off.1 gap.1)
+  =>: vec(mapcat(partial(ed-slice-grid-row cell off gap cols) range(rows)))
+
+defn ed-slice-grid-row(cell off gap cols j):
+  y =: off.1 + (j * (cell.1 + gap.1))
+  =>: map(\(vector((off.0 + (_ * (cell.0 + gap.0))) y cell.0 cell.1)) range(cols))
+
+# What is wrong with a grid for an image of size, or nil.
+defn ed-slice-grid-error(size grid):
+  cell =: get(grid "cell")
+  off =: get(grid "offset" [0 0])
+  gap =: get(grid "gap" [0 0])
+  whole =: \(sequential?(_) && (count(_) == 2) && every?(integer? _))
+  name =: get(grid "name")
+  cond:
+    not(whole(cell) && (cell.0 > 0) && (cell.1 > 0)): "the grid's cell is [w, h] in whole pixels"
+    not(whole(off) && whole(gap) && every?(\(_ >= 0) concat(off gap))): "the grid's offset and gap are [x, y], whole pixels, not negative"
+    not(ed-slice-name-ok?(name)): "the grid's name uses letters, digits, -, _ and ."
+    empty?(ed-slice-grid-rects(size grid)): "no cell of that size fits the image"
+    (count(ed-slice-grid-rects(size grid)) > ED-SLICE-GRID-MAX): str("more than " ED-SLICE-GRID-MAX " cells")
+    else: nil
+
+# Cut the image into a grid: regions name-0, name-1, ... (the ones an older
+# grid of that name made go first). A cell keeps the pivot its region had,
+# unless pivot gives one.
+defn ed-slice-make-grid(regions size grid pivot):
+  name =: get(grid "name")
+  old =: \(boolean(re-matches(re-pattern(str("\\Q" name "\\E-\\d+")) _)))
+  kept =: into({} remove(\(old(key(_))) regions))
+  rects =: ed-slice-grid-rects(size grid)
+  =>: reduce(partial(ed-slice-grid-cell regions name pivot rects) kept range(count(rects)))
+
+defn ed-slice-grid-cell(regions name pivot rects rs i):
+  k =: str(name "-" i)
+  p =: pivot || get(get(regions k) "pivot")
+  old =: dissoc(get(regions k {}) "rect" "pivot")
+  =>: assoc(rs k merge(old hash-map("rect" nth(rects i)) if(p hash-map("pivot" p) {})))
+
+# The region at image point p: the selected one if p is on it, else the
+# smallest there.
+defn ed-slice-hit(regions sel p):
+  hits =: filter(\(ed-slice-on?(get(val(_) "rect") p)) regions)
+  cond:
+    some(\(key(_) == sel) hits): sel
+    seq(hits): key(first(sort-by(\(ed-slice-area(get(val(_) "rect"))) hits)))
+    else: nil
+
+defn ed-slice-on?(r p):
+  (p.0 >= r.0) && (p.1 >= r.1) && (p.0 < (r.0 + r.2)) && (p.1 < (r.1 + r.3))
+
+defn ed-slice-area(r): r.2 * r.3
+
+# ---- the view: where the sheet is drawn
+
+# Screen px per image px: the zoom set, else the biggest whole number that
+# fits the sheet in the view (or less, for a big sheet).
+defn ed-slice-zoom(sl r):
+  size =: get(sl "size" [1 1])
+  fit =: min((double((r.2 - 48)) / max(size.0 1)) (double((r.3 - 64)) / max(size.1 1)))
+  fit =: if((fit >= 1) clojure::math/floor(fit) max(fit 0.05))
+  =>: get(sl "zoom") || fit
+
+# The screen point of the sheet's top-left corner (whole px).
+defn ed-slice-origin(sl r):
+  z =: ed-slice-zoom(sl r)
+  size =: get(sl "size" [1 1])
+  pan =: get(sl "pan" [0 0])
+  x =: ((r.0 + (r.2 * 0.5)) + pan.0) - ((size.0 * z) * 0.5)
+  y =: ((r.1 + (r.3 * 0.5)) + pan.1) - ((size.1 * z) * 0.5)
+  =>: vector(clojure::math/round(double(x)) clojure::math/round(double(y)))
+
+defn ed-slice-to-image(sl r m):
+  z =: ed-slice-zoom(sl r)
+  o =: ed-slice-origin(sl r)
+  =>: vector(((m.0 - o.0) / z) ((m.1 - o.1) / z))
+
+defn ed-slice-screen-rect(sl r rect):
+  z =: ed-slice-zoom(sl r)
+  o =: ed-slice-origin(sl r)
+  =>: vector((o.0 + (rect.0 * z)) (o.1 + (rect.1 * z)) (rect.2 * z) (rect.3 * z))
+
+# The pixel under image point p, kept inside the image.
+defn ed-slice-pixel(sl p):
+  size =: get(sl "size" [1 1])
+  =>: vector(clamp(clojure::math/round(clojure::math/floor(double(p.0))) 0 (size.0 - 1)) clamp(clojure::math/round(clojure::math/floor(double(p.1))) 0 (size.1 - 1)))
+
+# Zoom by a wheel step, keeping the image point under the mouse in place.
+defn ed-slice-zoom-at(sl r m wheel):
+  z =: ed-slice-zoom(sl r)
+  z2 =: clamp(if((wheel < 0) (z * 1.25) (z / 1.25)) ED-SLICE-ZOOM-MIN ED-SLICE-ZOOM-MAX)
+  p =: ed-slice-to-image(sl r m)
+  sl2 =: assoc(sl "zoom" z2)
+  q =: ed-slice-to-image(sl2 r m)
+  pan =: get(sl "pan" [0 0])
+  =>: assoc(sl2 "pan" vector((pan.0 + ((q.0 - p.0) * z2)) (pan.1 + ((q.1 - p.1) * z2))))
+
+# ---- opening, closing, answers
+
+# The sheet being sliced: the Assets tool's, whatever tool is on.
+defn ed-slice(s): get-in(s ["tools" "assets" "slice"])
+
+defn ed-slice-set(s sl): assoc-in(s ["tools" "assets" "slice"] sl)
+
+defn ed-slice-dirty?(sl): boolean(sl && (get(sl "regions") != get(sl "orig")))
+
+defn ed-slice-path(sl): str("assets/" get(sl "stem") ".atlas.json")
+
+# Start slicing item (an image or region thumbnail of the Files tab): read
+# the image's size. The atlas is the one the tab read.
+defn ed-slice-open(s item):
+  st =: get-in(s ["tools" "assets"] {})
+  stem =: get(item "stem")
+  atlas =: get(get(st "atlases" {}) stem)
+  regions =: ed-slice-regions-of(atlas)
+  sel =: get(item "region")
+  sl =: hash-map("stem" stem "file" get(item "file") "atlas" atlas "orig" regions "regions" regions "sel" sel "grid" hash-map("cell" [16 16] "offset" [0 0] "gap" [0 0] "name" stem))
+  =>: vector(merge(ed-slice-set(s sl) {"drag" nil "msg" str("slicing assets/" get(item "file"))}) vector(fs-read("sl-size" str("assets/" get(item "file")) "image")))
+
+# The image's size and a save, answered. Returns s.
+defn ed-slice-answers(s in):
+  sl =: ed-slice(s)
+  cond:
+    nil?(sl): s
+    fs-error(in "sl-size"): merge(ed-slice-set(s nil) {"msg" str("can't slice - " fs-error(in "sl-size"))})
+    fs-answer(in "sl-size"): ed-slice-set(s assoc(sl "size" get(fs-data(in "sl-size") "size")))
+    fs-error(in "sl-save"): merge(ed-slice-set(s dissoc(sl "saving")) {"msg" str("not saved - " fs-error(in "sl-save"))})
+    (fs-ok?(in "sl-save") && get(sl "saving")): ed-slice-saved(s get(sl "saving"))
+    else: s
+
+# The atlas data was written: it is what the file has now (and what the
+# Files tab's region thumbnails show).
+defn ed-slice-saved(s data):
+  sl =: ed-slice(s)
+  regions =: ed-slice-regions-of(data)
+  s =: ed-slice-set(s merge(dissoc(sl "saving") hash-map("atlas" data "orig" regions)))
+  s =: assoc-in(s ["tools" "assets" "atlases" get(sl "stem")] data)
+  =>: assoc(s "msg" str("saved " ed-slice-path(sl)))
+
+# ---- the panel
+
+defn ed-slice-dim(ui text x y): ui-label(ui text x y {"color" "#7a8197" "size" 13})
+
+defn ed-slice-label(ui text x y): ui-label(ui text x (y + 6) {"color" "#7a8197"})
+
+# A field row at y: the label on the left, the field's rect to the right.
+defn ed-slice-row(b y): vector((b.0 + LABELW) y (b.2 - LABELW) 28)
+
+defn ed-slice-panel(ui s sl b):
+  size =: get(sl "size")
+  grid =: get(sl "grid" {})
+  x =: b.0
+  head =: str("assets/" get(sl "file") if(size str("   " size.0 " x " size.1 " px") "   reading..."))
+  ui =: ui-label(ui head x (b.1 + 4) {"color" "#e8ebf5"})
+  y0 =: b.1 + 30
+  row =: \(y0 + (_ * ROWH))
+  ints =: hash-map("step" 1 "decimals" 0)
+  ui =: ui-vector(ed-slice-label(ui "Cell" x row(0)) "sl-cell" ed-slice-row(b row(0)) get(grid "cell") merge(ints {"min" 1 "labels" ["w" "h"]}))
+  ui =: ui-vector(ed-slice-label(ui "Offset" x row(1)) "sl-off" ed-slice-row(b row(1)) get(grid "offset") merge(ints {"min" 0}))
+  ui =: ui-vector(ed-slice-label(ui "Gap" x row(2)) "sl-gap" ed-slice-row(b row(2)) get(grid "gap") merge(ints {"min" 0}))
+  nr =: ed-slice-row(b row(3))
+  ui =: ui-text-field(ed-slice-label(ui "Name" x row(3)) "sl-prefix" vector(nr.0 nr.1 (nr.2 - 100) 28) get(grid "name" "") {"max" 40})
+  n =: if(size count(ed-slice-grid-rects(size grid)) 0)
+  ui =: ui-button(ui "sl-grid" vector(((nr.0 + nr.2) - 92) nr.1 92 28) str("Grid " n) {"disabled" not(size && (n > 0))})
+  names =: ed-slice-sorted(keys(get(sl "regions" {})))
+  sel =: get(sl "sel")
+  bottom =: (b.1 + b.3) - 74
+  fields =: bottom - (5 * ROWH)
+  ly =: row(4) + 6
+  ui =: ui-label(ui str("Regions (" count(names) ")") x ly {"color" "#e8ebf5"})
+  lr =: vector(x (ly + 24) b.2 max(40 ((fields - ly) - 30)))
+  ui =:
+    if empty?(names):
+      then: ed-slice-dim(ui "None yet - drag on the sheet, or\nmake a grid." x (lr.1 + 4))
+      else: ui-list(ui "sl-list" lr names if(sel vector(sel) []))
+  ui =: if(get(get(sl "regions" {}) sel) ed-slice-fields(ui sl b fields) ed-slice-dim(ui "Click a region to edit it." x (fields + 8)))
+  ui =: ui-button(ui "sl-save" vector(x bottom 80 28) "Save" {"disabled" not(ed-slice-dirty?(sl) && not(get(sl "saving")))})
+  ui =: ui-button(ui "sl-revert" vector((x + 88) bottom 80 28) "Revert" {"disabled" not(ed-slice-dirty?(sl))})
+  ui =: ui-button(ui "sl-close" vector(((x + b.2) - 80) bottom 80 28) "Close")
+  =>: ed-slice-dim(ui "Drag to add or move a region. Shift-click\nsets the pivot. Wheel zooms, right-drag pans." x (bottom + 36))
+
+defn ed-slice-fields(ui sl b y):
+  x =: b.0
+  sel =: get(sl "sel")
+  reg =: get(get(sl "regions") sel)
+  row =: \(y + (_ * ROWH))
+  ui =: ui-text-field(ed-slice-label(ui "Name" x row(0)) "sl-name" ed-slice-row(b row(0)) (get(sl "name-draft") || sel) {"max" 40})
+  ui =: ui-vector(ed-slice-label(ui "Rect" x row(1)) "sl-rect" ed-slice-row(b row(1)) get(reg "rect") {"step" 1 "decimals" 0 "min" 0 "labels" ["x" "y" "w" "h"]})
+  pv =: get(reg "pivot")
+  ui =:
+    if ed-slice-pair?(pv):
+      then: ui-vector(ed-slice-label(ui "Pivot" x row(2)) "sl-pivot" ed-slice-row(b row(2)) pv {"step" 0.05 "decimals" 3 "min" 0 "max" 1})
+      else: ed-slice-dim(ed-slice-label(ui "Pivot" x row(2)) "none (top left; rot turns at the centre)" (x + LABELW) (row(2) + 8))
+  bx =: x + LABELW
+  bw =: quot(((b.2 - LABELW) - 18) 4)
+  btn =: \(vector((bx + (_ * (bw + 6))) row(3) bw 28))
+  ui =: ui-button(ui "sl-centre" btn(0) "Centre")
+  ui =: ui-button(ui "sl-feet" btn(1) "Feet")
+  ui =: ui-button(ui "sl-nopivot" btn(2) "None" {"disabled" nil?(pv)})
+  =>: ui-button(ui "sl-delete" btn(3) "Delete")
+
+# ---- what the panel's widgets did. Returns [s effects].
+
+defn ed-slice-edits(s ui in):
+  s =: ed-slice-answers(s in)
+  sl =: ed-slice(s)
+  if sl:
+    then: ed-slice-widgets(s sl ui in)
+    else: vector(s [])
+
+defn ed-slice-put(sl name f): assoc-in(sl ["regions" name] f(get(get(sl "regions") name)))
+
+defn ed-slice-widgets(s sl ui in):
+  size =: get(sl "size")
+  sel =: get(sl "sel")
+  has =: boolean(sel && get(get(sl "regions") sel))
+  grid =: get(sl "grid")
+  grid =: if(ui-changed?(ui "sl-cell") assoc(grid "cell" ui-value(ui "sl-cell" [16 16])) grid)
+  grid =: if(ui-changed?(ui "sl-off") assoc(grid "offset" ui-value(ui "sl-off" [0 0])) grid)
+  grid =: if(ui-changed?(ui "sl-gap") assoc(grid "gap" ui-value(ui "sl-gap" [0 0])) grid)
+  grid =: if(ui-changed?(ui "sl-prefix") assoc(grid "name" clojure::string/trim(ui-value(ui "sl-prefix" ""))) grid)
+  sl =: assoc(sl "grid" grid)
+  picked =: first(ui-value(ui "sl-list" []))
+  sl =: if((ui-changed?(ui "sl-list") && picked) merge(sl {"sel" picked "name-draft" nil}) sl)
+  sl =: if(ui-changed?(ui "sl-name") assoc(sl "name-draft" ui-value(ui "sl-name" "")) sl)
+  sl =: if((has && ui-changed?(ui "sl-rect") && size) ed-slice-put(sl sel \(assoc(_ "rect" ed-slice-clamp-rect(size ui-value(ui "sl-rect" get(_ "rect")))))) sl)
+  sl =: if((has && ui-changed?(ui "sl-pivot")) ed-slice-put(sl sel \(assoc(_ "pivot" ed-slice-clamp-pivot(ui-value(ui "sl-pivot" [0.5 0.5]))))) sl)
+  sl =: if((has && ui-clicked?(ui "sl-centre")) ed-slice-put(sl sel \(assoc(_ "pivot" [0.5 0.5]))) sl)
+  sl =: if((has && ui-clicked?(ui "sl-feet")) ed-slice-put(sl sel \(assoc(_ "pivot" [0.5 1]))) sl)
+  sl =: if((has && ui-clicked?(ui "sl-nopivot")) ed-slice-put(sl sel \(dissoc(_ "pivot"))) sl)
+  kind =: ui-impl-focus-kind(ui)
+  del-key =: get-in(in ["pressed" "delete"]) && not(((kind == "text") || (kind == "menu")))
+  sl =: if((has && (ui-clicked?(ui "sl-delete") || del-key)) merge(sl {"regions" dissoc(get(sl "regions") sel) "sel" nil "name-draft" nil}) sl)
+  s =: ed-slice-set(s sl)
+  s =: if(ui-submitted?(ui "sl-name") ed-slice-rename(s ui-value(ui "sl-name" "")) s)
+  s =: if(ui-clicked?(ui "sl-grid") ed-slice-grid(s) s)
+  s =: if(ui-clicked?(ui "sl-revert") ed-slice-set(s merge(ed-slice(s) {"regions" get(ed-slice(s) "orig") "name-draft" nil})) s)
+  s =: if(ui-clicked?(ui "sl-close") ed-slice-close(s) s)
+  =>: if(ui-clicked?(ui "sl-save") ed-slice-save(s) vector(s []))
+
+defn ed-slice-rename(s to):
+  sl =: ed-slice(s)
+  from =: get(sl "sel")
+  to =: clojure::string/trim(str(to))
+  regions =: get(sl "regions")
+  cond:
+    (to == from): ed-slice-set(s dissoc(sl "name-draft"))
+    not(ed-slice-name-ok?(to)): assoc(s "msg" "region names use letters, digits, -, _ and .")
+    contains?(regions to): assoc(s "msg" str("there is a region " to " already"))
+    else: ed-slice-set(s merge(sl {"regions" assoc(dissoc(regions from) to get(regions from)) "sel" to "name-draft" nil}))
+
+defn ed-slice-grid(s):
+  sl =: ed-slice(s)
+  size =: get(sl "size")
+  err =: size && ed-slice-grid-error(size get(sl "grid"))
+  cond:
+    nil?(size): s
+    err: assoc(s "msg" err)
+    else:
+      regions =: ed-slice-make-grid(get(sl "regions") size get(sl "grid") nil)
+      n =: count(ed-slice-grid-rects(size get(sl "grid")))
+      =>: assoc(ed-slice-set(s merge(sl {"regions" regions "sel" str(get-in(sl ["grid" "name"]) "-0") "name-draft" nil})) "msg" str(n " regions"))
+
+defn ed-slice-close(s):
+  sl =: ed-slice(s)
+  if ed-slice-dirty?(sl):
+    then: assoc(s "msg" "save or revert the regions before closing")
+    else: merge(ed-slice-set(s nil) {"msg" ""})
+
+defn ed-slice-save(s):
+  sl =: ed-slice(s)
+  data =: ed-slice-atlas-data(get(sl "atlas") get(sl "regions"))
+  if ed-slice-dirty?(sl):
+    then: vector(merge(ed-slice-set(s assoc(sl "saving" data)) {"msg" "saving..."}) vector(ed-slice-write("sl-save" ed-slice-path(sl) data)))
+    else: vector(s [])
+
+# ---- the mouse in the view (the Assets tool's view-input while slicing)
+
+defn ed-slice-view-input(s ui r in):
+  sl =: ed-slice(s)
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  inside =: ed-in-view?(ui r m)
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  down =: get-in(in ["mouse" "down"])
+  pressed =: get-in(in ["mouse" "pressed"])
+  drag =: get(sl "drag")
+  img =: ed-slice-to-image(sl r m)
+  pan-at =: get(sl "pan-at")
+  sl =:
+    cond:
+      nil?(get(sl "size")): sl
+      (pan-at && (get(held "mouse-right") || get(held "mouse-middle"))): assoc(sl "pan" vector((pan-at.2 + (m.0 - pan-at.0)) (pan-at.3 + (m.1 - pan-at.1))))
+      pan-at: dissoc(sl "pan-at")
+      (inside && (get(p "mouse-right") || get(p "mouse-middle"))):
+        pan =: get(sl "pan" [0 0])
+        =>: assoc(sl "pan-at" vector(m.0 m.1 pan.0 pan.1))
+      (inside && not(zero?(wheel))): ed-slice-zoom-at(sl r m wheel)
+      (drag && down && not(pressed)): ed-slice-drag(sl img)
+      drag: ed-slice-drop(ed-slice-drag(sl img))
+      (inside && pressed): ed-slice-press(sl img get(held "shift"))
+      else: sl
+  =>: vector(ed-slice-set(s sl) [])
+
+defn ed-slice-press(sl img shift):
+  regions =: get(sl "regions")
+  sel =: get(sl "sel")
+  hit =: ed-slice-hit(regions sel img)
+  reg =: get(regions sel)
+  cond:
+    (shift && reg): ed-slice-put(sl sel \(assoc(_ "pivot" ed-slice-pivot-at(get(_ "rect") img))))
+    hit: merge(sl {"sel" hit "name-draft" nil "drag" hash-map("move" hit "from" img "rect" get(get(regions hit) "rect"))})
+    else: assoc(sl "drag" hash-map("new" ed-slice-pixel(sl img)))
+
+# The pivot of rect at image point p, in 0..1, snapped to half pixels.
+defn ed-slice-pivot-at(rect p):
+  f =: \(clamp((clojure::math/round(double((2 * (_1 - _2)))) / (2.0 * _3)) 0 1))
+  =>: vector(f(p.0 rect.0 rect.2) f(p.1 rect.1 rect.3))
+
+defn ed-slice-drag(sl img):
+  d =: get(sl "drag")
+  size =: get(sl "size")
+  if get(d "move"):
+    then:
+      r0 =: get(d "rect")
+      from =: get(d "from")
+      moved =: ed-slice-clamp-rect(size vector((r0.0 + (img.0 - from.0)) (r0.1 + (img.1 - from.1)) r0.2 r0.3))
+      =>: ed-slice-put(sl get(d "move") \(assoc(_ "rect" moved)))
+    else: assoc-in(sl ["drag" "to"] ed-slice-pixel(sl img))
+
+# The rect a new-region drag covers (whole pixels, both ends in), or nil.
+defn ed-slice-drag-rect(d):
+  a =: get(d "new")
+  b =: get(d "to")
+  when (a && b): vector(min(a.0 b.0) min(a.1 b.1) (abs((a.0 - b.0)) + 1) (abs((a.1 - b.1)) + 1))
+
+# Letting go: a drawn region is added (named like the grid's cells) and
+# selected; a click on nothing selects nothing.
+defn ed-slice-drop(sl):
+  d =: get(sl "drag")
+  rect =: ed-slice-drag-rect(d)
+  regions =: get(sl "regions")
+  prefix =: get-in(sl ["grid" "name"])
+  name =: ed-slice-free-name(regions if(ed-slice-name-ok?(prefix) prefix "region"))
+  cond:
+    get(d "move"): dissoc(sl "drag")
+    (rect && (get(d "new") != get(d "to"))): merge(dissoc(sl "drag") {"regions" assoc(regions name hash-map("rect" rect)) "sel" name "name-draft" nil})
+    else: merge(dissoc(sl "drag") {"sel" nil "name-draft" nil})
+
+# ---- drawn over the view
+
+ED-SLICE-REGION =: "#5fd3ff"
+
+defn ed-slice-outline(r color width): hash-map("rect" r "color" color "fill" false "line" width)
+
+defn ed-slice-overlay(s r):
+  sl =: ed-slice(s)
+  size =: get(sl "size")
+  back =: hash-map("rect" r "color" "#101219")
+  if size:
+    then:
+      z =: ed-slice-zoom(sl r)
+      o =: ed-slice-origin(sl r)
+      ir =: vector(o.0 o.1 (size.0 * z) (size.1 * z))
+      sheet =: hash-map("sprite" host-asset(GAME get(sl "stem")) "x" o.0 "y" o.1 "w" ir.2 "h" ir.3)
+      regions =: get(sl "regions" {})
+      sel =: get(sl "sel")
+      cells =: ed-slice-grid-rects(size get(sl "grid" {}))
+      cells =: if((count(cells) <= 1024) cells [])
+      gridl =: map(\(ed-slice-outline(ed-slice-screen-rect(sl r _) "#ffffff26" 1)) cells)
+      boxes =: mapcat(\(ed-slice-region-marks(sl r key(_) val(_) (key(_) == sel) z)) sort-by(\(if((key(_) == sel) 1 0)) regions))
+      drawn =: ed-slice-drag-rect(get(sl "drag"))
+      new =: if(drawn vector(ed-slice-outline(ed-slice-screen-rect(sl r drawn) "#ffffff" 2)) [])
+      pct =: clojure::math/round(double((z * 100)))
+      info =: hash-map("text" str(pct "%   " count(regions) " regions") "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff80")
+      =>: vector(hash-map("group" vec(concat([back hash-map("rect" ir "color" "#1b1e2a") sheet ed-slice-outline(ir "#ffffff40" 1)] gridl boxes new [info])) "clip" r))
+    else: vector(back hash-map("text" "Reading the image..." "x" (r.0 + 12) "y" (r.1 + 12) "size" 1.5 "color" "#ffffff80"))
+
+# A region's box, its name (when there is room) and its pivot.
+defn ed-slice-region-marks(sl r name reg on z):
+  sr =: ed-slice-screen-rect(sl r get(reg "rect"))
+  color =: if(on ED-SEL-COLOR ED-SLICE-REGION)
+  pv =: get(reg "pivot")
+  label =: if((on || ((sr.2 >= 40) && (sr.3 >= 16))) vector(hash-map("text" name "x" (sr.0 + 2) "y" (sr.1 + 2) "size" 1 "color" color)) [])
+  px =: if(ed-slice-pair?(pv) vector((sr.0 + (pv.0 * sr.2)) (sr.1 + (pv.1 * sr.3))) nil)
+  k =: if(on 6 3)
+  pivot =:
+    if px:
+      then:
+        vector:
+          hash-map("line" vector((px.0 - k) px.1 (px.0 + k) px.1) "color" color "width" 2)
+          hash-map("line" vector(px.0 (px.1 - k) px.0 (px.1 + k)) "color" color "width" 2)
+      else: vector()
+  =>: vec(concat(vector(ed-slice-outline(sr color if(on 2 1))) label pivot))

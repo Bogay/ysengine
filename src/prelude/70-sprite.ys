@@ -45,7 +45,7 @@ defn anim-done?(anim t):
 # Switch a player to the named animation. Playing the one that is already
 # on keeps its time, so calling this every update doesn't restart it.
 defn anim-play(player name):
-  if (get(player "name") == name):
+  if ((get(player "clip") || get(player "name")) == name):
     then: player
     else: hash-map("name" name "t" 0)
 
@@ -56,8 +56,9 @@ defn anim-step(player dt):
 # The region to draw for a player, given a map of animations by name:
 #   - sprite: hero
 #     region:: anim-region(hero-anims s.anim)
+# A scene entity's player names its clip "clip"; that works too.
 defn anim-region(anims player):
-  anim-frame: get(anims get(player "name")) get(player "t" 0)
+  anim-frame: get(anims (get(player "clip") || get(player "name"))) get(player "t" 0)
 
 # The clip called name in anims, or an error that lists the clips there.
 defn anim-clip(anims name):

@@ -71,6 +71,14 @@ onmessage = async ({ data }) => {
 
   const wasi = makeWasi({
     args: ['ys', '-e', SERVER],
+    // Go's garbage collector lets the heap grow to twice what is live, and
+    // in wasm (one thread) a collection takes seconds while the game keeps
+    // allocating. A long physics game (tumble with a few hundred crates)
+    // grew ys.wasm's memory past wasm32's 4 GB that way and died with
+    // "fatal error: out of memory" at about tick 4000, while what was live
+    // stayed under 0.5 GB. The soft limit makes it collect sooner instead:
+    // the same game stays at 1.5 GB, just as fast.
+    env: { GOMEMLIMIT: '1536MiB' },
     async: data.mode === 'jspi',
     readStdin,
     write(fd, bytes) {

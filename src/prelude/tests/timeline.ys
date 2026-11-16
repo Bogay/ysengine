@@ -44,7 +44,19 @@ tl-t-b =: tl-apply(tl-t-ent tl-t-once 0.75)
 defn tl-t-throws(f):
   try(do(f() "no error") catch(Exception e ex-message(e)))
 
+tl-t-ends =: assoc(tl-t-loop "events" [{"t" 0 "name" "a"} {"t" 2.0 "name" "b"}])
 tl-t-names =: \(mapv(\(get(_ "name")) _))
+
+tl-t-bad =::
+  length: 0
+  loop: yes
+  tracks:
+  - {path: pos, keys: [{t: 0, v: [0, 0]}, {t: 1, v: [1, 1], ease: wobble}], add: 1}
+  - {path: look, keys: [{v: 1}]}
+  - nope
+  events:
+  - {t: 1}
+
 
 =>: check(
   near("length given" tl-length(tl-t-loop) 2.0)
@@ -80,6 +92,8 @@ tl-t-names =: \(mapv(\(get(_ "name")) _))
   expect("events in time order" tl-t-names(tl-events(tl-t-loop 0 1.6)) ["footstep" "spawn"])
   expect("t0 is exclusive, t1 inclusive" tl-t-names(tl-events(tl-t-loop 0.5 1.5)) ["spawn"])
   expect("nil t0 fires events at 0" tl-t-names(tl-events(tl-t-loop nil 0.5)) ["start" "footstep"])
+  expect("but not ones at the loop's end" tl-t-names(tl-events(tl-t-ends nil 0.5)) ["a"])
+  expect("until the first pass ends" tl-t-names(tl-events(tl-t-ends nil 2.0)) ["a" "b" "a"])
   expect("events keep their data" get(first(tl-events(tl-t-loop 1 2)) "data") {"what" "coin"})
   expect("looping wraps" tl-t-names(tl-events(tl-t-loop 1.9 2.6)) ["start" "footstep"])
   near("at counts passes" mapv(\(get(_ "at")) tl-events(tl-t-loop 1.9 2.6)) [2.0 2.5])
@@ -91,4 +105,8 @@ tl-t-names =: \(mapv(\(get(_ "name")) _))
   expect("done" tl-done?(tl-t-once 1) true)
   expect("looping is never done" tl-done?(tl-t-loop 99) false)
   near("tl-time wraps" tl-time(tl-t-loop 5) 1.0)
-  expect("works with sprite players" tl-time(tl-t-once get(anim-step(anim-play(nil "x") 0.5) "t")) 0.5))
+  expect("works with sprite players" tl-time(tl-t-once get(anim-step(anim-play(nil "x") 0.5) "t")) 0.5)
+  expect("tl-clip? tells timelines from frame clips" map(tl-clip? [tl-t-loop {"frames" ["a"]} nil]) [true false false])
+  expect("good clips check clean" vector(tl-check(tl-t-loop) tl-check(tl-t-once)) [[] []])
+  expect("tl-check says what is wrong" tl-check(tl-t-bad) ["length must be a number above 0" "loop must be true or false" "track 1 (pos) has an unknown ease \"wobble\"" "track 1 (pos) add must be true or false" "track 2 path \"look\" is not one of pos, rot, scale, look.<field>, props.<field>" "track 2 (look) keys must be a list of {t, v} with t a number" "track 3 must be a map with path and keys" "event 1 must have a number t and a name"])
+  expect("a clip needs tracks" vector(tl-check({}) tl-check(3)) [["tracks must be a list"] ["a clip must be a map with tracks"]]))

@@ -88,15 +88,19 @@ tl-impl-roots =: set(["pos" "rot" "scale"])
 # The entity keys a track path writes: "pos" -> ["pos"],
 # "look.color" -> ["look" "color"]. Anything else throws, naming the path.
 defn tl-path(path):
-  ks =: if(string?(path) clojure::string/split(path /\./) [])
-  ok =:
-    cond:
-      (count(ks) == 1): contains?(tl-impl-roots ks.0)
-      (count(ks) >= 2): contains?(set(["look" "props"]) ks.0) && every?(seq ks)
-      else: false
-  when-not ok:
+  ks =: tl-impl-path-keys(path)
+  when-not tl-impl-path-ok?(ks):
     throw: ex-info(str("timeline can't animate " pr-str(path) " -- use pos, rot, scale, look.<field> or props.<field>") {})
   =>: ks
+
+defn tl-impl-path-keys(path):
+  if string?(path): clojure::string/split(path /\./) []
+
+defn tl-impl-path-ok?(ks):
+  cond:
+    (count(ks) == 1): contains?(tl-impl-roots ks.0)
+    (count(ks) >= 2): contains?(set(["look" "props"]) ks.0) && every?(seq ks)
+    else: false
 
 defn tl-impl-base(ks):
   get: hash-map("pos" [0 0] "rot" 0 "scale" 1) ks.0
@@ -137,7 +141,8 @@ defn tl-impl-in?(lo hi at):
 # t0 < t <= t1, in time order, each with "at", the time it happened (t plus
 # whole passes of a looping clip). A looping clip fires its events on every
 # pass (at most 1000 passes per call). Pass nil as t0 when a clip starts, so
-# events at t 0 fire too.
+# events at t 0 fire too (and one at t = length waits for the end of the
+# first pass).
 defn tl-events(clip t0 t1):
   len =: tl-length(clip)
   evs =: get(clip "events" [])
@@ -147,9 +152,78 @@ defn tl-events(clip t0 t1):
       then:
         # One extra pass on each side: t / len can round across a whole
         # number (9.1 / 1.3 is 6.99...), and the filter below drops extras.
-        p0 =: long(clojure::math/floor(lo / len)) - 1
+        # A clip that starts now (t0 nil) has no pass before 0, so an
+        # event at t = length doesn't fire as the clip starts.
+        p0 =: if(nil?(t0) 0 (long(clojure::math/floor(lo / len)) - 1))
         p1 =: long(clojure::math/floor(t1 / len)) + 1
         range: p0 (min(p1 (p0 + 1001)) + 1)
       else: vector(0)
   hits =: for([p passes e evs] assoc(e "at" ((p * len) + get(e "t" 0))))
   vec: sort-by(\(get(_ "at")) filter(\(tl-impl-in?(t0 t1 get(_ "at"))) hits))
+
+# ---- checking
+
+# A timeline clip is a map with "tracks" (a frame clip has "frames").
+defn tl-clip?(clip):
+  map?(clip) && contains?(clip "tracks")
+
+# What is wrong with a timeline clip, as a vector of messages ([]: nothing).
+# It checks the keys this module reads (length, loop, tracks with path,
+# keys, ease and add, events with t and name) and lets other keys pass, so
+# files can carry more.
+defn tl-check(clip):
+  if map?(clip):
+    then:
+      top =: keep(\(_(clip)) [tl-impl-check-length tl-impl-check-loop tl-impl-check-tracks tl-impl-check-events])
+      tracks =: get(clip "tracks")
+      per =: if(sequential?(tracks) mapcat(tl-impl-check-track range(count(tracks)) tracks) [])
+      evs =: get(clip "events")
+      per-ev =: if(sequential?(evs) keep(identity map(tl-impl-check-event range(count(evs)) evs)) [])
+      vec: concat(top per per-ev)
+    else: vector("a clip must be a map with tracks")
+
+defn tl-impl-check-length(clip):
+  l =: get(clip "length")
+  when (contains?(clip "length") && not(number?(l) && (l > 0))):
+    =>: "length must be a number above 0"
+
+defn tl-impl-check-loop(clip):
+  when (contains?(clip "loop") && not(boolean?(get(clip "loop")))):
+    =>: "loop must be true or false"
+
+defn tl-impl-check-tracks(clip):
+  when-not sequential?(get(clip "tracks")):
+    =>: "tracks must be a list"
+
+defn tl-impl-check-events(clip):
+  when (contains?(clip "events") && not(sequential?(get(clip "events")))):
+    =>: "events must be a list"
+
+defn tl-impl-num-t?(m):
+  map?(m) && number?(get(m "t"))
+
+# Messages for track i (counting from 1 in the text).
+defn tl-impl-check-track(i tr):
+  where =: str("track " (i + 1))
+  if map?(tr):
+    then:
+      path =: get(tr "path")
+      ks =: get(tr "keys")
+      eases =: if(sequential?(ks) keep(\(get(_ "ease")) filter(map? ks)) [])
+      bad-ease =: first(remove(\(contains?(ease-curves _) || (_ == "step")) eases))
+      add =: get(tr "add")
+      keep identity:
+        vector:
+          when-not tl-impl-path-ok?(tl-impl-path-keys(path)):
+            str(where " path " pr-str(path) " is not one of pos, rot, scale, look.<field>, props.<field>")
+          when-not (sequential?(ks) && every?(tl-impl-num-t? ks)):
+            str(where " (" path ") keys must be a list of {t, v} with t a number")
+          when bad-ease:
+            str(where " (" path ") has an unknown ease " pr-str(bad-ease))
+          when (contains?(tr "add") && not(boolean?(add))):
+            str(where " (" path ") add must be true or false")
+    else: vector(str(where " must be a map with path and keys"))
+
+defn tl-impl-check-event(i ev):
+  when-not (tl-impl-num-t?(ev) && string?(get(ev "name"))):
+    =>: str("event " (i + 1) " must have a number t and a name")

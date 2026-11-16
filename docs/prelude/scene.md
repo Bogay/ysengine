@@ -86,17 +86,19 @@ defn view(s): scene-draw(s)
 
 | Function | What it does |
 |---|---|
-| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"` and `"animations"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, or a look that plays a clip that is missing or wrong (`anim-check`), is an error that names it. |
+| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"` and `"animations"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, or a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
 | `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look. Every command carries `id` (entity id or layer name), for picking. |
+| `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look, posed by its timeline clip. Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). |
-| `scene-animate(s dt)` | Steps the `anim` player of every live entity with an animated look by `dt` and returns `[s events]`: `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end in this step (see "Animated looks"). |
-| `scene-anim-play(s id name)` | Switches entity `id` to the clip `name` (`anim-play`: the clip already playing keeps its time). |
-| `scene-clips(s)` | The clips looks can play: the spawned files' `animations`, then `s["animations"]`, which win. |
+| `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
+| `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
+| `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
+| `scene-posed(s id)` | Entity `id` as it is drawn: where its body is, posed by its timeline clip. Use it for collisions and game logic; `scene-entity` keeps the authored values. nil for an unknown id. |
+| `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
 
 - **Prefabs** are merged under the entity: maps such as `look`, `body` and
@@ -123,11 +125,11 @@ defn view(s): scene-draw(s)
   `animations/<clip>.yaml` (see [sprite](sprite.md), "Clip files"): it draws
   as a sprite whose `region` is the clip's frame, from the look's `sprite`,
   or the clip's `sheet` when the look names none. The time is the entity's
-  `anim` player (`{"name" clip "t" seconds}`, 0 without one): call
+  `anim` player (`{"clip" name "t" seconds}`, 0 without one): call
   `scene-animate(s input.dt).0` in `update` to move it (`.1` holds the
   entities whose non-looping clip just ended), and
-  `scene-anim-play(s id name)` to switch clips (the player's `name` replaces
-  the look's clip). A scene file can start an entity part way in with
+  `scene-anim-play(s id name)` to switch clips (the player's `clip` replaces
+  the look's frame clip). A scene file can start an entity part way in with
   `anim: {t: 0.25}`. Everything else about the look (`w`, `h`, `pivot`,
   `flip-x`, `z`, ...) is as for a sprite.
 
@@ -138,6 +140,43 @@ defn view(s): scene-draw(s)
     pos: [120, 80]
     look: {sprite: items, anim: spin, w: 32, h: 32}
   ```
+- **Timeline clips.** An entity with `anim: {clip: <name>}` plays the
+  [timeline](timeline.md) clip `animations/<name>.yaml` (a file with `tracks`).
+  The `anim` map is the entity's player: `clip`, `t` (seconds in, default 0),
+  `speed` (default 1; 0.5 is half speed) and `paused` (default false), all
+  optional. `scene-animate` steps it and returns the clip's events;
+  `scene-draw` draws the entity posed by the clip at its time (`tl-apply`,
+  honouring `add`), and `scene-posed(s id)` gives that posed entity. The
+  stored entity keeps its authored values, so live edits and the editor's
+  inspector keep working, and tracks with `add: true` move from wherever it
+  stands. A `look.anim` track can switch the look's frame clip; it plays on
+  the same clock. A look's own `anim` takes frame clips only.
+
+  ```yaml
+  # scenes/level1.yaml
+  entities:
+  - id: platform
+    pos: [120, 200]
+    anim: {clip: slide}           # animations/slide.yaml
+    look: {rect: [80, 12], color: '#8a93b8'}
+  - id: box
+    pos: [400, 110]
+    anim: {clip: pop, t: 0.6}     # a one-shot that starts at its end
+    look: {rect: [36, 36]}
+  ```
+
+  ```yaml
+  defn update(s in):
+    r =: scene-animate(s in.dt)
+    s1 =: if(in.pressed.space scene-anim-restart(r.0 "box" "pop") r.0)
+    # r.1 holds events such as {"id" "platform" "clip" "slide" "name" "bump" ...}
+    apply fx: s1 map(\(play-sound(get(_ "name"))) r.1)
+  ```
+
+  Events at `t: 0` fire on the first step of a player that has no `t` yet
+  (a fresh entity, or after `scene-anim-play` or `scene-anim-restart`). A
+  body is not moved by its clip: the look is drawn posed from where physics
+  has the body.
 - **Tilemaps.** A cell is `legend[char]` (or the char without a legend entry;
   `null` is empty), so the grid is ready for `tile-at`, `tilemap-move` and
   `tilemap-path` with the layer's `size` (they assume the layer's `x`/`y` are 0).

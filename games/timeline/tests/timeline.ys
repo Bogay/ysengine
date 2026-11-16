@@ -3,14 +3,20 @@
 s0 =: test-init(1)
 s1 =: test-idle(s0 61)
 popped =: test-step(s1 {"pressed" ["space"]})
-box =: \(first(filter(\(get(_ "id") == "box") posed(_))))
+box =: \(scene-posed(_ "box"))
+sign =: \(get-in(scene-posed(_ "sign") ["look" "text"]))
+slide2 =:: {"length": 2, "loop": true, "tracks": [{"path": "pos", "add": true, "keys": [{"t": 0, "v": [0, -50]}, {"t": 2, "v": [0, -50]}]}]}
+edited =: test-edit(s1 {"animations" {"slide" slide2}})
 
 =>: check(
+  expect("the clips come from animations/" sort(keys(s0.animations)) ["bob" "pop" "sign" "slide"])
   expect("no rings before the first bump" s0.rings [])
   expect("a bump at the right end makes a ring" count(s1.rings) 1)
   near("the ring is under the platform's right end" get(s1.rings.0 "x") 280)
   expect("the box rests after its pop" get(box(s0) "scale") 1)
-  expect("space restarts the pop" popped.pop 0)
+  expect("the stored box keeps its authored values" get(scene-entity(s1 "box") "scale") nil)
+  expect("space restarts the pop" get(scene-entity(popped "box") "anim") {"clip" "pop"})
   near("the pop squashes the box" get(box(test-idle(popped 9)) "scale") [1.6 0.6])
-  expect("the sign steps" get-in(first(filter(\(get(_ "id") == "sign") posed(s1))) ["look" "text"]) "STEADY")
+  expect("the sign steps" sign(s1) "STEADY")
+  near("a live edit of a clip file moves the platform at once" get(scene-posed(edited "platform") "pos") [120 150])
   truthy("view draws" seq test-view(s1)))

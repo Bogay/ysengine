@@ -174,8 +174,9 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
   (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
-- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module: a
-  platform that slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
+- **`games/timeline`**: keyframe clips from the [timeline](docs/prelude/timeline.md) prelude module, played
+  on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
+  slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
@@ -492,6 +493,9 @@ optional `pivot`. Draw one with `region:`:
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
   over regions, written in code or kept as clip files (`animations/<name>.yaml`)
   that scene entities can play from their `look`. `games/sprites` shows all of this.
+- The scene editor's Assets tool slices a sheet into regions and sets their
+  pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
+  as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
 
 ### Tilemaps
 

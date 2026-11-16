@@ -176,6 +176,9 @@ pub struct Game {
     /// Watched files that changed (see Files::poll_watches), for the next
     /// input's fs.
     fs_events: Map<String, Value>,
+    /// An answered `fs` request changed a file under assets/ (the editor
+    /// sliced a sheet): the renderer should forget what it loaded.
+    pub assets_written: bool,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -268,6 +271,7 @@ impl Game {
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
+            assets_written: false,
             edit: Value::Null,
         };
         Ok(game)
@@ -552,6 +556,10 @@ impl Game {
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
+            self.assets_written |= reqs.iter().any(|r| {
+                let ok = fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none());
+                ok && crate::files::written_paths(r).iter().any(|p| p.starts_with("assets/"))
+            });
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);
             input["fs"] = Value::Object(fs);
@@ -1270,6 +1278,53 @@ mod tests {
                 let code = line.split(" #").next().unwrap_or("");
                 assert!(!code.contains("Math/"), "{name}:{}: use clojure::math/ instead of Math/", n + 1);
             }
+        }
+    }
+
+    /// Helpers whose results go into the state must give the same bits on
+    /// every machine (docs/prelude/det.md): `clojure::math/sin` and friends
+    /// differ between the desktop on ARM and the browser, so an online
+    /// dominoes or cubes game (cam3-ray picks where a ball is thrown from)
+    /// drifted apart. They use the det- versions instead.
+    #[test]
+    fn state_helpers_use_det_math() {
+        let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
+        let helpers = [
+            "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
+            "quat-slerp", "quat-impl-slerp",
+        ];
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
+        let mut seen = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".ys") {
+                continue;
+            }
+            let mut current: Option<String> = None;
+            for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                // A top-level line starts (or ends) a definition.
+                if !line.starts_with(' ') && !line.is_empty() {
+                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ']).next().unwrap_or("").to_string());
+                    if current.as_deref().is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-")) {
+                        seen.push(current.clone().unwrap());
+                    } else {
+                        current = None;
+                    }
+                }
+                let Some(f) = &current else { continue };
+                let code = line.split(" #").next().unwrap_or("");
+                for m in fns {
+                    assert!(
+                        !code.contains(&format!("clojure::math/{m}(")),
+                        "{name}:{}: {f} goes into game states, so use det-{m} (docs/prelude/det.md)",
+                        n + 1
+                    );
+                }
+            }
+        }
+        for h in helpers {
+            assert!(seen.iter().any(|s| s == h), "{h} not found in the prelude");
         }
     }
 
