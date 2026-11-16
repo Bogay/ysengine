@@ -2,6 +2,8 @@
 
 # SPRITES: named atlas regions, frame animation, flip and pivot.
 # assets/sheet.png holds the art; assets/sheet.atlas.json names its regions.
+# The animation clips are files, animations/<name>.yaml (env.animations);
+# the coins come from scenes/main.yaml, whose looks name a clip.
 # Left/right run, space jumps. The hero flips to face where it runs, and its
 # pivot (bottom centre, set in the atlas) keeps its feet on the ground.
 
@@ -11,12 +13,6 @@ SPEED =: 160
 SCALE =: 4
 FLOOR =: 220
 
-ANIMS =::
-  idle: {frames: [idle], fps: 1}
-  run:  {frames: [run-1, run-2, run-3, run-4], fps: 10}
-  jump: {frames: [jump], fps: 1}
-  coin: {frames: [coin-1, coin-2, coin-3, coin-4, coin-3, coin-2], fps: 8}
-
 defn config()::
   title: Sprites
   width:: W
@@ -24,13 +20,15 @@ defn config()::
   tick-rate: 60
   background: '#1b2030'
 
-defn init(env)::
-  x: 240
-  y:: FLOOR
-  vy: 0
-  facing: 1
-  anim: {name: idle, t: 0}
-  coin: {name: coin, t: 0}
+defn init(env):
+  s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations)
+  s =: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
+  merge s::
+    x: 240
+    y:: FLOOR
+    vy: 0
+    facing: 1
+    anim: {name: idle, t: 0}
 
 defn update(s in):
   dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
@@ -50,25 +48,15 @@ defn update(s in):
     vy:: vy
     facing:: if((dx == 0) s.facing dx)
     anim:: anim-step(anim-play(s.anim name) in.dt)
-    coin:: anim-step(s.coin in.dt)
+    entities:: scene-animate(s in.dt).0.entities
 
-defn view(s)::
-- rect:: vector(0 FLOOR W (H - FLOOR))
-  color: '#2c3550'
+defn view(s):
+  ground =: hash-map("rect" vector(0 FLOOR W (H - FLOOR)) "color" "#2c3550")
+  concat: vector(ground) scene-draw(s) hero-view(s)
+
+defn hero-view(s)::
 - sprite: sheet
-  region:: anim-region(ANIMS s.coin)
-  x: 120
-  y: 120
-  w:: 16 * SCALE
-  h:: 16 * SCALE
-- sprite: sheet
-  region:: anim-region(ANIMS anim-step(s.coin 0.25))  # a quarter second ahead
-  x: 360
-  y: 120
-  w:: 16 * SCALE
-  h:: 16 * SCALE
-- sprite: sheet
-  region:: anim-region(ANIMS s.anim)
+  region:: anim-region(s.animations s.anim)
   x:: s.x
   y:: s.y
   w:: 16 * SCALE

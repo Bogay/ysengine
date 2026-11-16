@@ -289,11 +289,13 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 ### Scene files
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
-each scene and `prefabs/<name>.yaml` for shared entity defaults (`.yml` works
-too). They are plain YAML, not YAMLScript, so a scene editor can write them.
-`init` gets them as `env.scenes` and `env.prefabs`, as written (prefabs are not
+each scene, `prefabs/<name>.yaml` for shared entity defaults and
+`animations/<name>.yaml` for animation clips (`.yml` works too). They are plain
+YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
+`env.scenes`, `env.prefabs` and `env.animations`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md) prelude module reads them, and
+the [scene](docs/prelude/scene.md) and [sprite](docs/prelude/sprite.md)
+prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -304,11 +306,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene or prefab file applies it to the running
-game without a restart. The next update's input carries what changed:
+While `run` is going, saving a scene, prefab or clip file applies it to the
+running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. Before
@@ -488,7 +490,8 @@ optional `pivot`. Draw one with `region:`:
 - The desktop engine reads changed PNG and atlas files again when `main.ys`
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
-  over regions. `games/sprites` shows all of this.
+  over regions, written in code or kept as clip files (`animations/<name>.yaml`)
+  that scene entities can play from their `look`. `games/sprites` shows all of this.
 
 ### Tilemaps
 

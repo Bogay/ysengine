@@ -4,7 +4,7 @@
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom, engine)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
-//!                                             "scenes", "prefabs"; "edit" for the editor)
+//!                                             "scenes", "prefabs", "animations"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -136,8 +136,8 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
-    /// `scenes/*.yaml` and `prefabs/*.yaml`, passed to init as env.scenes
-    /// and env.prefabs (see src/scenes.rs).
+    /// `scenes/*.yaml`, `prefabs/*.yaml` and `animations/*.yaml`, passed to
+    /// init as env.scenes, env.prefabs and env.animations (see src/scenes.rs).
     pub scenes: Scenes,
     scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
     /// The error came from a scene file (so fixing the file clears it).
@@ -381,6 +381,7 @@ impl Game {
             "data": self.data,
             "scenes": self.env_scenes("scenes"),
             "prefabs": self.env_scenes("prefabs"),
+            "animations": self.env_scenes("animations"),
         });
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
@@ -437,7 +438,7 @@ impl Game {
             .collect()
     }
 
-    /// env.scenes or env.prefabs: the files, with `scene_overrides` in place
+    /// env.scenes, env.prefabs or env.animations: the files, with `scene_overrides` in place
     /// of the ones of the same names.
     fn env_scenes(&self, kind: &str) -> Value {
         let mut m = self.scenes.get(kind).clone();
@@ -1159,7 +1160,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);

@@ -1,0 +1,4 @@
+# The hero standing still. Clip files: docs/prelude/sprite.md.
+sheet: sheet
+frames: [idle]
+fps: 1
