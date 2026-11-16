@@ -34,8 +34,10 @@ the same algorithms Go and Java use), so they come out the same everywhere.
   sprite is drawn changes nothing.
 
 The prelude already uses them where its results go into the state:
-`v-from-angle`, the ease curves, particle emission and drag, `camera-follow`
-and `cam3-follow`.
+`v-from-angle`, the ease curves, particle emission and drag, `camera-follow`,
+`cam3-orbit`, `cam3-follow`, `cam3-ray` and the quaternion helpers
+(`quat-axis-angle`, `quat-from-euler`, `quat-slerp`). A test
+(`state_helpers_use_det_math` in src/game.rs) keeps it that way.
 
 ## Cost
 

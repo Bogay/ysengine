@@ -1,0 +1,257 @@
+// node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N]
+//
+// Plays a physics game online, two machines in one room, and checks that they
+// stay in sync: the engine's desync check (docs/multiplayer.md) compares the
+// players' state hashes every 60 network ticks, and this waits until every
+// peer has seen the others' hash match its own past --ticks, failing on the
+// first mismatch. scripts/net-physics.sh runs the usual combinations.
+//
+// --peers names the machines, one letter each: d = desktop (gay-engine run
+// --net, in its own Xvfb display, driven with xdotool), b = browser (a
+// headless Chromium page, play.html?net=..., driven with Playwright). So
+// `db` is a mixed room, `bb` two browsers, `dd` two desktops.
+//
+// Every peer gets random clicks (left and right), arrow keys, space and, now
+// and then, R (which rebuilds the world), from a PRNG seeded with --seed, so
+// a failing run can be tried again. The inputs need not match between runs:
+// lockstep shares whatever was pressed, and the check is that every machine
+// computed the same game from it.
+//
+// Needs: target/release/gay-engine, web/ys.wasm.gz (scripts/get-ys-wasm.sh),
+// web/physics/pkg (scripts/build-web-physics.sh), Playwright with Chromium
+// (NODE_PATH=$(npm root -g)), and for desktop peers Xvfb and xdotool.
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200 };
+for (let a = process.argv.slice(2); a.length;) {
+  const k = a.shift().replace(/^--/, '');
+  if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
+  opts[k] = typeof opts[k] === 'number' ? Number(a.shift()) : a.shift();
+}
+// The check runs every 60 ticks: the first one at or past --ticks.
+const target = Math.ceil(opts.ticks / 60) * 60;
+const tag = `${opts.game} ${opts.peers}`;
+
+// A small PRNG (mulberry32), so a run's inputs follow from --seed.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const freePort = () => new Promise((ok) => {
+  const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const children = [];
+const start = (cmd, args, o = {}) => {
+  const c = spawn(cmd, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], ...o });
+  children.push(c);
+  return c;
+};
+const lines = (stream, f) => {
+  let buf = '';
+  stream.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { f(buf.slice(0, i)); buf = buf.slice(i + 1); }
+  });
+};
+
+const bin = `${root}target/release/gay-engine`;
+for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/ys.wasm.gz`, 'scripts/get-ys-wasm.sh'],
+  [`${root}web/physics/pkg`, 'scripts/build-web-physics.sh']]) {
+  if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
+}
+
+const relayPort = await freePort();
+const webPort = await freePort();
+const relay = start(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1']);
+lines(relay.stderr, () => {});
+lines(relay.stdout, () => {});
+const web = start('python3', ['web/serve.py', String(webPort)]);
+const room = `ws://127.0.0.1:${relayPort}/physics-${opts.seed}`;
+const base = `http://localhost:${webPort}/web/`;
+for (let i = 0; i < 100; i++) {   // the relay and the web server are up
+  try { if ((await fetch(base)).ok) break; } catch { /* not yet */ }
+  await sleep(100);
+}
+
+let browser = null;
+const W = 640, H = 360;   // both games are 640 x 360
+const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', ' '];
+
+/** A browser peer: a page in headless Chromium. */
+async function browserPeer(n, rand) {
+  if (!browser) {
+    const { chromium } = require('playwright');
+    browser = await chromium.launch();
+  }
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  page.on('console', (m) => {
+    const t = m.text();
+    if (/\[net\]|desync|error/i.test(t)) console.log(`  [p${n} browser] ${t}`);
+  });
+  page.on('pageerror', (e) => console.log(`  [p${n} browser] ${e.message}`));
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2#${opts.game}`);
+  await page.waitForFunction(() => window.game?.hasState, null, { timeout: 180000 });
+  const box = async () => page.locator('canvas').boundingBox();
+  await page.click('canvas');   // the keys go to the game
+  return {
+    name: `p${n} browser`,
+    async status() {
+      return page.evaluate(() => {
+        const n = window.game.net;
+        return n ? { tick: n.lock.next, matched: n.check.matched, desync: n.desync ?? null, gone: n.gone ?? null, error: window.game.error ?? null }
+          : { tick: 0, matched: null, desync: null, gone: null, error: window.game.error ?? null };
+      });
+    },
+    /** How many physics bodies the game has now (asks YS, so only at the end). */
+    async bodies() {
+      return page.evaluate(async () => Object.keys((await window.game.getState())?.physics?.bodies ?? {}).length);
+    },
+    async act() {
+      const b = await box();
+      if (!b) return;
+      const r = rand();
+      const x = b.x + (0.1 + 0.8 * rand()) * b.width, y = b.y + (0.1 + 0.6 * rand()) * b.height;
+      if (r < 0.35) {
+        await page.mouse.move(x, y);
+        await page.mouse.click(x, y, { button: rand() < 0.8 ? 'left' : 'right' });
+      } else if (r < 0.97) {
+        const k = KEYS[Math.floor(rand() * KEYS.length)];
+        await page.keyboard.down(k);
+        await sleep(50 + rand() * 300);
+        await page.keyboard.up(k);
+      } else {
+        await page.keyboard.press('r');
+      }
+    },
+    async stop() { await page.close().catch(() => {}); },
+  };
+}
+
+/** A desktop peer: gay-engine run --net in its own Xvfb display. */
+async function desktopPeer(n, rand) {
+  let display = null;
+  for (let d = 90 + n * 7; d < 200 && display == null; d++) {
+    if (!existsSync(`/tmp/.X11-unix/X${d}`) && !existsSync(`/tmp/.X${d}-lock`)) display = `:${d}`;
+  }
+  start('Xvfb', [display, '-screen', '0', '1280x720x24', '-nolisten', 'tcp']);
+  for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
+  const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
+  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute'], { env });
+  const st = { tick: 0, matched: null, desync: null, gone: null, error: null };
+  const seen = (t) => {
+    let m;
+    if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { st.matched = Number(m[1]); st.tick = Math.max(st.tick, st.matched); return; }
+    if (/out of sync/.test(t)) st.desync ??= t;
+    else if (/left the game|lost the relay|relay:/.test(t)) st.gone ??= t;
+    else if (/^error|panicked/i.test(t)) st.error ??= t;
+    if (/\[net\]|error|panic|desync/i.test(t)) console.log(`  [p${n} desktop] ${t}`);
+  };
+  lines(p.stdout, seen);
+  lines(p.stderr, seen);
+  p.on('exit', (code) => { if (code) st.error ??= `exited with ${code}`; });
+  const xdo = (...a) => {
+    try { return execFileSync('xdotool', a, { env, encoding: 'utf8', timeout: 5000 }).trim(); } catch { return ''; }
+  };
+  // The window opens once the room starts (every player is in).
+  let win = '';
+  const window = () => {
+    if (!win) {
+      win = xdo('search', '--onlyvisible', '--name', '.').split('\n')[0];
+      // No window manager: keys go to the window under the pointer.
+      if (win) xdo('mousemove', '--window', win, '100', '100');
+    }
+    return win;
+  };
+  const geo = () => {
+    const g = Object.fromEntries(xdo('getwindowgeometry', '--shell', win).split('\n').map((l) => l.split('=')));
+    return { w: Number(g.WIDTH) || W, h: Number(g.HEIGHT) || H };
+  };
+  const xkey = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ' ': 'space' };
+  return {
+    name: `p${n} desktop`,
+    async status() { return { ...st }; },
+    async act() {
+      if (!window()) return;
+      const g = geo();
+      const r = rand();
+      const x = Math.round((0.1 + 0.8 * rand()) * g.w), y = Math.round((0.1 + 0.6 * rand()) * g.h);
+      if (r < 0.35) {
+        xdo('mousemove', '--window', win, String(x), String(y));
+        xdo('click', rand() < 0.8 ? '1' : '3');
+      } else if (r < 0.97) {
+        const k = xkey[KEYS[Math.floor(rand() * KEYS.length)]];
+        xdo('keydown', k);
+        await sleep(50 + rand() * 300);
+        xdo('keyup', k);
+      } else {
+        xdo('key', 'r');
+      }
+    },
+    async stop() { p.kill('SIGTERM'); },
+  };
+}
+
+let code = 1;
+const t0 = Date.now();
+try {
+  console.log(`${tag}: ${opts.peers.length} peers, ${target} ticks, seed ${opts.seed}, room ${room}`);
+  const peers = [];
+  for (const [i, kind] of [...opts.peers].entries()) {
+    const rand = rng(opts.seed * 31 + i);
+    if (kind === 'b') peers.push(await browserPeer(i + 1, rand));
+    else if (kind === 'd') peers.push(await desktopPeer(i + 1, rand));
+    else throw new Error(`--peers: ${kind} is not d or b`);
+  }
+  // Each peer acts on its own, a few times a second.
+  let done = false;
+  const actors = peers.map(async (p, i) => {
+    const rand = rng(opts.seed * 17 + i);
+    while (!done) {
+      await p.act().catch(() => {});
+      await sleep(100 + rand() * 400);
+    }
+  });
+  let last = 0, sts = [];
+  for (;;) {
+    sts = await Promise.all(peers.map((p) => p.status()));
+    const bad = sts.find((s) => s.desync || s.error || s.gone);
+    if (bad) { console.log(`${tag}: FAIL ${JSON.stringify(bad)}`); break; }
+    if (sts.every((s) => (s.matched ?? 0) >= target)) { code = 0; break; }
+    const secs = (Date.now() - t0) / 1000;
+    if (secs > opts.timeout) { console.log(`${tag}: FAIL timed out after ${opts.timeout} s`); break; }
+    if (secs - last >= 15) {
+      last = secs;
+      console.log(`  ${Math.round(secs)} s: ${peers.map((p, i) => `${p.name} tick ${sts[i].tick}, in sync at ${sts[i].matched ?? '-'}`).join('; ')}`);
+    }
+    await sleep(500);
+  }
+  done = true;
+  await Promise.all(actors);
+  const secs = Math.round((Date.now() - t0) / 1000);
+  const bodies = await peers.find((p) => p.bodies)?.bodies().catch(() => null);
+  console.log(`${tag}: ${code ? 'FAIL' : 'ok'} after ${secs} s; ${peers.map((p, i) => `${p.name} in sync at tick ${sts[i].matched ?? '-'}`).join(', ')}` +
+    `${bodies == null ? '' : `; ${bodies} bodies at the end`}`);
+  for (const p of peers) await p.stop();
+} catch (e) {
+  console.log(`${tag}: FAIL ${e.stack ?? e}`);
+} finally {
+  await browser?.close().catch(() => {});
+  for (const c of children) c.kill('SIGTERM');
+}
+process.exit(code);
