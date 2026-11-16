@@ -170,9 +170,9 @@ defn ed-read-clip(text):
       =>: when((map?(v) && vector?(get(v "entities")) && every?(map? get(v "entities"))) v)
     else: nil
 
-# A JSON token: a string stays, the colons in the rest go.
+# A JSON token: a string stays, the colons in the rest go and null is nil.
 defn ed-unjson(tok):
-  if (first(tok) == char(34)): tok clojure::string/replace(tok ":" " ")
+  if (first(tok) == char(34)): tok clojure::string/replace(clojure::string/replace(tok ":" " ") /\bnull\b/ "nil")
 
 defn ed-copy(s):
   n =: count(ed-sels(s))

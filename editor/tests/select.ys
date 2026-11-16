@@ -30,7 +30,7 @@ defn t-click(st g held):
   s1 =: test-step(s1 merge(t-mouse(p {"down" true}) {"picks" {"sel" vector(ed-nearest(s1.scene ed-doc(s1) g.0 g.1 6))} "keys" held}))
   =>: test-step(s1 t-mouse(p {"released" true}))
 
-# Shift-click adds t-one, and takes it out again.
+# Shift-click adds one, and takes it out again.
 t-one =: t-click(s2 [10 20] [])
 t-two =: t-click(t-one [50 50] ["shift"])
 t-back =: t-click(t-two [50 50] ["shift"])
@@ -43,7 +43,7 @@ t-boxing =: test-step(t-boxing t-mouse(p1 {"down" true}))
 t-boxed =: test-step(t-boxing t-mouse(p1 {"released" true}))
 # Shift + box adds to what is selected.
 t-added =: test-step(test-step(test-step(test-step(t-click(s2 [200 150] []) merge(t-mouse(p0 {"pressed" true "down" true}) {"keys" ["shift"]})) merge(t-mouse(p0 {"down" true}) {"picks" {"sel" []} "keys" ["shift"]})) t-mouse(p1 {"down" true})) t-mouse(p1 {"released" true}))
-# Dragging t-one of several moves them t-all, as t-one undo step.
+# Dragging one of several moves them all, as one undo step.
 g0 =: at([10 20])
 g1 =: at([30 30])
 moving =: test-step(t-boxed t-mouse(g0 {"pressed" true "down" true}))
@@ -52,10 +52,10 @@ moving =: test-step(moving t-mouse(g1 {"down" true}))
 t-moved =: test-step(moving t-mouse(g1 {"released" true}))
 t-undone =: test-step(t-moved t-ctrl("z"))
 
-# ctrl+a, delete: t-all of them, and their joints.
+# ctrl+a, delete: all of them, and their joints.
 t-all =: test-step(s2 t-ctrl("a"))
 t-gone =: test-step(t-boxed {"pressed" ["delete"]})
-# Arrows: t-one unit, shift ten, a grid cell with the grid on; t-one undo step a press.
+# Arrows: one unit, shift ten, a grid cell with the grid on; one undo step a press.
 t-right =: test-step(t-boxed {"pressed" ["right"]})
 t-down10 =: test-step(t-boxed {"pressed" ["down"] "keys" ["shift"]})
 t-gridded =: test-step(merge(t-boxed {"snap" true "grid" 16}) {"pressed" ["left"]})
@@ -80,18 +80,18 @@ new-joints =: filter(\(get(_ "a") == "a2") get(ed-doc(t-pasted) "joints"))
 t-sw =: ed-open-scene(t-copied.0 "town")
 in-town =: test-step(t-sw.0 {"fs" {"open" {"data" t-town}}})
 pasted-town =: test-step(in-town t-ctrl("v"))
-# From the system clipboard (another editor): the JSON is read t-back.
+# From the system clipboard (another editor): the JSON is read back.
 t-outside =: test-step(dissoc(in-town "clip" "clip-text") merge(t-ctrl("v") {"paste" clip-text}))
 # Not ours: ignored, the editor's own copy is used.
 t-junk =: test-step(s2 merge(t-ctrl("v") {"paste" "hello"}))
-# Cut: t-copied and t-gone.
+# Cut: copied and gone.
 t-cut =: test-update(t-boxed t-ctrl("x"))
 # Duplicate several.
 t-dup =: test-step(t-boxed t-ctrl("d"))
 
-# The entity list: ctrl-click adds; the new t-one is the main selection.
+# The entity list: ctrl-click adds; the new one is the main selection.
 listed-sel =: ed-list-select(t-one ["a" "c"])
-# After undo the selection drops ids that are t-gone.
+# After undo the selection drops ids that are gone.
 undo-add =: test-step(t-pasted t-ctrl("z"))
 
 # The grid: lines while on, none while off; snapping a drag.
@@ -106,10 +106,10 @@ t-snapped =: test-step(test-step(test-step(test-step(merge(s2 {"snap" true "grid
   expect("the box is drawn while dragging" count(ed-box-marks(t-boxing r)) 1)
   expect("shift + box adds" ed-sels(t-added) ["a" "b" "c"])
   expect("the status bar counts them" boolean(some(\(clojure::string/includes?(str(get(_ "text")) "3 selected")) mapcat(\(get(_ "group" vector(_))) ui-view(t-added.ui)))) true)
-  expect("dragging t-one moves all" [pos(t-moved "a") pos(t-moved "b") pos(t-moved "c")] [[30 30] [70 60] [200 150]])
+  expect("dragging one moves all" [pos(t-moved "a") pos(t-moved "b") pos(t-moved "c")] [[30 30] [70 60] [200 150]])
   expect("one undo step" [pos(t-undone "a") pos(t-undone "b")] [[10 20] [50 50]])
   expect("ctrl+a selects all" ed-sels(t-all) ["a" "b" "c"])
-  expect("delete takes t-all selected" mapv(first ed-entries("level" ed-doc(t-gone))) ["c"])
+  expect("delete takes all selected" mapv(first ed-entries("level" ed-doc(t-gone))) ["c"])
   expect("and their joints" get(ed-doc(t-gone) "joints") [])
   expect("right moves 1" [pos(t-right "a") pos(t-right "b")] [[11 20] [51 50]])
   expect("shift moves 10" pos(t-down10 "a") [10 30])
@@ -121,7 +121,7 @@ t-snapped =: test-step(test-step(test-step(test-step(merge(s2 {"snap" true "grid
   expect("and don't move the focus" get(on-play.ui "focus") "play")
   expect("copy puts JSON on the clipboard" clojure::string/starts-with?(str(clip-text) "{\"entities\"") true)
   expect("paste in place goes a step over" [pos(t-pasted "a2") pos(t-pasted "b2")] [[26 36] [66 66]])
-  expect("the t-pasted ones are selected" ed-sels(t-pasted) ["a2" "b2"])
+  expect("the pasted ones are selected" ed-sels(t-pasted) ["a2" "b2"])
   expect("the joint between them comes too" mapv(\(get(_ "b")) new-joints) ["b2"])
   expect("the joint to c doesn't" count(get(ed-doc(t-pasted) "joints")) 3)
   expect("a second paste goes further" pos(pasted2 "a3") [42 52])
@@ -129,12 +129,14 @@ t-snapped =: test-step(test-step(test-step(test-step(merge(s2 {"snap" true "grid
   expect("where they were" pos(pasted-town "b") [50 50])
   expect("the clipboard's JSON pastes" mapv(first ed-entries("town" ed-doc(t-outside))) ["house" "a" "b"])
   expect("the JSON round trips" ed-read-clip(ed-json(ed-copy-data(t-boxed))) ed-copy-data(t-boxed))
+  expect("JSON null reads as nil" ed-read-clip(ed-json({"entities" [{"id" "a" "x" nil}]})) {"entities" [{"id" "a" "x" nil}]})
+  expect("a selected one with no look gets a ring" boolean(some(\(get(_ "circle")) ed-other-marks(s2 r {"id" "p" "pos" [5 5]}))) true)
   expect("other text is no paste" count(ed-ents(ed-doc(t-junk))) 3)
   expect("cut copies" boolean(some(\(get(_ "copy")) t-cut.1)) true)
   expect("and deletes" mapv(first ed-entries("level" ed-doc(t-cut.0))) ["c"])
-  expect("ctrl+d duplicates t-all selected" ed-sels(t-dup) ["a2" "b2"])
+  expect("ctrl+d duplicates all selected" ed-sels(t-dup) ["a2" "b2"])
   expect("the list adds with ctrl" [ed-sels(listed-sel) listed-sel.sel] [["a" "c"] "c"])
-  expect("undo drops the t-gone ids" ed-sels(undo-add) [])
+  expect("undo drops the gone ids" ed-sels(undo-add) [])
   expect("grid lines while on" (t-lines(merge(s2 {"snap" true "grid" 16})) > 10) true)
   expect("none while off" t-lines(s2) 0)
   expect("a drag snaps to the grid" pos(t-snapped "a") [32 48])

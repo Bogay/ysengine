@@ -299,7 +299,7 @@ defn ed-markers(s r):
   dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r get(second(pair) "pos")) [3])) "color" "#ffffff70"))
   sels =: set(ed-sels(s))
   others =: filter(\(contains?(sels first(_)) && (first(_) != s.sel)) ents)
-  boxes =: mapcat(\(ed-sel-box(s r second(_) ED-SEL-DIM)) others)
+  boxes =: mapcat(\(ed-other-marks(s r second(_))) others)
   boxes =: if(seq(boxes) vector(hash-map("group" vec(boxes) "clip" r)) [])
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
   ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
@@ -309,6 +309,13 @@ defn ed-markers(s r):
 defn ed-sel-box(s r e color):
   box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
   =>: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" color "width" 1)) box concat(rest(box) take(1 box)))
+
+# Another selected one: its box, or a ring at its pos when it draws nothing.
+defn ed-other-marks(s r e):
+  edges =: ed-sel-box(s r e ED-SEL-DIM)
+  if seq(edges):
+    then: edges
+    else: vector(hash-map("circle" vec(concat(ed-from-game(s r get(e "pos")) [10])) "fill" false "line" 2 "color" ED-SEL-COLOR))
 
 defn ed-sel-marks(s r id e):
   p =: ed-from-game(s r get(e "pos"))
