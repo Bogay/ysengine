@@ -90,8 +90,14 @@ try {
   // ---- the editor: clicks with no hold
   {
     const p = await open('edit.html#maze');
-    // The list rows, and where maze's entities are in the view.
-    const rows = { player: 273, ghost: 300, gem1: 327, gem2: 354 };
+    // The middle of each entity list row, from editor/src/30-panels.ys: the
+    // toolbar (40) and the scenes panel (184), the panel's title bar (32) and
+    // inset (4), the filter field's strip (32), then rows of 27 in file order.
+    // Change these if that layout changes.
+    const listTop = 40 + 184 + 32 + 4 + 32, rowH = 27;
+    const rows = Object.fromEntries(['player', 'ghost', 'gem1', 'gem2']
+      .map((name, i) => [name, listTop + i * rowH + 13]));
+    // Where maze's entities are in the view.
     const view = { player: [286, 170], ghost: [682, 432], gem1: [903, 170] };
     // The view's picks need the hosted game: wait until a slow click works.
     for (let i = 0; i < 120; i++) {

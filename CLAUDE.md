@@ -13,7 +13,11 @@ See README.md for the game API.
 ```bash
 cargo build --release
 cargo test        # the delve replay and defshader tests skip or fail without ./lib/libys
+scripts/check.sh  # everything before a push: build, Rust, web unit and game tests (--full for all)
 ```
+
+The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
+working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
 ## Running games without a GPU or display (cloud containers)
 
