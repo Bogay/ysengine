@@ -232,7 +232,11 @@ impl Child_ {
             }
             "state" => {
                 let g = self.game.as_mut().unwrap();
-                extra.insert("state".into(), g.state().clone());
+                let st = match req.get("paths") {
+                    Some(p) if p.is_object() => g.state_paths(p),
+                    _ => g.state().clone(),
+                };
+                extra.insert("state".into(), st);
             }
             "set-state" => {
                 let g = self.game.as_mut().unwrap();
@@ -795,7 +799,10 @@ impl Hosts {
                 h.held = None;
                 h.send(json!({"op": "recall", "as": e.get("as").cloned().unwrap_or(Value::Null)}));
             }
-            "state" => h.send(json!({"op": "state"})),
+            "state" => match e.get("paths") {
+                Some(p) => h.send(json!({"op": "state", "paths": p})),
+                None => h.send(json!({"op": "state"})),
+            },
             "set-state" => {
                 h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
             }

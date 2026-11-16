@@ -32,8 +32,11 @@ defn host-keep(id name="kept"): hash-map("game" "keep" "id" id "as" name)
 
 defn host-recall(id name="kept"): hash-map("game" "recall" "id" id "as" name)
 
-# Ask for its state: the next input has it as host-state-of(in id).
-defn host-state(id): hash-map("game" "state" "id" id)
+# Ask for its state: the next input has it as host-state-of(in id). With
+# paths ({name [key ...]}) it answers only those parts, {name value}: a few
+# entities of a big state, often.
+defn host-state(id paths=nil):
+  if paths: hash-map("game" "state" "id" id "paths" paths) hash-map("game" "state" "id" id)
 
 defn host-set-state(id state): hash-map("game" "set-state" "id" id "state" state)
 

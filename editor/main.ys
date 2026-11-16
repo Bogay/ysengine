@@ -11,6 +11,7 @@
 #              scenes
 #   25-tools   tools: the hooks a tool (50-*.ys and on) may define
 #   30-panels  toolbar, lists, inspector, status bar
+#   35-live    the inspector while playing: the selected entity, live
 #   40-view    the viewport: camera, select, drag, markers
 #   50-54      the tools: tiles, physics, 3d, assets, and code (the game's
 #              YAMLScript, saved and hot reloaded)
@@ -73,7 +74,11 @@ defn ed-frame(ui s in lay):
   ui =: ui-begin(ui in)
   ui =: ed-toolbar(ui s lay.top)
   ui =: ed-left(ui s lay.left)
-  ui =: if(ed-tool-has?(s "panel") ed-tool-call(s "panel" [ui s lay.right] ui) ed-inspector(ui s lay.right))
+  ui =:
+    cond:
+      ed-tool-has?(s "panel"): ed-tool-call(s "panel" [ui s lay.right] ui)
+      (s.mode == "play"): ed-live-inspector(ui s lay.right)
+      else: ed-inspector(ui s lay.right)
   ui =: ed-status(ui s lay.status in)
   ui =: ed-no-game-card(ui s lay.view)
   ui =: if(get(s "closing") ed-close-dialog(ui s) ui)
@@ -255,12 +260,13 @@ defn update(s in):
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
   a =: ed-answers(s in)
   b =: ed-scene-answers(a.0 in)
-  s =: ed-on-pick(b.0 in)
+  s =: ed-live-take(ed-on-pick(b.0 in) in)
   q =: ed-close-input(s in)
   s =: q.0
   lay =: ed-lay(s)
   ui =: assoc(ed-frame(s.ui s in lay) "ed-shown" select-keys(s ED-SHOWN))
-  s =: assoc(ed-inspector-edits(s ui) "ui" ui)
+  # While playing, the inspector is read only: it shows the game (35-live.ys).
+  s =: assoc(if((s.mode == "play") s ed-inspector-edits(s ui)) "ui" ui)
   # While the close dialog is up, it takes the keys and the mouse.
   asking =: get(s "closing")
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
@@ -277,8 +283,9 @@ defn update(s in):
   ui2 =: ed-redraw(s ui in lay)
   s =: assoc(s "ui" ui2)
   k =: ed-ask-close(s)
-  s =: k.0
-  apply fx: s vec(concat(a.1 b.1 q.1 c.1 v.1 x.1 k.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  live =: ed-live-poll(k.0 ui in)
+  s =: live.0
+  apply fx: s vec(concat(a.1 b.1 q.1 c.1 v.1 x.1 k.1 live.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 # ---- unsaved work and closing the window
 

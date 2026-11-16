@@ -498,7 +498,7 @@ export class Hosts {
         break;
       }
       case 'state':
-        h.state = g ? await g.getState() : null;
+        h.state = g ? await (e.paths ? g.getStatePaths(e.paths) : g.getState()) : null;
         break;
       case 'set-state':
         if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
