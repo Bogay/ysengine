@@ -1,0 +1,131 @@
+// node web/input.test.mjs: the browser's input gathering (Game in
+// web/engine.js) gives a press quicker than an update its own update with
+// the button down, and quick repeated presses one update each.
+import { Game } from './engine.js';
+
+let failed = 0, cases = 0;
+const check = (what, got, want) => {
+  cases++;
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) return;
+  failed++;
+  console.log(`FAIL ${what}\n  got  ${g}\n  want ${w}`);
+};
+
+const newGame = (config = {}) => {
+  const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
+  const g = new Game({ canvas, gameUrl: new URL('http://localhost/games/t/'), srcUrl: new URL('http://localhost/src/'), headless: true, log: () => {} });
+  Object.assign(g.config, config);
+  return g;
+};
+const down = (g, x = 10, y = 20, button = 0) => g.mouseMove({ clientX: x, clientY: y, button }, true);
+const up = (g, x = 10, y = 20, button = 0) => g.mouseMove({ clientX: x, clientY: y, button }, false);
+const key = (k) => ({ key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false });
+const tap = (g, k) => { g.keyDown(key(k)); g.keyUp(key(k)); };
+const mouse = (i) => [i.mouse.down, i.mouse.pressed, i.mouse.released, i.mouse.clicks];
+const names = (m) => Object.keys(m).sort().join(' ');
+
+{
+  // A click inside one update: down and pressed now, released next.
+  const g = newGame();
+  down(g); up(g);
+  check('quick click, first update', mouse(g.takeInput(0)), [true, true, false, 1]);
+  check('quick click wakes a turn-based game', g.hasEdge(), true);
+  check('quick click, second update', mouse(g.takeInput(0)), [false, false, true, 0]);
+  check('then nothing', g.hasEdge(), false);
+  check('third update', mouse(g.takeInput(0)), [false, false, false, 0]);
+}
+{
+  // A slow click (an update in between) is as before.
+  const g = newGame();
+  down(g);
+  check('slow click, press', mouse(g.takeInput(0)), [true, true, false, 1]);
+  up(g);
+  check('slow click, release', mouse(g.takeInput(0)), [false, false, true, 0]);
+  check('slow click, nothing held back', g.hasEdge(), false);
+}
+{
+  // A double click inside one update: two presses, counted 1 then 2.
+  const g = newGame();
+  down(g); up(g); down(g); up(g);
+  const ins = [0, 1, 2, 3].map(() => mouse(g.takeInput(0)));
+  check('double click', ins, [[true, true, false, 1], [true, true, true, 2], [false, false, true, 0], [false, false, false, 0]]);
+}
+{
+  // Four quick Backspaces are four presses, not one.
+  const g = newGame({ 'tick-rate': 0 });
+  for (let i = 0; i < 4; i++) tap(g, 'Backspace');
+  let presses = 0, updates = 0;
+  while (g.hasEdge() && updates < 10) {
+    const i = g.takeInput(0);
+    updates++;
+    if (i.pressed.backspace) presses++;
+  }
+  check('four quick backspaces', [presses, updates], [4, 5]);
+  check('no key left held', names(g.takeInput(0).keys), '');
+}
+{
+  // Text stays in order with the keys: a, Backspace, b typed quickly.
+  const g = newGame();
+  tap(g, 'a'); tap(g, 'Backspace'); tap(g, 'b');
+  const seen = [0, 1, 2, 3].map(() => {
+    const i = g.takeInput(0);
+    return [i.text, names(i.pressed), names(i.keys)];
+  });
+  check('text and keys in order', seen, [['a', 'a', 'a'], ['', 'backspace', 'backspace'], ['b', 'b', 'b'], ['', '', '']]);
+}
+{
+  // Keys held together are not held back: a down, b down, a up, b up.
+  const g = newGame();
+  g.keyDown(key('a')); g.keyDown(key('b')); g.keyUp(key('a')); g.keyUp(key('b'));
+  const i = g.takeInput(0);
+  check('overlapping keys, first update', [names(i.pressed), names(i.keys)], ['a b', 'a b']);
+  const j = g.takeInput(0);
+  check('overlapping keys, second update', [names(j.released), names(j.keys)], ['a b', '']);
+}
+{
+  // Nothing updating (paused): the backlog stays short and is carried out
+  // at once, as presses always were.
+  const g = newGame();
+  for (let i = 0; i < 200; i++) tap(g, 'x');
+  check('backlog is capped', g.later.length <= 64, true);
+}
+{
+  // The mouse position is not held back.
+  const g = newGame();
+  down(g, 10, 20); up(g, 10, 20);
+  g.mouseMove({ clientX: 50, clientY: 60, button: 0 });
+  const i = g.takeInput(0);
+  check('position is the latest', [i.mouse.x, i.mouse.y, i.mouse.down], [50, 60, true]);
+}
+
+{
+  // A held key: one press, repeats while held, the release after the last
+  // update that saw it down, nothing left held.
+  const g = newGame();
+  g.keyDown(key('a'));
+  const a = g.takeInput(0);
+  g.keyDown({ ...key('a'), repeat: true });
+  const b = g.takeInput(0);
+  g.keyDown({ ...key('a'), repeat: true }); g.keyUp(key('a'));
+  const c = g.takeInput(0);
+  const row = (i) => [names(i.keys), names(i.pressed), names(i.repeated), names(i.released)];
+  check('held key', [row(a), row(b), row(c)], [['a', 'a', '', ''], ['a', '', 'a', ''], ['', '', 'a', 'a']]);
+  check('held key, nothing held back', [g.later.length, g.hasEdge()], [0, false]);
+}
+{
+  // A drag: down across several updates while the mouse moves, released
+  // once, with no button left held.
+  const g = newGame();
+  down(g, 10, 20);
+  const ins = [g.takeInput(0)];
+  for (const x of [30, 60, 90]) { g.mouseMove({ clientX: x, clientY: 20, button: 0 }); ins.push(g.takeInput(0)); }
+  up(g, 90, 20);
+  ins.push(g.takeInput(0), g.takeInput(0));
+  check('drag', ins.map((i) => [i.mouse.x, ...mouse(i)]),
+    [[10, true, true, false, 1], [30, true, false, false, 0], [60, true, false, false, 0], [90, true, false, false, 0],
+     [90, false, false, true, 0], [90, false, false, false, 0]]);
+}
+
+console.log(`${cases - failed}/${cases} input checks passed`);
+process.exit(failed ? 1 : 0);
