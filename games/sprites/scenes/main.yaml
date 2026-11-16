@@ -1,0 +1,10 @@
+# Two coins whose looks play the coin clip (animations/coin.yaml). The second
+# starts a quarter second into it.
+entities:
+- id: coin-a
+  pos: [120, 120]
+  look: {anim: coin, w: 64, h: 64}
+- id: coin-b
+  pos: [360, 120]
+  anim: {t: 0.25}
+  look: {anim: coin, w: 64, h: 64}

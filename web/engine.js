@@ -108,6 +108,9 @@ async function newPhysicsWorld() {
   }
 }
 
+// The folders of scene data files, as in src/scenes.rs KINDS.
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations'];
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -130,7 +133,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {} };   // see loadScenes
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -218,12 +221,12 @@ export class Game {
   }
 
   /**
-   * scenes/*.yaml and prefabs/*.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/ and animations/*.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {} };
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
@@ -233,8 +236,8 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {} };
-      for (const kind of ['scenes', 'prefabs']) {
+      const out = { scenes: {}, prefabs: {}, animations: {} };
+      for (const kind of SCENE_KINDS) {
         for (const [name, text] of Object.entries(got.yaml[kind] ?? {})) {
           try {
             out[kind][name] = loadYaml(text) ?? null;
@@ -360,6 +363,7 @@ export class Game {
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
+      animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
@@ -707,7 +711,7 @@ export class Game {
     for (const { name, text } of this.sources ?? []) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
-    for (const kind of ['scenes', 'prefabs']) {
+    for (const kind of SCENE_KINDS) {
       for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
         files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }

@@ -30,20 +30,22 @@ defn scene-view(state table):
   f: state
 
 # ---- scene files: games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
-# init gets every file raw as env.scenes {name scene} and env.prefabs
-# {name prefab}. scene-file merges an entity's prefab under it; scene-spawn
+# init gets every file raw as env.scenes {name scene}, env.prefabs
+# {name prefab} and env.animations {name clip}. scene-file merges an entity's prefab under it; scene-spawn
 # puts the entities into s["entities"] by id (with their physics bodies and
 # joints) and keeps the file in s["scene-files"], so scene-draw can draw it
 # and scene-edited can apply live edits to it.
 
 # The scene file `name`, with each entity's prefab merged under it (maps such
 # as look and body are merged key by key). src is env, or a state: a state
-# answers with a spawned file (s["scene-files"]), or from "scenes" and
-# "prefabs" it kept itself. Entities without an id get "<name>/<index>".
-# The file also carries "name", its raw "source" and the "prefabs" it used.
+# answers with a spawned file (s["scene-files"]), or from "scenes",
+# "prefabs" and "animations" it kept itself. Entities without an id get
+# "<name>/<index>". The file also carries "name", its raw "source" and the
+# "prefabs" and "animations" it used. A look that names a clip that isn't
+# there, or a clip anim-check finds wrong, is an error here.
 defn scene-file(src name):
   kept =: get(get(src "scene-files" {}) name)
-  if kept: kept scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}))
+  if kept: kept scene-impl-checked(scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}) get(src "animations" {})))
 
 # The file's entities, prefabs merged, in file order.
 defn scene-entities(file): get(file "entities" [])
@@ -64,7 +66,7 @@ defn scene-spawn(s file):
 # Take a spawned file's entities, bodies and joints out again (a level is
 # over). Returns fx(s effects...).
 defn scene-despawn(s name):
-  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil))
+  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil) {})
   apply fx: r.0 r.1
 
 # The entity with this id, or nil.
@@ -78,12 +80,38 @@ defn scene-find(s tag):
 # Draw commands for the spawned files: their tilemap layers first, then
 # every entity's look, in file order (a look's "z" sorts it, default 0).
 # Bodies are drawn where physics has them. Each command carries "id", the
-# entity id or the layer name.
+# entity id or the layer name. A look with "anim": clip draws the clip's
+# frame at the entity's "anim" player time (scene-animate).
 defn scene-draw(s):
   files =: scene-impl-files(s)
   tiles =: map(\(get(_ "draw")) mapcat(scene-tilemaps files))
   ents =: scene-impl-zsort(scene-impl-draw-order(s files))
-  vec: concat(tiles mapcat(partial(scene-impl-look-draws s) ents))
+  clips =: scene-clips(s)
+  vec: concat(tiles mapcat(partial(scene-impl-look-draws s clips) ents))
+
+# ---- animated looks: look {sprite: hero, anim: run} (docs/prelude/scene.md)
+
+# Every clip a scene look can name: the spawned files' animations, then the
+# state's own "animations" (they win).
+defn scene-clips(s):
+  apply merge: concat(map(\(get(_ "animations" {})) scene-impl-files(s)) vector(get(s "animations" {})))
+
+# Step the "anim" player of every live entity with an animated look by dt
+# (call it from update with input.dt). An entity without a player starts
+# one at 0.
+defn scene-animate(s dt):
+  ents =: get(s "entities" {})
+  ids =: filter(\(scene-impl-animated?(get(ents _))) sort(keys(ents)))
+  stepped =: reduce(fn([m id] assoc-in(m [id "anim"] anim-step(get(get(m id) "anim" {}) dt))) ents ids)
+  assoc: s "entities" stepped
+
+# Switch entity id to the clip called name (anim-play: the clip already on
+# keeps its time). The player's clip replaces the look's until it is
+# switched again.
+defn scene-anim-play(s id name):
+  if scene-entity(s id):
+    then: assoc-in(s ["entities" id "anim"] anim-play(get(scene-entity(s id) "anim") name))
+    else: s
 
 # The file's tilemap layers (layers with "tilemap": name), in order, each
 # with "grid" (rows of cells: legend[char], or the char when the legend has
@@ -93,11 +121,11 @@ defn scene-draw(s):
 defn scene-tilemaps(file):
   vec: keep(scene-impl-tilemap get(file "layers" []))
 
-# Live edits. The engine calls scene-edited(s edit) before update when scene
-# or prefab files change while the game runs; edit is {"scenes" {name
-# scene-or-nil} "prefabs" {name prefab-or-nil}} with only the changed files
-# (nil: deleted). This default refreshes the "scenes" and "prefabs" the
-# state keeps, rebuilds every spawned file, and changes s["entities"] by
+# Live edits. The engine calls scene-edited(s edit) before update when scene,
+# prefab or animation files change while the game runs; edit is {"scenes"
+# {name scene-or-nil} "prefabs" {name prefab-or-nil} "animations" {name
+# clip-or-nil}} with only the changed files (nil: deleted). This default
+# refreshes the "scenes", "prefabs" and "animations" the state keeps, rebuilds every spawned file, and changes s["entities"] by
 # id: new entities are spawned, deleted ones removed, and only the fields
 # that changed in the file are written into a live entity (so state the
 # game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
@@ -105,9 +133,10 @@ defn scene-tilemaps(file):
 defn scene-edited(s edit):
   sc =: get(edit "scenes" {})
   pc =: get(edit "prefabs" {})
-  s1 =: scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc)
+  ac =: get(edit "animations" {})
+  s1 =: scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc) "animations" ac)
   names =: sort(keys(get(s1 "scene-files" {})))
-  r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc)) vector(s1 []) names)
+  r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc ac)) vector(s1 []) names)
   if empty?(r.1): r.0 apply(fx r.0 r.1)
 
 #---------------------------------------------------------------- internals
@@ -120,11 +149,31 @@ defn scene-impl-raw(src name):
     throw: ex-info(str("no scene file " pr-str(name) "; scenes are " known) {})
   =>: raw
 
-defn scene-impl-build(name raw prefabs):
+defn scene-impl-build(name raw prefabs anims):
   ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
   layers =: vec(map(scene-impl-layer get(raw "layers" [])))
-  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "entities" ents "joints" joints "layers" layers)
+  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "animations" anims "entities" ents "joints" joints "layers" layers)
+
+# The file, after checking every clip its looks name.
+defn scene-impl-checked(file):
+  anims =: get(file "animations" {})
+  dorun: map(partial(scene-impl-check-looks file anims) scene-entities(file))
+  =>: file
+
+defn scene-impl-check-looks(file anims e):
+  dorun: map(partial(scene-impl-check-anim file anims e) scene-impl-looks(e))
+
+defn scene-impl-check-anim(file anims e look):
+  clip-name =: map?(look) && get(look "anim")
+  when clip-name:
+    where =: str("scene " pr-str(get(file "name")) " entity " pr-str(get(e "id")))
+    when-not contains?(anims clip-name):
+      known =: pr-str(vec(sort(keys(anims))))
+      throw: ex-info(str(where " plays clip " pr-str(clip-name) ", which is not in animations/ (clips are " known ")") {})
+    bad =: anim-check(get(anims clip-name))
+    when seq(bad):
+      throw: ex-info(str(where " plays clip animations/" clip-name ".yaml, which is wrong (" apply(str interpose("; " bad)) ")") {})
 
 # Maps merge key by key; anything else (vectors too) is replaced. A null in
 # the entity drops the prefab's key (look: {rect: null, circle: 8} turns a
@@ -213,12 +262,31 @@ defn scene-impl-pose(s e):
     contains?(b "x"): vector(vector(b.x b.y) b.rot)
     else: vector(b.pos b.rot)
 
-defn scene-impl-look-draws(s e):
+defn scene-impl-looks(e):
   look =: get(e "look")
+  =>: if(sequential?(look) look if(look vector(look) []))
+
+defn scene-impl-look-draws(s clips e):
   pose =: scene-impl-pose(s e)
   scale =: get(e "scale" 1)
-  looks =: if(sequential?(look) look if(look vector(look) []))
+  looks =: map(partial(scene-impl-anim-look clips e) scene-impl-looks(e))
   map: \(scene-impl-cmd(_ pose.0 pose.1 scale get(e "id"))) looks
+
+defn scene-impl-animated?(e):
+  boolean: some(\(map?(_) && some?(get(_ "anim"))) scene-impl-looks(e))
+
+# An animated look as the sprite it shows now: the clip's frame as its
+# region, the clip's sheet when the look names no sprite.
+defn scene-impl-anim-look(clips e look):
+  if (map?(look) && some?(get(look "anim"))):
+    then:
+      player =: get(e "anim") || {}
+      clip =: anim-clip(clips (get(player "name") || get(look "anim")))
+      sheet =: get(look "sprite") || get(clip "sheet")
+      when-not sheet:
+        throw: ex-info(str("entity " pr-str(get(e "id")) " plays a clip with no sheet; give the look a sprite or the clip a sheet") {})
+      =>: merge(dissoc(look "anim") hash-map("sprite" sheet "region" anim-frame(clip get(player "t" 0))))
+    else: look
 
 defn scene-impl-scale2(scale):
   if number?(scale): vector(scale scale) vector(nth(scale 0) nth(scale 1))
@@ -289,13 +357,15 @@ defn scene-impl-by-id(xs):
   reduce(fn([m x] assoc(m get(x "id") x)) {} xs)
 
 # One spawned file: acc is [state effects]. Rebuild it with the changed
-# prefabs and scene (sc[name] nil: the file is gone), then diff old and new.
-defn scene-impl-edit-file(acc name pc sc):
+# prefabs, clips and scene (sc[name] nil: the file is gone), then diff old
+# and new.
+defn scene-impl-edit-file(acc name pc sc ac):
   s fxs =: acc
   old =: get(get(s "scene-files" {}) name)
   prefabs =: scene-impl-changed(get(old "prefabs" {}) pc)
+  anims =: scene-impl-changed(get(old "animations" {}) ac)
   raw =: if(contains?(sc name) get(sc name) get(old "source"))
-  new =: if(raw scene-impl-build(name raw prefabs) nil)
+  new =: if(raw scene-impl-checked(scene-impl-build(name raw prefabs anims)) nil)
   r =: scene-impl-diff(s scene-entities(old) scene-entities(new))
   rebuilt =: set(r.2)
   jfx =: scene-impl-joint-diff(get(old "joints" []) get(new "joints" []) rebuilt)

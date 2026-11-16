@@ -1,0 +1,16 @@
+# Sprites tests: run with `gay-engine test games/sprites`.
+
+s0 =: test-init(1)
+right =: hash-map("keys" {"right" true})
+ran =: test-run(s0 repeat(9 right))
+idle =: test-idle(s0 9)
+defn regions(s): map(\(get(_ "region")) filter(\(get(_ "sprite")) test-view(s)))
+coin =:: {"frames": ["c9"], "fps": 1, "sheet": "sheet"}
+edited =: test-edit(ran {"animations" {"coin" coin}})
+
+=>: check(
+  expect("the clips come from animations/" sort(keys(s0.animations)) ["coin" "idle" "jump" "run"])
+  expect("first frames" regions(s0) ["coin-1" "coin-2" "idle"])
+  expect("running plays the run clip" last(regions(ran)) "run-2")
+  expect("the coins turn" take(2 regions(idle)) ["coin-1" "coin-3"])
+  expect("a live edit of a clip file shows at once" take(2 regions(edited)) ["c9" "c9"]))
