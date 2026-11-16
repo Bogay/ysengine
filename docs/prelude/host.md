@@ -50,6 +50,9 @@ Each names the game by an `id` you pick.
   keep before playing, recall to stop, and the edit-time state is back.
 - `host-state(id)` asks for its state, which the next input carries;
   `host-set-state(id state)` replaces it (and redraws it).
+  `host-state(id {name path ...})` asks for just those parts, answered as
+  `{name value}` (each `get-in` of the state): the editor reads one entity
+  and its body ten times a second this way, without the whole state crossing.
 - `host-scene-edit(id edit)` hands it `input.scene-edit` (`{"scenes" {name
   scene-or-nil} "prefabs" {...}}`) on its next update: its `scene-edited`
   hook applies the change while it plays.
@@ -67,8 +70,8 @@ st "busy" true}}`, for every open game, from the first game effect on:
 - `host-playing?(in id)`, `host-tick(in id)`, `host-error(in id)` (nil when
   it is fine).
 - `host-config(in id)` is what its `config()` returned (`{}` until it loaded).
-- `host-state-of(in id)` is the state a `host-state` request asked for, in the
-  first input after it answers.
+- `host-state-of(in id)` is the state (or the parts) a `host-state` request
+  asked for, in the first input after it answers.
 - `host-busy?(in id)` is true while it has not answered its last request:
   it is loading, or an update is slow or stuck.
 

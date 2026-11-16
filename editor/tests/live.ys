@@ -1,0 +1,49 @@
+!ys-0
+# The inspector while playing shows the selected entity live (35-live.ys).
+
+lv-doc =::
+  entities:
+  - {id: a, pos: [10, 20], props: {hp: 3}}
+  - {id: crate, pos: [50, 50], body: {shape: box, size: [8, 8]}}
+
+lv-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+lv-s =: test-step(test-step(test-init(1) lv-listed) {"fs" {"open" {"data" lv-doc}}})
+# Every text drawn, inside groups (the scroll view) too.
+defn lv-all-texts(cmds): keep(\(get(_ "text")) concat(cmds mapcat(\(get(_ "group")) cmds)))
+defn lv-asks(fx): vec(filter(\(get(_ "game") == "state") fx))
+
+# Editing: nothing is asked.
+lv-edit =: test-update(assoc(lv-s "sel" "a") {})
+# Playing with a selection: it asks for that entity and its body only.
+lv-play =: test-update(merge(lv-s {"sel" "a" "mode" "play"}) {"dt" 0.016})
+# Not again until the answer comes (or a second passes).
+lv-next =: test-update(lv-play.0 {"dt" 0.016})
+# The answer: the game moved it and gave it hp 1 and a "vel".
+lv-ans =:: {"games": {"game": {"status": "playing", "tick": 42, "state": {"entity": {"id": "a", "pos": [12.5, 20], "props": {"hp": 1}, "vel": [3, 0]}, "body": null}}}}
+lv-got =: test-update(lv-next.0 merge(lv-ans {"dt" 0.016}))
+lv-texts =: set(lv-all-texts(ui-view(lv-got.0.ui)))
+# A body's pose wins over the entity's pos.
+lv-rows =: ed-live-rows(assoc(lv-s "sel" "crate") {"id" "crate" "pos" [50 50]} {"x" 50 "y" 80.25 "rot" 0 "vx" 0 "vy" 9.5 "spin" 0})
+# Gone from the game.
+lv-gone =: test-step(lv-next.0 {"games" {"game" {"status" "playing" "state" {"entity" nil "body" nil}}}})
+lv-gone-texts =: clojure::string/join(" " lv-all-texts(ui-view(lv-gone.ui)))
+# Stop clears it.
+lv-stopped =: test-step(assoc(lv-got.0 "mode" "edit") {})
+
+=>: check(
+  expect("no asking while editing" lv-asks(lv-edit.1) [])
+  expect("asks for one entity while playing" lv-asks(lv-play.1) [{"game" "state" "id" "game" "paths" {"entity" ["entities" "a"] "body" ["physics" "bodies" "a"]}}])
+  expect("waits for the answer" lv-asks(lv-next.1) [])
+  expect("keeps the answer" get-in(lv-got.0 ["live" "entity" "props" "hp"]) 1)
+  expect("with the tick" get-in(lv-got.0 ["live" "tick"]) 42)
+  expect("the inspector shows the live pos" contains?(lv-texts "[12.50, 20]") true)
+  expect("and the game's own data" contains?(lv-texts "[3, 0]") true)
+  expect("and the tick" contains?(lv-texts "Live, read only - tick 42") true)
+  expect("no editable fields while playing" contains?(get(lv-got.0.ui "mem") "f-pos") false)
+  expect("body pose" second(first(filter(\(first(_) == "Pos") lv-rows))) [50 80.25])
+  expect("velocity" second(first(filter(\(first(_) == "Velocity") lv-rows))) [0 9.5])
+  expect("a moved pos counts as changed" ed-live-same?([50 80.25] [50 50]) false)
+  expect("10 and 10.0 are the same" ed-live-same?([10 20] [10.0 20.0]) true)
+  expect("an entity gone from the game says so" clojure::string/includes?(lv-gone-texts "isn't in the game now") true)
+  expect("stop forgets it" get(lv-stopped "live") nil))

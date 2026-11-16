@@ -1,0 +1,132 @@
+!ys-0
+
+# While playing, the inspector shows the selected entity as the game has it
+# now, read only: where it is (its body's pose when physics moves it), its
+# rot, scale, tags and props, the data the game added to it, and its body's
+# velocity. Values that differ from the scene file show in another colour.
+#
+# It asks the hosted game for just that entity and its body
+# (host-state with paths, 88-host.ys) about ten times a second, so a big
+# game state never crosses as a whole. It reads entities the scene prelude
+# spawned (s["entities"], 45-scene.ys); a game that keeps its things
+# elsewhere shows "not in the game".
+
+LIVE-EVERY =: 0.1
+# An answer that doesn't come (the game restarted or stopped) is asked again.
+LIVE-WAIT =: 1
+LIVE-ROWH =: 24
+LIVE-CHANGED =: '#ffd27a'
+# The keys the inspector has rows for; the rest is the game's own data.
+LIVE-KNOWN =:: [id, prefab, pos, rot, scale, tags, look, props, body]
+
+defn ed-live-paths(id)::
+  entity:: vector("entities" id)
+  body:: vector("physics" "bodies" id)
+
+# An answer, at the start of an update (so the panels show it at once).
+defn ed-live-take(s in):
+  ans =: host-state-of(in GAME)
+  if (ans && get(s "live-asked")):
+    then: merge(s {"live" merge(ans {"id" get(s "live-asked") "tick" host-tick(in GAME)}) "live-asked" nil})
+    else: s
+
+# At the end of an update: ask again when it is time. ui is the update's
+# frame (for the scroll view). Returns [s effects].
+defn ed-live-poll(s ui in):
+  s =: if(ui-changed?(ui "live-scroll") assoc(s "live-scroll" ui-value(ui "live-scroll" [0 0])) s)
+  cond:
+    ((s.mode != "play") || nil?(s.sel)): vector(dissoc(s "live" "live-asked" "live-t" "live-scroll") [])
+    else:
+      t =: get(s "live-t" LIVE-EVERY) + get(in "dt" 0)
+      waiting =: get(s "live-asked")
+      # A new selection asks at once.
+      fresh =: (get(get(s "live") "id") != s.sel) && (waiting != s.sel)
+      due =: fresh || if(waiting (t >= LIVE-WAIT) (t >= LIVE-EVERY))
+      if due:
+        then: vector(merge(s {"live-t" 0 "live-asked" s.sel}) vector(host-state(GAME ed-live-paths(s.sel))))
+        else: vector(assoc(s "live-t" t) [])
+
+# Where an entity is now: its body's pose (2D x/y or 3D pos), else its pos.
+defn ed-live-pose(e body):
+  cond:
+    not(map?(body)): vector(get(e "pos") get(e "rot"))
+    contains?(body "x"): vector(vector(body.x body.y) body.rot)
+    else: vector(body.pos body.rot)
+
+defn ed-live-num(v):
+  cond:
+    integer?(v): str(v)
+    number?(v): format("%.2f" double(v))
+    else: str(v)
+
+defn ed-live-text(v):
+  cond:
+    nil?(v): "-"
+    string?(v): v
+    number?(v): ed-live-num(v)
+    sequential?(v): str("[" clojure::string/join(", " map(ed-live-text v)) "]")
+    map?(v): str("{" clojure::string/join(", " map(\(str(key(_) " " ed-live-text(val(_)))) sort-by(key v))) "}")
+    else: str(v)
+
+# Same as the file's value, with numbers to 2 decimals (physics moves a
+# resting body by tiny amounts, and 10 may come back as 10.0).
+defn ed-live-key(v):
+  cond:
+    number?(v): format("%.2f" double(v))
+    sequential?(v): mapv(ed-live-key v)
+    map?(v): into({} map(\(vector(key(_) ed-live-key(val(_)))) v))
+    else: v
+
+defn ed-live-same?(a b): ed-live-key(a) == ed-live-key(b)
+
+# The rows: ["head" text] or [label value file-value]. The file value is
+# the scene's (prefab merged) or :none when there is nothing to compare.
+defn ed-live-rows(s e body):
+  m =: ed-merged(get(s "prefabs" {}) (ed-entity(s.scene ed-doc(s) s.sel) || {}))
+  pose =: ed-live-pose(e body)
+  props =: get(e "props")
+  own =: sort(remove(fn([k] some(\(_ == k) LIVE-KNOWN)) keys(e)))
+  vel =: if(map?(body) (get(body "vel") || vector(get(body "vx") get(body "vy"))) nil)
+  vec:
+    concat:
+      vector(vector("Id" get(e "id") :none))
+      vector(vector("Pos" pose.0 get(m "pos")) vector("Rot" (pose.1 || 0) (get(m "rot") || 0)))
+      vector(vector("Scale" get(e "scale" 1) get(m "scale" 1)) vector("Tags" get(e "tags" []) get(m "tags" [])))
+      if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get-in(m ["props" _]))) sort(keys(props))))) [])
+      if(seq(own) vec(cons(vector("head" "Game data") map(\(vector(str(_) get(e _) :none)) own))) [])
+      if(map?(body) vector(vector("head" "Body") vector("Velocity" vel :none) vector("Spin" get(body "spin") :none)) [])
+
+defn ed-live-row(ui x y w row to):
+  if (first(row) == "head"):
+    then:
+      ui =: ui-draw(ui hash-map("rect" vector(x (y + 22) w 1) "color" "#2a2f3d"))
+      ui-label: ui second(row) x (y + 4) {"color" "#c8cddb" "size" 14}
+    else:
+      changed =: (nth(row 2) != :none) && not(ed-live-same?(nth(row 1) nth(row 2)))
+      ui =: ui-label(ui ed-fit(first(row) (LABELW - 6) to) x (y + 4) {"color" DIM "size" 13})
+      ui-label: ui ed-fit(ed-live-text(nth(row 1)) (w - LABELW) to) (x + LABELW) (y + 4) {"size" 13 "color" if(changed LIVE-CHANGED "#e6e9f2")}
+
+defn ed-live-hint(ui b text): ui-label(ui text b.0 (b.1 + 6) {"color" DIM})
+
+# The inspector while playing (main.ys ed-frame).
+defn ed-live-inspector(ui s r):
+  ui =: ui-panel(ui "insp-panel" r "Inspector")
+  b =: ui-inset(ui-body(ui "insp-panel") 8)
+  live =: get(s "live")
+  cond:
+    nil?(s.sel): ed-live-hint(ui b "Playing. Pick a name on the left\nto watch it live.")
+    (get(live "id") != s.sel): ed-live-hint(ui b "Reading...")
+    not(map?(get(live "entity"))): ed-live-hint(ui b str(s.sel " isn't in the game now:\nit was removed, or the game\nkeeps its things elsewhere."))
+    else:
+      rows =: ed-live-rows(s get(live "entity") get(live "body"))
+      top =: 40
+      h =: (count(rows) * LIVE-ROWH) + top
+      to =: ui-impl-text-opts(ui {"size" 13})
+      ui =: ui-scroll-begin(ui "live-scroll" b get(s "live-scroll" [0 0]) {"content" h})
+      # The content is laid out from [0 0], as in ed-inspector.
+      w =: ui-body(ui "live-scroll").2 - 4
+      ui =: ui-label(ui str("Live, read only - tick " get(live "tick" 0)) 0 4 {"color" DIM "size" 13})
+      ui =: ui-draw(ui hash-map("rect" [0 26 8 8] "color" LIVE-CHANGED))
+      ui =: ui-label(ui "changed from the scene file" 14 22 {"color" LIVE-CHANGED "size" 12})
+      ui =: reduce(\(ed-live-row(_1 0 (top + (_2 * LIVE-ROWH)) w nth(rows _2) to)) ui range(count(rows)))
+      ui-scroll-end: ui

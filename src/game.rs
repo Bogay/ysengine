@@ -666,6 +666,21 @@ impl Game {
         self.state_cache.as_ref().unwrap()
     }
 
+    /// Parts of the state, `{name path}` -> `{name value}` (driver.ys
+    /// engine-get-paths): a hosting editor reads one entity often without
+    /// the whole state crossing as JSON.
+    pub fn state_paths(&mut self, paths: &Value) -> Value {
+        if !self.has_state {
+            return Value::Null;
+        }
+        let text = serde_json::to_string(&paths.to_string()).expect("a string serializes");
+        let src = format!("!ys-0\n=>: engine-get-paths(ys::v0::json/load({text}))\n");
+        self.ys.eval(&src).unwrap_or_else(|e| {
+            eprintln!("reading state paths: {e}");
+            Value::Null
+        })
+    }
+
     /// Replace the state (and redraw it with view()), e.g. to resume from a
     /// saved or earlier state.
     #[allow(dead_code)] // for tools that load states; time travel uses kept states
