@@ -71,6 +71,12 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
   memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
   `web/render` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
   `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
+- Input: an update can take longer here than a click or a key tap, so `engine.js`
+  holds a release back until an update has seen its press (`Game.edge`): each press
+  gets an update with the button down, and quick presses of one key (four
+  Backspaces) land in as many updates instead of one. `node web/input.test.mjs`
+  checks this; `NODE_PATH=$(npm root -g) node web/input.e2e.mjs` checks it in
+  Chromium with Playwright, on the inputs game and the editor (about a minute).
 - `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins `src/prelude/*.ys` into it) + `main.ys` +
   `src/driver.ys` into the runtime, then drives `init`, `update` and `view`.
 - A request is either YS source (compiled, then evaluated) or
