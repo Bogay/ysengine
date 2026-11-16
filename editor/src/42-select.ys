@@ -1,0 +1,333 @@
+!ys-0
+
+# Selection power: several entities selected at once, copy and paste (also
+# into another scene, and through the system clipboard), arrow-key nudge and
+# the grid.
+#
+# s.sel is the main selection: the inspector and the tools show it. s.sels
+# is every selected id, s.sel among them. Code that sets s.sel alone (a tool,
+# the scene list) selects just that one: ed-sels only trusts s.sels while it
+# holds s.sel.
+#
+# View: shift-click adds or removes one; a drag from empty space draws a box
+# and selects what is in it (shift: adds to the selection); dragging one of
+# several selected moves them all.
+# Keys: ctrl+a selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste,
+# ctrl+d duplicates, delete deletes (all selected), the arrow keys move them
+# a unit (shift: 10), or a grid cell with the grid on.
+
+# ---- the selection
+
+defn ed-ids(s):
+  doc =: ed-doc(s)
+  =>: if(doc mapv(first ed-entries(s.scene doc)) [])
+
+# Every selected id, in file order, s.sel among them; [] for none.
+defn ed-sels(s):
+  sels =: get(s "sels") || []
+  want =: if(nil?(s.sel) [] if(some(\(_ == s.sel) sels) sels vector(s.sel)))
+  =>: if(empty?(want) [] vec(filter(set(want) ed-ids(s))))
+
+# Select ids, with main as the main one (else the last).
+defn ed-select(s ids main):
+  ids =: vec(distinct(ids))
+  main =: if(some(\(_ == main) ids) main last(ids))
+  =>: merge(s {"sel" main "sels" ids "id-draft" nil "tags-draft" nil})
+
+# Keep s.sels in step with s.sel and the scene (after undo, a tool's click).
+defn ed-sels-fix(s):
+  ids =: ed-sels(s)
+  if (ids == get(s "sels")): s assoc(s "sels" ids)
+
+# Add id, or take it out when it is selected already.
+defn ed-toggle(s id):
+  cur =: ed-sels(s)
+  if some(\(_ == id) cur):
+    then:
+      left =: vec(remove(\(_ == id) cur))
+      =>: ed-select(s left if((s.sel == id) last(left) s.sel))
+    else: ed-select(s conj(cur id) id)
+
+# The entity list's selection (ctrl-click toggles, shift-click a range): a
+# row just added becomes the main one.
+defn ed-list-select(s ids):
+  old =: set(ed-sels(s))
+  added =: remove(old ids)
+  =>: ed-select(s ids if(seq(added) last(added) s.sel))
+
+# ---- the view: shift-click, box select, moving several
+
+# A press in the select tool remembers shift for the pick (ed-pick-hit).
+defn ed-press-sel(s r m in):
+  res =: ed-press(s r m)
+  =>: vector(assoc-in(res.0 ["drag" "shift"] boolean(get-in(in ["keys" "shift"]))) res.1)
+
+# The pick came: what to do with the hit (or with nothing hit).
+defn ed-pick-select(s d hit g):
+  shift =: get(d "shift")
+  cur =: ed-sels(s)
+  cond:
+    (shift && hit): merge(ed-toggle(s hit) {"drag" nil})
+    nil?(hit): ed-box-start(if(shift s ed-select(s [] nil)) d)
+    (some(\(_ == hit) cur) && (count(cur) > 1)): merge(s {"sel" hit "drag" ed-group-drag(s hit cur d g)})
+    else:
+      drag =: ed-drag-from(s hit d.at g)
+      =>: assoc(ed-select(s [hit] hit) "drag" (drag && merge(drag select-keys(d ["last" "up"]))))
+
+# Drag id with the others: "group" holds where each one started.
+defn ed-group-drag(s id ids d g):
+  drag =: ed-drag-from(s id d.at g)
+  doc =: ed-doc(s)
+  starts =: into({} keep(partial(ed-start-pos s doc) ids))
+  =>: when(drag merge(drag select-keys(d ["last" "up"]) {"group" starts}))
+
+# The dragged one is at pos: move the rest of the group by as much.
+defn ed-start-pos(s doc id):
+  p =: get(ed-entity(s.scene doc id) "pos")
+  when ed-pos2?(p): vector(id p)
+
+defn ed-move-group(scene doc d pos):
+  starts =: get(d "group")
+  start =: get(starts d.id)
+  if (map?(starts) && start):
+    then:
+      dx =: pos.0 - start.0
+      dy =: pos.1 - start.1
+      reduce: partial(ed-move-one scene d.id dx dy) doc starts
+    else: doc
+
+defn ed-move-one(scene main dx dy doc pair):
+  p =: val(pair)
+  if (key(pair) == main): doc ed-set(scene doc key(pair) "pos" vector((p.0 + dx) (p.1 + dy)))
+
+# A box from the press; "base" is what stays selected (shift adds to it).
+defn ed-box-start(s d):
+  box =: hash-map("box" true "at" d.at "last" get(d "last" d.at) "base" ed-sels(s))
+  s2 =: assoc(s "drag" box)
+  =>: if(get(d "up") ed-box-end(s2 get(d "last" d.at)) s2)
+
+# Let go: select what has its pos in the box (screen px).
+defn ed-box-end(s m):
+  d =: s.drag
+  r =: ed-lay(s).view
+  bb =: ed-box-of(vector(d.at m))
+  rc =: vector(bb.0 bb.1 (bb.2 - bb.0) (bb.3 - bb.1))
+  doc =: ed-doc(s)
+  hits =: if(doc vec(keep(partial(ed-in-box s r rc) ed-entries(s.scene doc))) [])
+  base =: get(d "base" [])
+  ids =: vec(concat(base remove(set(base) hits)))
+  s2 =: assoc(s "drag" nil)
+  =>: if(ed-moved?(d m) ed-select(s2 ids if(seq(hits) last(hits) s.sel)) s2)
+
+defn ed-in-box(s r rc pair):
+  p =: get(second(pair) "pos")
+  q =: ed-pos2?(p) && ed-from-game(s r p)
+  when (q && ed-inside?(rc q.0 q.1)): first(pair)
+
+defn ed-moved?(d m): ed-dist(m d.at) >= ED-MOVE
+
+defn ed-box-marks(s r):
+  d =: s.drag
+  if (get(d "box") && ed-moved?(d d.last)):
+    then:
+      bb =: ed-box-of(vector(d.at d.last))
+      rc =: vector(bb.0 bb.1 (bb.2 - bb.0) (bb.3 - bb.1))
+      =>: vector(hash-map("group" vector(hash-map("rect" rc "color" "#ffd23d18") hash-map("rect" rc "fill" false "line" 1 "color" ED-SEL-COLOR)) "clip" r))
+    else: vector()
+
+# ---- copy, cut, paste, duplicate, delete, select all
+
+# What is copied: the selected entities (with the id each had, for the
+# joints) and the joints between them.
+defn ed-copy-data(s):
+  ids =: set(ed-sels(s))
+  doc =: ed-doc(s)
+  pairs =: filter(\(contains?(ids first(_))) ed-entries(s.scene doc))
+  joints =: filter(\(contains?(ids get(_ "a")) && contains?(ids get(_ "b"))) get(doc "joints" []))
+  =>: hash-map("entities" mapv(\(assoc(second(_) "id" first(_))) pairs) "joints" vec(joints))
+
+# The clipboard text: JSON, which is YAML too, so it can go in a scene file.
+defn ed-json(v):
+  cond:
+    string?(v): pr-str(v)
+    nil?(v): "null"
+    (true?(v) || false?(v)): str(v)
+    number?(v): str(v)
+    map?(v): str("{" clojure::string/join(", " map(\(str(pr-str(str(key(_))) ":" " " ed-json(val(_)))) sort-by(\(str(key(_))) v))) "}")
+    sequential?(v): str("[" clojure::string/join(", " map(ed-json v)) "]")
+    else: pr-str(str(v))
+
+# Clipboard text back to data, when it is what ed-json writes (a JSON map
+# with "entities"); else nil. The JSON is read as EDN: its colons go, its
+# commas are blanks there.
+defn ed-read-clip(text):
+  t =: clojure::string/trim(str(text))
+  if clojure::string/starts-with?(t "{\"entities\""):
+    then:
+      toks =: re-seq(/"(?:[^"\\]|\\.)*"|[^"]+/ t)
+      edn =: apply(str map(ed-unjson toks))
+      v =: try(read-string(edn) catch(Exception e nil))
+      =>: when((map?(v) && vector?(get(v "entities")) && every?(map? get(v "entities"))) v)
+    else: nil
+
+# A JSON token: a string stays, the colons in the rest go and null is nil.
+defn ed-unjson(tok):
+  if (first(tok) == char(34)): tok clojure::string/replace(clojure::string/replace(tok ":" " ") /\bnull\b/ "nil")
+
+defn ed-copy(s):
+  n =: count(ed-sels(s))
+  if (n > 0):
+    then:
+      data =: ed-copy-data(s)
+      text =: ed-json(data)
+      =>: vector(merge(s {"clip" data "clip-text" text "msg" str("copied " n " " if((n == 1) "entity" "entities"))}) vector(input-copy(text)))
+    else: vector(s [])
+
+defn ed-delete-sels(s):
+  ids =: ed-sels(s)
+  doc =: reduce(\(ed-delete(s.scene _1 _2)) ed-doc(s) ids)
+  label =: if((count(ids) == 1) str("Delete " first(ids)) str("Delete " count(ids) " entities"))
+  =>: ed-select(ed-edit(s doc label nil) [] nil)
+
+# Add data's entities (and joints) to the scene. An id in use gets the next
+# number (coin -> coin2); the joints follow. When a copy would land on a
+# thing already there (pasting where it was copied), it goes dx dy over.
+# Returns [doc new-ids moved-data].
+defn ed-paste-into(scene doc data dx dy):
+  ents =: get(data "entities" [])
+  taken =: set(keep(\(get(second(_) "pos")) ed-entries(scene doc)))
+  over? =: some(\(contains?(taken get(_ "pos"))) ents)
+  ents =: if(over? mapv(partial(ed-shift dx dy) ents) ents)
+  res =: reduce(partial(ed-paste-one scene) vector(doc [] {}) ents)
+  ren =: res.2
+  js =: mapv(\(merge(_ {"a" get(ren get(_ "a")) "b" get(ren get(_ "b"))})) filter(\(get(ren get(_ "a")) && get(ren get(_ "b"))) get(data "joints" [])))
+  doc2 =: if(seq(js) assoc(res.0 "joints" vec(concat(get(res.0 "joints" []) js))) res.0)
+  =>: vector(doc2 res.1 assoc(data "entities" ents))
+
+defn ed-shift(dx dy e):
+  p =: get(e "pos")
+  if ed-pos2?(p): assoc(e "pos" vector((p.0 + dx) (p.1 + dy))) e
+
+# One entity in: acc is [doc new-ids {old-id new-id}].
+defn ed-paste-one(scene acc e):
+  old =: get(e "id")
+  used =: set(map(first ed-entries(scene acc.0)))
+  base =: old || get(e "prefab") || "entity"
+  id =: if(contains?(used base) ed-copy-id(scene acc.0 base) base)
+  d =: assoc(acc.0 "entities" conj(ed-ents(acc.0) assoc(e "id" id)))
+  =>: vector(d conj(acc.1 id) if(old assoc(acc.2 old id) acc.2))
+
+# Paste the system clipboard when it holds entities from an editor, else
+# what this editor copied last. Each paste in place goes a step further.
+defn ed-paste(s in):
+  text =: input-paste(in)
+  outside =: when((not(blank?(text)) && (text != get(s "clip-text"))) ed-read-clip(text))
+  data =: outside || get(s "clip")
+  s =: if(outside merge(s {"clip" outside "clip-text" text}) s)
+  if (data && s.hist && seq(get(data "entities"))):
+    then:
+      st =: ed-step(s)
+      res =: ed-paste-into(s.scene ed-doc(s) data st st)
+      n =: count(res.1)
+      s =: ed-edit(s res.0 str("Paste " if((n == 1) first(res.1) str(n " entities"))) nil)
+      =>: assoc(ed-select(s res.1 last(res.1)) "clip" res.2)
+    else: s
+
+# Duplicate: a copy next to them, selected (joints between them come too).
+defn ed-duplicate-sels(s):
+  ids =: ed-sels(s)
+  if seq(ids):
+    then:
+      st =: max(16 ed-step(s))
+      res =: ed-paste-into(s.scene ed-doc(s) ed-copy-data(s) st st)
+      label =: if((count(ids) == 1) str("Duplicate " first(ids)) str("Duplicate " count(ids) " entities"))
+      =>: ed-select(ed-edit(s res.0 label nil) res.1 last(res.1))
+    else: s
+
+# ---- nudge
+
+ED-ARROWS =:: {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}
+
+# How far a paste in place or a duplicate goes: a grid cell, else 16.
+defn ed-step(s): ed-grid(s) || 16
+
+# The arrows move the selection a grid cell with the grid on, else 1 (shift:
+# 10 times as far).
+
+defn ed-nudge(s in):
+  hit =: \(get-in(in ["pressed" _]) || get-in(in ["repeated" _]))
+  dir =: reduce(\(if(hit(key(_2)) mapv(+ _1 val(_2)) _1)) [0 0] ED-ARROWS)
+  ids =: ed-sels(s)
+  big =: if(get-in(in ["keys" "shift"]) 10 1)
+  st =: (ed-grid(s) || 1) * big
+  go =: (dir != [0 0]) && seq(ids) && s.hist
+  s =: if(go ed-nudge-by(s ids vector((dir.0 * st) (dir.1 * st))) s)
+  # Each press is one undo step; holding a key down is one too.
+  =>: if((some(\(get-in(in ["released" _])) keys(ED-ARROWS)) && s.hist) assoc(s "hist" undo-seal(s.hist)) s)
+
+defn ed-nudge-by(s ids delta):
+  doc =: ed-doc(s)
+  move =: \(ed-set-in(s.scene _1 _2 ["pos"] ed-shift(delta.0 delta.1 ed-entity(s.scene _1 _2)).pos))
+  ids =: filter(\(ed-pos2?(get(ed-entity(s.scene doc _) "pos"))) ids)
+  label =: if((count(ids) == 1) str("Move " first(ids)) str("Move " count(ids) " entities"))
+  =>: ed-edit(s reduce(move doc ids) label str("nudge:" clojure::string/join(" " ids)))
+
+# ---- the commands, from ed-commands (main.ys). Returns [s effects].
+
+# The arrows are the selection's while nothing that takes them has the
+# focus: none, or a button or toggle (the toolbar's, after a click). A list,
+# a text or number field, or a menu keeps them.
+defn ed-arrows?(s ui in):
+  kind =: ui-impl-focus-kind(ui)
+  held =: get(in "keys" {})
+  free =: (nil?(kind) || (kind == "button") || (kind == "toggle"))
+  =>: boolean(free && s.hist && (s.mode != "play") && seq(ed-sels(s)) && not(get(held "ctrl") || get(held "alt") || get(held "meta")))
+
+# Then the ui doesn't see them: up and down would move its focus, left and
+# right flip a toggle.
+defn ed-ui-input(s in):
+  if ed-arrows?(s get(s "ui") in):
+    then:
+      ks =: keys(ED-ARROWS)
+      =>: merge(in {"pressed" apply(dissoc get(in "pressed" {}) ks) "repeated" apply(dissoc get(in "repeated" {}) ks)})
+    else: in
+
+defn ed-select-commands(s ui in keys):
+  kind =: ui-impl-focus-kind(ui)
+  edit? =: boolean(s.hist && (s.mode != "play"))
+  s =: if((edit? && get(keys "select-all") && (kind != "text")) ed-select(s ed-ids(s) s.sel) s)
+  c =: if((edit? && (get(keys "copy") || get(keys "cut"))) ed-copy(s) vector(s []))
+  s =: c.0
+  s =: if((edit? && get(keys "cut") && seq(ed-sels(s))) ed-delete-sels(s) s)
+  s =: if((edit? && get(keys "paste")) ed-paste(s in) s)
+  =>: vector(if(ed-arrows?(s ui in) ed-nudge(s in) s) c.1)
+
+# ---- the grid
+
+ED-GRID-DEFAULT =: 8
+
+# The grid size while the grid is on, else nil.
+defn ed-grid(s): when(s.snap get(s "grid" ED-GRID-DEFAULT))
+
+# The grid lines over the view: every cell, or every 2nd, 4th... when cells
+# would be under 8 px; every 8th line brighter.
+defn ed-grid-lines(s r):
+  g =: ed-grid(s)
+  if (g && (g > 0)):
+    then:
+      cell =: abs((ed-from-game(s r vector(g 0)).0 - ed-from-game(s r [0 0]).0))
+      k =: first(filter(\((cell * _) >= 8) iterate(\(_ * 2) 1)))
+      st =: g * k
+      a =: ed-to-game(s r vector(r.0 r.1))
+      b =: ed-to-game(s r vector((r.0 + r.2) (r.1 + r.3)))
+      x0 =: min(a.0 b.0)
+      x1 =: max(a.0 b.0)
+      y0 =: min(a.1 b.1)
+      y1 =: max(a.1 b.1)
+      col =: fn([n] if(zero?(rem(n 8)) "#ffffff26" "#ffffff12"))
+      xs =: take(300 range(int(clojure::math/floor((x0 / st))) (int(clojure::math/ceil((x1 / st))) + 1)))
+      ys =: take(300 range(int(clojure::math/floor((y0 / st))) (int(clojure::math/ceil((y1 / st))) + 1)))
+      vl =: map(fn([n] hash-map("line" vec(concat(ed-from-game(s r vector((n * st) y0)) ed-from-game(s r vector((n * st) y1)))) "color" col((n * k)) "width" 1)) xs)
+      hl =: map(fn([n] hash-map("line" vec(concat(ed-from-game(s r vector(x0 (n * st))) ed-from-game(s r vector(x1 (n * st))))) "color" col((n * k)) "width" 1)) ys)
+      =>: vector(hash-map("group" vec(concat(vl hl)) "clip" r))
+    else: vector()

@@ -9,7 +9,7 @@
 #                                               over its ground plane)
 #   drag an arrow move along x (red), y (green) or z (blue)
 #   drag the ring turn around y (rot)
-# With Snap on, moves go in steps of half a unit and turns in 15 degrees.
+# With Grid on, moves go in steps of half a unit and turns in 15 degrees.
 # In a scene without 3D entities it leaves the view to the editor.
 
 ED-3D-FOV =: 60

@@ -39,11 +39,14 @@ defn ed-toolbar(ui s r):
   ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
   ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not(s.hist && undo-can-undo?(s.hist))})
   ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not(s.hist && undo-can-redo?(s.hist))})
-  ui =: ui-toggle(ui "snap" [(x + 300) y 110 28] "Snap 8" boolean(s.snap))
-  ui =: ui-dropdown(ui "add-what" [(x + 420) y 150 28] ed-add-items(s) get(s "add" 0))
-  ui =: ui-button(ui "add" [(x + 578) y 60 28] "Add" {"disabled" nil?(s.hist)})
+  # The grid: shown, and moves snap to it, while on; its cell size.
+  ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
+  ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")
+  ui =: ui-number(ui "grid-size" [(x + 374) y 64 28] get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
+  ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
+  ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
   # The Tool menu, once there is more than the Select tool (25-tools.ys).
-  =>: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 650) y 130 28] ed-tools() ed-tool-index(s)) ui)
+  =>: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)
@@ -61,7 +64,7 @@ defn ed-left(ui s r):
   ui =: ui-panel(ui "ents-panel" halves.1 title)
   parts =: ui-cut(ui-inset(ui-body(ui "ents-panel") 4) "top" 32)
   ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
-  =>: ui-list(ui "ent-list" parts.1 ids if(s.sel vector(s.sel) []))
+  =>: ui-list(ui "ent-list" parts.1 ids ed-sels(s) {"multi" true})
 
 # ---- the entity filter
 
@@ -339,7 +342,8 @@ defn ed-status(ui s r in):
   game =: if(err str("game error - " first(clojure::string/split-lines(str(err)))) str("game " get(st "status" "starting") ", tick " get(st "tick" 0)))
   game =: ed-fit(if(get(s "no-game") "no game here yet" game) (r.2 * 0.45) to)
   mode =: str("mode " s.mode)
-  scene =: str("scene " (s.scene || "-"))
+  n =: count(ed-sels(s))
+  scene =: str("scene " (s.scene || "-") if((n > 1) str("   " n " selected") ""))
   used =: text-width(game to) + text-width(mode to) + text-width(scene to) + 88
   msg =: ed-fit((s.msg || "") max(40 (r.2 - used)) to)
   =>: ui-status-bar(ui "status" r if(blank?(msg) vector(scene) vector(msg scene)) {"right" vector(game mode)})
