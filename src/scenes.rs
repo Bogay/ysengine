@@ -1,14 +1,17 @@
-//! Scene and prefab files: the game's world as data an editor can write.
+//! Scene, prefab and animation files: the game's world as data an editor can
+//! write.
 //!
-//! `scenes/<name>.yaml` and `prefabs/<name>.yaml` in the game folder are read
-//! with the source, like `data/`, and reach `init` as `env.scenes` and
-//! `env.prefabs` (`{name: data}`, raw: prefabs are not merged in). The engine
-//! never looks inside them, except for the top-level `format:` key: a file
-//! newer than this engine reads is an error that names it (src/version.rs).
-//! The scene prelude module reads the rest.
+//! `scenes/<name>.yaml`, `prefabs/<name>.yaml` and `animations/<name>.yaml`
+//! in the game folder are read with the source, like `data/`, and reach
+//! `init` as `env.scenes`, `env.prefabs` and `env.animations` (`{name: data}`,
+//! raw: prefabs are not merged in). The engine never looks inside them, except
+//! for the top-level `format:` key: a file newer than this engine reads is an
+//! error that names it (src/version.rs). The scene and sprite prelude modules
+//! read the rest.
 //!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
-//! (`{"scenes": {name: data-or-null}, "prefabs": {...}}`, only what changed;
+//! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...}}`,
+//! only what changed;
 //! null is a deleted file). The driver hands it to `scene-edited(s edit)`
 //! before `update`. It is part of the input, so recordings replay it.
 
@@ -18,21 +21,22 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// The two folders, in the order they appear in env and in edits.
-pub const KINDS: [&str; 2] = ["scenes", "prefabs"];
+/// The folders, in the order they appear in env and in edits.
+pub const KINDS: [&str; 3] = ["scenes", "prefabs", "animations"];
 
-/// `{"scenes": {...}, "prefabs": {...}}` as read from a game folder.
+/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}}` as read from a
+/// game folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}}))
     }
 }
 
 impl Scenes {
-    /// Read both folders. A missing folder is empty; a bad file is an error
+    /// Read the folders. A missing folder is empty; a bad file is an error
     /// that names it, which the game shows like a YS error.
     pub fn read(game_dir: &Path) -> Result<Scenes> {
         let mut out = Map::new();
@@ -80,8 +84,16 @@ impl Scenes {
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
+    /// An empty animations/ is left out, so games without one hash as they
+    /// did before animation files existed (older recordings still match).
     pub fn hash(&self) -> String {
-        let digest = Sha256::digest(self.0.to_string().as_bytes());
+        let mut v = self.0.clone();
+        if let Some(m) = v.as_object_mut() {
+            if m.get("animations").and_then(Value::as_object).is_some_and(Map::is_empty) {
+                m.remove("animations");
+            }
+        }
+        let digest = Sha256::digest(v.to_string().as_bytes());
         digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
     }
 
@@ -101,7 +113,7 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
     }
 }
 
-/// Modification times and sizes of every file in both folders: a cheap way
+/// Modification times and sizes of every file in the folders: a cheap way
 /// to notice a change without reading the files.
 pub fn stamp(game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
     let mut out = Vec::new();
@@ -202,6 +214,30 @@ mod tests {
     }
 
     #[test]
+    fn reads_animation_clips_as_they_are() {
+        let g = tmp("anims");
+        fs::create_dir_all(g.join("animations")).unwrap();
+        fs::write(g.join("animations/run.yaml"), "sheet: hero\nframes: [run-1, run-2]\nfps: 8\n").unwrap();
+        // Keys the sprite module doesn't know (a timeline clip's tracks) pass through.
+        fs::write(g.join("animations/door.yaml"), "length: 1\ntracks: {pos: [[0, [0, 0]]]}\n").unwrap();
+        let s = Scenes::read(&g).unwrap();
+        assert_eq!(s.0["animations"]["run"], json!({"sheet": "hero", "frames": ["run-1", "run-2"], "fps": 8}));
+        assert_eq!(s.0["animations"]["door"]["tracks"]["pos"], json!([[0, [0, 0]]]));
+        assert!(!s.is_empty());
+        let mut b = s.clone();
+        b.0["animations"]["run"]["fps"] = json!(12);
+        assert_eq!(s.diff(&b).unwrap()["animations"], json!({"run": b.0["animations"]["run"].clone()}));
+        // An empty animations/ hashes as before it existed.
+        let old = Scenes(json!({"scenes": {}, "prefabs": {}}));
+        assert_eq!(Scenes::default().hash(), old.hash());
+        assert_ne!(s.hash(), old.hash());
+        // Clip files follow the scene `format:` rule.
+        fs::write(g.join("animations/new.yaml"), "format: 2\nframes: [a]\n").unwrap();
+        let err = Scenes::read(&g).unwrap_err().to_string();
+        assert!(err.contains("animations/new.yaml") && err.contains("format 2"), "{err}");
+    }
+
+    #[test]
     fn missing_folders_are_empty_and_bad_files_name_themselves() {
         let g = tmp("bad");
         assert_eq!(Scenes::read(&g).unwrap(), Scenes::default());
@@ -228,10 +264,10 @@ mod tests {
         let b = Scenes(json!({"scenes": {"one": {"n": 1}, "two": {"n": 3}, "three": {}}, "prefabs": {}}));
         assert_eq!(a.diff(&a), None);
         let d = a.diff(&b).unwrap();
-        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}}));
+        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}, "animations": {}}));
         let mut m = d.clone();
         merge_edits(&mut m, json!({"scenes": {"two": null}, "prefabs": {"q": {}}}));
-        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}}));
+        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}}));
         assert_ne!(a.hash(), b.hash());
         assert_eq!(a.hash(), a.clone().hash());
     }

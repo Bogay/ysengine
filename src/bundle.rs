@@ -130,8 +130,12 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
          With no arguments it runs the game in game/. Saves go to game/saves/.\n\n\
          The YAMLScript runtime is in lib/{lib_name}; keep it next to the binary.\n\
          {exe_name} run game --record FILE records a session, and\n\
-         {exe_name} replay game FILE plays one back.\n"
+         {exe_name} replay game FILE plays one back.\n\n\
+         GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
     );
+    sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::NOTICES.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -217,7 +221,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
-    // scenes/ and prefabs/ go the same way, already parsed, as one scenes.json.
+    // scenes/, prefabs/ and animations/ go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
         sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
     }
@@ -236,8 +240,12 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
          To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
          Chrome and Edge 137+ need nothing else. Other browsers need the page served\n\
          with the headers in _headers (Netlify and Cloudflare Pages apply that file).\n\
-         The first load downloads the YAMLScript runtime, ys-gz.wasm (about 9 MB).\n"
+         The first load downloads the YAMLScript runtime, ys-gz.wasm (about 9 MB).\n\n\
+         GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
     );
+    sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::WEB_NOTICES.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 

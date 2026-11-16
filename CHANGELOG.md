@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Animation clip files:** `animations/<name>.yaml` (frames, fps or durations, loop,
+  optional sheet; `format:` as for scenes) reach `init` as `env.animations`, live-reload
+  while `run` is going, and ship in bundles and the browser. A scene look
+  `{sprite: hero, anim: run}` plays a clip by name; `scene-animate(s dt)` steps it and
+  returns `[s events]` with an `end` event when a non-looping clip finishes;
+  `scene-anim-play` switches clips. New sprite helpers `anim-clip` and `anim-check`.
+  Code-defined animation maps work as before.
+
 ## 0.1.0
 
 The first versioned release. Everything below was already in the engine before version

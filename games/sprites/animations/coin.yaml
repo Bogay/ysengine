@@ -1,0 +1,4 @@
+# A spinning coin: frame times can differ with durations (seconds each).
+sheet: sheet
+frames: [coin-1, coin-2, coin-3, coin-4, coin-3, coin-2]
+durations: [0.25, 0.1, 0.1, 0.1, 0.1, 0.1]

@@ -53,6 +53,7 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
 | `gay-engine bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline.json`; exits non-zero on a slowdown. `scripts/perf.sh` builds and runs it. See [docs/performance.md](docs/performance.md#regression-check). |
+| `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 A YS error pauses the game and shows an error overlay until the file is fixed.
@@ -134,6 +135,26 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
   it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
   Without the renderer, other games draw with Canvas 2D.
+
+Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
+(see [Third-party notices](#third-party-notices)).
+
+### When something goes wrong
+
+- **A YS error** pauses the game with the error on screen, and fixing the code (or the
+  scene file) and saving picks it up again. In a desktop bundle, which players run, the
+  screen speaks to the player instead ("THE GAME STOPPED", Esc quits) and the error goes
+  to `crash.log` next to the binary. The web player page shows a crash screen with
+  **Save crash log**.
+- **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash
+  screen, and `crash.log` (message, place, backtrace, engine and OS) goes next to a
+  bundle's binary, else in the game's folder (for `edit`, the folder being edited), or
+  the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
+  to try it. Errors before the game runs, like no display or no usable GPU, say what to
+  do and are logged the same way.
+- **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
+  error instead (they would close the editor or a host too); quit with `{"quit" true}`.
+- **An endless loop in `update`** freezes the window: there is no watchdog yet.
 
 ## Sample games
 
@@ -268,11 +289,13 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 ### Scene files
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
-each scene and `prefabs/<name>.yaml` for shared entity defaults (`.yml` works
-too). They are plain YAML, not YAMLScript, so a scene editor can write them.
-`init` gets them as `env.scenes` and `env.prefabs`, as written (prefabs are not
+each scene, `prefabs/<name>.yaml` for shared entity defaults and
+`animations/<name>.yaml` for animation clips (`.yml` works too). They are plain
+YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
+`env.scenes`, `env.prefabs` and `env.animations`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md) prelude module reads them, and
+the [scene](docs/prelude/scene.md) and [sprite](docs/prelude/sprite.md)
+prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -283,11 +306,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene or prefab file applies it to the running
-game without a restart. The next update's input carries what changed:
+While `run` is going, saving a scene, prefab or clip file applies it to the
+running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. Before
@@ -467,7 +490,8 @@ optional `pivot`. Draw one with `region:`:
 - The desktop engine reads changed PNG and atlas files again when `main.ys`
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
-  over regions. `games/sprites` shows all of this.
+  over regions, written in code or kept as clip files (`animations/<name>.yaml`)
+  that scene entities can play from their `look`. `games/sprites` shows all of this.
 - The scene editor's Assets tool slices a sheet into regions and sets their
   pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
   as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
@@ -758,3 +782,35 @@ The engine reads the state back only when it needs it (`shot --state`).
 - A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
   in a Web Worker, with an editor, hot reload, a REPL and the engine's wgpu renderer
   on WebGPU or WebGL2 (see `web/README.md`). ys.wasm is still a 9 MB download.
+
+## License
+
+GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`gay-engine`,
+`web/physics`, `web/render`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
+
+Third-party code keeps its own license:
+
+- `libys` and `ys.wasm` (YAMLScript) are MIT. They are downloaded by `scripts/get-libys.sh` and
+  `scripts/get-ys-wasm.sh`, not committed.
+- `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
+- Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
+  except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
+  file-level copyleft: it does not affect this crate's license, but a shipped binary must say
+  where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
+  which asks for their notices to travel with binaries.
+
+### Third-party notices
+
+The engine carries its own notices. At build time `build/notices.rs` reads `cargo metadata`
+(offline, for the target and features being built) and lists every crate in the binary with its
+license and the license files the crate ships, each text printed once. Crates that ship no
+license file get the standard text from `licenses/`. The list also covers libys and the editor's
+fonts. A second list covers a web export: the `web/render` and `web/physics` wasm crates,
+`ys.wasm` and js-yaml.
+
+- `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
+  and `--self` GAY Engine's own license.
+- `gay-engine bundle` puts `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` in every bundle,
+  desktop or web.
+
+A game's own assets (fonts, images, sounds) are the game author's to credit.

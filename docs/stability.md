@@ -62,13 +62,10 @@ version, so a file can stay readable across many engine releases.
 
 | Files | Format now | Where the number is |
 |---|---|---|
-| `scenes/*.yaml`, `prefabs/*.yaml` | 1 | an optional top-level `format:` key |
+| `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml` | 1 | an optional top-level `format:` key |
 | recordings (`run --record`, read by `replay` and `shot`) | 1 | `"format"` in the header line |
 | save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
 | `data/*.json` | the game's own | the engine doesn't look inside |
-
-Animation clips (`animations/<name>.yaml`, on the roadmap) will be a YAML data file like
-scenes, with the same `format:` key and rules.
 
 The rules:
 
