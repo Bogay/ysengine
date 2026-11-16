@@ -74,9 +74,13 @@ defn ed-ruler-panel(ui s r): ...           # the right panel
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay-engine test editor ruler`.
 
+A plugin's own assets don't load yet: images and sounds still go in the
+game's `assets/` folder.
+
 ## Native plugins
 
-Plugins can't add native code yet: a new effect, input field, asset type or
+Plugins can't add native code yet (tracked in
+[#101](https://github.com/Bogay/ysengine/issues/101)): a new effect, input field, asset type or
 Rust library still goes into the engine itself, once in Rust
 (`src/main.rs`, `src/game.rs`) and once in JavaScript (`web/engine.js`), the
 way physics does with one Rust crate built natively and to wasm.
