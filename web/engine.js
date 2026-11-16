@@ -9,7 +9,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { MemoryFolder, ServerFolder } from './fs.js';
+import { MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { toJson, toYaml } from './yaml-out.js';
 
 const KEY_NAMES = {
@@ -167,6 +167,9 @@ export class Game {
     this.picks = [];          // the last update's pick effects, answered in the next input
     this.fsRequests = [];     // the last update's (or init's) fs effects, answered in the next input
     this.folder = folder;     // where fs effects work (see fs.js); found on first use
+    this.watches = new Watches(); // fs watch requests (see fs.js)
+    this.fsEvents = {};       // watched files that changed, for the next input.fs
+    this.lastWatchPoll = 0;
   }
 
   async init() {
@@ -369,6 +372,8 @@ export class Game {
       this.config['tick-rate'] = this.configRate;
     }
     this.fsRequests = [];
+    this.fsEvents = {};
+    this.watches.clear();
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -714,18 +719,41 @@ export class Game {
    *  for them, so the answer comes with the very next input, as on the
    *  desktop. */
   async answerFs(input) {
-    if (!this.fsRequests.length) return;
+    const events = this.fsEvents;
+    if (!this.fsRequests.length && !Object.keys(events).length) return;
     const reqs = this.fsRequests;
     this.fsRequests = [];
+    this.fsEvents = {};
     try {
-      input.fs = await (await this.getFolder()).answer(reqs);
+      input.fs = await (await this.getFolder()).answer(reqs, this.watches);
     } catch (e) {
       input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
     }
+    // A change wins over the watch's own "ok" in the same input.
+    Object.assign(input.fs, events);
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
     const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
       && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    if (code && this.hosts.used) this.hosts.sourcesChanged();
+  }
+
+  /** Look at the watched files (about once a second): changes wait for
+   *  the next input, and wake a turn-based game. Code changed from outside
+   *  hot reloads hosted games too. */
+  async pollWatches() {
+    const now = performance.now();
+    if (!this.watches.size || now - this.lastWatchPoll < 1000) return;
+    this.lastWatchPoll = now;
+    let events = null;
+    try {
+      events = await this.watches.poll(await this.getFolder());
+    } catch (e) {
+      this.log(`fs: watch: ${e.message ?? e}`);
+    }
+    if (!events) return;
+    Object.assign(this.fsEvents, events);
+    const code = Object.values(events).some((ev) => ev.changed.some((p) => /\.ys$/.test(p)));
     if (code && this.hosts.used) this.hosts.sourcesChanged();
   }
 
@@ -1113,10 +1141,12 @@ export class Game {
       const period = rate > 0 ? 1000 / rate : 16;
       const now = performance.now();
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
+      if (this.watches.size) await this.exclusive(() => this.pollWatches());
+      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length;
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || this.fsRequests.length || (this.hosts.used && this.hosts.answered()))) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()))) {
         await this.exclusive(() => this.update(0));
         this.render();
       } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {

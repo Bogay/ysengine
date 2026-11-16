@@ -1,0 +1,42 @@
+// node web/fs-watch.test.mjs: fs watch requests in the browser (web/fs.js
+// Watches), as src/files.rs's watches_report_outside_changes_only test does
+// them on the desktop.
+import { MemoryFolder, Watches } from './fs.js';
+
+let failed = 0;
+const check = (what, got, want) => {
+  if (JSON.stringify(got) === JSON.stringify(want)) return;
+  failed++;
+  console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
+};
+
+const folder = new MemoryFolder({ 'scenes/a.yaml': 'n: 1\n', 'main.ys': '!ys-0\n' });
+const w = new Watches();
+check('watch answers ok', await folder.answer([{ fs: 'watch', id: 'disk', paths: ['scenes', 'main.ys', 'prefabs'] }], w), { disk: { ok: true } });
+check('nothing changed yet', await w.poll(folder), null);
+
+// Someone else edits a scene (same size), adds one, and a folder appears.
+await folder.write(['scenes', 'a.yaml'], 'n: 2\n');
+await folder.write(['scenes', 'b.yaml'], 'n: 3\n');
+await folder.write(['prefabs', 'coin.yaml'], 'id: coin\n');
+check('outside changes', await w.poll(folder), { disk: { changed: ['prefabs/coin.yaml', 'scenes/a.yaml', 'scenes/b.yaml'] } });
+check('reported once', await w.poll(folder), null);
+
+// The game's own writes, renames and deletes are not reported.
+await folder.answer([
+  { fs: 'write', id: 'w', path: 'scenes/a.yaml', text: 'n: 333\n' },
+  { fs: 'rename', id: 'r', path: 'scenes/b.yaml', to: 'scenes/c.yaml' },
+  { fs: 'delete', id: 'd', path: 'prefabs/coin.yaml' },
+], w);
+check('own writes', await w.poll(folder), null);
+
+await folder.remove(['main.ys']);
+check('a removed file', await w.poll(folder), { disk: { changed: ['main.ys'] } });
+
+await folder.answer([{ fs: 'watch', id: 'disk', paths: [] }], w);
+await folder.write(['main.ys'], 'x');
+check('no paths stop it', [w.size, await w.poll(folder)], [0, null]);
+check('without watches, a watch fails', Object.keys((await folder.answer([{ fs: 'watch', id: 'x', paths: [] }])).x), ['error']);
+
+console.log(failed ? `${failed} failed` : 'ok');
+process.exit(failed ? 1 : 0);

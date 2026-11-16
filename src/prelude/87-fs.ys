@@ -45,6 +45,17 @@ defn fs-delete(id path): hash-map("fs" "delete" "id" id "path" path)
 # Make a folder (and its parents); fine if it is there already.
 defn fs-mkdir(id path): hash-map("fs" "mkdir" "id" id "path" path)
 
+# Watch files that something else may change (another program, an agent,
+# git): paths are files, or folders whose files are watched. When one is
+# added, changed or removed, an input brings it under this id (fs-changed),
+# also waking a turn-based game. The game's own writes don't count. A new
+# watch with the same id replaces it; no paths stop it.
+#   fx(s fs-watch("disk" ["scenes" "main.ys"]))
+defn fs-watch(id paths): hash-map("fs" "watch" "id" id "paths" vec(paths))
+
+# The paths a watch saw change in this input, or nil.
+defn fs-changed(in id): get(fs-answer(in id) "changed")
+
 # The answer to the request with this id, or nil when this input answers
 # no such request.
 defn fs-answer(in id): get-in(in ["fs" id])

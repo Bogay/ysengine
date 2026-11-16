@@ -277,3 +277,18 @@ defn ed-code-error-edits(st ui):
     not(some(\(_ == get(at "file")) get(st "files" []))): vector(assoc(st "msg" str(get(at "file") " is not one of the game's files")) [])
     ed-code-dirty?(st): ed-code-open(st get(at "file"))
     else: ed-code-open(assoc(st "goto-after" at) get(at "file"))
+
+# A watched file changed (21-disk.ys). The src/ list is asked for again.
+# The shown file reloads when it has no changes here (with the tool off,
+# the tool just starts afresh next time); with changes, it says so.
+# Returns [s fx].
+defn ed-code-on-disk(s in):
+  changed =: fs-changed(in "disk") || []
+  st =: get-in(s ["tools" "code"] {})
+  f =: get(st "file")
+  st =: if(some(\(clojure::string/starts-with?(_ "src/")) changed) dissoc(st "listed") st)
+  cond:
+    not(f && some(\(_ == f) changed)): vector(assoc-in(s ["tools" "code"] st) [])
+    ed-code-dirty?(st): vector(assoc-in(s ["tools" "code"] assoc(st "msg" str(f " changed on disk - Save writes yours over it"))) [])
+    (get(s "tool") != "code"): vector(assoc-in(s ["tools" "code"] {}) [])
+    else: vector(assoc-in(s ["tools" "code"] merge(st {"opening" f "msg" str(f " changed on disk - reloaded")})) vector(fs-read("code-open" f "text")))

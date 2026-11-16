@@ -121,7 +121,7 @@ defn ed-on-created(s in):
     fs-ok?(in "new-main"):
       s =: merge(s {"creating" nil "no-game" false "msg" "made main.ys - edit the level, or its code in the Code tool"})
       s =: assoc-in(s ["tools" "code"] {})
-      s =: if(s.hist assoc(s "hist" undo-mark-saved(s.hist)) s)
+      s =: if(s.hist merge(s {"hist" undo-mark-saved(s.hist) "disk" ed-doc(s)}) s)
       =>: vector(s vector(fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".")))
     else: vector(s [])
 
@@ -233,6 +233,8 @@ defn ed-scene-commands(s ui in):
       r =: ed-save(s)
       =>: vector(assoc(r.0 "after-save" op) r.1)
     ((kind == "switch") && ui-clicked?(ui "scene-discard")): ed-switch-to(s op)
+    ((kind == "conflict") && ui-clicked?(ui "scene-mine")): vector(merge(s {"scene-op" nil "msg" "kept your changes - Save writes them"}) [])
+    ((kind == "conflict") && ui-clicked?(ui "scene-disk")): vector(ed-use-disk(s op) [])
     else: vector(s [])
 
 # Saved before a switch: now open the other scene.
@@ -273,6 +275,10 @@ defn ed-scene-row(ui s r):
       ui =: ui-label(ui str("Delete " ed-scene-clip(s.scene 10) "?") x (y + 5) {"size" 14})
       ui =: ui-button(ui "scene-yes" [((x + w) - 104) y 52 26] "Delete" {"size" 14})
       ui-button: ui "scene-cancel" [((x + w) - 48) y 48 26] "Keep" {"size" 14}
+    (kind == "conflict"):
+      ui =: ui-label(ui "Disk changed too" x (y + 5) {"size" 13})
+      ui =: ui-button(ui "scene-mine" [((x + w) - 100) y 48 26] "Mine" {"size" 14})
+      ui-button: ui "scene-disk" [((x + w) - 48) y 48 26] "Disk" {"size" 14}
     (kind == "switch"):
       bw =: (w - 8) / 3
       ui =: ui-button(ui "scene-save" [x y bw 26] "Save" {"size" 14})

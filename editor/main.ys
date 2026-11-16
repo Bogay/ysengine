@@ -6,7 +6,9 @@
 # scene files are read and written with fs effects (87-fs.ys); the panels
 # are the ui kit. The code is split over src/*.ys:
 #   10-doc     pure edits on the scene data
+#   15-merge   three-way merge of scene data
 #   20-files   scene list, open, save, prefabs, the hosted game
+#   21-disk    files changed elsewhere: watch, reload, merge, safe saves
 #   22-scenes  a starter game for an empty folder; new, rename and delete
 #              scenes
 #   25-tools   tools: the hooks a tool (50-*.ys and on) may define
@@ -69,7 +71,7 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME "."))
+    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".") ed-watch())
     else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
@@ -263,7 +265,10 @@ defn update(s in):
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
   a =: ed-answers(s in)
   b =: ed-scene-answers(a.0 in)
-  s =: ed-live-take(ed-on-pick(b.0 in) in)
+  # Files changed elsewhere (21-disk.ys).
+  d =: ed-disk-answers(b.0 in)
+  e =: ed-code-on-disk(d.0 in)
+  s =: ed-live-take(ed-on-pick(ed-assets-follow-disk(e.0 get(s "prefabs" {})) in) in)
   q =: ed-close-input(s in)
   s =: q.0
   lay =: ed-lay(s)
@@ -288,7 +293,7 @@ defn update(s in):
   k =: ed-ask-close(s)
   live =: ed-live-poll(k.0 ui in)
   s =: live.0
-  apply fx: s vec(concat(a.1 b.1 q.1 c.1 v.1 x.1 k.1 live.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  apply fx: s vec(concat(a.1 b.1 d.1 e.1 q.1 c.1 v.1 x.1 k.1 live.1 ed-sync(s before) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 # ---- unsaved work and closing the window
 

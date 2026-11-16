@@ -8,6 +8,12 @@
 //! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
+//! - `watch` `paths` [p ...] → `{"ok" true}`; from then on, when a file in
+//!   those paths (a file, or the files directly in a folder) is added,
+//!   changed or removed by something else, an input brings
+//!   `{"changed" [path ...]}` under the watch's id (see `poll_watches`).
+//!   The game's own writes are not reported. A new watch with the same id
+//!   replaces it; `paths` [] stops it.
 //! - any failure → `{"error" "message"}`
 //!
 //! Paths are relative and `/`-separated, with no `..`, inside the root: the
@@ -21,7 +27,9 @@
 
 use crate::yaml_out;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -35,7 +43,20 @@ pub enum Access {
 pub struct Files {
     pub root: PathBuf,
     pub access: Access,
+    /// The `watch` requests in force (see `poll_watches`).
+    watches: Vec<Watch>,
 }
+
+/// One `watch` request: its paths and what their files looked like.
+#[derive(Debug, Clone)]
+struct Watch {
+    id: String,
+    paths: Vec<String>,
+    stamp: Stamp,
+}
+
+/// Each watched file's modification time and size, by its path.
+type Stamp = BTreeMap<String, (Option<SystemTime>, u64)>;
 
 /// Is this effect an `fs` request?
 pub fn is_effect(e: &Value) -> bool {
@@ -78,21 +99,122 @@ pub fn parse_path(p: &str) -> Result<Vec<&str>, String> {
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access }
+        Files { root: root.to_path_buf(), access, watches: Vec::new() }
     }
 
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
     /// request with the same id wins, as they run in order.
-    pub fn answer(&self, requests: &[Value]) -> Value {
+    pub fn answer(&mut self, requests: &[Value]) -> Value {
         let mut out = Map::new();
+        let mut wrote = Vec::new();
         for r in requests {
-            let a = match self.run(r) {
-                Ok(v) => v,
-                Err(e) => json!({ "error": e }),
+            let a = match r.get("fs").and_then(Value::as_str) {
+                Some("watch") => self.watch(r),
+                _ => self.run(r),
             };
+            if a.is_ok() {
+                wrote.extend(written_paths(r));
+            }
+            let a = a.unwrap_or_else(|e| json!({ "error": e }));
             out.insert(request_id(r), a);
         }
+        if !wrote.is_empty() {
+            self.restamp(&wrote);
+        }
         Value::Object(out)
+    }
+
+    /// Start (or replace, or with no paths stop) a watch.
+    fn watch(&mut self, r: &Value) -> Result<Value, String> {
+        let id = request_id(r);
+        let paths: Vec<String> = match r.get("paths") {
+            Some(Value::Array(a)) => a.iter().map(|p| p.as_str().map(str::to_string).ok_or("watch: paths are strings")).collect::<Result<_, _>>()?,
+            None | Some(Value::Null) => r.get("path").and_then(Value::as_str).map(|p| vec![p.to_string()]).unwrap_or_default(),
+            Some(other) => return Err(format!("watch: paths must be a list, got {other}")),
+        };
+        for p in &paths {
+            self.resolve(p)?;
+        }
+        self.watches.retain(|w| w.id != id);
+        if !paths.is_empty() {
+            let stamp = self.stamp(&paths);
+            self.watches.push(Watch { id, paths, stamp });
+        }
+        Ok(json!({ "ok": true }))
+    }
+
+    /// The files under these paths: a path that is a file, or the files
+    /// directly in a path that is a folder. Missing paths have none.
+    fn stamp(&self, paths: &[String]) -> Stamp {
+        let mut out = Stamp::new();
+        for p in paths {
+            let Ok(at) = self.resolve(p) else { continue };
+            let Ok(meta) = std::fs::metadata(&at) else { continue };
+            if meta.is_file() {
+                out.insert(p.clone(), (meta.modified().ok(), meta.len()));
+                continue;
+            }
+            let Ok(dir) = std::fs::read_dir(&at) else { continue };
+            for e in dir.flatten() {
+                let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
+                // Our own temp files (write_atomic) come and go.
+                if name.starts_with('.') && name.ends_with(".tmp") {
+                    continue;
+                }
+                let Ok(m) = std::fs::metadata(e.path()) else { continue };
+                if m.is_file() {
+                    let key = if p.is_empty() || p == "." { name } else { format!("{}/{name}", p.trim_end_matches('/')) };
+                    out.insert(key, (m.modified().ok(), m.len()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The game wrote these paths: take their new state as seen, so the
+    /// watches don't report the game's own writes.
+    fn restamp(&mut self, wrote: &[String]) {
+        let fresh: Vec<Stamp> = self.watches.iter().map(|w| self.stamp(&w.paths)).collect();
+        for (w, now) in self.watches.iter_mut().zip(fresh) {
+            for p in wrote {
+                match now.get(p) {
+                    Some(v) => {
+                        w.stamp.insert(p.clone(), *v);
+                    }
+                    None => {
+                        w.stamp.remove(p);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Look at the watched files again: `{id: {"changed" [path ...]}}` for
+    /// each watch whose files changed since the last look, else None.
+    /// Read-only files (replay, shot, test) never report: their inputs
+    /// already hold what happened.
+    pub fn poll_watches(&mut self) -> Option<Map<String, Value>> {
+        if self.access == Access::Read || self.watches.is_empty() {
+            return None;
+        }
+        let mut out = Map::new();
+        let fresh: Vec<Stamp> = self.watches.iter().map(|w| self.stamp(&w.paths)).collect();
+        for (w, now) in self.watches.iter_mut().zip(fresh) {
+            if now == w.stamp {
+                continue;
+            }
+            let mut changed: Vec<String> = now.iter().filter(|(k, v)| w.stamp.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
+            changed.extend(w.stamp.keys().filter(|k| !now.contains_key(*k)).cloned());
+            changed.sort();
+            w.stamp = now;
+            out.insert(w.id.clone(), json!({ "changed": changed }));
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    /// Forget every watch (the game started again).
+    pub fn clear_watches(&mut self) {
+        self.watches.clear();
     }
 
     /// Where a path is on disk. Refuses paths that leave the root, also
@@ -229,8 +351,19 @@ impl Files {
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
-            other => Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir)")),
+            other => Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch)")),
         }
+    }
+}
+
+/// The paths a successful request changed: a write's, a rename's two, a
+/// delete's.
+fn written_paths(r: &Value) -> Vec<String> {
+    let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
+    match r.get("fs").and_then(Value::as_str) {
+        Some("write" | "delete") => s("path").into_iter().collect(),
+        Some("rename") => s("path").into_iter().chain(s("to")).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -266,7 +399,7 @@ mod tests {
         d
     }
 
-    fn ask(f: &Files, reqs: Value) -> Value {
+    fn ask(f: &mut Files, reqs: Value) -> Value {
         f.answer(reqs.as_array().unwrap())
     }
 
@@ -284,8 +417,8 @@ mod tests {
     #[test]
     fn list_read_write_rename_delete() {
         let root = tmp("ops");
-        let f = Files::new(&root, Access::Write);
-        let a = ask(&f, json!([
+        let mut f = Files::new(&root, Access::Write);
+        let a = ask(&mut f, json!([
             {"fs": "write", "id": "w", "path": "scenes/one.yaml", "yaml": {"id": "x", "pos": [1.0, 2.5]}},
             {"fs": "write", "id": "t", "path": "notes.txt", "text": "hi"},
             {"fs": "write", "id": "j", "path": "d.json", "json": {"b": 1, "a": [true]}},
@@ -294,7 +427,7 @@ mod tests {
         assert_eq!(a, json!({"w": {"ok": true}, "t": {"ok": true}, "j": {"ok": true}, "m": {"ok": true}}));
         assert_eq!(std::fs::read_to_string(root.join("scenes/one.yaml")).unwrap(), "id: x\npos: [1, 2.5]\n");
         assert_eq!(std::fs::read_to_string(root.join("d.json")).unwrap(), "{\n  \"a\": [\n    true\n  ],\n  \"b\": 1\n}\n");
-        let a = ask(&f, json!([
+        let a = ask(&mut f, json!([
             {"fs": "list", "id": "root"},
             {"fs": "read", "id": "y", "path": "scenes/one.yaml", "as": "yaml"},
             {"fs": "read", "id": "t", "path": "notes.txt"},
@@ -311,7 +444,7 @@ mod tests {
         assert_eq!(a["t"], json!({"text": "hi"}));
         assert_eq!(a["j"], json!({"data": {"a": [true], "b": 1}}));
         assert_eq!(a["gone"], json!({"error": "read nope.txt: not found"}));
-        let a = ask(&f, json!([
+        let a = ask(&mut f, json!([
             {"fs": "rename", "id": "r", "path": "notes.txt", "to": "old/notes.txt"},
             {"fs": "rename", "id": "clash", "path": "d.json", "to": "scenes/one.yaml"},
             {"fs": "delete", "id": "full", "path": "empty"},
@@ -336,8 +469,8 @@ mod tests {
     fn bad_requests_and_read_only_say_why() {
         let root = tmp("bad");
         std::fs::write(root.join("bad.yaml"), "a: [1").unwrap();
-        let f = Files::new(&root, Access::Read);
-        let a = ask(&f, json!([
+        let mut f = Files::new(&root, Access::Read);
+        let a = ask(&mut f, json!([
             {"fs": "write", "id": "w", "path": "x.txt", "text": "no"},
             {"fs": "read", "id": "esc", "path": "../x"},
             {"fs": "read", "id": "yaml", "path": "bad.yaml", "as": "yaml"},
@@ -360,8 +493,8 @@ mod tests {
         let outside = tmp("outside");
         std::fs::write(outside.join("secret.txt"), "x").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("out")).unwrap();
-        let f = Files::new(&root, Access::Write);
-        let a = ask(&f, json!([
+        let mut f = Files::new(&root, Access::Write);
+        let a = ask(&mut f, json!([
             {"fs": "read", "id": "r", "path": "out/secret.txt"},
             {"fs": "write", "id": "w", "path": "out/new.txt", "text": "x"},
         ]));
@@ -370,5 +503,45 @@ mod tests {
         assert!(!outside.join("new.txt").exists());
         std::fs::remove_dir_all(&root).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn watches_report_outside_changes_only() {
+        let root = tmp("watch");
+        std::fs::create_dir_all(root.join("scenes")).unwrap();
+        std::fs::write(root.join("scenes/a.yaml"), "n: 1\n").unwrap();
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        let mut f = Files::new(&root, Access::Write);
+        let a = ask(&mut f, json!([{"fs": "watch", "id": "disk", "paths": ["scenes", "main.ys", "prefabs"]}]));
+        assert_eq!(a, json!({"disk": {"ok": true}}));
+        assert_eq!(f.poll_watches(), None, "nothing changed yet");
+        // Someone else edits a scene, adds one, and writes a folder that
+        // didn't exist when the watch started.
+        std::fs::write(root.join("scenes/a.yaml"), "n: 22\n").unwrap();
+        std::fs::write(root.join("scenes/b.yaml"), "n: 3\n").unwrap();
+        std::fs::create_dir_all(root.join("prefabs")).unwrap();
+        std::fs::write(root.join("prefabs/coin.yaml"), "id: coin\n").unwrap();
+        let got = f.poll_watches().unwrap();
+        assert_eq!(Value::Object(got), json!({"disk": {"changed": ["prefabs/coin.yaml", "scenes/a.yaml", "scenes/b.yaml"]}}));
+        assert_eq!(f.poll_watches(), None, "reported once");
+        // The game's own writes, renames and deletes are not reported.
+        ask(&mut f, json!([
+            {"fs": "write", "id": "w", "path": "scenes/a.yaml", "yaml": {"n": 333}},
+            {"fs": "rename", "id": "r", "path": "scenes/b.yaml", "to": "scenes/c.yaml"},
+            {"fs": "delete", "id": "d", "path": "prefabs/coin.yaml"},
+        ]));
+        assert_eq!(f.poll_watches(), None, "own writes");
+        std::fs::remove_file(root.join("main.ys")).unwrap();
+        assert_eq!(Value::Object(f.poll_watches().unwrap()), json!({"disk": {"changed": ["main.ys"]}}));
+        // No paths: the watch stops.
+        ask(&mut f, json!([{"fs": "watch", "id": "disk", "paths": []}]));
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        assert_eq!(f.poll_watches(), None);
+        // Read-only files (replays) never poll.
+        let mut ro = Files::new(&root, Access::Read);
+        ask(&mut ro, json!([{"fs": "watch", "id": "disk", "paths": ["scenes"]}]));
+        std::fs::write(root.join("scenes/a.yaml"), "n: 4444\n").unwrap();
+        assert_eq!(ro.poll_watches(), None);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

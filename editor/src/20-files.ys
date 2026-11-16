@@ -22,10 +22,11 @@ defn ed-scene-path(s name):
 
 defn ed-doc(s): if(s.hist undo-doc(s.hist) nil)
 
-# Start editing a scene: a fresh history, nothing selected.
+# Start editing a scene: a fresh history, nothing selected. doc is the
+# file's (s.disk, 21-disk.ys), or nil for a scene not on disk yet.
 defn ed-start-scene(s name doc):
   d =: if(map?(doc) doc {"entities" []})
-  =>: merge(s {"scene" name "hist" undo-new(d) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
+  =>: merge(s {"scene" name "hist" undo-new(d) "disk" if(map?(doc) doc nil) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
 
 defn ed-open-scene(s name):
   vector: assoc(s "loading" name "msg" str("opening " name)) vector(fs-read("open" ed-scene-path(s name)))
@@ -65,7 +66,7 @@ defn ed-on-open(s in):
 defn ed-saved(s):
   known =: some(\(get(_ "name") == s.scene) s.scenes)
   scenes =: if(known s.scenes conj(vec(s.scenes) hash-map("name" s.scene "path" ed-scene-path(s s.scene))))
-  =>: merge(s {"hist" undo-mark-saved(s.hist) "scenes" scenes "msg" str("saved " ed-scene-path(s s.scene))})
+  =>: merge(s {"hist" undo-mark-saved(s.hist) "disk" (get(s "saving-doc") || ed-doc(s)) "saving-doc" nil "scenes" scenes "msg" str("saved " ed-scene-path(s s.scene))})
 
 defn ed-on-save(s in):
   cond:
@@ -80,9 +81,13 @@ defn ed-answers(s in):
   s =: ed-on-save(ed-on-open(ed-on-prefab-data(r2.0 in) in) in)
   =>: vector(s vec(concat(r1.1 r2.1)))
 
+# Save reads the file first: ed-on-save-check (21-disk.ys) merges what
+# changed on disk since, then writes.
 defn ed-save(s):
   if s.hist:
-    then: vector(assoc(s "msg" "saving...") vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))))
+    then:
+      path =: ed-scene-path(s s.scene)
+      =>: vector(merge(s {"msg" "saving..." "save-check" path}) vector(fs-read("save-check" path "yaml")))
     else: vector(s [])
 
 # The scene changed (an edit, undo, or a newly opened scene): show it in the

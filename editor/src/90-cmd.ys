@@ -39,6 +39,8 @@ defn ed-cmd-waited(s in):
   c =: get(w "cmd")
   cond:
     nil?(w): vector(s [])
+    # A save reads the file first (21-disk.ys); it may then not write.
+    ((id == "save") && fs-answer(in "save-check") && nil?(get(s "saving-doc"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c s.msg)))
     fs-error(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in id))))
     fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c get(w "reply" {}))))
     else: vector(s [])

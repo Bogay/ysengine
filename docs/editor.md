@@ -278,7 +278,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
 | `{cmd: undo}` / `{cmd: redo}` | one step; replies what it undid or redid |
-| `{cmd: save}` | write the open scene (replies once it is written) |
+| `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 Several agents (or an agent and a person) editing the same scene file in
@@ -291,6 +291,37 @@ The scene is written with the engine's YAML writer: keys sorted with `id`
 first, short lists on one line, the same bytes every time. Comments in a
 hand-written file are not kept, and its keys are put in that order, so the
 first save of a hand-written scene is a bigger diff than later ones.
+
+## Files changed elsewhere
+
+Other programs can change the game's files while the editor is open: a
+text editor, `git pull`, or another agent. The editor watches `scenes/`,
+`prefabs/`, `main.ys` and `src/` (an `fs-watch`, docs/prelude/fs.md) and
+picks the change up within about a second:
+
+- **The open scene, with no unsaved changes here**, reloads. Undo takes the
+  outside change back, as one step.
+- **With unsaved changes here**, the two are merged entity by entity: new
+  entities from both sides stay, a delete on one side wins over no change on
+  the other, and inside an entity each key merges on its own (one side moves
+  it, the other recolours it: both stick). The scene stays unsaved.
+- **The same thing changed on both sides** (both moved `coin`): the
+  editor's change stays, the status bar names it (`entities/coin/pos`), and
+  the Scenes panel asks **Mine** (keep it; Save writes it) or **Disk** (take
+  the file's version of what clashed; other changes here stay).
+- **Save** reads the file first, and merges in the same way if it changed
+  since the editor last read or wrote it, so a change made a moment before
+  isn't lost. On a clash it doesn't write until you pick Mine or Disk. If the
+  file on disk doesn't parse (someone is half way through an edit), Save
+  refuses and says why.
+- The scene list and the prefabs are read again when their files change. A
+  prefab open in the Assets tool follows its file unless you changed it.
+- The Code tool reloads the file it shows when you haven't changed it, else
+  it says the file changed on disk (Save then writes yours over it).
+
+The editor's own saves don't count as outside changes. In edit mode the
+game in the view restarts from the scene after a reload or merge, as after
+any edit.
 
 ## Not yet
 

@@ -1,0 +1,112 @@
+!ys-0
+
+# Files that something else changes while the editor is open: another
+# agent, a text editor, git. init watches scenes/, prefabs/, main.ys and
+# src/ (an fs watch, 87-fs.ys), and a change reads the file again:
+# - the open scene, unchanged here, reloads (one undo step, so Undo takes
+#   the outside change back). With changes here, the two merge entity by
+#   entity (15-merge.ys); where both changed the same thing, the editor's
+#   change stays and the Scenes panel offers Mine / Disk.
+# - the scene list and the prefabs are read again; the Code tool's file
+#   reloads (54-code.ys).
+# Save reads the file first and merges in the same way when it changed
+# since it was read, so a change the watch hasn't reported yet isn't lost.
+#
+# State: s.disk is the open scene as its file had it when last read or
+# written (nil: not on disk); s.save-check the path a save is checking.
+
+ED-WATCH =:: [scenes, prefabs, main.ys, src]
+
+defn ed-watch(): fs-watch("disk" ED-WATCH)
+
+defn ed-under?(dir p): clojure::string/starts-with?(p str(dir "/"))
+
+defn ed-any?(pred xs): boolean(some(pred xs))
+
+defn ed-not-found?(err): clojure::string/ends-with?(str(err) "not found")
+
+# A watched file changed: ask for what to read again. Returns [s fx].
+defn ed-on-disk(s in):
+  changed =: fs-changed(in "disk")
+  path =: s.scene && ed-scene-path(s s.scene)
+  if seq(changed):
+    then:
+      fx =:
+        vec:
+          concat:
+            if(ed-any?(\(ed-under?("scenes" _)) changed) vector(fs-list("scenes" "scenes")) [])
+            if((path && ed-any?(\(_ == path) changed)) vector(fs-read("disk-scene" path)) [])
+            if(ed-any?(\(ed-under?("prefabs" _)) changed) vector(fs-list("prefabs" "prefabs")) [])
+            if((get(s "no-game") && ed-any?(\(_ == "main.ys") changed)) vector(fs-list("root") host-open(GAME ".")) [])
+      =>: vector(s fx)
+    else: vector(s [])
+
+defn ed-keep-sel(s):
+  if (s.sel && not(ed-entity(s.scene ed-doc(s) s.sel))): assoc(s "sel" nil) s
+
+# Make doc the scene as one undo step (none when it is the same).
+defn ed-disk-step(s doc label):
+  if (doc == ed-doc(s)): s assoc(s "hist" undo-do(undo-seal(s.hist) doc label {}))
+
+# The open scene's file has theirs now (nil: it is gone). Unchanged here, the
+# scene becomes theirs; else the two merge. Returns s.
+defn ed-take-disk(s theirs):
+  base =: get(s "disk")
+  mine =: ed-doc(s)
+  cond:
+    nil?(s.hist): s
+    (theirs == base): s
+    nil?(theirs): merge(s {"disk" nil "msg" str(s.scene " is gone from disk - Save writes it again")})
+    (theirs == mine): merge(s {"disk" theirs "hist" undo-mark-saved(s.hist)})
+    not(undo-dirty?(s.hist)):
+      s =: ed-disk-step(s theirs "Reload from disk")
+      =>: ed-keep-sel(merge(s {"disk" theirs "hist" undo-mark-saved(s.hist) "msg" str("reloaded " s.scene " - it changed on disk")}))
+    else:
+      r =: ed-merge3(base mine theirs)
+      s =: ed-keep-sel(assoc(ed-disk-step(s r.0 "Merge changes from disk") "disk" theirs))
+      s =: if((r.0 == theirs) assoc(s "hist" undo-mark-saved(s.hist)) s)
+      if empty?(r.1):
+        then: assoc(s "msg" str("merged the changes on disk into " s.scene))
+        else: merge(s {"scene-op" hash-map("op" "conflict" "base" base "theirs" theirs "paths" r.1) "msg" str("changed here and on disk - kept yours for " clojure::string/join(", " r.1))})
+
+# Mine / Disk after a conflict. Disk takes the file's side of what clashed
+# (merging again from the old base, so other changes here stay).
+defn ed-use-disk(s op):
+  theirs =: get(op "theirs")
+  doc =: ed-merge3(get(op "base") ed-doc(s) theirs "" "theirs").0
+  s =: ed-disk-step(s doc "Use the file on disk")
+  s =: if((doc == theirs) assoc(s "hist" undo-mark-saved(s.hist)) s)
+  =>: ed-keep-sel(merge(s {"disk" theirs "scene-op" nil "msg" str("took the file's version of " clojure::string/join(", " get(op "paths")))}))
+
+defn ed-on-disk-scene(s in):
+  err =: fs-error(in "disk-scene")
+  cond:
+    nil?(fs-answer(in "disk-scene")): s
+    (err && ed-not-found?(err)): ed-take-disk(s nil)
+    err: assoc(s "msg" str("not merged - the file on disk has an error (" err ")"))
+    else: ed-take-disk(s fs-data(in "disk-scene"))
+
+# Save, step 2: the file as it is now. Changed since it was read: merge
+# first (and on a conflict, don't write until Mine or Disk). saving-doc is
+# set only when it writes (an edit command waits on that). Returns [s fx].
+defn ed-on-save-check(s in):
+  path =: get(s "save-check")
+  err =: fs-error(in "save-check")
+  cond:
+    (nil?(path) || nil?(fs-answer(in "save-check"))): vector(s [])
+    (path != ed-scene-path(s s.scene)): vector(merge(dissoc(s "save-check") {"saving-doc" nil "msg" "not saved - another scene is open now"}) [])
+    (err && not(ed-not-found?(err))): vector(merge(dissoc(s "save-check") {"after-save" nil "saving-doc" nil "msg" str("not saved - the file on disk has an error (" err ")")}) [])
+    else:
+      theirs =: if(err nil fs-data(in "save-check"))
+      s =: dissoc(s "save-check")
+      s =: if((theirs == get(s "disk")) s ed-take-disk(s theirs))
+      if (get(get(s "scene-op") "op") == "conflict"):
+        then: vector(merge(s {"after-save" nil "saving-doc" nil "msg" "not saved - changed here and on disk, pick Mine or Disk"}) [])
+        else: vector(merge(s {"saving-doc" ed-doc(s) "msg" "saving..."}) vector(fs-write("save" path ed-doc(s))))
+
+# Everything about files changed elsewhere in this input. Returns [s fx].
+defn ed-disk-answers(s in):
+  d =: ed-on-disk(s in)
+  s =: ed-on-disk-scene(d.0 in)
+  c =: ed-on-save-check(s in)
+  =>: vector(c.0 vec(concat(d.1 c.1)))
