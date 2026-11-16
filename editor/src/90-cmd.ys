@@ -336,13 +336,13 @@ defn ed-cmd-tl-path(p):
 defn ed-cmd-time?(t): (number?(t) && (t >= 0))
 
 # The clips, and which have unsaved changes; with clip (or a clip shown),
-# that clip as edited.
+# that clip as edited, and shown (so later commands can leave clip out).
 defn ed-cmd-anim-get(s c):
   name =: ed-cmd-clip-name(s c)
   base =: hash-map("clips" ed-tl-names(s) "unsaved" ed-tl-dirty-names(s) "t" get(ed-tl(s) "t" 0))
   cond:
     nil?(name): ed-cmd-ok(s c base)
-    ed-tl-clip-of(s name): ed-cmd-ok(s c ed-cmd-tl-reply(s name base))
+    ed-tl-clip-of(s name): ed-cmd-ok(ed-cmd-tl-show(s name) c ed-cmd-tl-reply(s name base))
     else: ed-cmd-fail(s c str("no timeline clip " pr-str(name) " (clips " ed-cmd-names(ed-tl-names(s)) ")"))
 
 # A new clip: {"clip" name "length" "loop" "from" other}. It is shown and

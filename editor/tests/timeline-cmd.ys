@@ -31,6 +31,8 @@ tc-s1 =: test-step(test-step(tc-s0.0 {"fs" {"open" {"data" tc-doc}}}) {"fs" {"tl
 
 tc-listing =: tc-reply(tc-s1 {"cmd" "anim-get"})
 tc-got =: tc-reply(tc-s1 {"cmd" "anim-get" "clip" "bob"})
+# anim-get with a clip shows it, so the next command can leave clip out.
+tc-got-then =: tc-runs(tc-s1 [{"cmd" "anim-get" "clip" "bob"} {"cmd" "anim-set" "length" 3}])
 
 # A new clip, keys on it, an event, a key replaced, a track's add.
 tc-made =: tc-runs(tc-s1 [{"cmd" "anim-new" "clip" "flash" "length" 1 "loop" false}
@@ -89,6 +91,7 @@ tc-del-ent =: test-step(tc-other {"pressed" ["delete"]})
 =>: check(
   expect("anim-get lists the timeline clips" select-keys(tc-listing ["ok" "clips" "unsaved"]) {"ok" true "clips" ["bob"] "unsaved" []})
   expect("and gives one clip as edited" [get(tc-got "anim") get(tc-got "problems") get(tc-got "clip-dirty")] [tc-bob [] false])
+  expect("then later commands use that clip" [get(second(tc-got-then.1) "ok") get(ed-tl-draft(tc-got-then.0 "bob") "length")] [true 3])
   expect("every command answers ok" mapv(\(get(_ "ok")) tc-made.1) [true true true true true true true])
   expect("anim-new makes an unsaved clip, shown" [get(first(tc-made.1) "path") get(ed-tl(tc-made.0) "clip") ed-tl-dirty?(tc-made.0 "flash")] ["animations/flash.yaml" "flash" true])
   expect("with its length and loop" select-keys(tc-flash ["length" "loop"]) {"length" 1 "loop" false})
