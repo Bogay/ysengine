@@ -87,20 +87,21 @@ defn ed-on-disk-scene(s in):
     else: ed-take-disk(s fs-data(in "disk-scene"))
 
 # Save, step 2: the file as it is now. Changed since it was read: merge
-# first (and on a conflict, don't write until Mine or Disk). Returns [s fx].
+# first (and on a conflict, don't write until Mine or Disk). saving-doc is
+# set only when it writes (an edit command waits on that). Returns [s fx].
 defn ed-on-save-check(s in):
   path =: get(s "save-check")
   err =: fs-error(in "save-check")
   cond:
     (nil?(path) || nil?(fs-answer(in "save-check"))): vector(s [])
-    (path != ed-scene-path(s s.scene)): vector(dissoc(s "save-check") [])
-    (err && not(ed-not-found?(err))): vector(merge(dissoc(s "save-check") {"after-save" nil "msg" str("not saved - the file on disk has an error (" err ")")}) [])
+    (path != ed-scene-path(s s.scene)): vector(merge(dissoc(s "save-check") {"saving-doc" nil "msg" "not saved - another scene is open now"}) [])
+    (err && not(ed-not-found?(err))): vector(merge(dissoc(s "save-check") {"after-save" nil "saving-doc" nil "msg" str("not saved - the file on disk has an error (" err ")")}) [])
     else:
       theirs =: if(err nil fs-data(in "save-check"))
       s =: dissoc(s "save-check")
       s =: if((theirs == get(s "disk")) s ed-take-disk(s theirs))
       if (get(get(s "scene-op") "op") == "conflict"):
-        then: vector(merge(s {"after-save" nil "msg" "not saved - changed here and on disk, pick Mine or Disk"}) [])
+        then: vector(merge(s {"after-save" nil "saving-doc" nil "msg" "not saved - changed here and on disk, pick Mine or Disk"}) [])
         else: vector(merge(s {"saving-doc" ed-doc(s) "msg" "saving..."}) vector(fs-write("save" path ed-doc(s))))
 
 # Everything about files changed elsewhere in this input. Returns [s fx].
