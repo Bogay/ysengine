@@ -39,8 +39,9 @@ defn ed-live-poll(s ui in):
     else:
       t =: get(s "live-t" LIVE-EVERY) + get(in "dt" 0)
       waiting =: get(s "live-asked")
-      # A new selection asks at once.
-      fresh =: (get(get(s "live") "id") != s.sel) && (waiting != s.sel)
+      # A new selection asks at once, unless an answer is on its way: that
+      # answer is for the old one, so it would be taken as the new one's.
+      fresh =: not(waiting) && (get(get(s "live") "id") != s.sel)
       due =: fresh || if(waiting (t >= LIVE-WAIT) (t >= LIVE-EVERY))
       if due:
         then: vector(merge(s {"live-t" 0 "live-asked" s.sel}) vector(host-state(GAME ed-live-paths(s.sel))))

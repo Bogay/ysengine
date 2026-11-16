@@ -28,6 +28,9 @@ lv-rows =: ed-live-rows(assoc(lv-s "sel" "crate") {"id" "crate" "pos" [50 50]} {
 # Gone from the game.
 lv-gone =: test-step(lv-next.0 {"games" {"game" {"status" "playing" "state" {"entity" nil "body" nil}}}})
 lv-gone-texts =: clojure::string/join(" " lv-all-texts(ui-view(lv-gone.ui)))
+# A new pick while an answer is on its way: wait for it (it is a's), then ask.
+lv-pick =: test-update(assoc(lv-next.0 "sel" "crate") {"dt" 0.016})
+lv-late =: test-update(lv-pick.0 merge(lv-ans {"dt" 0.016}))
 # Stop clears it.
 lv-stopped =: test-step(assoc(lv-got.0 "mode" "edit") {})
 
@@ -46,4 +49,7 @@ lv-stopped =: test-step(assoc(lv-got.0 "mode" "edit") {})
   expect("a moved pos counts as changed" ed-live-same?([50 80.25] [50 50]) false)
   expect("10 and 10.0 are the same" ed-live-same?([10 20] [10.0 20.0]) true)
   expect("an entity gone from the game says so" clojure::string/includes?(lv-gone-texts "isn't in the game now") true)
-  expect("stop forgets it" get(lv-stopped "live") nil))
+  expect("stop forgets it" get(lv-stopped "live") nil)
+  expect("a new pick waits for the answer on its way" lv-asks(lv-pick.1) [])
+  expect("which stays a's" get-in(lv-late.0 ["live" "id"]) "a")
+  expect("then asks for the new pick" get-in(lv-asks(lv-late.1) [0 "paths" "entity"]) ["entities" "crate"]))
