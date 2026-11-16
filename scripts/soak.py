@@ -441,7 +441,9 @@ def main():
     if args.no_windows:
         args.online = args.solo = ""
 
-    if not any(f.startswith("libys.") for f in os.listdir(os.path.join(ROOT, "lib"))) and not os.environ.get("YS_LIBYS"):
+    lib = os.path.join(ROOT, "lib")
+    has_libys = os.path.isdir(lib) and any(f.startswith("libys.") for f in os.listdir(lib))
+    if not has_libys and not os.environ.get("YS_LIBYS"):
         if args.online or args.solo:
             sys.exit("no libys in ./lib: run scripts/get-libys.sh first (or use --no-windows)")
     for tool in (["Xvfb", "xdotool"] if args.online or args.solo else []):
