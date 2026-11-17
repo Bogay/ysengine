@@ -39,13 +39,18 @@ impl Instance {
 
     /// Compile a YS program and run it; its value as JSON.
     pub fn eval(&mut self, src: &str) -> Result<Json, String> {
+        self.eval_within(src, EVAL_LIMIT_MS)
+    }
+
+    /// `eval` with a time limit of `ms` (the desktop runs ticks as evals:
+    /// they get `CALL_LIMIT_MS`, as `call` does in the browser).
+    pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, String> {
         let (clj, lines) = compile(src)?;
         let defs = defn_lines(src);
         if defs.values().any(|d| d.function) {
             self.defs = defs.into_iter().map(|(k, d)| (k, d.line)).collect();
         }
-        let r =
-            ysc::eval::with_time_limit(EVAL_LIMIT_MS, || self.rt.load_mapped("ys", &clj, &lines));
+        let r = ysc::eval::with_time_limit(ms, || self.rt.load_mapped("ys", &clj, &lines));
         match r {
             Ok(v) => Ok(to_json(&v)),
             Err(e) => Err(describe(&e, &self.defs)),

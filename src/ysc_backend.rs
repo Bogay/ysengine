@@ -35,6 +35,13 @@ impl Ysc {
         let mut rt = self.rt.borrow_mut();
         on_big_stack(|| rt.eval(src)).map_err(YsError)
     }
+
+    /// `eval` for a game step (init, a tick, a redraw): it stops after
+    /// `ysc_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
+    pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        on_big_stack(|| rt.eval_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError)
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

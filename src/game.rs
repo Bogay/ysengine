@@ -625,7 +625,7 @@ impl Game {
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
         let started = Instant::now();
-        let r = self.ys.eval(src);
+        let r = self.ys.eval_step(src);
         self.ys_time = started.elapsed();
         let mut r = r.map_err(|e| {
             // ysc names the line of each function an error passed through,
