@@ -203,7 +203,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file("src/prelude.ys", crate::game::PRELUDE.as_bytes(), false)?;
     // The compiled prelude, so the page skips the ~10 s compile on a first
     // visit (src/codecache.rs). Without libys the page compiles it.
-    match crate::ys::Ys::open().map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
+    match crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
         Ok(clj) => sink.file("src/prelude.clj", clj.as_bytes(), false)?,
         Err(e) => eprintln!("bundle: no compiled prelude ({e}); the page compiles it on first load"),
     }

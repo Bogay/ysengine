@@ -44,6 +44,7 @@ mod testrun;
 mod version;
 mod yaml_out;
 mod ys;
+mod ysc_backend;
 
 use anyhow::{bail, Context, Result};
 use audio::Audio;
@@ -1286,7 +1287,7 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args> {
-    let mut it = std::env::args().skip(1);
+    let mut it = cli_args().skip(1);
     let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
@@ -1360,37 +1361,71 @@ fn time_seed() -> u64 {
         % 2147483648
 }
 
+/// `--runtime ysc|libys` anywhere on the command line picks the YS runtime
+/// (src/ys.rs). It goes into `GAY_ENGINE_RUNTIME`, so hosted games, which
+/// run as child processes, use the same one. The flag is taken out of the
+/// arguments the commands see, so every command takes it.
+fn take_runtime_flag() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(i) = args.iter().position(|a| a == "--runtime" || a.starts_with("--runtime=")) else {
+        return Ok(());
+    };
+    let value = match args[i].strip_prefix("--runtime=") {
+        Some(v) => v.to_string(),
+        None => args.get(i + 1).cloned().context("--runtime needs a value: ysc or libys")?,
+    };
+    anyhow::ensure!(ys::Runtime::parse(&value).is_some(), "--runtime: unknown runtime {value:?} (ysc or libys)");
+    // Safety: nothing else runs yet (main has not started any thread).
+    unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", &value) };
+    Ok(())
+}
+
+/// The command line without `--runtime X` (see `take_runtime_flag`).
+fn cli_args() -> std::vec::IntoIter<String> {
+    let mut out = Vec::new();
+    let mut it = std::env::args();
+    while let Some(a) = it.next() {
+        if a == "--runtime" {
+            it.next();
+        } else if !a.starts_with("--runtime=") {
+            out.push(a);
+        }
+    }
+    out.into_iter()
+}
+
 fn main() -> Result<()> {
-    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
+    take_runtime_flag()?;
+    if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
         println!("gay-engine {} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
         return Ok(());
     }
-    if std::env::args().nth(1).as_deref() == Some("bundle") {
-        return bundle::run(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("bundle") {
+        return bundle::run(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("serve") {
-        return net::serve(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("serve") {
+        return net::serve(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("token") {
-        return net::token(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("token") {
+        return net::token(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("host") {
-        return host::serve_child(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("host") {
+        return host::serve_child(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("doc") {
-        return doc::run(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("doc") {
+        return doc::run(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("licenses") {
-        return licenses::run(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("licenses") {
+        return licenses::run(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("prelude-clj") {
-        return codecache::run(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("prelude-clj") {
+        return codecache::run(cli_args().skip(2));
     }
-    if std::env::args().nth(1).as_deref() == Some("bench") {
-        return bench::run(std::env::args().skip(2));
+    if cli_args().nth(1).as_deref() == Some("bench") {
+        return bench::run(cli_args().skip(2));
     }
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
-    if std::env::args().len() == 1
+    if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
         let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
         return run_window(a, true).inspect_err(|e| {
@@ -1532,7 +1567,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     let seed = game.seed;
     crash::set_title(&game.config.title);
-    println!("GAY Engine: {} (seed {seed}, libys {})", game.config.title, game.libys_path().display());
+    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_name());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;

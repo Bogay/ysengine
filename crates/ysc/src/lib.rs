@@ -14,6 +14,10 @@
 //! The YAML -> Clojure step is not here yet: for now the Clojure comes from
 //! upstream YS (see `scripts/parity.sh`); a Rust front end replaces it.
 
+/// The crate version: `ysc <VERSION>` names the runtime in the engine
+/// (compiled-code keys, the online version gate).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod core;
 pub mod eval;
 pub mod macros;

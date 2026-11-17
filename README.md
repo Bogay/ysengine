@@ -788,6 +788,23 @@ engine-input =:: {"dt": 0.016, "pressed": {...}}
 =>: engine-tick(engine-input)        # update, keep the new state, return {view, fx}
 ```
 
+### The ysc runtime (`--runtime ysc`)
+
+The engine also has its own YS runtime, built in: `crates/ys-front` compiles YS to
+Clojure (a Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it. Pick it
+with `--runtime ysc` on any command (or `GAY_ENGINE_RUNTIME=ysc`); libys stays the
+default for now. No libys is needed for it. Every game gets its own instance, so a game
+an editor hosts can't see the editor's names. A pong tick takes about 0.2 ms instead of
+4.5 ms, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
+(maps keep insertion order at every size, about 1,000 calls of recursion, no host
+interop) is in `crates/ysc/README.md`. Runtime errors name the function they happened in
+and the line of its `defn`.
+
+```bash
+cargo run --release -- run games/pong --runtime ysc
+cargo run --release -- test games/maze --runtime ysc
+```
+
 So a tick costs about the same whatever the size of the state: about 5 ms with
 Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
 program. A big `view` still costs time, since every draw command crosses as JSON.
