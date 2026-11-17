@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
+  instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
+  about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives
+  in the user's cache folder (`GAY_ENGINE_CACHE=DIR` moves it, `=off` turns it off) and
+  in IndexedDB in the browser; `bundle --web` ships `src/prelude.clj`.
 - **Input actions file:** `input.yaml` at a game's root (`format`, `deadzone`, `actions`;
   an action is a key list or `{keys, repeat}`) reaches `init` as `env.input`, live-reloads
   as the `"input"` of `input.scene-edit`, and ships in bundles and the browser.

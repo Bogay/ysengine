@@ -105,6 +105,36 @@ dotimes [_ 1000]: clojure::math/sin(1)
 =>: (System/nanoTime() - t0) / 1000000.0   # µs per call
 ```
 
+## Load time: the compiled prelude cache
+
+Every game starts by loading the prelude (`src/prelude/*.ys`, about 260 KB of YS). As
+YS that took about 3 s on the desktop and about 19 s in the browser, on every start and
+every hot reload: about 60% turning YS into Clojure, the rest in libys's eval. So the
+engine keeps the compiled Clojure and loads that instead (`src/codecache.rs`,
+`web/codecache.js`), which takes about 0.3 s on the desktop and 3 to 5 s in the browser.
+The editor's own code (about 310 KB) is cached the same way; a game's own code is small
+and isn't.
+
+- The key is a SHA-256 of the YS version and the source, so a prelude change or a new
+  libys simply misses and compiles again. A miss compiles first and evaluates the
+  Clojure, which is still faster than the plain load.
+- Desktop files go in the user's cache folder (`~/.cache/gay-engine`,
+  `~/Library/Caches/gay-engine`, `%LOCALAPPDATA%\gay-engine`), four per label at most.
+  `GAY_ENGINE_CACHE=DIR` puts them elsewhere; `GAY_ENGINE_CACHE=off` turns the cache off
+  and loads the YS as before.
+- The browser keeps them in IndexedDB. `bundle --web` and the published REPL also ship
+  `src/prelude.clj` (`gay-engine prelude-clj FILE`), so even a first visit skips the
+  compile. Its first line holds the key; a stale file is ignored.
+- If loading cached or freshly compiled Clojure fails, the engine falls back to the
+  plain load, so load errors read exactly as before.
+- The loader reads the Clojure and evaluates one top-level form at a time, unmapping a
+  name that YS's namespace refers to before it is redefined (the prelude's `exit`), as
+  libys's own eval does, so no "already refers to" warning is printed.
+
+Measured numbers and the per-module costs are in the PR that added the cache. The UI kit
+(`78-ui`, `79-ui-*`) is about half the prelude; loading modules only for games that use
+them would save a further ~0.15 s on the desktop.
+
 ## Regression check
 
 ```bash
@@ -116,7 +146,8 @@ scripts/perf.sh --update             # re-measure and rewrite perf/baseline.json
 `gay-engine bench` runs headless (no window, no GPU) and measures these cases:
 
 - `<game>/load`: `Game::open` for every folder in `games/` with a `main.ys`, which
-  compiles the prelude, the game and the driver and calls `init`.
+  loads the prelude (from the compiled cache once warm), compiles the game and the
+  driver and calls `init`.
 - `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
   out. The input is the game's `bench.jsonl` if it has one, else its `demo.jsonl`
   (a `run --record` file), else empty input. Add a `bench.jsonl` to a game to measure

@@ -33,6 +33,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("net.js", include_str!("../web/net.js")),
     ("fs.js", include_str!("../web/fs.js")),
     ("yaml-out.js", include_str!("../web/yaml-out.js")),
+    ("codecache.js", include_str!("../web/codecache.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
@@ -200,6 +201,12 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         sink.file(file, text.as_bytes(), false)?;
     }
     sink.file("src/prelude.ys", crate::game::PRELUDE.as_bytes(), false)?;
+    // The compiled prelude, so the page skips the ~10 s compile on a first
+    // visit (src/codecache.rs). Without libys the page compiles it.
+    match crate::ys::Ys::open().map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
+        Ok(clj) => sink.file("src/prelude.clj", clj.as_bytes(), false)?,
+        Err(e) => eprintln!("bundle: no compiled prelude ({e}); the page compiles it on first load"),
+    }
     sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
 
     sink.file("game/main.ys", &fs::read(o.game.join("main.ys"))?, false)?;
@@ -496,6 +503,8 @@ mod tests {
 
     #[test]
     fn web_export_to_folder() {
+        // It compiles the prelude with libys when there is one.
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("web");
         let wasm = tmp("ys.wasm.gz");
         fs::write(&wasm, [0x1f, 0x8b, 0]).unwrap();
@@ -505,6 +514,10 @@ mod tests {
         for f in ["index.html", "play.js", "engine.js", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
+        }
+        if crate::ys::Ys::open().is_ok() {
+            let clj = fs::read_to_string(out.join("src/prelude.clj")).unwrap();
+            assert!(clj.starts_with(";; gay-engine-clj "), "{}", &clj[..80]);
         }
         let names: Vec<String> = serde_json::from_str(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
         assert_eq!(names, ["plugins/trail/05-trail.ys", "src/util.ys"]);

@@ -11,6 +11,7 @@ import { Hosts, viewports, viewportTransform, placementContains, toGame } from '
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { toJson, toYaml } from './yaml-out.js';
+import { evalCached } from './codecache.js';
 
 // Version numbers, as in src/version.rs (a Rust test keeps them the same):
 // the engine's, and the newest format of scene/prefab files it reads.
@@ -401,11 +402,18 @@ export class Game {
   async loadNow(text, { keepState = true } = {}) {
     this.sourceText = text;
     const files = [...(this.sources ?? []), { name: 'main.ys', text }];
-    const pre = `${this.prelude.replace(/\n?$/, '\n')}${pluginsLine(files)}`;
+    // The prelude loads first, as its own program, through the compiled
+    // Clojure cache (web/codecache.js); then the plugins line, the game's
+    // files and the driver. The editor's own code is cached too.
+    const t0 = performance.now();
+    const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
+    const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
+    const pre = pluginsLine(files);
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
     const { body, map } = joinSources(first, files);
-    const t0 = performance.now();
-    const r = await this.ys.eval(`!ys-0\n${pre}${body}${this.driver}\n=>: nil\n`);
+    const src = `!ys-0\n${pre}${body}${this.driver}\n=>: nil\n`;
+    const r = p.error ? { error: `prelude: ${p.error}` }
+      : this.edit ? await evalCached(this.ys, 'editor', src) : await this.ys.eval(src);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
       this.error = fixLines(r.error, map);
