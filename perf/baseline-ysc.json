@@ -1,0 +1,198 @@
+{
+  "about": "Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md.",
+  "cases": {
+    "boundary/state-1000": {
+      "ms": 0.045,
+      "x_floor": 2.735
+    },
+    "boundary/view-1000": {
+      "ms": 1.12,
+      "x_floor": 67.37
+    },
+    "clipping/load": {
+      "ms": 172.489,
+      "x_floor": 10370.904
+    },
+    "clipping/tick": {
+      "ms": 0.154,
+      "x_floor": 9.254
+    },
+    "cubes/load": {
+      "ms": 204.098,
+      "x_floor": 12271.409
+    },
+    "cubes/tick": {
+      "ms": 0.402,
+      "x_floor": 24.182
+    },
+    "delve/load": {
+      "ms": 180.153,
+      "x_floor": 10831.711
+    },
+    "delve/tick": {
+      "ms": 0.118,
+      "x_floor": 7.097
+    },
+    "dominoes/load": {
+      "ms": 153.959,
+      "x_floor": 9256.807
+    },
+    "dominoes/tick": {
+      "ms": 0.113,
+      "x_floor": 6.765
+    },
+    "glow/load": {
+      "ms": 153.48,
+      "x_floor": 9228.008
+    },
+    "glow/tick": {
+      "ms": 0.042,
+      "x_floor": 2.52
+    },
+    "hello/load": {
+      "ms": 168.29,
+      "x_floor": 10118.447
+    },
+    "hello/tick": {
+      "ms": 0.041,
+      "x_floor": 2.444
+    },
+    "inputs/load": {
+      "ms": 178.559,
+      "x_floor": 10735.883
+    },
+    "inputs/tick": {
+      "ms": 0.337,
+      "x_floor": 20.263
+    },
+    "inspector/load": {
+      "ms": 196.811,
+      "x_floor": 11833.276
+    },
+    "inspector/tick": {
+      "ms": 0.849,
+      "x_floor": 51.076
+    },
+    "juice/load": {
+      "ms": 165.573,
+      "x_floor": 9955.101
+    },
+    "juice/tick": {
+      "ms": 0.112,
+      "x_floor": 6.732
+    },
+    "maze/load": {
+      "ms": 198.101,
+      "x_floor": 11910.82
+    },
+    "maze/tick": {
+      "ms": 0.769,
+      "x_floor": 46.266
+    },
+    "outliner/load": {
+      "ms": 161.098,
+      "x_floor": 9686.005
+    },
+    "outliner/tick": {
+      "ms": 0.801,
+      "x_floor": 48.16
+    },
+    "picking/load": {
+      "ms": 152.311,
+      "x_floor": 9157.737
+    },
+    "picking/tick": {
+      "ms": 0.055,
+      "x_floor": 3.282
+    },
+    "pixels/load": {
+      "ms": 160.188,
+      "x_floor": 9631.335
+    },
+    "pixels/tick": {
+      "ms": 0.32,
+      "x_floor": 19.249
+    },
+    "pong/load": {
+      "ms": 148.956,
+      "x_floor": 8955.979
+    },
+    "pong/tick": {
+      "ms": 0.068,
+      "x_floor": 4.109
+    },
+    "snake/load": {
+      "ms": 155.995,
+      "x_floor": 9379.203
+    },
+    "snake/tick": {
+      "ms": 0.129,
+      "x_floor": 7.752
+    },
+    "sparks/load": {
+      "ms": 173.951,
+      "x_floor": 10458.823
+    },
+    "sparks/tick": {
+      "ms": 1.25,
+      "x_floor": 75.145
+    },
+    "sprites/load": {
+      "ms": 160.13,
+      "x_floor": 9627.8
+    },
+    "sprites/tick": {
+      "ms": 0.12,
+      "x_floor": 7.195
+    },
+    "studio/load": {
+      "ms": 160.303,
+      "x_floor": 9638.238
+    },
+    "studio/tick": {
+      "ms": 0.056,
+      "x_floor": 3.34
+    },
+    "timeline/load": {
+      "ms": 170.138,
+      "x_floor": 10229.566
+    },
+    "timeline/tick": {
+      "ms": 0.324,
+      "x_floor": 19.506
+    },
+    "tumble/load": {
+      "ms": 204.852,
+      "x_floor": 12316.742
+    },
+    "tumble/tick": {
+      "ms": 0.567,
+      "x_floor": 34.097
+    },
+    "typeset/load": {
+      "ms": 180.307,
+      "x_floor": 10840.985
+    },
+    "typeset/tick": {
+      "ms": 0.491,
+      "x_floor": 29.516
+    },
+    "widgets/load": {
+      "ms": 223.156,
+      "x_floor": 13417.258
+    },
+    "widgets/tick": {
+      "ms": 0.155,
+      "x_floor": 9.294
+    }
+  },
+  "machine": {
+    "floor_ms": 0.017,
+    "libys": "libys.so.0.3.7",
+    "os": "linux x86_64",
+    "runs": 3,
+    "runtime": "ysc 0.1.0",
+    "ticks": 120,
+    "warmup": 20
+  }
+}
