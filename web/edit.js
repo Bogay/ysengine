@@ -36,12 +36,32 @@ ys.onProgress = (got, total) => {
 const { renderer, canvas, note } = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
 console.log(`[gay-engine] drawing with ${note}`);
 
-/** The edited game's folder: games/<name>/ through serve.py, else its
- *  scene files in memory (read from its scenes.json). */
+/** The edited game's folder: games/<name>/ through serve.py, else its code
+ *  (main.ys and what sources.json lists) and scene files in memory, as a
+ *  static host (web/build-artifact.sh) serves them. */
 async function folderFor(url) {
   const server = await ServerFolder.probe(url);
   if (server) return server;
   const files = {};
+  const text = async (name) => {
+    const r = await fetch(new URL(name, url));
+    if (r.ok) files[name] = await r.text();
+  };
+  // main.ys loads even when sources.json is missing or not JSON (a host's
+  // fallback page).
+  let names = [];
+  try {
+    const r = await fetch(new URL('sources.json', url));
+    const got = r.ok ? await r.json() : [];
+    if (Array.isArray(got)) names = got.filter((n) => typeof n === 'string' && n);
+  } catch (e) {
+    console.warn(`sources.json: ${e.message}`);
+  }
+  try {
+    await Promise.all(['main.ys', ...names].map(text));
+  } catch (e) {
+    console.warn(`the game's code: ${e.message}`);
+  }
   try {
     const r = await fetch(new URL('scenes.json', url));
     const got = r.ok ? await r.json() : {};
