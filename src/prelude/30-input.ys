@@ -77,14 +77,15 @@ defn input-impl-past(v dz):
     else: min(1 ((v - dz) / (1 - dz)))
 
 # How far key k is on, 0..1: sticks and triggers give their analog value past
-# the dead zone (the strongest pad), other keys 1 while held.
+# the dead zone (the strongest pad), other keys 1 while held. A stick past
+# half way also holds its key, so the analog value wins whenever a pad reports
+# one; the key alone (no axis, e.g. a digital trigger) counts as 1.
 defn input-impl-key-strength(in k dz):
   ax =: get(input-impl-analog k)
   held =: if(get-in(in ["keys" k]) 1 0)
-  if ax:
-    then:
-      vals =: map(fn([p] input-impl-past((ax.1 * get-in(p ["axes" ax.0] 0)) dz)) get(in "pads"))
-      reduce: max held vals
+  raw =: if(ax map(fn([p] (ax.1 * get-in(p ["axes" ax.0] 0))) get(in "pads")) vector())
+  if some(pos? raw):
+    then: reduce(max 0 map(fn([v] input-impl-past(v dz)) raw))
     else: held
 
 # The binding map's dead zone ("deadzone", else stick-deadzone).
