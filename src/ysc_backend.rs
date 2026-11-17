@@ -53,6 +53,8 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), YsError> {
         YsError(match e.mark {
             // "L<line>.C<column>", as the engine's errors name places (the
             // editor's Code tool goes to it; game::SourceMap::fix maps it).
+            // go-yaml's messages already name the place.
+            Some(_) if e.message.contains(" at L") => e.message,
             Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
             None => e.message,
         })
@@ -138,6 +140,9 @@ mod tests {
         assert!(e.contains("in step, calling add+ (L4)"), "{e}");
         let e = ys.eval("!ys-0\na: b: c\n").unwrap_err().0;
         assert!(e.contains(" at L"), "{e}");
+        // One position, not go-yaml's plus ours.
+        let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err().0;
+        assert_eq!(e.matches(" at L").count(), 1, "{e}");
     }
 
     #[test]

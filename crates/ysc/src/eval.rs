@@ -946,9 +946,23 @@ impl Compiler {
             && !self.is_local(h)
         {
             let h = canonical_name(h);
+            // Malformed special forms are errors, never an index panic.
+            let least = match h {
+                "def" | "var" | "throw" | "let*" | "loop*" | "fn*" | "defmacro" => 2,
+                "defonce" => 3,
+                _ => 0,
+            };
+            if f.len() < least {
+                return Err(format!("too few args to {h}, had: {}", f.len() - 1));
+            }
             match h {
                 "quote" => return Ok(Expr::Const(f.get(1).cloned().unwrap_or(Value::Nil))),
                 "if" => {
+                    // Glojure's message; also keeps `(if)` and `(if x)` from
+                    // indexing past the form.
+                    if !(3..=4).contains(&f.len()) {
+                        return Err(format!("wrong number of args to if, had: {}", f.len() - 1));
+                    }
                     let c = self.compile(&f[1])?;
                     let t = self.compile(&f[2])?;
                     let e = match f.get(3) {
@@ -1059,6 +1073,9 @@ impl Compiler {
         let bs = items(&f[1]).ok_or("let needs a binding vector")?;
         let mark = self.scope().locals.len();
         let mut out = Vec::new();
+        if bs.len() % 2 != 0 {
+            return Err("let needs an even number of forms in its binding vector".into());
+        }
         for p in bs.chunks(2) {
             let name = p[0].as_sym().ok_or("let* binds symbols")?.to_string();
             let x = self.compile(&p[1])?;
@@ -1159,6 +1176,9 @@ impl Compiler {
             if let Value::List(lst) = x {
                 let p = lst.as_slice();
                 if p.first().is_some_and(|h| sym_eq(h, "catch")) {
+                    if p.len() < 3 {
+                        return Err("catch needs a class and a symbol".into());
+                    }
                     let name = p[2].as_sym().ok_or("catch binds a symbol")?.to_string();
                     let mark = self.scope().locals.len();
                     let slot = self.new_slot(&name);
