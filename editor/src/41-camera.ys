@@ -333,7 +333,9 @@ defn ed-scene-edits(s ui):
       s =: if(ch("sc-limits-rect") ed-scene-edit(s ["camera" "limits"] v("sc-limits-rect") "Camera limits") s)
       s =: if(ch("sc-snap") ed-scene-edit(s ["camera" "snap"] if(v("sc-snap") true nil) "Camera snap") s)
       sh =: v("sc-shake")
-      =>: if(ch("sc-shake") ed-scene-edit(ed-scene-edit(s ["camera" "shake" "max"] sh.0 "Camera shake") ["camera" "shake" "rot"] sh.1 "Camera shake") s)
+      # Both numbers in one change, so one undo step.
+      shaken =: \(ed-scene-set(ed-scene-set(ed-doc(s) ["camera" "shake" "max"] sh.0) ["camera" "shake" "rot"] sh.1))
+      =>: if(ch("sc-shake") ed-edit(s shaken() "Camera shake" "scene:camera.shake") s)
     else: s
 
 # The limits for a pick in the Limits menu: none, tilemap, or a rect (the
