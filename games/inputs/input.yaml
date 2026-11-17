@@ -1,0 +1,14 @@
+# The inputs demo's actions (docs/prelude/input.md). input-binds(env) puts
+# these over default-actions, then the player's rebinds from the Controls
+# screen (save slot "input") over them.
+format: 1
+deadzone: 0.2
+actions:
+  left: [left, a, pad-left, pad-lstick-left]
+  right: [right, d, pad-right, pad-lstick-right]
+  up: [up, w, pad-up, pad-lstick-up]
+  down: [down, s, pad-down, pad-lstick-down]
+  grow: [end, pad-rt]                           # a trigger grows it as far as it is pulled
+  shrink: [home, pad-lt]
+  drop: {keys: [delete, pad-x], repeat: 0.25}   # held: a ring every 0.25 s
+  controls: [pad-start]

@@ -1,9 +1,15 @@
 !ys-0
 
 # INPUTS: every kind of input the engine reads, on one screen.
-#   Arrows / WASD / d-pad / left stick   move the dot (input-move)
-#   Mouse wheel                          grow or shrink it
-#   Left, right, middle click            drop a ring (or press pad-x)
+# The actions live in input.yaml; the Controls screen rebinds them, and the
+# rebinds are saved (save slot "input"), so they survive a restart.
+#   Arrows / WASD / d-pad / left stick   move the dot (act.strength: a stick
+#                                        pushed part way moves it slower)
+#   Mouse wheel, End / Home, triggers    grow or shrink it (triggers by how far)
+#   Left, right, middle click            drop a ring
+#   Delete / pad-x                       drop a ring at the dot; held, one
+#                                        every 0.25 s (repeat in input.yaml)
+#   Controls button / pad Start          the rebinding screen
 #   Type                                 fill the text box; Enter keeps the line
 #   Ctrl+V / Ctrl+C                      paste into the box / copy its line
 #   Double or triple click               a bigger ring (input.mouse.clicks)
@@ -17,15 +23,15 @@
 W =: 640
 H =: 400
 
-input-demo-binds =:
-  merge default-actions::
-    ring: [mouse-left, mouse-right, mouse-middle, pad-x]
-
 ring-colors =::
   mouse-left: '#7cc4ff'
   mouse-right: '#ff6a3d'
   mouse-middle: '#b48cff'
-  pad-x: '#6ee7a8'
+  drop: '#6ee7a8'
+
+# The Controls button, top right, and the actions the Controls screen lists.
+CONTROLS-BUTTON =:: [500, 10, 120, 28]
+REBIND-ACTIONS =:: [left, right, up, down, grow, shrink, drop, controls]
 
 defn config()::
   title: Inputs
@@ -47,13 +53,55 @@ defn init(env)::
   turns: false
   cursor: default
   note: ''
+  file:: env.input
+  binds:: input-binds(env)
+  act: null
+  controls: false
+  ui:: ui-new()
   touches: []
 
 defn ring-button(in):
-  first: filter(fn([b] get-in(in ["pressed" b])) keys(ring-colors))
+  first: filter(fn([b] get-in(in ["pressed" b])) ["mouse-left" "mouse-right" "mouse-middle"])
+
+defn over-button?(in):
+  r =: CONTROLS-BUTTON
+  x =: get-in(in ["mouse" "x"])
+  y =: get-in(in ["mouse" "y"])
+  boolean:
+    and: number?(x) number?(y) (r.0 <= x) (x < (r.0 + r.2)) (r.1 <= y) (y < (r.1 + r.3))
 
 defn update(s in):
-  s2 =: move-and-type(s in)
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  if s.controls:
+    then: update-controls(s in)
+    else: update-play(s in act)
+
+# The rebinding screen: a row per action; Reset goes back to input.yaml.
+# Every change is saved at once (only what differs from the file).
+defn update-controls(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-label(ui "Controls - click an action, then press a key" 60 30 {"color" "#ffd166" "size" 1.5})
+  r =: ui-rebind-list(ui "keys" [60 70 520 240] s.binds {"actions" REBIND-ACTIONS "size" 1.5})
+  ui =: r.0
+  ui =: ui-button(ui "reset" [60 330 160 32] "Reset")
+  ui =: ui-button(ui "back" [420 330 160 32] "Back")
+  ui =: ui-end(ui)
+  reset =: ui-clicked?(ui "reset")
+  binds =: if(reset input-file-binds(s.file) r.1)
+  waiting =: ui-rebind-waiting(s.ui "keys")
+  back =: ui-clicked?(ui "back") || (not(waiting) && get-in(in ["pressed" "escape"]))
+  s =: assoc(s "ui" ui "binds" binds "controls" not(back) "act" nil)
+  if (reset || ui-changed?(ui "keys")):
+    then: fx(s input-save-binds(binds s.file))
+    else: s
+
+defn update-play(s in act):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-end(ui-button(ui "controls" CONTROLS-BUTTON "Controls" {"size" 1.5}))
+  open =: ui-clicked?(ui "controls") || act.pressed.controls
+  s =: assoc(s "ui" if(open ui-focus(ui "keys/left") ui) "controls" boolean(open))
+  s2 =: move-and-type(s in act)
   ctrl =: get-in(in ["keys" "ctrl"]) || get-in(in ["pressed" "ctrl"])
   copy =: ctrl && get-in(in ["pressed" "c"])
   tab =: get-in(in ["pressed" "tab"])
@@ -76,22 +124,24 @@ defn update(s in):
 
 defn hypot(dx dy): clojure::math/sqrt((dx * dx) + (dy * dy))
 
-defn move-and-type(s in):
-  mv =: input-move(in input-demo-binds)
-  b =: ring-button(in)
+defn move-and-type(s in act):
+  mv =: input-vec(act.strength "left" "right" "up" "down")
+  b =: if(act.pressed.drop "drop" when(not(over-button?(in)) ring-button(in)))
   enter =: get-in(in ["pressed" "enter"])
-  rx =: if((b == "pad-x") s.x in.mouse.x)
-  ry =: if((b == "pad-x") s.y in.mouse.y)
+  rx =: if((b == "drop") s.x in.mouse.x)
+  ry =: if((b == "drop") s.y in.mouse.y)
   rr =: 4 + (6 * max(1 input-clicks(in)))
+  grow =: input-axis(act.strength "shrink" "grow")
   ctrl =: get-in(in ["keys" "ctrl"]) || get-in(in ["pressed" "ctrl"])
   merge s::
     x:: clamp((s.x + (mv.0 * 200 * in.dt)) 0 W)
     y:: clamp((s.y + (mv.1 * 200 * in.dt)) 0 (H - 120))
-    r:: clamp((s.r - (2 * mouse-wheel(in))) 4 80)
+    r:: clamp(((s.r - (2 * mouse-wheel(in))) + if(zero?(grow) 0 (grow * 60 * in.dt))) 4 80)
     rings:: vec(take-last(12 if(b conj(s.rings {"x" rx "y" ry "r" rr "color" get(ring-colors b)}) s.rings)))
     line:: if(enter "" str(if(ctrl s.line type-into(s.line in)) input-paste(in)))
     lines:: if(enter vec(take-last(3 conj(s.lines s.line))) s.lines)
     held:: join(" " sort(keys(get(in "keys"))))
+    strength:: join("  " map(fn([e] format("%s %.2f" e.0 double(e.1))) sort(act.strength)))
     pad:: pad-line(in)
     touches:: vec(remove(fn([t] t.released) get(in "touches" [])))
 
@@ -119,6 +169,11 @@ defn touch-view(t):
   vector(hash-map("circle" vector(t.x t.y 28) "color" "#ff6a3d80") label(str(t.id) (t.x - 4) (t.y - 44) "white"))
 
 defn view(s):
+  if s.controls:
+    then: ui-view(s.ui)
+    else: play-view(s)
+
+defn play-view(s):
   rings =: concat(map(ring-view s.rings) mapcat(touch-view get(s "touches" [])))
   history =:
     for il map-indexed(vector s.lines):
@@ -130,7 +185,9 @@ defn view(s):
      hash-map("text" str(s.line "_") "x" 28 "y" (H - 104) "color" "white")
      label("type here, Enter keeps the line" 28 (H - 76) "#5c6378")
      label(str("size (scroll the wheel) " int(s.r)) 20 16 "#8a91a3")
+     label(str("strength " get(s "strength" "")) 20 56 "#7cc4ff")
      label(s.pad 20 (H - 52) "#8a91a3")
      label(s.note 20 36 "#6ee7a8")
      label(str("held " s.held) 20 (H - 30) "#ffd166")]
-    history)
+    history
+    ui-view(s.ui))
