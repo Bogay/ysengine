@@ -83,12 +83,22 @@ if ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests
 fi
 
+# The YS front end against libys on every .ys file in the repo: each stage,
+# and the Clojure text it compiles to (about 25 seconds).
+if [ -d crates/ys-front ]; then
+  if [ -f lib/libys.so.0.3.7 ] && command -v python3 >/dev/null; then
+    ys_front_parity() { python3 scripts/ys-front/parity.py && python3 scripts/ys-front/parity.py --compile; }
+    step ys-front-parity ys_front_parity
+  else
+    skip ys-front-parity "needs lib/libys.so.0.3.7 and python3"
+  fi
+fi
+
 if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
 
-# --- ysc, the Rust YS runtime (crates/ysc) ------------------------------------
-step ysc-tests cargo test --release --manifest-path crates/ysc/Cargo.toml
+# --- ysc, the Rust YS runtime (crates/ysc; crate-tests above runs its tests) ---
 if [ $full = 1 ]; then
   step ysc-clippy cargo clippy --release --quiet --manifest-path crates/ysc/Cargo.toml -- -D warnings
 fi

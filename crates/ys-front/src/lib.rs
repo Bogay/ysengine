@@ -1,28 +1,38 @@
-//! GAY Engine's YS front end, part 1: YS source to the YS AST.
+//! GAY Engine's YS front end: YS source to Clojure text.
 //!
-//! A Rust port of the first stages of YAMLScript 0.3.7's compiler, the
-//! version libys ships (`core/src/yamlscript/{parser,composer,resolver}.clj`
-//! and the Glojure `parser.clj`):
+//! A Rust port of YAMLScript 0.3.7's compiler, the version libys ships
+//! (`core/src/yamlscript/*.clj` and the Glojure `parser.clj`):
 //!
 //! ```text
 //! source ─parse (yaml: go-yaml, ported)─▶ events ─documents─▶ one group per document
 //!        ─compose─▶ node tree + mode ─resolve─▶ YS AST (ast::Node)
+//!        ─build─▶ forms (form::V) ─transform (+ references)─▶ ─construct─▶ ─print─▶ Clojure text
 //! ```
 //!
-//! The next stages (builder, transformer, constructor, printer) come in the
-//! next PR and turn the AST into Clojure forms for the ysc runtime.
-//! `canon` prints every stage in one text form that `scripts/ys-front/parity.py`
-//! also gets from upstream through libys, so the two can be compared.
+//! [`read`] runs the stages up to the YS AST; [`compile`] and
+//! [`compile_blocks`] run them all and return what upstream's
+//! `yamlscript.compiler/compile` returns. `canon` prints the early stages in
+//! one text form that `scripts/ys-front/parity.py` also gets from upstream
+//! through libys, so the two can be compared; `--compile` compares the
+//! Clojure text.
 
 pub mod ast;
+mod build;
 pub mod canon;
+mod compile;
 pub mod compose;
+mod construct;
 pub mod events;
+pub mod form;
 mod re;
+mod reader;
+mod refs;
 pub mod resolve;
+mod transform;
 pub mod yaml;
 
 pub use ast::{Kind, Node};
+pub use compile::{Block, compile, compile_blocks};
 pub use compose::{CKind, CNode, Composed, Cond, Ctx, Mode, compose};
 pub use events::{Event, EventKind, Style, documents, parse};
 pub use resolve::resolve;
@@ -49,6 +59,10 @@ pub enum Stage {
     Yaml,
     Compose,
     Resolve,
+    Build,
+    Transform,
+    Construct,
+    Print,
 }
 
 /// A front-end error. `message` is upstream's message for the same input
