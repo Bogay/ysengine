@@ -228,7 +228,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
-    // scenes/, prefabs/ and animations/ go the same way, already parsed, as one scenes.json.
+    // scenes/, prefabs/, animations/, tilesets/ and input.yaml go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
         sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
     }
@@ -491,6 +491,7 @@ mod tests {
         fs::write(g.join("data/level.json"), r#"{"n": 1}"#).unwrap();
         fs::create_dir_all(g.join("scenes")).unwrap();
         fs::write(g.join("scenes/start.yaml"), "entities:\n- id: hero\n  pos: [1, 2]\n").unwrap();
+        fs::write(g.join("input.yaml"), "format: 1\nactions:\n  jump: [space, pad-a]\n").unwrap();
         fs::write(g.join("saves/main.json"), "{}").unwrap();
         fs::write(g.join(".hidden"), "x").unwrap();
         g
@@ -526,6 +527,7 @@ mod tests {
         let scenes: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/scenes.json")).unwrap()).unwrap();
         assert_eq!(scenes["scenes"]["start"]["entities"][0]["id"], "hero");
         assert_eq!(scenes["prefabs"], serde_json::json!({}));
+        assert_eq!(scenes["input"]["actions"]["jump"], serde_json::json!(["space", "pad-a"]));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
         // A second bundle into the same, now non-empty, folder is refused.
@@ -605,7 +607,7 @@ mod tests {
         let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
         let lib_entry = format!("{top}/lib/{}", lib.file_name().unwrap().to_str().unwrap());
         for n in [lib_entry.as_str(), &format!("{top}/game/main.ys"), &format!("{top}/game/assets/sub/a.png"),
-                  &format!("{top}/game/data/level.json"), &format!("{top}/README.txt")] {
+                  &format!("{top}/game/data/level.json"), &format!("{top}/game/input.yaml"), &format!("{top}/README.txt")] {
             assert!(names.iter().any(|x| x == n), "missing {n} in {names:?}");
         }
         assert!(!names.iter().any(|n| n.contains("/saves/") || n.contains(".hidden")), "{names:?}");

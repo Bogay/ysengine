@@ -4,7 +4,8 @@
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
 //!                                fullscreen, scale, resizable, zoom, engine)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
-//!                                             "scenes", "prefabs", "animations"; "edit" for the editor)
+//!                                             "scenes", "prefabs", "animations",
+//!                                             "tilesets", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -139,8 +140,9 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
-    /// `scenes/*.yaml`, `prefabs/*.yaml` and `animations/*.yaml`, passed to
-    /// init as env.scenes, env.prefabs and env.animations (see src/scenes.rs).
+    /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml` and
+    /// `tilesets/*.yaml`, passed to init as env.scenes, env.prefabs,
+    /// env.animations and env.tilesets (see src/scenes.rs).
     pub scenes: Scenes,
     scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
     /// The error came from a scene file (so fixing the file clears it).
@@ -413,6 +415,8 @@ impl Game {
             "scenes": self.env_scenes("scenes"),
             "prefabs": self.env_scenes("prefabs"),
             "animations": self.env_scenes("animations"),
+            "tilesets": self.env_scenes("tilesets"),
+            "input": self.env_input(),
         });
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
@@ -469,7 +473,7 @@ impl Game {
             .collect()
     }
 
-    /// env.scenes, env.prefabs or env.animations: the files, with `scene_overrides` in place
+    /// env.scenes, env.prefabs, env.animations or env.tilesets: the files, with `scene_overrides` in place
     /// of the ones of the same names.
     fn env_scenes(&self, kind: &str) -> Value {
         let mut m = self.scenes.get(kind).clone();
@@ -477,6 +481,14 @@ impl Game {
             m.extend(o.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
         Value::Object(m)
+    }
+
+    /// env.input: input.yaml, or the `input` override an editor gave.
+    fn env_input(&self) -> Value {
+        match self.scene_overrides.get(scenes::INPUT) {
+            Some(v @ Value::Object(_)) => v.clone(),
+            _ => self.scenes.input(),
+        }
     }
 
     /// Run one update. Returns the effects the game asked for.
@@ -1193,7 +1205,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);
@@ -1228,6 +1240,49 @@ mod tests {
         game.update(&json!({"dt": 0.0, "scene-edit": {"scenes": {"level": {"n": 4}}, "prefabs": {}}}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["scene"], before["scene"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// input.yaml reaches init as env.input ({} without one), and a change
+    /// arrives as the "input" of input.scene-edit.
+    #[test]
+    fn input_file_reaches_env_and_edits() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gay-input-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\n\
+             defn init(env)::\n  input:: env.input\n  binds:: input-binds(env)\n\
+             defn scene-edited(s edit): assoc(s \"input\" get(edit \"input\"))\n\
+             defn update(s in): s\n\
+             defn view(s): vector()\n",
+        )
+        .unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["input"], json!({}));
+        assert_eq!(game.state()["binds"]["confirm"], json!(["enter", "space", "pad-a"]));
+
+        let file = dir.join("input.yaml");
+        std::fs::write(&file, "format: 1\nactions:\n  jump: [space, pad-a]\n").unwrap();
+        assert!(game.poll_scenes());
+        let edit = game.take_scene_edit().expect("an edit waits for the next update");
+        assert_eq!(edit["input"], json!({"format": 1, "actions": {"jump": ["space", "pad-a"]}}));
+        game.update(&json!({"dt": 0.0, "scene-edit": edit}));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["input"]["actions"]["jump"], json!(["space", "pad-a"]));
+        // A restart reads it into env.input, with the saved rebinds over it.
+        game.saves.slots.insert("input".into(), json!({"actions": {"jump": ["k"]}}));
+        game.start();
+        assert_eq!(game.state()["input"]["actions"]["jump"], json!(["space", "pad-a"]));
+        assert_eq!(game.state()["binds"]["jump"], json!(["k"]));
+        assert_eq!(game.state()["binds"]["left"][0], "left");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -52,14 +52,19 @@ def game_data(game_dir):
             for f in sorted(os.listdir(d)) if f.endswith('.json')}
 
 def game_scenes(game_dir):
-    """scenes/, prefabs/ and animations/*.yaml as text, {"yaml": {kind: {name: text}}}:
-    the page parses them with js-yaml (src/scenes.rs reads them natively)."""
+    """scenes/, prefabs/, animations/ and tilesets/*.yaml as text, {"yaml": {kind: {name: text}}},
+    plus input.yaml's text as "input" when there is one: the page parses them with
+    js-yaml (src/scenes.rs reads them natively)."""
     out = {}
-    for kind in ('scenes', 'prefabs', 'animations'):
+    for kind in ('scenes', 'prefabs', 'animations', 'tilesets'):
         d = os.path.join(game_dir, kind)
         files = sorted(os.listdir(d)) if os.path.isdir(d) else []
         out[kind] = {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
                      for f in files if f.endswith(('.yaml', '.yml'))}
+    for f in ('input.yaml', 'input.yml'):
+        if os.path.isfile(os.path.join(game_dir, f)):
+            out['input'] = open(os.path.join(game_dir, f), encoding='utf-8').read()
+            break
     return {'yaml': out}
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -184,7 +189,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         # data/*.json of a game, joined into {name: data} the way
         # src/save.rs reads them (the browser can't list a folder), and
-        # scenes/ + prefabs/ + animations/ as scenes.json (see game_scenes).
+        # scenes/ + prefabs/ + animations/ + tilesets/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way.
         m = re.fullmatch(r'/(games/[\w-]+|editor)/(data|scenes|sources)\.json', self.path.split('?')[0])
         if m and os.path.isdir(m.group(1)):

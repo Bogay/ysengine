@@ -1,0 +1,288 @@
+# ---- terrain: tilesets and autotiling (edge and corner tiles from terrain names) ----
+# A tileset is a file tilesets/<name>.yaml (init gets env.tilesets {name
+# tileset}, see docs/prelude/terrain.md):
+#   {"sheet" "tiles" "tile" 16
+#    "tiles" {"water" {"solid" true}}        free per-tile data, by region name
+#    "terrains" {"grass" {"mode" "sides" "layout" "sides-4x4" "at" [0 1]
+#                         "tiles" {"n e" "grass-ne" "full" ["grass-a" "grass-b"]}}}}
+# A grid keeps terrain names ("grass"); terrain-resolve picks the tile each
+# terrain cell draws from its neighbours. A cell's neighbour matches when it
+# holds the same terrain name (anything else does not; cells outside the
+# grid match, so a terrain runs on past the map's edge). Modes:
+#   sides    the 4 side neighbours n e s w (16 masks)
+#   corners  each corner ne se sw nw is in when the two sides and the
+#            diagonal around it all match (16 masks)
+#   blob     sides plus corners, a corner only with both its sides (47 masks)
+# A mask is written with compass letters in any order, "n e", or "full" /
+# "none". A terrain's tile for a mask is its "tiles" entry for that mask,
+# else the one its layout puts there, else its "full" tile, else the
+# terrain name itself (as a region). A tile is a region name or [col row]
+# of the sheet; a list of them is variants, picked by a hash of the cell so
+# the same map always looks the same. Everything here is integer math.
+
+# The standard sheet layouts: which tile of the block starting at a
+# terrain's "at" [col row] each mask uses, and the mode each is for.
+#   sides-4x4  index = n 1 + e 2 + s 4 + w 8, 4 columns
+#   wang-4x4   index = ne 1 + se 2 + sw 4 + nw 8, 4 columns
+#   blob-47    the 47 blob masks in increasing order of the 8-bit number
+#              (n 1 ne 2 e 4 se 8 s 16 sw 32 w 64 nw 128), 8 columns
+terrain-layouts =:: {"sides-4x4": "sides", "wang-4x4": "corners", "blob-47": "blob"}
+
+# The compass letters of cell (cx, cy)'s mask for terrain `name` in `mode`
+# ("sides", "corners" or "blob"), in the order n ne e se s sw w nw, such as
+# "n e s"; "none" when no neighbour counts.
+defn terrain-mask(grid cx cy name mode):
+  terrain-impl-letters: terrain-impl-bits(grid cx cy name mode)
+
+# The grid as drawn: each cell holding a terrain of the tileset becomes the
+# tile its mask picks (a region name or [col row]); other cells stay as
+# they are. Do it once when a map is built or loaded, not every frame.
+defn terrain-resolve(grid tileset):
+  c =: terrain-impl-compile(tileset)
+  =>: (vec (map-indexed (fn [cy row] (vec (map-indexed (fn [cx v] (terrain-impl-cell c grid cx cy v)) row))) grid))
+
+# After tile-set(grid cx cy v), re-resolve the 3x3 cells around (cx, cy)
+# in `drawn` (what terrain-resolve gave for the old grid) from the new grid.
+defn terrain-resolve-at(drawn grid cx cy tileset):
+  c =: terrain-impl-compile(tileset)
+  cells =: (for [dy [-1 0 1] dx [-1 0 1]] [(+ cx dx) (+ cy dy)])
+  reduce _ drawn cells:
+    fn(d xy):
+      x y =: xy
+      if (tilemap-impl-inside?(grid x y) && tilemap-impl-inside?(d x y)):
+        then: assoc-in(d [y x] terrain-impl-cell(c grid x y tile-at(grid x y)))
+        else: d
+
+# The tile terrain `name` of the tileset draws for a mask given in compass
+# letters ("n e", "full", "none"), before variants are picked: a region
+# name, [col row], a list of variants, or nil when name is not a terrain.
+defn terrain-tile(tileset name mask):
+  t =: get(get(tileset "terrains" {}) name)
+  when map?(t):
+    m =: terrain-impl-parse(mask get(t "mode"))
+    when m:
+      get: terrain-impl-table(name t) m
+
+# What is wrong with a tileset, as a list of messages (empty when nothing).
+defn tileset-check(ts):
+  if map?(ts):
+    then:
+      top =:
+        vector:
+          when (contains?(ts "sheet") && not(string?(get(ts "sheet")))):
+            "sheet should be the name of a sprite sheet in assets/"
+          when (contains?(ts "tile") && not(terrain-impl-size?(get(ts "tile")))):
+            "tile should be a number or [w h]"
+          when (contains?(ts "tiles") && not(map?(get(ts "tiles")) && every?(map? vals(get(ts "tiles"))))):
+            "tiles should map region names to maps of data, such as water {solid true}"
+          when (contains?(ts "terrains") && not(map?(get(ts "terrains")))):
+            "terrains should map terrain names to terrains"
+      terrains =: get(ts "terrains")
+      per =: if(map?(terrains) mapcat(terrain-impl-check-terrain sort(terrains)) [])
+      vec: remove(nil? concat(top per))
+    else: vector("a tileset should be a map with sheet, tile, tiles and terrains")
+
+#---------------------------------------------------------------- internals
+
+# [letter bit dx dy] for each neighbour, in mask order.
+terrain-impl-dirs =:: [["n", 1, 0, -1], ["ne", 2, 1, -1], ["e", 4, 1, 0], ["se", 8, 1, 1],
+  ["s", 16, 0, 1], ["sw", 32, -1, 1], ["w", 64, -1, 0], ["nw", 128, -1, -1]]
+
+terrain-impl-bit-of =:: {"n": 1, "ne": 2, "e": 4, "se": 8, "s": 16, "sw": 32, "w": 64, "nw": 128}
+
+# The bits each mode looks at.
+terrain-impl-used =:: {"sides": 85, "corners": 170, "blob": 255}
+
+# What a mask of each mode may hold, for messages.
+terrain-impl-hint =::
+  sides: letters n e s w
+  corners: letters ne se sw nw
+  blob: letters n ne e se s sw w nw, a corner only with both its sides
+
+defn terrain-impl-size?(v):
+  number?(v) || (sequential?(v) && (count(v) == 2) && every?(number? v))
+
+defn terrain-impl-same?(grid cx cy name):
+  if tilemap-impl-inside?(grid cx cy): (tile-at(grid cx cy) == name) true
+
+defn terrain-impl-b(on bit): if(on bit 0)
+
+defn terrain-impl-bits(grid cx cy name mode):
+  at =: fn([dx dy] terrain-impl-same?(grid (cx + dx) (cy + dy) name))
+  n =: at(0 -1)
+  e =: at(1 0)
+  s =: at(0 1)
+  w =: at(-1 0)
+  sides =: apply(+ vector(terrain-impl-b(n 1) terrain-impl-b(e 4) terrain-impl-b(s 16) terrain-impl-b(w 64)))
+  ne =: terrain-impl-b(and(n e at(1 -1)) 2)
+  se =: terrain-impl-b(and(s e at(1 1)) 8)
+  sw =: terrain-impl-b(and(s w at(-1 1)) 32)
+  nw =: terrain-impl-b(and(n w at(-1 -1)) 128)
+  corners =: apply(+ vector(ne se sw nw))
+  cond:
+    (mode == "sides"): sides
+    (mode == "corners"): corners
+    else: (sides + corners)
+
+defn terrain-impl-letters(bits):
+  names =: keep(fn([d] when(pos?(bit-and(bits second(d))) first(d))) terrain-impl-dirs)
+  if empty?(names):
+    then: "none"
+    else: apply(str interpose(" " names))
+
+# Is the 8-bit mask one that mode can produce? A blob corner needs both of
+# its sides.
+defn terrain-impl-valid?(m mode):
+  used =: get(terrain-impl-used mode 0)
+  on =: fn([k] pos?(bit-and(m get(terrain-impl-bit-of k))))
+  cond:
+    not(zero?(bit-and(m bit-not(used)))): false
+    (mode == "blob"):
+      a =: (not(on("ne")) || (on("n") && on("e")))
+      b =: (not(on("se")) || (on("s") && on("e")))
+      c =: (not(on("sw")) || (on("s") && on("w")))
+      d =: (not(on("nw")) || (on("n") && on("w")))
+      =>: and(a b c d)
+    else: true
+
+# Every mask of a mode, in increasing order (blob-47's order).
+defn terrain-impl-masks(mode):
+  vec: filter(\(terrain-impl-valid?(_ mode)) range(256))
+
+# A mask key ("n e", "full", "none") as its 8-bit number, or nil when it is
+# not a mask of mode.
+defn terrain-impl-parse(key mode):
+  words =: vec(re-seq(re-pattern("[^ ,]+") str(key)))
+  bits =: map(partial(get terrain-impl-bit-of) words)
+  cond:
+    not(contains?(terrain-impl-used mode)): nil
+    (words == vector("full")): get(terrain-impl-used mode)
+    (words == vector("none")): 0
+    (empty?(words) || some(nil? bits)): nil
+    else:
+      m =: reduce(bit-or 0 bits)
+      when terrain-impl-valid?(m mode): m
+
+# The mask's bits picked out by `order` (bit values), packed into 0, 1, 2...
+defn terrain-impl-pack(m order):
+  reduce _ 0 map-indexed(vector order):
+    fn(acc ib):
+      i b =: ib
+      if pos?(bit-and(m b)): bit-or(acc bit-shift-left(1 i)) acc
+
+# Where layout puts mask m: [col row] counted from the block's top left.
+defn terrain-impl-layout-at(layout m):
+  cond:
+    (layout == "sides-4x4"):
+      i =: terrain-impl-pack(m [1 4 16 64])
+      vector: mod(i 4) quot(i 4)
+    (layout == "wang-4x4"):
+      i =: terrain-impl-pack(m [2 8 32 128])
+      vector: mod(i 4) quot(i 4)
+    (layout == "blob-47"):
+      i =: first(keep-indexed(fn([j x] when((x == m) j)) terrain-impl-masks("blob")))
+      when i:
+        vector: mod(i 8) quot(i 8)
+    else: nil
+
+# {mask tile} for every mask of terrain t (see the top of the file for the
+# order tiles are looked for).
+defn terrain-impl-table(name t):
+  mode =: get(t "mode")
+  over =: terrain-impl-overrides(get(t "tiles" {}) mode)
+  layout =: get(t "layout")
+  at =: get(t "at" [0 0])
+  full =: get(over get(terrain-impl-used mode)) || name
+  tile-of =:
+    fn(m):
+      off =: layout && terrain-impl-layout-at(layout m)
+      cond:
+        contains?(over m): get(over m)
+        off: vector((first(at) + first(off)) (second(at) + second(off)))
+        else: full
+  =>: (into {} (map (fn [m] [m (tile-of m)]) (terrain-impl-masks mode)))
+
+defn terrain-impl-overrides(tiles mode):
+  if map?(tiles):
+    then:
+      reduce-kv _ hash-map() tiles:
+        fn(acc k v):
+          m =: terrain-impl-parse(k mode)
+          if m: assoc(acc m v) acc
+    else: hash-map()
+
+# {name {"mode" m "table" {mask tile}}} for the tileset's terrains.
+defn terrain-impl-compile(ts):
+  terrains =: get(ts "terrains")
+  if map?(terrains):
+    then:
+      reduce-kv _ hash-map() terrains:
+        fn(acc name t):
+          if (map?(t) && contains?(terrain-impl-used get(t "mode"))):
+            then: assoc(acc name hash-map("mode" get(t "mode") "table" terrain-impl-table(name t)))
+            else: acc
+    else: hash-map()
+
+defn terrain-impl-cell(c grid cx cy v):
+  t =: string?(v) && get(c v)
+  if t:
+    then: terrain-impl-pick(get(get(t "table") terrain-impl-bits(grid cx cy v get(t "mode"))) cx cy)
+    else: v
+
+# A list of tiles is variants, unless it is one [col row].
+defn terrain-impl-variants?(tile):
+  sequential?(tile) && seq(tile) && not(number?(first(tile)))
+
+defn terrain-impl-pick(tile cx cy):
+  if terrain-impl-variants?(tile):
+    then: nth(tile mod(terrain-impl-hash(cx cy) count(tile)))
+    else: tile
+
+# A number from 0 to 32767 that looks random but is the same for a cell
+# every time and on every machine (whole-number math only).
+defn terrain-impl-hash(cx cy):
+  =>: (let [m 2147483648
+            x (mod (+ (* cx 374761393) (* cy 668265263)) m)
+            x (mod (+ (* x 1103515245) 12345) m)
+            x (mod (+ (* x 1103515245) 12345) m)]
+        (quot x 65536))
+
+defn terrain-impl-tile?(v):
+  string?(v) || (sequential?(v) && (count(v) == 2) && every?(integer? v))
+
+defn terrain-impl-check-terrain(kv):
+  name t =: kv
+  where =: str("terrain " pr-str(name))
+  if map?(t):
+    then:
+      mode =: get(t "mode")
+      layout =: get(t "layout")
+      at =: get(t "at")
+      tiles =: get(t "tiles" {})
+      good-mode =: contains?(terrain-impl-used mode)
+      base =:
+        vector:
+          when-not good-mode:
+            str(where " has mode " pr-str(mode) ", which should be corners, sides or blob")
+          when (some?(layout) && not(contains?(terrain-layouts layout))):
+            str(where " has layout " pr-str(layout) ", which should be sides-4x4, wang-4x4 or blob-47")
+          when (good-mode && contains?(terrain-layouts layout) && not(get(terrain-layouts layout) == mode)):
+            str(where " has layout " layout ", which is for mode " get(terrain-layouts layout) ", not " mode)
+          when (some?(at) && not(sequential?(at) && (count(at) == 2) && every?(\(integer?(_) && (_ >= 0)) at))):
+            str(where " has at " pr-str(at) ", which should be [col row] of the sheet (whole numbers)")
+          when-not map?(tiles):
+            str(where " tiles should map masks (such as n e, or full) to tiles")
+      keyed =:
+        when (good-mode && map?(tiles)):
+          map(partial(terrain-impl-check-key where mode) sort(tiles))
+      vec: concat(base keyed)
+    else: vector(str(where " should be a map with mode, layout, at and tiles"))
+
+defn terrain-impl-check-key(where mode kv):
+  k v =: kv
+  cond:
+    nil?(terrain-impl-parse(k mode)):
+      str(where " tiles has " pr-str(k) ", which is not a " mode " mask (" get(terrain-impl-hint mode) ", full or none)")
+    not(terrain-impl-tile?(v) || (sequential?(v) && seq(v) && every?(terrain-impl-tile? v))):
+      str(where " tiles " pr-str(k) " should be a region name, [col row] or a list of them, got " pr-str(v))
+    else: nil

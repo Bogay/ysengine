@@ -287,10 +287,10 @@ impl Child_ {
     }
 }
 
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`), each kind
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `input`), each kind
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
-    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}});
+    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
     for kind in crate::scenes::KINDS {
         match req.get(kind) {
             Some(v @ Value::Object(_)) => out[kind] = v.clone(),
@@ -301,6 +301,16 @@ fn overrides(req: &Value, old: &Value) -> Value {
             }
             Some(_) => {}
         }
+    }
+    // input.yaml's data, from an editor's unsaved input actions: kept like a kind.
+    match req.get(crate::scenes::INPUT) {
+        Some(v @ Value::Object(_)) => out[crate::scenes::INPUT] = v.clone(),
+        Some(Value::Null) | None => {
+            if let Some(v) = old.get(crate::scenes::INPUT).filter(|v| v.is_object()) {
+                out[crate::scenes::INPUT] = v.clone();
+            }
+        }
+        Some(_) => {}
     }
     out
 }
@@ -1298,7 +1308,10 @@ mod tests {
     #[test]
     fn scene_overrides() {
         let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}}));
-        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}}));
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}}));
+        let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
+        assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
+        assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);
     }
 }

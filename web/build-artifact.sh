@@ -40,11 +40,16 @@ print(json.dumps(game_sources(sys.argv[1])))' "$g" > "$out/$g/sources.json"
   python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")
 print(json.dumps({f[:-5]: json.load(open(os.path.join(d, f)))
                   for f in sorted(os.listdir(d)) if f.endswith(".json")} if os.path.isdir(d) else {}))' "$g" > "$out/$g/data.json"
-  # scenes/ and prefabs/ as YAML text in one scenes.json, as serve.py does.
+  # scenes/, prefabs/, animations/, tilesets/ and input.yaml as YAML text in one scenes.json, as serve.py does.
   python3 -c 'import json, os, sys
 def texts(d): return {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding="utf-8").read()
                       for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if f.endswith((".yaml", ".yml"))}
-print(json.dumps({"yaml": {k: texts(os.path.join(sys.argv[1], k)) for k in ("scenes", "prefabs")}}))' "$g" > "$out/$g/scenes.json"
+y = {k: texts(os.path.join(sys.argv[1], k)) for k in ("scenes", "prefabs", "animations", "tilesets")}
+for f in ("input.yaml", "input.yml"):
+    if os.path.isfile(os.path.join(sys.argv[1], f)):
+        y["input"] = open(os.path.join(sys.argv[1], f), encoding="utf-8").read()
+        break
+print(json.dumps({"yaml": y}))' "$g" > "$out/$g/scenes.json"
 done
 python3 - "$out/index.html" <<'PY'
 import re, sys

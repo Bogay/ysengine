@@ -12,6 +12,15 @@ pasted =: test-step(typed {"paste" "ab" "keys" ["ctrl" "v"] "pressed" ["v"]})
 copy-fx =: test-effects(pasted {"keys" ["ctrl" "c"] "pressed" ["c"]})
 dbl =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 40 "y" 50 "pressed" true "clicks" 2}})
 tab-fx =: test-effects(s0 {"pressed" ["tab"]})
+# Held delete drops a ring now and then every 0.25 s (repeat in input.yaml).
+dropped =: test-run(s0 concat([{"pressed" ["delete"] "keys" ["delete"] "dt" 0.1}] repeat(5 {"keys" ["delete"] "dt" 0.1})))
+# The Controls screen: open it, click the "grow" row, press g, go back.
+opened =: test-step(s0 {"pressed" ["pad-start"] "keys" ["pad-start"]})
+row =:: {"x": 100, "y": 200}
+waiting =: test-run(opened [{"mouse" merge(row {"pressed" true "down" true})} {"mouse" merge(row {"released" true})}])
+bound-r =: test-update(waiting {"pressed" ["g"]})
+back =: test-step(bound-r.0 {"pressed" ["escape"]})
+grown =: test-step(back {"keys" ["g"] "dt" 0.5})
 touched =: test-step(s0 {"touches" [{"id" 0 "x" 10 "y" 20 "pressed" true} {"id" 1 "x" 30 "y" 40 "released" true}]})
 
 =>: check(
@@ -25,5 +34,13 @@ touched =: test-step(s0 {"touches" [{"id" 0 "x" 10 "y" 20 "pressed" true} {"id" 
   expect("tab goes turn-based" filter(fn([e] contains?(e "tick-rate")) tab-fx) [{"tick-rate" 0}])
   expect("wheel up grows the dot" scrolled.r 20)
   truthy("stick moves right" pos? (pushed.x - s0.x))
-  expect("a circle per finger, not the lifted one" touched.touches [{"id" 0 "x" 10 "y" 20 "pressed" true "released" false}])
-  expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00"))
+  expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00")
+  expect("actions from input.yaml" get(s0.binds "drop") {"keys" ["delete" "pad-x"] "repeat" 0.25})
+  expect("held drop repeats" count(dropped.rings) 3)
+  expect("start opens the controls" opened.controls true)
+  expect("a row waits for a key" ui-rebind-waiting(waiting.ui "keys") "grow")
+  expect("g is bound to grow" get(bound-r.0.binds "grow") ["end" "pad-rt" "g"])
+  expect("the rebind is saved" bound-r.1 [{"save" {"format" 1 "actions" {"grow" ["end" "pad-rt" "g"]}} "slot" "input"}])
+  expect("escape goes back" back.controls false)
+  truthy("g grows the dot" partial(< s0.r) grown.r)
+  expect("a circle per finger, not the lifted one" touched.touches [{"id" 0 "x" 10 "y" 20 "pressed" true "released" false}]))
