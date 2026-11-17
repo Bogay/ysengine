@@ -97,6 +97,8 @@ async function ysVersion(ys) {
  * before compiling. Resolves to {data: null} or {error}, like ys.eval.
  */
 export async function evalCached(ys, label, src, shippedUrl = null) {
+  // ysc (web/ysc.js) compiles the prelude in well under a second: no cache.
+  if (ys.kind === 'ysc') return ys.eval(src);
   // Without a known YS version a key can't tell compilers apart.
   const version = await ysVersion(ys);
   if (version === 'unknown') return ys.eval(src);

@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **ysc in the browser:** add `?runtime=ysc` to a browser page (player, REPL or editor) to
+  run it on the engine's own runtime, built to wasm (`scripts/build-web-ysc.sh`, part of
+  `scripts/build-web.sh`): games load in under half a second instead of 20-30 s, and the
+  browser editor no longer crashes in ys.wasm.
 - **The ysc runtime:** `--runtime ysc` (or `GAY_ENGINE_RUNTIME=ysc`) runs games on the
   engine's own YS runtime instead of libys: no libys needed, games load in a fraction of
   a second, ticks are many times faster, and errors name the function they happened in.

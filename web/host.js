@@ -6,7 +6,7 @@
 // desktop. The renderer gets their views directly (Renderer.setHosted); the
 // hosting game's YS never sees their draw commands.
 
-import { Ys } from './ys.js';
+import { openYs } from './ys.js';
 
 const MAX_STEPS = 5;
 // How long a hosted game may take to answer before its viewport says it is
@@ -269,7 +269,7 @@ class HostedGame {
     const gameUrl = new URL(`${this.dir.replace(/\/*$/, '')}/`, parent.rootUrl);
     let ys;
     try {
-      ys = new Ys(parent.ys.wasmUrl);
+      ys = openYs({ wasmUrl: parent.ys.wasmUrl, runtime: parent.ys.kind });
     } catch (e) {
       this.error = `starting the hosted game: ${e.message}`;
       return;

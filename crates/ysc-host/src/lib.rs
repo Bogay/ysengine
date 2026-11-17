@@ -1,0 +1,146 @@
+//! YS source in, JSON out, on ysc: what the engine asks of a YS runtime.
+//!
+//! The Rust YS front end (`ys-front`) compiles the YS to Clojure and ysc
+//! runs it. The desktop engine (src/ysc_backend.rs) and the browser
+//! (web/ysc) both go through [`Instance`], so they compile, run and report
+//! errors alike.
+
+use serde_json::Value as Json;
+use ysc::value::{from_json, to_json};
+
+/// One runtime instance: its own names, kept between calls (as libys keeps
+/// definitions between calls).
+pub struct Instance {
+    rt: ysc::Runtime,
+}
+
+impl Default for Instance {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Instance {
+    pub fn new() -> Instance {
+        Instance { rt: ysc::Runtime::new() }
+    }
+
+    /// Compile a YS program and run it; its value as JSON.
+    pub fn eval(&mut self, src: &str) -> Result<Json, String> {
+        let (clj, lines) = compile(src)?;
+        match self.rt.load_mapped("ys", &clj, &lines) {
+            Ok(v) => Ok(to_json(&v)),
+            Err(e) => Err(describe(&e, src)),
+        }
+    }
+
+    /// Call a global function with JSON arguments, without compiling any YS.
+    pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, String> {
+        let args: Vec<_> = args.iter().map(from_json).collect();
+        match self.rt.call(name, &args) {
+            Ok(v) => Ok(to_json(&v)),
+            Err(e) => Err(describe(&e, "")),
+        }
+    }
+
+    /// What `say`, `out` and `println` wrote since the last call.
+    pub fn take_log(&mut self) -> Vec<String> {
+        self.rt.take_log()
+    }
+}
+
+/// The runtime's name and version: `ysc <crate version>` (compiled-code
+/// keys, the online version gate).
+pub fn version() -> String {
+    format!("ysc {}", ysc::VERSION)
+}
+
+/// YS to Clojure, one line of Clojure per line of each document's code, with
+/// the line map ysc wants: each Clojure line points at the YS line its
+/// document starts on.
+pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), String> {
+    let blocks = ys_front::compile_blocks(src).map_err(|e| match e.mark {
+        // "L<line>.C<column>", as the engine's errors name places (the
+        // editor's Code tool goes to it; the engines map it to the file).
+        Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
+        None => e.message,
+    })?;
+    let mut clj = String::new();
+    let mut lines = Vec::new();
+    for b in &blocks {
+        for _ in b.code.split('\n') {
+            lines.push(("ys".to_string(), b.line + 1));
+        }
+        clj.push_str(&b.code);
+        clj.push('\n');
+    }
+    Ok((clj, lines))
+}
+
+/// A ysc error as text: the message, then each call site it passed, as
+/// "in update, calling add+ (L12)". The front end's line map knows only the
+/// line a document starts on, so a site names the line of the `defn` of the
+/// function it is in, found in the source.
+pub fn describe(e: &ysc::Error, src: &str) -> String {
+    let mut out = e.message.clone();
+    for l in &e.at {
+        out.push_str("\n  ");
+        match (l.func.as_str(), l.callee.as_str()) {
+            ("", "") => out.push_str("at top level"),
+            ("", c) => out.push_str(&format!("calling {c}")),
+            (f, "") => out.push_str(&format!("in {f}")),
+            (f, c) => out.push_str(&format!("in {f}, calling {c}")),
+        }
+        if let Some(n) = defn_line(src, &l.func) {
+            out.push_str(&format!(" (L{n})"));
+        }
+    }
+    if e.more > 0 {
+        out.push_str(&format!("\n  ... {} more", e.more));
+    }
+    out
+}
+
+/// The 1-based line where `name` is defined at the top of `src`
+/// (`defn name`, `defn- name`, `defmacro name`, `name =:`).
+fn defn_line(src: &str, name: &str) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    let ends = |rest: &str| rest.is_empty() || rest.starts_with(['(', ' ', ':']);
+    src.lines()
+        .position(|line| {
+            ["defn ", "defn- ", "defmacro "]
+                .iter()
+                .any(|p| line.strip_prefix(p).and_then(|r| r.strip_prefix(name)).is_some_and(ends))
+                || line.strip_prefix(name).is_some_and(|r| r.starts_with(" =:"))
+        })
+        .map(|i| i + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn evaluates_and_calls() {
+        let mut ys = Instance::new();
+        assert_eq!(ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n").unwrap(), json!(42));
+        assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), json!(3));
+        assert_eq!(ys.call("add", &[json!(1), json!(2.5)]).unwrap(), json!(3.5));
+        assert!(ys.call("nope", &[]).unwrap_err().contains("nope"));
+        let v = ys.eval("!ys-0\n=>: !clj |\n  (ys.v0.json/load \"{\\\"a\\\": [1, 2.5, null]}\")\n").unwrap();
+        assert_eq!(v, json!({"a": [1, 2.5, null]}));
+    }
+
+    #[test]
+    fn errors_name_the_function_and_its_line() {
+        let mut ys = Instance::new();
+        let src = "!ys-0\ndefn init(env): hash-map()\n\ndefn step(x):\n  x + nil\n=>: step(1)\n";
+        let e = ys.eval(src).unwrap_err();
+        assert!(e.contains("in step, calling add+ (L4)"), "{e}");
+        let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
+        assert!(e.contains(" at L"), "{e}");
+    }
+}

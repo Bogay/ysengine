@@ -186,6 +186,16 @@ if [ $full = 1 ]; then
 fi
 
 # --- Browser e2e (only with --full) ----------------------------------------------
+# On ysc (web/ysc/pkg) first: it needs no ys.wasm.
+if [ $full = 1 ]; then
+  if [ ! -f web/ysc/pkg/gay_ysc_web_bg.wasm ]; then
+    skip web-e2e-ysc "no web/ysc/pkg (scripts/build-web-ysc.sh)"
+  elif ! NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
+    skip web-e2e-ysc "no Playwright"
+  else
+    step web-e2e-ysc env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs --runtime ysc
+  fi
+fi
 if [ $full = 1 ]; then
   if [ ! -f web/ys.wasm.gz ]; then
     skip web-e2e "no web/ys.wasm.gz (scripts/get-ys-wasm.sh)"
