@@ -45,7 +45,10 @@ defn ed-input-merge(s m):
 defn ed-input-hist(s): get(ed-input(s) "hist")
 defn ed-input-doc(s): when(ed-input-hist(s) undo-doc(ed-input-hist(s)))
 defn ed-input-dirty?(s): boolean(ed-input-hist(s) && undo-dirty?(ed-input-hist(s)))
-defn ed-input-waiting?(s): boolean(get(ed-input(s) "wait"))
+# Only while the tool is on: its edits hook (which takes the key) runs only
+# then, so a wait left behind by switching tools doesn't swallow the
+# editor's keys.
+defn ed-input-waiting?(s): boolean((get(s "tool") == "input") && get(ed-input(s) "wait"))
 defn ed-input-read(id): fs-read(id ED-INPUT-PATH "yaml")
 
 defn ed-input-key-ok?(k): boolean(string?(k) && re-matches(ED-INPUT-KEY-RE k))
@@ -131,6 +134,7 @@ defn ed-input-name-error(doc a):
     blank?(a): "an action needs a name"
     not(re-matches(/[A-Za-z0-9_.-]+/ a)): "action names use letters, digits, -, _ and ."
     (a == "deadzone"): "deadzone is a setting, not an action"
+    ((a == "touch") || (a == "touch-screen")): str(a " is kept for on-screen touch controls")
     contains?(ed-input-file-actions(doc) a): str(a " is taken")
     else: nil
 

@@ -42,6 +42,10 @@ it-esc =: test-step(it-wait {"pressed" ["escape"] "keys" ["escape"]})
 # The editor's keys stay out while it waits: delete doesn't delete the
 # selected entity.
 it-sel-wait =: test-step(assoc(it-wait "sel" "a" "sels" ["a"]) {"pressed" ["delete"] "keys" ["delete"]})
+# Home (reset the view) and the tool switched while waiting.
+it-home-wait =: test-step(assoc(it-wait "cam" {"x" 50 "y" 50 "zoom" 2}) {"pressed" ["home"] "keys" ["home"]})
+it-switched =: test-step(assoc(assoc(it-wait "tool" "select") "sel" "a" "sels" ["a"]) {"pressed" ["delete"] "keys" ["delete"]})
+it-touch-name =: it-reply(it-s1 {"cmd" "input-action" "action" "touch"})
 # A click away from "+ Press a key" cancels instead of binding mouse-left.
 it-click-away =: test-step(it-wait {"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" 5 "y" 5 "pressed" true "down" true}})
 pr =: get-in(it-wait ["ui" "mem" "in-press" "rect"])
@@ -103,6 +107,9 @@ it-disk-dirty =: test-step(it-cmds.0 {"fs" {"input-disk" {"data" it-theirs}}})
   expect("a pressed key binds to the waiting action" [get(it-acts(it-bound.0) "jump") get(ed-input(it-bound.0) "wait") ed-input-dirty?(it-bound.0)] [["space" "z" "pad-a" "k"] nil true])
   expect("escape cancels" [get(it-acts(it-esc) "jump") get(ed-input(it-esc) "wait")] [["space" "z" "pad-a"] nil])
   expect("the editor's keys wait too" [boolean(ed-entity("level" ed-doc(it-sel-wait) "a")) get(it-acts(it-sel-wait) "jump")] [true ["space" "z" "pad-a" "delete"]])
+  expect("Home binds, and the view stays" [get(it-acts(it-home-wait) "jump") get(it-home-wait "cam")] [["space" "z" "pad-a" "home"] {"x" 50 "y" 50 "zoom" 2}])
+  expect("a wait left by another tool keeps no keys" [ed-input-waiting?(it-switched) boolean(ed-entity("level" ed-doc(it-switched) "a"))] [false false])
+  expect("touch is kept for touch controls" get(it-touch-name "error") "touch is kept for on-screen touch controls")
   expect("a click elsewhere cancels" [get(it-acts(it-click-away) "jump") get(ed-input(it-click-away) "wait")] [["space" "z" "pad-a"] nil])
   expect("a click on the button binds the mouse" get(it-acts(it-click-on) "jump") ["space" "z" "pad-a" "mouse-left"])
   expect("add waits for the first key, and it isn't typed" [get(it-acts(it-added) "dash") get(ed-input(it-added) "new-draft") get(ed-input(it-added) "sel")] [["q"] "" "dash"])

@@ -315,10 +315,13 @@ defn update(s in):
   s =: assoc(if((s.mode == "play") s ed-inspector-edits(s ui)) "ui" ui)
   # While the close dialog is up, it takes the keys and the mouse.
   asking =: get(s "closing")
+  # A key the Input tool takes for a binding (56-input.ys) doesn't also reach
+  # the view (F, Home) or the Timeline panel.
+  vin =: if(ed-input-waiting?(s) merge(in {"pressed" {} "repeated" {}}) in)
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
-  v =: if(asking vector(c.0 []) ed-view-input(c.0 ui lay.view in))
+  v =: if(asking vector(c.0 []) ed-view-input(c.0 ui lay.view vin))
   # A command from an agent or script (90-cmd.ys), and the reply to one.
-  w =: ed-tl-input(ed-tl-record(v.0 h0) ui lay in)
+  w =: ed-tl-input(ed-tl-record(v.0 h0) ui lay vin)
   x =: ed-cmd(w.0 in)
   s =: ed-sels-fix(x.0)
   # A button that opens a text field (New, Rename) gives it the focus.
