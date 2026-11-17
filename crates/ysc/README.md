@@ -93,7 +93,8 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   thread has that); `web/build.sh` links the wasm with a 16 MB shadow stack.
   Use `loop`/`recur` for long iterations.
 - **Not supported**: host interop (`System/exit` compiles to a function that
-  fails when called), protocols, records, types, multimethods, futures,
+  fails when called; `alias` works, so the prelude's `System` -> `gay.system`
+  alias blocks `System/exit` with its own message), protocols, records, types, multimethods, futures,
   agents, refs, dynamic `binding`, ratios and big numbers, and I/O.
 
 ## Parity with libys

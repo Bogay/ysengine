@@ -172,6 +172,9 @@ pub struct Env {
     gensym: Cell<u64>,
     pub log: RefCell<Vec<String>>,
     pub namespaces: RefCell<Vec<String>>,
+    /// Namespace aliases (`alias`): `System/exit` resolves as
+    /// `gay.system/exit` once the prelude aliases System to gay.system.
+    pub aliases: RefCell<HashMap<String, String>>,
     /// File names, for `Pos::file`.
     pub files: RefCell<Vec<Rc<str>>>,
     /// Call positions; index 0 means unknown.
@@ -280,6 +283,7 @@ pub fn var(name: &str) -> Rc<Var> {
 /// The var a symbol in code refers to (see `Env`). An unknown name gets an
 /// unbound var in main, which a later def binds.
 pub fn resolve_var(name: &str) -> Rc<Var> {
+    let name = &*dealias(name);
     let (scope, n) = split_name(name);
     let e = env();
     match scope {
@@ -295,6 +299,18 @@ pub fn resolve_var(name: &str) -> Rc<Var> {
             get_or_create(&e.globals, n)
         }
     }
+}
+
+/// `ns/name` with an aliased `ns` replaced by the namespace it stands for.
+fn dealias(name: &str) -> std::borrow::Cow<'_, str> {
+    if let Some((ns, rest)) = name.split_once('/')
+        && !ns.is_empty()
+        && !rest.is_empty()
+        && let Some(target) = env().aliases.borrow().get(ns)
+    {
+        return format!("{target}/{rest}").into();
+    }
+    name.into()
 }
 
 /// True when main has its own var for `name` (a def or declare that
@@ -320,6 +336,7 @@ pub fn unbound_names() -> Vec<String> {
 
 /// A bound var by name, as `resolve` finds it at run time.
 pub fn find_var(name: &str) -> Option<Rc<Var>> {
+    let name = &*dealias(name);
     let (scope, n) = split_name(name);
     let e = env();
     let main = || e.globals.borrow().get(n).cloned().filter(|v| v.bound.get());

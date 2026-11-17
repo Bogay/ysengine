@@ -12,6 +12,10 @@ What runs (under a private Xvfb display, rendering with lavapipe):
     the whole run, fed random keys with xdotool,
   * a solo game (tumble by default, Rapier physics): random keys and clicks,
     and R (reset, a new physics world) about once a minute,
+  * with --editor GAME, the scene editor on a copy of games/GAME (in the
+    output folder), whose game runs in a hosted process: random clicks in
+    the view, and Play / Stop about once a minute (its RSS includes the
+    hosted processes),
   * bot rooms on the relay (Python WebSocket clients, no game): rooms that
     play, end and start again, players who drop out and rejoin (replaying
     the log), drop out for good (the seat expires), or give up before the
@@ -25,6 +29,9 @@ fails if its RSS grew by more than --budget-mb (and more than --budget-pct
 of where it started), or if it died. For the relay, the input logs are by
 design: their largest size so far is subtracted first (they are capped,
 see relay::Log).
+
+--runtime ysc runs every game on the engine's own YS runtime instead of
+libys (GAY_ENGINE_RUNTIME; hosted games inherit it).
 
 Logs and the report go to out/soak/. Exits 1 on a failure, 2 if it could
 not start. Needs ./lib/libys, Xvfb and xdotool (not with --no-windows).
@@ -310,8 +317,9 @@ def lobby(port, every):
 
 
 class Proc:
-    def __init__(self, name, args, out, env=None):
+    def __init__(self, name, args, out, env=None, with_children=False):
         self.name = name
+        self.with_children = with_children
         self.log = open(os.path.join(out, f"{name}.log"), "w")
         self.p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env=env, text=True, bufsize=1)
@@ -334,6 +342,8 @@ class Proc:
         try:
             status = open(f"/proc/{pid}/status").read()
             rss = int(re.search(r"VmRSS:\s+(\d+)", status).group(1)) / 1024
+            if self.with_children:
+                rss += sum(child_rss(pid))
             threads = int(re.search(r"Threads:\s+(\d+)", status).group(1))
             fds = len(os.listdir(f"/proc/{pid}/fd"))
             return rss, threads, fds
@@ -347,6 +357,23 @@ class Proc:
                 self.p.wait(5)
             except subprocess.TimeoutExpired:
                 self.p.kill()
+
+
+def child_rss(pid):
+    """RSS in MB of each process below pid (hosted games)."""
+    try:
+        kids = open(f"/proc/{pid}/task/{pid}/children").read().split()
+    except OSError:
+        return []
+    out = []
+    for k in kids:
+        try:
+            st = open(f"/proc/{k}/status").read()
+            out.append(int(re.search(r"VmRSS:\s+(\d+)", st).group(1)) / 1024)
+        except (OSError, AttributeError):
+            continue
+        out.extend(child_rss(int(k)))
+    return out
 
 
 def windows(display, name):
@@ -364,7 +391,18 @@ def driver(display, targets, seed):
     while not stop.is_set():
         win, keys, clicks = rng.choice(targets)
         x("windowfocus", "--sync", win)
-        if clicks and rng.random() < 0.3:
+        if clicks == "editor":
+            # Clicks in the view (select, drag), and the Play/Stop button
+            # (top left) about once a minute.
+            if time.time() - last_reset > 60:
+                x("mousemove", "--window", win, "40", "20", "click", "1")
+                last_reset = time.time()
+            else:
+                x("mousemove", "--window", win, str(rng.randint(240, 880)), str(rng.randint(130, 600)),
+                  "mousedown", "1")
+                stop.wait(rng.uniform(0.05, 0.3))
+                x("mousemove", "--window", win, str(rng.randint(240, 880)), str(rng.randint(130, 600)), "mouseup", "1")
+        elif clicks and rng.random() < 0.3:
             x("mousemove", "--window", win, str(rng.randint(50, 600)), str(rng.randint(40, 200)), "click", rng.choice(["1", "1", "3"]))
         elif clicks and time.time() - last_reset > 60:
             x("key", "r")
@@ -429,6 +467,8 @@ def main():
     ap.add_argument("--room-life", type=float, default=90, help="average seconds a bot room plays")
     ap.add_argument("--online", default="pong", help="game played online by two windows ('' for none)")
     ap.add_argument("--solo", default="tumble", help="game played alone in a window ('' for none)")
+    ap.add_argument("--editor", default="", help="also run the scene editor on a copy of this game")
+    ap.add_argument("--runtime", default="", help="YS runtime for the games: ysc or libys (default: the engine's)")
     ap.add_argument("--no-windows", action="store_true", help="no game windows: the relay and bots only")
     ap.add_argument("--budget-mb", type=float, default=32)
     ap.add_argument("--budget-pct", type=float, default=5)
@@ -439,14 +479,16 @@ def main():
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else random.randrange(1 << 30)
     if args.no_windows:
-        args.online = args.solo = ""
+        args.online = args.solo = args.editor = ""
+    if args.runtime:
+        os.environ["GAY_ENGINE_RUNTIME"] = args.runtime
 
     lib = os.path.join(ROOT, "lib")
     has_libys = os.path.isdir(lib) and any(f.startswith("libys.") for f in os.listdir(lib))
-    if not has_libys and not os.environ.get("YS_LIBYS"):
-        if args.online or args.solo:
+    if not has_libys and not os.environ.get("YS_LIBYS") and args.runtime != "ysc":
+        if args.online or args.solo or args.editor:
             sys.exit("no libys in ./lib: run scripts/get-libys.sh first (or use --no-windows)")
-    for tool in (["Xvfb", "xdotool"] if args.online or args.solo else []):
+    for tool in (["Xvfb", "xdotool"] if args.online or args.solo or args.editor else []):
         if not shutil.which(tool):
             sys.exit(f"{tool} is missing (apt-get install xvfb xdotool), or use --no-windows")
     if not args.no_build:
@@ -468,7 +510,7 @@ def main():
         procs.append(relay)
         time.sleep(1)
         targets = []
-        if args.online or args.solo:
+        if args.online or args.solo or args.editor:
             xvfb, display = start_xvfb(args.out)
             env = dict(os.environ, DISPLAY=display)
             env.pop("WAYLAND_DISPLAY", None)
@@ -478,6 +520,12 @@ def main():
                                             "--net", f"ws://127.0.0.1:{port}/soak-{args.online}"], args.out, env))
             if args.solo:
                 procs.append(Proc("solo", [BIN, "run", f"games/{args.solo}", "--mute", "--seed", str(seed)], args.out, env))
+            if args.editor:
+                # A copy: the clicks may move things and Save.
+                copy = os.path.join(args.out, "edited", args.editor)
+                shutil.rmtree(copy, ignore_errors=True)
+                shutil.copytree(os.path.join(ROOT, "games", args.editor), copy)
+                procs.append(Proc("editor", [BIN, "edit", copy, "--mute"], args.out, env, with_children=True))
             time.sleep(8)
             for p in procs[1:]:
                 ws = []
@@ -491,6 +539,8 @@ def main():
                     continue
                 if p.name == "solo":
                     targets.append((ws[0], ["Left", "Right", "space", "Up", "a", "d"], True))
+                elif p.name == "editor":
+                    targets.append((ws[0], [], "editor"))
                 else:
                     targets.append((ws[0], ["Up", "Down", "w", "s", "space"], False))
             if targets:
