@@ -794,10 +794,9 @@ impl<'a> Builder<'a> {
             }
             let mut problem = Ok(());
             for c in children {
-                if let Err(e) = self.command(c) {
-                    if problem.is_ok() {
-                        problem = Err(e);
-                    }
+                if let Err(e) = self.command(c)
+                    && problem.is_ok() {
+                    problem = Err(e);
                 }
             }
             (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
@@ -965,10 +964,9 @@ impl<'a> Builder<'a> {
         self.no_ids = true;
         let mut r = Ok(());
         for c in &children {
-            if let Err(e) = self.command(c) {
-                if r.is_ok() {
-                    r = Err(e);
-                }
+            if let Err(e) = self.command(c)
+                && r.is_ok() {
+                r = Err(e);
             }
         }
         (self.scope, self.no_ids) = saved;

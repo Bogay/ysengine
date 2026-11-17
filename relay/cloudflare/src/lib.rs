@@ -130,10 +130,9 @@ fn now_ms() -> u64 {
 fn secret() -> String {
     let bytes = js_sys::Uint8Array::new_with_length(16);
     let crypto = js_sys::Reflect::get(&js_sys::global(), &"crypto".into()).ok();
-    if let Some(crypto) = crypto {
-        if let Ok(f) = js_sys::Reflect::get(&crypto, &"getRandomValues".into()) {
-            let _ = f.unchecked_into::<js_sys::Function>().call1(&crypto, &bytes);
-        }
+    if let Some(crypto) = crypto
+        && let Ok(f) = js_sys::Reflect::get(&crypto, &"getRandomValues".into()) {
+        let _ = f.unchecked_into::<js_sys::Function>().call1(&crypto, &bytes);
     }
     bytes.to_vec().iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -335,13 +334,12 @@ impl Room {
         let me = seated.me;
         // Everything a returning player must get (welcome, start, the log)
         // goes out before the next await, so no live input slips in between.
-        if let Some(r) = &seated.rejoined {
-            if r.took_over {
-                for (p, old) in self.seated() {
-                    if p == me {
-                        old.serialize_attachment(Option::<usize>::None)?;
-                        let _ = old.close(Some(1000), Some("replaced by a new connection"));
-                    }
+        if let Some(r) = &seated.rejoined
+            && r.took_over {
+            for (p, old) in self.seated() {
+                if p == me {
+                    old.serialize_attachment(Option::<usize>::None)?;
+                    let _ = old.close(Some(1000), Some("replaced by a new connection"));
                 }
             }
         }

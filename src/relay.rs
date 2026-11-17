@@ -368,10 +368,9 @@ impl Room {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
             return Err(error(format!("room {name} {why}")));
         }
-        if let Some(a) = &hello.account {
-            if self.seats.iter().zip(&self.accounts).any(|(s, b)| s.connected && b.as_ref().is_some_and(|b| b.id == a.id)) {
-                return Err(error(format!("{} is already in room {name}", a.name)));
-            }
+        if let Some(a) = &hello.account
+            && self.seats.iter().zip(&self.accounts).any(|(s, b)| s.connected && b.as_ref().is_some_and(|b| b.id == a.id)) {
+            return Err(error(format!("{} is already in room {name}", a.name)));
         }
         let seat = Seat { connected: true, secret: secret(), away_until: None };
         let me = match free {
@@ -458,10 +457,9 @@ impl Room {
     pub fn leave(&mut self, me: usize) -> Option<Value> {
         let seat = self.seats.get_mut(me).filter(|s| s.taken())?;
         *seat = Seat::default();
-        if !self.started {
-            if let Some(a) = self.accounts.get_mut(me) {
-                *a = None;
-            }
+        if !self.started
+            && let Some(a) = self.accounts.get_mut(me) {
+            *a = None;
         }
         Some(json!({"type": "leave", "player": me}))
     }

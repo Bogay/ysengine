@@ -424,7 +424,7 @@ async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -
             let Some(r) = seats.get(&room) else { break };
             // Only while this session still holds the seat.
             let Some(seat) = r.get(&me).filter(|s| s.conn.as_ref().is_some_and(|c| c.stable_id() == id)) else { break };
-            let others: Vec<&Connection> = r.iter().filter(|(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
+            let others: Vec<&Connection> = r.iter().filter(|&(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
             let max = others.iter().filter_map(|c| c.max_datagram_size()).min().unwrap_or(DATAGRAM_BYTES);
             if let Some(out) = pack(&inputs, Some(me), max) {
                 for c in others {

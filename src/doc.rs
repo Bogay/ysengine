@@ -327,12 +327,11 @@ pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
         if line.starts_with(char::is_whitespace) {
             // A body line. Collect `(args):` arities of a multi-arity defn.
             let t = line.trim_start();
-            if multi && line.len() - t.len() == 2 && t.starts_with('(') {
-                if let Some(args) = balanced(t) {
-                    let g = m.sections.last_mut().unwrap().groups.last_mut().unwrap();
-                    let it = g.items.last_mut().unwrap();
-                    it.sigs.push(format!("defn {}{args}", it.name));
-                }
+            if multi && line.len() - t.len() == 2 && t.starts_with('(')
+                && let Some(args) = balanced(t) {
+                let g = m.sections.last_mut().unwrap().groups.last_mut().unwrap();
+                let it = g.items.last_mut().unwrap();
+                it.sigs.push(format!("defn {}{args}", it.name));
             }
             block.clear();
             prev_head = false;
@@ -391,10 +390,9 @@ fn standalone_block(m: &mut Module, mut block: Vec<String>, first: bool) {
         if let Some((title, rest)) = section_header(&head) {
             // The guide is linked from the page, so drop "(see docs/prelude/x.md)".
             let mut sum = rest.unwrap_or(title);
-            if let Some(i) = sum.find(" (see docs/").or_else(|| sum.find(" (docs/")) {
-                if sum.ends_with(')') {
-                    sum.truncate(i);
-                }
+            if let Some(i) = sum.find(" (see docs/").or_else(|| sum.find(" (docs/"))
+                && sum.ends_with(')') {
+                sum.truncate(i);
             }
             m.summary = sum;
             block.remove(0);
@@ -899,25 +897,24 @@ impl Site {
                     rest = &rest[a + 4 + b..];
                     continue;
                 }
-            } else if c == b'[' {
-                if let Some(close) = rest[a..].find("](") {
-                    let label = &rest[a + 1..a + close];
-                    if let Some(end) = rest[a + close..].find(')') {
-                        let target = &rest[a + close + 2..a + close + end];
-                        out.push_str(&self.inline(pi, root, &rest[..a]));
-                        let label_html = self.md_inline(pi, root, label);
-                        match self.guide_link(target) {
-                            Some(href) => {
-                                let _ = write!(out, "<a href=\"{root}{href}\">{label_html}</a>");
-                            }
-                            None if target.starts_with("http") => {
-                                let _ = write!(out, "<a href=\"{}\">{label_html}</a>", esc(target));
-                            }
-                            None => out.push_str(&label_html),
+            } else if c == b'['
+                && let Some(close) = rest[a..].find("](") {
+                let label = &rest[a + 1..a + close];
+                if let Some(end) = rest[a + close..].find(')') {
+                    let target = &rest[a + close + 2..a + close + end];
+                    out.push_str(&self.inline(pi, root, &rest[..a]));
+                    let label_html = self.md_inline(pi, root, label);
+                    match self.guide_link(target) {
+                        Some(href) => {
+                            let _ = write!(out, "<a href=\"{root}{href}\">{label_html}</a>");
                         }
-                        rest = &rest[a + close + end + 1..];
-                        continue;
+                        None if target.starts_with("http") => {
+                            let _ = write!(out, "<a href=\"{}\">{label_html}</a>", esc(target));
+                        }
+                        None => out.push_str(&label_html),
                     }
+                    rest = &rest[a + close + end + 1..];
+                    continue;
                 }
             }
             // Not markup: emit up to and including this character.

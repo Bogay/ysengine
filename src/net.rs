@@ -582,11 +582,10 @@ fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<V
             match out.try_recv() {
                 Ok(m) => {
                     if m["type"] == "input" {
-                        if let (Some(w), Some(tick), Some(input)) = (&wt, m["tick"].as_u64(), m.get("input")) {
-                            if !w.send(tick, input.clone()) {
-                                wt = None;
-                                link.up.store(false, Ordering::Relaxed);
-                            }
+                        if let (Some(w), Some(tick), Some(input)) = (&wt, m["tick"].as_u64(), m.get("input"))
+                            && !w.send(tick, input.clone()) {
+                            wt = None;
+                            link.up.store(false, Ordering::Relaxed);
                         }
                         if !link.how.ws_inputs && link.up.load(Ordering::Relaxed) {
                             continue;
@@ -1488,28 +1487,27 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     // and drop the room once nobody is left or coming back. A connection
     // replaced by a newer one for the same seat leaves it alone.
     let mut rooms = rooms.lock().unwrap();
-    if let Some(room) = rooms.get_mut(&room_name) {
-        if room.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
-            room.members[me] = None;
-            if let Some(wt) = &relay.wt {
-                wt.unseat(&room_name, me);
+    if let Some(room) = rooms.get_mut(&room_name)
+        && room.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
+        room.members[me] = None;
+        if let Some(wt) = &relay.wt {
+            wt.unseat(&room_name, me);
+        }
+        let grace = if room.log.full { 0 } else { relay.grace.as_millis() as u64 };
+        if let Some(msg) = room.state.disconnect(me, now_ms(), grace) {
+            room.tell_others(Some(me), &encode(&msg));
+            if msg["type"] == "away" {
+                println!("[relay] room {room_name}: holding player {}'s seat for {} s", me + 1, relay.grace.as_secs());
+                let (rooms, name) = (relay.rooms.clone(), room_name.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(relay.grace + Duration::from_millis(20));
+                    expire(&rooms, &name);
+                });
             }
-            let grace = if room.log.full { 0 } else { relay.grace.as_millis() as u64 };
-            if let Some(msg) = room.state.disconnect(me, now_ms(), grace) {
-                room.tell_others(Some(me), &encode(&msg));
-                if msg["type"] == "away" {
-                    println!("[relay] room {room_name}: holding player {}'s seat for {} s", me + 1, relay.grace.as_secs());
-                    let (rooms, name) = (relay.rooms.clone(), room_name.clone());
-                    std::thread::spawn(move || {
-                        std::thread::sleep(relay.grace + Duration::from_millis(20));
-                        expire(&rooms, &name);
-                    });
-                }
-            }
-            if room.state.is_empty() {
-                rooms.remove(&room_name);
-                println!("[relay] room {room_name} closed");
-            }
+        }
+        if room.state.is_empty() {
+            rooms.remove(&room_name);
+            println!("[relay] room {room_name} closed");
         }
     }
     result

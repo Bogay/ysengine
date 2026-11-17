@@ -497,7 +497,7 @@ mod tests {
         g
     }
 
-    fn args(v: &[&str]) -> impl Iterator<Item = String> {
+    fn args(v: &[&str]) -> impl Iterator<Item = String> + use<> {
         v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
     }
 

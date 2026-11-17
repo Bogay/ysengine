@@ -510,13 +510,12 @@ impl World {
             if moving {
                 awake.insert(k);
             }
-            if moving || self.changed.contains(&k) || self.awake.contains(&k) {
-                if let Some(id) = self.ids.get(&k) {
-                    bodies.push(Out::row(|o| {
-                        o.raw(&id.to_string());
-                        dim::write_body(o, rb);
-                    }));
-                }
+            if (moving || self.changed.contains(&k) || self.awake.contains(&k))
+                && let Some(id) = self.ids.get(&k) {
+                bodies.push(Out::row(|o| {
+                    o.raw(&id.to_string());
+                    dim::write_body(o, rb);
+                }));
             }
         }
         self.awake = awake;
@@ -547,7 +546,7 @@ impl World {
     /// phase, whose boxes only catch up with the bodies at the next step
     /// (and refreshing it between steps would hide new bodies from the
     /// solver). For the few hundred bodies of a game this costs little.
-    fn query_colliders<'a>(&'a self, q: &Map<String, Value>) -> impl Iterator<Item = (ColliderHandle, &'a Collider)> + 'a {
+    fn query_colliders<'a>(&'a self, q: &Map<String, Value>) -> impl Iterator<Item = (ColliderHandle, &'a Collider)> + use<'a> {
         let skip: BTreeSet<Key> = get(q, "exclude")
             .and_then(arr)
             .map(|a| a.iter().filter_map(|id| self.bodies.get(&id_key(id)).map(|h| key(*h))).collect())
@@ -568,10 +567,9 @@ impl World {
         if let Some(dir) = (to - from).try_normalize() {
             let ray = Ray::new(from, dir);
             for (h, c) in self.query_colliders(q) {
-                if let Some(i) = c.shape().cast_ray_and_get_normal(c.position(), &ray, len, true) {
-                    if best.as_ref().is_none_or(|(_, b)| i.time_of_impact < b.time_of_impact) {
-                        best = Some((h, i));
-                    }
+                if let Some(i) = c.shape().cast_ray_and_get_normal(c.position(), &ray, len, true)
+                    && best.as_ref().is_none_or(|(_, b)| i.time_of_impact < b.time_of_impact) {
+                    best = Some((h, i));
                 }
             }
         }
@@ -601,10 +599,9 @@ impl World {
             let pos12 = at.inv_mul(c.position());
             if dispatcher.intersection_test(&pos12, shape.as_ref(), c.shape()).is_ok_and(|hit| hit.intersecting) {
                 let p = c.parent().unwrap();
-                if found.insert(key(p)) {
-                    if let Some(id) = self.ids.get(&key(p)) {
-                        ids.push(id.to_string());
-                    }
+                if found.insert(key(p))
+                    && let Some(id) = self.ids.get(&key(p)) {
+                    ids.push(id.to_string());
                 }
             }
         }
@@ -699,13 +696,12 @@ impl World {
             }
         }
         // Stick to the ground when walking off a small drop or down a slope.
-        if was_grounded && !grounded && by.dot(up) <= 0.0 && snap > 0.0 {
-            if let Some((_, toi, normal)) = first_hit(pos, -up, snap) {
-                if normal.dot(up) >= floor_cos {
-                    pos -= up * toi;
-                    grounded = true;
-                }
-            }
+        if was_grounded && !grounded && by.dot(up) <= 0.0 && snap > 0.0
+            && let Some((_, toi, normal)) = first_hit(pos, -up, snap)
+            && normal.dot(up) >= floor_cos
+        {
+            pos -= up * toi;
+            grounded = true;
         }
         grounded = grounded || on_floor(pos);
         // With "push" (the character's mass), it shoves dynamic bodies it runs into.
