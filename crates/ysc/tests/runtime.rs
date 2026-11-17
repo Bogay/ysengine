@@ -81,10 +81,26 @@ fn malformed_special_forms_are_errors() {
     let mut rt = Runtime::new();
     for (src, n) in [("(if)", 0), ("(if true)", 1), ("(if true 1 2 3)", 4)] {
         let e = rt.load(src).unwrap_err();
-        assert!(e.message.contains(&format!("wrong number of args to if, had: {n}")), "{e}");
+        assert!(
+            e.message
+                .contains(&format!("wrong number of args to if, had: {n}")),
+            "{e}"
+        );
     }
     assert_eq!(rt.load("(if false 1)").unwrap(), Value::Nil);
-    for src in ["(fn*)", "(let*)", "(let* [x])", "(loop*)", "(def)", "(defonce x)", "(throw)", "(var)", "(defmacro)", "(try (catch))", "(try 1 (catch E))"] {
+    for src in [
+        "(fn*)",
+        "(let*)",
+        "(let* [x])",
+        "(loop*)",
+        "(def)",
+        "(defonce x)",
+        "(throw)",
+        "(var)",
+        "(defmacro)",
+        "(try (catch))",
+        "(try 1 (catch E))",
+    ] {
         assert!(rt.load(src).is_err(), "{src}");
     }
 }
@@ -149,4 +165,65 @@ fn too_deep_recursion_is_a_catchable_error() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn deeply_nested_values_free_without_overflowing_the_stack() {
+    // The browser's native stack is about 1 MB; freeing a value nested
+    // 10,000 deep used to recurse once per level and crash the tab.
+    std::thread::Builder::new()
+        .stack_size(512 << 10)
+        .spawn(|| {
+            let mut rt = Runtime::new();
+            for wrap in ["[v]", "(list v)", "{:a v}", "(cons v nil)"] {
+                let src =
+                    format!("(count (loop [v [] n 0] (if (< n 200000) (recur {wrap} (inc n)) v)))");
+                assert_eq!(rt.load(&src).unwrap(), Value::Int(1), "{wrap}");
+            }
+            // Kept in a var, then replaced: the old value is freed then.
+            rt.load("(def deep (loop [v [] n 0] (if (< n 200000) (recur [v {:k v}] (inc n)) v)))")
+                .unwrap();
+            rt.load("(def deep nil)").unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn endless_loops_stop_after_the_time_limit() {
+    let mut rt = Runtime::new();
+    rt.load(
+        "(defn spin [n] (recur (inc n)))
+         (defn spin-loop [] (loop [n 0] (recur (inc n))))
+         (defn spin-lazy [] (some neg? (map inc (range))))
+         (defn spin-caught [] (loop [] (try (spin 0) (catch Exception e nil)) (recur)))",
+    )
+    .unwrap();
+    for name in ["spin", "spin-loop", "spin-lazy", "spin-caught"] {
+        let t = std::time::Instant::now();
+        let args = if name == "spin" {
+            vec![Value::Int(0)]
+        } else {
+            vec![]
+        };
+        let e = ysc::eval::with_time_limit(200.0, || rt.call(name, &args)).unwrap_err();
+        assert!(e.message.contains("kept running"), "{name}: {e}");
+        assert!(
+            t.elapsed().as_millis() < 2000,
+            "{name} took {:?}",
+            t.elapsed()
+        );
+    }
+    // The next call has its own time again, and try works as before.
+    let ok = ysc::eval::with_time_limit(200.0, || {
+        rt.load("(try (throw (ex-info \"x\" {})) (catch Exception e :caught))")
+    });
+    assert_eq!(ok.unwrap(), Value::kw("caught"));
+    // Without a limit, code runs as long as it takes.
+    assert_eq!(
+        rt.load("(loop [n 0] (if (< n 3000000) (recur (inc n)) n))")
+            .unwrap(),
+        Value::Int(3_000_000)
+    );
 }
