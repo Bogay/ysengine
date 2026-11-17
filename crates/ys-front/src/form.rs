@@ -712,7 +712,25 @@ fn pr_regex(s: &str) -> String {
     s.replace('"', "\\\"")
 }
 
+/// Whether Glojure's `symbol` takes this text (`ast/Sym` calls it on
+/// everything but `.`, `//`, `<=` and `>=`): no empty namespace or name, and
+/// neither may contain `::` or end with `:`. Upstream fails as it builds the
+/// node; checking here, as the node prints, gives the same message.
+fn glojure_symbol_ok(s: &str) -> bool {
+    if matches!(s, "/" | "." | "//" | "<=" | ">=") {
+        return true;
+    }
+    let part_ok = |p: &str| !p.is_empty() && !p.contains("::") && !p.ends_with(':');
+    match s.split_once('/') {
+        Some((ns, name)) => part_ok(ns) && part_ok(name),
+        None => part_ok(s),
+    }
+}
+
 fn pr_symbol(s: &str) -> Result<String, String> {
+    if !glojure_symbol_ok(s) {
+        return Err(format!("invalid symbol: {s}"));
+    }
     Ok(match s {
         "ERR" => "*err*",
         "IN" => "*in*",

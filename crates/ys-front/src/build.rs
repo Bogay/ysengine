@@ -78,11 +78,11 @@ fn as_items(v: V) -> Vec<V> {
     }
 }
 
-fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> Option<V> {
-    let args = args.vec_items()?;
+fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> R<Option<V>> {
+    let Some(args) = args.vec_items() else { return Ok(None) };
     let dargs: Vec<&V> = args.iter().filter(|a| matches!(a.kind(), Some(K::SymD(..)))).collect();
     if dargs.is_empty() {
-        return None;
+        return Ok(None);
     }
     let dmap: Vec<(V, V)> = dargs
         .iter()
@@ -91,13 +91,14 @@ fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> Opt
             _ => unreachable!(),
         })
         .collect();
+    // Upstream calls `(Sym nil)` for an argument that is not a symbol.
     let args: Vec<V> = args
         .iter()
         .map(|a| match a.kind() {
-            Some(K::SymD(s, _)) | Some(K::Sym(s)) => sym(s.clone()),
-            _ => sym(""),
+            Some(K::SymD(s, _)) | Some(K::Sym(s)) => Ok(sym(s.clone())),
+            _ => Err("no conversion to symbol".to_string()),
         })
-        .collect();
+        .collect::<R<_>>()?;
     let orig_args = args.clone();
     let args: Vec<V> =
         if args.len() >= 2 && args[args.len() - 2].is_sym_named("&") { args[..args.len() - 2].to_vec() } else { args };
@@ -119,7 +120,7 @@ fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> Opt
         call.extend(dvals);
         bodies.push(lst(vec![vect(nargs), lst(call)]));
     }
-    Some(V::L(vec![V::L(vec![sym(kind), name.clone(), doc.clone()]), V::L(bodies)]))
+    Ok(Some(V::L(vec![V::L(vec![sym(kind), name.clone(), doc.clone()]), V::L(bodies)])))
 }
 
 fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
@@ -146,7 +147,8 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
                 if matches!(v.kind, Kind::Nothing) {
                     break;
                 }
-                let a = k.expr().map(fix_args).unwrap_or_default();
+                // Upstream runs `fix-args` (str/replace) on `(:expr k)`, nil for a non-expression key.
+                let a = k.expr().map(fix_args).ok_or("cannot call clojure.string function on nil")?;
                 xmap.push(Node::new(Kind::Expr(a), None));
                 xmap.push(v.clone());
             }
@@ -161,7 +163,7 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
         }
         _ => (V::Nil, body),
     };
-    if let Some(r) = build_defn_defaults(&name, &doc, &args, &body, &kind) {
+    if let Some(r) = build_defn_defaults(&name, &doc, &args, &body, &kind)? {
         let V::L(mut kv) = r else { unreachable!() };
         let v = kv.pop().unwrap();
         return Ok((kv.pop().unwrap(), v));

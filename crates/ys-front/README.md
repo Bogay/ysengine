@@ -81,9 +81,12 @@ What it does not copy:
 - More than 8 anchors in one stream are kept in insertion order, not
   Glojure's hash order. No input in the repo or upstream's tests shows a
   difference.
-- About 1 in 700 random mutants of the test inputs still differ, all broken
-  input where upstream fails deep inside Glojure (or prints its internal AST)
-  and this crate fails differently or compiles something. See below.
+- About 1 in 1,000 random mutants of the test inputs still differ, all broken
+  input. In all but one, both fail with different messages (upstream fails
+  deep inside Glojure, for example a deferred-reference cycle that hits
+  `*lang.Vector is not lang.IPersistentMap`, or prints its internal AST with
+  other quoting). The one that compiles on both sides is `b:: .c * 3` among
+  deferred `*.` references, where upstream drops a later value. See below.
 
 When upstream changes, port the change and check it against libys.
 
@@ -130,9 +133,10 @@ At the time of writing:
 - stages: the repo's 160 files, 545 upstream inputs, and 10,000 mutants under
   each of two seeds all match exactly;
 - Clojure text: the repo's 160 files and 545 upstream inputs match exactly;
-  of 10,000 mutants under each of two seeds, all but 10 and 17 match. Those
-  are broken input where upstream fails deep inside Glojure or prints its
-  internal AST.
+  of 10,000 mutants under each of two seeds, all but 9 and 11 match. Those
+  are the broken inputs described above. Where Glojure's `symbol` rejects a
+  name (`a::b`, `a:`, a missing argument name) this crate gives the same
+  error instead of compiling it.
 
 `tests/upstream.json` (stages) and `tests/compile.json` (Clojure text) store
 the upstream inputs and 400 mutants (945 cases) together with libys's answers,

@@ -24,12 +24,8 @@ fn compiled_code_runs() {
     let mut rt = ysc::Runtime::new();
     let v = load(&mut rt, "add.ys", "!ys-0\ndefn add(a b=1): a + b\n=>: add(41)\n").unwrap();
     assert_eq!(ysc::value::pr_str(&v), "42");
-    let v = load(
-        &mut rt,
-        "data.ys",
-        "!ys-0\nnums =: range(1 5)\n--- !data\ntotal:: reduce(+ nums)\nnames: [a, b]\n",
-    )
-    .unwrap();
+    let v = load(&mut rt, "data.ys", "!ys-0\nnums =: range(1 5)\n--- !data\ntotal:: reduce(+ nums)\nnames: [a, b]\n")
+        .unwrap();
     assert_eq!(ysc::value::pr_str(&v), r#"{"total" 10, "names" ["a" "b"]}"#);
 }
 

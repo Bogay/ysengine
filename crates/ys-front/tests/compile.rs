@@ -113,3 +113,17 @@ fn later_stage_errors_say_which() {
     let e = compile("!ys-0\nrequire: foo\n").unwrap_err();
     assert_eq!(e.stage, Stage::Transform);
 }
+
+/// Broken input that libys rejects inside Glojure (`symbol`, `str/replace` on
+/// nil) must not compile here either. Messages checked against libys 0.3.7.
+#[test]
+fn rejects_what_glojure_rejects() {
+    for (src, want) in [
+        ("!ys-0\nh::pick =: 1\n", "ERROR invalid symbol: h::pick"),
+        ("!ys-0\na::rray =: !vec:\n- 1\n", "ERROR invalid symbol: a::rray"),
+        ("!ys-0\ndefn foo(@a b=1 *c): nil\n", "ERROR no conversion to symbol"),
+        ("!ys-0\ndefn foo:\n  ? (): 0\n  (a): a\n", "ERROR cannot call clojure.string function on nil"),
+    ] {
+        assert_eq!(compiled(src), want, "{src}");
+    }
+}
