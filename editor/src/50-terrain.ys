@@ -1,0 +1,177 @@
+!ys-0
+
+# Tilesets and terrains in the editor (docs/prelude/terrain.md): the
+# game's tilesets/<name>.yaml files, read at start and again when they change
+# on disk, edits to them by the tileset-* commands (kept as unsaved drafts
+# until tileset-save), and what the Tiles tool (50-tiles.ys) needs to paint a
+# layer that has a `tileset:` with a terrain brush: the terrains of its
+# tileset, their swatches, and the tiles the cells around the mouse resolve
+# to, drawn over the view at once (the game in the view resolves the whole
+# layer when it restarts from the edited scene).
+#
+# State (s.ts): "disk" {name tileset} as the files have them, "drafts"
+# {name tileset} edited here and not saved, "saving" {name tileset} being
+# written.
+
+defn ed-ts(s): get(s "ts" {})
+
+defn ed-ts-merge(s m): assoc(s "ts" merge(ed-ts(s) m))
+
+defn ed-ts-path(name): str("tilesets/" name ".yaml")
+
+# The tileset called name as edited (its draft, else its file), or nil.
+defn ed-ts-of(s name):
+  ts =: ed-ts(s)
+  =>: get(get(ts "drafts" {}) name get(get(ts "disk" {}) name))
+
+defn ed-ts-names(s):
+  ts =: ed-ts(s)
+  =>: vec(sort(distinct(concat(keys(get(ts "disk" {})) keys(get(ts "drafts" {}))))))
+
+defn ed-ts-dirty?(s name):
+  ts =: ed-ts(s)
+  =>: contains?(get(ts "drafts" {}) name) && (get(get(ts "drafts") name) != get(get(ts "disk" {}) name))
+
+defn ed-ts-dirty-names(s): vec(filter(partial(ed-ts-dirty? s) ed-ts-names(s)))
+
+# Every tileset as edited: what the hosted game is sent (ed-shown), so the
+# view draws a draft as it is now.
+defn ed-ts-all(s):
+  ts =: ed-ts(s)
+  =>: merge(get(ts "disk" {}) get(ts "drafts" {}))
+
+# Make data the draft of name (dropped again when it equals the file, or
+# is nil).
+defn ed-ts-put(s name data):
+  ts =: ed-ts(s)
+  same =: nil?(data) || (data == get(get(ts "disk" {}) name))
+  drafts =: if(same dissoc(get(ts "drafts" {}) name) assoc(get(ts "drafts" {}) name data))
+  =>: ed-ts-merge(s hash-map("drafts" drafts))
+
+defn ed-ts-revert(s name):
+  ed-ts-merge: s hash-map("drafts" dissoc(get(ed-ts(s) "drafts" {}) name))
+
+# Tileset names are file names: letters, digits, - and _.
+defn ed-ts-name-ok?(name):
+  string?(name) && boolean(re-matches(re-pattern("[A-Za-z0-9_-]+") name))
+
+# ---- files: tilesets/
+
+# init and a change on disk list tilesets/; each .yaml file is read.
+defn ed-ts-list(): fs-list("ts-list" "tilesets")
+
+defn ed-ts-on-list(s in):
+  if fs-answer(in "ts-list"):
+    then:
+      files =: ed-yaml-files("tilesets" fs-entries(in "ts-list"))
+      names =: set(map(\(get(_ "name")) files))
+      disk =: into({} filter(\(contains?(names key(_))) get(ed-ts(s) "disk" {})))
+      =>: vector(ed-ts-merge(s hash-map("disk" disk)) mapv(\(fs-read(str("ts:" get(_ "name")) get(_ "path"))) files))
+    else: vector(s [])
+
+# A tileset's file was read. Without a draft the file's data is taken as it
+# is. A draft that now equals it is dropped; one with other changes stays
+# (tileset-save writes it over the file).
+defn ed-ts-on-read(s in):
+  answers =: filter(\(clojure::string/starts-with?(str(key(_)) "ts:")) get(in "fs" {}))
+  =>: reduce(ed-ts-read-one s answers)
+
+defn ed-ts-read-one(s a):
+  name =: subs(key(a) 3)
+  data =: get(val(a) "data")
+  if (map?(data) && not(get(val(a) "error"))):
+    then:
+      draft =: get(get(ed-ts(s) "drafts" {}) name)
+      =>: ed-ts-put(ed-ts-merge(s hash-map("disk" assoc(get(ed-ts(s) "disk" {}) name data))) name draft)
+    else: s
+
+# Write the tileset called name. Returns [s fx].
+defn ed-ts-save(s name):
+  data =: ed-ts-of(s name)
+  if data:
+    then:
+      s =: ed-ts-merge(s hash-map("saving" assoc(get(ed-ts(s) "saving" {}) name data)))
+      =>: vector(assoc(s "msg" "saving...") vector(fs-write-yaml(str("ts-save:" name) ed-ts-path(name) data)))
+    else: vector(s [])
+
+defn ed-ts-on-save(s in):
+  saving =: get(ed-ts(s) "saving" {})
+  done =: filter(\(fs-answer(in str("ts-save:" _))) keys(saving))
+  =>: reduce(fn([s name] ed-ts-saved(s in name get(saving name))) s done)
+
+defn ed-ts-saved(s in name data):
+  id =: str("ts-save:" name)
+  s =: ed-ts-merge(s hash-map("saving" dissoc(get(ed-ts(s) "saving" {}) name)))
+  if fs-error(in id):
+    then: assoc(s "msg" str("not saved - " fs-error(in id)))
+    else:
+      s =: ed-ts-merge(s hash-map("disk" assoc(get(ed-ts(s) "disk" {}) name data)))
+      =>: assoc(ed-ts-put(s name ed-ts-of(s name)) "msg" str("saved " ed-ts-path(name)))
+
+# Everything the engine answered about tilesets. Returns [s fx].
+defn ed-ts-answers(s in):
+  l =: ed-ts-on-list(s in)
+  =>: vector(ed-ts-on-save(ed-ts-on-read(l.0 in) in) l.1)
+
+# ---- a tilemap layer with a tileset
+
+# The layer's tileset, when it names one the editor has and it is right.
+defn ed-terrain-ts(s layer):
+  ts =: when(contains?(layer "tileset") ed-ts-of(s str(get(layer "tileset"))))
+  =>: when((ts && empty?(tileset-check(ts))) ts)
+
+# What is wrong with the layer's tileset (for the panel), or nil.
+defn ed-terrain-problem(s layer):
+  name =: get(layer "tileset")
+  ts =: name && ed-ts-of(s str(name))
+  cond:
+    nil?(name): nil
+    nil?(ts): str("tileset " name " is not in tilesets/")
+    seq(tileset-check(ts)): str("tilesets/" name ".yaml - " first(tileset-check(ts)))
+    else: nil
+
+# The terrain names of the layer's tileset.
+defn ed-terrain-names(s layer):
+  ts =: ed-terrain-ts(s layer)
+  =>: if(ts vec(sort(keys(get(ts "terrains" {})))) [])
+
+# The layer as drawn: the tileset's sheet and tile size where the layer has
+# none, and the tileset itself (under "ed-ts"). Only for drawing; never
+# written back to the scene.
+defn ed-terrain-look(s layer):
+  ts =: ed-terrain-ts(s layer)
+  if ts:
+    then: merge(select-keys(ts ["sheet" "tile"]) layer hash-map("ed-ts" ts))
+    else: layer
+
+# What terrain name draws as on its own (a swatch): its full tile (the first
+# variant), else the region named like it.
+defn ed-terrain-swatch-tile(ts name):
+  t =: terrain-tile(ts name "full")
+  t =: if((sequential?(t) && seq(t) && not(number?(first(t)))) first(t) t)
+  =>: t || name
+
+# The layer's cells as values (legend keys looked up), for resolving.
+defn ed-terrain-values(layer):
+  legend =: get(layer "legend" {})
+  tiles =: get(layer "tiles")
+  terrains =: get-in(layer ["ed-ts" "terrains"] {})
+  plain =: \(if((tiles && not(contains?(terrains _))) get(tiles _) _))
+  =>: mapv(\(mapv(fn([k] plain(get(legend k k))) _)) ed-tile-rows(layer))
+
+# The tiles of the 3x3 cells around [cx cy] once it holds value v, as
+# [[cx cy tile] ...] for the cells that hold a terrain (the ones whose
+# drawing depends on their neighbours). Empty when the cell is outside the
+# grid or the layer has no tileset.
+defn ed-terrain-around(look cx cy v):
+  ts =: get(look "ed-ts")
+  grid =: ts && ed-terrain-values(look)
+  inside =: grid && (cx >= 0) && (cy >= 0) && (cy < count(grid)) && (cx < count(nth(grid cy)))
+  if inside:
+    then:
+      g2 =: tile-set(grid cx cy v)
+      terrains =: get(ts "terrains" {})
+      drawn =: terrain-resolve-at(g2 g2 cx cy ts)
+      cells =: (for [dy [-1 0 1] dx [-1 0 1]] [(+ cx dx) (+ cy dy)])
+      =>: vec(keep(fn([c] when(contains?(terrains tile-at(g2 c.0 c.1)) vector(c.0 c.1 tile-at(drawn c.0 c.1)))) cells))
+    else: vector()
