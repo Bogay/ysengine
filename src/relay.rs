@@ -356,6 +356,11 @@ impl Room {
         seed: impl FnOnce() -> u64,
         secret: impl FnOnce() -> String,
     ) -> Result<Seated, Value> {
+        // A player coming back on another runtime (say, restarted with
+        // another --runtime) can't take their seat back: they would desync.
+        if !hello.rejoin.is_empty() && self.runtime != hello.runtime {
+            return Err(self.other_runtime(name, hello));
+        }
         if self.started && !self.over() && self.game == hello.game {
             let claimed = |away: bool| {
                 (0..self.seats.len()).find(|&i| {
@@ -385,11 +390,7 @@ impl Room {
             return Err(error(format!("room {name} is playing {:?}, not {:?}", self.game, hello.game)));
         }
         if self.runtime != hello.runtime {
-            return Err(error(format!(
-                "room {name} plays on the {} YS runtime and your engine runs {}; everyone in a room \
-                 needs the same one (desktop: --runtime, browser: ?runtime=)",
-                self.runtime, hello.runtime
-            )));
+            return Err(self.other_runtime(name, hello));
         }
         if self.password != hello.password {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
@@ -421,6 +422,15 @@ impl Room {
             self.start_message()
         });
         Ok(Seated { me, welcome, start, rejoined: None })
+    }
+
+    /// The refusal for a player whose YS runtime is not the room's.
+    fn other_runtime(&self, name: &str, hello: &Hello) -> Value {
+        error(format!(
+            "room {name} plays on the {} YS runtime and your engine runs {}; everyone in a room \
+             needs the same one (desktop: --runtime, browser: ?runtime=)",
+            self.runtime, hello.runtime
+        ))
     }
 
     fn reclaim(&mut self, name: &str, me: usize, from: u64) -> Seated {
@@ -739,7 +749,12 @@ mod tests {
         let refused = room.seat("r", &on(None), || 1, secret).unwrap_err();
         let msg = refused["message"].as_str().unwrap();
         assert!(msg.contains("ysc 0.1.0") && msg.contains("libys") && msg.contains("--runtime"), "{msg}");
-        room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
+        let third = room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
+        // Coming back on another runtime does not take the seat back.
+        let mut back = on(None);
+        back.rejoin = vec![third.welcome["rejoin"].as_str().unwrap().to_string()];
+        back.from = 10;
+        assert!(room.seat("r", &back, || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("ysc 0.1.0"));
         assert_eq!(Room::from_json(&room.to_json()).unwrap().runtime, "ysc 0.1.0");
 
         let list = |rt: &str| check_list(&json!({"type": "list", "version": VERSION, "game": "G", "runtime": rt}), &Gate::default(), 0).unwrap();
