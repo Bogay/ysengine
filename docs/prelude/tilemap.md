@@ -220,6 +220,11 @@ m =: assoc(m "pos" pos "path" path)
 scene-path(s "ground" hero-pos click-pos {"solid" "wall" "cost" {"mud" 3} "avoid" "crate" "smooth" true})
 ```
 
+To see paths while making a level, use the editor's Tiles tool (shift-click
+two cells, see [the editor](../editor.md#tiles)) or its `path` command, which
+replies with the cells and the cost so a script can check that every goal can
+be reached. Both take `solid` and `cost` from the layer's tileset.
+
 ### How fast is it?
 
 Searches run in the game's YAMLScript, so big maps cost real time. On the

@@ -216,8 +216,23 @@ right panel becomes the tile panel:
   edge. At the top or the left, the scene's entities move along with the
   cells, so they stay on the same tiles.
 
+- **Path**: shift-click a cell to start a path and shift-click another for
+  its goal; the view draws the cheapest path between them (the same search
+  as `tilemap-path`, see [tilemap](prelude/tilemap.md#paths)) and the panel
+  says how many steps it takes and what it costs, or why there is none (a
+  solid end, or no way through). A third shift-click starts a new path.
+  **Diagonal** allows diagonal steps (cost √2 times the cell's cost, never
+  cutting a closed corner); **Clear** drops the path. What blocks and what
+  costs come from the layer's tileset (`tileset:`, see
+  [terrain](prelude/terrain.md)): tiles with `solid: true` block and tiles
+  with a number `cost` cost that much, others 1. **Solid** lists the values
+  that block (`wall, water`), starting from the tileset's; edit it for a
+  layer without a tileset, or to try what-ifs. The path follows edits to the
+  layer as you paint.
+
 The view shows the layer's grid, the cell under the mouse with the brush on
-it, and the rectangle being dragged. `games/maze` is a scene to try it on.
+it, the rectangle being dragged and the path. `games/maze` is a scene to try
+it on: its tileset makes walls solid and mud cost 3, as the ghosts see them.
 
 ### Physics tool
 
@@ -352,6 +367,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
+| `{cmd: path, layer: ground, from: [1, 1], to: [34, 22], diagonal: true}` | find the cheapest path between two cells of a tilemap layer, as the Tiles tool's Path does (`layer` optional with one layer). Replies `found`, `cells` (start to goal), `steps` and `cost`, or `found: false` and `why`, so a script can check that a level is solvable. `solid: [wall, water]` replaces the tileset's solid tiles, `cost: {mud: 1}` overrides its costs. The Tiles tool shows the path, so a `shot` after draws it |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: anim-get}` / `{cmd: anim-get, clip: c}` | the timeline clips (`clips`) and the unsaved ones (`unsaved`); with `clip`, that clip as edited (`anim`), now the one later commands use |
 | `{cmd: anim-new, clip: c, length: 2, loop: true}` | a new timeline clip (2 s and looping unless given; `from: other` copies one), shown in the Timeline panel and unsaved until `anim-save` |
@@ -461,7 +477,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
-| `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
+| `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |

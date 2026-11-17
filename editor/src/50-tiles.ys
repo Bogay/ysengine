@@ -9,12 +9,19 @@
 # (past the left or top edge, the layer's x / y move so nothing else moves).
 # A new layer covers the scene. Width / height fields resize the grid at the
 # right and bottom, and buttons add or remove a row or column at an edge.
+# Path: shift-click two cells to see the cheapest path between them over the
+# layer (tilemap-path, 65-tilemap.ys) and what it costs. What blocks and what
+# costs comes from the layer's tileset (tiles.<name>.solid / .cost), and the
+# panel's Solid field can name other values.
 #
 # Its state (s.tools.tiles): "layer" (which tilemap layer, counted among
 # the tilemap layers), "brush" (a legend value), "erase", "rect", "stroke"
 # (the mouse is down: "prev" cell, or "from" for a rect), "hover" (the cell
 # under the mouse), "atlas" {sheet {region rect}} and "sheets" (the game's
-# assets/*.png, for a first layer).
+# assets/*.png, for a first layer). The path preview: "path" {"from" cell
+# "to" cell}, "diagonal", "solid" (the Solid field's text; nil: the
+# tileset's), "cost" {value cost} (over the tileset's; set by the path
+# command), and "path-key" / "path-result", the last search.
 
 # ---- pure edits on a tilemap layer
 
@@ -220,6 +227,67 @@ defn ed-tile-scene-size(doc config):
     then: z
     else: vector(get(config "width" 640) get(config "height" 360))
 
+# ---- path preview (pure)
+
+# The layer's grid of values (legend keys looked up), as the game sees it.
+defn ed-tile-values(layer):
+  legend =: get(layer "legend" {})
+  =>: mapv(fn([row] mapv(fn([k] get(legend k k)) row)) ed-tile-rows(layer))
+
+# What blocks and what costs on layer, from its tileset (tilesets is
+# {name tileset}): {"solid" set-of-values "cost" {value cost}}, values as text
+# (a tileset's tiles are named by region name).
+defn ed-tile-path-rules(layer tilesets):
+  tiles =: get(get(tilesets get(layer "tileset")) "tiles" {})
+  tiles =: if(map?(tiles) filter(\(map?(val(_))) tiles) [])
+  solid =: set(map(\(str(key(_))) filter(\(get(val(_) "solid")) tiles)))
+  cost =: into({} keep(fn([kv] when(number?(get(val(kv) "cost")) vector(str(key(kv)) get(val(kv) "cost")))) tiles))
+  =>: hash-map("solid" solid "cost" cost)
+
+# The Solid field's text ("wall, water") as a set of values, and back.
+defn ed-tile-solid-set(text):
+  set: remove(blank? map(clojure::string/trim clojure::string/split(str(text) /,/)))
+
+defn ed-tile-solid-text(solid): clojure::string/join(", " sort(map(str solid)))
+
+defn ed-tile-inside?(grid c):
+  (c.0 >= 0) && (c.1 >= 0) && (c.1 < count(grid)) && (c.0 < count(nth(grid c.1)))
+
+# What stepping from cell a into cell b costs: b's cost, times the square
+# root of 2 for a diagonal step (as tilemap-path counts it).
+defn ed-tile-step-cost(grid costs ab):
+  a b =: ab
+  k =: get(costs str(tile-at(grid b.0 b.1)) 1)
+  =>: if(((a.0 != b.0) && (a.1 != b.1)) (k * clojure::math/sqrt(2)) k)
+
+# The cheapest path on layer from cell `from` to cell `to`. opts: "solid"
+# (a set of values, as text, that block), "cost" ({value-text cost}, others
+# cost 1) and "diagonal". Returns {"found" bool "cells" [[cx cy] ...]
+# "steps" n "cost" total}, and "why" when there is no path.
+defn ed-tile-path(layer from to opts):
+  grid =: ed-tile-values(layer)
+  solid =: get(opts "solid" set([]))
+  costs =: get(opts "cost" {})
+  open? =: fn([c] not(contains?(solid str(tile-at(grid c.0 c.1)))))
+  why =:
+    cond:
+      not(ed-tile-inside?(grid from)): "the start is outside the layer"
+      not(ed-tile-inside?(grid to)): "the goal is outside the layer"
+      not(open?(from)): str("the start is solid (" tile-at(grid from.0 from.1) ")")
+      not(open?(to)): str("the goal is solid (" tile-at(grid to.0 to.1) ")")
+      else: nil
+  pass =: fn([v] not(contains?(solid str(v))))
+  cost =: fn([v] get(costs str(v) 1))
+  cells =: when(not(why) tilemap-path(grid vec(from) vec(to) pass hash-map("diagonal" boolean(get(opts "diagonal")) "cost" cost)))
+  if cells:
+    then: hash-map("found" true "cells" cells "steps" (count(cells) - 1) "cost" reduce(+ 0 map(partial(ed-tile-step-cost grid costs) partition(2 1 cells))))
+    else: hash-map("found" false "cells" nil "why" or(why "no path - the goal can't be reached from the start"))
+
+# A cost as text: whole numbers without a point, others to 2 places.
+defn ed-tile-cost-text(c):
+  r =: clojure::math/round((c * 100))
+  if (rem(r 100) == 0): str(quot(r 100)) str(double((r / 100)))
+
 # ---- the tool
 
 defn ed-tiles-st(s): ed-tool-state(s)
@@ -314,7 +382,75 @@ defn ed-tiles-layer-panel(ui s layer b):
   bw =: (w - 24) / 4
   bx =: \(x + (_ * (bw + 8)))
   ui =: reduce(fn([u i] ui-button(u str("tiles-add-" nth(ED-EDGES i)) vector(bx(i) (ey + (2 * ROWH)) bw 28) str("+ " nth(ED-EDGES i)))) ui range(4))
-  =>: reduce(fn([u i] ui-button(u str("tiles-cut-" nth(ED-EDGES i)) vector(bx(i) (ey + (3 * ROWH)) bw 28) str("- " nth(ED-EDGES i)))) ui range(4))
+  ui =: reduce(fn([u i] ui-button(u str("tiles-cut-" nth(ED-EDGES i)) vector(bx(i) (ey + (3 * ROWH)) bw 28) str("- " nth(ED-EDGES i)))) ui range(4))
+  =>: ed-tiles-path-panel(ui s layer x (ey + (4 * ROWH)) w)
+
+# The Path section: Diagonal, Clear, the Solid field and what the search found.
+defn ed-tiles-path-panel(ui s layer x y w):
+  st =: ed-tiles-st(s)
+  ui =: ui-label(ui "Path" x (y + 6) {"color" "#7a8197"})
+  ui =: ui-toggle(ui "tiles-diag" [(x + 60) y 110 28] "Diagonal" boolean(get(st "diagonal")))
+  ui =: ui-button(ui "tiles-path-clear" [((x + w) - 70) y 70 28] "Clear" {"disabled" nil?(get(st "path"))})
+  ui =: ui-label(ui "Solid" x ((y + ROWH) + 6) {"color" "#7a8197"})
+  ui =: ui-text-field(ui "tiles-solid" vector((x + 60) (y + ROWH) (w - 60) 28) ed-tiles-solid-field(s layer) {"placeholder" "values that block (wall, water)" "max" 80})
+  =>: ui-label(ui ed-tiles-path-text(s) x ((y + (2 * ROWH)) + 6) {"color" ed-tiles-path-color(s) "size" 13})
+
+defn ed-tiles-solid-field(s layer):
+  st =: ed-tiles-st(s)
+  if contains?(st "solid"): get(st "solid") ed-tile-solid-text(get(ed-tile-path-rules(layer get(s "tilesets" {})) "solid"))
+
+defn ed-tiles-path-text(s):
+  p =: get(ed-tiles-st(s) "path")
+  r =: ed-tiles-path-now(s)
+  cond:
+    nil?(get(p "from")): "shift-click a start cell"
+    nil?(get(p "to")): str("from " ed-tiles-cell-text(p.from) " - shift-click the goal")
+    get(r "found"): str(ed-tiles-cell-text(p.from) " to " ed-tiles-cell-text(p.to) ":" " " r.steps " steps, cost " ed-tile-cost-text(r.cost))
+    else: get(r "why" "")
+
+defn ed-tiles-path-color(s):
+  r =: ed-tiles-path-now(s)
+  =>: if((r && not(get(r "found"))) "#ff6b8a" "#9fe8b0")
+
+defn ed-tiles-cell-text(c): str("[" c.0 " " c.1 "]")
+
+# The search options for layer: the tileset's solid and cost tiles, the
+# Solid field's text in place of the solid ones, the path command's costs
+# over the costs, and Diagonal.
+defn ed-tiles-path-opts(s layer):
+  st =: ed-tiles-st(s)
+  rules =: ed-tile-path-rules(layer get(s "tilesets" {}))
+  solid =: if(contains?(st "solid") ed-tile-solid-set(get(st "solid")) get(rules "solid"))
+  =>: hash-map("solid" solid "cost" merge(get(rules "cost") get(st "cost" {})) "diagonal" boolean(get(st "diagonal")))
+
+# The path between the two cells picked, or nil with fewer than two: the
+# last search when nothing it depends on changed, else a new one.
+defn ed-tiles-path-now(s):
+  cur =: ed-tiles-current(s)
+  st =: ed-tiles-st(s)
+  p =: get(st "path")
+  when (cur && get(p "from") && get(p "to")):
+    opts =: ed-tiles-path-opts(s cur.1)
+    key =: vector(cur.1 p opts)
+    if (get(st "path-key") == key): get(st "path-result") ed-tile-path(cur.1 p.from p.to opts)
+
+# Keep the search in the state, so drawing the panel and the view reuse it.
+defn ed-tiles-path-cache(s):
+  cur =: ed-tiles-current(s)
+  st =: ed-tiles-st(s)
+  p =: get(st "path")
+  if (cur && get(p "from") && get(p "to")):
+    then:
+      key =: vector(cur.1 p ed-tiles-path-opts(s cur.1))
+      if (get(st "path-key") == key): s ed-tool-set(s merge(st hash-map("path-key" key "path-result" ed-tiles-path-now(s))))
+    else: if(contains?(st "path-key") ed-tool-set(s dissoc(st "path-key" "path-result")) s)
+
+# A shift-click on a cell: the start, or the goal when only the start is set.
+defn ed-tiles-path-click(s cell):
+  st =: ed-tiles-st(s)
+  p =: get(st "path")
+  p2 =: if((get(p "from") && not(get(p "to"))) assoc(p "to" cell) hash-map("from" cell))
+  =>: ed-tiles-path-cache(ed-tool-set(s assoc(st "path" p2)))
 
 # What the panel's widgets did, and the game's files the palette needs.
 defn ed-tiles-edits(s ui in lay):
@@ -327,7 +463,10 @@ defn ed-tiles-edits(s ui in lay):
   s =: if(ui-changed?(ui "tiles-palette") ed-tiles-pick(s first(ui-value(ui "tiles-palette" []))) s)
   s =: reduce(fn([s e] ed-tiles-edge-click(s ui e)) s ED-EDGES)
   s =: if((ui-changed?(ui "tiles-cols") || ui-changed?(ui "tiles-rows")) ed-tiles-resize(s ui) s)
-  =>: ed-tiles-files(s in)
+  s =: if(ui-changed?(ui "tiles-diag") ed-tool-set(s assoc(ed-tiles-st(s) "diagonal" ui-value(ui "tiles-diag" false))) s)
+  s =: if(ui-clicked?(ui "tiles-path-clear") ed-tool-set(s dissoc(ed-tiles-st(s) "path")) s)
+  s =: if(ui-changed?(ui "tiles-solid") ed-tool-set(s assoc(ed-tiles-st(s) "solid" ui-value(ui "tiles-solid" ""))) s)
+  =>: ed-tiles-files(ed-tiles-path-cache(s) in)
 
 defn ed-tiles-pick(s id):
   cur =: ed-tiles-current(s)
@@ -408,6 +547,7 @@ defn ed-tiles-mouse(s cur cell inside in g):
   lname =: get(cur.1 "tilemap")
   label =: str(if(get(st "erase") "Erase " "Paint ") lname)
   cond:
+    (pressed && inside && get-in(in ["keys" "shift"])): vector(ed-tiles-path-click(s cell) [])
     (pressed && inside && can && get(st "rect")): vector(ed-tool-set(s assoc(st "stroke" {"from" cell})) [])
     (pressed && inside && can): vector(ed-tiles-stroke(s cur [cell] label g) [])
     (stroke && down && get(stroke "prev")): vector(ed-tiles-stroke(s cur ed-tile-line(get(stroke "prev") cell) label g) [])
@@ -480,5 +620,21 @@ defn ed-tiles-overlay(s r):
       brush =: if((cell && v && not(from)) vector(assoc(ed-tiles-swatch(layer v cell.0 cell.1 cell.2) "color" "#ffffffa0")) [])
       box =: if(cell ed-tiles-outline(cell "#ffd23d" 2) [])
       fill =: if((from && hover) ed-tiles-outline(ed-tiles-screen-rect(s r layer from hover) if(v "#5fd3ff" "#ff6b8a") 2) [])
-      =>: vector(hash-map("group" vec(concat(ed-tiles-grid-lines(s r layer) brush box fill)) "clip" r))
+      path =: ed-tiles-path-view(s r layer)
+      =>: vector(hash-map("group" vec(concat(ed-tiles-grid-lines(s r layer) path brush box fill)) "clip" r))
     else: vector()
+
+# The path preview: a line through the path's cell centres with a dot on
+# each cell, the start cell outlined green and the goal red (dashed in red
+# when there is no path).
+defn ed-tiles-path-view(s r layer):
+  p =: get(ed-tiles-st(s) "path")
+  res =: ed-tiles-path-now(s)
+  centre =: fn([c] (let [rc (ed-tiles-screen-rect s r layer c c)] [(+ (rc 0) (/ (rc 2) 2)) (+ (rc 1) (/ (rc 3) 2))]))
+  pts =: mapv(centre get(res "cells" []))
+  dot =: max(2 (ed-tiles-screen-rect(s r layer [0 0] [0 0]).2 / 8))
+  line =: mapv(fn([ab] hash-map("line" vec(concat(first(ab) second(ab))) "color" "#7dffa0" "width" 3)) partition(2 1 pts))
+  dots =: if(seq(pts) vector(hash-map("circles" vec(mapcat(\(vector(_.0 _.1 dot)) pts)) "color" "#7dffa0")) [])
+  mark =: fn([c color] if(c ed-tiles-outline(ed-tiles-screen-rect(s r layer c c) color 3) []))
+  bad =: res && not(get(res "found"))
+  =>: vec(concat(line dots mark(get(p "from") "#5fff8a") mark(get(p "to") if(bad "#ff4d6d" "#ff8a5f"))))

@@ -57,6 +57,22 @@ defn ed-on-prefab-data(s in):
   answers =: filter(\(clojure::string/starts-with?(str(key(_)) "prefab:")) get(in "fs" {}))
   =>: reduce(fn([s a] assoc-in(s ["prefabs" subs(key(a) 7)] get(val(a) "data"))) s answers)
 
+# Tilesets (tilesets/<name>.yaml, docs/prelude/terrain.md) into s.tilesets
+# {name tileset}: list the folder, then read each one. The Tiles tool's
+# path preview takes their solid and cost tiles.
+defn ed-on-tilesets(s in):
+  if fs-answer(in "tilesets"):
+    then:
+      files =: ed-yaml-files("tilesets" fs-entries(in "tilesets"))
+      names =: mapv(\(get(_ "name")) files)
+      s =: assoc(s "tilesets" select-keys(get(s "tilesets" {}) names))
+      =>: vector(s mapv(\(fs-read(str("tileset:" get(_ "name")) get(_ "path"))) files))
+    else: vector(s [])
+
+defn ed-on-tileset-data(s in):
+  answers =: filter(\(clojure::string/starts-with?(str(key(_)) "tileset:")) get(in "fs" {}))
+  =>: reduce(fn([s a] if(get(val(a) "data") assoc-in(s ["tilesets" subs(key(a) 8)] get(val(a) "data")) s)) s answers)
+
 # A scene file in a newer format than this engine reads is not opened:
 # saving it would write it back in the older one (scene-format-error).
 defn ed-opened(s doc):
@@ -86,8 +102,9 @@ defn ed-on-save(s in):
 defn ed-answers(s in):
   r1 =: ed-on-scenes(s in)
   r2 =: ed-on-prefabs(r1.0 in)
-  s =: ed-on-save(ed-on-open(ed-on-prefab-data(r2.0 in) in) in)
-  =>: vector(s vec(concat(r1.1 r2.1)))
+  r3 =: ed-on-tilesets(r2.0 in)
+  s =: ed-on-save(ed-on-open(ed-on-tileset-data(ed-on-prefab-data(r3.0 in) in) in) in)
+  =>: vector(s vec(concat(r1.1 r2.1 r3.1)))
 
 # Save reads the file first: ed-on-save-check (21-disk.ys) merges what
 # changed on disk since, then writes.

@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor path preview:** in the Tiles tool, shift-click two cells to see the cheapest
+  path between them and its cost (Diagonal, Clear, and a Solid field; solid and cost tiles
+  come from the layer's tileset). `gay-engine edit <dir> --cmd '{cmd: path, from: [1, 1],
+  to: [9, 9]}'` replies with the cells, steps and cost, or why there is no path, so a script
+  can check that a level is solvable. The editor now reads `tilesets/` and reloads it when
+  it changes. `games/maze`'s tileset gives mud `cost: 3`.
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives

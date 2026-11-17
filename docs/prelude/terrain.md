@@ -38,7 +38,7 @@ terrains:
 |---|---|
 | `sheet` | The sprite sheet (`assets/<sheet>.png`) the tiles come from. A tilemap layer uses it unless it names its own. |
 | `tile` | The size of a tile in the sheet, needed for `[col row]` tiles and layouts. |
-| `tiles` | Data about tiles, by region name: anything you like (`solid`, `cost`, `sound`, ...). The terrain module doesn't read it; it is there for game logic and, later, pathfinding. |
+| `tiles` | Data about tiles, by region name: anything you like (`solid`, `cost`, `sound`, ...). The terrain module doesn't read it; it is there for game logic. The editor's path preview (Tiles tool, `path` command) reads `solid: true` and a number `cost`. |
 | `terrains` | The terrains, by name. A grid cell holding that name is a cell of the terrain. |
 
 A terrain has:

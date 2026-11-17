@@ -73,7 +73,7 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() host-open(GAME ".") ed-watch())
+    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") fs-list("tilesets" "tilesets") ed-tl-list() host-open(GAME ".") ed-watch())
     else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
