@@ -36,8 +36,12 @@ defn fs-write(id path data):
   as =: if(string?(data) "text" if((fs-impl-kind(path) == "json") "json" "yaml"))
   =>: hash-map("fs" "write" "id" id "path" path as data)
 
-# Write data as YAML (or JSON) whatever the extension; text as it is.
-defn fs-write-yaml(id path data): hash-map("fs" "write" "id" id "path" path "yaml" data)
+# Write data as YAML (or JSON) whatever the extension; text as it is. A
+# YAML file may start with comment lines: header is their text, and each
+# line is written behind "# " (a generated file can say where it came from).
+defn fs-write-yaml(id path data header=nil):
+  w =: hash-map("fs" "write" "id" id "path" path "yaml" data)
+  =>: if(header assoc(w "header" str(header)) w)
 defn fs-write-json(id path data): hash-map("fs" "write" "id" id "path" path "json" data)
 defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "text" str(text))
 

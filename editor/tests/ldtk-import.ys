@@ -1,0 +1,230 @@
+!ys-0
+# The ldtk-import plugin (editor/plugins/ldtk-import/): ldtk-convert on a small
+# hand-made project, and the ldtk-import / ldtk-info / ldtk-init commands with
+# their file answers. tests/ldtk.rs runs it on LDtk's own sample projects.
+
+project =::
+  jsonVersion: 1.5.3
+  worldLayout: GridVania
+  defs:
+    tilesets:
+    - uid: 1
+      identifier: Tiles
+      relPath: ../assets/tiles.png
+      tileGridSize: 16
+      __cWid: 4
+      padding: 0
+      spacing: 0
+      enumTags: [{enumValueId: Solid, tileIds: [5]}]
+      customData: [{tileId: 2, data: 'hp=3'}]
+    - {uid: 2, identifier: Icons, relPath: null, tileGridSize: 16, __cWid: 8, padding: 0, spacing: 0, enumTags: [], customData: []}
+    layers:
+    - uid: 10
+      identifier: Collisions
+      __type: IntGrid
+      type: IntGrid
+      gridSize: 16
+      intGridValues: [{value: 1, identifier: wall}, {value: 2, identifier: water}, {value: 3, identifier: null}]
+    entities: [{identifier: Player}, {identifier: Coin}, {identifier: Door}, {identifier: Key}, {identifier: Debug}]
+    enums: [{identifier: Kind, values: [{id: Gold}, {id: Wood}]}]
+  levels:
+  - identifier: L0
+    iid: l0
+    worldX: 0
+    worldY: 0
+    worldDepth: 0
+    pxWid: 32
+    pxHei: 32
+    __bgColor: '#223344'
+    __neighbours: [{dir: e, levelIid: l1}]
+    fieldInstances: [{__identifier: music, __type: String, __value: cave}]
+    layerInstances:
+    - __identifier: Front
+      __type: Tiles
+      __gridSize: 16
+      __cWid: 2
+      __cHei: 2
+      __tilesetDefUid: 1
+      __opacity: 0.5
+      __pxTotalOffsetX: 0
+      __pxTotalOffsetY: 0
+      visible: true
+      autoLayerTiles: []
+      gridTiles: [{px: [0, 0], src: [16, 0], f: 0, a: 1}]
+    - __identifier: Entities
+      __type: Entities
+      __gridSize: 16
+      __pxTotalOffsetX: 0
+      __pxTotalOffsetY: 0
+      visible: true
+      entityInstances:
+      - __identifier: Player
+        iid: 11111111-p
+        px: [8, 16]
+        __pivot: [0.5, 1]
+        width: 16
+        height: 16
+        __tags: [actor]
+        __smartColor: '#ff0000'
+        fieldInstances: [{__identifier: id, __type: String, __value: hero}]
+      - {__identifier: Coin, iid: c0ffee00-1, px: [0, 0], __pivot: [0, 0], width: 8, height: 8, __tags: [], __smartColor: '#ffcc00', fieldInstances: []}
+      - {__identifier: Coin, iid: c0ffee00-2, px: [16, 0], __pivot: [0, 0], width: 8, height: 8, __tags: [], __smartColor: '#ffcc00', fieldInstances: []}
+      - __identifier: Door
+        iid: d00r0000
+        px: [24, 24]
+        __pivot: [0.5, 0.5]
+        width: 16
+        height: 16
+        __tags: []
+        __smartColor: '#888888'
+        fieldInstances:
+        - {__identifier: target, __type: EntityRef, __value: {entityIid: c0ffee00-1, levelIid: l0}}
+        - {__identifier: key, __type: EntityRef, __value: {entityIid: eeeeee00, levelIid: l1}}
+        - {__identifier: spot, __type: Point, __value: {cx: 1, cy: 0}}
+        - {__identifier: icon, __type: Tile, __value: {tilesetUid: 1, x: 32, y: 16, w: 16, h: 16}}
+        - {__identifier: kind, __type: LocalEnum.Kind, __value: Gold}
+        - {__identifier: tint, __type: Color, __value: '#00ff00'}
+        - {__identifier: links, __type: Array<EntityRef>, __value: [{entityIid: gone}]}
+      - {__identifier: Debug, iid: dddd0000, px: [0, 0], __pivot: [0, 0], width: 4, height: 4, __tags: [], fieldInstances: []}
+    - __identifier: Collisions
+      __type: IntGrid
+      layerDefUid: 10
+      __gridSize: 16
+      __cWid: 2
+      __cHei: 2
+      __tilesetDefUid: 1
+      __opacity: 1
+      __pxTotalOffsetX: 0
+      __pxTotalOffsetY: 0
+      visible: true
+      intGridCsv: [1, 0, 2, 3]
+      autoLayerTiles:
+      - {px: [0, 0], src: [0, 16], f: 0, a: 1}
+      - {px: [0, 0], src: [32, 0], f: 1, a: 1}
+      - {px: [16, 16], src: [48, 0], f: 3, a: 1}
+      - {px: [8, 0], src: [0, 0], f: 0, a: 1}
+      gridTiles: []
+  - identifier: L1
+    iid: l1
+    worldX: 32
+    worldY: 0
+    worldDepth: 0
+    pxWid: 16
+    pxHei: 16
+    externalRelPath: world/L1.ldtkl
+    layerInstances: null
+    fieldInstances: []
+    __neighbours: [{dir: w, levelIid: l0}]
+
+level1 =::
+  identifier: L1
+  iid: l1
+  layerInstances:
+  - __identifier: Entities
+    __type: Entities
+    __gridSize: 16
+    __pxTotalOffsetX: 0
+    __pxTotalOffsetY: 0
+    visible: true
+    entityInstances:
+    - {__identifier: Key, iid: eeeeee00, px: [8, 8], __pivot: [0.5, 0.5], width: 8, height: 8, __tags: [], __smartColor: '#ffffff', fieldInstances: []}
+
+imp =::
+  entities:
+    Player: hero
+    Door: {prefab: door, id: gate}
+    Debug: skip
+  intgrid:
+    Collisions:
+      wall: {solid: true}
+
+NF =: str(":" " not found")
+
+opts =: hash-map("source" "ldtk/world.ldtk" "import" imp "images" {"assets/tiles.png" [64 32]})
+levels =: hash-map("world/L1.ldtkl" level1)
+r =: ldtk-convert(project levels opts)
+l0 =: get-in(r ["files" "scenes/L0.yaml"])
+l1 =: get-in(r ["files" "scenes/L1.yaml"])
+ts =: get-in(r ["files" "tilesets/ldtk-world.yaml"])
+defn layer(doc name): first(filter(\((get(_ "tilemap") == name)) get(doc "layers")))
+defn ent(doc id): first(filter(\((get(_ "id") == id)) get(doc "entities")))
+
+worlds =: assoc(dissoc(project "levels") "worlds" [{"identifier" "Over" "levels" [first(get(project "levels"))]}])
+rw =: ldtk-convert(worlds {} {"source" "ldtk/world.ldtk"})
+
+# The commands, with the files answered by hand.
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn ids(fx): set(keep(\(get(_ "id")) fx))
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+s0 =: test-step(test-init(1) listed)
+asked =: test-update(s0 {"cmd" {"cmd" "ldtk-import" "file" "ldtk/world.ldtk" "dry-run" true}})
+started =: test-update(asked.0 {"fs" {"ldtk:project" {"data" project} "ldtk:import" {"data" imp} "ldtk:state" {"error" str("read ldtk/.import.yaml" NF)}}})
+old-l0 =: assoc-in(l0 ["ldtk" "depth"] 5)
+read =: test-update(started.0 {"fs" {"ldtk:level:world/L1.ldtkl" {"data" level1} "ldtk:image:assets/tiles.png" {"data" {"size" [64 32]}}}})
+dry =: test-update(read.0 {"fs" {"ldtk:old:scenes/L0.yaml" {"data" old-l0} "ldtk:old:scenes/L1.yaml" {"data" l1} "ldtk:old:tilesets/ldtk-world.yaml" {"error" str("read tilesets/ldtk-world.yaml" NF)}}})
+reply =: first(replies(dry.1))
+# The real import: the state file says L1 was written with another hash.
+state =: hash-map("imports" {"ldtk/world.ldtk" {"files" {"scenes/L1.yaml" 1 "scenes/Gone.yaml" 2}}})
+go =: test-update(s0 {"cmd" {"cmd" "ldtk-import" "file" "ldtk/world.ldtk"}})
+go1 =: test-update(go.0 {"fs" {"ldtk:project" {"data" project} "ldtk:import" {"data" imp} "ldtk:state" {"data" state}}})
+go2 =: test-update(go1.0 {"fs" {"ldtk:level:world/L1.ldtkl" {"data" level1} "ldtk:image:assets/tiles.png" {"data" {"size" [64 32]}}}})
+go3 =: test-update(go2.0 {"fs" {"ldtk:old:scenes/L0.yaml" {"data" old-l0} "ldtk:old:scenes/L1.yaml" {"data" l1} "ldtk:old:tilesets/ldtk-world.yaml" {"error" str("read tilesets/ldtk-world.yaml" NF)}}})
+writes =: filter(\(get(_ "fs") == "write") go3.1)
+state-write =: first(filter(\(get(_ "path") == "ldtk/.import.yaml") writes))
+go4 =: test-update(go3.0 {"fs" {"ldtk:write:scenes/L0.yaml" {"ok" true} "ldtk:write:tilesets/ldtk-world.yaml" {"ok" true} "ldtk:write:state" {"ok" true}}})
+done =: first(replies(go4.1))
+info =: test-update(test-update(test-update(s0 {"cmd" {"cmd" "ldtk-info" "file" "ldtk/world.ldtk"}}).0 {"fs" {"ldtk:project" {"data" project} "ldtk:import" {"error" str("read ldtk/import.yaml" NF)} "ldtk:state" {"error" str("read ldtk/.import.yaml" NF)}}}).0 {"fs" {"ldtk:level:world/L1.ldtkl" {"data" level1} "ldtk:image:assets/tiles.png" {"data" {"size" [64 32]}}}})
+info-r =: first(replies(info.1))
+init0 =: test-update(s0 {"cmd" {"cmd" "ldtk-init" "file" "ldtk/world.ldtk"}})
+init1 =: test-update(init0.0 {"fs" {"ldtk:project" {"data" project} "ldtk:import" {"error" str("read ldtk/import.yaml" NF)} "ldtk:state" {"error" str("read ldtk/.import.yaml" NF)}}})
+init-text =: get(first(filter(\(get(_ "fs") == "write") init1.1)) "text")
+again =: test-update(test-update(s0 {"cmd" {"cmd" "ldtk-init" "file" "ldtk/world.ldtk"}}).0 {"fs" {"ldtk:project" {"data" project} "ldtk:import" {"data" imp} "ldtk:state" {"error" str("read ldtk/.import.yaml" NF)}}})
+
+=>: check(
+  expect("no errors" get(r "errors") [])
+  expect("a scene per level and the tileset" sort(keys(get(r "files"))) ["scenes/L0.yaml" "scenes/L1.yaml" "tilesets/ldtk-world.yaml"])
+  expect("level size, fields and where it is" select-keys(l0 ["size" "props"]) {"size" [32 32] "props" {"music" "cave"}})
+  expect("the ldtk key" get(l0 "ldtk") {"source" "ldtk/world.ldtk" "iid" "l0" "world" [0 0] "depth" 0 "neighbours" {"e" ["L1"]} "layout" "GridVania" "bg-color" "#223344"})
+  expect("layers bottom to top, z 0 at the entities" mapv(\(vector(get(_ "tilemap") get(_ "z"))) get(l0 "layers")) [["Collisions" -1] ["Collisions-tiles" -1] ["Collisions-tiles-2" -1] ["Collisions-tiles-3" -1] ["Front" 1]])
+  expect("IntGrid - value names, one-char legend, hidden" layer(l0 "Collisions") {"tilemap" "Collisions" "tileset" "ldtk-world" "size" 16 "legend" {"." nil "3" "3" "w" "wall" "W" "water"} "rows" ["w." "W3"] "z" -1 "hidden" true})
+  expect("baked tiles - [col row] and flips" select-keys(layer(l0 "Collisions-tiles") ["sheet" "tile" "legend" "rows"]) {"sheet" "tiles" "tile" 16 "legend" {"." nil "a" [0 1] "b" [3 0 3]} "rows" ["a." ".b"]})
+  expect("a stacked tile goes up a layer" select-keys(layer(l0 "Collisions-tiles-2") ["legend" "rows"]) {"legend" {"." nil "a" [2 0 1]} "rows" ["a." ".."]})
+  expect("an off-grid tile gets a layer of its own" select-keys(layer(l0 "Collisions-tiles-3") ["x" "rows" "legend"]) {"x" 8 "rows" ["a." ".."] "legend" {"." nil "a" [0 0]}})
+  expect("layer opacity is the color's alpha" get(layer(l0 "Front") "color") "#ffffff80")
+  expect("entity ids - an id field, the mapping's, the iid's" mapv(\(get(_ "id")) get(l0 "entities")) ["hero" "Coin-c0ffee" "Coin-c0ffee-2" "gate"])
+  expect("a mapped entity - prefab, centre from the pivot, tags" ent(l0 "hero") {"id" "hero" "prefab" "hero" "pos" [8 8] "tags" ["actor"] "props" {"size" [16 16]}})
+  expect("an unmapped one gets a placeholder rect" ent(l0 "Coin-c0ffee") {"id" "Coin-c0ffee" "pos" [4 4] "props" {"size" [8 8]} "look" {"rect" [8 8] "color" "#ffcc00"}})
+  expect("fields" get(ent(l0 "gate") "props") {"size" [16 16] "target" "Coin-c0ffee" "key" {"scene" "L1" "id" "Key-eeeeee"} "spot" [24 8] "icon" {"sheet" "tiles" "tile" [2 1] "rect" [32 16 16 16]} "kind" "Gold" "tint" "#00ff00" "links" [nil]})
+  expect("skip leaves one out" ent(l0 "Debug-dddd00") nil)
+  expect("an external level" mapv(\(get(_ "id")) get(l1 "entities")) ["Key-eeeeee"])
+  expect("its neighbours" get-in(l1 ["ldtk" "neighbours"]) {"w" ["L0"]})
+  expect("the tileset" ts {"sheet" "tiles" "tile" 16 "tiles" {"wall" {"solid" true}} "ldtk" {"source" "ldtk/world.ldtk"} "sheets" {"tiles" {"ldtk" "Tiles" "tile" 16 "tiles" {"1 1" {"tags" ["Solid"]} "2 0" {"data" "hp=3"}}}}})
+  expect("warnings" get(r "warnings") ["no prefab for Coin, Key (placeholder rects; map them in import.yaml)" "1 entity reference(s) point at entities that are not imported"])
+  expect("points as cells" get-in(ldtk-convert(project levels assoc(opts "import" assoc(imp "points" "cell"))) ["files" "scenes/L0.yaml" "entities" 3 "props" "spot"]) [1 0])
+  expect("a missing image is an error" get(ldtk-convert(project levels assoc(opts "images" {"assets/tiles.png" nil})) "errors") ["tileset Tiles uses assets/tiles.png, which is missing"])
+  expect("so is an external level not read" get(ldtk-convert(project {} opts) "errors") ["level L1 is saved in world/L1.ldtkl, which was not read"])
+  expect("an image outside assets/" first(get(ldtk-convert(assoc-in(project ["defs" "tilesets" 0 "relPath"] "tiles.png") levels opts) "errors")) "tileset Tiles uses ldtk/tiles.png, which is not in assets/ - save the image in the game's assets/ folder and point LDtk at it")
+  expect("padding" first(get(ldtk-convert(assoc-in(project ["defs" "tilesets" 0 "padding"] 1) levels opts) "errors")) "tileset Tiles has padding or spacing, which the importer doesn't support yet")
+  expect("old projects" get(ldtk-convert({"jsonVersion" "0.9.3"} {} opts) "errors") ["the project is LDtk format \"0.9.3\"; open and save it in LDtk 1.0 or newer first"])
+  expect("Multi-Worlds scene names" keys(dissoc(get(rw "files") "tilesets/ldtk-world.yaml")) ["scenes/Over-L0.yaml"])
+  expect("same data, same hash, whatever the order" ldtk-hash({"a" 1 "b" [2.0 nil]}) ldtk-hash({"b" [2 nil] "a" 1}))
+  expect("other data, other hash" (ldtk-hash({"a" 1}) == ldtk-hash({"a" 2})) false)
+  expect("import reads the project, import.yaml and its record" ids(asked.1) hash-set("ldtk:project" "ldtk:import" "ldtk:state"))
+  expect("then the external levels and images" ids(started.1) hash-set("ldtk:level:world/L1.ldtkl" "ldtk:image:assets/tiles.png"))
+  expect("then what is on disk" ids(read.1) hash-set("ldtk:old:scenes/L0.yaml" "ldtk:old:scenes/L1.yaml" "ldtk:old:tilesets/ldtk-world.yaml"))
+  expect("a dry run says what would change" select-keys(reply ["ok" "dry-run" "new" "changed" "unchanged"]) {"ok" true "dry-run" true "new" ["tilesets/ldtk-world.yaml"] "changed" ["scenes/L0.yaml"] "unchanged" ["scenes/L1.yaml"]})
+  expect("and writes nothing" filter(\(get(_ "fs") == "write") dry.1) [])
+  expect("busy while it reads" get(first(replies(test-update(asked.0 {"cmd" {"cmd" "scenes"}}).1)) "error") "busy with the last command")
+  expect("import writes what changed, with the header" mapv(\(vector(get(_ "path")) ) writes) [["scenes/L0.yaml"] ["tilesets/ldtk-world.yaml"] ["ldtk/.import.yaml"]])
+  expect("the header" get(first(writes) "header") "Generated from ldtk/world.ldtk by ldtk-import. Edit the level in LDtk and import\nagain; changes made here are replaced by the next import.")
+  expect("the record keeps a hash per file" get-in(state-write ["yaml" "imports" "ldtk/world.ldtk" "files" "scenes/L0.yaml"]) ldtk-hash(l0))
+  expect("then replies" select-keys(done ["ok" "written" "hand-edited"]) {"ok" true "written" ["scenes/L0.yaml" "tilesets/ldtk-world.yaml"] "hand-edited" ["scenes/L1.yaml"]})
+  expect("warns about hand edits and files it no longer makes" take-last(2 get(done "warnings")) ["edited by hand since the last import, and replaced by this one -- scenes/L1.yaml" "imported before but not made any more (delete them if they are not needed) -- scenes/Gone.yaml"])
+  expect("and reads the scene list again" contains?(ids(go4.1) "scenes") true)
+  expect("info" select-keys(info-r ["ok" "levels" "entities" "unmapped" "tileset"]) {"ok" true "levels" [{"level" "L0" "scene" "L0" "world" nil "size" [32 32] "entities" 5} {"level" "L1" "scene" "L1" "world" nil "size" [16 16] "entities" 1}] "entities" ["Player" "Coin" "Door" "Key" "Debug"] "unmapped" {"entities" ["Player" "Coin" "Door" "Key" "Debug"] "intgrid" {"Collisions" ["wall" "water" "3"]}} "tileset" "ldtk-world"})
+  expect("init writes import.yaml" get(first(filter(\(get(_ "fs") == "write") init1.1)) "path") "ldtk/import.yaml")
+  expect("listing every identifier" clojure::string/includes?(init-text apply(str "entities" ":" "\n" map(\(str("  " _ LDTK-EMPTY)) ["Player" "Coin" "Door" "Key" "Debug"]))) true)
+  expect("and IntGrid value" clojure::string/includes?(init-text apply(str "  Collisions" ":" "\n" map(\(str("    " _ LDTK-EMPTY)) ["wall" "water" "'3'"]))) true)
+  expect("init keeps an import.yaml that is there" get(first(replies(again.1)) "error") "ldtk/import.yaml is there already - edit it, or pass force true to start it again")
+  expect("needs file" get(first(replies(test-update(s0 {"cmd" {"cmd" "ldtk-info"}}).1)) "error") "ldtk-info needs file, the LDtk project (such as ldtk/world.ldtk)")
+  )

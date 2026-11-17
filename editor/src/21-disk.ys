@@ -28,21 +28,22 @@ defn ed-not-found?(err): clojure::string/ends-with?(str(err) "not found")
 # A watched file changed: ask for what to read again. Returns [s fx].
 defn ed-on-disk(s in):
   changed =: fs-changed(in "disk")
+  if seq(changed): vector(s ed-reread-fx(s changed)) vector(s [])
+
+# The reads that bring the editor up to date with files changed on disk
+# (paths): the outside changes the watch sees, and files a command wrote
+# for itself (the ldtk-import plugin).
+defn ed-reread-fx(s changed):
   path =: s.scene && ed-scene-path(s s.scene)
-  if seq(changed):
-    then:
-      fx =:
-        vec:
-          concat:
-            if(ed-any?(\(ed-under?("scenes" _)) changed) vector(fs-list("scenes" "scenes")) [])
-            if((path && ed-any?(\(_ == path) changed)) vector(fs-read("disk-scene" path)) [])
-            if(ed-any?(\(ed-under?("prefabs" _)) changed) vector(fs-list("prefabs" "prefabs")) [])
-            if(ed-any?(\(ed-under?("animations" _)) changed) vector(ed-tl-list()) [])
-            if(ed-any?(\(ed-under?("tilesets" _)) changed) vector(ed-ts-list()) [])
-            if(ed-any?(\(_ == "input.yaml") changed) vector(ed-input-read("input-disk")) [])
-            if((get(s "no-game") && ed-any?(\(_ == "main.ys") changed)) vector(fs-list("root") host-open(GAME ".")) [])
-      =>: vector(s fx)
-    else: vector(s [])
+  vec:
+    concat:
+      if(ed-any?(\(ed-under?("scenes" _)) changed) vector(fs-list("scenes" "scenes")) [])
+      if((path && ed-any?(\(_ == path) changed)) vector(fs-read("disk-scene" path)) [])
+      if(ed-any?(\(ed-under?("prefabs" _)) changed) vector(fs-list("prefabs" "prefabs")) [])
+      if(ed-any?(\(ed-under?("animations" _)) changed) vector(ed-tl-list()) [])
+      if(ed-any?(\(ed-under?("tilesets" _)) changed) vector(ed-ts-list()) [])
+      if(ed-any?(\(_ == "input.yaml") changed) vector(ed-input-read("input-disk")) [])
+      if((get(s "no-game") && ed-any?(\(_ == "main.ys") changed)) vector(fs-list("root") host-open(GAME ".")) [])
 
 defn ed-keep-sel(s):
   if (s.sel && not(ed-entity(s.scene ed-doc(s) s.sel))): assoc(s "sel" nil) s

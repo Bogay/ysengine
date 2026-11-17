@@ -31,6 +31,13 @@ export function parsePath(p) {
   return parts;
 }
 
+/** The comment lines a yaml write starts with (files.rs yaml_header). */
+export function yamlHeader(h) {
+  if (h == null) return '';
+  if (typeof h !== 'string') throw new Error('write: header must be a string');
+  return h.split(/\r?\n/).filter((l, i, a) => i < a.length - 1 || l !== '').map((l) => (l ? `# ${l}\n` : '#\n')).join('');
+}
+
 let rustWriters = null;
 /** {yaml, json}: the Rust writer from web/render when it loads, else the JS copy. */
 export async function writers() {
@@ -125,7 +132,7 @@ export class Folder {
         if ('text' in r) {
           if (typeof r.text !== 'string') throw new Error('write: text must be a string');
           text = r.text;
-        } else if ('yaml' in r) text = (await writers()).yaml(r.yaml);
+        } else if ('yaml' in r) text = yamlHeader(r.header) + (await writers()).yaml(r.yaml);
         else if ('json' in r) text = (await writers()).json(r.json);
         else throw new Error('write needs text, yaml or json');
         if (!parts.length) throw new Error('write needs a path');
