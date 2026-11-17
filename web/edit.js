@@ -47,10 +47,18 @@ async function folderFor(url) {
     const r = await fetch(new URL(name, url));
     if (r.ok) files[name] = await r.text();
   };
+  // main.ys loads even when sources.json is missing or not JSON (a host's
+  // fallback page).
+  let names = [];
   try {
     const r = await fetch(new URL('sources.json', url));
-    const names = r.ok ? await r.json() : [];
-    await Promise.all(['main.ys', ...names.filter((n) => typeof n === 'string' && n)].map(text));
+    const got = r.ok ? await r.json() : [];
+    if (Array.isArray(got)) names = got.filter((n) => typeof n === 'string' && n);
+  } catch (e) {
+    console.warn(`sources.json: ${e.message}`);
+  }
+  try {
+    await Promise.all(['main.ys', ...names].map(text));
   } catch (e) {
     console.warn(`the game's code: ${e.message}`);
   }
