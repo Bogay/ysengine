@@ -1,0 +1,120 @@
+# Tests for 73-camera.ys.
+
+defn steps(cam target dt n):
+  reduce: fn([c _] camera-step(c target 200 100 dt)) cam range(n)
+
+defn xy(cam): vector(get(cam "x") get(cam "y"))
+
+# Drag zone: no movement while the target is inside it, then the camera
+# keeps the target on the zone's edge.
+dragger =:: {"x": 0, "y": 0, "drag": [10, 10]}
+inside =: camera-step(dragger [5 -8] 200 100 0.1)
+pushed =: camera-step(dragger [30 0] 200 100 0.1)
+pulled =: camera-step(dragger [-30 -15] 200 100 0.1)
+
+# Smoothing: the same motion at 60 and 30 ticks a second, as camera-follow.
+smooth =:: {"x": 0, "y": 0, "smoothing": 5}
+at60 =: steps(smooth [100 0] (1 / 60.0) 60)
+at30 =: steps(smooth [100 0] (1 / 30.0) 30)
+want-smooth =: 100 * (1 - det-exp(-5))
+locked =: camera-step({"x" 0 "y" 0} [70 -20] 200 100 (1 / 60.0))
+offset =: camera-step({"x" 0 "y" 0 "offset" [0 -24]} [70 -20] 200 100 (1 / 60.0))
+
+# Limits on a 200 x 100 screen.
+big =:: {"x": 0, "y": 0, "limits": [0, 0, 1000, 1000]}
+small =:: {"x": 0, "y": 0, "limits": [0, 0, 100, 50]}
+big-low =: camera-step(big [10 10] 200 100 0.1)
+big-high =: camera-step(big [990 990] 200 100 0.1)
+big-zoom =: camera-step(assoc(big "zoom" 2) [10 10] 200 100 0.1)
+small-any =: camera-step(small [900 -900] 200 100 0.1)
+small-zoom =: camera-step(assoc(small "zoom" 4) [0 0] 200 100 0.1)
+limited-smooth =: steps(merge(big {"smoothing" 3}) [0 0] (1 / 60.0) 5)
+
+# Shake.
+shaker =: camera-shake({"x" 50 "y" 50} 0.7)
+shaken =: steps(shaker nil (1 / 60.0) 10)
+shaken2 =: steps(shaker nil (1 / 60.0) 10)
+calm =: steps(shaker nil (1 / 60.0) 60)
+capped =: camera-shake(camera-shake({} 0.8) 0.8)
+tilted =: steps(camera-shake({"x" 0 "y" 0 "rot" 0.5 "shake" {"max" 0 "rot" 0.2}} 1) nil (1 / 60.0) 7)
+custom =: steps(camera-shake({"x" 0 "y" 0 "shake" {"decay" 10}} 1) nil (1 / 60.0) 7)
+defn within-max?(n): abs(get(steps(shaker nil (1 / 60.0) n) "x") - 50) <= 12
+bounded =: every?(within-max? range(1 40))
+
+# Snap: (x * zoom) - w / 2 is whole, so world pixels land on screen pixels.
+snapped =: camera-step({"x" 10.3 "y" 7.77 "zoom" 2 "snap" true} nil 101 100 0.1)
+snapped2 =: camera-step(snapped nil 101 100 0.1)
+whole? =: fn([v] zero?(v - clojure::math/floor(v)))
+
+# A game may move a stepped camera itself.
+moved =: camera-step(assoc(shaken "x" 500) nil 200 100 0)
+
+# Scene glue: a 640 x 320 tilemap level and a hero to follow.
+level =::
+  camera: {follow: hero, limits: tilemap, offset: [0, -10]}
+  layers:
+  - tilemap: ground
+    tile: 16
+    size: 32
+    rows: ['....................', '....................', '....................',
+      '....................', '....................', '....................',
+      '....................', '....................', '....................',
+      '....................']
+  entities:
+  - {id: hero, pos: [100, 100]}
+src =: hash-map("scenes" hash-map("level" level) "prefabs" {})
+spawned =: first(engine-split(scene-spawn(src scene-file(src "level"))))
+s0 =: scene-camera-init(spawned "level" 320 160)
+walked =: assoc-in(s0 ["entities" "hero" "pos"] [400 200])
+s1 =: scene-camera-step(walked {"dt" (1 / 60.0)})
+s2 =: scene-camera-step(walked {"dt" (1 / 60.0) "screen" {"width" 640 "height" 320}})
+mouse =: camera-mouse(s1 {"mouse" {"x" 0 "y" 0}} 320 160)
+viewed =: scene-camera-view(s1 320 160 [{"rect" [0 0 1 1]}])
+plain =: scene-camera-view({} 320 160 [{"rect" [0 0 1 1]}])
+placed =: scene-camera-init(spawned assoc(scene-file(src "level") "camera" {"x" 5 "y" 6}) 320 160)
+no-tiles =: camera-limits-of(scene-file(hash-map("scenes" {"e" {}}) "e"))
+quaked =: scene-camera-shake(s0 0.5)
+
+=>: check(
+  near("drag, inside the zone, no move" xy(inside) [0 0])
+  near("drag, pushed right keeps the target on the edge" xy(pushed) [20 0])
+  near("drag, both axes" xy(pulled) [-20 -5])
+  near("smoothing at 60 ticks/s" get(at60 "x") want-smooth)
+  truthy("smoothing at 30 ticks/s is the same" \(abs(_ - get(at60 "x")) < 0.000001) get(at30 "x"))
+  near("smoothing matches camera-follow" get(at60 "x") get(camera-follow({"x" 0 "y" 0} 100 0 5 1) "x"))
+  near("smoothing 0 is locked" xy(locked) [70 -20])
+  near("offset moves the target" xy(offset) [70 -44])
+  near("limits, the top-left edge" xy(big-low) [100 50])
+  near("limits, the bottom-right edge" xy(big-high) [900 950])
+  near("limits use the zoomed view" xy(big-zoom) [50 25])
+  near("limits, a small level is centred" xy(small-any) [50 25])
+  near("limits, zoomed in, the small level clamps" xy(small-zoom) [25 12.5])
+  near("limits hold while smoothing" xy(limited-smooth) [100 50])
+  expect("shake is deterministic" shaken shaken2)
+  truthy("shake moves the camera" \(not(near-eq?(_ [50 50]))) xy(shaken))
+  truthy("shake stays within max" true? bounded)
+  near("trauma decays" get(shaken "trauma") (0.7 - (1.5 * (10 / 60.0))))
+  near("shake ends where it started" xy(calm) [50 50])
+  expect("trauma stops at 0" get(calm "trauma") 0)
+  expect("trauma caps at 1" get(capped "trauma") 1)
+  near("shake amount is trauma squared" camera-shake-amount(capped) 1)
+  truthy("shake turns the camera" \(abs(_ - 0.5) > 0.0001) get(tilted "rot"))
+  near("a shake with max 0 doesn't move" xy(tilted) [0 0])
+  near("shake decay from the camera" get(custom "trauma") 0)
+  truthy("snap, x on screen pixels" whole? ((get(snapped "x") * 2) - 50.5))
+  truthy("snap, y on screen pixels" whole? ((get(snapped "y") * 2) - 50))
+  near("snap stays put" xy(snapped2) xy(snapped))
+  near("snap is within half a pixel" xy(snapped) [10.25 8])
+  near("a game can move a shaking camera" get(moved "x") 500)
+  near("tilemap limits" camera-limits-of(scene-file(src "level")) [0 0 640 320])
+  expect("no tilemap, no limits" no-tiles nil)
+  near("init centres on the target, inside the limits" xy(s0.camera) [160 90])
+  expect("init resolves limits, tilemap" get(s0.camera "limits") [0 0 640 320])
+  near("step follows the entity" xy(s1.camera) [400 190])
+  near("step uses input.screen" xy(s2.camera) [320 160])
+  expect("step keeps the screen size" get(s2.camera "screen") [640 320])
+  near("camera-mouse" mouse [240 110])
+  expect("view is one group" get(viewed "x") (160 - 400.0))
+  expect("no camera, plain group" plain {"group" [{"rect" [0 0 1 1]}]})
+  near("init without follow uses x and y" xy(placed.camera) [5 6])
+  near("scene-camera-shake" get(quaked.camera "trauma") 0.5))
