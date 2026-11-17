@@ -38,9 +38,11 @@ defn input-impl-with-keys(v ks):
 # True for an action's binding (a list or a map), false for "deadzone".
 defn input-impl-action?(v): (sequential?(v) || map?(v))
 
-# Names in a binding map that are not actions: the dead zone and the
-# on-screen touch controls (input.yaml's touch: section).
-defn input-impl-reserved?(name): ((name == "deadzone") || (name == "touch"))
+# Names in a binding map that are not actions: the dead zone, the on-screen
+# touch controls (input.yaml's touch: section) and the canvas size they are
+# placed on.
+defn input-impl-reserved?(name):
+  boolean: some(fn([r] (r == name)) ["deadzone" "touch" "touch-screen"])
 
 # True for a [name binding] pair that is an action.
 defn input-impl-action-entry?(e):
@@ -231,7 +233,7 @@ defn input-file-binds(file):
   b =: merge(default-actions get(f "actions"))
   dz =: get(f "deadzone")
   b =: if(number?(dz) assoc(b "deadzone" dz) b)
-  input-impl-touch-binds: b get(f "touch")
+  input-impl-touch-binds: b get(f "touch") file
 
 defn input-impl-file(x):
   cond:
@@ -266,7 +268,9 @@ defn input-save-binds(binds file):
 # new file's bindings with the player's rebinds (their differences from the
 # old file) kept over them. Use it in scene-edited.
 defn input-file-edited(binds old new):
-  merge: input-file-binds(new) input-impl-diff(binds input-file-binds(old))
+  b =: merge(input-file-binds(new) input-impl-diff(binds input-file-binds(old)))
+  sz =: get(binds "touch-screen")
+  if (sz && contains?(b "touch")): assoc(b "touch-screen" sz) b
 
 # Keys bound to more than one action, as {key [action ...]} (sorted).
 defn input-binds-conflicts(binds):
@@ -373,11 +377,16 @@ input-impl-touch-anchors =::
 
 input-impl-touch-dirs =:: [left, right, up, down]
 
-# binds with the touch: section kept as "touch" and the controls' "action"
-# and "actions" bound to their touch keys.
-defn input-impl-touch-binds(b spec):
+# binds with the touch: section kept as "touch", the controls' "action"
+# and "actions" bound to their touch keys, and env's canvas size (when x is
+# the env, or holds "width" and "height") as "touch-screen".
+defn input-impl-touch-binds(b spec x):
   if (map?(spec) && seq(spec)):
-    then: assoc(reduce(input-impl-touch-autobind b sort-by(first spec)) "touch" spec)
+    then:
+      b =: assoc(reduce(input-impl-touch-autobind b sort-by(first spec)) "touch" spec)
+      w =: when(map?(x) get(x "width"))
+      h =: when(map?(x) get(x "height"))
+      if (number?(w) && number?(h)): assoc(b "touch-screen" vector(w h)) b
     else: b
 
 defn input-impl-touch-autobind(b e):
@@ -396,12 +405,6 @@ defn input-impl-touch-add(b ak):
     then: assoc(b a input-impl-with-keys(get(b a) vec(distinct(conj(vec(input-impl-keys(get(b a))) ak.1)))))
     else: b
 
-# The canvas size from config() (input.screen is not there unless the game
-# is resizable), else 640 x 480.
-defn input-impl-touch-config-size():
-  f =: resolve(quote(config))
-  c =: if(f f() nil)
-  vector: get(c "width" 640) get(c "height" 480)
 
 # Every control of the section placed on a wh = [w h] screen, sorted by
 # name: {"name" "kind" ("button" or "stick") "x" "y" and "r" or "w" "h",
@@ -504,8 +507,8 @@ defn input-impl-touch-apply(in binds spec ptouch diff):
   wh =:
     cond:
       map?(sc): vector(get(sc "width" 640) get(sc "height" 480))
-      get(ptouch "screen"): get(ptouch "screen")
-      else: input-impl-touch-config-size()
+      get(binds "touch-screen"): get(binds "touch-screen")
+      else: vector(640 480)
   cs =:
     if (identical?(get(ptouch "spec") spec) && (get(ptouch "screen") == wh)):
       then: get(ptouch "controls")

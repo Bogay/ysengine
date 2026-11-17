@@ -26,7 +26,15 @@ touch-t-two =: input-actions(touch-t-in([{"id" 0 "x" 30 "y" 390 "pressed" true} 
 # A resizable game's input.screen moves the anchored controls.
 touch-t-wide =: input-actions(assoc(touch-t-in([{"x" 730 "y" 410 "pressed" true}]) "screen" {"width" 800 "height" 480}) touch-t-b)
 
+# The env's canvas size places the controls when input.screen is not there.
+touch-t-eb =: input-binds({"input" touch-t-file "width" 800 "height" 480})
+touch-t-env-wide =: input-actions(touch-t-in([{"x" 730 "y" 410 "pressed" true}]) touch-t-eb)
+
 =>: check(
+  expect("env size kept" get(touch-t-eb "touch-screen") [800 480])
+  expect("env size places controls" touch-t-env-wide.held {"jump" true})
+  expect("env size kept on a file edit" get(input-file-edited(touch-t-eb touch-t-file touch-t-file) "touch-screen") [800 480])
+  expect("env save diff skips touch" input-save-binds(touch-t-eb {"input" touch-t-file "width" 800 "height" 480}) {"save" nil "slot" "input"})
   expect("touch kept in binds" get(touch-t-b "touch") get(touch-t-file "touch"))
   expect("button action bound" get(touch-t-b "jump") ["space" "touch-jump"])
   expect("stick actions bound" get(touch-t-b "up") ["up" "w" "pad-up" "pad-lstick-up" "touch-move-up"])

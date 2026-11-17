@@ -55,7 +55,7 @@ defn init(env)::
   turns: false
   cursor: default
   note: ''
-  file:: env.input
+  file:: select-keys(env ["input" "width" "height"])   # the file and the canvas size the touch controls sit on
   binds:: input-binds(env)
   act: null
   controls: false

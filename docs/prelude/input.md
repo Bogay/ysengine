@@ -280,7 +280,11 @@ touch:
   `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or
   `bottom-right`, so `[-70, -70, 44]` from `bottom-right` stays 70 pixels in
   from that corner on any canvas size. The size is `input.screen` for a
-  resizable game, else `config()`'s `width` and `height`.
+  resizable game, else the env's `width` and `height`: `input-binds(env)`
+  keeps them in the binding map as `"touch-screen"`. A game that rebuilds
+  its bindings later from the file (a Reset button) should keep the env's
+  size along with it: `file:: select-keys(env ["input" "width" "height"])`,
+  then `input-file-binds(s.file)`. Without either it is 640 x 480.
 - `label` is drawn on a button.
 - A button holds the key `touch-<name>` while a finger is on it (a finger
   sliding onto it presses it too, and sliding off releases it).
@@ -297,7 +301,7 @@ touch:
   `key-label("touch-jump")` is `"Jump (touch)"`.
 
 `input-file-binds` and `input-binds` keep the section in the binding map as
-`"touch"` (like `"deadzone"`, not an action: rebinding, saving and the
+`"touch"` (like `"deadzone"` and `"touch-screen"`, not an action: rebinding, saving and the
 rebinding menu skip it). `input-actions(in binds)` then reads `input.touches`
 too, and adds `"touch"` to its result: what `touch-controls-view` draws.
 Pass the last result as `prev` (`input-actions(in s.binds s.act)`) for exact
