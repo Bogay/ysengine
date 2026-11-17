@@ -13,6 +13,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   hot reload: 20 s) stops with "stopped after 5 s: this kept running (an endless loop?)"
   instead of freezing the engine or the browser tab. `try` can't catch it. Values nested
   thousands deep (a vector in a vector in ...) no longer crash the browser when freed.
+- **Online play keeps to one YS runtime:** `hello` and `list` carry the engine's
+  runtime (`libys`, which ys.wasm matches, or `ysc <version>`). The relay turns away a
+  player whose runtime differs from the room's, with a message naming both, and the
+  lobby lists only rooms on your runtime. The desync check works on ysc, with ysc's own
+  hash, the same on the desktop and in the browser.
 - **ysc in the browser:** add `?runtime=ysc` to a browser page (player, REPL or editor) to
   run it on the engine's own runtime, built to wasm (`scripts/build-web-ysc.sh`, part of
   `scripts/build-web.sh`): games load in under half a second instead of 20-30 s, and the

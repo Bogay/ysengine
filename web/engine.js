@@ -195,6 +195,8 @@ const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
+    // The relay keeps players on other YS runtimes out of the room (web/net.js).
+    if (!headless) net.setRuntime(() => (ys.kind === 'ysc' ? ys.version ?? 'ysc' : 'libys'));
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder

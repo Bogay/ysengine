@@ -1,0 +1,31 @@
+// node web/ysc.test.mjs: the browser's ysc (web/ysc/pkg) computes what the
+// desktop's does. Skipped when web/ysc/pkg is not built (scripts/build-web-ysc.sh).
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+
+const pkg = new URL('ysc/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_ysc_web_bg.wasm', pkg))) {
+  console.log('skip: web/ysc/pkg is not built');
+  process.exit(0);
+}
+const m = await import(new URL('gay_ysc_web.js', pkg).href);
+await m.default({ module_or_path: await readFile(new URL('gay_ysc_web_bg.wasm', pkg)) });
+
+let failed = 0;
+const check = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
+};
+const ys = new m.YsInstance();
+const ev = (src) => JSON.parse(ys.eval(`!ys-0\n${src}`));
+check('eval', ev('defn plus(a b): a + b\n=>: plus(40 2)\n'), { ok: 42 });
+check('call', JSON.parse(ys.call('plus', '[1, 2.5]')), { ok: 3.5 });
+// The desync check's hash (driver.ys engine-hash): the same number as
+// src/game.rs state_hashes_for_the_desync_check pins for the desktop.
+const state = JSON.stringify(JSON.stringify({ seed: 1, n: 2, x: 0.1, v: [1, 2] }));
+check('desync hash', ev(`=>: hash(ys::v0::json/load(${state}))\n`), { ok: 626086485 });
+check('errors', 'err' in ev('=>: nope()\n'), true);
+check('instances are separate', 'err' in JSON.parse(new m.YsInstance().call('plus', '[1, 2]')), true);
+check('version', m.version().startsWith('ysc '), true);
+process.exit(failed ? 1 : 0);
