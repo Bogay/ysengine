@@ -313,6 +313,39 @@ The browser's YS runtime (ys.wasm) never gives memory back, so after about
 five reloads it runs out; the game then starts again from the scene in a
 new runtime (it loses its play state, and that reload takes longer).
 
+## Input
+
+Pick **input** in the Tool menu to edit the game's input actions file,
+`input.yaml` at its root (see [input actions](prelude/input.md#the-input-actions-file)).
+The right panel lists every action the game gets from `input-binds`: the
+file's, and the `default-actions` it doesn't change, marked **(default)**.
+Each row shows the action's keys as players read them (`key-label`). An action
+that shares a key with another is marked **!**, and the key says which other
+action has it.
+
+- Pick an action to see its keys. **x** takes a key off; **+ Press a key to
+  add** waits for the next key, mouse button (click that button again), wheel
+  turn or gamepad button. Escape, or a click anywhere else, cancels. While it
+  waits, the editor's own keys (delete, the arrows, ctrl+z) are left alone.
+- **Name** renames the action (enter keeps it). **Repeat** sets how often a held
+  action is pressed again, in seconds (0 turns it off; the action is then a
+  plain key list in the file). **Delete action** removes it; for an action
+  that overrides a default it reads **Reset to default**.
+- A new name and **Add** make an action (a default name starts with the
+  default's keys) and wait for its first key. Changing a default action writes
+  it to the file.
+- **Deadzone** sets the file's `deadzone` for sticks and triggers.
+- **Save** (or ctrl+s, which in this tool saves `input.yaml`, not the scene)
+  writes the file; **Revert** goes back to it. Undo and redo take back the input
+  edits while this tool is the current one.
+
+Until it is saved, the game in the view already gets the file as edited: in
+edit mode it starts again with it (as `env.input`), and while playing it gets
+it as a live edit (`input.scene-edit`'s `"input"`, which `input-file-edited`
+applies). The file is written with the engine's YAML writer, so its comments
+are not kept and its keys are sorted. On-screen touch controls (`touch:`) are
+kept as they are; the tool doesn't place them yet.
+
 ## Commands (for agents and scripts)
 
 ```bash
@@ -362,6 +395,12 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-save}` | write `animations/<clip>.yaml` (replies once it is written) |
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
+| `{cmd: input-get}` | `input.yaml` as edited (`input`), every action games get (`actions`: `keys`, `labels`, `from` (`file` or `default`), `repeat`), `deadzone`, `exists`, `conflicts` |
+| `{cmd: bind, action: jump, key: space}` | add a key to an action (`keys: [...]` adds several; `replace: true` makes them its only keys; `repeat: 0.15` sets its repeat too). A new name makes the action; a default one is written to the file. An unknown key name is refused |
+| `{cmd: unbind, action: jump, key: z}` | take a key off an action; without `action`, off every action |
+| `{cmd: input-action, action: fire, to: shoot, repeat: 0.2}` | rename an action (`to`) or set its repeat (0 or null turns it off); alone it makes an empty action; `delete: true` removes it from the file (a default name goes back to the default) |
+| `{cmd: input-set, deadzone: 0.25}` | the file's dead zone for sticks and triggers (null: the default, 0.2) |
+| `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
@@ -376,6 +415,13 @@ it). A change that would make something in the clip wrong (a path that can't
 animate, an unknown ease, a key past the clip's length) is refused, and the
 clip stays as it was. Clips are written only by `anim-save`; a run that ends
 with unsaved clips names them on stderr.
+
+The input commands edit `input.yaml` as the Input tool does. Each replies
+with the file as edited (`input`), `input-dirty` (it has unsaved changes) and
+`conflicts` (keys on more than one action, as `{key: [action, ...]}`). Nothing
+is written until `input-save`; `scenes` lists `input.yaml` under `unsaved` until
+then. The game in the view gets the edited file at once, so a `shot` after
+shows its effect.
 
 Several agents (or an agent and a person) editing the same scene file in
 separate editors still overwrite each other on save: each one saves its own
@@ -392,7 +438,7 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 Other programs can change the game's files while the editor is open: a
 text editor, `git pull`, or another agent. The editor watches `scenes/`,
-`prefabs/`, `animations/`, `main.ys` and `src/` (an `fs-watch`, docs/prelude/fs.md) and
+`prefabs/`, `animations/`, `main.ys`, `src/` and `input.yaml` (an `fs-watch`, docs/prelude/fs.md) and
 picks the change up within about a second:
 
 - **The open scene, with no unsaved changes here**, reloads. Undo takes the
@@ -414,7 +460,8 @@ picks the change up within about a second:
   prefab open in the Assets tool follows its file unless you changed it, and
   so does a timeline clip.
 - The Code tool reloads the file it shows when you haven't changed it, else
-  it says the file changed on disk (Save then writes yours over it).
+  it says the file changed on disk (Save then writes yours over it). The
+  Input tool does the same with `input.yaml`.
 
 The editor's own saves don't count as outside changes. In edit mode the
 game in the view restarts from the scene after a reload or merge, as after
@@ -466,6 +513,7 @@ name order before `main.ys`:
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
+| `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
 | `5x-<tool>.ys` | One file per tool. |
 
 ### Writing a tool

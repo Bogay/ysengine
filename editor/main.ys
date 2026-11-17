@@ -18,8 +18,9 @@
 #   42-select  several selected, copy and paste, arrow-key nudge, the grid
 #   45-timeline the Timeline panel along the bottom: timeline clips
 #              (animations/), scrub, play, keys, record
-#   50-54      the tools: tiles, physics, 3d, assets, and code (the game's
-#              YAMLScript, saved and hot reloaded)
+#   50-56      the tools: tiles, physics, 3d, assets, code (the game's
+#              YAMLScript, saved and hot reloaded), and input (input.yaml's
+#              actions and keys)
 #   90-cmd     commands from an agent or a script (`--cmd`), run through
 #              the same functions as the panels
 #
@@ -73,7 +74,7 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() host-open(GAME ".") ed-watch())
+    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() host-open(GAME ".") ed-watch() ed-input-read("input-file"))
     else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
@@ -215,6 +216,8 @@ defn ed-commands(s ui in lay):
   keys =: if((ui-impl-focus-kind(ui) == "text") dissoc(keys "undo" "redo" "duplicate" "delete" "copy" "cut" "paste" "select-all") keys)
   # While playing, the keys are the game's: only ctrl+s still saves.
   keys =: if((s.mode == "play") select-keys(keys ["save"]) keys)
+  # The Input tool waiting for a key takes every key (56-input.ys).
+  keys =: if(ed-input-waiting?(s) {} keys)
   sc =: ed-scene-commands(s ui in)
   s =: sc.0
   sel? =: boolean(s.hist && seq(ed-sels(s)))
@@ -222,8 +225,11 @@ defn ed-commands(s ui in lay):
   # edit (45-timeline.ys).
   undo? =: ui-clicked?(ui "undo") || get(keys "undo")
   redo? =: ui-clicked?(ui "redo") || get(keys "redo")
+  # With the Input tool on, they take back input.yaml edits (56-input.ys).
   s =:
     cond:
+      (undo? && ed-input-undo-here?(s)): if(ed-input-can-undo?(s) ed-input-undo(s) s)
+      (redo? && ed-input-undo-here?(s)): if(ed-input-can-redo?(s) ed-input-redo(s) s)
       (undo? && ed-tl-can-undo?(s)): ed-tl-undo(s)
       (undo? && s.hist): assoc(s "hist" undo-undo(s.hist))
       (redo? && ed-tl-can-redo?(s)): ed-tl-redo(s)
@@ -247,8 +253,9 @@ defn ed-commands(s ui in lay):
   s =: if((get-in(in ["mouse" "released"]) && s.hist) ed-tl-seal(assoc(s "hist" undo-seal(s.hist))) s)
   scene =: if(ui-changed?(ui "scene-list") ed-pick-scene(s first(ui-value(ui "scene-list" []))) vector(s []))
   s =: scene.0
-  # The Code tool takes ctrl+s for the file it shows (54-code.ys).
-  save-key =: get(keys "save") && (get(s "tool") != "code")
+  # The Code tool takes ctrl+s for the file it shows (54-code.ys), and the
+  # Input tool for input.yaml (56-input.ys).
+  save-key =: get(keys "save") && (get(s "tool") != "code") && (get(s "tool") != "input")
   save =: if((ui-clicked?(ui "save") || save-key) ed-save(s) vector(s []))
   s =: save.0
   # ctrl+s saves the clip the Timeline panel shows too.
@@ -289,7 +296,11 @@ defn update(s in):
   d =: ed-disk-answers(b.0 in)
   e =: ed-code-on-disk(d.0 in)
   t =: ed-tl-answers(e.0 in)
-  s =: ed-live-take(ed-on-pick(ed-assets-follow-disk(t.0 get(s "prefabs" {})) in) in)
+  # input.yaml read, changed on disk or saved (56-input.ys).
+  in0 =: ed-input-doc(s)
+  pf0 =: get(s "prefabs" {})
+  s =: ed-input-answers(t.0 in)
+  s =: ed-live-take(ed-on-pick(ed-assets-follow-disk(s pf0) in) in)
   q =: ed-close-input(s in)
   s =: q.0
   lay =: ed-lay(s)
@@ -319,12 +330,14 @@ defn update(s in):
   k =: ed-ask-close(s)
   live =: ed-live-poll(k.0 ui in)
   s =: live.0
-  apply fx: s vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 k.1 live.1 ed-sync(s shown) ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  sync =: ed-sync(s shown)
+  isync =: ed-input-sync(s in0 boolean(seq(sync)))
+  apply fx: s vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
 
 # ---- unsaved work and closing the window
 
-# What isn't saved: the scene, the Code tool's file, the open prefab, the
-# sheet being sliced (paths).
+# What isn't saved: the scene, the Code tool's file, input.yaml, the open
+# prefab, the sheet being sliced (paths).
 defn ed-unsaved(s):
   code =: get-in(s ["tools" "code"] {})
   pf =: get-in(s ["tools" "assets"] {})
@@ -333,6 +346,7 @@ defn ed-unsaved(s):
       if((s.hist && undo-dirty?(s.hist)) vector(ed-scene-path(s s.scene)) [])
       map(ed-tl-path ed-tl-dirty-names(s))
       if(ed-code-dirty?(code) vector(get(code "file")) [])
+      if(ed-input-dirty?(s) vector(ED-INPUT-PATH) [])
       if(ed-assets-dirty?(s pf) vector(str("prefabs/" get(pf "prefab") ".yaml")) [])
       if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-path(get(pf "slice"))) [])
 
@@ -371,6 +385,7 @@ defn ed-close-mark-saved(s in):
   code =: get-in(s ["tools" "code"] {})
   pf =: get-in(s ["tools" "assets"] {})
   s =: if(fs-ok?(in "close-code") assoc-in(s ["tools" "code" "saved"] get(code "text")) s)
+  s =: if(fs-ok?(in "close-input") ed-input-saved(s ed-input-doc(s)) s)
   s =: reduce(\(if(fs-ok?(in str("close-tl:" _2)) ed-tl-saved(_1 _2 ed-tl-draft(_1 _2)) _1)) s ed-tl-dirty-names(s))
   s =: if(fs-ok?(in "close-prefab") assoc-in(s ["prefabs" get(pf "prefab")] get(pf "draft")) s)
   =>: if(fs-ok?(in "close-atlas") ed-slice-saved(s ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"]))) s)
@@ -385,6 +400,7 @@ defn ed-close-save(s):
         if((s.hist && undo-dirty?(s.hist)) vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))) [])
         map(\(fs-write-yaml(str("close-tl:" _) ed-tl-path(_) ed-tl-draft(s _))) ed-tl-dirty-names(s))
         if(ed-code-dirty?(code) vector(fs-write("close-code" get(code "file") get(code "text"))) [])
+        if(ed-input-dirty?(s) vector(fs-write("close-input" ED-INPUT-PATH ed-input-doc(s))) [])
         if(ed-assets-dirty?(s pf) vector(fs-write("close-prefab" str("prefabs/" get(pf "prefab") ".yaml") get(pf "draft"))) [])
         if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-write("close-atlas" ed-slice-path(get(pf "slice")) ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"])))) [])
   if empty?(w):

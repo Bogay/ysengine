@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor Input tool:** pick **input** in the editor's Tool menu to edit `input.yaml`: the
+  actions games get (the file's and the defaults), their keys by name, "press a key to
+  add", remove, rename, repeat, new actions, the dead zone and shared keys marked. The game
+  in the view gets the edited file before it is saved. New `--cmd` commands `input-get`,
+  `bind`, `unbind`, `input-action`, `input-set`, `input-save` and `input-revert` do the same
+  for agents. The editor also watches `input.yaml` for outside changes.
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives

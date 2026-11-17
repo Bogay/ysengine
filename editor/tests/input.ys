@@ -1,0 +1,134 @@
+!ys-0
+# The Input tool (src/56-input.ys): input.yaml's actions in the panel, the
+# key capture, undo, the game in the view, and the commands.
+
+it-doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+it-file =::
+  format: 1
+  deadzone: 0.25
+  actions:
+    jump: [space, z, pad-a]
+    fire: {keys: [x, mouse-left], repeat: 0.15}
+    left: [left, a]
+
+it-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn it-replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn it-reply(s c): first(it-replies(test-effects(s {"cmd" c})))
+defn it-run1(acc c):
+  r =: test-update(acc.0 {"cmd" c})
+  =>: vector(r.0 conj(acc.1 first(it-replies(r.1))))
+defn it-runs(s cs): reduce(it-run1 vector(s []) cs)
+defn it-acts(s): get(ed-input-doc(s) "actions")
+
+it-init =: test-update(test-init(1) it-listed)
+it-s0 =: test-step(it-init.0 {"fs" {"open" {"data" it-doc}}})
+it-s1 =: test-step(it-s0 {"fs" {"input-file" {"data" it-file}}})
+it-none =: test-step(it-s0 {"fs" {"input-file" {"error" "input.yaml not found"}}})
+it-broken =: test-step(it-s0 {"fs" {"input-file" {"data" {"format" 9}}}})
+
+# The panel: the Input tool on.
+it-on =: test-step(ed-pick-tool(it-s1 (count(ED-TOOLS) - 1)) {})
+it-texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+
+# Key capture, driven through the panel's state: waiting for jump, then
+# keys arrive.
+it-wait =: test-step(ed-input-merge(it-on {"sel" "jump" "wait" "jump"}) {})
+it-bound =: test-update(it-wait {"pressed" ["k"] "keys" ["k"]})
+it-esc =: test-step(it-wait {"pressed" ["escape"] "keys" ["escape"]})
+# The editor's keys stay out while it waits: delete doesn't delete the
+# selected entity.
+it-sel-wait =: test-step(assoc(it-wait "sel" "a" "sels" ["a"]) {"pressed" ["delete"] "keys" ["delete"]})
+# A click away from "+ Press a key" cancels instead of binding mouse-left.
+it-click-away =: test-step(it-wait {"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" 5 "y" 5 "pressed" true "down" true}})
+pr =: get-in(it-wait ["ui" "mem" "in-press" "rect"])
+it-click-on =: test-step(it-wait {"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" (pr.0 + 10) "y" (pr.1 + 10) "pressed" true "down" true}})
+
+# Add makes an action and waits for its first key; that key isn't typed
+# into a field too.
+it-added =: test-step(test-step(ed-input-add(it-on "dash") {}) {"pressed" ["q"] "keys" ["q"] "text" "q"})
+
+# Undo with the tool on takes the bind back; Save writes, then clean.
+it-undone =: test-step(it-bound.0 {"pressed" ["ctrl" "z"] "keys" ["ctrl" "z"]})
+it-saving =: test-update(it-bound.0 {"pressed" ["ctrl" "s"] "keys" ["ctrl" "s"]})
+it-saved =: test-step(it-saving.0 {"fs" {"input-save" {"ok" true}}})
+
+# Commands.
+it-get =: it-reply(it-s1 {"cmd" "input-get"})
+it-cmds =: it-runs(it-s1 [{"cmd" "bind" "action" "jump" "key" "w"}
+                          {"cmd" "bind" "action" "dash" "keys" ["shift" "pad-b"] "repeat" 0.5}
+                          {"cmd" "unbind" "action" "fire" "key" "x"}
+                          {"cmd" "bind" "action" "confirm" "key" "f"}
+                          {"cmd" "input-action" "action" "fire" "to" "shoot" "repeat" 0}
+                          {"cmd" "input-set" "deadzone" 0.3}])
+it-after =: it-acts(it-cmds.0)
+it-bad-key =: it-reply(it-s1 {"cmd" "bind" "action" "jump" "key" "f13"})
+it-bad-name =: it-reply(it-s1 {"cmd" "bind" "action" "a b" "key" "q"})
+it-no-action =: it-reply(it-s1 {"cmd" "unbind" "action" "nope" "key" "q"})
+it-not-bound =: it-reply(it-s1 {"cmd" "unbind" "key" "q"})
+it-del-default =: it-reply(it-s1 {"cmd" "input-action" "action" "down" "delete" true})
+it-unbind-all =: it-runs(it-s1 [{"cmd" "unbind" "key" "a"} {"cmd" "unbind" "key" "w"}])
+it-reset =: it-runs(it-s1 [{"cmd" "input-action" "action" "left" "delete" true}])
+it-conflict =: it-reply(it-s1 {"cmd" "bind" "action" "jump" "key" "x"})
+it-cmd-save =: test-update(it-cmds.0 {"cmd" {"cmd" "input-save"}})
+it-cmd-saved =: test-update(it-cmd-save.0 {"fs" {"input-save" {"ok" true}}})
+it-reverted =: it-runs(it-cmds.0 [{"cmd" "input-revert"}])
+it-loading =: it-reply(it-s0 {"cmd" "input-get"})
+it-unsaved =: get(it-reply(it-cmds.0 {"cmd" "scenes"}) "unsaved")
+
+# The game in the view: an edit restarts it with the edited file; while
+# playing it gets a live edit.
+it-edit-fx =: test-effects(it-s1 {"cmd" {"cmd" "bind" "action" "jump" "key" "w"}})
+it-restart =: first(filter(\(get(_ "game") == "restart") it-edit-fx))
+it-play =: assoc(it-s1 "mode" "play")
+it-play-fx =: test-effects(it-play {"cmd" {"cmd" "bind" "action" "jump" "key" "w"}})
+it-live =: first(filter(\(get(_ "game") == "scene-edit") it-play-fx))
+
+# input.yaml changed on disk: taken when unchanged here, kept apart when not.
+it-theirs =: assoc-in(it-file ["actions" "jump"] ["space"])
+it-disk =: test-step(it-s1 {"fs" {"input-disk" {"data" it-theirs}}})
+it-disk-dirty =: test-step(it-cmds.0 {"fs" {"input-disk" {"data" it-theirs}}})
+
+=>: check(
+  expect("input is a tool" boolean(some(\(_ == "input") ED-TOOLS)) true)
+  expect("input.yaml is read and watched" [boolean(some(\(get(_ "path") == "input.yaml") engine-split(init(assoc(engine-env "seed" 1 "edit" true))).1)) boolean(some(\(_ == "input.yaml") ED-WATCH))] [true true])
+  expect("read, it is edited clean" [ed-input-doc(it-s1) ed-input-dirty?(it-s1)] [it-file false])
+  expect("no file starts an empty one" [ed-input-doc(it-none) get(ed-input(it-none) "disk")] [{"format" 1 "actions" {}} nil])
+  expect("a newer format can't be edited" [ed-input-doc(it-broken) boolean(re-find(/format 9/ str(get(ed-input(it-broken) "error"))))] [nil true])
+  expect("the panel lists file and default actions" every?(\(contains?(it-texts(it-on) _)) ["Input" "Save" "Deadzone"]) true)
+  expect("names are the file's and the defaults" ed-input-names(it-file) ["cancel" "confirm" "down" "fire" "jump" "left" "right" "up"])
+  expect("a pressed key binds to the waiting action" [get(it-acts(it-bound.0) "jump") get(ed-input(it-bound.0) "wait") ed-input-dirty?(it-bound.0)] [["space" "z" "pad-a" "k"] nil true])
+  expect("escape cancels" [get(it-acts(it-esc) "jump") get(ed-input(it-esc) "wait")] [["space" "z" "pad-a"] nil])
+  expect("the editor's keys wait too" [boolean(ed-entity("level" ed-doc(it-sel-wait) "a")) get(it-acts(it-sel-wait) "jump")] [true ["space" "z" "pad-a" "delete"]])
+  expect("a click elsewhere cancels" [get(it-acts(it-click-away) "jump") get(ed-input(it-click-away) "wait")] [["space" "z" "pad-a"] nil])
+  expect("a click on the button binds the mouse" get(it-acts(it-click-on) "jump") ["space" "z" "pad-a" "mouse-left"])
+  expect("add waits for the first key, and it isn't typed" [get(it-acts(it-added) "dash") get(ed-input(it-added) "new-draft") get(ed-input(it-added) "sel")] [["q"] "" "dash"])
+  expect("undo with the tool on takes it back" [get(it-acts(it-undone) "jump") ed-input-dirty?(it-undone)] [["space" "z" "pad-a"] false])
+  expect("ctrl+s writes input.yaml" mapv(\(get(_ "path")) filter(\(get(_ "fs") == "write") it-saving.1)) ["input.yaml"])
+  expect("then it is clean" [ed-input-dirty?(it-saved) get(get(ed-input(it-saved) "disk") "actions")] [false it-acts(it-bound.0)])
+  expect("input-get lists every action as games get it" [get(it-get "deadzone") get(get(it-get "actions") "fire") get(get(it-get "actions") "up")] [0.25 {"keys" ["x" "mouse-left"] "labels" ["X" "Left click"] "from" "file" "repeat" 0.15} {"keys" ["up" "w" "pad-up" "pad-lstick-up"] "labels" ["Up arrow" "W" "D-pad up (pad)" "L stick up (pad)"] "from" "default"}])
+  expect("every command answers ok" mapv(\(get(_ "ok")) it-cmds.1) [true true true true true true])
+  expect("bind adds a key" get(it-after "jump") ["space" "z" "pad-a" "w"])
+  expect("a new action, with repeat" get(it-after "dash") {"keys" ["shift" "pad-b"] "repeat" 0.5})
+  expect("binding a default action writes it" get(it-after "confirm") ["enter" "space" "pad-a" "f"])
+  expect("rename, and repeat 0 makes a plain list" [contains?(it-after "fire") get(it-after "shoot")] [false ["mouse-left"]])
+  expect("input-set sets the deadzone" get(ed-input-doc(it-cmds.0) "deadzone") 0.3)
+  expect("bind replies the keys and the conflicts" [get(first(it-cmds.1) "keys") get(get(it-conflict "conflicts") "x")] [["space" "z" "pad-a" "w"] ["fire" "jump"]])
+  expect("an unknown key is refused" boolean(re-find(/^unknown key "f13" - keys are/ get(it-bad-key "error"))) true)
+  expect("a bad name is refused" get(it-bad-name "error") "action names use letters, digits, -, _ and .")
+  expect("an unknown action says which there are" get(it-no-action "error") "no action \"nope\" (actions cancel, confirm, down, fire, jump, left, right, up)")
+  expect("a key bound nowhere" get(it-not-bound "error") "\"q\" is not bound")
+  expect("a default action can't be deleted" boolean(re-find(/default-actions/ get(it-del-default "error"))) true)
+  expect("unbind without action takes it off every action" [get(it-acts(it-unbind-all.0) "left") get(it-acts(it-unbind-all.0) "up") contains?(it-acts(it-unbind-all.0) "right")] [["left"] ["up" "pad-up" "pad-lstick-up"] false])
+  expect("deleting a default name resets it" [contains?(it-acts(it-reset.0) "left") get(first(it-reset.1) "default")] [false true])
+  expect("input-save writes, then replies" [it-replies(it-cmd-save.1) select-keys(first(it-replies(it-cmd-saved.1)) ["ok" "path"]) ed-input-dirty?(it-cmd-saved.0)] [[] {"ok" true "path" "input.yaml"} false])
+  expect("input-revert goes back to the file" [ed-input-doc(first(it-reverted)) ed-input-dirty?(first(it-reverted))] [it-file false])
+  expect("still reading" get(it-loading "error") "input.yaml is still being read")
+  expect("scenes lists input.yaml as unsaved" it-unsaved ["input.yaml"])
+  expect("an edit restarts the game with it" get-in(it-restart ["input" "actions" "jump"]) ["space" "z" "pad-a" "w"])
+  expect("a playing game gets a live edit" get-in(it-live ["edit" "input" "actions" "jump"]) ["space" "z" "pad-a" "w"])
+  expect("a change on disk is taken when clean" [ed-input-doc(it-disk) ed-input-dirty?(it-disk)] [it-theirs false])
+  expect("with changes here they stay" [get(it-acts(it-disk-dirty) "jump") get(ed-input(it-disk-dirty) "disk")] [["space" "z" "pad-a" "w"] it-theirs]))

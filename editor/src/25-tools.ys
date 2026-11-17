@@ -37,7 +37,7 @@
 # changes the scene with ed-edit(s doc label merge-key), one undo step each
 # (steps with the same merge key join until the mouse is let go).
 
-ED-TOOLS =:: [select, tiles, physics, 3d, assets, code]
+ED-TOOLS =:: [select, tiles, physics, 3d, assets, code, input]
 
 # The hook fn of tool for part, or nil.
 defn ed-tool-fn(tool part):
