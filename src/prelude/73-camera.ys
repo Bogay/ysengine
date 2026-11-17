@@ -1,0 +1,228 @@
+# ---- camera: a 2D camera that follows, keeps inside limits, shakes and snaps ----
+# A camera is the map camera-view (60-juice.ys) already draws through:
+# "x" "y" (the world point at the screen centre), "zoom" (default 1) and
+# "rot" (radians, default 0). camera-step reads these optional settings:
+#   follow     entity id (scene glue only): the target is its posed pos
+#   offset     [dx dy] added to the target (look ahead or above)
+#   smoothing  catch-up rate per second, as camera-follow's rate; 0 = locked
+#   drag       [hx hy] (or one number): a dead zone, half-size in world px
+#   limits     [x0 y0 x1 y1]: the view's edges stay inside (scene files may
+#              say "tilemap": the bounds of the tilemap layers)
+#   snap       true: round to whole screen pixels (pixel art)
+#   shake      {max rot decay freq}: what camera-shake does (see below)
+# and keeps these runtime keys: "trauma" (0..1), "clock" (seconds stepped)
+# and "shift" ([dx dy drot]: what shake and snap added to x, y and rot this
+# step, taken off again next step). So a game may still set "x", "y", "zoom"
+# or "rot" itself between steps. A scene file's top-level `camera:` holds the
+# same settings; see docs/prelude/camera.md.
+
+# What camera-shake uses when the camera's "shake" leaves a key out: up to
+# 12 px and 0.05 rad at full trauma, trauma falls 1.5 per second, and the
+# noise changes direction about 18 times a second.
+camera-shake-defaults =::
+  max: 12
+  rot: 0.05
+  decay: 1.5
+  freq: 18
+
+# Step the camera by dt seconds toward target ([x y] in world px, or nil to
+# stay put) on a w x h screen: drag zone, then smoothing, then limits, then
+# shake, then snap. The same rate gives the same motion at any tick rate.
+defn camera-step(cam target w h dt):
+  shift =: get(cam "shift" [0 0 0])
+  bx =: get(cam "x" 0) - shift.0
+  by =: get(cam "y" 0) - shift.1
+  brot =: get(cam "rot" 0) - shift.2
+  off =: camera-impl-pair(get(cam "offset") 0)
+  gx =: if(target (target.0 + off.0) bx)
+  gy =: if(target (target.1 + off.1) by)
+  drag =: camera-impl-pair(get(cam "drag") 0)
+  rate =: get(cam "smoothing") || 0
+  sx =: camera-impl-smooth(bx camera-impl-drag(bx gx drag.0) rate dt)
+  sy =: camera-impl-smooth(by camera-impl-drag(by gy drag.1) rate dt)
+  lim =: camera-impl-limit(cam sx sy w h)
+  sh =: camera-impl-shake-of(cam)
+  trauma =: max(0 (get(cam "trauma" 0) - (sh.decay * dt)))
+  clock =: get(cam "clock" 0) + dt
+  amt =: trauma * trauma
+  t =: clock * sh.freq
+  z =: get(cam "zoom" 1)
+  snap =: get(cam "snap")
+  x =: camera-impl-snap(snap (lim.0 + (sh.max * amt * camera-impl-noise(t 1))) w z)
+  y =: camera-impl-snap(snap (lim.1 + (sh.max * amt * camera-impl-noise(t 2))) h z)
+  drot =: sh.rot * amt * camera-impl-noise(t 3)
+  merge cam::
+    x:: x
+    y:: y
+    rot:: brot + drot
+    trauma:: trauma
+    clock:: clock
+    shift:: vector((x - lim.0) (y - lim.1) drot)
+
+# Add trauma (0..1, capped at 1) to shake the camera. The shake is trauma
+# squared times the "shake" max offset and rotation, and trauma falls by
+# shake.decay per second. The noise comes from the camera's own clock, so
+# the same steps shake the same way (replays, multiplayer).
+defn camera-shake(cam trauma):
+  assoc cam "trauma": min(1 (get(cam "trauma" 0) + trauma))
+
+# How strong the camera's shake is now, 0..1 (trauma squared).
+defn camera-shake-amount(cam):
+  t =: get(cam "trauma" 0)
+  =>: t * t
+
+# The bounds [x0 y0 x1 y1] of a scene file's tilemap layers (their x, y,
+# cell size and longest row), or nil when it has none. This is what
+# `limits: tilemap` means.
+defn camera-limits-of(file):
+  rects =: map(camera-impl-layer-rect scene-tilemaps(file))
+  when seq(rects):
+    vector:
+      apply(min map(\(nth(_ 0)) rects))
+      apply(min map(\(nth(_ 1)) rects))
+      apply(max map(\(nth(_ 2)) rects))
+      apply(max map(\(nth(_ 3)) rects))
+
+# ---- scene camera: the `camera:` of a scene file in s["camera"]
+
+# Put the camera of a scene file (a spawned file, or its name) into
+# s["camera"] for a w x h screen, centred on its follow target (plus
+# offset), else on its x and y, else on the middle of its limits. A
+# `limits: tilemap` becomes the tilemap layers' bounds here. Call it again
+# after a live edit to pick up changed settings.
+defn scene-camera-init(s file w h):
+  f =: if(string?(file) scene-file(s file) file)
+  raw =: get(f "camera" {})
+  lim =: if((get(raw "limits") == "tilemap") camera-limits-of(f) get(raw "limits"))
+  base =: merge(dissoc(raw "limits") hash-map("file" get(f "name") "screen" vector(w h) "trauma" 0 "clock" 0 "shift" vector(0 0 0)))
+  cam =: if(lim assoc(base "limits" lim) base)
+  start =: camera-impl-start(s cam w h)
+  placed =: merge(cam hash-map("x" start.0 "y" start.1 "rot" get(raw "rot" 0)))
+  assoc s "camera": camera-step(placed nil w h 0)
+
+# Step s["camera"] by input.dt toward its follow entity (scene-posed, so a
+# body or a timeline clip moves it too). The screen size is input.screen
+# (resizable games), else the size scene-camera-init got. No camera, no
+# change.
+defn scene-camera-step(s in):
+  cam =: get(s "camera")
+  if cam:
+    then:
+      scr =: get(in "screen")
+      wh =: if(scr vector(get(scr "width") get(scr "height")) get(cam "screen"))
+      stepped =: camera-step(cam camera-impl-target(s cam) wh.0 wh.1 get(in "dt" 0))
+      assoc s "camera": assoc(stepped "screen" wh)
+    else: s
+
+# World-space draw commands through s["camera"] on a w x h screen: one
+# group command. Without a camera the commands are drawn as they are.
+#   view(s) = cons(scene-camera-view(s W H scene-draw(s)) hud(s))
+defn scene-camera-view(s w h cmds):
+  cam =: get(s "camera")
+  if cam: camera-view(cam w h cmds) hash-map("group" vec(cmds))
+
+# Shake s["camera"] (camera-shake on it). No camera, no change.
+defn scene-camera-shake(s trauma):
+  cam =: get(s "camera")
+  if cam: assoc(s "camera" camera-shake(cam trauma)) s
+
+# The world point [x y] under the mouse, through s["camera"] on a w x h
+# screen (the mouse itself when there is no camera).
+defn camera-mouse(s in w h):
+  m =: get(in "mouse" {})
+  cam =: get(s "camera")
+  if cam:
+    then: camera-to-world(cam w h get(m "x" 0) get(m "y" 0))
+    else: vector(get(m "x" 0) get(m "y" 0))
+
+#---------------------------------------------------------------- internals
+
+defn camera-impl-pair(v d):
+  cond:
+    nil?(v): vector(d d)
+    number?(v): vector(v v)
+    else: vector(nth(v 0) nth(v 1))
+
+# One axis of the drag zone: c stays while g is within d of it.
+defn camera-impl-drag(c g d):
+  cond:
+    (g > (c + d)): g - d
+    (g < (c - d)): g + d
+    else: c
+
+defn camera-impl-smooth(c d rate dt):
+  if (rate > 0):
+    then: c + ((d - c) * (1 - det-exp((- rate) * dt)))
+    else: d
+
+# One axis of the limits: the half view stays inside lo..hi, or the camera
+# sits in the middle when the level is narrower than the view.
+defn camera-impl-limit-axis(c lo hi half):
+  cond:
+    ((hi - lo) <= (2 * half)): (lo + hi) / 2.0
+    (c < (lo + half)): lo + half
+    (c > (hi - half)): hi - half
+    else: c
+
+defn camera-impl-limit(cam x y w h):
+  l =: get(cam "limits")
+  if sequential?(l):
+    then:
+      z =: get(cam "zoom" 1)
+      vector:
+        camera-impl-limit-axis(x nth(l 0) nth(l 2) (w / (2.0 * z)))
+        camera-impl-limit-axis(y nth(l 1) nth(l 3) (h / (2.0 * z)))
+    else: vector(x y)
+
+defn camera-impl-shake-of(cam):
+  sh =: get(cam "shake")
+  merge: camera-shake-defaults if(map?(sh) sh {})
+
+# Whole screen pixels: camera-view puts world v at (v - c) * z + size / 2.
+defn camera-impl-snap(snap c size z):
+  if snap:
+    then:
+      half =: size / 2.0
+      =>: (clojure::math/round((c * z) - half) + half) / z
+    else: c
+
+# A deterministic number in -1..1 for a whole number i (two rounds of an
+# LCG, so only + * and mod: the same bits on every platform).
+defn camera-impl-hash(i seed):
+  a =: mod((((i * 1103515245) + 12345) + (seed * 2654435)) 2147483648)
+  b =: mod(((a * 1103515245) + 12345) 2147483648)
+  =>: (b / 1073741824.0) - 1
+
+# Smooth noise in -1..1: hashes at whole t, eased in between.
+defn camera-impl-noise(t seed):
+  i =: long(clojure::math/floor(t))
+  f =: t - i
+  u =: (f * f) * (3 - (2 * f))
+  a =: camera-impl-hash(i seed)
+  b =: camera-impl-hash((i + 1) seed)
+  =>: a + ((b - a) * u)
+
+defn camera-impl-layer-rect(layer):
+  g =: get(layer "grid" [])
+  size =: get(layer "size" 16)
+  x =: get(layer "x" 0)
+  y =: get(layer "y" 0)
+  cols =: if(seq(g) apply(max map(count g)) 0)
+  vector: x y (x + (cols * size)) (y + (count(g) * size))
+
+# The follow entity's posed pos, or nil.
+defn camera-impl-target(s cam):
+  id =: get(cam "follow")
+  when id:
+    e =: scene-posed(s id)
+    when e: get(e "pos")
+
+defn camera-impl-start(s cam w h):
+  t =: camera-impl-target(s cam)
+  off =: camera-impl-pair(get(cam "offset") 0)
+  l =: get(cam "limits")
+  cond:
+    t: vector((t.0 + off.0) (t.1 + off.1))
+    contains?(cam "x"): vector(get(cam "x") get(cam "y" 0))
+    sequential?(l): vector(((nth(l 0) + nth(l 2)) / 2.0) ((nth(l 1) + nth(l 3)) / 2.0))
+    else: vector((w / 2.0) (h / 2.0))
