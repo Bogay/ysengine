@@ -874,7 +874,7 @@ impl Lobby {
     /// Ask the relay for its open rooms (over one socket, kept open).
     pub fn list(&mut self) {
         let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
-        let mut msg = json!({"type": "list", "game": self.game, "version": VERSION});
+        let mut msg = json!({"type": "list", "game": self.game, "version": VERSION, "runtime": crate::ys::runtime_id()});
         if let Some(t) = token_of(&self.relay) {
             msg["token"] = json!(t);
         }
@@ -1013,7 +1013,7 @@ impl Lobby {
 /// A `hello` for a room, with the token and login token for the relay at `url`.
 fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
     let mut hello = json!({"type": "hello", "room": room, "players": players, "delay": delay,
-        "game": game, "version": VERSION});
+        "game": game, "version": VERSION, "runtime": crate::ys::runtime_id()});
     if let Some(t) = token_of(url) {
         hello["token"] = json!(t);
     }
@@ -1968,8 +1968,8 @@ mod tests {
         browser.list();
         settle(&mut browser, "a list", |s| s["rooms"].is_array());
         assert_eq!(browser.snapshot()["rooms"], json!([
-            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true},
-            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false},
+            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": "libys"},
+            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": "libys"},
         ]));
         let mut other_game = Lobby::new(&relay, &format!("Other {tag}"));
         other_game.list();

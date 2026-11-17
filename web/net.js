@@ -60,7 +60,17 @@ export function loginOf(url) {
 }
 
 /** A hello or list with the relay's token and our login token, if any. */
+// The YS runtime this page runs games on, for the relay's runtime gate:
+// players on different runtimes (libys/ys.wasm vs ysc) can't share a room,
+// since their states would drift apart (src/relay.rs Hello::runtime).
+let runtimeOf = () => 'libys';
+
+/** Say which runtime games here run on: a function returning "libys" or
+ *  "ysc <version>" (web/engine.js sets it from its Ys). */
+export function setRuntime(f) { runtimeOf = f; }
+
 function credentials(msg, url) {
+  msg.runtime = runtimeOf();
   const token = tokenOf(url);
   if (token) msg.token = token;
   const login = loginOf(url);

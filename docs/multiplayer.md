@@ -145,9 +145,14 @@ that tick:
 
 The hash leaves out `net.me` (env.net, kept in the state as the net prelude
 module does), since that is meant to differ. Keep anything else that differs
-per machine out of the state. The hash is Clojure's `hash` of the state, which
-tells `2` from `2.0` and every last bit of a float, and comes out the same in
-libys and the browser's ys.wasm. The engine's physics world is not hashed
+per machine out of the state. The hash is the runtime's `hash` of the state, which
+tells `2` from `2.0` and every last bit of a float. On libys it is Clojure's, the
+same in libys and the browser's ys.wasm. On ysc (`--runtime ysc`, `?runtime=ysc`) it
+is ysc's own, the same on the desktop and in the browser (`web/ysc.test.mjs` and a
+Rust test pin the same number). The two runtimes hash differently, so players on
+different runtimes can't share a room: the relay turns away a player whose runtime
+differs from the room's (see `runtime` in `hello` below), and the lobby lists only
+rooms on your runtime. The engine's physics world is not hashed
 itself, only what the game keeps from it in the state. The relay forwards `hash` and `state`
 messages like inputs; with a relay from before this check, it is simply off.
 
@@ -246,6 +251,8 @@ players: 2             # used by the first player in the room
 delay: 4
 game: YS Pong          # config().title; all players in a room must match
 version: 1             # protocol version
+runtime: ysc 0.1.0     # the YS runtime: "libys" (also ys.wasm) or "ysc <version>";
+                       # left out means libys. Everyone in a room must match.
 token: secret          # only for relays started with --token
 login: eyJhbGciOi...   # a login token, only for relays with accounts
 private: true          # optional, for the first player: leave the room out of the lobby
