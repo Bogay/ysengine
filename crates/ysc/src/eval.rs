@@ -182,8 +182,11 @@ pub struct Env {
     /// Where each position is in `positions`, so code compiled again and
     /// again (the engine's small per-call programs) reuses its entries
     /// instead of adding new ones on every load.
-    pub position_ids: RefCell<HashMap<(u32, u32, u32, Rc<str>), u32>>,
+    pub position_ids: RefCell<HashMap<PosKey, u32>>,
 }
+
+/// A call position's key in `Env::position_ids`: file, line, column and function.
+pub type PosKey = (u32, u32, u32, Rc<str>);
 
 impl Env {
     /// Unbind every var, which frees the functions (closures refer to vars
