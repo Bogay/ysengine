@@ -382,8 +382,6 @@ pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     Some((n(16), n(20)))
 }
 
-/// Write to a temp file beside `p`, then rename it over `p`, so a crash
-/// never leaves half a file. Missing parent folders are made.
 /// The comment lines a yaml write starts with: each line of `header`
 /// (a string) behind `# `. Nothing without one.
 fn yaml_header(h: Option<&Value>) -> Result<String, String> {
@@ -394,6 +392,8 @@ fn yaml_header(h: Option<&Value>) -> Result<String, String> {
     }
 }
 
+/// Write to a temp file beside `p`, then rename it over `p`, so a crash
+/// never leaves half a file. Missing parent folders are made.
 fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = p.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
