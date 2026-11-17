@@ -1182,7 +1182,8 @@ mod tests {
         assert_eq!(later["mouse"]["pressed"], false);
         assert_eq!(later["mouse"]["down"], true);
         assert!(!has_edge(&later));
-        assert!(has_edge(&routed(&input, Some(&place()))));    }
+        assert!(has_edge(&routed(&input, Some(&place()))));
+    }
 
     #[test]
     fn routing_touches() {
