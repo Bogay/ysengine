@@ -100,6 +100,23 @@ wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
   line) and snaps dragged and added positions, and the arrow keys, to it. Add
   puts a plain box, or
   one of the prefabs, in the middle of the view.
+- **Scene camera**: with nothing selected, the inspector shows the **Scene**:
+  its `size` (grey: the game's window, until you set one; **×** drops it) and
+  its `camera:` ([camera](prelude/camera.md#scene-camera)): the entity it
+  follows, offset, zoom, smoothing, drag zone, limits (none, the tilemap's
+  bounds, or a rect), snap and shake. **Add camera** gives a scene one and
+  **Remove** takes it away; each change is one undo step. **Camera** in the
+  toolbar (on at first) draws it over the view: the rectangle the game
+  starts with (worked out from the file as `scene-camera-init` does, so it
+  moves as you type), the drag zone around the follow target (dim) and the
+  limits (orange). **Preview camera** (or C in the view) makes the view what
+  the game's camera shows at the start, HUD and all; Home goes back. While
+  editing, the view shows the scene's own coordinates even when the game
+  draws its world through its scene camera (`scene-camera-view`): the editor
+  reads the game's `s["camera"]` and takes it back out, so markers, picks and
+  tools line up wherever the camera is. A camera the game keeps elsewhere, or
+  a turned one, still shows as the game draws it. Play shows the game through
+  its own camera.
 - **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
   positions (games/cubes): the view shows the game through an orbit camera of
   the editor's own, over a ground grid with a dot on each entity. Right drag
@@ -363,6 +380,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
+| `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
+| `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 

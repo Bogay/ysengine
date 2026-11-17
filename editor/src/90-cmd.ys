@@ -499,6 +499,36 @@ defn ed-cmd-redo(s c):
 defn ed-cmd-save(s c):
   ed-cmd-wait: ed-save(s) c "save" hash-map("path" ed-scene-path(s s.scene))
 
+ED-CMD-SCENE-OWN =: set(["entities" "layers" "joints"])
+
+# Set scene-level values (not an entity's), as one undo step: {"path"
+# "value"} or {"set" {path value ...}}, e.g. camera.zoom or size. A null
+# value drops it. Entities, layers and joints have their own commands.
+defn ed-cmd-scene-set(s c):
+  pairs =:
+    cond:
+      map?(get(c "set")): vec(get(c "set"))
+      contains?(c "path"): vector(vector(get(c "path") get(c "value")))
+      else: vector()
+  paths =: mapv(\(ed-cmd-path(first(_))) pairs)
+  cond:
+    empty?(pairs): ed-cmd-fail(s c "scene-set needs path and value, or a set map of path to value")
+    some(\(empty?(_) || contains?(ED-CMD-SCENE-OWN first(_))) paths): ed-cmd-fail(s c "entities, layers and joints have their own commands (add, set, paint...)")
+    else:
+      doc =: reduce(\(ed-scene-set(_1 first(_2) second(_2))) ed-doc(s) map(vector paths map(second pairs)))
+      s =: ed-edit(s doc str("Set " clojure::string/join(", " map(\(clojure::string/join("." _)) paths))) nil)
+      =>: ed-cmd-ok(s c hash-map("values" into({} map(\(vector(clojure::string/join("." _) get-in(doc _))) paths)) "camera" ed-cam-of(s)))
+
+# The view shows what the scene camera shows at the start (Preview camera),
+# or with home true the game's own view again.
+defn ed-cmd-view(s c):
+  cond:
+    get(c "home"): ed-cmd-ok(ed-cam-home(s) c hash-map("view" {"x" 0 "y" 0 "zoom" 1}))
+    nil?(ed-cam-of(s)): ed-cmd-fail(s c "this scene has no camera (scene-set camera.zoom 1 adds one)")
+    else:
+      p =: ed-cam-preview(s)
+      =>: ed-cmd-ok(p c hash-map("view" get(p "cam")))
+
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
 ED-CMDS =::
@@ -529,6 +559,8 @@ ED-CMDS =::
   undo:: vector(ed-cmd-undo nil)
   redo:: vector(ed-cmd-redo nil)
   save:: vector(ed-cmd-save "scene")
+  scene-set:: vector(ed-cmd-scene-set "scene")
+  preview-camera:: vector(ed-cmd-view "scene")
 
 defn ed-cmd-run(s c):
   name =: get(c "cmd")

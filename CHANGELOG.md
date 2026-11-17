@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scene camera in the editor:** with nothing selected the inspector shows a Scene
+  section (the scene's `size` and its `camera:` fields, Add / Remove camera, Preview
+  camera), **Camera** in the toolbar draws the camera's start view, drag zone and limits
+  over the view, C previews the game camera's view, and `--cmd` gains `scene-set`
+  (scene-level twin of `set`) and `preview-camera`. While editing, a game drawn through
+  its scene camera now lines up with the editor's markers and tools (they missed when
+  the camera wasn't at the origin).
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives

@@ -1,0 +1,348 @@
+!ys-0
+
+# The scene's camera in the editor: the top-level `camera:` of a scene file
+# (73-camera.ys, docs/prelude/camera.md).
+#
+# - While editing, the view shows the scene's own coordinates. A game that
+#   draws its world through s["camera"] (scene-camera-view) would show it
+#   moved and zoomed, and the markers, picks and tools (all in scene
+#   coordinates) would miss. So the editor asks the hosted game for its
+#   camera (host-state, a small path) and the viewport takes it back out
+#   (ed-viewport, 40-view.ys). Play shows the game as it is.
+# - The overlay (Camera in the toolbar): where the camera starts, worked out
+#   from the file as scene-camera-init does (its view rectangle, the drag
+#   zone around the follow target, the limits). It follows every edit at
+#   once, before the game has restarted.
+# - The Scene section of the inspector, when nothing is selected: the
+#   scene's size and camera fields, Add / Remove camera, and Preview camera
+#   (C in the view): the editor's view becomes what the game's camera shows
+#   at the start. Home goes back. --cmd scene-set makes the same edits.
+
+ED-CAM-COLOR =: "#5fd3ff"
+ED-CAM-DIM =: "#5fd3ff90"
+ED-CAM-LIMITS =: "#ff9f43"
+# How long (seconds of the editor's dt) an asked camera may take before it
+# is asked again, and how often it is read anyway (the game may have
+# reloaded on its own).
+ED-GCAM-WAIT =: 2
+ED-GCAM-EVERY =: 3
+# The host effects after which the game's camera may have changed.
+ED-GCAM-OPS =:: [open, restart, step, recall]
+
+# The hosted game's canvas [w h] (host-impl-xf's defaults without a config).
+defn ed-game-wh(s):
+  c =: get(s "game-config" {})
+  =>: vector(ed-num(get(c "width") 800) ed-num(get(c "height") 600))
+
+defn ed-cam-pair(v d):
+  cond:
+    number?(v): vector(v v)
+    ed-pos2?(v): v
+    else: vector(d d)
+
+# ---- the camera the file describes
+
+# The bounds [x0 y0 x1 y1] of the doc's tilemap layers (as `limits:
+# tilemap`, camera-limits-of), from their rows, or nil.
+defn ed-cam-tile-limits(doc):
+  rects =: map(\(ed-cam-layer-rect(second(_))) ed-tile-layers(doc))
+  when seq(rects):
+    vector:
+      apply(min map(\(nth(_ 0)) rects))
+      apply(min map(\(nth(_ 1)) rects))
+      apply(max map(\(nth(_ 2)) rects))
+      apply(max map(\(nth(_ 3)) rects))
+
+defn ed-cam-layer-rect(layer):
+  rows =: ed-tile-rows(layer)
+  size =: ed-num(get(layer "size") ed-num(get(layer "tile") 16))
+  x =: ed-num(get(layer "x") 0)
+  y =: ed-num(get(layer "y") 0)
+  cols =: if(seq(rows) apply(max map(count rows)) 0)
+  vector: x y (x + (cols * size)) (y + (count(rows) * size))
+
+defn ed-cam-rect?(l): sequential?(l) && (count(l) == 4) && every?(number? l)
+
+# The scene's limits as numbers, or nil.
+defn ed-cam-limits(doc raw):
+  l =: get(raw "limits")
+  l =: if((l == "tilemap") ed-cam-tile-limits(doc) l)
+  when ed-cam-rect?(l): vec(l)
+
+# Where the follow entity is drawn (posed by its timeline clip), or nil.
+defn ed-cam-target(s raw):
+  id =: get(raw "follow")
+  e =: id && ed-entity(s.scene ed-doc(s) str(id))
+  p =: e && get(ed-posed(s e) "pos")
+  when ed-pos2?(p): p
+
+# The open scene's camera where the game starts it, as scene-camera-init
+# puts it (centred on the follow target plus offset, else on its x / y,
+# else on the middle of the limits; then the limits and snap), or nil when
+# the scene has none. "limits" are numbers here.
+defn ed-cam-of(s):
+  doc =: ed-doc(s)
+  raw =: doc && get(doc "camera")
+  when map?(raw):
+    wh =: ed-game-wh(s)
+    lim =: ed-cam-limits(doc raw)
+    z =: ed-num(get(raw "zoom") 1)
+    cam =: merge(dissoc(raw "limits" "x" "y" "rot" "trauma" "clock" "shift") {"zoom" if((z > 0) z 1)})
+    cam =: if(lim assoc(cam "limits" lim) cam)
+    t =: ed-cam-target(s raw)
+    off =: ed-cam-pair(get(raw "offset") 0)
+    start =:
+      cond:
+        t: vector((t.0 + off.0) (t.1 + off.1))
+        number?(get(raw "x")): vector(get(raw "x") ed-num(get(raw "y") 0))
+        lim: vector(((lim.0 + lim.2) / 2.0) ((lim.1 + lim.3) / 2.0))
+        else: vector((wh.0 / 2.0) (wh.1 / 2.0))
+    placed =: merge(cam hash-map("x" start.0 "y" start.1 "rot" ed-num(get(raw "rot") 0) "trauma" 0 "clock" 0 "shift" [0 0 0]))
+    =>: assoc(camera-step(placed nil wh.0 wh.1 0) "target" t)
+
+# ---- the hosted game's own camera, taken back out of the view
+
+# The viewport camera that shows the scene's coordinates through a game that
+# draws its world through camera g: the game puts world point w at
+# (w - g) * gz + size / 2, so this undoes that and then applies the
+# editor's camera. nil while playing, or when the game has no camera.
+defn ed-cam-cancel(s):
+  g =: get(s "game-cam")
+  gz =: map?(g) && ed-num(get(g "zoom") 1)
+  when (gz && (gz > 0) && (s.mode != "play") && number?(get(g "x")) && number?(get(g "y"))):
+    wh =: if(ed-pos2?(get(g "screen")) get(g "screen") ed-game-wh(s))
+    e =: s.cam
+    x =: gz * (((wh.0 / 2.0) + get(e "x" 0)) - get(g "x"))
+    y =: gz * (((wh.1 / 2.0) + get(e "y" 0)) - get(g "y"))
+    =>: hash-map("x" x "y" y "zoom" (get(e "zoom" 1) / double(gz)))
+
+# The game's camera, answered at the start of an update.
+defn ed-gcam-take(s in):
+  ans =: host-state-of(in GAME)
+  if (get(s "gcam-asked") && map?(ans) && contains?(ans "camera")):
+    then: merge(s hash-map("game-cam" get(ans "camera") "gcam-asked" nil "gcam-t" 0))
+    else: s
+
+# At the end of an update: ask the game for its camera after this update's
+# effects restarted, stepped or recalled it (fx), and now and then anyway.
+# Not while playing (the live inspector asks then). Returns [s effects].
+defn ed-gcam-poll(s in fx):
+  touched =: some(ed-gcam-touch? fx)
+  t =: get(s "gcam-t" 0) + ed-num(get(in "dt") 0)
+  waiting =: get(s "gcam-asked")
+  cond:
+    ((s.mode == "play") || get(s "no-game") || get(s "preview")): vector(dissoc(s "gcam-asked" "gcam-t") [])
+    (touched || (t >= if(waiting ED-GCAM-WAIT ED-GCAM-EVERY)) || not(contains?(s "game-cam"))):
+      if (waiting && not(touched) && (t < ED-GCAM-WAIT)):
+        then: vector(assoc(s "gcam-t" t) [])
+        else: vector(merge(s {"gcam-asked" true "gcam-t" 0}) vector(host-state(GAME {"camera" ["camera"]})))
+    else: vector(assoc(s "gcam-t" t) [])
+
+defn ed-gcam-touch?(e):
+  op =: map?(e) && (get(e "id") == GAME) && get(e "game")
+  =>: boolean(op && some(\(_ == op) ED-GCAM-OPS))
+
+# ---- preview
+
+# The editor's view becomes the game camera's: the game's own camera when
+# it has answered, else the file's.
+defn ed-cam-preview(s):
+  g =: get(s "game-cam")
+  cam =: if((map?(g) && number?(get(g "x"))) g ed-cam-of(s))
+  if cam:
+    then:
+      wh =: ed-game-wh(s)
+      z =: clamp(ed-num(get(cam "zoom") 1) ED-ZOOM-MIN ED-ZOOM-MAX)
+      view =: hash-map("x" (get(cam "x") - (wh.0 / 2.0)) "y" (get(cam "y") - (wh.1 / 2.0)) "zoom" z)
+      =>: merge(s {"cam" view "msg" "the game camera's view - Home goes back"})
+    else: assoc(s "msg" "this scene has no camera (add one in the inspector)")
+
+# ---- the overlay
+
+defn ed-cam-overlay-on?(s):
+  boolean: (s.mode != "play") && get(s "cam-overlay" true) && ed-doc(s) && map?(get(ed-doc(s) "camera"))
+
+# Screen lines around the box [x0 y0 x1 y1] (scene coordinates).
+defn ed-cam-box(s r bb color width):
+  pts =: mapv(\(ed-from-game(s r _)) vector(vector(bb.0 bb.1) vector(bb.2 bb.1) vector(bb.2 bb.3) vector(bb.0 bb.3)))
+  =>: map(fn([a b] hash-map("line" vector(a.0 a.1 b.0 b.1) "color" color "width" width)) pts concat(rest(pts) take(1 pts)))
+
+defn ed-cam-label(s r p text color):
+  q =: ed-from-game(s r p)
+  =>: hash-map("text" text "x" (q.0 + 4) "y" (q.1 + 4) "size" 1.5 "color" color)
+
+defn ed-cam-num(v):
+  if zero?(mod(v 1)): str(long(v)) format("%.2f" double(v))
+
+# The camera's view at the start (where the game shows it), its drag zone
+# around the follow target and its limits, clipped to the view.
+defn ed-cam-overlay(s r):
+  cam =: ed-cam-of(s)
+  when cam:
+    wh =: ed-game-wh(s)
+    z =: get(cam "zoom" 1)
+    hw =: wh.0 / (2.0 * z)
+    hh =: wh.1 / (2.0 * z)
+    view =: vector((cam.x - hw) (cam.y - hh) (cam.x + hw) (cam.y + hh))
+    lim =: get(cam "limits")
+    drag =: ed-cam-pair(get(cam "drag") 0)
+    off =: ed-cam-pair(get(cam "offset") 0)
+    # The camera waits while the target (plus offset) is inside this.
+    dz =: vector(((cam.x - off.0) - drag.0) ((cam.y - off.1) - drag.1) ((cam.x - off.0) + drag.0) ((cam.y - off.1) + drag.1))
+    t =: get(cam "target")
+    name =: str("camera" if((z != 1) str(" " ed-cam-num(z) "x") "") if(get(cam "follow") str(" - follows " get(cam "follow")) ""))
+    marks =:
+      concat:
+        if(lim concat(ed-cam-box(s r lim ED-CAM-LIMITS 1) vector(ed-cam-label(s r vector(lim.0 lim.1) "limits" ED-CAM-LIMITS))) [])
+        if(((drag.0 > 0) || (drag.1 > 0)) ed-cam-box(s r dz ED-CAM-DIM 1) [])
+        if((t && ((off.0 != 0) || (off.1 != 0))) vector(ed-cam-line(s r t vector(cam.x cam.y))) [])
+        ed-cam-box(s r view ED-CAM-COLOR 2)
+        vector(ed-cam-label(s r vector(view.0 view.1) name ED-CAM-COLOR))
+    =>: vector(hash-map("group" vec(marks) "clip" r))
+
+defn ed-cam-line(s r a b):
+  p =: ed-from-game(s r a)
+  q =: ed-from-game(s r b)
+  =>: hash-map("line" vector(p.0 p.1 q.0 q.1) "color" ED-CAM-DIM "width" 1)
+
+# ---- scene-level edits (the Scene section and --cmd scene-set)
+
+# The doc with value at path (a list of keys); nil drops it, and maps left
+# empty on the way go too.
+defn ed-scene-set(doc path value):
+  if nil?(value): ed-dissoc-in(doc path) ed-assoc-in(doc path value)
+
+defn ed-scene-edit(s path value label):
+  ed-edit: s ed-scene-set(ed-doc(s) path value) label str("scene:" clojure::string/join("." path))
+
+# ---- the Scene section of the inspector (nothing selected)
+
+ED-LIMITS =:: [none, tilemap, rect]
+
+# The rows: [kind ...], each ROWH tall.
+ED-SCENE-TOP =:: [[head, Scene], [size], [head, Camera]]
+ED-SCENE-CAM =:: [[follow], [offset], [zoom], [smoothing], [drag], [limits]]
+ED-SCENE-CAM2 =:: [[snap], [shake], [cam-buttons]]
+
+defn ed-scene-rows(s):
+  cam =: get(ed-doc(s) "camera")
+  lim =: get(cam "limits")
+  more =:
+    if map?(cam):
+      then: concat(ED-SCENE-CAM if(sequential?(lim) vector(vector("limits-rect")) []) ED-SCENE-CAM2)
+      else: vector(vector("no-cam"))
+  =>: vec(concat(ED-SCENE-TOP more))
+
+defn ed-scene-height(s): (count(ed-scene-rows(s)) * ROWH) + 60
+
+defn ed-scene-inspector(ui s b):
+  h =: ed-scene-height(s)
+  ui =: ui-scroll-begin(ui "scene-scroll" b get(s "scene-scroll" [0 0]) {"content" h})
+  vis =: ui-body(ui "scene-scroll")
+  c =: vector(0 0 (vis.2 - 2) h)
+  ui =: ui-label(ui "Click a thing in the view or a name\non the left to edit it." 0 4 {"color" DIM "size" 13})
+  c =: vector(c.0 44 c.2 (h - 44))
+  rows =: ed-scene-rows(s)
+  ui =: reduce(\(ed-sc-row(s c _1 _2 nth(rows _2))) ui range(count(rows)))
+  ui-scroll-end: ui
+
+defn ed-scene-label(ui b i text tip):
+  y =: b.1 + (i * ROWH)
+  ui =: ui-label(ui text b.0 (y + 8) {"color" DIM})
+  ui-tooltip: ui str("sc-tip/" text) vector(b.0 y (LABELW - 4) 28) tip
+
+defn ed-sc-row(s b ui i row):
+  doc =: ed-doc(s)
+  cam =: get(doc "camera" {})
+  kind =: first(row)
+  y =: b.1 + (i * ROWH)
+  r =: ed-row(b i)
+  cond:
+    (kind == "head"): ed-heading(ui second(row) b.0 y b)
+    (kind == "size"):
+      own =: ed-pos2?(get(doc "size"))
+      ui =: ed-scene-label(ui b i "Size" "The scene's size (size:), for the game to use; grey - the game's window")
+      ui =: if(own ed-reset(ui "sc-size-reset" vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "Drop the scene's size") ui)
+      ed-greyed: ui not(own) "sc-size" \(ui-vector(_ "sc-size" ed-row-r(b i) if(own get(doc "size") ed-game-wh(s)) {"labels" ["w" "h"] "min" 0 "decimals" 0}))
+    (kind == "follow"):
+      ids =: ed-ids(s)
+      idx =: first(keep-indexed(\(when((_2 == get(cam "follow")) _1)) ids))
+      ui =: ed-scene-label(ui b i "Follow" "The entity the camera follows")
+      ui-dropdown: ui "sc-follow" r vec(cons("(none)" ids)) if(idx (idx + 1) 0)
+    (kind == "offset"):
+      ui =: ed-scene-label(ui b i "Offset" "Added to the target - look ahead or above")
+      ui-vector: ui "sc-offset" r ed-cam-pair(get(cam "offset") 0) {"decimals" 0}
+    (kind == "zoom"):
+      ui =: ed-scene-label(ui b i "Zoom" "2 - things show twice as big")
+      ui-number: ui "sc-zoom" r ed-num(get(cam "zoom") 1) {"min" 0.05 "step" 0.05 "decimals" 2}
+    (kind == "smoothing"):
+      ui =: ed-scene-label(ui b i "Smooth" "Catch-up rate per second; 0 - locked to the target")
+      ui-number: ui "sc-smoothing" r ed-num(get(cam "smoothing") 0) {"min" 0 "step" 0.5 "decimals" 1}
+    (kind == "drag"):
+      ui =: ed-scene-label(ui b i "Drag" "Dead zone half-size - the camera waits while the target is inside")
+      ui-vector: ui "sc-drag" r ed-cam-pair(get(cam "drag") 0) {"min" 0 "decimals" 0}
+    (kind == "limits"):
+      lim =: get(cam "limits")
+      idx =: if(nil?(lim) 0 if((lim == "tilemap") 1 2))
+      ui =: ed-scene-label(ui b i "Limits" "The view's edges stay inside - the tilemap's bounds, or a rect")
+      ui-dropdown: ui "sc-limits" r ED-LIMITS idx
+    (kind == "limits-rect"):
+      lim =: get(cam "limits")
+      v =: if(ed-cam-rect?(lim) vec(lim) [0 0 0 0])
+      ui-vector: ui "sc-limits-rect" vector(b.0 y b.2 28) v {"labels" ["x0" "y0" "x1" "y1"] "decimals" 0}
+    (kind == "snap"):
+      ui =: ed-scene-label(ui b i "Snap" "Round to whole screen pixels (pixel art)")
+      ui-toggle: ui "sc-snap" r "whole pixels" boolean(get(cam "snap"))
+    (kind == "shake"):
+      sh =: get(cam "shake")
+      sh =: if(map?(sh) sh {})
+      v =: vector(ed-num(get(sh "max") get(camera-shake-defaults "max")) ed-num(get(sh "rot") get(camera-shake-defaults "rot")))
+      ui =: ed-scene-label(ui b i "Shake" "camera-shake at full trauma - offset (px) and turn (rad)")
+      ui-vector: ui "sc-shake" r v {"labels" ["px" "rad"] "min" 0 "decimals" 2}
+    (kind == "cam-buttons"):
+      ui =: ui-button(ui "sc-preview" vector(b.0 (y + 4) 130 28) "Preview camera")
+      ui =: ui-tooltip(ui "sc-preview-tip" vector(b.0 (y + 4) 130 28) "Show the view the game starts with (C); Home goes back")
+      ui-button: ui "sc-del-cam" vector((b.0 + 138) (y + 4) 90 28) "Remove"
+    (kind == "no-cam"):
+      ui =: ui-button(ui "sc-add-cam" vector(b.0 (y + 4) 120 28) "Add camera")
+      ui-label: ui "follow, zoom, limits..." (b.0 + 128) (y + 12) {"color" DIM "size" 13}
+    else: ui
+
+# What the Scene section's widgets reported. Each field's changes while the
+# mouse is held are one undo step.
+defn ed-scene-edits(s ui):
+  doc =: ed-doc(s)
+  cam =: get(doc "camera")
+  ch =: \(ui-changed?(ui _))
+  v =: \(ui-value(ui _ nil))
+  s =: if(ch("scene-scroll") assoc(s "scene-scroll" ui-value(ui "scene-scroll" [0 0])) s)
+  s =: if(ch("sc-size") ed-scene-edit(s ["size"] v("sc-size") "Scene size") s)
+  s =: if(ui-clicked?(ui "sc-size-reset") ed-scene-edit(s ["size"] nil "Scene size") s)
+  s =: if(ui-clicked?(ui "sc-add-cam") ed-scene-edit(s ["camera"] {"zoom" 1} "Add camera") s)
+  s =: if(ui-clicked?(ui "sc-del-cam") ed-scene-edit(s ["camera"] nil "Remove camera") s)
+  s =: if(ui-clicked?(ui "sc-preview") ed-cam-preview(s) s)
+  if map?(cam):
+    then:
+      fi =: ui-value(ui "sc-follow" 0)
+      s =: if(ch("sc-follow") ed-scene-edit(s ["camera" "follow"] if((fi > 0) nth(ed-ids(s) (fi - 1) nil) nil) "Camera follow") s)
+      s =: if(ch("sc-offset") ed-scene-edit(s ["camera" "offset"] v("sc-offset") "Camera offset") s)
+      s =: if(ch("sc-zoom") ed-scene-edit(s ["camera" "zoom"] max(0.05 v("sc-zoom")) "Camera zoom") s)
+      s =: if(ch("sc-smoothing") ed-scene-edit(s ["camera" "smoothing"] v("sc-smoothing") "Camera smoothing") s)
+      s =: if(ch("sc-drag") ed-scene-edit(s ["camera" "drag"] v("sc-drag") "Camera drag") s)
+      s =: if(ch("sc-limits") ed-scene-edit(s ["camera" "limits"] ed-limits-pick(s cam ui-value(ui "sc-limits" 0)) "Camera limits") s)
+      s =: if(ch("sc-limits-rect") ed-scene-edit(s ["camera" "limits"] v("sc-limits-rect") "Camera limits") s)
+      s =: if(ch("sc-snap") ed-scene-edit(s ["camera" "snap"] if(v("sc-snap") true nil) "Camera snap") s)
+      sh =: v("sc-shake")
+      =>: if(ch("sc-shake") ed-scene-edit(ed-scene-edit(s ["camera" "shake" "max"] sh.0 "Camera shake") ["camera" "shake" "rot"] sh.1 "Camera shake") s)
+    else: s
+
+# The limits for a pick in the Limits menu: none, tilemap, or a rect (the
+# one there was, else the tilemap's bounds, else the game's window).
+defn ed-limits-pick(s cam i):
+  cond:
+    (i == 0): nil
+    (i == 1): "tilemap"
+    ed-cam-rect?(get(cam "limits")): get(cam "limits")
+    else:
+      wh =: ed-game-wh(s)
+      =>: ed-cam-tile-limits(ed-doc(s)) || vector(0 0 wh.0 wh.1)

@@ -725,6 +725,13 @@ impl Hosts {
     }
 
     /// `input.games`, for the next input of the hosting game.
+    /// Whether a hosted game has a request not answered yet. Unlike
+    /// `status`, it leaves an answered `state` for the next status.
+    pub fn any_busy(&mut self) -> bool {
+        self.poll();
+        self.games.values().any(Host::busy)
+    }
+
     pub fn status(&mut self) -> Value {
         self.poll();
         for h in self.games.values_mut() {
