@@ -125,6 +125,20 @@ impl Ys {
         }
     }
 
+    /// Call a global function with JSON arguments; its value as JSON. On
+    /// ysc that skips the compiler and JSON text altogether. On libys it is
+    /// one small program, as the engine has always sent: the arguments go in
+    /// as a JSON string for `json/load` (see `game::tick_source`).
+    pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
+        match &self.backend {
+            Backend::Libys(l) => {
+                let text = Value::Array(args.to_vec()).to_string();
+                l.eval(&crate::game::tick_source(&text, &format!("(apply {name} engine-input)")))
+            }
+            Backend::Ysc(y) => y.call(name, args),
+        }
+    }
+
     #[cfg(test)]
     fn eval_raw(&self, source: &str) -> Result<Value, YsError> {
         match &self.backend {

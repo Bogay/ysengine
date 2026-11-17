@@ -9,9 +9,14 @@
 #
 # Any other `gay-engine bench` flag works too: --tolerance PCT, --runs N,
 # --ticks N, --warmup N, --absolute, --baseline FILE. See docs/performance.md.
+# --runtime ysc measures the engine's own runtime against perf/baseline-ysc.json
+# (libys: perf/baseline.json).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if ! ls lib/libys.* >/dev/null 2>&1 && [ -z "${YS_LIBYS:-}" ]; then
+ysc=0
+for a in "$@"; do [ "$a" = ysc ] && ysc=1; done
+[ "${GAY_ENGINE_RUNTIME:-}" = ysc ] && ysc=1
+if [ $ysc = 0 ] && ! ls lib/libys.* >/dev/null 2>&1 && [ -z "${YS_LIBYS:-}" ]; then
   echo "no libys in ./lib: run scripts/get-libys.sh first" >&2
   exit 2
 fi

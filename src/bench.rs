@@ -45,7 +45,11 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     let mut o = Opts {
         games: "games".into(),
         only: vec![],
-        baseline: "perf/baseline.json".into(),
+        // Each runtime has its own baseline: their floors and costs differ.
+        baseline: match crate::ys::runtime() {
+            crate::ys::Runtime::Libys => "perf/baseline.json".into(),
+            crate::ys::Runtime::Ysc => "perf/baseline-ysc.json".into(),
+        },
         update: false,
         tolerance: 0.25,
         runs: 3,
@@ -187,11 +191,11 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
-    let tick = crate::game::tick_source(&input.to_string(), "(engine-tick engine-input)");
     let mut ticks = Vec::new();
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();
-        eval(&tick)?;
+        // As Game::update calls it.
+        ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary: {e}"))?;
         if i >= o.warmup {
             ticks.push(ms_since(t));
         }
@@ -335,7 +339,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 
     let unit = if o.absolute { "ms" } else { "x floor" };
-    println!("floor (one trivial libys call): {floor_ms:.2} ms");
+    println!("runtime {}; floor (one trivial eval): {floor_ms:.3} ms", crate::ys::runtime_id());
     println!("{:<22} {:>9} {:>9} {:>9} {:>8}", "case", "ms", "x floor", "baseline", "change");
     let mut slower = Vec::new();
     for (name, m) in &measured {
@@ -372,13 +376,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let mut out = Map::new();
         out.insert(
             "about".into(),
-            json!("Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial libys call on the same machine; that is what the check compares. See docs/performance.md."),
+            json!("Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md."),
         );
         out.insert(
             "machine".into(),
             json!({
                 "floor_ms": round(floor_ms, 3),
                 "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+                "runtime": crate::ys::runtime_id(),
                 "libys": crate::ys::find_libys().and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())),
                 "runs": o.runs, "ticks": o.ticks, "warmup": o.warmup,
             }),

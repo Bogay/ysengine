@@ -46,6 +46,9 @@ mod yaml_out;
 mod ys;
 mod ysc_backend;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use anyhow::{bail, Context, Result};
 use audio::Audio;
 use game::Game;

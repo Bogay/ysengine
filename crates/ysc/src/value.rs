@@ -181,9 +181,9 @@ impl PartialEq for Value {
             (Bool(a), Bool(b)) => a == b,
             (Int(a), Int(b)) => a == b,
             (Float(a), Float(b)) => a == b,
-            (Str(a), Str(b)) => a == b,
-            (Kw(a), Kw(b)) => a == b,
-            (Sym(a), Sym(b)) => a == b,
+            (Str(a), Str(b)) => Rc::ptr_eq(a, b) || a == b,
+            (Kw(a), Kw(b)) => Rc::ptr_eq(a, b) || a == b,
+            (Sym(a), Sym(b)) => Rc::ptr_eq(a, b) || a == b,
             (Map(a), Map(b)) => {
                 Rc::ptr_eq(a, b)
                     || (a.len() == b.len() && a.iter().all(|(k, v)| b.get(k) == Some(v)))
@@ -192,7 +192,7 @@ impl PartialEq for Value {
             (Fn(a), Fn(b)) => Rc::ptr_eq(a, b),
             (Atom(a), Atom(b)) => Rc::ptr_eq(a, b),
             (Var(a), Var(b)) => Rc::ptr_eq(a, b),
-            (Vec(a), Vec(b)) => a == b,
+            (Vec(a), Vec(b)) => a.ptr_eq(b) || a == b,
             (List(a), List(b)) => a.as_slice() == b.as_slice(),
             (Vec(a), List(b)) | (List(b), Vec(a)) => {
                 a.len() == b.as_slice().len() && a.iter().zip(b.as_slice()).all(|(x, y)| x == y)
