@@ -20,15 +20,25 @@ impl Default for Instance {
     }
 }
 
+/// How long one eval (a load, a hot reload, the Code tool) may run, and one
+/// call (a tick), before the runtime stops it as an endless loop. Without
+/// this a loop would freeze the engine, or in the browser the whole tab.
+pub const EVAL_LIMIT_MS: f64 = 20_000.0;
+pub const CALL_LIMIT_MS: f64 = 5_000.0;
+
 impl Instance {
     pub fn new() -> Instance {
-        Instance { rt: ysc::Runtime::new() }
+        Instance {
+            rt: ysc::Runtime::new(),
+        }
     }
 
     /// Compile a YS program and run it; its value as JSON.
     pub fn eval(&mut self, src: &str) -> Result<Json, String> {
         let (clj, lines) = compile(src)?;
-        match self.rt.load_mapped("ys", &clj, &lines) {
+        let r =
+            ysc::eval::with_time_limit(EVAL_LIMIT_MS, || self.rt.load_mapped("ys", &clj, &lines));
+        match r {
             Ok(v) => Ok(to_json(&v)),
             Err(e) => Err(describe(&e, src)),
         }
@@ -37,7 +47,7 @@ impl Instance {
     /// Call a global function with JSON arguments, without compiling any YS.
     pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, String> {
         let args: Vec<_> = args.iter().map(from_json).collect();
-        match self.rt.call(name, &args) {
+        match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, &args)) {
             Ok(v) => Ok(to_json(&v)),
             Err(e) => Err(describe(&e, "")),
         }
@@ -112,10 +122,13 @@ fn defn_line(src: &str, name: &str) -> Option<usize> {
     let ends = |rest: &str| rest.is_empty() || rest.starts_with(['(', ' ', ':']);
     src.lines()
         .position(|line| {
-            ["defn ", "defn- ", "defmacro "]
-                .iter()
-                .any(|p| line.strip_prefix(p).and_then(|r| r.strip_prefix(name)).is_some_and(ends))
-                || line.strip_prefix(name).is_some_and(|r| r.starts_with(" =:"))
+            ["defn ", "defn- ", "defmacro "].iter().any(|p| {
+                line.strip_prefix(p)
+                    .and_then(|r| r.strip_prefix(name))
+                    .is_some_and(ends)
+            }) || line
+                .strip_prefix(name)
+                .is_some_and(|r| r.starts_with(" =:"))
         })
         .map(|i| i + 1)
 }
@@ -128,11 +141,17 @@ mod tests {
     #[test]
     fn evaluates_and_calls() {
         let mut ys = Instance::new();
-        assert_eq!(ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n").unwrap(), json!(42));
+        assert_eq!(
+            ys.eval("!ys-0\ndefn add(a b): a + b\n=>: add(40 2)\n")
+                .unwrap(),
+            json!(42)
+        );
         assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), json!(3));
         assert_eq!(ys.call("add", &[json!(1), json!(2.5)]).unwrap(), json!(3.5));
         assert!(ys.call("nope", &[]).unwrap_err().contains("nope"));
-        let v = ys.eval("!ys-0\n=>: !clj |\n  (ys.v0.json/load \"{\\\"a\\\": [1, 2.5, null]}\")\n").unwrap();
+        let v = ys
+            .eval("!ys-0\n=>: !clj |\n  (ys.v0.json/load \"{\\\"a\\\": [1, 2.5, null]}\")\n")
+            .unwrap();
         assert_eq!(v, json!({"a": [1, 2.5, null]}));
     }
 

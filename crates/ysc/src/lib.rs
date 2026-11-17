@@ -126,8 +126,22 @@ impl Drop for Runtime {
     }
 }
 
+/// Milliseconds on a monotonic clock, for the time limit
+/// (`eval::with_time_limit`).
+#[cfg(not(target_arch = "wasm32"))]
+fn native_ms() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+        * 1000.0
+}
+
 impl Runtime {
     pub fn new() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        eval::set_clock(native_ms);
         let env = Rc::new(Env::default());
         {
             let _g = enter(&env);
