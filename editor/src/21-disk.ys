@@ -1,8 +1,8 @@
 !ys-0
 
 # Files that something else changes while the editor is open: another
-# agent, a text editor, git. init watches scenes/, prefabs/, main.ys and
-# src/ (an fs watch, 87-fs.ys), and a change reads the file again:
+# agent, a text editor, git. init watches scenes/, prefabs/, animations/,
+# tilesets/, main.ys and src/ (an fs watch, 87-fs.ys), and a change reads the file again:
 # - the open scene, unchanged here, reloads (one undo step, so Undo takes
 #   the outside change back). With changes here, the two merge entity by
 #   entity (15-merge.ys); where both changed the same thing, the editor's
@@ -15,7 +15,7 @@
 # State: s.disk is the open scene as its file had it when last read or
 # written (nil: not on disk); s.save-check the path a save is checking.
 
-ED-WATCH =:: [scenes, prefabs, animations, main.ys, src]
+ED-WATCH =:: [scenes, prefabs, animations, tilesets, main.ys, src]
 
 defn ed-watch(): fs-watch("disk" ED-WATCH)
 
@@ -38,6 +38,7 @@ defn ed-on-disk(s in):
             if((path && ed-any?(\(_ == path) changed)) vector(fs-read("disk-scene" path)) [])
             if(ed-any?(\(ed-under?("prefabs" _)) changed) vector(fs-list("prefabs" "prefabs")) [])
             if(ed-any?(\(ed-under?("animations" _)) changed) vector(ed-tl-list()) [])
+            if(ed-any?(\(ed-under?("tilesets" _)) changed) vector(ed-ts-list()) [])
             if((get(s "no-game") && ed-any?(\(_ == "main.ys") changed)) vector(fs-list("root") host-open(GAME ".")) [])
       =>: vector(s fx)
     else: vector(s [])

@@ -17,6 +17,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `touch-controls-view(act)` draws the controls once the screen has been touched, and
   `touch-control-at` tells a game which control a click is on. `games/inputs` has a stick
   and three buttons for phones.
+- **Editor terrain brush:** for a tilemap layer with a `tileset`, the Tiles tool shows a
+  Terrains row (one swatch per terrain) above the palette; painting a terrain writes its
+  name, and the view shows the cell and its neighbours with their resolved edge and
+  corner tiles as you paint. The editor reads `tilesets/` and follows changes to it.
+  New `edit --cmd` commands: `tileset-get` (with `layer`, the cells as drawn),
+  `tileset-set` (a draft the view draws with at once), `tileset-save`, `tileset-revert`,
+  and `tool` (pick a tool, so a shot shows its panel).
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives
