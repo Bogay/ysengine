@@ -8,6 +8,10 @@ s1 =: test-edit(s0 {"scenes" {"level" walled}})
 right =: hash-map("keys" {"right" true})
 moved =: test-run(s0 repeat(30 right))
 blocked =: test-run(s1 repeat(30 right))
+# Grass is a terrain of tilesets/ground.yaml: the grid says "grass", the
+# drawing has the tile that fits. Moving the terrain's block redraws it.
+ts =: get(get(engine-env "tilesets") "ground")
+s2 =: test-edit(s0 {"tilesets" {"ground" assoc-in(ts ["terrains" "grass" "at"] [0 2])}})
 
 =>: check(
   expect("the gems come from the scene file" count(gems(s0)) 6)
@@ -16,4 +20,8 @@ blocked =: test-run(s1 repeat(30 right))
   expect("the ghost too" s0.ghost.cell [10 7])
   expect("the player walks right" (player-cell(moved).0 > 1) true)
   expect("a live edit changes the ground" tile-at(grid(s1) 2 1) "wall")
-  expect("and the player can't pass it" player-cell(blocked) [1 1]))
+  expect("and the player can't pass it" player-cell(blocked) [1 1])
+  expect("grass keeps its name in the grid" tile-at(grid(s0) 8 1) "grass")
+  expect("and draws its edge tile" get-in(ground(s0) ["drawn" 1 8]) [2 1])
+  expect("plain cells draw as they are" get-in(ground(s0) ["drawn" 1 1]) "floor")
+  expect("a tileset edit redraws the grass" get-in(ground(s2) ["drawn" 1 8]) [2 2]))

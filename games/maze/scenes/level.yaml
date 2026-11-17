@@ -1,8 +1,10 @@
 # The level of games/maze. The ground is a tilemap layer (paint it with the
 # editor's Tiles tool); the player, the ghost and the gems are entities at
-# cell centres (cells are 32 px). R restarts from this file.
+# cell centres (cells are 32 px). R restarts from this file. The layer draws
+# with tilesets/ground.yaml, so grass cells get edges and corners.
 layers:
 - tilemap: ground
+  tileset: ground
   sheet: tiles
   tile: 16
   size: 32
@@ -15,8 +17,8 @@ layers:
   - '#.#.####,###.###.#.#'
   - '#...#..........#...#'
   - '###.#.###..###.#.###'
-  - '#.....#,,,.,,#.....#'
-  - '#.###.#.....##.###.#'
+  - '#.....#,,,,,,#.....#'
+  - '#.###.#,,,,,##.###.#'
   - '#...#...###....#...#'
   - '#.#.###.....##.#.#.#'
   - '#.#.....#.#........#'
