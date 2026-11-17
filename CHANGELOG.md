@@ -14,6 +14,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   come from the layer's tileset). `gay-engine edit <dir> --cmd '{cmd: path, from: [1, 1],
   to: [9, 9]}'` replies with the cells, steps and cost, or why there is no path, so a script
   can check that a level is solvable. `games/maze`'s tileset gives mud `cost: 3`.
+- **Editor Input tool:** pick **input** in the editor's Tool menu to edit `input.yaml`: the
+  actions games get (the file's and the defaults), their keys by name, "press a key to
+  add", remove, rename, repeat, new actions, the dead zone and shared keys marked. The game
+  in the view gets the edited file before it is saved. New `--cmd` commands `input-get`,
+  `bind`, `unbind`, `input-action`, `input-set`, `input-save` and `input-revert` do the same
+  for agents. The editor also watches `input.yaml` for outside changes.
 - **On-screen touch controls:** `input.yaml` can place buttons (circles or rects) and
   sticks with a `touch:` section, anchored to a corner or edge. Fingers on them hold
   `touch-<name>` keys (a stick also `touch-<name>-left` ... with analog strength), which
