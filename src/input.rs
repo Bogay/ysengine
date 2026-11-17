@@ -6,6 +6,9 @@
 //! Mouse buttons, gamepad buttons and the wheel also appear as key names in
 //! `keys` / `pressed` / `released` (`mouse-right`, `pad-a`, `wheel-up`), so
 //! the action bindings in `30-input.ys` can bind them like any key.
+//!
+//! Touches are `input.touches` (see `Touch`); the first finger down also
+//! moves the mouse and holds `mouse-left`, so mouse UIs work on a touch screen.
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -94,6 +97,18 @@ impl Pad {
     }
 }
 
+/// One finger on the screen, in canvas coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Touch {
+    pub x: f32,
+    pub y: f32,
+    /// It went down since the last update.
+    pub pressed: bool,
+    /// It came up (or the OS cancelled it) since the last update: the touch
+    /// shows once more with `released`, then is gone.
+    pub released: bool,
+}
+
 #[derive(Default)]
 pub struct Input {
     /// Keys and mouse buttons held now, by key name.
@@ -122,6 +137,12 @@ pub struct Input {
     pub clicks: u8,
     /// The last mouse press: button, when, where, and its click count.
     last_click: Option<(String, Instant, (f32, f32), u8)>,
+    /// Fingers on the screen by their small id (`input.touches`).
+    pub touches: BTreeMap<u32, Touch>,
+    /// The OS's touch ids (winit's) to our small ones.
+    touch_ids: BTreeMap<u64, u32>,
+    /// The small id of the touch that drives the mouse, while it is down.
+    mouse_touch: Option<u32>,
 }
 
 impl Input {
@@ -154,6 +175,9 @@ impl Input {
             },
             "text": self.text,
             "pads": self.pads.iter().map(|(id, p)| p.to_json(*id)).collect::<Vec<_>>(),
+            "touches": self.touches.iter().map(|(id, t)| json!({
+                "id": id, "x": t.x, "y": t.y, "pressed": t.pressed, "released": t.released,
+            })).collect::<Vec<_>>(),
         });
         if let Some((w, h)) = self.screen {
             v["screen"] = json!({"width": w, "height": h});
@@ -171,6 +195,7 @@ impl Input {
             || !self.text.is_empty()
             || !self.paste.is_empty()
             || self.pads.values().any(|p| !p.pressed.is_empty())
+            || self.touches.values().any(|t| t.pressed || t.released)
             || self.resized
     }
 
@@ -210,6 +235,52 @@ impl Input {
         self.key(name.to_string(), down);
     }
 
+    /// A touch went down (`phase` "start"), moved ("move"), or came up
+    /// ("end", also for a cancelled touch) at (x, y) in canvas coordinates.
+    /// `os_id` is the platform's id for the finger; games see small ids
+    /// instead: the lowest one not in use, kept until the touch is gone.
+    /// The first finger down while no other is also moves the mouse and
+    /// holds `mouse-left`.
+    pub fn touch(&mut self, os_id: u64, phase: &str, x: f32, y: f32, now: Instant) {
+        let id = match (phase, self.touch_ids.get(&os_id)) {
+            ("start", None) => {
+                let id = (0..).find(|i| !self.touches.contains_key(i)).unwrap_or(0);
+                self.touch_ids.insert(os_id, id);
+                self.touches.insert(id, Touch { x, y, pressed: true, released: false });
+                if self.mouse_touch.is_none() && !self.held.contains("mouse-left") {
+                    self.mouse_touch = Some(id);
+                    self.move_mouse(x, y);
+                    self.mouse_button("mouse-left", true, now);
+                }
+                self.moved = true;
+                return;
+            }
+            // A start for a finger already down (it can't happen) is a move.
+            (_, Some(&id)) => id,
+            // A move or end we never saw start (it began during a pause).
+            (_, None) => return,
+        };
+        let Some(t) = self.touches.get_mut(&id) else { return };
+        if (t.x, t.y) != (x, y) {
+            (t.x, t.y) = (x, y);
+            self.moved = true;
+        }
+        if phase == "end" {
+            t.released = true;
+        }
+        let mouse = self.mouse_touch == Some(id);
+        if mouse {
+            self.move_mouse(x, y);
+        }
+        if phase == "end" {
+            self.touch_ids.remove(&os_id);
+            if mouse {
+                self.mouse_touch = None;
+                self.mouse_button("mouse-left", false, now);
+            }
+        }
+    }
+
     pub fn clear_edges(&mut self) {
         self.pressed.clear();
         self.released.clear();
@@ -223,6 +294,15 @@ impl Input {
         for p in self.pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
+        }
+        self.clear_touch_edges();
+    }
+
+    /// Ended touches go; the rest are no longer just pressed.
+    fn clear_touch_edges(&mut self) {
+        self.touches.retain(|_, t| !t.released);
+        for t in self.touches.values_mut() {
+            t.pressed = false;
         }
     }
 
@@ -271,15 +351,18 @@ impl Input {
     }
 
     /// After a dev-tools pause: forget keys and edges from the pause, but
-    /// keep the mouse position, what the gamepads hold and the window size,
-    /// since the OS will not report those again.
+    /// keep the mouse position, what the gamepads hold, the fingers still
+    /// down and the window size, since the OS will not report those again.
     pub fn reset_after_pause(&mut self) {
         let mut pads = std::mem::take(&mut self.pads);
         for p in pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
         }
-        *self = Input { mouse: self.mouse, pads, screen: self.screen, resized: self.resized, ..Input::default() };
+        self.clear_touch_edges();
+        let (touches, touch_ids) = (std::mem::take(&mut self.touches), std::mem::take(&mut self.touch_ids));
+        // The mouse-driving finger lets go of mouse-left: held keys are forgotten too.
+        *self = Input { mouse: self.mouse, pads, screen: self.screen, resized: self.resized, touches, touch_ids, ..Input::default() };
     }
 }
 
@@ -443,6 +526,68 @@ mod tests {
         assert_eq!(i.to_json(0.0, 0)["paste"], "hi");
         i.clear_edges();
         assert!(!i.wakes(true));
+    }
+
+    #[test]
+    fn touches_to_input() {
+        let now = Instant::now();
+        let mut i = Input::default();
+        assert_eq!(i.to_json(0.0, 0)["touches"], json!([]));
+        // Two fingers: OS ids become 0 and 1, and the first drives the mouse.
+        i.touch(9001, "start", 10.0, 20.0, now);
+        i.touch(42, "start", 30.0, 40.0, now);
+        assert!(i.has_edge());
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["touches"], json!([
+            {"id": 0, "x": 10.0, "y": 20.0, "pressed": true, "released": false},
+            {"id": 1, "x": 30.0, "y": 40.0, "pressed": true, "released": false},
+        ]));
+        assert_eq!((j["mouse"]["x"].clone(), j["mouse"]["y"].clone()), (json!(10.0), json!(20.0)));
+        assert_eq!(j["mouse"]["pressed"], true);
+        assert_eq!(j["mouse"]["clicks"], 1);
+        // Moves: only the first finger moves the mouse. Moving is not an
+        // edge, but wakes a game that asked for mouse moves.
+        i.clear_edges();
+        i.touch(9001, "move", 11.0, 21.0, now);
+        i.touch(42, "move", 50.0, 60.0, now);
+        assert!(!i.has_edge() && !i.wakes(false) && i.wakes(true));
+        let j = i.to_json(0.0, 1);
+        assert_eq!(j["touches"][1], json!({"id": 1, "x": 50.0, "y": 60.0, "pressed": false, "released": false}));
+        assert_eq!(j["mouse"]["x"], 11.0);
+        assert_eq!(j["mouse"]["down"], true);
+        // The first finger lifts: released once (and the mouse button), then gone.
+        i.clear_edges();
+        i.touch(9001, "end", 12.0, 22.0, now);
+        assert!(i.has_edge());
+        let j = i.to_json(0.0, 2);
+        assert_eq!(j["touches"][0], json!({"id": 0, "x": 12.0, "y": 22.0, "pressed": false, "released": true}));
+        assert_eq!(j["mouse"]["released"], true);
+        i.clear_edges();
+        let j = i.to_json(0.0, 3);
+        assert_eq!(j["touches"].as_array().unwrap().len(), 1);
+        assert_eq!(j["touches"][0]["id"], 1);
+        assert_eq!(j["mouse"]["down"], false);
+        // A new finger takes the lowest free id, and drives the mouse again
+        // since no other finger does.
+        i.touch(7, "start", 1.0, 2.0, now);
+        let j = i.to_json(0.0, 4);
+        assert_eq!(j["touches"][0], json!({"id": 0, "x": 1.0, "y": 2.0, "pressed": true, "released": false}));
+        assert_eq!(j["mouse"]["down"], true);
+        // A tap within one update: pressed and released together.
+        i.clear_edges();
+        i.touch(8, "start", 5.0, 5.0, now);
+        i.touch(8, "end", 5.0, 5.0, now);
+        let j = i.to_json(0.0, 5);
+        assert_eq!(j["touches"][2], json!({"id": 2, "x": 5.0, "y": 5.0, "pressed": true, "released": true}));
+        // Unknown fingers (down before a pause) are ignored; a pause keeps
+        // the fingers still down.
+        i.touch(12345, "end", 0.0, 0.0, now);
+        i.reset_after_pause();
+        let j = i.to_json(0.0, 6);
+        let ids: Vec<_> = j["touches"].as_array().unwrap().iter().map(|t| t["id"].clone()).collect();
+        assert_eq!(ids, [json!(0), json!(1)]);
+        i.touch(42, "end", 50.0, 60.0, now);
+        assert_eq!(i.to_json(0.0, 7)["touches"][1]["released"], true);
     }
 
     #[test]
