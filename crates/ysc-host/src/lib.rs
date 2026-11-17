@@ -6,12 +6,18 @@
 //! errors alike.
 
 use serde_json::Value as Json;
+use std::collections::HashMap;
 use ysc::value::{from_json, to_json};
 
 /// One runtime instance: its own names, kept between calls (as libys keeps
 /// definitions between calls).
 pub struct Instance {
     rt: ysc::Runtime,
+    /// Where the functions of the last program that defined any are
+    /// (name -> 1-based line in that program). The engine loads a game once
+    /// and then runs small programs or calls each tick, so an error raised
+    /// in `update` during a tick still names the line of `update`.
+    defs: HashMap<String, usize>,
 }
 
 impl Default for Instance {
@@ -28,9 +34,7 @@ pub const CALL_LIMIT_MS: f64 = 5_000.0;
 
 impl Instance {
     pub fn new() -> Instance {
-        Instance {
-            rt: ysc::Runtime::new(),
-        }
+        Instance { rt: ysc::Runtime::new(), defs: HashMap::new() }
     }
 
     /// Compile a YS program and run it; its value as JSON.
@@ -42,10 +46,14 @@ impl Instance {
     /// they get `CALL_LIMIT_MS`, as `call` does in the browser).
     pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, String> {
         let (clj, lines) = compile(src)?;
+        let defs = defn_lines(src);
+        if defs.values().any(|d| d.function) {
+            self.defs = defs.into_iter().map(|(k, d)| (k, d.line)).collect();
+        }
         let r = ysc::eval::with_time_limit(ms, || self.rt.load_mapped("ys", &clj, &lines));
         match r {
             Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(describe(&e, src)),
+            Err(e) => Err(describe(&e, &self.defs)),
         }
     }
 
@@ -54,7 +62,7 @@ impl Instance {
         let args: Vec<_> = args.iter().map(from_json).collect();
         match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, &args)) {
             Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(describe(&e, "")),
+            Err(e) => Err(describe(&e, &self.defs)),
         }
     }
 
@@ -97,8 +105,9 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), String> {
 /// A ysc error as text: the message, then each call site it passed, as
 /// "in update, calling add+ (L12)". The front end's line map knows only the
 /// line a document starts on, so a site names the line of the `defn` of the
-/// function it is in, found in the source.
-pub fn describe(e: &ysc::Error, src: &str) -> String {
+/// function it is in (`defs`, from [`defn_lines`] of the program that
+/// defined it).
+pub fn describe(e: &ysc::Error, defs: &HashMap<String, usize>) -> String {
     let mut out = e.message.clone();
     for l in &e.at {
         out.push_str("\n  ");
@@ -108,7 +117,7 @@ pub fn describe(e: &ysc::Error, src: &str) -> String {
             (f, "") => out.push_str(&format!("in {f}")),
             (f, c) => out.push_str(&format!("in {f}, calling {c}")),
         }
-        if let Some(n) = defn_line(src, &l.func) {
+        if let Some(n) = defs.get(&l.func) {
             out.push_str(&format!(" (L{n})"));
         }
     }
@@ -118,24 +127,30 @@ pub fn describe(e: &ysc::Error, src: &str) -> String {
     out
 }
 
-/// The 1-based line where `name` is defined at the top of `src`
-/// (`defn name`, `defn- name`, `defmacro name`, `name =:`).
-fn defn_line(src: &str, name: &str) -> Option<usize> {
-    if name.is_empty() {
-        return None;
+/// Where a top-level definition is: its 1-based line, and whether it is a
+/// function (`defn`, `defn-`, `defmacro`) or a value (`name =:`).
+struct Def {
+    line: usize,
+    function: bool,
+}
+
+/// The names defined at the top of `src` (`defn name`, `defn- name`,
+/// `defmacro name`, `name =:`), the first place of each.
+fn defn_lines(src: &str) -> HashMap<String, Def> {
+    let mut out = HashMap::new();
+    for (i, line) in src.lines().enumerate() {
+        let def = ["defn ", "defn- ", "defmacro "]
+            .iter()
+            .find_map(|p| line.strip_prefix(p))
+            .map(|r| (r, true))
+            .or_else(|| line.split_once(" =:").filter(|(n, _)| !n.contains(' ')).map(|(n, _)| (n, false)));
+        let Some((rest, function)) = def else { continue };
+        let name = rest.split(['(', ' ', ':']).next().unwrap_or("");
+        if !name.is_empty() {
+            out.entry(name.to_string()).or_insert(Def { line: i + 1, function });
+        }
     }
-    let ends = |rest: &str| rest.is_empty() || rest.starts_with(['(', ' ', ':']);
-    src.lines()
-        .position(|line| {
-            ["defn ", "defn- ", "defmacro "].iter().any(|p| {
-                line.strip_prefix(p)
-                    .and_then(|r| r.strip_prefix(name))
-                    .is_some_and(ends)
-            }) || line
-                .strip_prefix(name)
-                .is_some_and(|r| r.starts_with(" =:"))
-        })
-        .map(|i| i + 1)
+    out
 }
 
 #[cfg(test)]
@@ -171,5 +186,23 @@ mod tests {
         // One position, not go-yaml's plus ours.
         let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err();
         assert_eq!(e.matches(" at L").count(), 1, "{e}");
+    }
+
+    /// The engine loads a game once, then runs it a tick at a time with
+    /// small programs and calls: an error then still names the line of the
+    /// function it happened in, in the game's source.
+    #[test]
+    fn errors_during_a_tick_name_the_line_in_the_loaded_game() {
+        let mut ys = Instance::new();
+        let game = "!ys-0\nlimit =: 3\n\ndefn update(s):\n  s + nil\n";
+        ys.eval(game).unwrap();
+        let e = ys.eval("!ys-0\n=>: update(1)\n").unwrap_err();
+        assert!(e.contains("in update, calling add+ (L4)"), "{e}");
+        let e = ys.call("update", &[json!(1)]).unwrap_err();
+        assert!(e.contains("in update, calling add+ (L4)"), "{e}");
+        // A program that defines only values keeps the game's lines.
+        ys.eval("!ys-0\nfonts =:: {}\n").unwrap();
+        let e = ys.call("update", &[json!(1)]).unwrap_err();
+        assert!(e.contains("(L4)"), "{e}");
     }
 }
