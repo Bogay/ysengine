@@ -130,7 +130,8 @@ try {
     const start = s;
     // The stick (input.yaml: 90 px in from the left, 180 up from the bottom).
     await touch('touchStart', [at([90, 220])]);
-    await touch('touchMove', [at([146, 220])]);
+    await p.waitForTimeout(100);
+    await touch('touchMove', [at([140, 220])]);
     s = await until(p, (s) => s.x > start.x + 20);
     check('phone: the stick moves the dot right', s.x > start.x + 20 && Math.round(s.y) === Math.round(start.y), true);
     check('phone: the stick holds its keys', s.held.includes('touch-move-right'), true);
@@ -165,7 +166,7 @@ try {
     // inset (4), the filter field's strip (32), then rows of 27 in file order.
     // Change these if that layout changes.
     const listTop = 40 + 184 + 32 + 4 + 32, rowH = 27;
-    const rows = Object.fromEntries(['player', 'ghost', 'gem1', 'gem2']
+    const rows = Object.fromEntries(['player', 'ghost', 'ghost2', 'gem1', 'gem2']
       .map((name, i) => [name, listTop + i * rowH + 13]));
     // Where maze's entities are in the view.
     const view = { player: [286, 170], ghost: [682, 432], gem1: [903, 170] };
