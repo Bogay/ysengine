@@ -30,11 +30,12 @@ of where it started), or if it died. For the relay, the input logs are by
 design: their largest size so far is subtracted first (they are capped,
 see relay::Log).
 
---runtime ysc runs every game on the engine's own YS runtime instead of
-libys (GAY_ENGINE_RUNTIME; hosted games inherit it).
+--runtime libys runs every game on libys instead of ysc, the engine's own
+runtime (GAY_ENGINE_RUNTIME; hosted games inherit it).
 
 Logs and the report go to out/soak/. Exits 1 on a failure, 2 if it could
-not start. Needs ./lib/libys, Xvfb and xdotool (not with --no-windows).
+not start. Needs Xvfb and xdotool (not with --no-windows), and ./lib/libys
+on libys.
 """
 
 import argparse
@@ -485,7 +486,8 @@ def main():
 
     lib = os.path.join(ROOT, "lib")
     has_libys = os.path.isdir(lib) and any(f.startswith("libys.") for f in os.listdir(lib))
-    if not has_libys and not os.environ.get("YS_LIBYS") and args.runtime != "ysc":
+    on_libys = os.environ.get("GAY_ENGINE_RUNTIME") == "libys"
+    if on_libys and not has_libys and not os.environ.get("YS_LIBYS"):
         if args.online or args.solo or args.editor:
             sys.exit("no libys in ./lib: run scripts/get-libys.sh first (or use --no-windows)")
     for tool in (["Xvfb", "xdotool"] if args.online or args.solo or args.editor else []):

@@ -3,16 +3,20 @@
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--libys FILE]
 //!   gay-engine bundle <game-dir> --web --out DIR|FILE.zip [--wasm FILE] [--allow-missing]
 //!
-//! The desktop bundle holds this binary, libys in `lib/` and the game in
-//! `game/`. Started with no arguments, the binary runs `game/` next to it (see
-//! [`bundled_game`]), so the bundle starts with a double click.
+//! The desktop bundle holds this binary and the game in `game/`. Started with
+//! no arguments, the binary runs `game/` next to it (see [`bundled_game`]),
+//! so the bundle starts with a double click. Games run on ysc, which is in
+//! the binary; on libys (`--runtime libys`, or `--libys FILE`) the bundle
+//! also holds libys in `lib/` and a `runtime` file that says to use it.
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
-//! engine, ys.wasm, the prelude and driver this binary was built with, and the
-//! game. The page and scripts are compiled in; ys.wasm and the wasm renderer
-//! and physics (scripts/build-web.sh builds all three) are read from disk. A
-//! game that uses shaders or physics is refused when the package it needs is
-//! not built, unless `--allow-missing` says to bundle it anyway.
+//! engine, ysc's wasm build, the prelude and driver this binary was built
+//! with, and the game. The page and scripts are compiled in; ysc and the wasm
+//! renderer and physics (scripts/build-web.sh builds all three) are read from
+//! disk. A game that uses shaders or physics is refused when the package it
+//! needs is not built, unless `--allow-missing` says to bundle it anyway. On
+//! libys (`--runtime libys`, or `--wasm FILE`) the export ships ys.wasm and
+//! runs on it instead.
 
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -43,6 +47,19 @@ const WEB_FILES: &[(&str, &str)] = &[
 pub fn bundled_game() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.join("game");
     dir.join("main.ys").is_file().then_some(dir)
+}
+
+/// The runtime a desktop bundle was made for: its `runtime` file, written
+/// when the bundle ships libys. None means the default (ysc).
+pub fn bundled_runtime() -> Option<crate::ys::Runtime> {
+    let f = std::env::current_exe().ok()?.parent()?.join("runtime");
+    crate::ys::Runtime::parse(fs::read_to_string(f).ok()?.trim())
+}
+
+/// Whether this bundle ships libys: asked for with `--libys`/`--wasm FILE`,
+/// or the engine runs on it (`--runtime libys`).
+fn ships_libys(given: bool) -> bool {
+    given || crate::ys::runtime() == crate::ys::Runtime::Libys
 }
 
 struct Opts {
@@ -112,25 +129,37 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay-engine").to_string();
     sink.file(&exe_name, &fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?, true)?;
 
-    let libys = match &o.libys {
-        Some(p) => p.clone(),
-        None => crate::ys::find_libys().context(
-            "could not find libys to bundle. Run scripts/get-libys.sh, or pass --libys FILE",
-        )?,
+    let lib_name = if ships_libys(o.libys.is_some()) {
+        let libys = match &o.libys {
+            Some(p) => p.clone(),
+            None => crate::ys::find_libys().context(
+                "could not find libys to bundle. Run scripts/get-libys.sh, or pass --libys FILE",
+            )?,
+        };
+        let lib_name = libys.file_name().and_then(|n| n.to_str()).context("bad libys path")?.to_string();
+        let bytes = fs::read(&libys).with_context(|| format!("reading {}", libys.display()))?;
+        sink.file(&format!("lib/{lib_name}"), &bytes, true)?;
+        sink.file("runtime", b"libys\n", false)?;
+        Some(lib_name)
+    } else {
+        None
     };
-    let lib_name = libys.file_name().and_then(|n| n.to_str()).context("bad libys path")?;
-    let bytes = fs::read(&libys).with_context(|| format!("reading {}", libys.display()))?;
-    sink.file(&format!("lib/{lib_name}"), &bytes, true)?;
 
     copy_tree(&o.game, "game", sink, &|rel| {
         // Save slots belong to whoever plays; don't ship the author's.
         !(rel == Path::new("saves") || rel.starts_with("saves/"))
     })?;
+    let runtime = match &lib_name {
+        Some(lib) => format!(
+            "The game runs on libys, in lib/{lib}; keep it, and the file runtime, next to the binary.\n"
+        ),
+        None => String::new(),
+    };
     let readme = format!(
         "{name}, made with GAY Engine\n\n\
          Start {exe_name} (double-click it, or run ./{exe_name} from this folder).\n\
          With no arguments it runs the game in game/. Saves go to game/saves/.\n\n\
-         The YAMLScript runtime is in lib/{lib_name}; keep it next to the binary.\n\
+         {runtime}\
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
@@ -153,17 +182,26 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     let uses = Uses::of(&o.game, &scenes)?;
     check_packages(name, &uses, render_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
 
-    let wasm = match &o.wasm {
-        Some(p) => p.clone(),
-        None => find_wasm().context(
-            "could not find web/ys.wasm.gz. Run scripts/get-ys-wasm.sh, or pass --wasm FILE \
-             (ys.wasm, gzipped or not)",
-        )?,
-    };
-    let bytes = fs::read(&wasm).with_context(|| format!("reading {}", wasm.display()))?;
-    // Under a .wasm name so hosts that only serve web types still serve it;
-    // the worker gunzips it when it starts with the gzip header.
-    sink.file("ys-gz.wasm", &bytes, false)?;
+    let libys = ships_libys(o.wasm.is_some());
+    // ysc (scripts/build-web-ysc.sh) runs the game, unless this export is
+    // for libys; check it first too.
+    let ysc_pkg = find_ysc_pkg();
+    if !libys && ysc_pkg.is_none() {
+        bail!("web/ysc/pkg is not built: run scripts/build-web.sh (or bundle for ys.wasm with --runtime libys)");
+    }
+    if libys {
+        let wasm = match &o.wasm {
+            Some(p) => p.clone(),
+            None => find_wasm().context(
+                "could not find web/ys.wasm.gz. Run scripts/get-ys-wasm.sh, or pass --wasm FILE \
+                 (ys.wasm, gzipped or not)",
+            )?,
+        };
+        let bytes = fs::read(&wasm).with_context(|| format!("reading {}", wasm.display()))?;
+        // Under a .wasm name so hosts that only serve web types still serve it;
+        // the worker gunzips it when it starts with the gzip header.
+        sink.file("ys-gz.wasm", &bytes, false)?;
+    }
     // The wgpu renderer (scripts/build-web-render.sh), when it is built;
     // without it the page draws with Canvas 2D and no shaders.
     match render_pkg {
@@ -187,24 +225,25 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
     }
 
-    // The engine's own YS runtime (scripts/build-web-ysc.sh), when it is
-    // built: `?runtime=ysc` on the page runs the game on it.
-    match find_ysc_pkg() {
-        Some(pkg) => {
-            for f in ["gay_ysc_web.js", "gay_ysc_web_bg.wasm"] {
-                let p = pkg.join(f);
-                sink.file(&format!("ysc/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
-            }
+    // The engine's own YS runtime, the page's default. A libys export
+    // ships it too when it is built (`?runtime=ysc` picks it).
+    if let Some(pkg) = &ysc_pkg {
+        for f in ["gay_ysc_web.js", "gay_ysc_web_bg.wasm"] {
+            let p = pkg.join(f);
+            sink.file(&format!("ysc/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
         }
-        None => eprintln!("note: web/ysc/pkg is not built (scripts/build-web.sh), so the export runs on ys.wasm only"),
     }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
+    let runtime_metas = if libys {
+        "<meta name=\"ysweb-wasm\" content=\"ys-gz.wasm\">\n<meta name=\"ysweb-runtime\" content=\"libys\">\n"
+    } else {
+        ""
+    };
     let metas = format!(
         "<meta name=\"ysweb-root\" content=\"./\">\n\
          <meta name=\"ysweb-game\" content=\"game/\">\n\
-         <meta name=\"ysweb-game-name\" content=\"{}\">\n\
-         <meta name=\"ysweb-wasm\" content=\"ys-gz.wasm\">\n",
+         <meta name=\"ysweb-game-name\" content=\"{}\">\n{runtime_metas}",
         html_escape(name)
     );
     let html = PLAY_HTML
@@ -214,11 +253,14 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         sink.file(file, text.as_bytes(), false)?;
     }
     sink.file("src/prelude.ys", crate::game::PRELUDE.as_bytes(), false)?;
-    // The compiled prelude, so the page skips the ~10 s compile on a first
-    // visit (src/codecache.rs). Without libys the page compiles it.
-    match crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
-        Ok(clj) => sink.file("src/prelude.clj", clj.as_bytes(), false)?,
-        Err(e) => eprintln!("bundle: no compiled prelude ({e}); the page compiles it on first load"),
+    // On ys.wasm, the compiled prelude, so the page skips the ~10 s compile
+    // on a first visit (src/codecache.rs). Without libys the page compiles
+    // it. ysc compiles the prelude in well under a second and needs none.
+    if libys {
+        match crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).map_err(|e| e.to_string()).and_then(|ys| crate::codecache::shipped_prelude(&ys).map_err(|e| e.0)) {
+            Ok(clj) => sink.file("src/prelude.clj", clj.as_bytes(), false)?,
+            Err(e) => eprintln!("bundle: no compiled prelude ({e}); the page compiles it on first load"),
+        }
     }
     sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
 
@@ -253,14 +295,19 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         b"/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n",
         false,
     )?;
+    let runtime = if libys {
+        "Chrome and Edge 137+ need nothing else. Other browsers need the page served\n\
+         with the headers in _headers (Netlify and Cloudflare Pages apply that file).\n\
+         The first load downloads the YAMLScript runtime, ys-gz.wasm (about 9 MB).\n"
+    } else {
+        "It runs in current browsers; no special headers are needed.\n"
+    };
     let readme = format!(
         "{name}, made with GAY Engine: a static web export.\n\n\
          Put this folder on any static web host and open index.html.\n\
          Opening the file straight from disk does not work: it has to be served.\n\
          To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
-         Chrome and Edge 137+ need nothing else. Other browsers need the page served\n\
-         with the headers in _headers (Netlify and Cloudflare Pages apply that file).\n\
-         The first load downloads the YAMLScript runtime, ys-gz.wasm (about 9 MB).\n\n\
+         {runtime}\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt.\n"
     );
@@ -532,7 +579,7 @@ mod tests {
                   "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
-        if crate::ys::Ys::open().is_ok() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_ok() {
             let clj = fs::read_to_string(out.join("src/prelude.clj")).unwrap();
             assert!(clj.starts_with(";; gay-engine-clj "), "{}", &clj[..80]);
         }
@@ -547,9 +594,39 @@ mod tests {
         assert_eq!(scenes["input"]["actions"]["jump"], serde_json::json!(["space", "pad-a"]));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
+        // --wasm makes it a ys.wasm export.
+        assert!(html.contains(r#"<meta name="ysweb-runtime" content="libys">"#));
         // A second bundle into the same, now non-empty, folder is refused.
         assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()])).is_err());
         let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn bundles_run_on_ysc_without_libys() {
+        // Desktop: the binary alone (ysc is in it), no lib/ and no runtime file.
+        let g = sample_game("ysc-desktop");
+        let out = tmp("ysc-desktop-out");
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]))).unwrap();
+        assert!(out.join("game/main.ys").is_file());
+        assert!(!out.join("lib").exists() && !out.join("runtime").exists());
+        assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
+        let _ = fs::remove_dir_all(&out);
+        // Web: ysc's package and no ys.wasm, when the package is built.
+        if find_ysc_pkg().is_none() {
+            eprintln!("web/ysc/pkg not built; skipping the web half");
+            return;
+        }
+        let out = tmp("ysc-web-out");
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]))
+        })
+        .unwrap();
+        assert!(out.join("ysc/pkg/gay_ysc_web_bg.wasm").is_file());
+        assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
+        let html = fs::read_to_string(out.join("index.html")).unwrap();
+        assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::remove_dir_all(&g);
     }
 
     #[test]
@@ -624,7 +701,8 @@ mod tests {
         let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
         let lib_entry = format!("{top}/lib/{}", lib.file_name().unwrap().to_str().unwrap());
         for n in [lib_entry.as_str(), &format!("{top}/game/main.ys"), &format!("{top}/game/assets/sub/a.png"),
-                  &format!("{top}/game/data/level.json"), &format!("{top}/game/input.yaml"), &format!("{top}/README.txt")] {
+                  &format!("{top}/game/data/level.json"), &format!("{top}/game/input.yaml"), &format!("{top}/README.txt"),
+                  &format!("{top}/runtime")] {
             assert!(names.iter().any(|x| x == n), "missing {n} in {names:?}");
         }
         assert!(!names.iter().any(|n| n.contains("/saves/") || n.contains(".hidden")), "{names:?}");

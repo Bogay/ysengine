@@ -5,15 +5,17 @@ See README.md for the game API.
 
 ## Setup
 
-- `scripts/get-libys.sh` downloads `libys` into `./lib` and checks the wheel against a pinned SHA-256
-  (`LIBYS_SHA256=<hex>` for an unpinned version). The engine and the libys-dependent tests need it.
+- Games run on ysc, the engine's own YS runtime (crates/ysc), by default. libys stays one more release
+  behind `--runtime libys`: `scripts/get-libys.sh` downloads it into `./lib` and checks the wheel against a
+  pinned SHA-256 (`LIBYS_SHA256=<hex>` for an unpinned version). The libys tests, scripts/parity.sh and
+  the ys-front parity check need it; they skip without it.
 - In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
 
 ## Build and test
 
 ```bash
 cargo build --release
-cargo test        # the delve replay and defshader tests skip or fail without ./lib/libys
+cargo test        # the *_on_libys tests skip without ./lib/libys
 scripts/check.sh  # everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py   # about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 ```
@@ -52,7 +54,8 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 `scripts/build-web.sh` builds everything below in one go, installing the wasm32 target and
 `wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that).
-`scripts/get-ys-wasm.sh` fetches `web/ys.wasm.gz` (gitignored). `scripts/build-web-render.sh` builds the
+`scripts/build-web-ysc.sh` builds ysc into `web/ysc/pkg`, the pages' YS runtime. `scripts/get-ys-wasm.sh`
+(or `build-web.sh --libys`) fetches `web/ys.wasm.gz` (gitignored) for `?runtime=libys`. `scripts/build-web-render.sh` builds the
 wgpu renderer into `web/render/pkg` (needs the wasm32 target and a matching `wasm-bindgen-cli`); without
 it the page uses Canvas 2D. `scripts/build-web-physics.sh` builds `web/physics/pkg` the same way; games that
 use physics need it in the browser. Headless Chromium has WebGL2; for WebGPU launch it with

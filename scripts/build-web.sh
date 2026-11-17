@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Build everything the browser needs, in one go:
-#   web/ys.wasm.gz     the YAMLScript runtime        (scripts/get-ys-wasm.sh)
 #   web/render/pkg/    the wgpu renderer, shaders    (scripts/build-web-render.sh)
 #   web/physics/pkg/   the Rapier physics            (scripts/build-web-physics.sh)
 #   web/ysc/pkg/       the engine's own YS runtime   (scripts/build-web-ysc.sh)
+#   web/ys.wasm.gz     libys's YAMLScript runtime, only with --libys (scripts/get-ys-wasm.sh)
 # After it, `gay-engine bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
-#   scripts/build-web.sh               # fetch ys.wasm if missing, build both, install tools if needed
+#   scripts/build-web.sh               # build all three, install tools if needed
 #   scripts/build-web.sh --no-install  # don't install the wasm32 target or wasm-bindgen-cli
+#   scripts/build-web.sh --libys       # also fetch ys.wasm, for ?runtime=libys
 #
 # The renderer and physics are always built: cargo builds only what changed
 # (under a second when nothing did), so the packages never go stale.
@@ -19,19 +20,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 install=1
+libys=0
 for a in "$@"; do
   case "$a" in
     --no-install) install=0 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --libys) libys=1 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
 
-# --- ys.wasm ----------------------------------------------------------------
-if [ -f web/ys.wasm.gz ]; then
-  echo "web/ys.wasm.gz: already there"
-else
-  scripts/get-ys-wasm.sh
+# --- ys.wasm (libys in the browser, only with --libys) ----------------------
+if [ $libys = 1 ]; then
+  if [ -f web/ys.wasm.gz ]; then
+    echo "web/ys.wasm.gz: already there"
+  else
+    scripts/get-ys-wasm.sh
+  fi
 fi
 
 # --- tools ------------------------------------------------------------------
@@ -65,4 +70,4 @@ scripts/build-web-render.sh
 scripts/build-web-physics.sh
 scripts/build-web-ysc.sh
 
-echo "web build ready: web/ys.wasm.gz, web/render/pkg, web/physics/pkg, web/ysc/pkg"
+echo "web build ready: web/render/pkg, web/physics/pkg, web/ysc/pkg$([ $libys = 1 ] && echo ', web/ys.wasm.gz')"

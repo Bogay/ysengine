@@ -7,10 +7,11 @@ two run a game bit for bit alike. It replaces libys (desktop) and ys.wasm
 (browser). The design is in the project's `ys-compiler/design.md`. This
 crate is PR 1 of that plan.
 
-Status: the desktop engine runs it with `--runtime ysc` (src/ysc_backend.rs),
-with the Rust YS front end (`crates/ys-front`) compiling the YS. PR 5 does
-the browser. `scripts/parity.sh` still compiles through libys, so both
-runtimes run the very same Clojure.
+Status: the engine's default runtime, on the desktop (src/ysc_backend.rs) and
+in the browser (web/ysc), with the Rust YS front end (`crates/ys-front`)
+compiling the YS. `--runtime libys` keeps libys for one more release.
+`scripts/parity.sh` still compiles through libys, so both runtimes run the
+very same Clojure.
 
 ```
 Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶ compiler ─▶ expression tree ─▶ evaluator

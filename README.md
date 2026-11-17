@@ -12,8 +12,8 @@ update(state input)  -> state   or   fx(state effect...)
 view(state)          -> [draw commands]
 ```
 
-Input, draw commands and effects cross the boundary as JSON, through the stock
-`libys` shared library. The state stays inside the YS runtime between ticks.
+YS runs on ysc, the engine's own YS runtime (built in; see [The ysc runtime](#the-ysc-runtime)).
+The state stays inside the YS runtime between ticks.
 
 ```
 ┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
@@ -27,7 +27,6 @@ Input, draw commands and effects cross the boundary as JSON, through the stock
 ## Quick start
 
 ```bash
-scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
 cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
@@ -788,21 +787,23 @@ engine-input =:: {"dt": 0.016, "pressed": {...}}
 =>: engine-tick(engine-input)        # update, keep the new state, return {view, fx}
 ```
 
-### The ysc runtime (`--runtime ysc`)
+### The ysc runtime
 
-The engine also has its own YS runtime, built in: `crates/ys-front` compiles YS to
-Clojure (a Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it. Pick it
-with `--runtime ysc` on any command (or `GAY_ENGINE_RUNTIME=ysc`); libys stays the
-default for now. No libys is needed for it. Every game gets its own instance, so a game
-an editor hosts can't see the editor's names. A pong tick takes about 0.2 ms instead of
-4.5 ms, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
+The engine has its own YS runtime, built in: `crates/ys-front` compiles YS to Clojure (a
+Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it, on the desktop and,
+built to wasm, in the browser. Every game gets its own instance, so a game an editor
+hosts can't see the editor's names. A pong tick takes about 0.07 ms, against 6 ms on
+libys, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
 (maps keep insertion order at every size, about 1,000 calls of recursion, no host
-interop) is in `crates/ysc/README.md`. Runtime errors name the function they happened in
-and the line of its `defn`.
+interop, a tick stops after 5 s) is in `crates/ysc/README.md`. Runtime errors name the
+function they happened in and the line of its `defn`.
+
+libys, the stock YAMLScript library, stays for one more release behind `--runtime libys`
+(or `GAY_ENGINE_RUNTIME=libys`; in the browser, `?runtime=libys`):
 
 ```bash
-cargo run --release -- run games/pong --runtime ysc
-cargo run --release -- test games/maze --runtime ysc
+scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
+cargo run --release -- run games/pong --runtime libys
 ```
 
 So a tick costs about the same whatever the size of the state: about 5 ms with
