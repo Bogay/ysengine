@@ -21,6 +21,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `tileset-check`. `games/maze` grass now has edges.
 - **`tilemap` cells as `[col row]`:** a cell can name a sheet tile by its column and row
   (with `tile`), besides an index or a region name.
+- **Camera module (`73-camera.ys`):** `camera-step(cam target w h dt)` follows a target
+  with a dead zone (`drag`), smoothing, `limits` (a small level is centred), a trauma
+  shake with rotation (`camera-shake`) and pixel `snap`, on the same camera map
+  `camera-view` draws. A scene file's top-level `camera:` (`follow: player`,
+  `limits: tilemap`, ...) is read by `scene-camera-init`, `scene-camera-step`,
+  `scene-camera-view` and `camera-mouse`. The juice camera functions are unchanged.
+  `games/maze` now has a level bigger than the screen.
 - **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
   many shapes in one command, with one `color` or a `colors` list (one per shape), plus
   `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a

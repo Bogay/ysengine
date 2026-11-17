@@ -3,7 +3,7 @@
 s0 =: test-init(1)
 file =: get(get(engine-env "scenes") "level")
 # Wall off the corridor right of the start (cell 2,1) in a live edit.
-walled =: assoc-in(file ["layers" 0 "rows" 1] "#.#....#,,,........#")
+walled =: assoc-in(file ["layers" 0 "rows" 1] "#.#....#,,,...............#,,,,....#")
 s1 =: test-edit(s0 {"scenes" {"level" walled}})
 right =: hash-map("keys" {"right" true})
 moved =: test-run(s0 repeat(30 right))
@@ -12,9 +12,11 @@ blocked =: test-run(s1 repeat(30 right))
 # drawing has the tile that fits. Moving the terrain's block redraws it.
 ts =: get(get(engine-env "tilesets") "ground")
 s2 =: test-edit(s0 {"tilesets" {"ground" assoc-in(ts ["terrains" "grass" "at"] [0 2])}})
+# Put the player in the top-right corner of the level for two seconds.
+far =: test-run(assoc-in(s0 ["player" "x"] 1062) repeat(120 {}))
 
 =>: check(
-  expect("the gems come from the scene file" count(gems(s0)) 6)
+  expect("the gems come from the scene file" count(gems(s0)) 10)
   expect("the ground is its tilemap layer" tile-at(grid(s0) 0 0) "wall")
   expect("the player starts on its entity" player-cell(s0) [1 1])
   expect("the ghost too" s0.ghost.cell [10 7])
@@ -24,4 +26,8 @@ s2 =: test-edit(s0 {"tilesets" {"ground" assoc-in(ts ["terrains" "grass" "at"] [
   expect("grass keeps its name in the grid" tile-at(grid(s0) 8 1) "grass")
   expect("and draws its edge tile" get-in(ground(s0) ["drawn" 1 8]) [2 1])
   expect("plain cells draw as they are" get-in(ground(s0) ["drawn" 1 1]) "floor")
-  expect("a tileset edit redraws the grass" get-in(ground(s2) ["drawn" 1 8]) [2 2]))
+  expect("a tileset edit redraws the grass" get-in(ground(s2) ["drawn" 1 8]) [2 2])
+
+  expect("the camera starts at the top-left corner" [s0.camera.x s0.camera.y] [320.0 240.0])
+  truthy("the camera follows the player right" \(_ > 320) get(far.camera "x"))
+  near("and stops at the right edge of the level" get(far.camera "x") (1152 - 320)))

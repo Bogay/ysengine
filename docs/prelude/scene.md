@@ -101,6 +101,11 @@ defn view(s): scene-draw(s)
 | `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
 
+A file may also have a top-level `camera:` (`follow: player`, `limits:
+tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
+[camera](camera.md#scene-camera) module reads it: `scene-camera-init`,
+`scene-camera-step` and `scene-camera-view`.
+
 - **Prefabs** are merged under the entity: maps such as `look`, `body` and
   `props` key by key, anything else (like `tags`) replaced. A `null` in the
   entity drops the prefab's key: `look: {rect: null, circle: 8}` draws a
@@ -180,6 +185,9 @@ defn view(s): scene-draw(s)
 - **Tilemaps.** A cell is `legend[char]` (or the char without a legend entry;
   `null` is empty), so the grid is ready for `tile-at`, `tilemap-move` and
   `tilemap-path` with the layer's `size` (they assume the layer's `x`/`y` are 0).
+- **Camera.** A top-level `camera:` describes how the game's camera follows,
+  stops at the level's edges and shakes; see [camera](camera.md#scene-camera).
+  The scene helpers here ignore it.
 - **Determinism.** Everything is pure and runs in file order, so spawns and
   edits give the same effects on every machine and in replays.
 - **Format.** A file may start with `format: 1` (none means 1). The engine
