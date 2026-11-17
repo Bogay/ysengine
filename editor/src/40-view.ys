@@ -3,7 +3,7 @@
 # The viewport: the hosted game drawn in the middle, with the editor's own
 # camera (pan with the right or middle button, zoom with the wheel at the
 # mouse, F frames the selection or the scene, Home goes back to the game's
-# own view), click to select, drag to move, a marker on every entity, a
+# own view, C shows the scene camera's view, 41-camera.ys), click to select, drag to move, a marker on every entity, a
 # box around each selected one, and the grid. Shift-click, box select and
 # moving several are in 42-select.ys.
 
@@ -15,17 +15,29 @@ ED-MOVE =: 3
 ED-ZOOM-MIN =: 0.1
 ED-ZOOM-MAX =: 8
 
-# The current tool may add host-viewport options (25-tools.ys).
-defn ed-viewport(s r):
+# The view as the editor sees it: the game's canvas in rect r through the
+# editor's camera (s.cam). Every point the editor works with goes through
+# this (ed-to-game, ed-from-game). The current tool may add host-viewport
+# options (25-tools.ys).
+defn ed-view-xf(s r):
   opts =: hash-map("camera" s.cam "input" (s.mode == "play"))
   =>: host-viewport(GAME r merge(opts ed-tool-call(s "viewport" [s r] {})))
+
+# The viewport drawn: the same, except that while editing, a game that draws
+# its world through a scene camera has that camera taken back out
+# (ed-cam-cancel, 41-camera.ys), so the scene's coordinates line up with
+# the markers and tools. A tool's own "camera" wins.
+defn ed-viewport(s r):
+  v =: ed-view-xf(s r)
+  cancel =: when(not(contains?(ed-tool-call(s "viewport" [s r] {}) "camera")) ed-cam-cancel(s))
+  =>: if(cancel assoc(v "camera" cancel) v)
 
 defn ed-inside?(r x y):
   (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
 
-defn ed-to-game(s r p): host-to-game(ed-viewport(s r) get(s "game-config" {}) p)
+defn ed-to-game(s r p): host-to-game(ed-view-xf(s r) get(s "game-config" {}) p)
 
-defn ed-from-game(s r p): host-from-game(ed-viewport(s r) get(s "game-config" {}) p)
+defn ed-from-game(s r p): host-from-game(ed-view-xf(s r) get(s "game-config" {}) p)
 
 defn ed-dist(a b):
   dx =: a.0 - b.0
@@ -261,6 +273,7 @@ defn ed-view-keys(s ui r in):
   cond:
     (free && get(p "f")): ed-frame-all(s r)
     (free && get(p "home")): ed-cam-home(s)
+    (free && get(p "c") && ed-cam-of(s)): ed-cam-preview(s)
     else: s
 
 # The Select tool's mouse in the view: select and drag (a tool's
@@ -345,4 +358,5 @@ defn ed-sel-marks(s r id e):
 defn ed-zoom-label(s r):
   z =: get(s.cam "zoom" 1)
   pct =: clojure::math/round(double((z * 100)))
-  =>: vector(hash-map("text" str(pct "%   F frame   Home reset") "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60"))
+  cam =: if(ed-cam-of(s) "   C camera" "")
+  =>: vector(hash-map("text" str(pct "%   F frame   Home reset" cam) "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60"))

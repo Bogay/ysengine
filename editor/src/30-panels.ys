@@ -50,7 +50,10 @@ defn ed-toolbar(ui s r):
   ui =: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
   # The Timeline panel along the bottom (45-timeline.ys).
   ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
-  =>: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
+  ui =: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
+  # The scene camera's overlay over the view (41-camera.ys).
+  ui =: ui-toggle(ui "cam-overlay" [(x + 922) y 96 28] "Camera" boolean(get(s "cam-overlay" true)))
+  =>: ui-tooltip(ui "cam-overlay-tip" [(x + 922) y 96 28] "Show the scene camera (its view, drag zone and limits)")
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)
@@ -125,13 +128,15 @@ defn ed-inspector(ui s r):
   e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
   # Recording, it shows the entity as posed at the playhead.
   e =: e && ed-tl-insp-entity(s e)
-  if e:
-    then:
+  cond:
+    e:
       h =: ed-fields-height(s e)
       ui =: ui-scroll-begin(ui "insp-scroll" b get(s "insp-scroll" [0 0]) {"content" h})
       vis =: ui-body(ui "insp-scroll")
       ui =: ed-fields(ui s e vector(0 0 (vis.2 - 2) h))
       ui-scroll-end: ui
+    # Nothing selected: the scene's own fields (41-camera.ys).
+    (s.hist && nil?(s.sel)): ed-scene-inspector(ui s b)
     else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "#7a8197"})
 
 # A field's rect in row i; with reset room, it leaves space for the reset
