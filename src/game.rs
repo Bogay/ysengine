@@ -1106,7 +1106,7 @@ mod tests {
     }
 
     fn games_can_have_several_files_body() {
-        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/a-base.ys"), "!ys-0\ndefn multi-base(): 40\n").unwrap();
@@ -1162,7 +1162,7 @@ mod tests {
     }
 
     fn plugins_load_with_the_game_files_body() {
-        let dir = std::env::temp_dir().join(format!("gay-plugins-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-plugins-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
@@ -1226,7 +1226,7 @@ mod tests {
     }
 
     fn scene_files_and_live_edits_body() {
-        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("scenes")).unwrap();
         std::fs::write(
@@ -1305,7 +1305,7 @@ mod tests {
     }
 
     fn input_file_reaches_env_and_edits_body() {
-        let dir = std::env::temp_dir().join(format!("gay-input-file-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-input-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -1358,7 +1358,7 @@ mod tests {
     }
 
     fn games_cannot_exit_the_engine_body() {
-        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // ysc has no host interop at all (crates/ysc/README.md), so only
@@ -1619,7 +1619,7 @@ bx-walk =: \(_ != "#")
     }
 
     fn tick_rate_effect_and_wake_body() {
-        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = "!ys-0\n\
@@ -1702,7 +1702,7 @@ bx-walk =: \(_ != "#")
 
     fn fs_requests_are_answered_in_the_next_input_body() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/files");
-        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("scenes")).unwrap();
         std::fs::write(root.join("notes.txt"), "x").unwrap();
