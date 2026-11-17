@@ -1,7 +1,8 @@
 # The level of games/maze. The ground is a tilemap layer (paint it with the
-# editor's Tiles tool); the player, the ghost and the gems are entities at
-# cell centres (cells are 32 px). R restarts from this file. The layer draws
-# with tilesets/ground.yaml, so grass cells get edges and corners.
+# editor's Tiles tool); the player, the ghosts and the gems are entities at
+# cell centres (cells are 32 px). Mud (m) costs ghosts 3 steps and slows you
+# down. R restarts from this file. The layer draws with tilesets/ground.yaml,
+# so grass cells get edges and corners.
 # The level is bigger than the screen: the camera follows the player, waits
 # inside a small dead zone and stops at the edges of the tilemap.
 camera:
@@ -17,20 +18,20 @@ layers:
   sheet: tiles
   tile: 16
   size: 32
-  legend: {'#': wall, '.': floor, ',': grass}
+  legend: {'#': wall, '.': floor, ',': grass, m: mud}
   rows:
   - '####################################'
   - '#......#,,,...............#,,,,....#'
   - '#.####.#.####.####.#.####.#.####.#.#'
   - '#.#............,,#.#.#....#....#.#.#'
   - '#.#.####,###.###.#...#.##.####.#...#'
-  - '#...#..........#...#...#......,#.#.#'
+  - '#...#..mmmm....#...#...#......,#.#.#'
   - '###.#.###..###.#.#####.#.####..#.#.#'
-  - '#.....#,,,,,,#.....#...#.#,,,,...#.#'
+  - '#mm...#,,,,,,#...mm#...#.#,,,,...#.#'
   - '#.###.#,,,,,##.###.#.###.#.###.###.#'
   - '#...#...###....#.....#...#...#.....#'
   - '#.#.###.....##.#.#.#.#.#####.#.###.#'
-  - '#.#.....#.#..................#...#.#'
+  - '#.#.....#.#..mmm.............#...#.#'
   - '#,,,..#.....#..,,,.#.##.###.###.#..#'
   - '#.##.####.###.#####..#.####.##.##..#'
   - '#....#,,,...#.....#.##....#....#.#.#'
@@ -41,12 +42,13 @@ layers:
   - '#.######.#.##.#....#.#.####.##.#.#.#'
   - '#...,,,#...#....##.#...#,,,....#...#'
   - '#.#.##.###.#.##.#..###.#.#####.###.#'
-  - '#.#....#.....#..........#..........#'
+  - '#.#....#.....#..........#.mmm......#'
   - '#.##.#.#.###.#.####.###.#.####.###.#'
   - '####################################'
 entities:
 - {id: player, pos: [48, 48]}
 - {id: ghost, pos: [336, 240]}
+- {id: ghost2, pos: [560, 368]}
 - {id: gem1, prefab: gem, pos: [496, 48]}
 - {id: gem2, prefab: gem, pos: [112, 112]}
 - {id: gem3, prefab: gem, pos: [48, 240]}

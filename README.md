@@ -181,11 +181,11 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   [docs/animation.md](docs/animation.md) shows how clip files, scenes, the editor's Timeline panel and its
   commands fit together.
 - **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
-- **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
-  ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
-  scene file with a tilemap layer: paint it with `gay-engine edit games/maze` (the Tiles tool).
-  Its grass is a terrain of `tilesets/ground.yaml`, so each grass cell draws the edge or
-  corner tile that fits its neighbours.
+- **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
+  two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
+  the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
+  paint it with `gay-engine edit games/maze` (the Tiles tool). Its grass is a terrain of
+  `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
@@ -741,6 +741,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
+- [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)

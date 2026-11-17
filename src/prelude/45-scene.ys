@@ -158,11 +158,12 @@ defn scene-posed(s id):
 # with "grid" (rows of cells: legend[char], or the char when the legend has
 # none; a nil cell is empty), "size" (the cell size, default "tile") and
 # "draw" (a tilemap command). Use grid and size with tilemap-move and
-# tile-at; they assume the layer's x and y are 0. A layer with "tileset":
-# name (a file in tilesets/) keeps terrain names in its grid; its "drawn"
-# holds the tiles terrain-resolve picked, which "draw" draws (the sheet
-# and tile size default to the tileset's). Both are worked out when the
-# file is spawned or edited, not every frame.
+# tile-at; for a layer drawn at "x" / "y", pass [x y] as their origin
+# argument (world-to-cell, cell-center, tilemap-move), or use scene-path.
+# A layer with "tileset": name (a file in tilesets/) keeps terrain names in
+# its grid; its "drawn" holds the tiles terrain-resolve picked, which "draw"
+# draws (the sheet and tile size default to the tileset's). Both are worked
+# out when the file is spawned or edited, not every frame.
 defn scene-tilemaps(file):
   vec: keep(partial(scene-impl-tilemap get(file "tilesets" {})) get(file "layers" []))
 

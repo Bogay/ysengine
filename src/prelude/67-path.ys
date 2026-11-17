@@ -1,0 +1,249 @@
+# ---- path: weighted grid paths, flow fields, waypoint graphs, following ----
+# Builds on 65-tilemap.ys (tilemap-path does A* with "cost" and "blocked").
+# Here: paths as world points with optional smoothing, Dijkstra flow fields
+# (one search for many chasers), A* on any grid or on a waypoint graph,
+# moving along a path, and paths over a spawned scene tilemap layer.
+# Everything is plain arithmetic on the inputs, so results are the same on
+# the desktop and in the browser, and ties always break the same way.
+
+# ---- world points
+
+# The path between world points from-xy and to-xy, as the world centres of
+# its cells (from the start cell to the goal cell), or nil when there is
+# none. Options are tilemap-path's ("diagonal" "blocked" "cost" "max") plus
+# "origin" [x y] (where the grid's top-left corner is) and "smooth" true,
+# which drops the points that a straight line through clear cells can skip
+# (the line never cuts a closed corner, and never crosses a cell that costs
+# more than the cells it replaces).
+defn tilemap-path-points:
+  (grid from-xy to-xy size passable): tilemap-path-points(grid from-xy to-xy size passable {})
+  (grid from-xy to-xy size passable opts):
+    o =: tilemap-impl-origin(opts)
+    a =: world-to-cell(first(from-xy) second(from-xy) size o)
+    b =: world-to-cell(first(to-xy) second(to-xy) size o)
+    cells =: tilemap-path(grid a b passable opts)
+    when cells:
+      kept =:
+        if get(opts "smooth"):
+          then: path-impl-smooth(cells tilemap-impl-open(grid passable opts b) tilemap-impl-cell-cost(grid get(opts "cost")))
+          else: cells
+      vec: map(\(cell-center(_.0 _.1 size o)) kept)
+
+# Is the straight line between the centres of cells a and b clear: every
+# cell it passes through passable (and not in "blocked"), and both cells
+# beside a corner it passes exactly through? Options as tilemap-path.
+defn tilemap-line-clear?:
+  (grid a b passable): tilemap-line-clear?(grid a b passable {})
+  (grid a b passable opts):
+    open? =: tilemap-impl-open(grid passable opts nil)
+    every?: open? path-impl-line(vec(a) vec(b))
+
+# ---- flow fields
+
+# A Dijkstra map toward goal (a cell, or a list of cells): for every cell
+# that can reach it, the cost of the cheapest path there and the next cell
+# on that path. One flow field serves any number of chasers, which is much
+# cheaper than an A* search each. Options as tilemap-path ("diagonal"
+# "blocked" "cost"), plus "max": leave out cells farther than that.
+# Returns {"dist" rows "next" rows "diagonal" bool}, rows shaped like the
+# grid (nil where the goal can't be reached); read it with flow-step and
+# flow-dist.
+defn tilemap-flow:
+  (grid goal passable): tilemap-flow(grid goal passable {})
+  (grid goal passable opts):
+    goals =: if(sequential?(first(goal)) map(vec goal) [vec(goal)])
+    costs =: tilemap-impl-costs(grid passable get(opts "cost"))
+    found =: tilemap-impl-dijkstra(costs goals get(opts "blocked" []) get(opts "diagonal" false) get(opts "max"))
+    h =: costs.2
+    dist =: found.0
+    nexts =: found.1
+    =>: hash-map("dist" path-impl-rows(grid h dist identity) "next" path-impl-rows(grid h nexts \(when(_ tilemap-impl-cell(_ h)))) "diagonal" boolean(get(opts "diagonal" false)))
+
+# The next cell from cell toward the flow field's goal (the cell itself at
+# a goal), or nil when the goal can't be reached from there. With blocked
+# (a list of cells, such as where other chasers are), a blocked next cell is
+# swapped for the best open neighbour that is still closer to the goal, or
+# the cell itself (wait) when there is none.
+defn flow-step:
+  (flow cell): get-in(flow ["next" second(cell) first(cell)])
+  (flow cell blocked):
+    c =: vec(cell)
+    n =: flow-step(flow c)
+    taken =: set(map(vec blocked))
+    cond:
+      nil?(n): nil
+      (n == c) || not(contains?(taken n)): n
+      else: path-impl-flow-detour(flow c taken)
+
+# The flow field's cost from cell to its goal, or nil when unreachable.
+defn flow-dist(flow cell): get-in(flow ["dist" second(cell) first(cell)])
+
+# ---- grids and graphs without a tilemap
+
+# A* over a w x h grid of cells [cx cy] (0 to w-1, 0 to h-1). passable? is
+# a function of the cell (nil: every cell). Options as tilemap-path, except
+# "cost" is a function of the cell. Returns the cells from `from` to `to`,
+# or nil.
+defn grid-path:
+  (w h passable? from to): grid-path(w h passable? from to {})
+  (w h passable? from to opts):
+    cost =: get(opts "cost")
+    cv =:
+      fn([u] (let [c [(quot u h) (rem u h)]]
+        (when (or (nil? passable?) (passable? c)) (if cost (let [k (cost c)] (when k k)) 1))))
+    tilemap-impl-astar: vector(cv w h) vec(from) vec(to) get(opts "blocked" []) get(opts "diagonal" false) get(opts "max" 10000)
+
+# A* over a waypoint graph {node {"at" [x y] "to" [node ...]}}: links go
+# one way (list a node in both "to"s for a two-way link) and cost the
+# straight distance between the two "at"s. Nodes can be strings or numbers.
+# Returns the nodes from `from` to `to`, both included, or nil.
+defn graph-path(graph from to):
+  when contains?(graph from) && contains?(graph to):
+    path-impl-graph: graph from to
+
+# ---- following
+
+# Move pos ([x y]) along path (a list of [x y] points) at speed (units per
+# second) for dt seconds. Reached points are dropped and leftover movement
+# carries on to the next one. Returns [pos path]; the path is empty once
+# the last point is reached.
+defn path-follow(pos path speed dt):
+  =>: (loop [p (vec pos) pts (seq path) left (* speed dt)]
+    (if (empty? pts)
+      [p []]
+      (let [t (first pts) dx (- (t 0) (p 0)) dy (- (t 1) (p 1))
+            d (clojure::math/sqrt (+ (* dx dx) (* dy dy)))]
+        (if (<= d left)
+          (recur (vec t) (next pts) (- left d))
+          [[(+ (p 0) (* dx (/ left d))) (+ (p 1) (* dy (/ left d)))] (vec pts)]))))
+
+# ---- scene glue
+
+# A path over a spawned scene file's tilemap layer named layer-name, as
+# world points (see tilemap-path-points), using the layer's "size" and its
+# "x" / "y" as the origin. Options: "solid" (tile values that block: a
+# value, list, map, set or function; default none, so every cell is
+# passable), "cost" (a map or function of the tile value, as tilemap-path),
+# "avoid" tag (cells under entities with that tag are blocked, except the
+# goal), and tilemap-path-points' "diagonal" "smooth" "blocked" "max".
+# Throws when no spawned file has that layer.
+defn scene-path:
+  (s layer-name from-xy to-xy): scene-path(s layer-name from-xy to-xy {})
+  (s layer-name from-xy to-xy opts):
+    layer =: scene-path-layer(s layer-name)
+    size =: get(layer "size")
+    o =: vector(get(layer "x" 0) get(layer "y" 0))
+    solid =: get(opts "solid")
+    passable =: if(nil?(solid) path-impl-any complement(tilemap-impl-pred(solid)))
+    tag =: get(opts "avoid")
+    avoid =:
+      when tag:
+        keep: partial(path-impl-entity-cell size o) scene-find(s tag)
+    blocked =: concat(get(opts "blocked" []) avoid)
+    opts2 =: assoc(dissoc(opts "solid" "avoid") "origin" o "blocked" blocked)
+    tilemap-path-points: get(layer "grid") from-xy to-xy size passable opts2
+
+# The spawned tilemap layer named layer-name (with its "grid", "size" and
+# "draw", see scene-tilemaps), from the first spawned file that has one.
+defn scene-path-layer(s layer-name):
+  files =: scene-impl-files(s)
+  found =: first(filter(\(get(_ "tilemap") == layer-name) mapcat(scene-tilemaps files)))
+  when-not found:
+    throw: ex-info(str("scene-path" ":" " no spawned tilemap layer named " pr-str(layer-name)) {})
+  =>: found
+
+#---------------------------------------------------------------- internals
+
+defn path-impl-any(v): true
+
+# v (a vector by cell index, see tilemap-impl-costs) as rows shaped like
+# grid, each value through f.
+defn path-impl-rows(grid h v f):
+  vec: map-indexed(fn([cy row] vec(map(fn([cx] f(nth(v ((cx * h) + cy)))) range(count(row))))) grid)
+
+defn path-impl-entity-cell(size o e):
+  p =: get(e "pos")
+  when p:
+    world-to-cell: first(p) second(p) size o
+
+# The cells a straight line between the centres of a and b passes through,
+# in order. Where it passes exactly through a corner, both cells beside it
+# are included too (so a clear line never cuts a closed corner).
+defn path-impl-line(a b):
+  =>: (let [dx (- (b 0) (a 0)) dy (- (b 1) (a 1)) nx (abs dx) ny (abs dy)
+            sx (if (neg? dx) -1 1) sy (if (neg? dy) -1 1)]
+    (loop [x (a 0) y (a 1) ix 0 iy 0 out [[(a 0) (a 1)]]]
+      (if (and (>= ix nx) (>= iy ny))
+        out
+        (let [d (- (* (+ 1 (* 2 ix)) ny) (* (+ 1 (* 2 iy)) nx))]
+          (cond
+            (zero? d) (recur (+ x sx) (+ y sy) (inc ix) (inc iy) (conj out [(+ x sx) y] [x (+ y sy)] [(+ x sx) (+ y sy)]))
+            (neg? d) (recur (+ x sx) y (inc ix) iy (conj out [(+ x sx) y]))
+            :else (recur x (+ y sy) ix (inc iy) (conj out [x (+ y sy)])))))))
+
+# String pulling: from each kept cell, skip ahead to the farthest cell the
+# line to which is clear and no costlier than the path it replaces.
+defn path-impl-smooth(cells open? cost):
+  cs =: vec(cells)
+  n =: count(cs)
+  costof =:
+    fn(c):
+      if cost: cost(c) 1
+  clear? =:
+    fn(i j):
+      limit =: reduce(max map(costof subvec(cs (i + 1) (j + 1))))
+      line =: path-impl-line(nth(cs i) nth(cs j))
+      and: every?(open? line) every?(\(costof(_) <= limit) rest(line))
+  =>: (loop [i 0 out [(cs 0)]]
+    (if (>= i (dec n))
+      out
+      (let [j (loop [j (inc i)] (if (and (< (inc j) n) (clear? i (inc j))) (recur (inc j)) j))]
+        (recur j (conj out (cs j))))))
+
+# The open neighbour of c (not in taken) that is closest to the goal and
+# closer than c, or c itself.
+defn path-impl-flow-detour(flow c taken):
+  here =: flow-dist(flow c)
+  x y =: c
+  ok? =:
+    fn(v):
+      flow-dist(flow v) && not(contains?(taken v))
+  straight =: vector([x (y - 1)] [(x + 1) y] [x (y + 1)] [(x - 1) y])
+  corners =:
+    when get(flow "diagonal"):
+      (for [[dx dy] [[1 -1] [1 1] [-1 1] [-1 -1]]
+            :when (and (flow-dist flow [(+ x dx) (+ y dy)]) (flow-dist flow [(+ x dx) y]) (flow-dist flow [x (+ y dy)]))]
+        [(+ x dx) (+ y dy)])
+  near =: filter(\(ok?(_) && (flow-dist(flow _) < here)) concat(straight corners))
+  best =: first(sort-by(\(vector(flow-dist(flow _) _.0 _.1)) near))
+  or: best c
+
+defn path-impl-at(graph n): get(get(graph n) "at")
+
+defn path-impl-span(a b):
+  dx =: a.0 - b.0
+  dy =: a.1 - b.1
+  clojure::math/sqrt: (dx * dx) + (dy * dy)
+
+defn path-impl-graph(graph from to):
+  goal =: path-impl-at(graph to)
+  h =:
+    fn(n):
+      path-impl-span: path-impl-at(graph n) goal
+  =>: (loop [open [[(h from) 0 from]] g {from 0} came {} n 1]
+    (if (empty? open)
+      nil
+      (let [top (nth open 0) open (tilemap-impl-pop open) cur (top 2) gc (get g cur)]
+        (cond
+          (== cur to) (tilemap-impl-trace came to)
+          (> (- (top 0) (h cur)) (+ gc 0.000001)) (recur open g came n)
+          :else
+          (let [at (path-impl-at graph cur)
+                links (map-indexed (fn [i v] [v (+ gc (path-impl-span at (path-impl-at graph v))) (+ n i)])
+                                   (filter (partial contains? graph) (get (get graph cur) "to" [])))
+                better (filter (fn [[v gv _]] (< gv (get g v 1000000000))) links)]
+            (recur
+              (reduce (fn [o [v gv i]] (tilemap-impl-push o [(+ gv (h v)) i v])) open better)
+              (reduce (fn [m [v gv _]] (assoc m v gv)) g better)
+              (reduce (fn [m [v _ _]] (assoc m v cur)) came better)
+              (+ n (count links))))))))

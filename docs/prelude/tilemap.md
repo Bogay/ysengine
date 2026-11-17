@@ -1,10 +1,12 @@
-# tilemap (`src/prelude/65-tilemap.ys`)
+# tilemap (`src/prelude/65-tilemap.ys`, `src/prelude/67-path.ys`)
 
 Tile grids: read them from text, look up and change cells, convert between
 world pixels and cells, collide a moving rect with solid tiles, and find
-paths with A*. Draw a grid with the `tilemap` draw command (see the README),
-which `tilemap-view` builds for you. For edge and corner tiles picked from a
-cell's neighbours (autotiling), see [terrain](terrain.md).
+paths with A* (with costs per tile), flow fields for many chasers, paths
+on any grid or waypoint graph, and move along a path. Draw a grid with the
+`tilemap` draw command (see the README), which `tilemap-view` builds for you.
+For edge and corner tiles picked from a cell's neighbours (autotiling), see
+[terrain](terrain.md).
 
 A **grid** is a vector of rows, each a vector of tile values. A tile value can
 be anything: a character like `"#"`, a sheet index, a region name. A **cell**
@@ -14,6 +16,12 @@ size of a tile in world pixels: a number, or `[w h]`.
 Arguments named `solid` or `passable` say which tile values count. They can be
 a function of the tile value (`\(_ != "#")`), a list of values (`["#" "~"]`),
 a set or map, or one value (`"#"`).
+
+World positions assume the grid's top-left corner is at world `(0, 0)`. When
+it isn't (a scene tilemap layer drawn at `x` / `y`), pass an **origin** as the
+optional last argument of `world-to-cell`, `cell-to-world`, `cell-center`,
+`tilemap-hit?` and `tilemap-move`: either `[x y]` or an options map holding
+`"origin" [x y]`. Calls without it work as before.
 
 ## Grids
 
@@ -44,18 +52,24 @@ defn init(env):
 
 ## Cells and world positions
 
-- `world-to-cell(x y size)`: the cell containing a point (floors, so negative
-  positions land in negative cells).
-- `cell-to-world(cx cy size)`: a cell's top-left corner, as `[x y]`.
-- `cell-center(cx cy size)`: a cell's center.
+- `world-to-cell(x y size [origin])`: the cell containing a point (floors, so
+  negative positions land in negative cells).
+- `cell-to-world(cx cy size [origin])`: a cell's top-left corner, as `[x y]`.
+- `cell-center(cx cy size [origin])`: a cell's center.
+
+```yaml
+# A layer drawn at x 100, y 40 with 16 px cells.
+world-to-cell(130 50 16 [100 40])          # [1 0]
+cell-center(1 0 16 {"origin" [100 40]})    # [124 48]
+```
 
 ## Collision
 
 - `tile-solid?(grid cx cy solid)`: is the cell solid? Cells outside the grid
   are solid, so nothing leaves the map.
-- `tilemap-hit?(rect grid size solid)`: does a rect (`x` `y` `w` `h`) overlap a
+- `tilemap-hit?(rect grid size solid [origin])`: does a rect (`x` `y` `w` `h`) overlap a
   solid tile? Edges that only touch don't count, like `hit?`.
-- `tilemap-move(rect dx dy grid size solid)`: move a rect by `dx`, then by `dy`,
+- `tilemap-move(rect dx dy grid size solid [origin])`: move a rect by `dx`, then by `dy`,
   stopping flush against solid tiles. Returns the rect with its new `x` and
   `y`, plus `hit-x` and `hit-y`: true when that axis was blocked. Other keys
   are kept, so you can pass a whole entity. Moving one axis at a time is what
@@ -82,15 +96,140 @@ defn step-player(p dt grid):
   - `"blocked" [[cx cy] ...]`: cells to avoid, such as other monsters. The
     goal itself is never blocked, so a monster can path to the player.
   - `"max" n`: give up (return `nil`) after searching `n` cells (default 10000).
+  - `"cost"`: what stepping into a cell costs, so mud can cost 3. A map from
+    tile values to costs (values not in it cost 1), or a function of the tile
+    value. A `nil` or `false` cost makes the cell impassable, so water can be
+    shut off from data: `{"mud" 3 "water" nil}`. A diagonal step costs √2
+    times the cell's cost. Keep costs at 1 or more: the search assumes no
+    step is cheaper than 1, and may miss the cheapest path otherwise.
+  - `"origin"` is ignored (cells have none), so one options map can go to
+    both `tilemap-path` and `tilemap-path-points`.
 
 Paths are deterministic: the same grid and cells give the same path every
-time, which record/replay needs.
+time, which record/replay needs. Costs are plain sums, so the desktop and the
+browser agree too.
 
 ```yaml
-# A monster takes one step toward the player.
-path =: tilemap-path(s.map [m.x m.y] [s.px s.py] \(_ != "#") {"blocked" other-monsters})
+# A monster takes one step toward the player, avoiding mud when it can.
+path =: tilemap-path(s.map [m.x m.y] [s.px s.py] \(_ != "#") {"blocked" other-monsters "cost" {"~" 3}})
 next =: if((count(path) > 1) second(path) [m.x m.y])
 ```
+
+### Paths in world points
+
+- `tilemap-path-points(grid from-xy to-xy size passable [opts])`: the path
+  between two world points (`[x y]` each) as the world centres of its cells,
+  from the start cell to the goal cell, or `nil`. Options are
+  `tilemap-path`'s plus `"origin" [x y]` and `"smooth" true`. Smoothing drops
+  the points that a straight line through clear cells can skip, so a monster
+  walks straight across a room instead of in steps. A smoothed line never
+  cuts a closed corner, and never crosses a cell that costs more than the
+  cells it replaces (so it doesn't take a short cut through mud).
+- `tilemap-line-clear?(grid a b passable [opts])`: is the straight line
+  between the centres of cells `a` and `b` clear? Every cell it passes
+  through must be passable (and not `"blocked"`); where it passes exactly
+  through a corner, both cells beside the corner must be. Handy for line of
+  sight.
+
+### Flow fields: many chasers, one search
+
+When many monsters chase one target, one A* search each adds up. A flow
+field searches once, outward from the goal, and then tells any cell which
+way to go.
+
+- `tilemap-flow(grid goal passable [opts])`: a Dijkstra map toward `goal` (a
+  cell, or a list of cells: the nearest one wins). Options as `tilemap-path`
+  (`"diagonal"`, `"cost"`, `"blocked"`) plus `"max"`: cells that would cost
+  more than that are left out (handy for "only chase when close"). Returns
+  `{"dist" rows "next" rows "diagonal" bool}`, rows shaped like the grid, `nil`
+  where the goal can't be reached. Keep it in the state and rebuild it when
+  the goal moves to another cell.
+- `flow-step(flow cell)`: the next cell from `cell` toward the goal on a
+  cheapest path (the cell itself at a goal), or `nil` when the goal can't be
+  reached from there. Ties break the same way every time.
+- `flow-step(flow cell blocked)`: the same, but when the next cell is in
+  `blocked` (other monsters, say) it picks the open neighbour closest to the
+  goal that is still closer than `cell`, or `cell` itself (wait a turn) if
+  there is none. Monsters then spread out instead of stacking.
+- `flow-dist(flow cell)`: the cost from `cell` to the goal, or `nil`.
+
+```yaml
+# Rebuild the field when the player changes cell; every ghost reads it.
+defn refresh-flow(s):
+  if s.flow-goal == s.player-cell:
+    then: s
+    else: merge(s hash-map("flow" tilemap-flow(s.map s.player-cell WALK {"cost" {"mud" 3}})
+                          "flow-goal" s.player-cell))
+
+defn ghost-next(s g others):
+  flow-step(s.flow g.cell others) || g.cell
+```
+
+### Paths without a tilemap
+
+- `grid-path(w h passable? from to [opts])`: A* over a `w` × `h` grid of
+  cells, where `passable?` is a function of the cell `[cx cy]` (or `nil` for
+  all open). Options as `tilemap-path`, except `"cost"` is a function of the
+  cell. Use it when the grid lives somewhere else (a board game, a set of
+  occupied cells).
+- `graph-path(graph from to)`: A* over waypoints,
+  `{node {"at" [x y] "to" [node ...]}}`. A link goes one way (list each node
+  in the other's `"to"` for a two-way link) and costs the straight distance
+  between the two `"at"`s. Returns the nodes from `from` to `to`, or `nil`
+  (also for an unknown node).
+
+```yaml
+ROADS =::
+  gate:   {at: [0, 0],    to: [square]}
+  square: {at: [100, 0],  to: [gate, inn, well]}
+  inn:    {at: [100, 80], to: [square]}
+  well:   {at: [200, 0],  to: [square]}
+
+route =: graph-path(ROADS "gate" "inn")   # ["gate" "square" "inn"]
+points =: map(\(get(get(ROADS _) "at")) route)
+```
+
+### Following a path
+
+- `path-follow(pos path speed dt)`: move `pos` (`[x y]`) along `path` (a list
+  of `[x y]` points) at `speed` per second for `dt` seconds. Points it
+  reaches are dropped and leftover movement carries on to the next one.
+  Returns `[pos path]`; the path is empty once the last point is reached.
+
+```yaml
+# Walk the monster along its smoothed path.
+pos path =: path-follow(m.pos m.path 80 in.dt)
+m =: assoc(m "pos" pos "path" path)
+```
+
+### Paths over a scene's tilemap layer
+
+- `scene-path(s layer-name from-xy to-xy [opts])`: the path (world points)
+  over a spawned scene file's tilemap layer, using the layer's cell `size`
+  and its `x` / `y` as the origin. Options: `"solid"` (tile values that block,
+  in any form `solid` takes; default none), `"cost"` (as `tilemap-path`),
+  `"avoid" tag` (cells under entities with that tag are blocked, except the
+  goal), plus `"diagonal"`, `"smooth"`, `"blocked"` and `"max"`. It throws when
+  no spawned file has a tilemap layer by that name.
+- `scene-path-layer(s layer-name)`: that layer (with `"grid"`, `"size"` and
+  `"draw"`, see [scene](scene.md)), when you want the grid for a flow field.
+
+```yaml
+# The cheapest way to the clicked spot, around walls and crates, through
+# mud only when it pays.
+scene-path(s "ground" hero-pos click-pos {"solid" "wall" "cost" {"mud" 3} "avoid" "crate" "smooth" true})
+```
+
+### How fast is it?
+
+Searches run in the game's YAMLScript, so big maps cost real time. On the
+desktop (libys 0.3.7, cloud container) a 64 × 64 maze where the path winds
+through about 3000 open cells takes about 0.2 s for one A* path from corner
+to corner and about 0.15 s for a whole flow field; a path across a few cells
+takes a millisecond or two. So: search when something changes (the target
+reaches a new cell), not every tick; share one flow field between chasers;
+and cap long searches with `"max"`. `src/game.rs` has a test that prints these
+numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 
 ## Drawing
 
@@ -108,6 +247,7 @@ defn view(s):
 ```
 
 `games/delve` uses this module for its levels and map, and `games/maze`
-shows wall sliding with `tilemap-move` and a ghost that chases with
-`tilemap-path`, on a grid read from a scene file's tilemap layer
-(`scene-tilemaps`, see [scene](scene.md)).
+shows wall sliding with `tilemap-move`, two ghosts that share one flow field
+(`tilemap-flow`) where mud costs 3, and a smoothed `scene-path` to the cell you
+click, on a grid read from a scene file's tilemap layer (`scene-tilemaps`, see
+[scene](scene.md)).

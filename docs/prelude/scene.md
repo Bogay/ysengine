@@ -184,7 +184,10 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   has the body.
 - **Tilemaps.** A cell is `legend[char]` (or the char without a legend entry;
   `null` is empty), so the grid is ready for `tile-at`, `tilemap-move` and
-  `tilemap-path` with the layer's `size` (they assume the layer's `x`/`y` are 0).
+  `tilemap-path` with the layer's `size`. For a layer drawn at `x`/`y`, pass
+  `[x y]` as the origin to `world-to-cell`, `cell-center` and `tilemap-move`,
+  or use `scene-path(s layer-name from to opts)`, which does it for you (see
+  [tilemap](tilemap.md#paths-over-a-scenes-tilemap-layer)).
 - **Camera.** A top-level `camera:` describes how the game's camera follows,
   stops at the level's edges and shakes; see [camera](camera.md#scene-camera).
   The scene helpers here ignore it.

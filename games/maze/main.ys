@@ -1,30 +1,36 @@
 !ys-0
 
-# MAZE: grab every gem before the ghost catches you.
+# MAZE: grab every gem before the ghosts catch you.
 #
-# Shows the tilemap prelude module and scene files: the level is
+# Shows the tilemap and path prelude modules and scene files: the level is
 # scenes/level.yaml, a tilemap layer (the ground, drawn as one `tilemap`
-# command of atlas region names) plus the player, the ghost and the gems
+# command of atlas region names) plus the player, the ghosts and the gems
 # as entities. Its grass is a terrain of tilesets/ground.yaml, so each grass
 # cell draws the edge or corner tile that fits its neighbours, while the
-# grid still says "grass". The player slides along walls with tilemap-move, and the
-# ghost chases with A* (tilemap-path). Paint the ground in the editor's
-# Tiles tool (`gay-engine edit games/maze`). The level is bigger than the
-# screen: the scene file's `camera:` follows the player inside the
-# tilemap's bounds (73-camera.ys), and shakes when the ghost catches you.
-# Arrow keys or WASD move. Click a cell to see the path to it. R restarts.
+# grid still says "grass". The player slides along walls with tilemap-move.
+# The ghosts share one flow field (tilemap-flow) toward the player, where
+# mud costs 3, so they go around it when they can; a ghost that does wade
+# through mud is 3 times slower there, and so are you (half speed). Paint
+# the ground in the editor's Tiles tool (`gay-engine edit games/maze`). The
+# level is bigger than the screen: the scene file's `camera:` follows the
+# player inside the tilemap's bounds (73-camera.ys), and shakes when a ghost
+# catches you.
+# Arrow keys or WASD move. Click a cell to see the cheapest path to it
+# (scene-path, smoothed). R restarts.
 
 T =: 32           # tile size on screen (px); the sheet's tiles are 16px
 W =: 20 * T       # the screen; the level is bigger
 H =: 15 * T
 HUD =: 32
-SPEED =: 150      # player speed (px/s)
-GHOST-STEP =: 0.3 # seconds the ghost takes per cell
+SPEED =: 150      # player speed (px/s), half of it in mud
+GHOST-STEP =: 0.3 # seconds a ghost takes per cell (times the cell's cost)
 SIZE =: 20        # player box (px)
 WALK =: \(_ != "wall")
+COST =:: {"mud": 3}
+GHOST-IDS =:: ["ghost", "ghost2"]
 
 defn config()::
-  title: Maze (tilemap + A*)
+  title: Maze (tilemap + flow field)
   width:: W
   height:: H
   tick-rate: 60
@@ -46,20 +52,24 @@ defn gems(s): scene-find(s "gem")
 
 # Start (or start over) from the level file. src is env, or a state that
 # kept "scenes", "prefabs" and "tilesets" (R and live edits).
-defn level(src):
+defn level(src): refresh-flow(level-state(src))
+
+defn level-state(src):
   s0 =: hash-map("scenes" get(src "scenes") "prefabs" get(src "prefabs") "tilesets" get(src "tilesets"))
   s =: first(engine-split(scene-spawn(s0 scene-file(s0 "level"))))
   start =: entity-cell(s "player" [1 1])
-  ghost =: entity-cell(s "ghost" [1 1])
   p =: cell-to-world(start.0 start.1 T)
+  ghosts =: vec(map(\(new-ghost(entity-cell(s _ [1 1]))) filter(partial(scene-entity s) GHOST-IDS)))
   s2 =: scene-camera-init(s "level" W H)
   merge s2::
     total:: count(gems(s))
     player:: hash-map("x" (p.0 + ((T - SIZE) / 2)) "y" (p.1 + ((T - SIZE) / 2)) "w" SIZE "h" SIZE)
-    ghost:: hash-map("cell" ghost "next" ghost "t" 0)
-    chase: []
+    ghosts:: ghosts
+    flow: null
     target: null
     mode: play
+
+defn new-ghost(c): hash-map("cell" c "next" c "t" 0)
 
 defn init(env): level(env)
 
@@ -74,12 +84,15 @@ defn update(s in):
   cond:
     in.pressed.r: level(s)
     s.mode != "play": scene-camera-step(s in)
-    else: scene-camera-step(check-end(ghost-step(collect(click(move(s in) in)) in.dt)) in)
+    else: scene-camera-step(check-end(ghosts-step(refresh-flow(collect(click(move(s in) in))) in.dt)) in)
+
+defn in-mud?(s): (tile-at(grid(s) player-cell(s).0 player-cell(s).1) == "mud")
 
 defn move(s in):
   k =: in.keys
-  dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * SPEED * in.dt
-  dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * SPEED * in.dt
+  v =: if(in-mud?(s) (SPEED / 2) SPEED) * in.dt
+  dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * v
+  dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * v
   p =: select-keys(tilemap-move(s.player dx dy grid(s) T "wall") ["x" "y" "w" "h"])
   # The player entity is what the camera follows.
   centre =: vector((p.x + (p.w / 2)) (p.y + (p.h / 2)))
@@ -102,35 +115,53 @@ defn collect(s):
   got =: filter(\(cell-of(get(_ "pos")) == here) gems(s))
   assoc s "entities": apply(dissoc s.entities map(\(get(_ "id")) got))
 
-# The ghost walks from cell to cell. Each time it reaches one, it runs A*
-# to the player's cell and takes the first step of that path.
-defn ghost-step(s dt):
-  g =: s.ghost
-  t =: g.t + (dt / GHOST-STEP)
-  if t < 1:
-    then: assoc-in(s ["ghost" "t"] t)
-    else:
-      path =: tilemap-path(grid(s) g.next player-cell(s) WALK)
-      next =: if((count(path) > 1) second(path) g.next)
-      merge s::
-        ghost:: hash-map("cell" g.next "next" next "t" (t - 1))
-        chase:: vec(path)
+# One flow field toward the player serves every ghost. It only changes
+# when the player reaches another cell (or the level changes).
+defn refresh-flow(s):
+  here =: player-cell(s)
+  if s.flow && (s.flow-goal == here):
+    then: s
+    else: merge(s hash-map("flow" tilemap-flow(grid(s) here WALK {"cost" COST}) "flow-goal" here))
 
-defn ghost-pos(s):
-  g =: s.ghost
+# Cost of stepping into a cell: 3 for mud, else 1.
+defn step-cost(s c): get(COST tile-at(grid(s) c.0 c.1) 1)
+
+# Each ghost walks from cell to cell. When it reaches one, it takes the
+# flow field's next step, around cells other ghosts hold or are heading to.
+defn ghosts-step(s dt):
+  reduce: partial(ghost-step dt) s range(count(s.ghosts))
+
+defn ghost-step(dt s i):
+  g =: nth(s.ghosts i)
+  t =: g.t + (dt / (GHOST-STEP * step-cost(s g.next)))
+  if t < 1:
+    then: assoc-in(s ["ghosts" i "t"] t)
+    else:
+      others =: mapcat(\(vector(_.cell _.next)) concat(subvec(s.ghosts 0 i) subvec(s.ghosts (i + 1))))
+      next =: flow-step(s.flow g.next others) || g.next
+      assoc-in: s vector("ghosts" i) hash-map("cell" g.next "next" next "t" (t - 1))
+
+defn ghost-pos(g):
   a =: cell-center(g.cell.0 g.cell.1 T)
   b =: cell-center(g.next.0 g.next.1 T)
   vector: lerp(a.0 b.0 min(g.t 1)) lerp(a.1 b.1 min(g.t 1))
 
-defn check-end(s):
-  p =: s.player
-  g =: ghost-pos(s)
+defn caught?(p g):
   dx =: (p.x + (p.w / 2)) - g.0
   dy =: (p.y + (p.h / 2)) - g.1
+  =>: ((dx * dx) + (dy * dy)) < (18 * 18)
+
+defn check-end(s):
   cond:
     empty?(gems(s)): assoc(s "mode" "won")
-    ((dx * dx) + (dy * dy)) < (18 * 18): scene-camera-shake(assoc(s "mode" "caught") 0.9)
+    some(\(caught?(s.player ghost-pos(_))) s.ghosts): scene-camera-shake(assoc(s "mode" "caught") 0.9)
     else: s
+
+# The cells a ghost will walk, following the flow field (for drawing).
+defn flow-walk(flow cell):
+  =>: (loop [c cell out [] i 0]
+    (let [n (flow-step flow c)]
+      (if (or (nil? n) (== n c) (> i 80)) out (recur n (conj out n) (inc i)))))
 
 #------------------------------------------------------------------------ view
 
@@ -142,22 +173,34 @@ defn world(s):
   concat:
     # The ground and the gems, from the scene file (ids for the editor).
     scene-draw(s)
-    path-view(s.chase "#ff6b8a55" 6)
-    path-view(target-path(s) "#5fd3ff88" 10)
-    ghost-view(s)
+    mapcat(\(path-view(flow-walk(s.flow _.next) "#ff6b8a55" 6)) s.ghosts)
+    line-view(target-path(s) "#5fd3ffaa")
+    mapcat(ghost-view s.ghosts)
     player-view(s)
 
+# The cheapest way from the player to the clicked cell over the "ground"
+# layer, as world points with the steps a straight line can skip dropped.
 defn target-path(s):
   when s.target:
-    tilemap-path(grid(s) player-cell(s) s.target WALK)
+    p =: s.player
+    to =: cell-center(s.target.0 s.target.1 T)
+    scene-path: s "ground" [(p.x + (p.w / 2)) (p.y + (p.h / 2))] to {"solid" "wall" "cost" COST "smooth" true}
 
 defn path-view(path color size):
   for c path:
     m =: cell-center(c.0 c.1 T)
     =>: hash-map("rect" vector((m.0 - (size / 2)) (m.1 - (size / 2)) size size) "color" color)
 
-defn ghost-view(s):
-  g =: ghost-pos(s)
+defn line-view(points color):
+  pairs =: map(vector points rest(points))
+  concat:
+    for ab pairs:
+      =>: hash-map("line" vector(ab.0.0 ab.0.1 ab.1.0 ab.1.1) "color" color "width" 3)
+    for q points:
+      =>: hash-map("circle" vector(q.0 q.1 5) "color" color)
+
+defn ghost-view(ghost):
+  g =: ghost-pos(ghost)
   vector:
     hash-map("circle" vector(g.0 g.1 13) "color" "#ff6b8a")
     hash-map("rect" vector((g.0 - 13) g.1 26 12) "color" "#ff6b8a")

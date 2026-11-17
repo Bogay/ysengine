@@ -3,10 +3,13 @@
 # string like "#", a sheet index, a region name). Cells are [cx cy] with
 # integer column and row, (0 0) at the top left. `size` is the tile size in
 # world pixels: a number or [w h]. Pixel positions are from the grid's top
-# left at world (0 0); for a scene layer drawn at "x" / "y", subtract those
-# first.
+# left at world (0 0), unless an `origin` [x y] says where that corner is
+# (a scene layer drawn at "x" / "y"): the functions that take world
+# positions accept it as an optional last argument, either [x y] or an
+# options map holding "origin".
 # `solid` and `passable` arguments say which tile values count: a function
 # of the tile value, a set or map, a list of values, or one value.
+# Weighted paths, flow fields, smoothing and following are in 67-path.ys.
 
 # Text to grid: one row per line, one tile per character. Blank lines are
 # dropped. With a legend map, each character becomes legend[ch] (characters
@@ -36,19 +39,30 @@ defn tilemap-find(grid want):
           :when (ok (nth (nth grid cy) cx))]
       [cx cy])
 
-# The cell containing world point (x, y).
-defn world-to-cell(x y size):
-  w h =: tilemap-impl-size(size)
-  vector: int(clojure::math/floor(x / w)) int(clojure::math/floor(y / h))
+# The cell containing world point (x, y). origin (optional): where the
+# grid's top-left corner is, [x y] or {"origin" [x y]}.
+defn world-to-cell:
+  (x y size): world-to-cell(x y size nil)
+  (x y size origin):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(origin)
+    vector: int(clojure::math/floor((x - ox) / w)) int(clojure::math/floor((y - oy) / h))
 
-# The world position of a cell's top-left corner, and of its center.
-defn cell-to-world(cx cy size):
-  w h =: tilemap-impl-size(size)
-  vector: (cx * w) (cy * h)
+# The world position of a cell's top-left corner, and of its center
+# (origin as for world-to-cell).
+defn cell-to-world:
+  (cx cy size): cell-to-world(cx cy size nil)
+  (cx cy size origin):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(origin)
+    vector: (ox + (cx * w)) (oy + (cy * h))
 
-defn cell-center(cx cy size):
-  w h =: tilemap-impl-size(size)
-  vector: ((cx + 0.5) * w) ((cy + 0.5) * h)
+defn cell-center:
+  (cx cy size): cell-center(cx cy size nil)
+  (cx cy size origin):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(origin)
+    vector: (ox + ((cx + 0.5) * w)) (oy + ((cy + 0.5) * h))
 
 # Is the cell solid? Cells outside the grid are solid, so nothing walks off.
 defn tile-solid?(grid cx cy solid):
@@ -57,26 +71,32 @@ defn tile-solid?(grid cx cy solid):
     else: true
 
 # Does rect r ({"x" "y" "w" "h"} in world pixels) overlap a solid tile?
-# Edges that only touch don't count, like hit?.
-defn tilemap-hit?(r grid size solid):
-  w h =: tilemap-impl-size(size)
-  c0 c1 r0 r1 =: tilemap-impl-span(r w h)
-  hits =:
-    (for [cy (range r0 (inc r1)) cx (range c0 (inc c1))
-          :when (tile-solid? grid cx cy solid)]
-      true)
-  =>: boolean(seq(hits))
+# Edges that only touch don't count, like hit?. origin as for world-to-cell.
+defn tilemap-hit?:
+  (r grid size solid): tilemap-hit?(r grid size solid nil)
+  (r grid size solid origin):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(origin)
+    c0 c1 r0 r1 =: tilemap-impl-span(r w h ox oy)
+    hits =:
+      (for [cy (range r0 (inc r1)) cx (range c0 (inc c1))
+            :when (tile-solid? grid cx cy solid)]
+        true)
+    =>: boolean(seq(hits))
 
 # Move rect r by (dx, dy), first along x and then along y, stopping flush
 # against solid tiles. Returns r with new "x" "y", plus "hit-x" and "hit-y"
 # (true when that axis was blocked, e.g. to stop falling on the ground).
 # r should start out of solid tiles. Long moves go a tile at a time, so
-# fast things don't pass through thin walls.
-defn tilemap-move(r dx dy grid size solid):
-  w h =: tilemap-impl-size(size)
-  mx =: tilemap-impl-axis(r "x" "w" w dx grid size solid)
-  my =: tilemap-impl-axis(mx "y" "h" h dy grid size solid)
-  =>: my
+# fast things don't pass through thin walls. origin as for world-to-cell.
+defn tilemap-move:
+  (r dx dy grid size solid): tilemap-move(r dx dy grid size solid nil)
+  (r dx dy grid size solid origin):
+    w h =: tilemap-impl-size(size)
+    o =: tilemap-impl-origin(origin)
+    mx =: tilemap-impl-axis(r "x" "w" w dx grid size solid o o.0)
+    my =: tilemap-impl-axis(mx "y" "h" h dy grid size solid o o.1)
+    =>: my
 
 # A* shortest path between cells `from` and `to` ([cx cy] each), through
 # cells whose tile is passable. Returns the cells from `from` to `to`, both
@@ -84,19 +104,19 @@ defn tilemap-move(r dx dy grid size solid):
 # (also when `to` is outside the grid or not passable).
 # Options: "diagonal" true allows diagonal steps (not across corners),
 # "blocked" is a list of cells to avoid (such as other monsters; `to` is
-# never treated as blocked), and "max" caps the cells searched (default 10000).
+# never treated as blocked), "max" caps the cells searched (default 10000),
+# and "cost" weighs cells: a function of the tile value or a map from tile
+# values to costs (values not in the map cost 1). Stepping into a cell costs
+# its cost (times sqrt 2 on a diagonal); a nil or false cost makes the cell
+# impassable. Keep costs at 1 or more, or paths may not be the cheapest.
+# "origin" is ignored here (cells have none); it lets the same options go
+# to tilemap-path-points.
 # Ties are broken the same way every time, so paths are deterministic.
 defn tilemap-path:
   (grid from to passable): tilemap-path(grid from to passable {})
   (grid from to passable opts):
-    ok =: tilemap-impl-pred(passable)
-    blocked =: set(map(vec get(opts "blocked" [])))
-    goal =: vec(to)
-    open? =:
-      fn(c):
-        tilemap-impl-inside?(grid c.0 c.1) && ok(tile-at(grid c.0 c.1)) &&
-          ((c == goal) || not(contains?(blocked c)))
-    tilemap-impl-astar: vec(from) goal open? get(opts "diagonal" false) get(opts "max" 10000)
+    costs =: tilemap-impl-costs(grid passable get(opts "cost"))
+    tilemap-impl-astar: costs vec(from) vec(to) get(opts "blocked" []) get(opts "diagonal" false) get(opts "max" 10000)
 
 # A draw command for a grid of sheet indices or region names. Options:
 # "sheet" (required), "tile" (source tile size in the sheet, needed for
@@ -118,6 +138,38 @@ defn tilemap-impl-row(legend line):
 defn tilemap-impl-size(size):
   if number?(size): vector(size size) vec(size)
 
+# origin: nil, [x y] or a map holding "origin" -> [x y].
+defn tilemap-impl-origin(o):
+  cond:
+    nil?(o): vector(0 0)
+    map?(o): vec(get(o "origin" [0 0]))
+    else: vec(o)
+
+# Tile cost spec (fn or map of tile value) -> fn of tile value, or nil for
+# "every cell costs 1".
+defn tilemap-impl-cost(c):
+  cond:
+    nil?(c): nil
+    map?(c): fn([v] (if (contains? c v) (get c v) 1))
+    else: c
+
+# fn of cell -> cost (nil/false: impassable), or nil when there are no costs.
+defn tilemap-impl-cell-cost(grid c):
+  f =: tilemap-impl-cost(c)
+  when f:
+    fn([c] (f (tile-at grid (c 0) (c 1))))
+
+# The open? test tilemap-path uses: inside, passable, not costed out, and
+# not blocked (except the goal, which may be nil).
+defn tilemap-impl-open(grid passable opts goal):
+  ok =: tilemap-impl-pred(passable)
+  blocked =: set(map(vec get(opts "blocked" [])))
+  cost =: tilemap-impl-cell-cost(grid get(opts "cost"))
+  fn(c):
+    tilemap-impl-inside?(grid c.0 c.1) && ok(tile-at(grid c.0 c.1)) &&
+      ((nil? cost) || cost(c)) &&
+      ((c == goal) || not(contains?(blocked c)))
+
 defn tilemap-impl-pred(p):
   cond:
     fn?(p) || set?(p) || map?(p): p
@@ -128,69 +180,186 @@ defn tilemap-impl-inside?(grid cx cy):
   (cy >= 0) && (cy < count(grid)) && (cx >= 0) && (cx < count(nth(grid cy)))
 
 # First and last column and row that rect r covers (touching edges excluded).
-defn tilemap-impl-span(r w h):
+defn tilemap-impl-span(r w h ox oy):
+  x =: r.x - ox
+  y =: r.y - oy
   vector:
-    int: clojure::math/floor(r.x / w)
-    int: clojure::math/ceil((r.x + r.w) / w) - 1
-    int: clojure::math/floor(r.y / h)
-    int: clojure::math/ceil((r.y + r.h) / h) - 1
+    int: clojure::math/floor(x / w)
+    int: clojure::math/ceil((x + r.w) / w) - 1
+    int: clojure::math/floor(y / h)
+    int: clojure::math/ceil((y + r.h) / h) - 1
 
 # Move r along one axis (k is "x" or "y", ks its size key "w" or "h", t the
-# tile size on that axis) in steps of at most one tile.
-defn tilemap-impl-axis(r k ks t d grid size solid):
+# tile size on that axis, o the origin and ok its value on that axis) in
+# steps of at most one tile.
+defn tilemap-impl-axis(r k ks t d grid size solid o ok):
   n =: max(1 int(clojure::math/ceil(abs(d) / t)))
   hit =: str("hit-" k)
   =>: (loop [r (assoc r hit false) i 0]
     (if (or (>= i n) (get r hit))
       r
-      (recur (tilemap-impl-step r k ks t (if (== n 1) d (/ (double d) n)) grid size solid) (inc i))))
+      (recur (tilemap-impl-step r k ks t (if (== n 1) d (/ (double d) n)) grid size solid o ok) (inc i))))
 
-defn tilemap-impl-step(r k ks t d grid size solid):
+defn tilemap-impl-step(r k ks t d grid size solid o ok):
   moved =: assoc(r k (get(r k) + d))
   cond:
     zero?(d): r
-    not(tilemap-hit?(moved grid size solid)): moved
+    not(tilemap-hit?(moved grid size solid o)): moved
     d > 0:
-      edge =: int(clojure::math/ceil((get(moved k) + get(r ks)) / t)) - 1
-      merge: moved {k ((edge * t) - get(r ks)) str("hit-" k) true}
+      edge =: int(clojure::math/ceil(((get(moved k) - ok) + get(r ks)) / t)) - 1
+      merge: moved {k ((ok + (edge * t)) - get(r ks)) str("hit-" k) true}
     else:
-      edge =: int(clojure::math/floor(get(moved k) / t)) + 1
-      merge: moved {k (edge * t) str("hit-" k) true}
+      edge =: int(clojure::math/floor((get(moved k) - ok) / t)) + 1
+      merge: moved {k (ok + (edge * t)) str("hit-" k) true}
 
-defn tilemap-impl-h(a b diagonal):
-  dx =: abs(a.0 - b.0)
-  dy =: abs(a.1 - b.1)
-  if diagonal:
-    then: (max(dx dy) + ((clojure::math/sqrt(2) - 1) * min(dx dy)))
-    else: (dx + dy)
+# The search works on cell indices cx * h + cy (h = rows), so sorting by
+# index sorts by [cx cy], and on cv: a function from an index to the cost
+# of stepping into that cell (nil: closed).
 
-defn tilemap-impl-steps(c open? diagonal):
-  x y =: c
-  straight =: filter(open? [[x (y - 1)] [(x + 1) y] [x (y + 1)] [(x - 1) y]])
-  corners =:
-    when diagonal:
-      (for [[dx dy] [[1 -1] [1 1] [-1 1] [-1 -1]]
-            :when (and (open? [(+ x dx) (+ y dy)]) (open? [(+ x dx) y]) (open? [x (+ y dy)]))]
-        [[(+ x dx) (+ y dy)] (clojure::math/sqrt 2)])
-  concat: map(\(vector(_ 1)) straight) corners
+# [cv w h] for a tile grid: the step cost of a cell is 1, or the "cost"
+# option's value; nil when the tile isn't passable, its cost is nil or
+# false, or the cell is past the end of a short row.
+defn tilemap-impl-costs(grid passable cost):
+  ok =: tilemap-impl-pred(passable)
+  f =: tilemap-impl-cost(cost)
+  h =: count(grid)
+  w =: tilemap-cols(grid)
+  cv =:
+    fn([u] (let [row (nth grid (rem u h)) cx (quot u h)]
+      (when (< cx (count row))
+        (let [v (nth row cx)]
+          (when (ok v) (if f (let [k (f v)] (when k k)) 1))))))
+  =>: vector(cv w h)
+
+# Neighbours of index u as [v length]: up, right, down, left, then the
+# diagonals when asked (only when both cells beside the corner are open).
+defn tilemap-impl-near(u w h open? diagonal):
+  x =: quot(u h)
+  y =: rem(u h)
+  =>: (let [up (and (> y 0) (open? (dec u))) rt (and (< x (dec w)) (open? (+ u h)))
+            dn (and (< y (dec h)) (open? (inc u))) lf (and (> x 0) (open? (- u h)))
+            r2 (clojure::math/sqrt 2)
+            a (if up [[(dec u) 1]] [])
+            b (if rt (conj a [(+ u h) 1]) a)
+            c (if dn (conj b [(inc u) 1]) b)
+            out (if lf (conj c [(- u h) 1]) c)]
+    (if diagonal
+      (let [d1 (if (and up rt (open? (+ u h -1))) (conj out [(+ u h -1) r2]) out)
+            d2 (if (and dn rt (open? (+ u h 1))) (conj d1 [(+ u h 1) r2]) d1)
+            d3 (if (and dn lf (open? (- u h -1))) (conj d2 [(- u h -1) r2]) d2)]
+        (if (and up lf (open? (- u h 1))) (conj d3 [(- u h 1) r2]) d3))
+      out))
+
+defn tilemap-impl-cell(u h): vector(quot(u h) rem(u h))
+
+defn tilemap-impl-index(c w h):
+  when (c.0 >= 0) && (c.1 >= 0) && (c.0 < w) && (c.1 < h):
+    (c.0 * h) + c.1
+
+defn tilemap-impl-trace-v(came c):
+  =>: (loop [c c out (list c)]
+    (if-let [p (nth came c)] (recur p (conj out p)) (vec out)))
 
 defn tilemap-impl-trace(came c):
   =>: (loop [c c out (list c)]
     (if-let [p (get came c)] (recur p (conj out p)) (vec out)))
 
-defn tilemap-impl-astar(start goal open? diagonal limit):
-  h0 =: tilemap-impl-h(start goal diagonal)
-  =>: (loop [open (sorted-set [h0 h0 (start 0) (start 1)]) g {start 0} came {} n 0]
-    (if (or (empty? open) (> n limit))
+# A binary min-heap in a vector, ordered by compare (entries are vectors
+# such as [f h index], all distinct). Glojure's sorted-set takes time in
+# proportion to its size for `first`, so searches use this instead.
+defn tilemap-impl-push(hp x):
+  =>: (loop [hp (conj hp x) i (count hp)]
+    (if (zero? i)
+      hp
+      (let [p (quot (dec i) 2) pv (nth hp p)]
+        (if (neg? (compare x pv)) (recur (assoc hp i pv p x) p) hp))))
+
+# The heap without its smallest entry (which is nth(hp 0)).
+defn tilemap-impl-pop(hp):
+  n =: count(hp) - 1
+  =>: (if (<= n 0)
+    []
+    (let [x (nth hp n)]
+      (loop [hp (assoc (pop hp) 0 x) i 0]
+        (let [l (inc (* 2 i)) r (inc l)
+              m (if (and (< l n) (neg? (compare (nth hp l) x))) l i)
+              m (if (and (< r n) (neg? (compare (nth hp r) (nth hp m)))) r m)]
+          (if (== m i) hp (recur (assoc hp i (nth hp m) m x) m))))))
+
+# A* from cell start to cell goal over [cv w h] (see tilemap-impl-costs),
+# avoiding the cells in blocked (a set of cells; never the goal). Returns
+# the cells, or nil.
+defn tilemap-impl-astar(costs start goal blocked diagonal limit):
+  cv w h =: costs
+  si =: tilemap-impl-index(start w h)
+  gi =: tilemap-impl-index(goal w h)
+  bl =: set(keep(\(tilemap-impl-index(_ w h)) blocked))
+  open? =:
+    if empty?(bl):
+      then: cv
+      else: fn([v] (and (cv v) (or (== v gi) (not (contains? bl v)))))
+  gx gy =: goal
+  k =: clojure::math/sqrt(2) - 1
+  hf =:
+    if diagonal:
+      then: fn([v] (let [dx (abs (- (quot v h) gx)) dy (abs (- (rem v h) gy))] (+ (max dx dy) (* k (min dx dy)))))
+      else: fn([v] (+ (abs (- (quot v h) gx)) (abs (- (rem v h) gy))))
+  cond:
+    start == goal: vector(vec(start))
+    nil?(si) || nil?(gi) || not(open?(gi)): nil
+    else: tilemap-impl-search(cv w h si gi open? hf diagonal limit)
+
+defn tilemap-impl-search(cv w h si gi open? hf diagonal limit):
+  h0 =: hf(si)
+  n =: w * h
+  =>: (loop [open [[h0 h0 si]] g (assoc (vec (repeat n nil)) si 0) came (vec (repeat n nil)) cnt 0]
+    (if (or (empty? open) (> cnt limit))
       nil
-      (let [top (first open) cur [(top 2) (top 3)] open (disj open top) gc (get g cur)]
+      (let [top (nth open 0) u (top 2) open (tilemap-impl-pop open) gc (g u)]
         (cond
-          (== cur goal) (tilemap-impl-trace came goal)
-          (> (- (top 0) (top 1)) (+ gc 0.000001)) (recur open g came n)
+          (== u gi) (mapv (fn [i] (tilemap-impl-cell i h)) (tilemap-impl-trace-v came gi))
+          (> (- (top 0) (top 1)) (+ gc 0.000001)) (recur open g came cnt)
           :else
-          (let [better (filter (fn [[c cost]] (< (+ gc cost) (get g c 1000000000))) (tilemap-impl-steps cur open? diagonal))]
-            (recur
-              (reduce (fn [o [c cost]] (let [hc (tilemap-impl-h c goal diagonal)] (conj o [(+ gc cost hc) hc (c 0) (c 1)]))) open better)
-              (reduce (fn [m [c cost]] (assoc m c (+ gc cost))) g better)
-              (reduce (fn [m [c _]] (assoc m c cur)) came better)
-              (inc n)))))))
+          (let [r (reduce
+                    (fn [acc [v len]]
+                      (let [gv (+ gc (* len (cv v))) old (nth (acc 1) v)]
+                        (if (and old (>= gv old))
+                          acc
+                          (let [hv (hf v)]
+                            [(tilemap-impl-push (acc 0) [(+ gv hv) hv v]) (assoc (acc 1) v gv) (assoc (acc 2) v u)]))))
+                    [open g came]
+                    (tilemap-impl-near u w h open? diagonal))]
+            (recur (r 0) (r 1) (r 2) (inc cnt)))))))
+
+# Dijkstra outward from the seed cells (cost 0) over [cv w h], stepping
+# backwards: a cell's distance is the cost of walking from it to the
+# nearest seed, and its next is the first cell of that walk. Cells farther
+# than maxd (when given) and the cells in blocked stay out. Returns
+# [dist next] as vectors by index.
+defn tilemap-impl-dijkstra(costs seeds blocked diagonal maxd):
+  cv w h =: costs
+  n =: w * h
+  ss =: vec(distinct(keep(\(tilemap-impl-index(_ w h)) seeds)))
+  bl =: set(keep(\(tilemap-impl-index(_ w h)) blocked))
+  open? =:
+    if empty?(bl):
+      then: cv
+      else: fn([v] (and (cv v) (not (contains? bl v))))
+  dist0 =: reduce(\(assoc(_1 _2 0)) vec(repeat(n nil)) ss)
+  next0 =: reduce(\(assoc(_1 _2 _2)) vec(repeat(n nil)) ss)
+  =>: (loop [open (vec (sort (map (fn [i] [0 i]) ss))) dist dist0 nxt next0]
+    (if (empty? open)
+      [dist nxt]
+      (let [top (nth open 0) open (tilemap-impl-pop open) d (top 0) u (top 1)]
+        (if (> d (dist u))
+          (recur open dist nxt)
+          (let [step (or (cv u) 1)
+                r (reduce
+                    (fn [acc [v len]]
+                      (let [dv (+ d (* len step)) old (nth (acc 1) v)]
+                        (if (or (and old (>= dv old)) (and maxd (> dv maxd)))
+                          acc
+                          [(tilemap-impl-push (acc 0) [dv v]) (assoc (acc 1) v dv) (assoc (acc 2) v u)])))
+                    [open dist nxt]
+                    (tilemap-impl-near u w h open? diagonal))]
+            (recur (r 0) (r 1) (r 2)))))))
