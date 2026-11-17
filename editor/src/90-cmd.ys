@@ -722,14 +722,28 @@ ED-CMDS =::
   scene-set:: vector(ed-cmd-scene-set "scene")
   preview-camera:: vector(ed-cmd-view "scene")
 
+# A plugin p adds commands by defining ed-p-cmds(), which returns a map
+# like ED-CMDS: {name [f need]}. A command that waits for several answers
+# keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
+# runs on each update until it replies and takes cmd-wait off.
+defn ed-plugin-cmds():
+  fns =: keep(\(ed-tool-fn(_ "cmds")) plugins())
+  =>: reduce(fn([m f] merge(m f())) hash-map() fns)
+
+defn ed-cmd-plugin-step(s in):
+  p =: get(get(s "cmd-wait") "plugin")
+  f =: p && ed-tool-fn(p "cmd-step")
+  if f: f(s in) vector(s [])
+
 defn ed-cmd-run(s c):
   name =: get(c "cmd")
-  h =: get(ED-CMDS name)
+  more =: ed-plugin-cmds()
+  h =: get(ED-CMDS name) || get(more name)
   id =: get(c "id")
   has =: \(boolean(ed-doc(s) && ed-entity(s.scene ed-doc(s) str(_))))
   cond:
     not(map?(c)): ed-cmd-fail(s {} "a command is a map with cmd")
-    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(keys(ED-CMDS))) ", shot)"))
+    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(concat(keys(ED-CMDS) keys(more)))) ", shot)"))
     get(s "cmd-wait"): ed-cmd-fail(s c "busy with the last command")
     (h.1 && nil?(s.hist)): ed-cmd-fail(s c "no scene is open")
     ((h.1 == "entity") && nil?(id)): ed-cmd-fail(s c str(name " needs id"))
@@ -741,8 +755,9 @@ defn ed-cmd-run(s c):
 # Returns [s effects].
 defn ed-cmd(s in):
   sl =: ed-cmd-slice-step(s in)
-  w0 =: ed-cmd-waited(sl.0 in)
-  w =: vector(w0.0 vec(concat(sl.1 w0.1)))
+  pl =: ed-cmd-plugin-step(sl.0 in)
+  w0 =: ed-cmd-waited(pl.0 in)
+  w =: vector(w0.0 vec(concat(sl.1 pl.1 w0.1)))
   c =: get(in "cmd")
   if c:
     then:

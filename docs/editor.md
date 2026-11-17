@@ -465,6 +465,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
+| `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see
@@ -622,3 +623,11 @@ A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools
 a folder `editor/plugins/t/` whose files define the hooks for `t`. It needs no
 entry in `ED-TOOLS`; the Tool menu lists it after the built-in tools
 (`ed-tools()`). `editor/plugins/ruler/` is the example.
+
+A plugin `p` can add [commands](#commands-for-agents-and-scripts) too:
+`ed-p-cmds()` returns a map like `ED-CMDS` (`90-cmd.ys`), `{name [f need]}`,
+where `f(s c)` returns `[s effects]` with a `cmd-reply` effect
+(`ed-cmd-ok`, `ed-cmd-fail`). A command that needs several rounds of file
+answers puts `{"plugin" p ...}` in `s.cmd-wait`; `ed-p-cmd-step(s in)` then
+runs on each update until it replies and takes `cmd-wait` off.
+`editor/plugins/ldtk-import/91-ldtk-cmd.ys` does this.

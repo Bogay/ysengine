@@ -1,0 +1,253 @@
+!ys-0
+
+# ---- ldtk-import: the editor commands (docs/ldtk.md) ----
+#   {cmd: ldtk-info, file: ldtk/world.ldtk}    levels, layers, entity and
+#                                              enum identifiers, unmapped ones
+#   {cmd: ldtk-import, file: ..., dry-run: true}
+#                                              write the scenes and tileset
+#                                              (dry-run: only list new,
+#                                              changed and unchanged files)
+#   {cmd: ldtk-init, file: ..., force: true}   a starter import.yaml next to
+#                                              the project, every identifier
+#                                              listed
+# The plugin adds them through ed-ldtk-import-cmds (90-cmd.ys). Each reads
+# over a few updates: the project, import.yaml and .import.yaml (the
+# importer's own record); then external levels and the tileset images; then
+# the files an import would replace. ed-ldtk-import-cmd-step collects the
+# answers. The file is numbered 91 to load after the commands it uses.
+#
+# .import.yaml keeps a hash of each file an import wrote, so the next one
+# says which of them were edited by hand since (the import replaces them).
+
+LDTK-HEADER =: "Generated from SOURCE by ldtk-import. Edit the level in LDtk and import\nagain; changes made here are replaced by the next import."
+
+defn ed-ldtk-import-cmds():
+  =>: hash-map("ldtk-info" vector(ldtk-cmd-begin nil) "ldtk-import" vector(ldtk-cmd-begin nil) "ldtk-init" vector(ldtk-cmd-begin nil))
+
+defn ldtk-import-path(file): ldtk-join(ldtk-dir(file) "import.yaml")
+defn ldtk-state-path(file): ldtk-join(ldtk-dir(file) ".import.yaml")
+
+#---------------------------------------------------------------- hashes
+
+# A text that is the same for the same data, whatever the map order, with
+# whole floats as ints (YAML reads 2.0 back as 2).
+defn ldtk-canon(x):
+  cond:
+    map?(x):
+      kvs =: sort-by(\(str(key(_))) seq(x))
+      =>: str("{" clojure::string/join(" " map(\(str(pr-str(str(key(_))) " " ldtk-canon(val(_)))) kvs)) "}")
+    sequential?(x): str("[" clojure::string/join(" " map(ldtk-canon x)) "]")
+    float?(x): str(ldtk-num(x))
+    else: pr-str(x)
+
+# 32-bit FNV-1a of the canonical text: the same on the desktop and in the
+# browser.
+defn ldtk-hash(x):
+  step =: fn([h c] bit-and((bit-xor(h int(c)) * 16777619) 4294967295))
+  =>: reduce(step 2166136261 ldtk-canon(x))
+
+#---------------------------------------------------------------- waiting
+
+defn ldtk-cmd-wait(s c stage fx data):
+  if empty?(fx):
+    then: ldtk-cmd-next(s c stage hash-map() data)
+    else:
+      w =: hash-map("plugin" "ldtk-import" "cmd" c "stage" stage "pending" mapv(\(get(_ "id")) fx) "got" hash-map() "data" data)
+      =>: vector(assoc(s "cmd-wait" w) fx)
+
+defn ed-ldtk-import-cmd-step(s in):
+  w =: get(s "cmd-wait")
+  add =: fn([g id] if(fs-answer(in id) assoc(g id fs-answer(in id)) g))
+  got =: reduce(add get(w "got") get(w "pending"))
+  left =: remove(\(contains?(got _)) get(w "pending"))
+  if seq(left):
+    then: vector(assoc-in(s ["cmd-wait" "got"] got) vector())
+    else: ldtk-cmd-next(dissoc(s "cmd-wait") get(w "cmd") get(w "stage") got get(w "data"))
+
+defn ldtk-cmd-next(s c stage got data):
+  cond:
+    (stage == "start"): ldtk-cmd-started(s c got)
+    (stage == "levels"): ldtk-cmd-read(s c got data)
+    (stage == "old"): ldtk-cmd-compared(s c got data)
+    (stage == "write"): ldtk-cmd-written(s c got data)
+    (stage == "init"): ldtk-cmd-inited(s c got data)
+    else: ed-cmd-fail(s c str("ldtk-import - unknown step " stage))
+
+# The answers whose id starts with prefix, by the rest of the id.
+defn ldtk-got(got prefix):
+  n =: count(prefix)
+  =>: into(hash-map() keep(\(when(clojure::string/starts-with?(key(_) prefix) vector(subs(key(_) n) val(_)))) got))
+
+#---------------------------------------------------------------- the steps
+
+defn ldtk-cmd-begin(s c):
+  file =: get(c "file")
+  cond:
+    not(string?(file)): ed-cmd-fail(s c str(get(c "cmd") " needs file, the LDtk project (such as ldtk/world.ldtk)"))
+    not(clojure::string/ends-with?(clojure::string/lower-case(file) ".ldtk")): ed-cmd-fail(s c str(file " is not an .ldtk project"))
+    else:
+      fx =: vector(fs-read("ldtk:project" file "json") fs-read("ldtk:import" ldtk-import-path(file) "yaml") fs-read("ldtk:state" ldtk-state-path(file) "yaml"))
+      =>: ldtk-cmd-wait(s c "start" fx hash-map())
+
+# The levels saved in .ldtkl files of their own: their externalRelPaths.
+defn ldtk-external(project):
+  lv =: mapcat(\(get(_ "levels")) ldtk-worlds(project))
+  =>: vec(distinct(keep(\(when(nil?(get(_ "layerInstances")) get(_ "externalRelPath"))) lv)))
+
+# The tileset images to look for in assets/.
+defn ldtk-images(project file):
+  dir =: ldtk-dir(file)
+  paths =: keep(\(when(get(_ "relPath") ldtk-join(dir get(_ "relPath")))) get-in(project ["defs" "tilesets"] []))
+  ok =: \(and(clojure::string/starts-with?(_ "assets/") clojure::string/ends-with?(clojure::string/lower-case(_) ".png")))
+  =>: vec(distinct(filter(ok paths)))
+
+defn ldtk-cmd-started(s c got):
+  file =: get(c "file")
+  pa =: get(got "ldtk:project")
+  ia =: get(got "ldtk:import")
+  sa =: get(got "ldtk:state")
+  project =: get(pa "data")
+  ierr =: get(ia "error")
+  cond:
+    get(pa "error"): ed-cmd-fail(s c get(pa "error"))
+    (ierr && not(ed-not-found?(ierr))): ed-cmd-fail(s c ierr)
+    not(map?(project) && contains?(project "defs")): ed-cmd-fail(s c str(file " is not an LDtk project"))
+    ldtk-version-error(project): ed-cmd-fail(s c ldtk-version-error(project))
+    else:
+      imp =: if(ierr nil get(ia "data"))
+      state =: if((get(sa "error") || not(map?(get(sa "data")))) hash-map() get(sa "data"))
+      data =: hash-map("project" project "import" imp "state" state)
+      if (get(c "cmd") == "ldtk-init"):
+        then: ldtk-cmd-init(s c data)
+        else:
+          dir =: ldtk-dir(file)
+          lfx =: map(\(fs-read(str("ldtk:level:" _) ldtk-join(dir _) "json")) ldtk-external(project))
+          ifx =: map(\(fs-read(str("ldtk:image:" _) _ "image")) ldtk-images(project file))
+          =>: ldtk-cmd-wait(s c "levels" vec(concat(lfx ifx)) data)
+
+defn ldtk-cmd-read(s c got data):
+  file =: get(c "file")
+  la =: ldtk-got(got "ldtk:level:")
+  bad =: keep(\(get(val(_) "error")) la)
+  levels =: into(hash-map() map(\(vector(key(_) get(val(_) "data"))) la))
+  images =: into(hash-map() map(\(vector(key(_) get(get(val(_) "data")  "size"))) ldtk-got(got "ldtk:image:")))
+  opts =: hash-map("source" file "import" get(data "import") "images" images)
+  project =: get(data "project")
+  cond:
+    seq(bad): ed-cmd-fail(s c clojure::string/join("; " bad))
+    (get(c "cmd") == "ldtk-info"):
+      m =: merge(ldtk-describe(project levels opts) hash-map("file" file "import-file" if(get(data "import") ldtk-import-path(file) nil)))
+      =>: ed-cmd-ok(s c m)
+    else:
+      r =: ldtk-convert(project levels opts)
+      if seq(get(r "errors")):
+        then: ed-cmd-fail(s c str("not imported - " clojure::string/join("; " get(r "errors"))))
+        else:
+          fx =: mapv(\(fs-read(str("ldtk:old:" _) _ "yaml")) sort(keys(get(r "files"))))
+          =>: ldtk-cmd-wait(s c "old" fx assoc(data "result" r))
+
+defn ldtk-status(old files p):
+  a =: get(old p)
+  err =: get(a "error")
+  cond:
+    (err && ed-not-found?(err)): "new"
+    err: "changed"
+    (ldtk-canon(get(a "data")) == ldtk-canon(get(files p))): "unchanged"
+    else: "changed"
+
+# New, changed and unchanged files, and the ones edited by hand since the
+# last import. Then write (or, for a dry run, only say).
+defn ldtk-cmd-compared(s c got data):
+  file =: get(c "file")
+  r =: get(data "result")
+  files =: get(r "files")
+  old =: ldtk-got(got "ldtk:old:")
+  stored =: get-in(data ["state" "imports" file "files"]) || hash-map()
+  status =: partial(ldtk-status old files)
+  paths =: sort(keys(files))
+  by =: group-by(status paths)
+  hand =: vec(filter(\(and(contains?(stored _) not(get(get(old _) "error")) (ldtk-hash(get(get(old _) "data")) != get(stored _)))) paths))
+  stale =: vec(sort(remove(\(contains?(files _)) keys(stored))))
+  warnings =:
+    vec:
+      concat:
+        get(r "warnings")
+        if(seq(hand) vector(str("edited by hand since the last import, and replaced by this one -- " clojure::string/join(", " hand))) [])
+        if(seq(stale) vector(str("imported before but not made any more (delete them if they are not needed) -- " clojure::string/join(", " stale))) [])
+  m =: hash-map("file" file "new" vec(get(by "new" [])) "changed" vec(get(by "changed" [])) "unchanged" vec(get(by "unchanged" [])) "hand-edited" hand "warnings" warnings)
+  if get(c "dry-run"):
+    then: ed-cmd-ok(s c assoc(m "dry-run" true))
+    else:
+      header =: clojure::string/replace(LDTK-HEADER "SOURCE" file)
+      todo =: vec(sort(concat(get(m "new") get(m "changed"))))
+      wfx =: mapv(\(fs-write-yaml(str("ldtk:write:" _) _ get(files _) header)) todo)
+      hashes =: into(hash-map() map(\(vector(_ ldtk-hash(get(files _)))) paths))
+      state =: assoc-in(get(data "state") ["imports" file] hash-map("files" hashes))
+      sfx =: fs-write-yaml("ldtk:write:state" ldtk-state-path(file) state "What ldtk-import wrote last, so it can tell files edited by hand.")
+      =>: ldtk-cmd-wait(s c "write" conj(wfx sfx) hash-map("reply" assoc(m "written" todo)))
+
+defn ldtk-cmd-written(s c got data):
+  errs =: keep(\(get(val(_) "error")) got)
+  m =: get(data "reply")
+  if seq(errs):
+    then: ed-cmd-fail(s c clojure::string/join("; " errs))
+    else:
+      r =: ed-cmd-ok(s c m)
+      =>: vector(r.0 vec(concat(r.1 ed-reread-fx(r.0 get(m "written")))))
+
+#---------------------------------------------------------------- ldtk-init
+
+LDTK-INIT-TOP =:: |
+  # ldtk-import settings for FILE (docs/ldtk.md). Import again after
+  # changing this file or the project:
+  #   gay-engine edit . --cmd '{cmd: ldtk-import, file: FILE}'
+
+  # Scene file names: {level}, or {world}-{level} for Multi-Worlds projects.
+  scenes: 'PATTERN'
+  # The tileset the importer writes (tilesets/TILESET.yaml).
+  tileset: TILESET
+  # Point fields as world points (cell centres), or cell for [cx, cy].
+  points: world
+
+  # Entities by LDtk identifier: {prefab: name} uses prefabs/name.yaml,
+  # {prefab: name, id: player} gives a fixed id, and skip leaves them out.
+  # {} keeps them with a placeholder rect look.
+
+LDTK-INIT-INT =:: |
+
+  # IntGrid layers, value by value: data for the tileset's tiles, such as
+  # {solid: true} or {cost: 3}. hidden: false draws a layer (its values as
+  # region names of the sheet); IntGrid layers are hidden by default.
+
+LDTK-EMPTY =: str(":" " {}\n")
+
+LDTK-YAML-WORDS =:: ['true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y', 'n', '~']
+
+# A key as YAML text: quoted unless it reads back as the same string.
+defn ldtk-key(k):
+  plain =: re-matches(/[A-Za-z_][A-Za-z0-9_-]*/ k) && not(some(\(_ == clojure::string/lower-case(k)) LDTK-YAML-WORDS))
+  if plain: k str("'" clojure::string/replace(k "'" "''") "'")
+
+defn ldtk-init-text(file info):
+  top =: clojure::string/replace(clojure::string/replace(LDTK-INIT-TOP "FILE" file) "TILESET" get(info "tileset"))
+  top =: clojure::string/replace(top "PATTERN" if(seq(get(info "worlds")) "{world}-{level}" "{level}"))
+  ents =: get(info "entities")
+  ent-text =: if(seq(ents) str("entities:\n" apply(str map(\(str("  " ldtk-key(_) LDTK-EMPTY)) ents))) str("entities" LDTK-EMPTY))
+  ints =: filter(\(get(_ "type") == "IntGrid") get(info "layers"))
+  layer =: \(str("  " ldtk-key(get(_ "name")) ":\n" apply(str map(fn([v] str("    " ldtk-key(v) LDTK-EMPTY)) get(_ "values")))))
+  int-text =: if(seq(ints) str(LDTK-INIT-INT "intgrid:\n" apply(str map(layer ints))) "")
+  =>: str(top ent-text int-text)
+
+defn ldtk-cmd-init(s c data):
+  file =: get(c "file")
+  path =: ldtk-import-path(file)
+  cond:
+    (get(data "import") && not(get(c "force"))): ed-cmd-fail(s c str(path " is there already - edit it, or pass force true to start it again"))
+    else:
+      info =: ldtk-describe(get(data "project") hash-map() hash-map("source" file))
+      fx =: vector(fs-write-text("ldtk:init" path ldtk-init-text(file info)))
+      =>: ldtk-cmd-wait(s c "init" fx hash-map("path" path))
+
+defn ldtk-cmd-inited(s c got data):
+  err =: get(get(got "ldtk:init") "error")
+  if err: ed-cmd-fail(s c err) ed-cmd-ok(s c hash-map("file" get(c "file") "written" vector(get(data "path"))))
