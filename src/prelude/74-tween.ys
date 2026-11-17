@@ -191,7 +191,7 @@ defn tween-impl-add(seg a b):
     (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b))): mapv(+ a b)
     (number?(a) && tl-impl-nums?(b)): mapv(\(a + _) b)
     (tl-impl-nums?(a) && number?(b)): mapv(\(_ + b) a)
-    else: throw(ex-info(str("tween of " pr-str(get(seg "at")) " has by -- true but " pr-str(a) " and " pr-str(b) " are not numbers") {}))
+    else: throw(ex-info(str("tween of " pr-str(get(seg "at")) " has \"by\" true but " pr-str(a) " and " pr-str(b) " are not numbers") {}))
 
 # The segment as a one-track timeline clip, from its captured start value.
 defn tween-impl-clip(seg):
