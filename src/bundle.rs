@@ -370,11 +370,12 @@ fn find_render_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/render/pkg")).find(|p| p.join("gay_render_web_bg.wasm").is_file())
 }
 
-/// web/physics/pkg (the built physics) in one of the [`search_dirs`].
+/// web/ysc/pkg (the built ysc runtime) in one of the [`search_dirs`].
 fn find_ysc_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/ysc/pkg")).find(|p| p.join("gay_ysc_web_bg.wasm").is_file())
 }
 
+/// web/physics/pkg (the built physics) in one of the [`search_dirs`].
 fn find_physics_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/physics/pkg")).find(|p| p.join("gay_physics_web_bg.wasm").is_file())
 }
