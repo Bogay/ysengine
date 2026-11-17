@@ -136,6 +136,10 @@ pub struct Hello {
     pub from: u64,
     /// The player's account, on a relay with accounts.
     pub account: Option<Account>,
+    /// The YS runtime the player's engine runs games on (`runtime_of`).
+    /// Players on different runtimes can't share a room: their states would
+    /// drift apart (the desync check would stop the game at once).
+    pub runtime: String,
 }
 
 /// Check a client's first message against the relay's protocol version and
@@ -169,7 +173,17 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         },
         from: n("from", 0),
         account,
+        runtime: runtime_of(hello),
     })
+}
+
+/// The YS runtime a client runs games on: "libys" (libys and ys.wasm, both
+/// Glojure) or "ysc <version>". Clients from before ysc don't say: libys.
+fn runtime_of(msg: &Value) -> String {
+    match msg.get("runtime").and_then(Value::as_str) {
+        Some(r) if !r.is_empty() => r.to_string(),
+        _ => "libys".to_string(),
+    }
 }
 
 //--------------------------------------------------------------------- lobby
@@ -180,6 +194,8 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
 pub struct List {
     pub game: String,
     pub account: Option<Account>,
+    /// The asker's YS runtime: only rooms on it are listed.
+    pub runtime: String,
 }
 
 /// Check a `list` message (the lobby asks which rooms are open) at `now`.
@@ -193,7 +209,7 @@ pub fn check_list(list: &Value, gate: &Gate, now: u64) -> Result<List, Value> {
         return Err(error(format!("this relay speaks protocol version {VERSION}; update the engine")));
     }
     let account = gate.check(list, now)?;
-    Ok(List { game: s("game"), account })
+    Ok(List { game: s("game"), account, runtime: runtime_of(list) })
 }
 
 /// The `rooms` answer to a `list`: the listed rooms (see `Room::listing`)
@@ -204,6 +220,7 @@ pub fn rooms_message(listed: impl IntoIterator<Item = Value>, list: &List) -> Va
     let mut rooms: Vec<Value> = listed
         .into_iter()
         .filter(|r| game.is_empty() || r.get("game").and_then(Value::as_str) == Some(game))
+        .filter(|r| r.get("runtime").and_then(Value::as_str).unwrap_or("libys") == list.runtime)
         .collect();
     let name = |r: &Value| r.get("room").and_then(Value::as_str).unwrap_or("").to_string();
     rooms.sort_by_key(name);
@@ -266,6 +283,8 @@ pub struct Room {
     /// A seat freed before the start forgets its account; after the start
     /// it remembers who played it.
     pub accounts: Vec<Option<Account>>,
+    /// The YS runtime of the player who opened it (see `Hello::runtime`).
+    pub runtime: String,
 }
 
 /// A player just sat down: their number, their `welcome`, and the `start`
@@ -308,6 +327,7 @@ impl Room {
             password: hello.password.clone(),
             seed: None,
             accounts: vec![],
+            runtime: hello.runtime.clone(),
         }
     }
 
@@ -336,6 +356,11 @@ impl Room {
         seed: impl FnOnce() -> u64,
         secret: impl FnOnce() -> String,
     ) -> Result<Seated, Value> {
+        // A player coming back on another runtime (say, restarted with
+        // another --runtime) can't take their seat back: they would desync.
+        if !hello.rejoin.is_empty() && self.runtime != hello.runtime {
+            return Err(self.other_runtime(name, hello));
+        }
         if self.started && !self.over() && self.game == hello.game {
             let claimed = |away: bool| {
                 (0..self.seats.len()).find(|&i| {
@@ -363,6 +388,9 @@ impl Room {
         }
         if self.game != hello.game {
             return Err(error(format!("room {name} is playing {:?}, not {:?}", self.game, hello.game)));
+        }
+        if self.runtime != hello.runtime {
+            return Err(self.other_runtime(name, hello));
         }
         if self.password != hello.password {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
@@ -394,6 +422,15 @@ impl Room {
             self.start_message()
         });
         Ok(Seated { me, welcome, start, rejoined: None })
+    }
+
+    /// The refusal for a player whose YS runtime is not the room's.
+    fn other_runtime(&self, name: &str, hello: &Hello) -> Value {
+        error(format!(
+            "room {name} plays on the {} YS runtime and your engine runs {}; everyone in a room \
+             needs the same one (desktop: --runtime, browser: ?runtime=)",
+            self.runtime, hello.runtime
+        ))
     }
 
     fn reclaim(&mut self, name: &str, me: usize, from: u64) -> Seated {
@@ -490,7 +527,7 @@ impl Room {
             return None;
         }
         let mut l = json!({"room": name, "game": self.game, "players": self.players, "seated": self.seated(),
-            "delay": self.delay, "locked": !self.password.is_empty()});
+            "delay": self.delay, "locked": !self.password.is_empty(), "runtime": self.runtime});
         // On a relay with accounts: who is waiting there.
         let names: Vec<Value> = (0..self.seats.len())
             .filter(|&i| self.seats[i].connected)
@@ -518,7 +555,8 @@ impl Room {
             .map(|s| json!({"connected": s.connected, "secret": s.secret, "away_until": s.away_until}))
             .collect();
         let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game, "started": self.started,
-            "seats": seats, "private": self.private, "password": self.password, "seed": self.seed});
+            "seats": seats, "private": self.private, "password": self.password, "seed": self.seed,
+            "runtime": self.runtime});
         if let Some(a) = self.accounts_json() {
             v["accounts"] = a;
         }
@@ -546,6 +584,8 @@ impl Room {
             private: v.get("private").and_then(Value::as_bool).unwrap_or(false),
             password: v.get("password").and_then(Value::as_str).unwrap_or("").to_string(),
             seed: v.get("seed").and_then(Value::as_u64),
+            // Rooms stored before ysc: libys.
+            runtime: v.get("runtime").and_then(Value::as_str).unwrap_or("libys").to_string(),
             // Nor do rooms on a relay without accounts.
             accounts: match v.get("accounts").and_then(Value::as_array) {
                 Some(a) => a.iter().map(Account::from_json).collect(),
@@ -691,18 +731,51 @@ mod tests {
             .unwrap()
     }
 
+    /// Players on different YS runtimes can't share a room, and the lobby
+    /// lists only rooms on the asker's runtime. A hello without one is
+    /// libys (engines from before ysc).
+    #[test]
+    fn rooms_keep_to_one_runtime() {
+        let on = |rt: Option<&str>| {
+            let mut h = json!({"type": "hello", "room": "r", "players": 3, "delay": 3, "game": "G", "version": VERSION});
+            if let Some(rt) = rt {
+                h["runtime"] = json!(rt);
+            }
+            check_hello(&h, &Gate::default(), 0).unwrap()
+        };
+        assert_eq!(on(None).runtime, "libys");
+        let mut room = Room::new(&on(Some("ysc 0.1.0")));
+        room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
+        let refused = room.seat("r", &on(None), || 1, secret).unwrap_err();
+        let msg = refused["message"].as_str().unwrap();
+        assert!(msg.contains("ysc 0.1.0") && msg.contains("libys") && msg.contains("--runtime"), "{msg}");
+        let third = room.seat("r", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
+        // Coming back on another runtime does not take the seat back.
+        let mut back = on(None);
+        back.rejoin = vec![third.welcome["rejoin"].as_str().unwrap().to_string()];
+        back.from = 10;
+        assert!(room.seat("r", &back, || 1, secret).unwrap_err()["message"].as_str().unwrap().contains("ysc 0.1.0"));
+        assert_eq!(Room::from_json(&room.to_json()).unwrap().runtime, "ysc 0.1.0");
+
+        let list = |rt: &str| check_list(&json!({"type": "list", "version": VERSION, "game": "G", "runtime": rt}), &Gate::default(), 0).unwrap();
+        let mut open = Room::new(&on(Some("ysc 0.1.0")));
+        open.seat("y", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
+        assert_eq!(rooms_message(open.listing("y"), &list("ysc 0.1.0"))["rooms"].as_array().unwrap().len(), 1);
+        assert_eq!(rooms_message(open.listing("y"), &list("libys"))["rooms"].as_array().unwrap().len(), 0);
+    }
+
     fn secret() -> String {
         "s".into()
     }
 
     fn all_of(game: &str) -> List {
-        List { game: game.into(), account: None }
+        List { game: game.into(), account: None, runtime: "libys".into() }
     }
 
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0 };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0, runtime: "libys".into() };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));
@@ -760,8 +833,8 @@ mod tests {
         let all = [open.listing("a"), locked.listing("b"), private.listing("c"), other.listing("d")];
         let listed = rooms_message(all.iter().rev().flatten().cloned(), &all_of("G"));
         assert_eq!(listed, json!({"type": "rooms", "rooms": [
-            {"room": "a", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": false},
-            {"room": "b", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": true},
+            {"room": "a", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": "libys"},
+            {"room": "b", "game": "G", "players": 2, "seated": 1, "delay": 3, "locked": true, "runtime": "libys"},
         ]}));
         assert_eq!(rooms_message(all.iter().flatten().cloned(), &all_of(""))["rooms"].as_array().unwrap().len(), 3);
 

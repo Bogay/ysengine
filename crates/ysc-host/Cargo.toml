@@ -11,4 +11,6 @@ publish = false
 [dependencies]
 ysc = { path = "../ysc", default-features = false }
 ys-front = { path = "../ys-front" }
-serde_json = "1"
+# float_roundtrip: every float parses to the double it was printed from (the
+# default is off by one bit for some), so desktop and browser states agree.
+serde_json = { version = "1", features = ["float_roundtrip"] }
