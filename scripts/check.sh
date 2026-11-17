@@ -69,6 +69,19 @@ if [ $have_libys = 0 ]; then
 fi
 step rust-tests cargo test --release
 
+# Crates with their own workspace (crates/*), such as the YS front end.
+crate_tests() {
+  local rc=0
+  for m in crates/*/Cargo.toml; do
+    echo "== $m"
+    cargo test --release --manifest-path "$m" || rc=1
+  done
+  return $rc
+}
+if ls crates/*/Cargo.toml >/dev/null 2>&1; then
+  step crate-tests crate_tests
+fi
+
 if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
