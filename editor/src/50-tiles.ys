@@ -401,12 +401,12 @@ defn ed-tiles-layer-panel(ui s layer b):
       else: ui
   pal =:
     cond:
-      seq(terrains): vector(x (y(3) + 124) w 170)
+      seq(terrains): vector(x (y(3) + 124) w 130)
       problem: vector(x y(4) w 216)
       else: vector(x y(3) w 250)
   ui =: ui-thumbs(ui "tiles-palette" pal items if((bi && not(erase)) vector(str(bi)) []) {"cell" 64})
-  ey =: pal.1 + pal.3 + 10
-  ui =: ui-label(ui "Size in cells" x (ey + 6) {"color" "#7a8197"})
+  # The grid's size in cells (the fields say W and H), then the edges.
+  ey =: (pal.1 + pal.3 + 10) - ROWH
   fw =: (w - 8) / 2
   fopts =: \(hash-map("step" 1 "min" 1 "max" ED-TILE-MAX "decimals" 0 "label" _))
   ui =: ui-number(ui "tiles-cols" vector(x (ey + ROWH) fw 28) ed-tile-cols(grid) fopts("W"))
@@ -478,11 +478,14 @@ defn ed-tiles-path-cache(s):
     else: if(contains?(st "path-key") ed-tool-set(s dissoc(st "path-key" "path-result")) s)
 
 # A shift-click on a cell: the start, or the goal when only the start is set.
+# A click on the cell picked last does nothing (the browser can deliver one
+# press to two updates, which must not make the start the goal too).
 defn ed-tiles-path-click(s cell):
   st =: ed-tiles-st(s)
   p =: get(st "path")
+  last =: get(p "to" get(p "from"))
   p2 =: if((get(p "from") && not(get(p "to"))) assoc(p "to" cell) hash-map("from" cell))
-  =>: ed-tiles-path-cache(ed-tool-set(s assoc(st "path" p2)))
+  =>: if((cell == last) s ed-tiles-path-cache(ed-tool-set(s assoc(st "path" p2))))
 
 # What the panel's widgets did, and the game's files the palette needs.
 defn ed-tiles-edits(s ui in lay):

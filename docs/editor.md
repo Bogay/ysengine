@@ -204,7 +204,7 @@ right panel becomes the tile panel:
   grid's own pixels from 0,0: a game that collides with a moved layer
   subtracts the layer's `x`/`y` first (or uses **+ left** / **+ top**,
   which keep `x`/`y` and move the entities instead).
-- **Size in cells**: the grid's width and height. Changing them adds or cuts
+- **W** / **H**: the grid's width and height in cells. Changing them adds or cuts
   columns at the right and rows at the bottom.
 - **The palette**: the layer's tiles, drawn from the game's own sheet. It
   lists the legend's entries (with their characters) and then the sheet's
