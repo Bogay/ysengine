@@ -1,0 +1,77 @@
+# Tests for the on-screen touch controls in 30-input.ys.
+# On the default 640 x 480 screen: jump is a circle at (570, 410) r 40, move a
+# stick at (90, 390) r 60, menu a rect from (10, 10), 80 x 30.
+
+touch-t-file =:: {"actions": {"jump": ["space"]}, "touch": {"jump": {"button": [-70, -70, 40], "anchor": "bottom-right", "label": "A", "action": "jump"}, "move": {"stick": [90, -90, 60], "anchor": "bottom-left", "actions": ["left", "right", "up", "down"]}, "menu": {"button": [10, 10, 80, 30], "label": "Menu"}}}
+touch-t-b =: input-file-binds(touch-t-file)
+defn touch-t-in(ts): hash-map("touches" vec(map(\(merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} _)) ts)))
+touch-t-tap-jump =: input-actions(touch-t-in([{"x" 570 "y" 410 "pressed" true}]) touch-t-b)
+touch-t-miss =: input-actions(touch-t-in([{"x" 300 "y" 200 "pressed" true}]) touch-t-b)
+touch-t-quick =: input-actions(touch-t-in([{"x" 575 "y" 405 "pressed" true "released" true}]) touch-t-b nil)
+# The stick: grab it at its centre, drag 30 px right (half way), then off
+# past its edge, then lift; with prev kept.
+touch-t-steps =:: [[{"x": 90, "y": 390, "pressed": true}], [{"x": 120, "y": 390}], [{"x": 300, "y": 390}], [{"x": 300, "y": 390, "released": true}], []]
+touch-t-run =: rest(reductions(fn([act ts] input-actions(touch-t-in(ts) touch-t-b act)) nil touch-t-steps))
+touch-t-s1 =: nth(touch-t-run 0)
+touch-t-s2 =: nth(touch-t-run 1)
+touch-t-s3 =: nth(touch-t-run 2)
+touch-t-s4 =: nth(touch-t-run 3)
+# A finger that slides onto the stick without starting there doesn't grab it
+# (with prev); one that slides off the jump button releases it.
+touch-t-slide =: input-actions(touch-t-in([{"x" 90 "y" 390}]) touch-t-b touch-t-miss)
+touch-t-jump2 =: input-actions(touch-t-in([{"x" 570 "y" 410}]) touch-t-b touch-t-tap-jump)
+touch-t-off =: input-actions(touch-t-in([{"x" 400 "y" 410}]) touch-t-b touch-t-jump2)
+# Two fingers: one on the stick, one on jump.
+touch-t-two =: input-actions(touch-t-in([{"id" 0 "x" 30 "y" 390 "pressed" true} {"id" 1 "x" 570 "y" 410 "pressed" true}]) touch-t-b nil)
+# A resizable game's input.screen moves the anchored controls.
+touch-t-wide =: input-actions(assoc(touch-t-in([{"x" 730 "y" 410 "pressed" true}]) "screen" {"width" 800 "height" 480}) touch-t-b)
+
+# The env's canvas size places the controls when input.screen is not there.
+touch-t-eb =: input-binds({"input" touch-t-file "width" 800 "height" 480})
+touch-t-env-wide =: input-actions(touch-t-in([{"x" 730 "y" 410 "pressed" true}]) touch-t-eb)
+# A rebind saved before the file had touch controls keeps the touch key.
+touch-t-old =: input-binds({"input" touch-t-file "saves" {"input" {"actions" {"jump" ["z"]}}}})
+
+=>: check(
+  expect("old rebind keeps the touch key" get(touch-t-old "jump") ["z" "touch-jump"])
+  expect("env size kept" get(touch-t-eb "touch-screen") [800 480])
+  expect("env size places controls" touch-t-env-wide.held {"jump" true})
+  expect("env size kept on a file edit" get(input-file-edited(touch-t-eb touch-t-file touch-t-file) "touch-screen") [800 480])
+  expect("env save diff skips touch" input-save-binds(touch-t-eb {"input" touch-t-file "width" 800 "height" 480}) {"save" nil "slot" "input"})
+  expect("touch kept in binds" get(touch-t-b "touch") get(touch-t-file "touch"))
+  expect("button action bound" get(touch-t-b "jump") ["space" "touch-jump"])
+  expect("stick actions bound" get(touch-t-b "up") ["up" "w" "pad-up" "pad-lstick-up" "touch-move-up"])
+  expect("touch is not an action" input-binds-conflicts(touch-t-b) {"space" ["confirm" "jump"]})
+  expect("unbind keeps touch" get(unbind-key(touch-t-b "space") "touch") get(touch-t-file "touch"))
+  expect("rebind list skips touch" contains?(set(map(first input-impl-pairs(touch-t-b))) "touch") false)
+  expect("save diff skips touch" input-save-binds(touch-t-b touch-t-file) {"save" nil "slot" "input"})
+  expect("tap jump held" touch-t-tap-jump.held {"jump" true})
+  expect("tap jump pressed" touch-t-tap-jump.pressed {"jump" true})
+  expect("tap jump strength" touch-t-tap-jump.strength {"jump" 1})
+  expect("action-pressed? sees touch" action-pressed?(touch-t-in([{"x" 570 "y" 410 "pressed" true}]) touch-t-b "jump") true)
+  expect("miss" touch-t-miss.held {})
+  expect("quick tap pressed and released" [touch-t-quick.pressed touch-t-quick.released touch-t-quick.held] [{"jump" true} {"jump" true} {}])
+  expect("stick grabbed" get-in(touch-t-s1 ["touch" "owners"]) {"move" 0})
+  expect("stick centre holds nothing" touch-t-s1.held {})
+  expect("stick right held" touch-t-s2.held {"right" true})
+  near("stick strength" touch-t-s2.strength {"right" 0.375})
+  expect("stick holds its own key" get-in(touch-t-s2 ["touch" "held"]) {"touch-move" true "touch-move-right" true})
+  near("stick axis" input-axis(touch-t-s2.strength "left" "right") 0.375)
+  expect("stick right pressed once" [touch-t-s2.pressed touch-t-s3.pressed] [{"right" true} {}])
+  expect("dragged off, still the stick's" touch-t-s3.held {"right" true})
+  near("dragged off, full right" get(touch-t-s3.strength "right") 1)
+  expect("lift releases" [touch-t-s4.held touch-t-s4.released] [{} {"right" true}])
+  expect("then nothing" nth(touch-t-run 4).released {})
+  expect("seen stays" get-in(nth(touch-t-run 4) ["touch" "seen"]) true)
+  expect("slide on doesn't grab" get-in(touch-t-slide ["touch" "owners"]) {})
+  expect("slide off releases" [touch-t-off.held touch-t-off.released] [{} {"jump" true}])
+  expect("two fingers" touch-t-two.held {"jump" true "left" true})
+  expect("rect button key" get-in(input-actions(touch-t-in([{"x" 20 "y" 20 "pressed" true}]) touch-t-b) ["touch" "held"]) {"touch-menu" true})
+  expect("screen moves controls" touch-t-wide.held {"jump" true})
+  expect("control at" [touch-control-at(touch-t-miss 570 410) touch-control-at(touch-t-miss 50 25) touch-control-at(touch-t-miss 300 200)] ["jump" "menu" nil])
+  expect("used" [touch-controls-used?(touch-t-tap-jump) touch-controls-used?(touch-t-miss)] [true false])
+  expect("no view before a touch" touch-controls-view(input-actions({} touch-t-b)) [])
+  expect("view after a touch" count(touch-controls-view(touch-t-miss)) 9)
+  expect("always shows" count(touch-controls-view(input-actions({} touch-t-b) {"always" true})) 9)
+  expect("view stick knob" get(last(touch-controls-view(touch-t-s2)) "circle") [120.0 390 27.0])
+  expect("no touch section, no touch" contains?(input-actions({} default-actions) "touch") false))

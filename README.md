@@ -309,7 +309,7 @@ format is an `entities` list (each with an `id`, an optional
 `layers`, `joints`, `camera` and `size`.
 
 `input.yaml` at the game's root holds its [input actions](docs/prelude/input.md#the-input-actions-file)
-(`format`, `deadzone`, `actions`) and reaches `init` as `env.input` (`{}` without one);
+(`format`, `deadzone`, `actions`, and on-screen [touch controls](docs/prelude/input.md#touch-controls) as `touch`) and reaches `init` as `env.input` (`{}` without one);
 `input-binds(env)` turns it, with the player's saved rebinds, into a binding map.
 
 A file may say which format it is written in with a top-level `format: 1`; a file
@@ -396,7 +396,9 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   a finger drags in the game instead of scrolling the page). Mouse UIs keep working: on
   the desktop the first finger down also moves the mouse and holds `mouse-left`; in the
   browser the browser's own emulation clicks the mouse on a tap. Hosted games get the
-  fingers over their canvas, in their own coordinates.
+  fingers over their canvas, in their own coordinates. On-screen buttons and sticks
+  (`touch-<name>` keys) come from `input.yaml`, see
+  [touch controls](docs/prelude/input.md#touch-controls).
 All of this is part of the input map, so `--record` writes it and `replay` and
 `shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
 repeat, typed text, paste, wheel turn or finger going down or up; with `wake: [mouse-move]`
@@ -728,7 +730,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
-- [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
+- [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), on-screen touch buttons and sticks (`touch-controls-view`, `touch-control-at`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)

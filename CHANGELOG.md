@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **On-screen touch controls:** `input.yaml` can place buttons (circles or rects) and
+  sticks with a `touch:` section, anchored to a corner or edge. Fingers on them hold
+  `touch-<name>` keys (a stick also `touch-<name>-left` ... with analog strength), which
+  bind like any key; a control's `action` / `actions` binds them for you.
+  `input-actions` reads `input.touches` for them and returns `"touch"`;
+  `touch-controls-view(act)` draws the controls once the screen has been touched, and
+  `touch-control-at` tells a game which control a click is on. `games/inputs` has a stick
+  and three buttons for phones.
 - **Scene camera in the editor:** with nothing selected the inspector shows a Scene
   section (the scene's `size` and its `camera:` fields, Add / Remove camera, Preview
   camera), **Camera** in the toolbar draws the camera's start view, drag zone and limits
