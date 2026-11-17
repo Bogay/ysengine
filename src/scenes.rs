@@ -25,7 +25,7 @@ use std::time::SystemTime;
 /// The folders, in the order they appear in env and in edits.
 pub const KINDS: [&str; 4] = ["scenes", "prefabs", "animations", "tilesets"];
 
-/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}}` as read from a
+/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...}}` as read from a
 /// game folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenes(pub Value);
