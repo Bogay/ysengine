@@ -147,7 +147,7 @@ The hash leaves out `net.me` (env.net, kept in the state as the net prelude
 module does), since that is meant to differ. Keep anything else that differs
 per machine out of the state. The hash is the runtime's `hash` of the state, which
 tells `2` from `2.0` and every last bit of a float. On libys it is Clojure's, the
-same in libys and the browser's ys.wasm. On ysc (`--runtime ysc`, `?runtime=ysc`) it
+same in libys and the browser's ys.wasm. On ysc (the default) it
 is ysc's own, the same on the desktop and in the browser (`web/ysc.test.mjs` and a
 Rust test pin the same number). The two runtimes hash differently, so players on
 different runtimes can't share a room: the relay turns away a player whose runtime

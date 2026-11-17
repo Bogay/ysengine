@@ -1107,13 +1107,13 @@ mod tests {
     /// The engine hands the prelude the metrics of games/typeset's font, and
     /// text-width agrees with the advances the renderer uses.
     #[test]
-    fn font_metrics_reach_text_width() {
+    fn font_metrics_reach_text_width_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        font_metrics_reach_text_width_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, font_metrics_reach_text_width_body);
     }
 
     #[test]
@@ -1155,13 +1155,13 @@ mod tests {
     /// `src/*.ys` load before main.ys in name order; errors name their file;
     /// editing one hot-reloads the game and keeps its state.
     #[test]
-    fn games_can_have_several_files() {
+    fn games_can_have_several_files_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        games_can_have_several_files_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, games_can_have_several_files_body);
     }
 
     #[test]
@@ -1211,13 +1211,13 @@ mod tests {
     /// file name; plugins() names them; errors name the plugin's file; adding
     /// a plugin hot-reloads the game.
     #[test]
-    fn plugins_load_with_the_game_files() {
+    fn plugins_load_with_the_game_files_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        plugins_load_with_the_game_files_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, plugins_load_with_the_game_files_body);
     }
 
     #[test]
@@ -1275,13 +1275,13 @@ mod tests {
     /// runs goes through scene-edited before update (src/driver.ys). A bad
     /// file pauses the game until it is fixed, and the fix still arrives.
     #[test]
-    fn scene_files_and_live_edits() {
+    fn scene_files_and_live_edits_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        scene_files_and_live_edits_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, scene_files_and_live_edits_body);
     }
 
     #[test]
@@ -1354,13 +1354,13 @@ mod tests {
     /// input.yaml reaches init as env.input ({} without one), and a change
     /// arrives as the "input" of input.scene-edit.
     #[test]
-    fn input_file_reaches_env_and_edits() {
+    fn input_file_reaches_env_and_edits_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        input_file_reaches_env_and_edits_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, input_file_reaches_env_and_edits_body);
     }
 
     #[test]
@@ -1407,13 +1407,13 @@ mod tests {
     /// editor and hosts would go with it): the call stops the game with an
     /// error, after a reload too, and the other System functions still work.
     #[test]
-    fn games_cannot_exit_the_engine() {
+    fn games_cannot_exit_the_engine_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        games_cannot_exit_the_engine_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, games_cannot_exit_the_engine_body);
     }
 
     #[test]
@@ -1532,13 +1532,13 @@ mod tests {
     /// libys is absent). libys shares definitions across runtimes, so a name
     /// a test file defines is still visible to the files after it.
     #[test]
-    fn prelude_tests() {
+    fn prelude_tests_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        run_prelude_tests();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, run_prelude_tests);
     }
 
     /// The prelude tests on ysc, the engine's own runtime (no libys needed).
@@ -1581,13 +1581,13 @@ mod tests {
     /// (about a minute, so it is not part of the default run).
     #[test]
     #[ignore = "slow timing log; run with --ignored --nocapture"]
-    fn path_timing() {
+    fn path_timing_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        path_timing_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, path_timing_body);
     }
 
     #[test]
@@ -1636,13 +1636,13 @@ bx-walk =: \(_ != "#")
 
     /// Save effects update the slots, and init sees slots and data files.
     #[test]
-    fn saves_and_data_reach_init() {
+    fn saves_and_data_reach_init_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        saves_and_data_reach_init_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, saves_and_data_reach_init_body);
     }
 
     #[test]
@@ -1668,13 +1668,13 @@ bx-walk =: \(_ != "#")
     /// A `tick-rate` effect changes the rate until the next init, through a
     /// hot reload; config `wake` turns on mouse-move updates.
     #[test]
-    fn tick_rate_effect_and_wake() {
+    fn tick_rate_effect_and_wake_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        tick_rate_effect_and_wake_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, tick_rate_effect_and_wake_body);
     }
 
     #[test]
@@ -1716,13 +1716,13 @@ bx-walk =: \(_ != "#")
     /// Pick effects stay with the game until the next input answers them,
     /// and the answer reaches update as input.picks.
     #[test]
-    fn picks_wait_for_the_next_input() {
+    fn picks_wait_for_the_next_input_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        picks_wait_for_the_next_input_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, picks_wait_for_the_next_input_body);
     }
 
     #[test]
@@ -1750,13 +1750,13 @@ bx-walk =: \(_ != "#")
     /// them in input.fs; a recorded answer is kept and the files are not
     /// touched again; read-only folders refuse writes.
     #[test]
-    fn fs_requests_are_answered_in_the_next_input() {
+    fn fs_requests_are_answered_in_the_next_input_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        fs_requests_are_answered_in_the_next_input_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, fs_requests_are_answered_in_the_next_input_body);
     }
 
     #[test]
@@ -1835,13 +1835,13 @@ bx-walk =: \(_ != "#")
     /// built, different for a last-bit float change or 2 vs 2.0, and the
     /// hashed state is kept for a while.
     #[test]
-    fn state_hashes_for_the_desync_check() {
+    fn state_hashes_for_the_desync_check_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        state_hashes_for_the_desync_check_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, state_hashes_for_the_desync_check_body);
     }
 
     #[test]
@@ -1877,13 +1877,13 @@ bx-walk =: \(_ != "#")
     /// The state stays in YS between ticks: state() fetches it once per
     /// tick, set_state() replaces it, and a failing update keeps the old one.
     #[test]
-    fn state_stays_in_ys() {
+    fn state_stays_in_ys_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        state_stays_in_ys_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, state_stays_in_ys_body);
     }
 
     #[test]
@@ -1911,13 +1911,13 @@ bx-walk =: \(_ != "#")
     /// Time travel keeps states inside YS: update() keeps each new state,
     /// restore() goes back to one, and forget_after() drops the later ones.
     #[test]
-    fn kept_states_for_time_travel() {
+    fn kept_states_for_time_travel_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        kept_states_for_time_travel_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, kept_states_for_time_travel_body);
     }
 
     #[test]
@@ -1952,13 +1952,13 @@ bx-walk =: \(_ != "#")
 
     /// Replays the Delve demo through libys (skipped when libys is absent).
     #[test]
-    fn delve_demo_replays_deterministically() {
+    fn delve_demo_replays_deterministically_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        delve_demo_replays_deterministically_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, delve_demo_replays_deterministically_body);
     }
 
     #[test]
@@ -1986,13 +1986,13 @@ bx-walk =: \(_ != "#")
     /// Physics (games/tumble): the same recording gives the same world
     /// twice, and time travel restores the world along with the state.
     #[test]
-    fn tumble_physics_replays_and_restores() {
+    fn tumble_physics_replays_and_restores_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        tumble_physics_replays_and_restores_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, tumble_physics_replays_and_restores_body);
     }
 
     #[test]
@@ -2044,13 +2044,13 @@ bx-walk =: \(_ != "#")
     /// Time travel: restoring an earlier state and feeding the same inputs
     /// again ends in the same state.
     #[test]
-    fn restore_then_replay_matches() {
+    fn restore_then_replay_matches_on_libys() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if crate::ys::Ys::open().is_err() {
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
-        restore_then_replay_matches_body();
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, restore_then_replay_matches_body);
     }
 
     #[test]

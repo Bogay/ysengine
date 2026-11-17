@@ -206,7 +206,7 @@ mod tests {
     fn the_cached_prelude_passes_the_prelude_tests() {
         use crate::game::{strip_header, PRELUDE, TEST_ASSERT};
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if Ys::open().is_err() {
+        if Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
             eprintln!("libys not found; skipping");
             return;
         }
@@ -214,7 +214,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let prelude = format!("!ys-0\n{PRELUDE}=>: nil\n");
         // The first load compiles and stores the file.
-        eval(&Ys::open().unwrap(), "prelude", &prelude, Some(&tmp)).unwrap();
+        eval(&Ys::open_runtime(crate::ys::Runtime::Libys).unwrap(), "prelude", &prelude, Some(&tmp)).unwrap();
         let files: Vec<_> = std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().path()).collect();
         assert_eq!(files.len(), 1, "{files:?}");
 
@@ -223,7 +223,7 @@ mod tests {
         tests.sort();
         let mut failures = Vec::new();
         for f in tests.iter().filter(|p| p.extension().is_some_and(|x| x == "ys")) {
-            let ys = Ys::open().unwrap();
+            let ys = Ys::open_runtime(crate::ys::Runtime::Libys).unwrap();
             let t = std::time::Instant::now();
             eval(&ys, "prelude", &prelude, Some(&tmp)).unwrap();
             // A cache hit: well under the ~3 s of a plain load.
@@ -239,14 +239,14 @@ mod tests {
 
         // A damaged file is dropped and compiled again.
         std::fs::write(&files[0], "(this is not").unwrap();
-        let ys = Ys::open().unwrap();
+        let ys = Ys::open_runtime(crate::ys::Runtime::Libys).unwrap();
         eval(&ys, "prelude", &prelude, Some(&tmp)).unwrap();
         assert_eq!(ys.eval("!ys-0\n=>: clamp(5 0 3)\n").unwrap(), serde_json::json!(3));
         assert_ne!(std::fs::read_to_string(&files[0]).unwrap(), "(this is not");
 
         // Broken code fails as the plain eval does, and stores nothing.
         let bad = "!ys-0\ndefn f(x: x\n=>: nil\n";
-        let ys = Ys::open().unwrap();
+        let ys = Ys::open_runtime(crate::ys::Runtime::Libys).unwrap();
         let plain = ys.eval(bad).unwrap_err().0;
         assert_eq!(eval(&ys, "bad", bad, Some(&tmp)).unwrap_err().0, plain);
         let late = "!ys-0\na =: 1\n=>: nil(2)\n";

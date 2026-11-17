@@ -185,8 +185,7 @@ pub struct Env {
     pub position_ids: RefCell<HashMap<PosKey, u32>>,
 }
 
-/// A call position's key in `Env::position_ids`: file index, line, column
-/// and the function's name.
+/// A call position's key in `Env::position_ids`: file, line, column and function.
 pub type PosKey = (u32, u32, u32, Rc<str>);
 
 impl Env {

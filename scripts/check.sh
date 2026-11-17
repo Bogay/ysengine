@@ -142,31 +142,27 @@ else
   fi
 fi
 
-if [ $have_libys = 0 ]; then
-  skip game-tests "no libys"
-elif [ ${#suites[@]} = 0 ]; then
+# On ysc, the default runtime.
+jobs=$(nproc 2>/dev/null || echo 2)
+# game_tests_on RUNTIME: every suite, side by side (they are independent processes).
+game_tests_on() {
+  printf '%s\n' "${suites[@]}" |
+    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime "$3" > "$2/test-$3-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$3-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs" "$1"
+}
+if [ ${#suites[@]} = 0 ]; then
   skip game-tests "no changed game has tests"
 else
-  # The suites are independent processes, so run them side by side.
-  jobs=$(nproc 2>/dev/null || echo 2)
-  game_tests() {
-    printf '%s\n' "${suites[@]}" |
-      xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" > "$2/test-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
-  }
   echo "game tests: ${suites[*]}"
-  step game-tests game_tests
+  step game-tests game_tests_on ysc
 fi
 
-# The same suites on ysc, the engine's own runtime (no libys needed).
-if [ ${#suites[@]} = 0 ]; then
-  skip game-tests-ysc "no changed game has tests"
+# The same suites on libys (`--runtime libys`, kept for one more release).
+if [ $have_libys = 0 ]; then
+  skip game-tests-libys "no libys"
+elif [ ${#suites[@]} = 0 ]; then
+  skip game-tests-libys "no changed game has tests"
 else
-  jobs=$(nproc 2>/dev/null || echo 2)
-  game_tests_ysc() {
-    printf '%s\n' "${suites[@]}" |
-      xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime ysc > "$2/test-ysc-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-ysc-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
-  }
-  step game-tests-ysc game_tests_ysc
+  step game-tests-libys game_tests_on libys
 fi
 
 # --- ysc vs libys on every game and test file (only with --full) ---------------
@@ -186,20 +182,11 @@ if [ $full = 1 ]; then
 fi
 
 # --- Browser e2e (only with --full) ----------------------------------------------
-# On ysc (web/ysc/pkg) first: it needs no ys.wasm.
+has_playwright() { NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; }
 if [ $full = 1 ]; then
   if [ ! -f web/ysc/pkg/gay_ysc_web_bg.wasm ]; then
-    skip web-e2e-ysc "no web/ysc/pkg (scripts/build-web-ysc.sh)"
-  elif ! NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
-    skip web-e2e-ysc "no Playwright"
-  else
-    step web-e2e-ysc env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs --runtime ysc
-  fi
-fi
-if [ $full = 1 ]; then
-  if [ ! -f web/ys.wasm.gz ]; then
-    skip web-e2e "no web/ys.wasm.gz (scripts/get-ys-wasm.sh)"
-  elif ! NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
+    skip web-e2e "no web/ysc/pkg (scripts/build-web.sh)"
+  elif ! has_playwright; then
     skip web-e2e "no Playwright"
   else
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
@@ -212,6 +199,14 @@ if [ $full = 1 ]; then
     else
       step net-physics env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200
     fi
+  fi
+  # The pages on ys.wasm (?runtime=libys, kept for one more release).
+  if [ ! -f web/ys.wasm.gz ]; then
+    skip web-e2e-libys "no web/ys.wasm.gz (scripts/build-web.sh --libys)"
+  elif ! has_playwright; then
+    skip web-e2e-libys "no Playwright"
+  else
+    step web-e2e-libys env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs --runtime libys
   fi
 fi
 

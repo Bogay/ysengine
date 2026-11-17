@@ -9,10 +9,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Breaking: ysc is the default runtime.** Games run on ysc, the engine's own YS runtime,
+  on the desktop and in the browser; no libys or ys.wasm is needed, and desktop bundles
+  and web exports no longer ship them. What can differ from libys: maps of more than 8
+  entries keep insertion order (so `scene-view` over many entities can draw in another
+  order), recursion stops at about 1,000 calls deep, there is no Java/Go interop, and a
+  tick that runs past 5 s stops. To keep a game on libys for now, pass `--runtime libys`
+  (`GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys`, with `scripts/build-web.sh
+  --libys`); a bundle made that way ships libys. libys is removed in the release after
+  this one. Online rooms only seat players on the same runtime.
 - **Faster ticks on ysc:** ticks call the game's driver directly instead of compiling a
   snippet each time (the fixed cost per tick drops from about 3.4 ms on libys to 0.02 ms),
   and the desktop engine uses the mimalloc allocator. The 1000-entity swarm probe ticks
-  in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh --runtime ysc` checks against
+  in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh` checks ysc against
   `perf/baseline-ysc.json`.
 - **Browser editor on a static host:** edit.html on a host without serve.py (the REPL
   artifact, `web/build-artifact.sh`) now loads the edited game's code too, so the game runs

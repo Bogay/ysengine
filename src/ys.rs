@@ -1,4 +1,6 @@
-//! Minimal binding to the stock `libys` shared library.
+//! The YS runtimes: ysc (the engine's own, crates/ysc, the default) and a
+//! minimal binding to the stock `libys` shared library (`--runtime libys`,
+//! kept for one release).
 //!
 //! libys exposes one function: `load_ys_to_json(thread, source) -> json`.
 //! The returned string is `malloc`ed by libys and freed here with libc `free`.
@@ -20,8 +22,8 @@ unsafe extern "C" {
 
 /// Which YS runtime runs games: libys (upstream YS, a GraalVM native
 /// library) or ysc (the engine's own, crates/ysc). `--runtime ysc|libys`
-/// on the command line, or `GAY_ENGINE_RUNTIME`, picks it; libys is the
-/// default for now (the YS compiler plan flips it in its last PR).
+/// on the command line, or `GAY_ENGINE_RUNTIME`, picks it; ysc is the
+/// default; libys stays for one more release, for games that need it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runtime {
     Libys,
@@ -45,7 +47,7 @@ pub fn runtime() -> Runtime {
     if let Some(r) = TEST_RUNTIME.with(|c| c.get()) {
         return r;
     }
-    std::env::var("GAY_ENGINE_RUNTIME").ok().and_then(|v| Runtime::parse(&v)).unwrap_or(Runtime::Libys)
+    std::env::var("GAY_ENGINE_RUNTIME").ok().and_then(|v| Runtime::parse(&v)).unwrap_or(Runtime::Ysc)
 }
 
 #[cfg(test)]
@@ -135,9 +137,10 @@ impl Ys {
     }
 
     /// Call a global function with JSON arguments; its value as JSON. On
-    /// ysc that skips the compiler and JSON text altogether. On libys it is
-    /// one small program, as the engine has always sent: the arguments go in
-    /// as a JSON string for `json/load` (see `game::tick_source`).
+    /// ysc that skips the compiler and JSON text altogether (and stops after
+    /// 5 s, as a step does). On libys it is one small program, as the engine
+    /// has always sent: the arguments go in as a JSON string for `json/load`
+    /// (see `game::tick_source`).
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         match &self.backend {
             Backend::Libys(l) => {

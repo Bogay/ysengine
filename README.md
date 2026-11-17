@@ -12,8 +12,8 @@ update(state input)  -> state   or   fx(state effect...)
 view(state)          -> [draw commands]
 ```
 
-Input, draw commands and effects cross the boundary as JSON, through the stock
-`libys` shared library. The state stays inside the YS runtime between ticks.
+YS runs on ysc, the engine's own YS runtime (built in; see [The ysc runtime](#the-ysc-runtime)).
+The state stays inside the YS runtime between ticks.
 
 ```
 ┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
@@ -27,7 +27,6 @@ Input, draw commands and effects cross the boundary as JSON, through the stock
 ## Quick start
 
 ```bash
-scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
 cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
@@ -116,22 +115,24 @@ An editor with hot reload, a REPL into the running game and a canvas. See `web/R
 ### Sharing a game
 
 ```bash
-gay-engine bundle games/pong --out pong.zip           # desktop: binary + libys + game
+gay-engine bundle games/pong --out pong.zip           # desktop: binary + game
 gay-engine bundle games/pong --web --out pong-web     # static web export
 ```
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
 
-- **Desktop**: the `gay-engine` binary, libys in `lib/` and the game in `game/` (without
-  `saves/`). Started with no arguments, the binary runs the `game/` next to it, so a
-  double-click plays it. It is for the platform you bundle on. `--libys FILE` picks the library.
-- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ys.wasm
-  (from `web/ys.wasm.gz`, or `--wasm FILE`), the prelude and driver this binary was built
-  with, and the game, with `data/*.json` joined into one `data.json`. Any static host
-  works, and Chrome and Edge 137+ need nothing else. Other browsers need the COOP/COEP
-  headers that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  Run `scripts/build-web.sh` first: it builds the wgpu renderer (`web/render/pkg`, for
-  shaders) and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
+- **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
+  in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
+  double-click plays it. It is for the platform you bundle on. With `--runtime libys` (or
+  `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
+- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ysc's wasm
+  build (`web/ysc/pkg`), the prelude and driver this binary was built with, and the game,
+  with `data/*.json` joined into one `data.json`. Any static host works, in current
+  browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
+  Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
+  that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
+  Run `scripts/build-web.sh` first: it builds ysc (`web/ysc/pkg`), the wgpu renderer
+  (`web/render/pkg`, for shaders) and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
   physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
   it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
   Without the renderer, other games draw with Canvas 2D.
@@ -788,28 +789,31 @@ engine-input =:: {"dt": 0.016, "pressed": {...}}
 =>: engine-tick(engine-input)        # update, keep the new state, return {view, fx}
 ```
 
-### The ysc runtime (`--runtime ysc`)
-
-The engine also has its own YS runtime, built in: `crates/ys-front` compiles YS to
-Clojure (a Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it. Pick it
-with `--runtime ysc` on any command (or `GAY_ENGINE_RUNTIME=ysc`); libys stays the
-default for now. No libys is needed for it. Every game gets its own instance, so a game
-an editor hosts can't see the editor's names. A pong tick takes about 0.2 ms instead of
-4.5 ms, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
-(maps keep insertion order at every size, about 1,000 calls of recursion, no host
-interop) is in `crates/ysc/README.md`. Runtime errors name the function they happened in
-and the line of its `defn`.
-
-```bash
-cargo run --release -- run games/pong --runtime ysc
-cargo run --release -- test games/maze --runtime ysc
-```
-
-So a tick costs about the same whatever the size of the state: about 5 ms with
+So a tick costs about the same whatever the size of the state: on libys, about 5 ms with
 Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
 program. A big `view` still costs time, since every draw command crosses as JSON.
 The engine reads the state back only when it needs it (`shot --state`).
 `docs/performance.md` has the measurements.
+
+### The ysc runtime
+
+The engine has its own YS runtime, built in: `crates/ys-front` compiles YS to Clojure (a
+Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it, on the desktop and,
+built to wasm, in the browser. Every game gets its own instance, so a game an editor
+hosts can't see the editor's names. A pong tick takes about 0.07 ms, against 6 ms on
+libys, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
+(maps keep insertion order at every size, about 1,000 calls of recursion, no host
+interop, a tick stops after 5 s) is in `crates/ysc/README.md`. Runtime errors name the
+function they happened in and the line of its `defn`.
+
+libys, the stock YAMLScript library, stays for one more release behind `--runtime libys`
+(or `GAY_ENGINE_RUNTIME=libys`; in the browser, `?runtime=libys`):
+
+```bash
+scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
+cargo run --release -- run games/pong --runtime libys
+```
+
 
 ## YAMLScript tips (things that bit me while writing the samples)
 

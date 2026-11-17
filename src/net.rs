@@ -1968,8 +1968,8 @@ mod tests {
         browser.list();
         settle(&mut browser, "a list", |s| s["rooms"].is_array());
         assert_eq!(browser.snapshot()["rooms"], json!([
-            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": "libys"},
-            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": "libys"},
+            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": crate::ys::runtime_id()},
+            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": crate::ys::runtime_id()},
         ]));
         let mut other_game = Lobby::new(&relay, &format!("Other {tag}"));
         other_game.list();

@@ -1399,6 +1399,12 @@ fn cli_args() -> std::vec::IntoIter<String> {
 
 fn main() -> Result<()> {
     take_runtime_flag()?;
+    // A bundle made for libys says so in its `runtime` file.
+    if std::env::var_os("GAY_ENGINE_RUNTIME").is_none()
+        && bundle::bundled_runtime() == Some(ys::Runtime::Libys)
+    {
+        unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", "libys") };
+    }
     if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
         println!("gay-engine {} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
         return Ok(());

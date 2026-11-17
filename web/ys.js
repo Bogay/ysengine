@@ -7,14 +7,15 @@ const BUF = 16 << 20;
 
 /**
  * Which YS runtime a page uses: `?runtime=ysc|libys` in its URL, else its
- * `<meta name="ysweb-runtime">`, else libys (ys.wasm) for now. `ysc` is the
- * engine's own runtime (web/ysc.js); the desktop's `--runtime` is the same
+ * `<meta name="ysweb-runtime">`, else ysc, the engine's own runtime
+ * (web/ysc.js). libys is ys.wasm (needs web/ys.wasm.gz: scripts/build-web.sh
+ * --libys), kept for one more release; the desktop's `--runtime` is the same
  * choice.
  */
 export function runtimeName(doc = globalThis.document) {
   const q = new URLSearchParams(globalThis.location?.search ?? '').get('runtime');
   const m = doc?.querySelector?.('meta[name="ysweb-runtime"]')?.content;
-  return q === 'ysc' || q === 'libys' ? q : m === 'ysc' ? 'ysc' : 'libys';
+  return q === 'ysc' || q === 'libys' ? q : m === 'libys' ? 'libys' : 'ysc';
 }
 
 /** A new runtime instance: `runtime` 'ysc' or 'libys' (default: runtimeName()).
