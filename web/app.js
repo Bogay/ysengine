@@ -66,7 +66,7 @@ const ABOUT = {
   sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
-  maze: 'Tilemaps: arrow keys move, walls stop you, the ghost chases with A*. Click a cell to see a path.',
+  maze: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
   timeline: 'Keyframe clips: a sliding platform fires bump events, a coin bobs and flashes, a sign steps through words. Space pops the box.',
