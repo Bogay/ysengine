@@ -28,3 +28,5 @@
 
 (defn front-oracle [src]
   (try (front-oracle* src) (catch Exception e (str "PARSE ERROR " (msg e)))))
+(defn compile-oracle [src]
+  (try (yamlscript.compiler/compile src) (catch Exception e (str "ERROR " (msg e)))))

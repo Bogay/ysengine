@@ -8,8 +8,11 @@ root). Parts of it are ports of other projects and stay under their licenses:
   parts ported from libyaml, the MIT License below. go-yaml's NOTICE file
   follows.
 
-- src/events.rs, src/compose.rs and src/resolve.rs are ports of YAMLScript
-  0.3.7's parser, composer and resolver (https://github.com/yaml/yamlscript),
+- src/events.rs, src/compose.rs, src/resolve.rs, src/build.rs,
+  src/reader.rs, src/refs.rs, src/transform.rs, src/construct.rs,
+  src/form.rs and src/compile.rs are ports of YAMLScript 0.3.7's parser,
+  composer, resolver, builder, reader, references, transformer,
+  constructor, AST, printer and compiler (https://github.com/yaml/yamlscript),
   under the MIT License (licenses/yamlscript-LICENSE.txt at the repository
   root):
 

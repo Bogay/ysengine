@@ -9,9 +9,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-const SYMW: &str = r"[a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*";
+pub const SYMW: &str = r"[a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*";
 
-fn ysym() -> String {
+pub fn ysym() -> String {
     format!(r"(?:{SYMW}[+?!]?|_)")
 }
 
@@ -20,11 +20,11 @@ fn fsym() -> String {
     format!(r"(?:(?:{nspc}|{SYMW})/{})", ysym())
 }
 
-fn whole(pattern: &str) -> Regex {
+pub fn whole(pattern: &str) -> Regex {
     Regex::new(&format!("^(?:{pattern})$")).unwrap()
 }
 
-fn find(pattern: &str) -> Regex {
+pub fn find(pattern: &str) -> Regex {
     Regex::new(pattern).unwrap()
 }
 
@@ -73,6 +73,9 @@ regexes! {
     /// A `:key` with a non-word character: a code key in data mode.
     COLON_CODE_KEY = whole(r":.*[^-0-9A-Za-z_].*");
     YAML_TAG = find(r"^tag:yaml.org,2002:");
+    /// Possessive quantifiers, which the printer drops for Glojure.
+    POSSESSIVE = find(r"([?*+])\+");
+    POSSESSIVE_BRACE = find(r"(\{[0-9]+(?:,[0-9]*)?\})\+");
 }
 
 /// Clojure's `str/blank?`.

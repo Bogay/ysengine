@@ -18,7 +18,7 @@ the texts must be equal, YAML syntax error messages included.
 
 Needs ./lib/libys.so.0.3.7 (scripts/get-libys.sh).
 """
-import argparse, ctypes, glob, json, os, subprocess, sys
+import argparse, ctypes, re, glob, json, os, subprocess, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,9 @@ class Libys:
 
     def front(self, src):
         return self.ev("!ys-0\n=>: !clj |2\n  (front-oracle %s)\n" % json.dumps(src))
+
+    def compile(self, src):
+        return self.ev("!ys-0\n=>: !clj |2\n  (compile-oracle %s)\n" % json.dumps(src))
 
 
 def repo_files():
@@ -111,10 +114,10 @@ def mutants(cases, n, seed):
     return out
 
 
-def rust_canon(paths):
+def rust_canon(paths, example="canon"):
     manifest = os.path.join(ROOT, "crates", "ys-front", "Cargo.toml")
-    subprocess.run(["cargo", "build", "-q", "--release", "--example", "canon", "--manifest-path", manifest], check=True)
-    exe = os.path.join(ROOT, "crates", "ys-front", "target", "release", "examples", "canon")
+    subprocess.run(["cargo", "build", "-q", "--release", "--example", example, "--manifest-path", manifest], check=True)
+    exe = os.path.join(ROOT, "crates", "ys-front", "target", "release", "examples", example)
     out, results = "", {}
     for i in range(0, len(paths), 200):
         out += subprocess.run([exe] + paths[i:i + 200], capture_output=True, text=True, check=True).stdout
@@ -124,8 +127,17 @@ def rust_canon(paths):
     return results
 
 
+GENSYM = re.compile(r"\b((?:container|value|condition|values)__)[0-9]+")
+
+
+def normalize(text):
+    """Number gensyms by first appearance: their counter is global upstream."""
+    seen = {}
+    return GENSYM.sub(lambda m: m.group(1) + str(seen.setdefault(m.group(0), len(seen))), text)
+
+
 def same(want, got):
-    return want == got
+    return normalize(want) == normalize(got)
 
 
 def main():
@@ -136,6 +148,8 @@ def main():
     ap.add_argument("--fuzz", type=int, default=0, metavar="N",
                     help="also N random mutants of the cases (YAML edge cases)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--compile", action="store_true",
+                    help="compare the Clojure text compile returns instead of the stages")
     ap.add_argument("-v", "--verbose", action="store_true", help="print each mismatch in full")
     args = ap.parse_args()
 
@@ -156,11 +170,12 @@ def main():
         paths.append(p)
 
     ys = Libys()
-    got = rust_canon(paths)
+    got = rust_canon(paths, "compile" if args.compile else "canon")
+    oracle = ys.compile if args.compile else ys.front
     bad, golden = [], []
     for (name, src), p in zip(cases, paths):
         try:
-            want = ys.front(src)
+            want = oracle(src)
         except Exception as e:  # libys itself failed on this input
             want = "ORACLE FAILED " + str(e)
         if name.startswith("upstream: ") or name.startswith("fuzz "):
