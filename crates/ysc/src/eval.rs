@@ -115,6 +115,9 @@ pub struct Arity {
     pub rest: bool,
     pub nslots: usize,
     pub self_slot: Option<u32>,
+    /// What a call of this arity costs of the stack budget (see
+    /// `STACK_BUDGET`): the deepest nesting of `body`'s expressions.
+    pub cost: u32,
     pub body: Expr,
 }
 
@@ -386,7 +389,7 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
                 }
             },
         },
-        Value::Kw(_) | Value::Str(_) | Value::Sym(_) if matches!(f, Value::Kw(_)) => {
+        Value::Kw(_) | Value::Sym(_) => {
             let m = args.first().cloned().unwrap_or(Value::Nil);
             let d = args.get(1).cloned().unwrap_or(Value::Nil);
             Ok(crate::core::get3(&m, f, d))
@@ -412,6 +415,52 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
     }
 }
 
+/// How deep calls may nest, in nested expression evaluations (each call
+/// costs `CALL_COST` plus its body's nesting). Past it a call throws a
+/// catchable "stack overflow" error instead of overflowing the native stack,
+/// which would abort the desktop process or crash the browser tab. The
+/// budget is the same on every target, so a game that goes too deep fails
+/// the same way, at the same call, on desktop and in the browser. The
+/// browser's native stack (about 1 MB in Chromium) is what bounds it: a
+/// simple non-tail recursion gets about 1,500 calls deep.
+pub const STACK_BUDGET: u32 = 7500;
+/// The budget each call takes beyond its body's nesting (the frames of
+/// `call`, `call_closure` and a native like `map` or `reduce` in between).
+const CALL_COST: u32 = 2;
+
+thread_local! {
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Resets the stack budget when a call returns, however it returns.
+struct DepthGuard(u32);
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(self.0));
+    }
+}
+
+/// The deepest nesting of evaluations in `e` (how much native stack running
+/// it can take, in eval frames).
+fn nesting(e: &Expr) -> u32 {
+    let max = |xs: &mut dyn Iterator<Item = &Expr>| xs.map(nesting).max().unwrap_or(0);
+    1 + match e {
+        Expr::Const(_) | Expr::Local(_) | Expr::Up(_) | Expr::Global(_) | Expr::MakeFn(..) => 0,
+        Expr::If(c, t, f) => nesting(c).max(nesting(t)).max(nesting(f)),
+        Expr::Do(es) | Expr::VecLit(es) | Expr::SetLit(es) => max(&mut es.iter()),
+        Expr::Let(bs, body) | Expr::Loop(bs, body) => {
+            max(&mut bs.iter().map(|(_, x)| x)).max(nesting(body))
+        }
+        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) => max(&mut args.iter()),
+        Expr::Call(f, args, _) => nesting(f).max(max(&mut args.iter())),
+        Expr::Def(_, x) | Expr::DefOnce(_, x) | Expr::Throw(x) => nesting(x),
+        Expr::Try(body, catch, finally) => nesting(body)
+            .max(catch.as_ref().map_or(0, |(_, h)| nesting(h)))
+            .max(finally.as_ref().map_or(0, |f| nesting(f))),
+        Expr::MapLit(kvs) => max(&mut kvs.iter().flat_map(|(k, v)| [k, v])),
+    }
+}
+
 fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     let n = args.len();
     let ar = c
@@ -426,6 +475,15 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
             c.proto.name
         ));
     };
+    let depth = DEPTH.with(|d| d.get());
+    if depth + ar.cost > STACK_BUDGET {
+        return err(format!(
+            "stack overflow: calls nested too deeply (in {})",
+            c.proto.name
+        ));
+    }
+    DEPTH.with(|d| d.set(depth + ar.cost));
+    let _restore = DepthGuard(depth);
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
     if ar.rest {
@@ -1077,6 +1135,7 @@ impl Compiler {
                 rest: is_rest,
                 nslots,
                 self_slot,
+                cost: CALL_COST + nesting(&body),
                 body,
             });
         }

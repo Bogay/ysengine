@@ -83,6 +83,14 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   through the prelude's `det-*` functions.
 - **`eval`, `read-string`, `load-string` and `defmacro`** work everywhere
   (decision D3).
+- **Deep recursion**: calls may nest about 1,000 to 1,500 deep (a fixed
+  budget, `eval::STACK_BUDGET`, the same on every target). Past it a call
+  throws a catchable "stack overflow" error. libys allows far deeper
+  recursion, but a tree-walking evaluator uses the native stack, and the
+  browser's (about 1 MB in Chromium) is what sets the budget. On the
+  desktop, run ysc on a thread with at least 8 MB of stack (the main
+  thread has that); `web/build.sh` links the wasm with a 16 MB shadow stack.
+  Use `loop`/`recur` for long iterations.
 - **Not supported**: host interop (`System/exit` compiles to a function that
   fails when called), protocols, records, types, multimethods, futures,
   agents, refs, dynamic `binding`, ratios and big numbers, and I/O.

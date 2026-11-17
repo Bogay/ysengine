@@ -4,5 +4,9 @@
 # 0.2.130 (scripts/build-web.sh installs both).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A 16 MB shadow stack (Rust's default is 1 MB): a call nesting as deep as
+# eval::STACK_BUDGET allows needs a few MB of it. Without it, deep recursion
+# overflows into memory below the stack and crashes the tab.
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=16777216"
 cargo build --release --quiet --lib --target wasm32-unknown-unknown --no-default-features --features web
 wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/ysc.wasm

@@ -1163,8 +1163,9 @@ pub fn install() {
     native!("sqrt", |a| Ok(Value::Float(flt(&a[0])?.sqrt())));
     native!("pow", |a| match (&a[0], &a[1]) {
         (Value::Int(x), Value::Int(y)) if *y >= 0 => {
-            let f = (*x as f64).powf(*y as f64);
-            Ok(if f <= i64::MAX as f64 {
+            // libm, not std's powf, so desktop and wasm agree.
+            let f = libm::pow(*x as f64, *y as f64);
+            Ok(if f < i64::MAX as f64 {
                 Value::Int(f as i64)
             } else {
                 Value::Float(f)

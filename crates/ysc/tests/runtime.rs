@@ -107,3 +107,33 @@ fn deep_recursion_trace_is_capped() {
     let e = rt.call("down", &[Value::Int(100)]).unwrap_err();
     assert!(e.at.len() <= 24 && e.more > 0, "{e}");
 }
+
+#[test]
+fn too_deep_recursion_is_a_catchable_error() {
+    // Run with the stack a game gets on the desktop (the main thread's
+    // 8 MB); test threads have 2 MB.
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            let mut rt = Runtime::new();
+            rt.load(
+                "(defn f [n] (if (= n 0) 0 (+ 1 (f (- n 1)))))
+                 (defn g [n] (if (= n 0) 0 (first (map (fn [x] (+ 1 (g x))) [(- n 1)]))))",
+            )
+            .unwrap();
+            assert_eq!(rt.call("f", &[Value::Int(500)]).unwrap(), Value::Int(500));
+            for name in ["f", "g"] {
+                let e = rt.call(name, &[Value::Int(1_000_000)]).unwrap_err();
+                assert!(e.message.starts_with("stack overflow"), "{e}");
+            }
+            let caught = rt
+                .load("(try (f 1000000) (catch Exception e :caught))")
+                .unwrap();
+            assert_eq!(caught, Value::kw("caught"));
+            // The budget is back to full after the error.
+            assert_eq!(rt.call("f", &[Value::Int(1000)]).unwrap(), Value::Int(1000));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

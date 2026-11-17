@@ -1,8 +1,8 @@
 //! Runtime values: the Clojure data types YS games use.
 //!
 //! Maps keep insertion order at every size (YS's `%` is an ordered map, and
-//! one order everywhere keeps desktop and browser identical). The spike uses
-//! copy-on-write `IndexMap`s; a real build wants a persistent ordered map.
+//! one order everywhere keeps desktop and browser identical); see map.rs.
+//! Sets keep insertion order too (an `IndexSet`).
 
 use indexmap::IndexSet;
 use std::cell::RefCell;
