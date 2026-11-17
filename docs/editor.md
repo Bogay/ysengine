@@ -221,7 +221,7 @@ right panel becomes the tile panel:
   grid's own pixels from 0,0: a game that collides with a moved layer
   subtracts the layer's `x`/`y` first (or uses **+ left** / **+ top**,
   which keep `x`/`y` and move the entities instead).
-- **Size in cells**: the grid's width and height. Changing them adds or cuts
+- **W** / **H**: the grid's width and height in cells. Changing them adds or cuts
   columns at the right and rows at the bottom.
 - **The palette**: the layer's tiles, drawn from the game's own sheet. It
   lists the legend's entries (with their characters) and then the sheet's
@@ -233,8 +233,23 @@ right panel becomes the tile panel:
   edge. At the top or the left, the scene's entities move along with the
   cells, so they stay on the same tiles.
 
+- **Path**: shift-click a cell to start a path and shift-click another for
+  its goal; the view draws the cheapest path between them (the same search
+  as `tilemap-path`, see [tilemap](prelude/tilemap.md#paths)) and the panel
+  says how many steps it takes and what it costs, or why there is none (a
+  solid end, or no way through). A third shift-click starts a new path.
+  **Diagonal** allows diagonal steps (cost √2 times the cell's cost, never
+  cutting a closed corner); **Clear** drops the path (and costs a `path`
+  command set). What blocks and what costs come from the layer's tileset (`tileset:`, see
+  [terrain](prelude/terrain.md), as edited): tiles with `solid: true` block
+  and tiles with a number `cost` cost that much, others 1. **Solid** lists
+  the values that block (`wall, water`), starting from the tileset's; edit
+  it for a layer without a tileset, or to try what-ifs. The path follows
+  edits to the layer as you paint.
+
 The view shows the layer's grid, the cell under the mouse with the brush on
-it, and the rectangle being dragged. `games/maze` is a scene to try it on.
+it, the rectangle being dragged and the path. `games/maze` is a scene to try
+it on: its tileset makes walls solid and mud cost 3, as the ghosts see them.
 
 #### Terrains
 
@@ -422,6 +437,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does. On a layer with a `tileset`, a terrain's name is a tile like any other |
+| `{cmd: path, layer: ground, from: [1, 1], to: [34, 22], diagonal: true}` | find the cheapest path between two cells of a tilemap layer, as the Tiles tool's Path does (`layer` optional with one layer). Replies `found`, `cells` (start to goal), `steps` and `cost`, or `found: false` and `why`, so a script can check that a level is solvable. `solid: [wall, water]` replaces the tileset's solid tiles, `cost: {mud: 1}` overrides its costs. The Tiles tool shows the path, so a `shot` after draws it |
 | `{cmd: tileset-get}` / `{cmd: tileset-get, tileset: t}` / `{cmd: tileset-get, layer: ground}` | the tilesets (`tilesets`) and the unsaved ones (`unsaved`); with `tileset`, that tileset as edited (`data`), its `terrains` and `problems` (what [`tileset-check`](prelude/terrain.md#functions) finds); with `layer`, that layer's tileset and its cells as drawn (`drawn`: the tile each cell resolves to), to check edges without a shot |
 | `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
 | `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
@@ -565,7 +581,7 @@ name order before `main.ys`:
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
-| `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
+| `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |

@@ -221,6 +221,33 @@ defn ed-cmd-paint(s c):
       grid =: ed-tile-rows(layer)
       =>: ed-cmd-ok(s c hash-map("layer" get(layer "tilemap") "x" get(layer "x" 0) "y" get(layer "y" 0) "cols" ed-tile-cols(grid) "rows" count(grid)))
 
+defn ed-cmd-cell?(c): sequential?(c) && (count(c) == 2) && every?(integer? c)
+
+# The cheapest path between two cells of a tilemap layer, as the Tiles
+# tool's Path preview finds it: {"layer" name or index (optional with one
+# layer), "from" [cx cy], "to" [cx cy], "diagonal" bool, "solid" a value or
+# a list (the values that block; default the layer's tileset's solid
+# tiles), "cost" {value cost} (over the tileset's costs)}. Replies "found",
+# "cells" (from start to goal), "steps" and "cost", or "why" there is none.
+# The Tiles tool shows the path, so a shot after draws it.
+defn ed-cmd-tile-path(s c):
+  ls =: ed-tile-layers(ed-doc(s))
+  hit =: ed-cmd-layer(s c)
+  solid =: get(c "solid")
+  cond:
+    empty?(ls): ed-cmd-fail(s c "the scene has no tilemap layer")
+    nil?(hit): ed-cmd-fail(s c ed-cmd-which-layer(s))
+    not(ed-cmd-cell?(get(c "from")) && ed-cmd-cell?(get(c "to"))): ed-cmd-fail(s c "path needs from and to, each [cx, cy] whole numbers")
+    (contains?(c "cost") && not(map?(get(c "cost")) && every?(number? vals(get(c "cost"))))): ed-cmd-fail(s c "cost is a map of tile value to a number")
+    else:
+      li =: first(keep-indexed(\(when((_2 == hit) _1)) ls))
+      s =: merge(s {"tool" "tiles" "drag" nil})
+      st =: assoc(ed-tiles-st(s) "layer" li "path" hash-map("from" vec(get(c "from")) "to" vec(get(c "to"))) "diagonal" boolean(get(c "diagonal")) "cost" into({} map(\(vector(str(key(_)) val(_))) get(c "cost" {}))))
+      st =: if(contains?(c "solid") assoc(st "solid" ed-tile-solid-text(if(sequential?(solid) solid if(nil?(solid) [] vector(solid))))) dissoc(st "solid"))
+      s =: ed-tiles-path-cache(ed-tool-set(s st))
+      r =: ed-tiles-path-now(s)
+      =>: ed-cmd-ok(s c merge(hash-map("layer" get(second(hit) "tilemap")) r))
+
 # ---- tilesets (tilesets/<name>.yaml, 50-terrain.ys)
 #
 # tileset-set edits a tileset as a draft: the game in the view draws with it
@@ -681,6 +708,7 @@ ED-CMDS =::
   anim-revert:: vector(ed-cmd-anim-revert nil)
   anim-rename:: vector(ed-cmd-anim-rename nil)
   anim-scrub:: vector(ed-cmd-anim-scrub nil)
+  path:: vector(ed-cmd-tile-path "scene")
   input-get:: vector(ed-cmd-input-get nil)
   bind:: vector(ed-cmd-bind nil)
   unbind:: vector(ed-cmd-unbind nil)

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor path preview:** in the Tiles tool, shift-click two cells to see the cheapest
+  path between them and its cost (Diagonal, Clear, and a Solid field; solid and cost tiles
+  come from the layer's tileset). `gay-engine edit <dir> --cmd '{cmd: path, from: [1, 1],
+  to: [9, 9]}'` replies with the cells, steps and cost, or why there is no path, so a script
+  can check that a level is solvable. `games/maze`'s tileset gives mud `cost: 3`.
 - **Editor Input tool:** pick **input** in the editor's Tool menu to edit `input.yaml`: the
   actions games get (the file's and the defaults), their keys by name, "press a key to
   add", remove, rename, repeat, new actions, the dead zone and shared keys marked. The game

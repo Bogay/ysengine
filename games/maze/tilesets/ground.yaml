@@ -1,11 +1,14 @@
 # The maze's ground tiles (docs/prelude/terrain.md). Grass cells in
 # scenes/level.yaml keep the name "grass"; drawing picks each one's edge or
 # corner tile from the blob-47 block at column 0, row 1 of assets/tiles.png,
-# and a full grass cell is one of two variants.
+# and a full grass cell is one of two variants. `solid` and `cost` match the
+# game's WALK and COST, so the editor's path preview (Tiles tool, shift-click
+# two cells) finds the paths the ghosts take.
 sheet: tiles
 tile: 16
 tiles:
   wall: {solid: true}
+  mud: {cost: 3}
 terrains:
   grass:
     mode: blob
