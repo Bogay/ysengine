@@ -6,6 +6,9 @@
 //     (four Backspaces delete four letters, not one), and a click sent
 //     inside one update drops a ring, and touch pointer events show up in
 //     input.touches (small ids, canvas pixels) until the fingers lift;
+//   - on a phone-sized page with real touch events, the inputs game's
+//     on-screen stick moves the dot and a tap on Drop drops one ring (the
+//     browser's emulated click on the button drops none);
 //   - the scene editor (web/edit.html#maze) selects on mouse.click with no
 //     hold, in the entity list and in the view, and on a press and release
 //     sent together.
@@ -110,6 +113,51 @@ try {
     await p.close();
   }
 
+  // ---- the inputs game on a phone: on-screen touch controls
+  {
+    // A phone held sideways, with real touch events (CDP), so the browser's
+    // own mouse emulation clicks on a tap as it does on a phone.
+    const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const p = await ctx.newPage();
+    await p.goto(base + 'play.html#inputs');
+    await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    const cdp = await ctx.newCDPSession(p);
+    const r = await p.evaluate(() => { const b = document.querySelector('canvas').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; });
+    const at = ([x, y], id = 0) => ({ x: r[0] + x * r[2] / 640, y: r[1] + y * r[3] / 400, id });
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    let s = await state(p);
+    check('phone: no touch controls before a touch', s.act?.touch?.seen ?? false, false);
+    const start = s;
+    // The stick (input.yaml: 90 px in from the left, 180 up from the bottom).
+    await touch('touchStart', [at([90, 220])]);
+    await p.waitForTimeout(100);
+    await touch('touchMove', [at([140, 220])]);
+    s = await until(p, (s) => s.x > start.x + 20);
+    check('phone: the stick moves the dot right', s.x > start.x + 20 && Math.round(s.y) === Math.round(start.y), true);
+    check('phone: the stick holds its keys', s.held.includes('touch-move-right'), true);
+    check('phone: the controls show after a touch', s.act.touch.seen, true);
+    await touch('touchEnd', []);
+    s = await until(p, (s) => !s.held.includes('touch-move'));
+    const x = s.x;
+    await p.waitForTimeout(300);
+    check('phone: letting go stops the dot', (await state(p)).x, x);
+    // A tap on Drop drops one ring at the dot, and the browser's emulated
+    // click there drops none.
+    const rings = s.rings.length;
+    await touch('touchStart', [at([576, 220])]);
+    await touch('touchEnd', []);
+    s = await until(p, (s) => s.rings.length > rings);
+    await p.waitForTimeout(500);
+    s = await state(p);
+    check('phone: a tap on Drop drops one ring at the dot', s.rings.slice(rings).map((g) => [Math.round(g.x), Math.round(g.y)]), [[Math.round(s.x), Math.round(s.y)]]);
+    await touch('touchStart', [at([135, 200])]);
+    await touch('touchStart', [at([135, 200]), at([578, 222], 1)]);
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: 'out/phone-inputs.png' }).catch(() => {});
+    await touch('touchEnd', []);
+    await ctx.close();
+  }
+
   // ---- the editor: clicks with no hold
   {
     const p = await open('edit.html#maze');
@@ -118,7 +166,7 @@ try {
     // inset (4), the filter field's strip (32), then rows of 27 in file order.
     // Change these if that layout changes.
     const listTop = 40 + 184 + 32 + 4 + 32, rowH = 27;
-    const rows = Object.fromEntries(['player', 'ghost', 'gem1', 'gem2']
+    const rows = Object.fromEntries(['player', 'ghost', 'ghost2', 'gem1', 'gem2']
       .map((name, i) => [name, listTop + i * rowH + 13]));
     // Where maze's entities are in the view.
     const view = { player: [286, 170], ghost: [682, 432], gem1: [903, 170] };

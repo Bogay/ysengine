@@ -108,3 +108,8 @@ Notes:
 - Snap rounds `x * zoom - w / 2` to a whole number. It only lines pixels up
   while `rot` is 0, and the shake still moves by whole pixels.
 - The camera is per scene file; entities have no camera field.
+- The [editor](../editor.md) edits `camera:` in the inspector's Scene section
+  (nothing selected) and draws it over the view; Preview camera shows the
+  game's start view. `--cmd` has `scene-set` (`{cmd: scene-set, path:
+  camera.zoom, value: 2}`). While editing, it takes `s["camera"]` back out of
+  the view so scene coordinates line up, so keep the scene camera there.
