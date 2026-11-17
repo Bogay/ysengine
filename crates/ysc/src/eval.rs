@@ -482,6 +482,81 @@ fn nesting(e: &Expr) -> u32 {
     }
 }
 
+// ---------------------------------------------------------------- time limit
+
+/// Steps (calls, loop rounds, lazy items) between looks at the clock.
+const FUEL: u32 = 1 << 16;
+
+thread_local! {
+    static FUEL_LEFT: Cell<u32> = const { Cell::new(FUEL) };
+    static CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
+    /// When the running call must end (clock ms), and its limit in ms.
+    static DEADLINE: Cell<(f64, f64)> = const { Cell::new((f64::INFINITY, 0.0)) };
+    static STOPPED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The clock the time limit reads, in ms. Natively the runtime uses its
+/// own; the browser build sets `performance.now`.
+pub fn set_clock(clock: fn() -> f64) {
+    CLOCK.with(|c| c.set(Some(clock)));
+}
+
+/// Run `f` with a time limit: code still running after `ms` stops with an
+/// error that `try` can't catch, so an endless loop can't freeze the engine
+/// or the browser tab. Without a clock there is no limit.
+pub fn with_time_limit<T>(ms: f64, f: impl FnOnce() -> T) -> T {
+    let Some(clock) = CLOCK.with(|c| c.get()) else {
+        return f();
+    };
+    let outer = DEADLINE.with(|d| d.get());
+    let mine = (clock() + ms).min(outer.0);
+    DEADLINE.with(|d| d.set((mine, if mine < outer.0 { ms } else { outer.1 })));
+    let was = STOPPED.with(|s| s.replace(false));
+    struct Restore((f64, f64), bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DEADLINE.with(|d| d.set(self.0));
+            STOPPED.with(|s| s.set(self.1));
+        }
+    }
+    let _restore = Restore(outer, was);
+    f()
+}
+
+/// Count one step; every `FUEL` steps, look at the clock.
+#[inline]
+pub fn spend() -> R<()> {
+    let left = FUEL_LEFT.with(|f| f.get());
+    if left > 0 {
+        FUEL_LEFT.with(|f| f.set(left - 1));
+        return Ok(());
+    }
+    FUEL_LEFT.with(|f| f.set(FUEL));
+    out_of_time()
+}
+
+#[cold]
+fn out_of_time() -> R<()> {
+    let (deadline, ms) = DEADLINE.with(|d| d.get());
+    let late = STOPPED.with(|s| s.get())
+        || CLOCK
+            .with(|c| c.get())
+            .is_some_and(|clock| clock() > deadline);
+    if !late {
+        return Ok(());
+    }
+    STOPPED.with(|s| s.set(true));
+    err(format!(
+        "stopped after {:.0} s: this kept running (an endless loop?)",
+        ms / 1000.0
+    ))
+}
+
+/// Whether the running call ran out of time (`try` lets that through).
+pub fn stopped() -> bool {
+    STOPPED.with(|s| s.get())
+}
+
 fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     let n = args.len();
     let ar = c
@@ -496,6 +571,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
             c.proto.name
         ));
     };
+    spend()?;
     let depth = DEPTH.with(|d| d.get());
     if depth + ar.cost > STACK_BUDGET {
         return err(format!(
@@ -519,7 +595,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     }
     loop {
         match eval(&ar.body, &mut frame, &c.captured) {
-            Err(Flow::Recur) => continue,
+            Err(Flow::Recur) => spend()?,
             other => return other,
         }
     }
@@ -564,7 +640,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }
             loop {
                 match eval(body, frame, up) {
-                    Err(Flow::Recur) => continue,
+                    Err(Flow::Recur) => spend()?,
                     other => return other,
                 }
             }
@@ -635,7 +711,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
         Expr::Throw(x) => Err(Flow::throw(eval(x, frame, up)?)),
         Expr::Try(body, catch, finally) => {
             let r = match eval(body, frame, up) {
-                Err(Flow::Throw(ex)) if catch.is_some() => {
+                Err(Flow::Throw(ex)) if catch.is_some() && !stopped() => {
                     let (slot, h) = catch.as_ref().unwrap();
                     frame[*slot as usize] = ex.value;
                     eval(h, frame, up)

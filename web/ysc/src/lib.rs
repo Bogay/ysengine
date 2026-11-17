@@ -7,6 +7,19 @@ use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = Date, js_name = now)]
+    fn date_now() -> f64;
+}
+
+/// The clock of the runtime's time limit (ysc_host::EVAL_LIMIT_MS and
+/// CALL_LIMIT_MS): an endless loop stops with an error instead of freezing
+/// the tab.
+fn clock() -> f64 {
+    date_now()
+}
+
+#[wasm_bindgen]
 pub struct YsInstance {
     inner: ysc_host::Instance,
 }
@@ -22,7 +35,10 @@ fn answer(r: Result<Value, String>) -> String {
 impl YsInstance {
     #[wasm_bindgen(constructor)]
     pub fn new() -> YsInstance {
-        YsInstance { inner: ysc_host::Instance::new() }
+        ysc::eval::set_clock(clock);
+        YsInstance {
+            inner: ysc_host::Instance::new(),
+        }
     }
 
     /// Compile and run YS source.

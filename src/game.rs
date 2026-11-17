@@ -112,6 +112,9 @@ pub struct Game {
     /// The stamp of the last load that compiled, to tell which files an
     /// error without a line number may be in.
     good_stamp: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Where each game file sits in the source of the last load that
+    /// compiled, to name the file and line of an error during a tick.
+    source_map: SourceMap,
     pub config: Config,
     /// What config() returned, as it returned it.
     pub raw_config: Value,
@@ -258,6 +261,7 @@ impl Game {
             view: Vec::new(),
             shaders: Value::Null,
             error: None,
+            source_map: SourceMap(Vec::new()),
             tick: 0,
             seed,
             saves,
@@ -326,6 +330,7 @@ impl Game {
             Ok(_) => {
                 self.error = None;
                 self.good_stamp = self.stamp.clone();
+                self.source_map = map;
                 let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
                 match cfg {
                     Ok(v) => {
@@ -622,7 +627,7 @@ impl Game {
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
         let started = Instant::now();
-        let r = self.ys.eval(src);
+        let r = self.ys.eval_step(src);
         self.ys_time = started.elapsed();
         self.take_step(r, what)
     }
@@ -636,7 +641,14 @@ impl Game {
     }
 
     fn take_step(&mut self, r: Result<Value, YsError>, what: &str) -> Result<Vec<Value>, YsError> {
-        let mut r = r.map_err(|e| YsError(format!("{what}(): {e}")))?;
+        let mut r = r.map_err(|e| {
+            // ysc names the line of each function an error passed through,
+            // as a line of the loaded source: name the game file and its own
+            // line. (libys's errors here have no such places.)
+            let ysc = self.ys.runtime() == crate::ys::Runtime::Ysc;
+            let e = if ysc { self.source_map.fix_sites(&e.0) } else { e.0 };
+            YsError(format!("{what}(): {e}"))
+        })?;
         self.state_cache = None;
         self.has_state = true;
         self.view = match r.get_mut("view").map(Value::take) {
@@ -1041,6 +1053,39 @@ impl SourceMap {
     }
 }
 
+impl SourceMap {
+    /// Turn each call site's "(L<n>)" in a ysc error into "(file L<m>)",
+    /// the game file and its own line, and drop those outside the game's
+    /// files (the prelude and the driver, which the game author didn't
+    /// write).
+    pub fn fix_sites(&self, msg: &str) -> String {
+        let mut out = String::new();
+        let mut rest = msg;
+        while let Some(i) = rest.find(" (L") {
+            out.push_str(&rest[..i]);
+            let after = &rest[i + 3..];
+            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let close = after[digits.len()..].starts_with(')');
+            match digits.parse::<i64>() {
+                Ok(n) if close => {
+                    if let Some((name, start, _, header)) =
+                        self.0.iter().find(|(_, start, len, _)| n >= *start && n < start + len)
+                    {
+                        out.push_str(&format!(" ({name} L{})", n - start + 1 + header));
+                    }
+                    rest = &after[digits.len() + 1..];
+                }
+                _ => {
+                    out.push_str(" (L");
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+}
+
 fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
@@ -1101,6 +1146,10 @@ mod tests {
         assert_eq!(map.fix("bad at L12.C1-L13.C2"), "src/a.ys: bad at L3.C1-L1.C2");
         assert_eq!(map.fix("bad at L15.C4"), "main.ys: bad at L3.C4");
         assert_eq!(map.fix("no position"), "main.ys: no position");
+        assert_eq!(
+            map.fix_sites("boom\n  in a, calling b (L12)\n  in update, calling a (L15)\n  in engine-tick, calling update (L99)"),
+            "boom\n  in a, calling b (src/a.ys L3)\n  in update, calling a (main.ys L3)\n  in engine-tick, calling update"
+        );
     }
 
     /// `src/*.ys` load before main.ys in name order; errors name their file;
