@@ -1,0 +1,81 @@
+!ys-0
+# Tilesets and the terrain brush (src/50-terrain.ys, the Tiles tool in
+# src/50-tiles.ys, the tileset-* commands in src/90-cmd.ys).
+
+ts =:: {sheet: tiles, tile: 16, terrains: {grass: {mode: sides, tiles: {full: [g-full, g-full2], none: g-none, e: g-e, w: g-w, 'e w': g-ew}}}}
+doc =:: {layers: [{tilemap: ground, tileset: ground, size: 32, legend: {'#': wall, '.': floor, ',': grass}, rows: ['#####', '#,,.#', '#####']}], entities: []}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, ts-list: {entries: [{name: ground.yaml, dir: false, size: 10}]}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s {"cmd" c})))
+defn run(s c): test-step(s {"cmd" c})
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+reads =: test-effects(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "ts:ground" {"data" ts}}})
+layer =: get-in(doc ["layers" 0])
+look =: ed-terrain-look(s2 layer)
+
+# The Tiles tool with the grass brush.
+s3 =: assoc(s2 "tool" "tiles" "tools" {"tiles" {}})
+picked =: ed-tiles-pick-terrain(s3 "t:grass")
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+at =: \(ed-from-game(s3 lay.view _))
+m =: \(hash-map("mouse" merge({"x" at(_1).0 "y" at(_1).1} _2)))
+hover =: test-step(picked m([112 48] {}))
+painted =: test-step(hover m([112 48] {"pressed" true "down" true}))
+overlay =: ed-tiles-overlay(hover lay.view)
+tilemaps =: \(keep(\(get(_ "tilemap")) get(first(_) "group")))
+
+# Commands.
+set1 =: run(s2 {"cmd" "tileset-set" "path" "terrains.grass.tiles.n" "value" "g-n"})
+set-fx =: test-effects(s2 {"cmd" {"cmd" "tileset-set" "path" "terrains.grass.tiles.n" "value" "g-n"}})
+saving =: test-update(set1 {"cmd" {"cmd" "tileset-save"}})
+saved =: test-update(saving.0 {"fs" {"ts-save:ground" {"ok" true}}})
+new =: run(s2 {"cmd" "tileset-set" "tileset" "water" "data" {"sheet" "tiles" "terrains" {"water" {"mode" "blob"}}}})
+
+=>: check(
+  expect("init lists tilesets/" (get(ed-ts-list() "path") == "tilesets") true)
+  expect("the listing reads each tileset" filter(\(get(_ "path") == "tilesets/ground.yaml") reads) [{"fs" "read" "id" "ts:ground" "path" "tilesets/ground.yaml" "as" "yaml"}])
+  expect("the tileset is known" [ed-ts-names(s2) ed-ts-of(s2 "ground") ed-ts-dirty-names(s2)] [["ground"] ts []])
+  expect("the layer's terrains" ed-terrain-names(s2 layer) ["grass"])
+  expect("drawn with the tileset's sheet and tile" [get(look "sheet") get(look "tile")] ["tiles" 16])
+  expect("a missing tileset" ed-terrain-problem(s2 assoc(layer "tileset" "nope")) "tileset nope is not in tilesets/")
+  expect("a wrong one" ed-terrain-problem(assoc-in(s2 ["ts" "disk" "bad"] {"terrains" 3}) assoc(layer "tileset" "bad")) "tilesets/bad.yaml - terrains should map terrain names to terrains")
+  expect("no terrains without a tileset" ed-terrain-names(s2 dissoc(layer "tileset")) [])
+  expect("a terrain's swatch is its first full tile" ed-terrain-swatch-tile(ts "grass") "g-full")
+  expect("the cells as values" ed-terrain-values(look) [["wall" "wall" "wall" "wall" "wall"] ["wall" "grass" "grass" "floor" "wall"] ["wall" "wall" "wall" "wall" "wall"]])
+  expect("painting grass next to grass" ed-terrain-around(look 3 1 "grass") [[2 1 "g-ew"] [3 1 "g-w"]])
+  expect("painting a wall over grass" ed-terrain-around(look 2 1 "wall") [[1 1 "g-none"]])
+  expect("outside the grid" ed-terrain-around(look 9 9 "grass") [])
+  expect("the palette leaves terrains to their row" ed-tiles-values(s2 layer) ["wall" "floor"])
+  expect("the terrain row" mapv(\(get(_ "id")) ed-tiles-terrain-items(s2 layer)) ["t:grass"])
+  expect("picking a terrain sets the brush" get-in(picked ["tools" "tiles" "brush"]) "grass")
+  expect("an unknown one doesn't" ed-tiles-pick-terrain(s3 "t:sand") s3)
+  expect("the hover shows the cells around resolved" tilemaps(overlay) [[["g-ew"]] [["g-w"]]])
+  expect("painting writes the terrain's name" get-in(ed-doc(painted) ["layers" 0 "rows"]) ["#####" "#,,,#" "#####"])
+  expect("the panel shows the terrain row" contains?(set(keep(\(get(_ "text")) flatten(test-view(hover)))) "Terrains (tileset ground)") true)
+  expect("a draft goes to the game in the view" boolean(some(\((get(_ "game") == "restart") && (get-in(_ ["tilesets" "ground" "terrains" "grass" "tiles" "n"]) == "g-n")) set-fx)) true)
+  expect("tileset-get lists" reply(s2 {"cmd" "tileset-get"}) {"ok" true "cmd" "tileset-get" "scene" "level" "dirty" false "tilesets" ["ground"] "unsaved" []})
+  expect("tileset-get with a name" get(reply(s2 {"cmd" "tileset-get" "tileset" "ground"}) "data") ts)
+  expect("tileset-get with a layer gives the cells as drawn" get(reply(s2 {"cmd" "tileset-get" "layer" "ground"}) "drawn") [["wall" "wall" "wall" "wall" "wall"] ["wall" "g-e" "g-w" "floor" "wall"] ["wall" "wall" "wall" "wall" "wall"]])
+  expect("an unknown tileset" get(reply(s2 {"cmd" "tileset-get" "tileset" "x"}) "error") "no tileset \"x\" (tilesets ground)")
+  expect("tileset-set makes a draft" [get-in(ed-ts-of(set1 "ground") ["terrains" "grass" "tiles" "n"]) ed-ts-dirty-names(set1) ed-unsaved(set1)] ["g-n" ["ground"] ["tilesets/ground.yaml"]])
+  expect("a null removes the key" ed-ts-of(run(set1 {"cmd" "tileset-set" "path" ["terrains" "grass" "tiles" "n"] "value" nil}) "ground") ts)
+  expect("which drops the draft" ed-ts-dirty-names(run(set1 {"cmd" "tileset-set" "path" "terrains.grass.tiles.n" "value" nil})) [])
+  expect("set several" get-in(ed-ts-of(run(s2 {"cmd" "tileset-set" "set" {"tile" 8 "terrains.grass.tiles.full.1" nil}}) "ground") ["terrains" "grass" "tiles" "full"]) ["g-full"])
+  expect("a change that makes it wrong is refused" get(reply(s2 {"cmd" "tileset-set" "path" "terrains.grass.mode" "value" "hex"}) "ok") false)
+  expect("a path through a list must index it" get(reply(s2 {"cmd" "tileset-set" "path" "terrains.grass.tiles.full.5" "value" "x"}) "error") "a path goes through maps, or lists by index (one past the end appends)")
+  expect("a new tileset" [get(reply(s2 {"cmd" "tileset-set" "tileset" "water" "data" {"sheet" "tiles"}}) "new") ed-ts-names(new) ed-ts-dirty-names(new)] [true ["ground" "water"] ["water"]])
+  expect("a bad name" get(reply(s2 {"cmd" "tileset-set" "tileset" "a/b" "path" "tile" "value" 8}) "error") "a tileset name uses letters, digits, - and _")
+  expect("which tileset when there are two" get(reply(new {"cmd" "tileset-save"}) "error") "which tileset? (tilesets ground, water)")
+  expect("save writes the file" filter(\(get(_ "fs") == "write") saving.1) [{"fs" "write" "id" "ts-save:ground" "path" "tilesets/ground.yaml" "yaml" ed-ts-of(set1 "ground")}])
+  expect("and replies once it is written" [replies(saving.1) get(first(replies(saved.1)) "path")] [[] "tilesets/ground.yaml"])
+  expect("then it is saved" [ed-ts-dirty-names(saved.0) get-in(saved.0 ["ts" "disk" "ground" "terrains" "grass" "tiles" "n"])] [[] "g-n"])
+  expect("revert goes back to the file" ed-ts-of(run(set1 {"cmd" "tileset-revert"}) "ground") ts)
+  expect("revert drops a new one" [get(reply(new {"cmd" "tileset-revert" "tileset" "water"}) "gone") ed-ts-names(run(new {"cmd" "tileset-revert" "tileset" "water"}))] [true ["ground"]])
+  expect("a file read while a draft is open keeps the draft" ed-ts-dirty-names(test-step(set1 {"fs" {"ts:ground" {"data" ts}}})) ["ground"])
+  expect("the tool command" [get(run(s2 {"cmd" "tool" "tool" "tiles"}) "tool") get(reply(s2 {"cmd" "tool" "tool" "nope"}) "ok")] ["tiles" false])
+  )
