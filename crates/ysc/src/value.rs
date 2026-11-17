@@ -518,7 +518,19 @@ thread_local! {
 }
 
 impl Drop for Value {
+    #[inline]
     fn drop(&mut self) {
+        // Most values are scalars: keep their drop free of a call.
+        if matches!(self, Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_)) {
+            self.drop_nested();
+        }
+    }
+}
+
+impl Value {
+    /// Drop a collection's items, deferring the ones too deep (see `DROP_DEPTH`).
+    #[inline(never)]
+    fn drop_nested(&mut self) {
         // Only collections this value alone holds can nest further.
         let heavy = match self {
             Value::Vec(v) => !v.is_empty(),
@@ -549,9 +561,7 @@ impl Drop for Value {
         }
         DROPPING.with(|d| d.set(depth));
     }
-}
 
-impl Value {
     /// Drop the items of this collection (it stays, empty).
     fn drop_items(&mut self) {
         match self {
