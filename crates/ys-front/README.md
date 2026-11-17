@@ -26,12 +26,28 @@ The port copies upstream's behavior closely, including its quirks:
 
 - `*$` is masked as `*$$` (or `*$$$`), because Glojure's `str/replace` changes `$` in a replacement function's result.
 - A shebang file that contains only comments fails to compose.
+- go-yaml's `isBOM` checks the start of its read buffer, not the current
+  character, so a BOM later in the input is not skipped and is an error.
+
+What it does not copy: go-yaml decodes and checks its input 512 bytes at a
+time, so for input with a forbidden character (a control character, U+FFFE)
+upstream can report a YAML syntax error that comes earlier in the text,
+while this crate always reports the character. Both fail. Very deep nesting
+(thousands of levels; `[[[...]]]` near go-yaml's limit of 10,000) overflows
+the stack here, natively at about 5,000 levels and earlier in wasm.
 
 When upstream changes, port the change and check it against libys.
 
 The crate builds natively and for `wasm32-unknown-unknown`, and needs only the
 `regex` crate. It has its own workspace, so the engine's build does not include
 it yet. `scripts/check.sh` runs its tests.
+
+## License
+
+The crate is MIT like the engine, but `src/yaml.rs` is a port of go-yaml
+(Apache-2.0 and MIT) and the other stages port YAMLScript (MIT): see `NOTICE`.
+`build/notices.rs` skips path crates, so when the engine starts depending on
+this crate, add `NOTICE` to the third-party notices there.
 
 ## Parity with upstream
 
@@ -55,5 +71,5 @@ At the time of writing, these all match exactly:
 - 545 upstream inputs;
 - 10,000 mutants under each of two seeds.
 
-`tests/upstream.json` stores the upstream inputs and 400 mutants together with
+`tests/upstream.json` stores the upstream inputs and 400 mutants (945 cases) together with
 libys's answers, so `cargo test` checks parity without libys.

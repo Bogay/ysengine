@@ -78,6 +78,18 @@ fn yaml_errors_read_like_upstream() {
 }
 
 #[test]
+fn bom_is_skipped_only_at_the_start() {
+    assert!(read("\u{feff}!ys-0\na: 1\n").is_ok());
+    // go-yaml's isBOM looks at the start of its buffer, not the character at
+    // hand, so a BOM starting a later line is a stray character upstream.
+    let e = read("!ys-0\na: 1\n\u{feff}\nb: 2\n").unwrap_err();
+    assert_eq!(
+        e.message,
+        "go-yaml load error in scanner (while scanning a simple key) at L3.C1-L4.C1: could not find expected ':'"
+    );
+}
+
+#[test]
 fn star_tokens_are_ys_aliases() {
     // go-yaml would reject `*x.y` as an alias name; YS masks the star, so it
     // parses as a plain scalar and becomes a YS alias afterwards.

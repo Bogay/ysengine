@@ -1,3 +1,10 @@
+// Ported from go-yaml (internal/goyamlparser in YAMLScript 0.3.7):
+// Copyright 2006-2010 Kirill Simonov
+// Copyright 2011-2019 Canonical Ltd
+// Copyright 2025 The go-yaml Project Contributors
+// SPDX-License-Identifier: Apache-2.0 AND MIT
+// See NOTICE in this crate.
+
 //! A YAML parser: a Rust port of the go-yaml scanner and parser that
 //! YAMLScript 0.3.7 vendors as `internal/goyamlparser` (go-yaml v4's port of
 //! libyaml), so the events, marks and error messages are the ones libys
@@ -261,7 +268,7 @@ fn is_anchor_char(b: &[u8], i: usize) -> bool {
     is_printable(b, i)
         && !is_line_break(b, i)
         && !is_blank(b, i)
-        && !is_bom(b, i)
+        && !is_bom(b, 0)
         && !is_flow_indicator(b, i)
         && at(b, i) <= 0x7F
 }
@@ -305,6 +312,12 @@ fn is_zero(b: &[u8], i: usize) -> bool {
     at(b, i) == 0
 }
 
+/// go-yaml's `isBOM(b, i)` ignores `i` and checks the start of its decode
+/// buffer, so callers pass 0. The reader has already dropped a leading BOM,
+/// so this is true only when the input starts with two BOMs; a BOM later in
+/// the input is never skipped (go-yaml then rejects it as a stray character).
+/// Past go-yaml's first buffer refill (about 1.5 KB) its buffer start moves,
+/// which this port does not model.
 fn is_bom(b: &[u8], i: usize) -> bool {
     at(b, i) == 0xEF && at(b, i + 1) == 0xBB && at(b, i + 2) == 0xBF
 }
@@ -1695,7 +1708,7 @@ impl Parser {
     fn scan_to_next_token(&mut self) -> Result<()> {
         let scan_mark = self.mark;
         loop {
-            if self.mark.column == 1 && is_bom(&self.buf, self.pos) {
+            if self.mark.column == 1 && is_bom(&self.buf, 0) {
                 self.skip();
             }
             while self.c() == b' ' || ((self.flow_level > 0 || !self.simple_key_allowed) && self.c() == b'\t') {

@@ -1,3 +1,6 @@
+// Ported from YAMLScript 0.3.7, Copyright (c) 2022-2026 Ingy döt Net and
+// contributors, MIT License. See NOTICE in this crate.
+
 //! Tag every composed node with how YS reads it (a port of
 //! `yamlscript.resolver`). Code mode, data mode and bare YAML mode each have
 //! their own rules; `!`, `::` keys and the `!ys` tags switch between them.

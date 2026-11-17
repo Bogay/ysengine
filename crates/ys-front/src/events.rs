@@ -1,3 +1,6 @@
+// Ported from YAMLScript 0.3.7, Copyright (c) 2022-2026 Ingy döt Net and
+// contributors, MIT License. See NOTICE in this crate.
+
 //! YAML parse events, as upstream YS (`yamlscript.parser/parse` in the
 //! Glojure build that libys ships) produces them.
 //!

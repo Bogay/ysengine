@@ -1,3 +1,6 @@
+// Ported from YAMLScript 0.3.7, Copyright (c) 2022-2026 Ingy döt Net and
+// contributors, MIT License. See NOTICE in this crate.
+
 //! Events to a node tree, and the document's mode from its YS tag
 //! (a port of `yamlscript.composer`).
 

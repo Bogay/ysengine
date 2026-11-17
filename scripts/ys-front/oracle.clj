@@ -7,6 +7,9 @@
                    d (when (:yamlscript/data m) "D")]
                (str d pos "{" (clojure.string/join ", " (map (fn [[k v]] (str (pr-str k) " " (canon v))) (sort-by (fn [[k _]] (pr-str k)) x))) "}"))
     (or (vector? x) (seq? x)) (str "[" (clojure.string/join " " (map canon x)) "]")
+    ;; pr-str, minus Glojure's pr-str bug that mangles U+2028, U+2029 and U+FEFF
+    (string? x) (str "\"" (clojure.string/escape x {\" "\\\"", \\ "\\\\", \newline "\\n", \tab "\\t",
+                                                    \return "\\r", \formfeed "\\f", \backspace "\\b"}) "\"")
     :else (pr-str x)))
 (defn front-oracle* [src]
   (let [events (yamlscript.parser/parse src)
