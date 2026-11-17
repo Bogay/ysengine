@@ -63,6 +63,16 @@ pub fn with_runtime<T>(r: Runtime, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// What the relay's runtime gate compares (src/relay.rs `Hello::runtime`):
+/// "libys" (libys and the browser's ys.wasm agree, both Glojure) or
+/// "ysc <version>".
+pub fn runtime_id() -> String {
+    match runtime() {
+        Runtime::Libys => "libys".to_string(),
+        Runtime::Ysc => crate::ysc_backend::Ysc::version(),
+    }
+}
+
 /// A YS runtime instance: libys, or ysc (see [`Runtime`]).
 pub struct Ys {
     backend: Backend,

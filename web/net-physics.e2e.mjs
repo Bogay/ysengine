@@ -1,10 +1,12 @@
-// node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N]
+// node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N] [--runtime ysc]
 //
 // Plays a physics game online, two machines in one room, and checks that they
 // stay in sync: the engine's desync check (docs/multiplayer.md) compares the
 // players' state hashes every 60 network ticks, and this waits until every
 // peer has seen the others' hash match its own past --ticks, failing on the
 // first mismatch. scripts/net-physics.sh runs the usual combinations.
+// --runtime ysc runs every peer on ysc, the engine's own YS runtime
+// (GAY_ENGINE_RUNTIME on the desktop, ?runtime=ysc in the browser).
 //
 // --peers names the machines, one letter each: d = desktop (gay-engine run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
@@ -29,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200 };
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '' };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
@@ -105,7 +107,7 @@ async function browserPeer(n, rand) {
     if (/\[net\]|desync|error/i.test(t)) console.log(`  [p${n} browser] ${t}`);
   });
   page.on('pageerror', (e) => console.log(`  [p${n} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2#${opts.game}`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.runtime ? `&runtime=${opts.runtime}` : ''}#${opts.game}`);
   await page.waitForFunction(() => window.game?.hasState, null, { timeout: 180000 });
   const box = async () => page.locator('canvas').boundingBox();
   await page.click('canvas');   // the keys go to the game
@@ -151,7 +153,7 @@ async function desktopPeer(n, rand) {
   }
   start('Xvfb', [display, '-screen', '0', '1280x720x24', '-nolisten', 'tcp']);
   for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
-  const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
+  const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1', ...(opts.runtime ? { GAY_ENGINE_RUNTIME: opts.runtime } : {}) };
   const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute'], { env });
   const st = { tick: 0, matched: null, desync: null, gone: null, error: null };
   const seen = (t) => {
