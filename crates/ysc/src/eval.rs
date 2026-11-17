@@ -179,6 +179,10 @@ pub struct Env {
     pub files: RefCell<Vec<Rc<str>>>,
     /// Call positions; index 0 means unknown.
     pub positions: RefCell<Vec<Pos>>,
+    /// Where each position is in `positions`, so code compiled again and
+    /// again (the engine's small per-call programs) reuses its entries
+    /// instead of adding new ones on every load.
+    pub position_ids: RefCell<HashMap<(u32, u32, u32, Rc<str>), u32>>,
 }
 
 impl Env {
@@ -795,16 +799,15 @@ impl Compiler {
                 func: Rc::from(""),
             });
         }
-        if let Some(last) = ps.last()
-            && last.file == p.file
-            && last.line == p.line
-            && last.col == p.col
-            && Rc::ptr_eq(&last.func, &p.func)
-        {
-            return ps.len() as u32 - 1;
+        let key = (p.file, p.line, p.col, p.func.clone());
+        let mut ids = e.position_ids.borrow_mut();
+        if let Some(&i) = ids.get(&key) {
+            return i;
         }
         ps.push(p);
-        ps.len() as u32 - 1
+        let i = ps.len() as u32 - 1;
+        ids.insert(key, i);
+        i
     }
 
     /// Compile and run one top-level form.
