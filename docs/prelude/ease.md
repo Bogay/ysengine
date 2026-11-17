@@ -21,7 +21,9 @@ alpha =: ease("out-sine" (input.tick / 60))
 ## Tweens
 
 A tween is a plain map you keep in the state, so it survives the JSON round
-trip, replays and hot reload.
+trip, replays and hot reload. These tween one number or list that you store
+and step yourself; to move entity fields or state values in one line, with
+sequences, loops and events, use the [tween](tween.md) module.
 
 - `tween(from to dur kind="linear")`: go from `from` to `to` over `dur`
   seconds. `from` and `to` are numbers or equal-length vectors like `[x y]`.

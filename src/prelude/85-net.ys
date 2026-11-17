@@ -17,6 +17,7 @@ net-impl-idle =::
   mouse: {x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, wheel-x: 0}
   text: ''
   pads: []
+  touches: []
 
 # true when this env (from init) or input (from update) is an online game's.
 defn net-online?(x):

@@ -4,7 +4,8 @@
 // It starts web/serve.py on a free port and checks that:
 //   - the inputs game gets every one of several key taps sent together
 //     (four Backspaces delete four letters, not one), and a click sent
-//     inside one update drops a ring;
+//     inside one update drops a ring, and touch pointer events show up in
+//     input.touches (small ids, canvas pixels) until the fingers lift;
 //   - the scene editor (web/edit.html#maze) selects on mouse.click with no
 //     hold, in the entity list and in the view, and on a press and release
 //     sent together.
@@ -84,6 +85,28 @@ try {
     await together(p, [['mousedown', 100, 300], ['mouseup', 100, 300]]);
     s = await until(p, (s) => s.rings.length > rings);
     check('inputs: a click inside one update drops a ring', s.rings.length, rings + 1);
+    // Two fingers down (touch pointer events with large ids), then up.
+    const fingers = (type, pts) => p.evaluate(([type, pts]) => {
+      const c = document.querySelector('canvas');
+      const r = c.getBoundingClientRect();
+      for (const [id, x, y] of pts) {
+        c.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === pts[0][0],
+          clientX: r.left + x * r.width / 640, clientY: r.top + y * r.height / 400, bubbles: true, cancelable: true }));
+      }
+    }, [type, pts]);
+    const near = (ts) => ts.map((t) => [t.id, Math.round(t.x), Math.round(t.y)]);
+    await fingers('pointerdown', [[731, 100, 120], [732, 400, 200]]);
+    s = await until(p, (s) => s.touches.length === 2);
+    check('inputs: two fingers in input.touches', near(s.touches), [[0, 100, 120], [1, 400, 200]]);
+    await fingers('pointermove', [[732, 420, 210]]);
+    s = await until(p, (s) => Math.round(s.touches[1]?.x) === 420);
+    check('inputs: a finger moves', near(s.touches), [[0, 100, 120], [1, 420, 210]]);
+    await fingers('pointerup', [[731, 100, 120]]);
+    s = await until(p, (s) => s.touches.length === 1);
+    check('inputs: a lifted finger is gone, the other keeps its id', near(s.touches), [[1, 420, 210]]);
+    await fingers('pointercancel', [[732, 420, 210]]);
+    s = await until(p, (s) => s.touches.length === 0);
+    check('inputs: a cancelled finger is gone', s.touches.length, 0);
     await p.close();
   }
 
