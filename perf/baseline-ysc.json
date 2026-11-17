@@ -2,195 +2,195 @@
   "about": "Written by `gay-engine bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md.",
   "cases": {
     "boundary/state-1000": {
-      "ms": 0.045,
-      "x_floor": 2.735
+      "ms": 0.036,
+      "x_floor": 1.946
     },
     "boundary/view-1000": {
-      "ms": 1.12,
-      "x_floor": 67.37
+      "ms": 1.622,
+      "x_floor": 87.728
     },
     "clipping/load": {
-      "ms": 172.489,
-      "x_floor": 10370.904
+      "ms": 208.037,
+      "x_floor": 11254.957
     },
     "clipping/tick": {
-      "ms": 0.154,
-      "x_floor": 9.254
+      "ms": 0.194,
+      "x_floor": 10.494
     },
     "cubes/load": {
-      "ms": 204.098,
-      "x_floor": 12271.409
+      "ms": 217.292,
+      "x_floor": 11755.707
     },
     "cubes/tick": {
-      "ms": 0.402,
-      "x_floor": 24.182
+      "ms": 0.467,
+      "x_floor": 25.259
     },
     "delve/load": {
-      "ms": 180.153,
-      "x_floor": 10831.711
+      "ms": 181.443,
+      "x_floor": 9816.243
     },
     "delve/tick": {
-      "ms": 0.118,
-      "x_floor": 7.097
+      "ms": 0.124,
+      "x_floor": 6.713
     },
     "dominoes/load": {
-      "ms": 153.959,
-      "x_floor": 9256.807
+      "ms": 177.786,
+      "x_floor": 9618.372
     },
     "dominoes/tick": {
-      "ms": 0.113,
-      "x_floor": 6.765
+      "ms": 0.119,
+      "x_floor": 6.42
     },
     "glow/load": {
-      "ms": 153.48,
-      "x_floor": 9228.008
+      "ms": 208.444,
+      "x_floor": 11276.97
     },
     "glow/tick": {
-      "ms": 0.042,
-      "x_floor": 2.52
+      "ms": 0.054,
+      "x_floor": 2.926
     },
     "hello/load": {
-      "ms": 168.29,
-      "x_floor": 10118.447
+      "ms": 182.993,
+      "x_floor": 9900.059
     },
     "hello/tick": {
-      "ms": 0.041,
-      "x_floor": 2.444
+      "ms": 0.043,
+      "x_floor": 2.301
     },
     "inputs/load": {
-      "ms": 178.559,
-      "x_floor": 10735.883
+      "ms": 194.21,
+      "x_floor": 10506.937
     },
     "inputs/tick": {
-      "ms": 0.337,
-      "x_floor": 20.263
+      "ms": 0.35,
+      "x_floor": 18.954
     },
     "inspector/load": {
-      "ms": 196.811,
-      "x_floor": 11833.276
+      "ms": 201.017,
+      "x_floor": 10875.167
     },
     "inspector/tick": {
-      "ms": 0.849,
-      "x_floor": 51.076
+      "ms": 1.072,
+      "x_floor": 57.992
     },
     "juice/load": {
-      "ms": 165.573,
-      "x_floor": 9955.101
+      "ms": 198.644,
+      "x_floor": 10746.824
     },
     "juice/tick": {
-      "ms": 0.112,
-      "x_floor": 6.732
+      "ms": 0.123,
+      "x_floor": 6.667
     },
     "maze/load": {
-      "ms": 198.101,
-      "x_floor": 11910.82
+      "ms": 244.261,
+      "x_floor": 13214.728
     },
     "maze/tick": {
-      "ms": 0.769,
-      "x_floor": 46.266
+      "ms": 0.928,
+      "x_floor": 50.208
     },
     "outliner/load": {
-      "ms": 161.098,
-      "x_floor": 9686.005
+      "ms": 192.377,
+      "x_floor": 10407.734
     },
     "outliner/tick": {
-      "ms": 0.801,
-      "x_floor": 48.16
+      "ms": 0.973,
+      "x_floor": 52.639
     },
     "picking/load": {
-      "ms": 152.311,
-      "x_floor": 9157.737
+      "ms": 180.412,
+      "x_floor": 9760.451
     },
     "picking/tick": {
-      "ms": 0.055,
-      "x_floor": 3.282
+      "ms": 0.059,
+      "x_floor": 3.174
     },
     "pixels/load": {
-      "ms": 160.188,
-      "x_floor": 9631.335
+      "ms": 196.798,
+      "x_floor": 10646.938
     },
     "pixels/tick": {
-      "ms": 0.32,
-      "x_floor": 19.249
+      "ms": 0.402,
+      "x_floor": 21.735
     },
     "pong/load": {
-      "ms": 148.956,
-      "x_floor": 8955.979
+      "ms": 199.269,
+      "x_floor": 10780.619
     },
     "pong/tick": {
-      "ms": 0.068,
-      "x_floor": 4.109
+      "ms": 0.094,
+      "x_floor": 5.081
     },
     "snake/load": {
-      "ms": 155.995,
-      "x_floor": 9379.203
+      "ms": 187.404,
+      "x_floor": 10138.733
     },
     "snake/tick": {
-      "ms": 0.129,
-      "x_floor": 7.752
+      "ms": 0.138,
+      "x_floor": 7.486
     },
     "sparks/load": {
-      "ms": 173.951,
-      "x_floor": 10458.823
+      "ms": 180.299,
+      "x_floor": 9754.347
     },
     "sparks/tick": {
-      "ms": 1.25,
-      "x_floor": 75.145
+      "ms": 1.411,
+      "x_floor": 76.335
     },
     "sprites/load": {
-      "ms": 160.13,
-      "x_floor": 9627.8
+      "ms": 199.029,
+      "x_floor": 10767.643
     },
     "sprites/tick": {
-      "ms": 0.12,
-      "x_floor": 7.195
+      "ms": 0.151,
+      "x_floor": 8.171
     },
     "studio/load": {
-      "ms": 160.303,
-      "x_floor": 9638.238
+      "ms": 200.052,
+      "x_floor": 10822.984
     },
     "studio/tick": {
-      "ms": 0.056,
-      "x_floor": 3.34
+      "ms": 0.063,
+      "x_floor": 3.384
     },
     "timeline/load": {
-      "ms": 170.138,
-      "x_floor": 10229.566
+      "ms": 187.702,
+      "x_floor": 10154.86
     },
     "timeline/tick": {
-      "ms": 0.324,
-      "x_floor": 19.506
+      "ms": 0.487,
+      "x_floor": 26.332
     },
     "tumble/load": {
-      "ms": 204.852,
-      "x_floor": 12316.742
+      "ms": 215.942,
+      "x_floor": 11682.661
     },
     "tumble/tick": {
-      "ms": 0.567,
-      "x_floor": 34.097
+      "ms": 0.632,
+      "x_floor": 34.177
     },
     "typeset/load": {
-      "ms": 180.307,
-      "x_floor": 10840.985
+      "ms": 191.496,
+      "x_floor": 10360.117
     },
     "typeset/tick": {
-      "ms": 0.491,
-      "x_floor": 29.516
+      "ms": 0.498,
+      "x_floor": 26.929
     },
     "widgets/load": {
-      "ms": 223.156,
-      "x_floor": 13417.258
+      "ms": 188.111,
+      "x_floor": 10176.948
     },
     "widgets/tick": {
       "ms": 0.155,
-      "x_floor": 9.294
+      "x_floor": 8.373
     }
   },
   "machine": {
-    "floor_ms": 0.017,
+    "floor_ms": 0.018,
     "libys": "libys.so.0.3.7",
     "os": "linux x86_64",
-    "runs": 3,
+    "runs": 5,
     "runtime": "ysc 0.1.0",
     "ticks": 120,
     "warmup": 20
