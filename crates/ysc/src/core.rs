@@ -126,6 +126,7 @@ fn it_of(lz: &Lazy) -> It {
 
 impl It {
     fn next(&mut self) -> R<Value> {
+        crate::eval::spend()?;
         Ok(match self {
             It::Range(i, st) => {
                 let v = Value::Int(*i);
@@ -2515,7 +2516,9 @@ pub fn install() {
             Err(e) => err(format!("json/load: {e}")),
         }
     });
-    native!("ys.v0.json/dump", |a| Ok(Value::str(&crate::value::to_json(&a[0]).to_string())));
+    native!("ys.v0.json/dump", |a| Ok(Value::str(
+        &crate::value::to_json(&a[0]).to_string()
+    )));
     native!("load-string", |a| {
         let s = to_str(&a[0]);
         match crate::reader::read_all(&s) {

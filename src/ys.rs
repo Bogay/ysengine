@@ -127,10 +127,20 @@ impl Ys {
         }
     }
 
+    /// `eval` for a game step (init, a tick, a redraw). On ysc it stops
+    /// sooner than a load: an endless loop in update ends after 5 s.
+    pub fn eval_step(&self, source: &str) -> Result<Value, YsError> {
+        match &self.backend {
+            Backend::Libys(l) => l.eval(source),
+            Backend::Ysc(y) => y.eval_step(source),
+        }
+    }
+
     /// Call a global function with JSON arguments; its value as JSON. On
-    /// ysc that skips the compiler and JSON text altogether. On libys it is
-    /// one small program, as the engine has always sent: the arguments go in
-    /// as a JSON string for `json/load` (see `game::tick_source`).
+    /// ysc that skips the compiler and JSON text altogether (and stops after
+    /// 5 s, as a step does). On libys it is one small program, as the engine
+    /// has always sent: the arguments go in as a JSON string for `json/load`
+    /// (see `game::tick_source`).
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         match &self.backend {
             Backend::Libys(l) => {

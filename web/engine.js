@@ -425,6 +425,7 @@ export class Game {
     }
     this.error = this.sceneError ?? null;
     this.loadFailed = false;
+    this.sourceMap = map;   // names the file of an error during a tick
     this.reported = new Set();   // draw problems: report again after an edit
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     const need = cfg.error ? null : checkEngine(cfg.data?.engine);
@@ -539,7 +540,12 @@ export class Game {
 
   /** Take the {view, fx} a driver step returned. */
   take(r, what) {
-    if (r.error) { this.error = `${what}(): ${r.error}`; return; }
+    if (r.error) {
+      // ysc names the line of each function an error passed through, as a
+      // line of the loaded source: name the game file and its own line.
+      this.error = `${what}(): ${fixSites(r.error, this.sourceMap)}`;
+      return;
+    }
     const d = r.data || {};
     this.hasState = true;
     this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
@@ -2158,6 +2164,16 @@ function joinSources(first, files) {
     line += n;
   }
   return { body, map };
+}
+
+// Turn each call site's "(L<n>)" in a ysc error into "(file L<m>)", and drop
+// those outside the game's files (prelude, driver): SourceMap::fix_sites.
+export function fixSites(msg, map) {
+  return String(msg).replace(/ \(L(\d+)\)/g, (_, d) => {
+    const n = Number(d);
+    const f = (map ?? []).find((m) => n >= m.start && n < m.start + m.len);
+    return f ? ` (${f.name} L${n - f.start + 1 + f.header})` : '';
+  });
 }
 
 // Turn "L<n>" positions in YAML errors into the line numbers of the game

@@ -504,3 +504,84 @@ impl std::fmt::Debug for Value {
         f.write_str(&pr_str(self))
     }
 }
+
+// ---------------------------------------------------------------- drop
+
+/// How deep a value's drop recurses before the rest waits in `DEFERRED`.
+/// Dropping a value nested 10,000 deep (`nth(iterate(vector []) 10000)`)
+/// would otherwise overflow the native stack: the browser's is about 1 MB.
+const DROP_DEPTH: u32 = 128;
+
+thread_local! {
+    static DROPPING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEFERRED: RefCell<std::vec::Vec<Value>> = const { RefCell::new(std::vec::Vec::new()) };
+}
+
+impl Drop for Value {
+    #[inline]
+    fn drop(&mut self) {
+        // Most values are scalars: keep their drop free of a call.
+        if matches!(self, Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_)) {
+            self.drop_nested();
+        }
+    }
+}
+
+impl Value {
+    /// Drop a collection's items, deferring the ones too deep (see `DROP_DEPTH`).
+    #[inline(never)]
+    fn drop_nested(&mut self) {
+        // Only collections this value alone holds can nest further.
+        let heavy = match self {
+            Value::Vec(v) => !v.is_empty(),
+            Value::List(l) => Rc::strong_count(&l.items) == 1 && !l.items.is_empty(),
+            Value::Map(m) => Rc::strong_count(m) == 1 && !m.is_empty(),
+            Value::Set(s) => Rc::strong_count(s) == 1 && !s.is_empty(),
+            _ => false,
+        };
+        if !heavy {
+            return;
+        }
+        let Ok(depth) = DROPPING.try_with(|d| d.get()) else {
+            return; // thread teardown: drop as usual
+        };
+        if depth >= DROP_DEPTH {
+            // Too deep: leave it for the outermost drop to finish.
+            let v = std::mem::replace(self, Value::Nil);
+            DEFERRED.with(|q| q.borrow_mut().push(v));
+            return;
+        }
+        DROPPING.with(|d| d.set(depth + 1));
+        self.drop_items();
+        if depth == 0 {
+            // The outermost drop: finish what went too deep, iteratively.
+            while let Some(mut v) = DEFERRED.with(|q| q.borrow_mut().pop()) {
+                v.drop_items();
+            }
+        }
+        DROPPING.with(|d| d.set(depth));
+    }
+
+    /// Drop the items of this collection (it stays, empty).
+    fn drop_items(&mut self) {
+        match self {
+            Value::Vec(v) => drop(std::mem::take(v)),
+            Value::List(l) => {
+                if let Some(items) = Rc::get_mut(&mut l.items) {
+                    drop(std::mem::take(items));
+                }
+            }
+            Value::Map(m) => {
+                if let Some(m) = Rc::get_mut(m) {
+                    drop(std::mem::take(m));
+                }
+            }
+            Value::Set(s) => {
+                if let Some(s) = Rc::get_mut(s) {
+                    drop(std::mem::take(s));
+                }
+            }
+            _ => {}
+        }
+    }
+}

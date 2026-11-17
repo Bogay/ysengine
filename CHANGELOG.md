@@ -23,6 +23,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and the desktop engine uses the mimalloc allocator. The 1000-entity swarm probe ticks
   in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh --runtime ysc` checks against
   `perf/baseline-ysc.json`.
+- **ysc stops endless loops:** on ysc, a tick that runs longer than 5 s (a load or a
+  hot reload: 20 s) stops with "stopped after 5 s: this kept running (an endless loop?)"
+  instead of freezing the engine or the browser tab. `try` can't catch it. Values nested
+  thousands deep (a vector in a vector in ...) no longer crash the browser when freed.
 - **Online play keeps to one YS runtime:** `hello` and `list` carry the engine's
   runtime (`libys`, which ys.wasm matches, or `ysc <version>`). The relay turns away a
   player whose runtime differs from the room's, with a message naming both, and the
