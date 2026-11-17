@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Faster ticks on ysc:** ticks call the game's driver directly instead of compiling a
+  snippet each time (the fixed cost per tick drops from about 3.4 ms on libys to 0.02 ms),
+  and the desktop engine uses the mimalloc allocator. The 1000-entity swarm probe ticks
+  in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh --runtime ysc` checks against
+  `perf/baseline-ysc.json`.
 - **Online play keeps to one YS runtime:** `hello` and `list` carry the engine's
   runtime (`libys`, which ys.wasm matches, or `ysc <version>`). The relay turns away a
   player whose runtime differs from the room's, with a message naming both, and the
