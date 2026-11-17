@@ -304,6 +304,10 @@ format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
 `layers`, `joints`, `camera` and `size`.
 
+`input.yaml` at the game's root holds its [input actions](docs/prelude/input.md#the-input-actions-file)
+(`format`, `deadzone`, `actions`) and reaches `init` as `env.input` (`{}` without one);
+`input-binds(env)` turns it, with the player's saved rebinds, into a binding map.
+
 A file may say which format it is written in with a top-level `format: 1`; a file
 without one is format 1. A file in a newer format than the engine reads stops the game
 with an error that names it, and the editor won't open it, so an old engine never
@@ -316,7 +320,8 @@ running game without a restart. The next update's input carries what changed:
 "scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}}
 ```
 
-Only the changed files are there; `null` means the file was deleted. Before
+Only the changed files are there; `null` means the file was deleted. A change to
+`input.yaml` adds `"input"`, the whole new file (`{}` when deleted). Before
 `update`, the engine calls `scene-edited(state edit)`, which can return the
 new state or `fx(state effect...)`. The [scene](docs/prelude/scene.md)
 prelude module has a default that applies the change to the entities it
@@ -704,7 +709,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
-- [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
+- [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)

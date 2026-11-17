@@ -8,6 +8,11 @@
 #   act.pressed.jump  act.held.left  input-axis(act.held "left" "right")
 # Bindings are plain data, so a game can keep them in its state (or read them
 # from config()) and change them at run time with rebind / bind-key.
+# An action's keys may also be a map, {"keys" [...] "repeat" 0.15}: held, it
+# is pressed again every repeat seconds (see input-actions). A binding map
+# may hold "deadzone" (a number, not an action): sticks and triggers below it
+# give 0 strength. input-binds(env) builds one from input.yaml and the
+# player's saved rebinds (docs/prelude/input.md).
 
 # Arrows, WASD, the d-pad and left stick, plus confirm and cancel (keyboard
 # and gamepad). Merge your own over it.
@@ -19,23 +24,127 @@ default-actions =::
   confirm: [enter, space, pad-a]
   cancel: [escape, backspace, pad-b]
 
+# The keys of a binding: a list of key names, or a map's "keys".
+defn input-impl-keys(v):
+  cond:
+    map?(v): get(v "keys") || vector()
+    string?(v): vector(v)
+    else: v
+
+# A binding's value with its keys replaced (a map keeps its other settings).
+defn input-impl-with-keys(v ks):
+  if map?(v): assoc(v "keys" ks) ks
+
+# True for an action's binding (a list or a map), false for "deadzone".
+defn input-impl-action?(v): (sequential?(v) || map?(v))
+
+# The binding map's actions, as [name binding] pairs.
+defn input-impl-pairs(binds):
+  filter: fn([e] input-impl-action?(second(e))) binds
+
 # True when any key bound to the action is on in key-map (one of
 # input.keys / input.pressed / input.released).
 defn input-impl-on?(key-map binds action):
-  boolean: some(fn([k] get(key-map k)) get(binds action))
+  boolean: some(fn([k] get(key-map k)) input-impl-keys(get(binds action)))
 
 # The actions that are on in key-map, as {"action" true}.
 defn input-impl-active(key-map binds):
   into {}:
-    for [a ks] binds :when input-impl-on?(key-map binds a):
+    for [a ks] input-impl-pairs(binds) :when input-impl-on?(key-map binds a):
       vector: a true
 
-# All three action maps at once. Each holds only the actions that are on,
-# so act.pressed.jump is nil (falsy) when jump was not pressed.
-defn input-actions(in binds)::
-  held:: input-impl-active(get(in "keys") binds)
-  pressed:: input-impl-active(get(in "pressed") binds)
-  released:: input-impl-active(get(in "released") binds)
+# Stick values closer to the middle than this count as 0.
+stick-deadzone =: 0.2
+
+# Key names with an analog value: [pad axis, direction].
+input-impl-analog =::
+  pad-lstick-left: [lx, -1]
+  pad-lstick-right: [lx, 1]
+  pad-lstick-up: [ly, -1]
+  pad-lstick-down: [ly, 1]
+  pad-rstick-left: [rx, -1]
+  pad-rstick-right: [rx, 1]
+  pad-rstick-up: [ry, -1]
+  pad-rstick-down: [ry, 1]
+  pad-lt: [lt, 1]
+  pad-rt: [rt, 1]
+
+# v past the dead zone dz, rescaled to 0..1.
+defn input-impl-past(v dz):
+  cond:
+    (v <= dz): 0
+    (dz >= 1): 1
+    else: min(1 ((v - dz) / (1 - dz)))
+
+# How far key k is on, 0..1: sticks and triggers give their analog value past
+# the dead zone (the strongest pad), other keys 1 while held.
+defn input-impl-key-strength(in k dz):
+  ax =: get(input-impl-analog k)
+  held =: if(get-in(in ["keys" k]) 1 0)
+  if ax:
+    then:
+      vals =: map(fn([p] input-impl-past((ax.1 * get-in(p ["axes" ax.0] 0)) dz)) get(in "pads"))
+      reduce: max held vals
+    else: held
+
+# The binding map's dead zone ("deadzone", else stick-deadzone).
+defn input-impl-deadzone(binds):
+  dz =: get(binds "deadzone")
+  if number?(dz): dz stick-deadzone
+
+# How far an action is on, 0..1: the strongest of its keys.
+defn action-strength(in binds action):
+  dz =: input-impl-deadzone(binds)
+  reduce max 0: map(fn([k] input-impl-key-strength(in k dz)) input-impl-keys(get(binds action)))
+
+# {"action" strength} for every action that is on at all.
+defn input-impl-strengths(in binds):
+  into {}:
+    keep: partial(input-impl-strength-pair in binds) input-impl-pairs(binds)
+
+defn input-impl-strength-pair(in binds e):
+  st =: action-strength(in binds first(e))
+  when pos?(st): vector(first(e) st)
+
+# Seconds between repeats of a binding, or nil.
+defn input-impl-repeat-secs(v):
+  r =: when(map?(v) get(v "repeat"))
+  when (number?(r) && pos?(r)): r
+
+# Count the held time of each held action and press the actions with a
+# "repeat" again each time their held time passes a multiple of it.
+defn input-impl-repeat(act in binds prev):
+  dt =: get(in "dt" 0)
+  old =: get(prev "time") || hash-map()
+  time =:
+    into {}:
+      for [a _] get(act "held"):
+        vector: a if(contains?(old a) (get(old a) + dt) 0)
+  again =:
+    into {}:
+      for [a t] time :when input-impl-again?(input-impl-repeat-secs(get(binds a)) old a t):
+        vector: a true
+  assoc: act "time" time "repeated" again "pressed" merge(get(act "pressed") again)
+
+defn input-impl-again?(r old a t):
+  boolean:
+    and: r contains?(old a) (clojure::math/floor(double((t / r))) > clojure::math/floor(double((get(old a) / r))))
+
+# All the action maps at once: "held", "pressed" and "released" hold only
+# the actions that are on, so act.pressed.jump is nil (falsy) when jump was
+# not pressed; "strength" holds how far each action is on (0..1, sticks and
+# triggers give partial values; see action-strength).
+# Pass the last update's result as prev to count held time ("time", seconds
+# per held action) and honour "repeat": a held action with a repeat is in
+# "pressed" (and "repeated") again every repeat seconds. Keep it in the
+# state (nil at first):   act =: input-actions(in s.binds s.act)
+defn input-actions:
+  (in binds)::
+    held:: input-impl-active(get(in "keys") binds)
+    pressed:: input-impl-active(get(in "pressed") binds)
+    released:: input-impl-active(get(in "released") binds)
+    strength:: input-impl-strengths(in binds)
+  (in binds prev): input-impl-repeat(input-actions(in binds) in binds prev)
 
 # One action at a time.
 defn action-held?(in binds action): input-impl-on?(get(in "keys") binds action)
@@ -43,9 +152,15 @@ defn action-pressed?(in binds action): input-impl-on?(get(in "pressed") binds ac
 defn action-released?(in binds action): input-impl-on?(get(in "released") binds action)
 
 # -1, 0 or 1 from two opposite actions in an action map (act.held, act.pressed).
-# Both on cancel out.
+# Both on cancel out. With act.strength it gives the analog value, -1..1.
 defn input-axis(m neg pos):
-  (if(get(m pos) 1 0) - if(get(m neg) 1 0))
+  (input-impl-amount(get(m pos)) - input-impl-amount(get(m neg)))
+
+defn input-impl-amount(v):
+  cond:
+    number?(v): v
+    v: 1
+    else: 0
 
 # [x y] from four direction actions in an action map.
 defn input-vec(m left right up down):
@@ -53,19 +168,142 @@ defn input-vec(m left right up down):
 
 # Replace the keys of an action. keys is a key name or a list of them.
 defn rebind(binds action keys):
-  assoc: binds action vec(if(string?(keys) vector(keys) keys))
+  assoc: binds action input-impl-with-keys(get(binds action) vec(if(string?(keys) vector(keys) keys)))
 
 # Remove a key from every action.
 defn unbind-key(binds key):
   into {}:
     for [a ks] binds:
-      vector: a vec(remove(fn([k] (k == key)) ks))
+      vector: a if(input-impl-action?(ks) input-impl-with-keys(ks vec(remove(fn([k] (k == key)) input-impl-keys(ks)))) ks)
 
 # Bind a key to an action, taking it off any other action first, so one
 # key never triggers two actions. This is what a "press a key" menu wants.
 defn bind-key(binds action key):
   b =: unbind-key(binds key)
-  assoc: b action vec(distinct(conj(vec(get(b action)) key)))
+  v =: get(b action)
+  assoc: b action input-impl-with-keys(v vec(distinct(conj(vec(input-impl-keys(v)) key))))
+
+# ---- the input actions file and saved rebinds ----
+# input.yaml at the game's root reaches init as env.input:
+#   format: 1
+#   deadzone: 0.2
+#   actions:
+#     jump: [space, z, pad-a]
+#     fire: {keys: [x, mouse-left, pad-rt], repeat: 0.15}
+
+# The file's actions over default-actions (and its "deadzone"). file is
+# input.yaml's data, or an env holding it as "input".
+defn input-file-binds(file):
+  f =: input-impl-file(file)
+  b =: merge(default-actions get(f "actions"))
+  dz =: get(f "deadzone")
+  if number?(dz): assoc(b "deadzone" dz) b
+
+defn input-impl-file(x):
+  cond:
+    not(map?(x)): hash-map()
+    contains?(x "input"): get(x "input") || hash-map()
+    else: x
+
+# The bindings a game starts with: default-actions, then input.yaml's
+# actions, then the player's rebinds saved with input-save-binds (save slot
+# "input"). Keep the result in the state:   binds:: input-binds(env)
+defn input-binds(env):
+  saved =: get-in(env ["saves" "input" "actions"])
+  ok =: into({} filter(fn([e] input-impl-action?(second(e))) saved))
+  merge: input-file-binds(env) ok
+
+# The actions of binds that differ from the file's (the player's rebinds).
+defn input-impl-diff(binds base):
+  into {}:
+    for [a v] input-impl-pairs(binds) :when (v != get(base a)):
+      vector: a v
+
+# The save effect that keeps the player's rebinds: only the actions that
+# differ from input.yaml (so later changes to the file still reach the
+# others). With no differences it deletes the slot. file is env (or
+# input.yaml's data, if the game keeps that instead).
+#   fx(assoc(s "binds" b) input-save-binds(b env))
+defn input-save-binds(binds file):
+  d =: input-impl-diff(binds input-file-binds(file))
+  =>: hash-map("save" if(empty?(d) nil hash-map("format" 1 "actions" d)) "slot" "input")
+
+# input.yaml changed while the game runs (input.scene-edit's "input"): the
+# new file's bindings with the player's rebinds (their differences from the
+# old file) kept over them. Use it in scene-edited.
+defn input-file-edited(binds old new):
+  merge: input-file-binds(new) input-impl-diff(binds input-file-binds(old))
+
+# Keys bound to more than one action, as {key [action ...]} (sorted).
+defn input-binds-conflicts(binds):
+  pairs =: mapcat(fn([e] map(fn([k] vector(k first(e))) input-impl-keys(second(e)))) input-impl-pairs(binds))
+  into {}:
+    keep: input-impl-conflict group-by(first pairs)
+
+defn input-impl-conflict(e):
+  acts =: vec(sort(distinct(map(second second(e)))))
+  when (count(acts) > 1): vector(first(e) acts)
+
+# How a key name reads in a menu or a prompt.
+input-impl-labels =::
+  space: Space
+  enter: Enter
+  escape: Esc
+  tab: Tab
+  backspace: Backspace
+  delete: Delete
+  home: Home
+  end: End
+  shift: Shift
+  ctrl: Ctrl
+  alt: Alt
+  left: Left arrow
+  right: Right arrow
+  up: Up arrow
+  down: Down arrow
+  mouse-left: Left click
+  mouse-right: Right click
+  mouse-middle: Middle click
+  mouse-back: Mouse back
+  mouse-forward: Mouse forward
+  wheel-up: Wheel up
+  wheel-down: Wheel down
+  wheel-left: Wheel left
+  wheel-right: Wheel right
+
+input-impl-pad-labels =::
+  up: D-pad up
+  down: D-pad down
+  left: D-pad left
+  right: D-pad right
+  lstick-left: L stick left
+  lstick-right: L stick right
+  lstick-up: L stick up
+  lstick-down: L stick down
+  rstick-left: R stick left
+  rstick-right: R stick right
+  rstick-up: R stick up
+  rstick-down: R stick down
+  back: Back
+  start: Start
+  guide: Guide
+
+defn input-impl-cap(t):
+  if empty?(t): t str(clojure::string/upper-case(subs(t 0 1)) subs(t 1))
+
+# A key name as players read it: "Space", "Left click", "A (pad)",
+# "Jump (touch)", "W".
+defn key-label(key):
+  k =: str(key)
+  cond:
+    contains?(input-impl-labels k): get(input-impl-labels k)
+    clojure::string/starts-with?(k "pad-"): input-impl-pad-label(subs(k 4))
+    clojure::string/starts-with?(k "touch-"): str(input-impl-cap(clojure::string/replace(subs(k 6) "-" " ")) " (touch)")
+    (count(k) == 1): clojure::string/upper-case(k)
+    else: input-impl-cap(k)
+
+defn input-impl-pad-label(b):
+  str: get(input-impl-pad-labels b clojure::string/upper-case(b)) " (pad)"
 
 # The key pressed in this update (the first by name when there are several),
 # or nil. Use it to capture a key for bind-key.
@@ -75,9 +313,6 @@ defn pressed-key(in):
 # ---- gamepads ----
 # input.pads lists the connected pads, each {"id" "name" "buttons" "pressed"
 # "released" "axes"}; axes are lx ly rx ry (-1..1, +y down) and lt rt (0..1).
-
-# Stick values closer to the middle than this count as 0.
-stick-deadzone =: 0.2
 
 # [x y] of a stick ("left" or "right") on the first pad that is pushing it
 # past the dead zone, or [0 0]. Rescaled so it starts at 0 at the dead zone

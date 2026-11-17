@@ -1,10 +1,12 @@
-//! Scene, prefab and animation files: the game's world as data an editor can
-//! write.
+//! Scene, prefab, animation and input files: the game's world as data an
+//! editor can write.
 //!
 //! `scenes/<name>.yaml`, `prefabs/<name>.yaml` and `animations/<name>.yaml`
 //! in the game folder are read with the source, like `data/`, and reach
 //! `init` as `env.scenes`, `env.prefabs` and `env.animations` (`{name: data}`,
-//! raw: prefabs are not merged in). The engine never looks inside them, except
+//! raw: prefabs are not merged in). The one `input.yaml` at the game's root
+//! (the input actions, docs/prelude/input.md) reaches it as `env.input`, raw,
+//! or `{}` when there is none. The engine never looks inside them, except
 //! for the top-level `format:` key: a file newer than this engine reads is an
 //! error that names it (src/version.rs). The scene and sprite prelude modules
 //! read the rest.
@@ -12,7 +14,8 @@
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...}}`,
 //! only what changed;
-//! null is a deleted file). The driver hands it to `scene-edited(s edit)`
+//! null is a deleted file, plus `"input": data` when input.yaml changed, `{}`
+//! when it was deleted). The driver hands it to `scene-edited(s edit)`
 //! before `update`. It is part of the input, so recordings replay it.
 
 use anyhow::{Context, Result};
@@ -24,14 +27,18 @@ use std::time::SystemTime;
 /// The folders, in the order they appear in env and in edits.
 pub const KINDS: [&str; 3] = ["scenes", "prefabs", "animations"];
 
-/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}}` as read from a
-/// game folder.
+/// The input actions file at the game's root (`input.yml` works too), and its
+/// key in env, edits and scenes.json.
+pub const INPUT: &str = "input";
+
+/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "input": {...}}`
+/// as read from a game folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "input": {}}))
     }
 }
 
@@ -52,7 +59,13 @@ impl Scenes {
             }
             out.insert(kind.to_string(), Value::Object(m));
         }
+        out.insert(INPUT.to_string(), read_input(game_dir)?);
         Ok(Scenes(Value::Object(out)))
+    }
+
+    /// input.yaml as read (`{}` when there is none).
+    pub fn input(&self) -> Value {
+        self.0.get(INPUT).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}))
     }
 
     pub fn get(&self, kind: &str) -> &Map<String, Value> {
@@ -79,18 +92,27 @@ impl Scenes {
             any |= !m.is_empty();
             edit.insert(kind.to_string(), Value::Object(m));
         }
+        // Only there when it changed, so games without input.yaml see the
+        // edits they always did.
+        if self.input() != new.input() {
+            edit.insert(INPUT.to_string(), new.input());
+            any = true;
+        }
         any.then_some(Value::Object(edit))
     }
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
-    /// An empty animations/ is left out, so games without one hash as they
-    /// did before animation files existed (older recordings still match).
+    /// An empty animations/ and a missing input.yaml are left out, so games
+    /// without them hash as they did before those files existed (older
+    /// recordings still match).
     pub fn hash(&self) -> String {
         let mut v = self.0.clone();
         if let Some(m) = v.as_object_mut() {
-            if m.get("animations").and_then(Value::as_object).is_some_and(Map::is_empty) {
-                m.remove("animations");
+            for k in ["animations", INPUT] {
+                if m.get(k).and_then(Value::as_object).is_some_and(Map::is_empty) {
+                    m.remove(k);
+                }
             }
         }
         let digest = Sha256::digest(v.to_string().as_bytes());
@@ -98,8 +120,30 @@ impl Scenes {
     }
 
     pub fn is_empty(&self) -> bool {
-        KINDS.iter().all(|k| self.get(k).is_empty())
+        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty()
     }
+}
+
+/// `input.yaml` (or `.yml`) at the game's root: a map, `{}` when missing or
+/// empty, with its `format:` checked like the scene files.
+fn read_input(game_dir: &Path) -> Result<Value> {
+    let files: Vec<PathBuf> = input_files(game_dir);
+    if files.len() > 1 {
+        anyhow::bail!("{INPUT}: both an {INPUT}.yaml and an {INPUT}.yml file");
+    }
+    let Some(p) = files.first() else { return Ok(json!({})) };
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let v = match read_yaml(p)? {
+        Value::Null => json!({}),
+        v @ Value::Object(_) => v,
+        _ => anyhow::bail!("{name}: the input actions file must be a map (format, deadzone, actions)"),
+    };
+    crate::version::check_format(&name, &v, crate::version::FILE_FORMAT)?;
+    Ok(v)
+}
+
+fn input_files(game_dir: &Path) -> Vec<PathBuf> {
+    ["yaml", "yml"].iter().map(|x| game_dir.join(format!("{INPUT}.{x}"))).filter(|p| p.is_file()).collect()
 }
 
 /// Fold a later edit into an earlier one that the game hasn't seen yet.
@@ -110,6 +154,9 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
                 o.insert(k.clone(), v.clone());
             }
         }
+    }
+    if let (Some(o), Some(input)) = (older.as_object_mut(), newer.get(INPUT)) {
+        o.insert(INPUT.to_string(), input.clone());
     }
 }
 
@@ -122,6 +169,10 @@ pub fn stamp(game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
             let meta = std::fs::metadata(&p).ok();
             out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));
         }
+    }
+    for p in input_files(game_dir) {
+        let meta = std::fs::metadata(&p).ok();
+        out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));
     }
     out
 }
@@ -235,6 +286,40 @@ mod tests {
         fs::write(g.join("animations/new.yaml"), "format: 2\nframes: [a]\n").unwrap();
         let err = Scenes::read(&g).unwrap_err().to_string();
         assert!(err.contains("animations/new.yaml") && err.contains("format 2"), "{err}");
+    }
+
+    #[test]
+    fn input_file_reads_checks_and_diffs() {
+        let g = tmp("input");
+        let none = Scenes::read(&g).unwrap();
+        assert_eq!(none.input(), json!({}));
+        fs::write(g.join("input.yaml"), "format: 1\ndeadzone: 0.3\nactions:\n  jump: [space, pad-a]\n  fire: {keys: [x], repeat: 0.15}\n").unwrap();
+        let s = Scenes::read(&g).unwrap();
+        assert_eq!(s.input()["actions"]["fire"], json!({"keys": ["x"], "repeat": 0.15}));
+        assert!(!s.is_empty());
+        assert_ne!(s.hash(), none.hash());
+        // No input.yaml hashes as before the file existed.
+        assert_eq!(none.hash(), Scenes(json!({"scenes": {}, "prefabs": {}})).hash());
+        // A change (and a deletion, as {}) is an edit under "input"; other edits leave it out.
+        let d = none.diff(&s).unwrap();
+        assert_eq!(d["input"], s.input());
+        assert_eq!(s.diff(&none).unwrap()["input"], json!({}));
+        let mut m = json!({"scenes": {}, "prefabs": {}, "animations": {}});
+        merge_edits(&mut m, d);
+        assert_eq!(m["input"]["deadzone"], json!(0.3));
+        assert!(stamp(&g).iter().any(|(p, _, _)| p.ends_with("input.yaml")));
+        // An empty file is {}; a newer format, a list or two files are errors naming it.
+        fs::write(g.join("input.yaml"), "").unwrap();
+        assert_eq!(Scenes::read(&g).unwrap().input(), json!({}));
+        fs::write(g.join("input.yaml"), "format: 2\n").unwrap();
+        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        assert!(e.contains("input.yaml is format 2"), "{e}");
+        fs::write(g.join("input.yaml"), "- jump\n").unwrap();
+        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        assert!(e.contains("input.yaml") && e.contains("must be a map"), "{e}");
+        fs::write(g.join("input.yaml"), "{}\n").unwrap();
+        fs::write(g.join("input.yml"), "{}\n").unwrap();
+        assert!(Scenes::read(&g).is_err());
     }
 
     #[test]

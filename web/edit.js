@@ -48,6 +48,7 @@ async function folderFor(url) {
     for (const kind of ['scenes', 'prefabs', 'animations']) {
       for (const [n, text] of Object.entries(got.yaml?.[kind] ?? {})) files[`${kind}/${n}.yaml`] = text;
     }
+    if (typeof got.yaml?.input === 'string') files['input.yaml'] = got.yaml.input;
   } catch (e) {
     console.warn(`scenes.json: ${e.message}`);
   }

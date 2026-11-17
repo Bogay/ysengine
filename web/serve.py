@@ -52,14 +52,19 @@ def game_data(game_dir):
             for f in sorted(os.listdir(d)) if f.endswith('.json')}
 
 def game_scenes(game_dir):
-    """scenes/, prefabs/ and animations/*.yaml as text, {"yaml": {kind: {name: text}}}:
-    the page parses them with js-yaml (src/scenes.rs reads them natively)."""
+    """scenes/, prefabs/ and animations/*.yaml as text, {"yaml": {kind: {name: text}}},
+    plus input.yaml's text as "input" when there is one: the page parses them with
+    js-yaml (src/scenes.rs reads them natively)."""
     out = {}
     for kind in ('scenes', 'prefabs', 'animations'):
         d = os.path.join(game_dir, kind)
         files = sorted(os.listdir(d)) if os.path.isdir(d) else []
         out[kind] = {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
                      for f in files if f.endswith(('.yaml', '.yml'))}
+    for f in ('input.yaml', 'input.yml'):
+        if os.path.isfile(os.path.join(game_dir, f)):
+            out['input'] = open(os.path.join(game_dir, f), encoding='utf-8').read()
+            break
     return {'yaml': out}
 
 class Handler(http.server.SimpleHTTPRequestHandler):

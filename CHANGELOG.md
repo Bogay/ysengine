@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Input actions file:** `input.yaml` at a game's root (`format`, `deadzone`, `actions`;
+  an action is a key list or `{keys, repeat}`) reaches `init` as `env.input`, live-reloads
+  as the `"input"` of `input.scene-edit`, and ships in bundles and the browser.
+  `input-binds(env)` merges default-actions, the file and the player's saved rebinds;
+  `input-save-binds` saves only the rebinds. `input-actions` gains a `"strength"` map
+  (sticks and triggers give 0..1, `action-strength`; `input-axis` / `input-vec` accept it)
+  and, given the last result, held-time `repeat`. New `input-binds-conflicts`,
+  `key-label`, `input-file-edited` and a rebinding menu, `ui-rebind-list`.
+  `input-actions` returns one more key, `"strength"`; old bindings work as before.
+
 - **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
   many shapes in one command, with one `color` or a `colors` list (one per shape), plus
   `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a

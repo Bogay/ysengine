@@ -193,7 +193,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, input: {} };   // see loadScenes
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -281,12 +281,12 @@ export class Game {
   }
 
   /**
-   * scenes/, prefabs/ and animations/*.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/ and animations/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, input: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -298,7 +298,24 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, input: {} };
+      if (typeof got.yaml.input === 'string') {
+        // input.yaml: a map, {} when empty, its format checked like the rest.
+        let v;
+        try {
+          v = loadYaml(got.yaml.input) ?? {};
+        } catch (e) {
+          throw new Error(`input.yaml: ${e.message}`);
+        }
+        try {
+          if (typeof v !== 'object' || Array.isArray(v)) throw new Error('input.yaml: the input actions file must be a map (format, deadzone, actions)');
+          checkFormat('input.yaml', v);
+        } catch (e) {
+          this.sceneError = `[scene] ${e.message}`;
+          throw e;
+        }
+        out.input = v;
+      }
       for (const kind of SCENE_KINDS) {
         for (const [name, text] of Object.entries(got.yaml[kind] ?? {})) {
           try {
@@ -436,6 +453,7 @@ export class Game {
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
       animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
+      input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
@@ -788,6 +806,8 @@ export class Game {
         files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }
     }
+    if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
+    else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
     return files;
   }
 
