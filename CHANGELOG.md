@@ -21,8 +21,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Faster ticks on ysc:** ticks call the game's driver directly instead of compiling a
   snippet each time (the fixed cost per tick drops from about 3.4 ms on libys to 0.02 ms),
   and the desktop engine uses the mimalloc allocator. The 1000-entity swarm probe ticks
-  in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh --runtime ysc` checks against
+  in about 2.6 ms (libys: 14.3 ms). `scripts/perf.sh` checks ysc against
   `perf/baseline-ysc.json`.
+- **Browser editor on a static host:** edit.html on a host without serve.py (the REPL
+  artifact, `web/build-artifact.sh`) now loads the edited game's code too, so the game runs
+  in the view instead of "This folder has no game yet".
 - **ysc stops endless loops:** on ysc, a tick that runs longer than 5 s (a load or a
   hot reload: 20 s) stops with "stopped after 5 s: this kept running (an endless loop?)"
   instead of freezing the engine or the browser tab. `try` can't catch it. Values nested
