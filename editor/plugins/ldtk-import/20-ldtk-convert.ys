@@ -1,0 +1,526 @@
+!ys-0
+
+# ---- ldtk-import: LDtk projects to scenes, tilesets and entities ----
+# (docs/ldtk.md). One way: LDtk stays the source, and each import writes
+# ordinary files the engine already reads, so a level works everywhere a
+# scene does (run, shot, test, bundles, the editor's tools).
+#
+#   ldtk-convert(project levels opts) -> {"files" {path doc} "warnings" [...]
+#                                         "errors" [...]}
+#
+# is pure: project is the .ldtk file's JSON, levels the .ldtkl files' by
+# their externalRelPath (projects that save levels apart), and opts:
+#   "source"  the .ldtk's path in the game folder (ldtk/world.ldtk)
+#   "import"  ldtk/import.yaml's data, or nil
+#   "images"  {path size-or-nil}: which tileset images are in assets/ (an
+#             image missing from it is an error); leave it out to not check
+# With errors, files is empty. The commands (91-ldtk-cmd.ys) read the files
+# and write what this returns.
+#
+# What becomes what:
+# - a level: scenes/<level>.yaml (<world>-<level> with Multi-Worlds, or
+#   import.yaml's "scenes" pattern), with size, ldtk {source iid world
+#   depth neighbours layout}, the level's fields in props, its layers and
+#   entities. Layers keep LDtk's order bottom to top, each with a z (0 is
+#   the lowest entity layer), so tiles above the entities draw over them.
+# - an IntGrid layer: a tilemap layer of value names (wall, water...) with
+#   a one-char legend, hidden unless import.yaml says hidden false, using
+#   the project's tileset (tilesets/ldtk-<project>.yaml), whose tiles carry
+#   import.yaml's data per value ({solid: true}, {cost: 3}).
+# - baked tiles (auto-layers, Tiles layers, an IntGrid's rule tiles): tilemap
+#   layers of [col row] cells ([col row flip] when flipped), through a
+#   legend. Tiles stacked in one cell go to <layer>-2, -3...; tiles off the
+#   grid or see-through go to layers of their own with x, y and color.
+# - an entity: id (an LDtk field named id, else import.yaml's id, else
+#   <Identifier>-<first 6 of iid>), prefab from import.yaml, pos at its
+#   centre, tags, its fields in props plus props.size [w h], and a
+#   placeholder rect look when it has no prefab.
+
+LDTK-CHARS =: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#=+*%@&$!?~^;|/<>()[]{}-_,`:"
+
+# The i-th legend char: the ones above, then Latin letters, then CJK.
+defn ldtk-char(i):
+  n =: count(LDTK-CHARS)
+  cond:
+    (i < n): str(nth(LDTK-CHARS i))
+    (i < (n + 400)): str(char(192 + (i - n)))
+    else: str(char(19968 + (i - (n + 400))))
+
+#---------------------------------------------------------------- paths
+
+defn ldtk-dir(path):
+  i =: clojure::string/last-index-of(str(path) "/")
+  if i: subs(path 0 i) ""
+
+defn ldtk-stem(path):
+  base =: last(clojure::string/split(str(path) /\//))
+  =>: clojure::string/replace(base /\.[^.]*$/ "")
+
+# rel (a path relative to dir, with .. and .) as a path from the game
+# folder; it starts with .. when it leaves the folder.
+defn ldtk-join(dir rel):
+  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\//)) clojure::string/split(str(rel) /\//))
+  =>: clojure::string/join("/" reduce(ldtk-path-step vector() parts))
+
+defn ldtk-path-step(acc p):
+  cond:
+    ((p == "") || (p == ".")): acc
+    ((p == "..") && seq(acc) && (peek(acc) != "..")): pop(acc)
+    else: conj(acc p)
+
+defn ldtk-name(s): clojure::string/replace(str(s) /[^A-Za-z0-9_-]+/ "-")
+
+#---------------------------------------------------------------- numbers
+
+# 152.0 -> 152: ints stay ints in the files.
+defn ldtk-num(x):
+  if (float?(x) && (x == clojure::math/floor(x)) && (abs(x) < 1.0e15)): long(x) x
+
+defn ldtk-hex2(n):
+  d =: "0123456789abcdef"
+  =>: str(nth(d quot(n 16)) nth(d rem(n 16)))
+
+# "#rrggbb" plus alpha a (0..1) as "#rrggbbaa", or nil when a is 1.
+defn ldtk-alpha-color(a):
+  when (a < 1):
+    =>: str("#ffffff" ldtk-hex2(clojure::math/round((max(0 min(1 a)) * 255))))
+
+#---------------------------------------------------------------- project
+
+# [{"name" world-or-nil "levels" [...]}]: Multi-Worlds projects list worlds.
+defn ldtk-worlds(project):
+  ws =: get(project "worlds" [])
+  if seq(ws):
+    then: mapv(\(hash-map("name" get(_ "identifier") "levels" get(_ "levels" []))) ws)
+    else: vector(hash-map("name" nil "levels" get(project "levels" [])))
+
+defn ldtk-multi?(project): boolean(seq(get(project "worlds" [])))
+
+defn ldtk-scene-name(pattern world level):
+  p =: clojure::string/replace(str(pattern) "{level}" str(level))
+  =>: ldtk-name(clojure::string/replace(p "{world}" str(world)))
+
+# Every level as {"level" l "world" w "scene" name "missing" path?}, the
+# layers of an external level taken from its .ldtkl.
+defn ldtk-levels(project levels imp):
+  multi =: ldtk-multi?(project)
+  pattern =: get(imp "scenes" if(multi "{world}-{level}" "{level}"))
+  =>: vec(mapcat(fn([w] map(partial(ldtk-level-entry levels pattern w) get(w "levels"))) ldtk-worlds(project)))
+
+defn ldtk-level-entry(levels pattern w l):
+  rel =: get(l "externalRelPath")
+  ext =: rel && get(levels rel)
+  l2 =: if((nil?(get(l "layerInstances")) && ext) merge(l ext) l)
+  missing =: when((rel && nil?(get(l2 "layerInstances"))) rel)
+  =>: hash-map("level" l2 "world" get(w "name") "scene" ldtk-scene-name(pattern get(w "name") get(l "identifier")) "missing" missing)
+
+defn ldtk-by-uid(xs): zipmap(map(\(get(_ "uid")) xs) xs)
+
+# A tileset definition as {"name" "uid" "sheet" "path" "tile" "cols" "problem"}.
+# problem says why its tiles can't be drawn (nil when they can).
+defn ldtk-tileset(dir images ts):
+  rel =: get(ts "relPath")
+  path =: rel && ldtk-join(dir rel)
+  low =: clojure::string/lower-case(str(path))
+  name =: get(ts "identifier")
+  problem =:
+    cond:
+      nil?(rel): str("tileset " name " has no image file (LDtk's built-in icons can't be drawn)")
+      not(clojure::string/starts-with?(path "assets/")): str("tileset " name " uses " path ", which is not in assets/ - save the image in the game's assets/ folder and point LDtk at it")
+      not(clojure::string/ends-with?(low ".png")): str("tileset " name " uses " path " - the engine draws .png images only")
+      ((get(ts "padding" 0) != 0) || (get(ts "spacing" 0) != 0)): str("tileset " name " has padding or spacing, which the importer doesn't support yet")
+      (images && contains?(images path) && nil?(get(images path))): str("tileset " name " uses " path ", which is missing")
+      else: nil
+  sheet =: when(and(path clojure::string/starts-with?(path "assets/") clojure::string/ends-with?(low ".png")) subs(path 7 (count(path) - 4)))
+  =>: hash-map("name" name "uid" get(ts "uid") "sheet" sheet "path" path "tile" get(ts "tileGridSize") "cols" get(ts "__cWid") "problem" problem)
+
+# What the conversion needs, worked out once.
+defn ldtk-context(project levels opts):
+  src =: get(opts "source" "world.ldtk")
+  imp =: get(opts "import") || hash-map()
+  dir =: ldtk-dir(src)
+  defs =: get(project "defs" {})
+  tilesets =: mapv(partial(ldtk-tileset dir get(opts "images")) get(defs "tilesets" []))
+  lvls =: ldtk-levels(project levels imp)
+  cx =: hash-map("source" src "import" imp "multi" ldtk-multi?(project) "layout" get(project "worldLayout")
+    "tileset" str(get(imp "tileset" str("ldtk-" ldtk-name(ldtk-stem(src)))))
+    "tilesets" ldtk-by-uid(tilesets) "tileset-list" tilesets
+    "layer-defs" ldtk-by-uid(get(defs "layers" [])) "entity-defs" ldtk-by-uid(get(defs "entities" []))
+    "points" get(imp "points" "world") "levels" lvls
+    "level-scenes" zipmap(map(\(get-in(_ ["level" "iid"])) lvls) map(\(get(_ "scene")) lvls)))
+  ids =: reduce(fn([m lv] merge(m ldtk-level-ids(cx lv))) hash-map() lvls)
+  =>: assoc(cx "refs" ids)
+
+#---------------------------------------------------------------- entities
+
+defn ldtk-layers(lv): get(get(lv "level") "layerInstances") || []
+
+defn ldtk-entity-layers(lv): filter(\(get(_ "__type") == "Entities") ldtk-layers(lv))
+
+# import.yaml's mapping of an entity identifier: a map ({prefab id}), "skip",
+# or a string naming a prefab. Returns a map, {"skip" true} or nil.
+defn ldtk-mapping(cx ident):
+  m =: get-in(cx ["import" "entities" ident])
+  cond:
+    (m == "skip"): hash-map("skip" true)
+    string?(m): hash-map("prefab" m)
+    map?(m): m
+    else: nil
+
+defn ldtk-skip?(cx e): boolean(get(ldtk-mapping(cx get(e "__identifier")) "skip"))
+
+defn ldtk-field-id(e):
+  f =: first(filter(\(get(_ "__identifier") == "id") get(e "fieldInstances" [])))
+  v =: get(f "__value")
+  when (string?(v) && not(clojure::string/blank?(v))): v
+
+defn ldtk-base-id(cx e):
+  ident =: get(e "__identifier")
+  =>: ldtk-field-id(e) || get(ldtk-mapping(cx ident) "id") || str(ident "-" subs(str(get(e "iid") "000000") 0 6))
+
+# {iid {"scene" name "id" id}} for one level's entities. Ids are unique in
+# the scene: a second one gets -2, -3...
+defn ldtk-level-ids(cx lv):
+  ents =: remove(partial(ldtk-skip? cx) mapcat(\(get(_ "entityInstances" [])) ldtk-entity-layers(lv)))
+  =>: first(reduce(partial(ldtk-id-step cx get(lv "scene")) vector(hash-map() hash-map()) ents))
+
+defn ldtk-id-step(cx scene acc e):
+  m =: acc.0
+  seen =: acc.1
+  base =: ldtk-base-id(cx e)
+  n =: get(seen base 0)
+  id =: if((n == 0) base str(base "-" (n + 1)))
+  =>: vector(assoc(m get(e "iid") hash-map("scene" scene "id" id)) assoc(seen base (n + 1)))
+
+# A field value as the game gets it. lc is the layer's {"grid" "offset"}.
+defn ldtk-value(cx lc scene t v):
+  cond:
+    nil?(v): nil
+    clojure::string/starts-with?(t "Array<"):
+      inner =: subs(t 6 (count(t) - 1))
+      =>: mapv(\(ldtk-value(cx lc scene inner _)) v)
+    (t == "Point"):
+      g =: get(lc "grid" 16)
+      o =: get(lc "offset" [0 0])
+      if (get(cx "points") == "cell"):
+        then: vector(get(v "cx") get(v "cy"))
+        else: vector(ldtk-num((get(v "cx") * g) + (g / 2) + o.0) ldtk-num((get(v "cy") * g) + (g / 2) + o.1))
+    (t == "EntityRef"):
+      r =: get(get(cx "refs") get(v "entityIid"))
+      cond:
+        nil?(r): nil
+        (get(r "scene") == scene): get(r "id")
+        else: r
+    (t == "Tile"): ldtk-tile-value(cx v)
+    else: v
+
+# A Tile field (or an entity's __tile): {"sheet" "tile" [col row] "rect"}.
+defn ldtk-tile-value(cx v):
+  ts =: get(get(cx "tilesets") get(v "tilesetUid"))
+  g =: get(ts "tile" 16)
+  m =: hash-map("tile" vector(quot(get(v "x") g) quot(get(v "y") g)) "rect" vector(get(v "x") get(v "y") get(v "w") get(v "h")))
+  if get(ts "sheet"): assoc(m "sheet" get(ts "sheet")) m
+
+defn ldtk-fields(cx lc scene fields):
+  kept =: remove(\(get(_ "__identifier") == "id") fields)
+  =>: reduce(fn([m f] assoc(m get(f "__identifier") ldtk-value(cx lc scene get(f "__type") get(f "__value")))) hash-map() kept)
+
+# EntityRef fields that point at an entity the import doesn't have.
+defn ldtk-lost-refs(cx e):
+  refs =: get(cx "refs")
+  one =: \(when(and(map?(_) get(_ "entityIid") not(contains?(refs get(_ "entityIid")))) get(_ "entityIid")))
+  vals =: mapcat(ldtk-ref-values get(e "fieldInstances" []))
+  =>: vec(keep(one vals))
+
+defn ldtk-ref-values(f):
+  v =: get(f "__value")
+  cond:
+    not(clojure::string/includes?(str(get(f "__type")) "EntityRef")): vector()
+    sequential?(v): v
+    else: vector(v)
+
+defn ldtk-entity(cx lv lc z e):
+  ident =: get(e "__identifier")
+  m =: ldtk-mapping(cx ident)
+  pf =: get(m "prefab")
+  w =: get(e "width" 0)
+  h =: get(e "height" 0)
+  pv =: get(e "__pivot" [0.5 0.5])
+  o =: get(lc "offset")
+  x =: ldtk-num(get(e "px").0 + ((0.5 - pv.0) * w) + o.0)
+  y =: ldtk-num(get(e "px").1 + ((0.5 - pv.1) * h) + o.1)
+  props =: assoc(ldtk-fields(cx lc get(lv "scene") get(e "fieldInstances" [])) "size" vector(w h))
+  look =:
+    cond:
+      nil?(pf): merge(hash-map("rect" vector(w h) "color" get(e "__smartColor" "#888888")) if((z == 0) hash-map() hash-map("z" z)))
+      (z != 0): hash-map("z" z)
+      else: nil
+  ent =: hash-map("id" get-in(cx ["refs" get(e "iid") "id"]) "pos" vector(x y) "props" props)
+  ent =: if(pf assoc(ent "prefab" pf) ent)
+  ent =: if(seq(get(e "__tags")) assoc(ent "tags" vec(get(e "__tags"))) ent)
+  =>: if(look assoc(ent "look" look) ent)
+
+#---------------------------------------------------------------- layers
+
+defn ldtk-layer-ctx(li):
+  =>: hash-map("grid" get(li "__gridSize" 16) "offset" vector(get(li "__pxTotalOffsetX" 0) get(li "__pxTotalOffsetY" 0)))
+
+defn ldtk-place(layer li dx dy):
+  x =: get(li "__pxTotalOffsetX" 0) + dx
+  y =: get(li "__pxTotalOffsetY" 0) + dy
+  l2 =: if((x == 0) layer assoc(layer "x" x))
+  l3 =: if((y == 0) l2 assoc(l2 "y" y))
+  =>: if((get(li "visible") == false) assoc(l3 "hidden" true) l3)
+
+# rows (vectors of cells, nil = empty) as text rows and a legend: one char
+# per different cell, "." for empty. pick(cell taken) may suggest a char.
+defn ldtk-legend(rows cells pick):
+  r =: reduce(partial(ldtk-legend-step pick) vector(hash-map() hash-set(".") 0) cells)
+  chars =: r.0
+  text =: mapv(\(apply(str map(fn([c] if(nil?(c) "." get(chars c))) _))) rows)
+  legend =: reduce(fn([m [c ch]] assoc(m ch c)) hash-map("." nil) chars)
+  =>: vector(text legend)
+
+# acc is [chars taken next]: a char for c, picked or the next free one.
+defn ldtk-legend-step(pick acc c):
+  m =: acc.0
+  taken =: acc.1
+  want =: pick(c taken)
+  if want:
+    then: vector(assoc(m c want) conj(taken want) acc.2)
+    else:
+      free =: first(filter(\(not(contains?(taken ldtk-char(_)))) iterate(inc acc.2)))
+      =>: vector(assoc(m c ldtk-char(free)) conj(taken ldtk-char(free)) (free + 1))
+
+defn ldtk-no-pick(c taken): nil
+
+defn ldtk-grid-rows(w h cells):
+  row =: fn([y] mapv(fn([x] get(cells vector(x y))) range(w)))
+  =>: mapv(row range(h))
+
+# Baked tiles as tilemap layers. tiles are LDtk tile instances, base the
+# first layer's name.
+defn ldtk-tile-layers(cx li base z tiles):
+  g =: get(li "__gridSize" 16)
+  ts =: get(get(cx "tilesets") get(li "__tilesetDefUid"))
+  tg =: get(ts "tile" g)
+  op =: get(li "__opacity" 1)
+  w =: get(li "__cWid")
+  h =: get(li "__cHei")
+  # Groups by [dx dy alpha], in the order they first come, then stacked.
+  keyf =: \(vector(mod(get(_ "px").0 g) mod(get(_ "px").1 g) get(_ "a" 1)))
+  order =: vec(distinct(map(keyf tiles)))
+  byk =: group-by(keyf tiles)
+  stacks =: fn([k] map(\(vector(k _)) first(reduce(partial(ldtk-stack-step g tg k) vector(vector() hash-map()) get(byk k)))))
+  parts =: vec(mapcat(stacks order))
+  info =: hash-map("li" li "base" base "z" z "w" w "h" h "g" g "tg" tg "op" op "sheet" get(ts "sheet"))
+  =>: vec(map-indexed(partial(ldtk-stack-layer info) parts))
+
+# acc is [layers depth]: tile t goes to the first layer whose cell is free.
+# k is its group's [dx dy alpha].
+defn ldtk-stack-step(g tg k acc t):
+  layers =: acc.0
+  depth =: acc.1
+  cell =: vector(quot((get(t "px").0 - k.0) g) quot((get(t "px").1 - k.1) g))
+  d =: get(depth cell 0)
+  src =: get(t "src")
+  v0 =: vector(quot(src.0 tg) quot(src.1 tg))
+  v =: if((get(t "f" 0) == 0) v0 conj(v0 get(t "f")))
+  layers2 =: if((d < count(layers)) layers conj(layers hash-map()))
+  =>: vector(assoc-in(layers2 [d cell] v) assoc(depth cell (d + 1)))
+
+# The i-th tilemap layer of a layer's tiles: part is [[dx dy alpha] cells].
+defn ldtk-stack-layer(info i part):
+  k =: part.0
+  w =: get(info "w")
+  h =: get(info "h")
+  inside =: into(hash-map() filter(fn([[c v]] and((c.0 >= 0) (c.1 >= 0) (c.0 < w) (c.1 < h))) part.1))
+  sorted =: sort(distinct(vals(inside)))
+  lg =: ldtk-legend(ldtk-grid-rows(w h inside) sorted ldtk-no-pick)
+  a =: ldtk-alpha-color((k.2 * get(info "op")))
+  base =: get(info "base")
+  layer =: hash-map("tilemap" if((i == 0) base str(base "-" (i + 1))) "sheet" get(info "sheet") "tile" get(info "tg") "size" get(info "g") "legend" lg.1 "rows" lg.0 "z" get(info "z"))
+  layer =: if(a assoc(layer "color" a) layer)
+  =>: ldtk-place(layer get(info "li") k.0 k.1)
+
+# IntGrid value names by value: identifier, else the number as a string.
+defn ldtk-int-names(cx li):
+  d =: get(get(cx "layer-defs") get(li "layerDefUid"))
+  vs =: get(d "intGridValues" [])
+  =>: zipmap(map(\(get(_ "value")) vs) map(\(str((get(_ "identifier") || get(_ "value")))) vs))
+
+defn ldtk-int-step(csv w names m i):
+  v =: nth(csv i)
+  if (v == 0): m assoc(m vector(rem(i w) quot(i w)) get(names v str(v)))
+
+# An IntGrid value's legend char: its first letter (either case) when free.
+defn ldtk-int-pick(c taken):
+  a =: subs(str(c "?") 0 1)
+  opts =: vector(a clojure::string/upper-case(a) clojure::string/lower-case(a))
+  =>: first(remove(\(contains?(taken _)) opts))
+
+defn ldtk-intgrid-layer(cx li z):
+  names =: ldtk-int-names(cx li)
+  w =: get(li "__cWid")
+  h =: get(li "__cHei")
+  csv =: vec(get(li "intGridCsv" []))
+  cells =: reduce(partial(ldtk-int-step csv w names) hash-map() range(min(count(csv) (w * h))))
+  used =: sort(distinct(vals(cells)))
+  lg =: ldtk-legend(ldtk-grid-rows(w h cells) used ldtk-int-pick)
+  conf =: get-in(cx ["import" "intgrid" get(li "__identifier")]) || hash-map()
+  hidden =: get(conf "hidden" true)
+  layer =: hash-map("tilemap" get(li "__identifier") "tileset" get(cx "tileset") "size" get(li "__gridSize" 16) "legend" lg.1 "rows" lg.0 "z" z)
+  layer =: ldtk-place(layer li 0 0)
+  =>: if(hidden assoc(layer "hidden" true) layer)
+
+# A layer instance as [tilemap-layers entities].
+defn ldtk-layer(cx lv z li):
+  t =: get(li "__type")
+  ident =: get(li "__identifier")
+  cond:
+    (t == "Entities"):
+      lc =: ldtk-layer-ctx(li)
+      ents =: remove(partial(ldtk-skip? cx) get(li "entityInstances" []))
+      =>: vector(vector() mapv(partial(ldtk-entity cx lv lc z) ents))
+    (t == "IntGrid"):
+      tiles =: get(li "autoLayerTiles" [])
+      baked =: if(seq(tiles) ldtk-tile-layers(cx li str(ident "-tiles") z tiles) [])
+      =>: vector(vec(cons(ldtk-intgrid-layer(cx li z) baked)) vector())
+    else:
+      tiles =: vec(concat(get(li "autoLayerTiles" []) get(li "gridTiles" [])))
+      =>: vector(if(seq(tiles) ldtk-tile-layers(cx li ident z tiles) []) vector())
+
+#---------------------------------------------------------------- levels
+
+defn ldtk-neighbours(cx l):
+  =>: reduce(partial(ldtk-neighbour-step get(cx "level-scenes")) hash-map() get(l "__neighbours" []))
+
+defn ldtk-neighbour-step(scenes m n):
+  sc =: get(scenes get(n "levelIid"))
+  if sc: update-in(m vector(get(n "dir")) \(conj(vec(_) sc))) m
+
+defn ldtk-scene(cx lv):
+  l =: get(lv "level")
+  lis =: vec(reverse(ldtk-layers(lv)))
+  e0 =: first(keep-indexed(fn([i li] when((get(li "__type") == "Entities") i)) lis)) || count(lis)
+  parts =: vec(map-indexed(fn([i li] ldtk-layer(cx lv (i - e0) li)) lis))
+  meta =: hash-map("source" get(cx "source") "iid" get(l "iid") "world" vector(get(l "worldX") get(l "worldY")) "depth" get(l "worldDepth" 0)
+    "neighbours" ldtk-neighbours(cx l) "layout" get(cx "layout"))
+  meta =: if(get(lv "world") assoc(meta "world-name" get(lv "world")) meta)
+  meta =: if(get(l "__bgColor") assoc(meta "bg-color" get(l "__bgColor")) meta)
+  doc =: hash-map("size" vector(get(l "pxWid") get(l "pxHei")) "ldtk" meta
+    "layers" vec(mapcat(first parts)) "entities" vec(mapcat(second parts)))
+  props =: ldtk-fields(cx hash-map("grid" 16 "offset" [0 0]) get(lv "scene") get(l "fieldInstances" []))
+  =>: if(seq(props) assoc(doc "props" props) doc)
+
+#---------------------------------------------------------------- tileset
+
+defn ldtk-used-tilesets(cx):
+  uids =: set(keep(\(get(_ "__tilesetDefUid")) mapcat(ldtk-layers get(cx "levels"))))
+  =>: filter(\(contains?(uids get(_ "uid"))) get(cx "tileset-list"))
+
+defn ldtk-tile-key(ts id):
+  cols =: max(1 get(ts "cols" 1))
+  =>: str(rem(id cols) " " quot(id cols))
+
+# Enum tags and custom data of an LDtk tileset, by "col row".
+defn ldtk-tile-data(ts def):
+  tag =: fn([et] map(fn([id] vector(ldtk-tile-key(ts id) "tags" get(et "enumValueId"))) get(et "tileIds" [])))
+  tagged =: mapcat(tag get(def "enumTags" []))
+  data =: map(fn([cd] vector(ldtk-tile-key(ts get(cd "tileId")) "data" get(cd "data"))) get(def "customData" []))
+  =>: reduce(ldtk-tile-data-step hash-map() concat(tagged data))
+
+defn ldtk-tile-data-step(m x):
+  k =: x.0
+  if (x.1 == "tags"):
+    then: update-in(m vector(k "tags") \(conj(vec(_) x.2)))
+    else: assoc-in(m vector(k x.1) x.2)
+
+defn ldtk-sheet-entry(defs m ts):
+  d =: ldtk-tile-data(ts get(defs get(ts "uid")))
+  entry =: hash-map("ldtk" get(ts "name") "tile" get(ts "tile"))
+  =>: assoc(m get(ts "sheet") if(seq(d) assoc(entry "tiles" d) entry))
+
+defn ldtk-tileset-doc(cx project):
+  defs =: ldtk-by-uid(get-in(project ["defs" "tilesets"] []))
+  used =: filter(\(get(_ "sheet")) ldtk-used-tilesets(cx))
+  main =: first(used)
+  tiles =: reduce(fn([m [layer vs]] merge(m into(hash-map() filter(fn([[k v]] map?(v)) vs)))) hash-map() (get-in(cx ["import" "intgrid"]) || hash-map()))
+  sheets =: reduce(partial(ldtk-sheet-entry defs) hash-map() filter(\(get(_ "sheet")) get(cx "tileset-list")))
+  doc =: hash-map("tiles" tiles "ldtk" hash-map("source" get(cx "source")))
+  doc =: if(main merge(doc hash-map("sheet" get(main "sheet") "tile" get(main "tile"))) doc)
+  =>: if(seq(sheets) assoc(doc "sheets" sheets) doc)
+
+#---------------------------------------------------------------- checks
+
+defn ldtk-version-error(project):
+  v =: str(get(project "jsonVersion" ""))
+  major =: parse-long(first(clojure::string/split(v /\./))) || 0
+  when (major < 1):
+    =>: str("the project is LDtk format " pr-str(v) "; open and save it in LDtk 1.0 or newer first")
+
+defn ldtk-errors(cx):
+  missing =: map(\(str("level " get-in(_ ["level" "identifier"]) " is saved in " get(_ "missing") ", which was not read")) filter(\(get(_ "missing")) get(cx "levels")))
+  bad =: keep(\(get(_ "problem")) ldtk-used-tilesets(cx))
+  dupes =: map(\(str("two levels make scenes/" key(_) ".yaml")) filter(\(val(_) > 1) frequencies(map(\(get(_ "scene")) get(cx "levels")))))
+  =>: vec(concat(missing bad dupes))
+
+defn ldtk-warnings(cx):
+  lvls =: get(cx "levels")
+  ents =: mapcat(\(get(_ "entityInstances" [])) mapcat(ldtk-entity-layers lvls))
+  idents =: sort(distinct(map(\(get(_ "__identifier")) ents)))
+  mapped =: get-in(cx ["import" "entities"]) || hash-map()
+  unmapped =: remove(\(contains?(mapped _)) idents)
+  lost =: mapcat(\(ldtk-lost-refs(cx _)) remove(partial(ldtk-skip? cx) ents))
+  bgs =: filter(\(get-in(_ ["level" "bgRelPath"])) lvls)
+  vec:
+    concat:
+      if(seq(unmapped) vector(str("no prefab for " clojure::string/join(", " unmapped) " (placeholder rects; map them in import.yaml)")) [])
+      if(seq(lost) vector(str(count(lost) " entity reference(s) point at entities that are not imported")) [])
+      if(seq(bgs) vector(str("level background images are not imported (" clojure::string/join(", " map(\(get(_ "scene")) bgs)) ")")) [])
+      if(empty?(lvls) vector("the project has no levels") [])
+
+#---------------------------------------------------------------- the function
+
+defn ldtk-convert(project levels opts):
+  verr =: ldtk-version-error(project)
+  if verr:
+    then: hash-map("files" hash-map() "warnings" vector() "errors" vector(verr))
+    else:
+      cx =: ldtk-context(project (levels || hash-map()) (opts || hash-map()))
+      errs =: ldtk-errors(cx)
+      if seq(errs):
+        then: hash-map("files" hash-map() "warnings" ldtk-warnings(cx) "errors" errs)
+        else:
+          scenes =: into(hash-map() map(\(vector(str("scenes/" get(_ "scene") ".yaml") ldtk-scene(cx _))) remove(\(get(_ "missing")) get(cx "levels"))))
+          files =: assoc(scenes str("tilesets/" get(cx "tileset") ".yaml") ldtk-tileset-doc(cx project))
+          =>: hash-map("files" files "warnings" ldtk-warnings(cx) "errors" vector())
+
+#---------------------------------------------------------------- info
+
+# [layer [values import.yaml doesn't list]], or nil.
+defn ldtk-unmapped-values(imp-int intnames l):
+  conf =: get(imp-int get(l "identifier")) || hash-map()
+  miss =: vec(remove(\(contains?(conf _)) intnames(l)))
+  when seq(miss): vector(get(l "identifier") miss)
+
+# What a project holds, for ldtk-info and ldtk-init.
+defn ldtk-describe(project levels opts):
+  cx =: ldtk-context(project (levels || hash-map()) (opts || hash-map()))
+  defs =: get(project "defs" {})
+  lvls =: get(cx "levels")
+  mapped =: get-in(cx ["import" "entities"]) || hash-map()
+  ints =: filter(\(get(_ "__type") == "IntGrid") get(defs "layers" []))
+  intnames =: \(mapv(fn([v] str((get(v "identifier") || get(v "value")))) get(_ "intGridValues" [])))
+  imp-int =: get-in(cx ["import" "intgrid"]) || hash-map()
+  =>: hash-map("json-version" get(project "jsonVersion")
+    "layout" get(project "worldLayout")
+    "worlds" vec(keep(\(get(_ "name")) ldtk-worlds(project)))
+    "levels" mapv(\(hash-map("level" get-in(_ ["level" "identifier"]) "scene" get(_ "scene") "world" get(_ "world") "size" vector(get-in(_ ["level" "pxWid"]) get-in(_ ["level" "pxHei"])) "entities" count(mapcat(fn([li] get(li "entityInstances" [])) ldtk-entity-layers(_))))) lvls)
+    "layers" mapv(\(merge(hash-map("name" get(_ "identifier") "type" get(_ "__type") "grid" get(_ "gridSize")) if((get(_ "__type") == "IntGrid") hash-map("values" intnames(_)) hash-map()))) get(defs "layers" []))
+    "entities" mapv(\(get(_ "identifier")) get(defs "entities" []))
+    "enums" into(hash-map() map(\(vector(get(_ "identifier") mapv(fn([v] get(v "id")) get(_ "values" [])))) get(defs "enums" [])))
+    "tilesets" mapv(\(merge(hash-map("name" get(_ "name") "image" get(_ "path") "sheet" get(_ "sheet")) if(get(_ "problem") hash-map("problem" get(_ "problem")) hash-map()))) get(cx "tileset-list"))
+    "tileset" get(cx "tileset")
+    "unmapped" hash-map("entities" vec(remove(\(contains?(mapped _)) map(\(get(_ "identifier")) get(defs "entities" []))))
+    "intgrid" into(hash-map() keep(partial(ldtk-unmapped-values imp-int intnames) ints))))

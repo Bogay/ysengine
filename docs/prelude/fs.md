@@ -42,6 +42,7 @@ are inside the **root**:
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
+| `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
@@ -105,7 +106,7 @@ entities:
 ## Helpers
 
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-write(id path data)`,
-  `fs-write-yaml`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
+  `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
   `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
