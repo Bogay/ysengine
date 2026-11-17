@@ -102,6 +102,9 @@ pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
 pub struct Game {
     ys: Ys,
     pub dir: PathBuf,
+    /// Cache the compiled Clojure of the game's own code too, under this
+    /// label: the editor, whose code is big and fixed (src/codecache.rs).
+    cache_code: Option<String>,
     /// The game's source files and their modification times when last
     /// loaded (see `sources`), to notice edits for hot reload.
     stamp: Vec<(PathBuf, Option<SystemTime>)>,
@@ -225,6 +228,7 @@ impl Game {
         let mut game = Game::new(dir, seed, saves, Value::Null)?;
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.edit = json!({ "dir": root.to_string_lossy() });
+        game.cache_code = Some("editor".into());
         game.load_source().context("loading the editor")?;
         if game.error.is_none() {
             game.start();
@@ -237,6 +241,7 @@ impl Game {
         let game = Game {
             ys,
             dir: dir.to_path_buf(),
+            cache_code: None,
             stamp: Vec::new(),
             good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
@@ -300,12 +305,22 @@ impl Game {
         if !self.refresh_scenes() {
             return Ok(());
         }
-        // The YS header line + prelude come first, then the game's files;
-        // errors report each file's own line numbers.
-        let pre = format!("{PRELUDE}{}", plugins_line(&plugin_names(texts.iter().map(|(n, _)| n.as_str()))));
+        // The prelude loads first, as its own program: its compiled Clojure
+        // is cached (src/codecache.rs). Then the plugins line, the game's
+        // files and the driver; errors report each file's own line numbers.
+        let cache = crate::codecache::dir();
+        if let Err(e) = crate::codecache::eval(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n"), cache.as_deref()) {
+            self.error = Some(format!("prelude: {e}"));
+            return Ok(());
+        }
+        let pre = plugins_line(&plugin_names(texts.iter().map(|(n, _)| n.as_str())));
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
-        match self.ys.eval(&src) {
+        let loaded = match &self.cache_code {
+            Some(label) => crate::codecache::eval(&self.ys, label, &src, cache.as_deref()).map(|_| Value::Null),
+            None => self.ys.eval(&src),
+        };
+        match loaded {
             Ok(_) => {
                 self.error = None;
                 self.good_stamp = self.stamp.clone();

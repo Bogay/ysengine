@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,codecache.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
@@ -18,6 +18,10 @@ mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 cp web/ys.wasm.gz "$out/ys-gz.wasm"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
+# The compiled prelude (src/codecache.rs), so a first visit skips compiling
+# it in the page. Needs libys; without it the page compiles the prelude.
+cargo run --release --quiet -- prelude-clj "$out/src/prelude.clj" \
+  || echo "warning: no src/prelude.clj; the page compiles the prelude on first load" >&2
 cp src/driver.ys "$out/src/"
 # editor/ is the scene editor game, for edit.html#<game>.
 for g in games/*/ editor/; do

@@ -25,6 +25,8 @@ pub struct Ys {
     pub path: PathBuf,
     /// Calls since the stream was last emptied (see `FORGET_STREAM`).
     calls: std::cell::Cell<u32>,
+    /// The YS version (`ys.v0.global/VERSION`), asked for once.
+    version: std::cell::OnceCell<String>,
 }
 
 /// libys appends the value of every YS document it evaluates to the YS
@@ -82,10 +84,21 @@ impl Ys {
             if create(std::ptr::null_mut(), &mut isolate, &mut thread) != 0 {
                 bail!("libys: failed to create isolate");
             }
-            let ys = Ys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0) };
+            let ys = Ys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0), version: Default::default() };
             ys.eval_raw(NO_CHUNKS).map_err(|e| anyhow!("libys: {e}"))?;
             Ok(ys)
         }
+    }
+
+    /// The YS version this libys runs, e.g. "0.3.7" (part of the key of
+    /// compiled code, src/codecache.rs).
+    pub fn version(&self) -> String {
+        self.version
+            .get_or_init(|| match self.eval_raw("!ys-0\n=>: !clj |\n  ys.v0.global/VERSION\n") {
+                Ok(Value::String(v)) => v,
+                _ => format!("unknown {}", self.path.display()),
+            })
+            .clone()
     }
 
     /// Compile and evaluate a YS program, returning its value as JSON.
