@@ -1,0 +1,84 @@
+!ys-0
+# The scene camera in the editor (src/41-camera.ys): the camera the file
+# describes, the hosted game's camera taken back out of the view, the
+# Scene section's edits, Preview camera and --cmd scene-set.
+
+doc =::
+  camera: {follow: hero, zoom: 2, limits: tilemap, drag: [10, 5]}
+  layers:
+  - {tilemap: ground, size: 32, rows: ['##########', '#........#', '##########']}
+  entities:
+  - {id: hero, pos: [200, 48]}
+  - {id: gem, pos: [40, 48]}
+
+plain =::
+  entities:
+  - {id: hero, pos: [20, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+config =:: {games: {game: {status: paused, tick: 1, config: {width: 200, height: 100}}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s merge(config {"cmd" c}))))
+defn asks(fx): filter(\(get(_ "game") == "state") fx)
+
+# Under the test runner the editor has no folder (a preview); this one
+# acts as if it had.
+s0 =: dissoc(test-init(1) "preview")
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 merge(config {"fs" {"open" {"data" doc}}}))
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+r =: lay.view
+cam =: ed-cam-of(s2)
+
+# The game answers with its camera: the view takes it back out.
+asked =: test-update(dissoc(s2 "gcam-asked" "game-cam") config)
+gcam =:: {x: 160, y: 48, zoom: 2, screen: [200, 100]}
+answered =: test-step(s2 {"games" {"game" {"status" "paused" "config" {"width" 200 "height" 100} "state" {"camera" gcam}}}})
+drawn =: ed-viewport(answered r)
+# The scene point p lands where ed-from-game says, through both cameras:
+# the game's camera-view first, then the viewport.
+defn through(s r p):
+  c =: get(ed-viewport(s r) "camera")
+  g =: vector((((p.0 - 160) * 2) + 100) (((p.1 - 48) * 2) + 50))
+  host-from-game: assoc(ed-view-xf(s r) "camera" c) {"width" 200 "height" 100} g
+playing =: assoc(answered "mode" "play")
+
+# Preview: the editor's view becomes the game camera's.
+preview =: ed-cam-preview(answered)
+home =: ed-cam-home(preview)
+
+# Scene-level edits.
+set1 =: test-update(s2 merge(config {"cmd" {"cmd" "scene-set" "set" {"camera.zoom" 3 "size" [320 180]}}}))
+dropped =: reply(s2 {"cmd" "scene-set" "path" "camera.drag" "value" nil})
+bad =: reply(s2 {"cmd" "scene-set" "path" "entities.0" "value" 1})
+pv =: reply(answered {"cmd" "preview-camera"})
+s3 =: test-step(s1 merge(config {"fs" {"open" {"data" plain}}}))
+none =: reply(s3 {"cmd" "preview-camera"})
+added =: ed-doc(ed-scene-edit(s3 ["camera"] {"zoom" 1} "Add camera"))
+undone =: test-step(set1.0 {"cmd" {"cmd" "undo"}})
+
+=>: check(
+  expect("limits tilemap is the tilemap's bounds" get(cam "limits") [0 0 320 96])
+  expect("the camera starts on its target, inside the limits" vector(cam.x cam.y) [200.0 48.0])
+  expect("its zoom" get(cam "zoom") 2)
+  expect("no camera, nothing" ed-cam-of(s3) nil)
+  expect("the editor asks the game for its camera" count(asks(asked.1)) 1)
+  expect("the answer is kept" get(answered "game-cam") gcam)
+  expect("the view undoes it" get(drawn "camera") {"x" -120.0 "y" 4.0 "zoom" 0.5})
+  expect("so scene points land where the markers are" through(answered r [40 48]) ed-from-game(answered r [40 48]))
+  expect("also panned and zoomed" through(merge(answered {"cam" {"x" 30 "y" -10 "zoom" 1.5}}) r [300 10]) ed-from-game(merge(answered {"cam" {"x" 30 "y" -10 "zoom" 1.5}}) r [300 10]))
+  expect("not while playing" get(ed-viewport(playing r) "camera") {"x" 0 "y" 0 "zoom" 1})
+  expect("no asking while playing" asks(second(test-update(playing {}))) [])
+  expect("preview shows the game camera's view" get(preview "cam") {"x" 60.0 "y" -2.0 "zoom" 2})
+  expect("which is what the game draws" ed-from-game(preview r [160 48]) ed-from-game(home r [100 50]))
+  expect("the overlay draws" boolean(seq(ed-cam-overlay(answered r))) true)
+  expect("scene-set sets several, one step" select-keys(ed-doc(set1.0) ["size" "camera"]) {"size" [320 180] "camera" {"follow" "hero" "zoom" 3 "limits" "tilemap" "drag" [10 5]}})
+  expect("and replies the values" get(first(replies(set1.1)) "values") {"camera.zoom" 3 "size" [320 180]})
+  expect("null drops a value" get-in(dropped ["values" "camera.drag"]) nil)
+  expect("entities are not scene-set's" get(bad "ok") false)
+  expect("preview-camera replies the view" get(pv "view") {"x" 60.0 "y" -2.0 "zoom" 2})
+  expect("preview-camera needs a camera" get(none "ok") false)
+  expect("Add camera" get(added "camera") {"zoom" 1})
+  expect("undo takes scene-set back" get(ed-doc(undone) "camera") get(doc "camera"))
+  )

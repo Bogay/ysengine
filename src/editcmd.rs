@@ -161,9 +161,9 @@ impl Runner {
     fn wait_hosts(&mut self) {
         let start = Instant::now();
         while start.elapsed() < HOST_WAIT {
-            let status = self.hosts.status();
-            let busy = status.as_object().is_some_and(|m| m.values().any(|g| g.get("busy").is_some_and(|b| b == &json!(true))));
-            if !busy {
+            // Not status(): that would take a host-state answer the
+            // editor has yet to see.
+            if !self.hosts.any_busy() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(20));
