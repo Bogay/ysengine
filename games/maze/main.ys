@@ -5,13 +5,16 @@
 # Shows the tilemap and path prelude modules and scene files: the level is
 # scenes/level.yaml, a tilemap layer (the ground, drawn as one `tilemap`
 # command of atlas region names) plus the player, the ghosts and the gems
-# as entities. The player slides along walls with tilemap-move. The ghosts
-# share one flow field (tilemap-flow) toward the player, where mud costs 3,
-# so they go around it when they can; a ghost that does wade through mud
-# is 3 times slower there, and so are you (half speed). Paint the ground in
-# the editor's Tiles tool (`gay-engine edit games/maze`). The level is bigger
-# than the screen: the scene file's `camera:` follows the player inside the
-# tilemap's bounds (73-camera.ys), and shakes when a ghost catches you.
+# as entities. Its grass is a terrain of tilesets/ground.yaml, so each grass
+# cell draws the edge or corner tile that fits its neighbours, while the
+# grid still says "grass". The player slides along walls with tilemap-move.
+# The ghosts share one flow field (tilemap-flow) toward the player, where
+# mud costs 3, so they go around it when they can; a ghost that does wade
+# through mud is 3 times slower there, and so are you (half speed). Paint
+# the ground in the editor's Tiles tool (`gay-engine edit games/maze`). The
+# level is bigger than the screen: the scene file's `camera:` follows the
+# player inside the tilemap's bounds (73-camera.ys), and shakes when a ghost
+# catches you.
 # Arrow keys or WASD move. Click a cell to see the cheapest path to it
 # (scene-path, smoothed). R restarts.
 
@@ -48,11 +51,11 @@ defn entity-cell(s id fallback):
 defn gems(s): scene-find(s "gem")
 
 # Start (or start over) from the level file. src is env, or a state that
-# kept "scenes" and "prefabs" (R and live edits).
+# kept "scenes", "prefabs" and "tilesets" (R and live edits).
 defn level(src): refresh-flow(level-state(src))
 
 defn level-state(src):
-  s0 =: hash-map("scenes" get(src "scenes") "prefabs" get(src "prefabs"))
+  s0 =: hash-map("scenes" get(src "scenes") "prefabs" get(src "prefabs") "tilesets" get(src "tilesets"))
   s =: first(engine-split(scene-spawn(s0 scene-file(s0 "level"))))
   start =: entity-cell(s "player" [1 1])
   p =: cell-to-world(start.0 start.1 T)
@@ -73,7 +76,7 @@ defn init(env): level(env)
 # A changed scene file while the game runs (the editor's Play, or saving
 # the file): start over from it.
 defn scene-edited(s edit):
-  level: merge(s hash-map("scenes" merge(s.scenes get(edit "scenes" {})) "prefabs" merge(s.prefabs get(edit "prefabs" {}))))
+  level: merge(s hash-map("scenes" merge(s.scenes get(edit "scenes" {})) "prefabs" merge(s.prefabs get(edit "prefabs" {})) "tilesets" merge(s.tilesets get(edit "tilesets" {}))))
 
 #---------------------------------------------------------------------- update
 

@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Tilesets and terrain autotiling:** `tilesets/<name>.yaml` (sheet, tile size, per-tile
+  data and terrains; `format:` as for scenes) reach `init` as `env.tilesets`, live-reload
+  under `"tilesets"` in `input.scene-edit`, and ship in bundles and the browser. A terrain
+  picks edge and corner tiles from its neighbours in mode `sides` (16 tiles), `corners`
+  (16) or `blob` (47), from a standard layout (`sides-4x4`, `wang-4x4`, `blob-47`) and/or
+  tiles by mask (`"n e"`, `full`), with variants picked by a hash of the cell. A scene
+  tilemap layer with `tileset: <name>` keeps terrain names in its grid and draws the
+  resolved tiles (`drawn`), worked out on spawn and live edits, not per frame. New
+  terrain module: `terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `terrain-tile`,
+  `tileset-check`. `games/maze` grass now has edges.
+- **`tilemap` cells as `[col row]`:** a cell can name a sheet tile by its column and row
+  (with `tile`), besides an index or a region name.
 - **Tweens module (`74-tween.ys`):** one-line tweens of entity fields and state
   values, kept as plain data in `s["tweens"]`: `tween-to(s "door" "pos" [320 96] 0.4
   "out-quad")`, then `tweens-step(s in.dt)` once per update writes the values and

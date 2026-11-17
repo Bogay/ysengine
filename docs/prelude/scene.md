@@ -86,14 +86,14 @@ defn view(s): scene-draw(s)
 
 | Function | What it does |
 |---|---|
-| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"` and `"animations"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, or a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), is an error that names it. |
+| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"`, `"animations"` and `"tilesets"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), or a tilemap layer whose tileset is missing or wrong (`tileset-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
 | `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
 | `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look, posed by its timeline clip. Every command carries `id` (entity id or layer name), for picking. |
-| `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). |
+| `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
 | `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
@@ -199,16 +199,41 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   that open scene files themselves (the editor does). See
   [docs/stability.md](../stability.md#file-formats).
 
+### Tilemap layers with a tileset
+
+A tilemap layer can name a tileset, a file in `tilesets/` (see
+[terrain](terrain.md)). Its rows keep terrain names, and drawing picks the
+edge or corner tile each terrain cell needs:
+
+```yaml
+layers:
+- tilemap: ground
+  tileset: ground          # tilesets/ground.yaml: sheet, tile and terrains
+  size: 32
+  legend: {'#': wall, '.': floor, ',': grass}   # grass is a terrain there
+  rows: ['#####', '#,,.#', '#,,.#', '#####']
+```
+
+- `grid` still holds `"grass"`, so `tile-at`, `tilemap-move` and
+  `tilemap-path` work on terrain names; `drawn` holds the tiles (region names
+  or `[col row]`) and `draw` draws them.
+- `sheet` and `tile` default to the tileset's. Cells that are not terrains of
+  the tileset draw as they are (through the layer's `tiles` map when it has one).
+- The tiles are picked when the file is spawned or edited (a changed tileset is
+  a live edit too), never per frame. A game that changes cells at run time
+  re-resolves around them with `terrain-resolve-at`.
+- A layer without `tileset` draws as before.
+
 ### Live edits
 
-While `run` is going, changed scene, prefab and clip files reach the game as
+While `run` is going, changed scene, prefab, clip and tileset files reach the game as
 `input.scene-edit` = `{"scenes": {name: scene-or-null}, "prefabs": {...},
-"animations": {...}}` (only the changed files; null means deleted), and the
+"animations": {...}, "tilesets": {...}}` (only the changed files; null means deleted), and the
 engine calls `scene-edited(s edit)` before `update`. The default:
 
-- refreshes `s["scenes"]`, `s["prefabs"]` and `s["animations"]` when the state
+- refreshes `s["scenes"]`, `s["prefabs"]`, `s["animations"]` and `s["tilesets"]` when the state
   keeps them;
-- rebuilds every spawned file from the new scene, prefabs and clips and compares it
+- rebuilds every spawned file from the new scene, prefabs, clips and tilesets and compares it
   with the old one by entity id;
 - spawns new entities and removes deleted ones (bodies too);
 - writes only the fields that changed in the file into a live entity, so data

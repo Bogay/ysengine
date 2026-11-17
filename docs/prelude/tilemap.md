@@ -5,6 +5,8 @@ world pixels and cells, collide a moving rect with solid tiles, and find
 paths with A* (with costs per tile), flow fields for many chasers, paths
 on any grid or waypoint graph, and move along a path. Draw a grid with the
 `tilemap` draw command (see the README), which `tilemap-view` builds for you.
+For edge and corner tiles picked from a cell's neighbours (autotiling), see
+[terrain](terrain.md).
 
 A **grid** is a vector of rows, each a vector of tile values. A tile value can
 be anything: a character like `"#"`, a sheet index, a region name. A **cell**

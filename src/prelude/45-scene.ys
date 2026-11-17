@@ -31,7 +31,7 @@ defn scene-view(state table):
 
 # ---- scene files: games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
 # init gets every file raw as env.scenes {name scene}, env.prefabs
-# {name prefab} and env.animations {name clip}. scene-file merges an entity's prefab under it; scene-spawn
+# {name prefab}, env.animations {name clip} and env.tilesets {name tileset}. scene-file merges an entity's prefab under it; scene-spawn
 # puts the entities into s["entities"] by id (with their physics bodies and
 # joints) and keeps the file in s["scene-files"], so scene-draw can draw it
 # and scene-edited can apply live edits to it.
@@ -54,13 +54,14 @@ defn scene-format-error(name doc):
 # The scene file `name`, with each entity's prefab merged under it (maps such
 # as look and body are merged key by key). src is env, or a state: a state
 # answers with a spawned file (s["scene-files"]), or from "scenes",
-# "prefabs" and "animations" it kept itself. Entities without an id get
+# "prefabs", "animations" and "tilesets" it kept itself. Entities without an id get
 # "<name>/<index>". The file also carries "name", its raw "source" and the
-# "prefabs" and "animations" it used. A look that names a clip that isn't
-# there, or a clip anim-check finds wrong, is an error here.
+# "prefabs", "animations" and "tilesets" it used. A look that names a clip that isn't
+# there, or a clip anim-check finds wrong, is an error here, and so is a
+# tilemap layer whose tileset is missing or wrong (tileset-check).
 defn scene-file(src name):
   kept =: get(get(src "scene-files" {}) name)
-  if kept: kept scene-impl-checked(scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}) get(src "animations" {})))
+  if kept: kept scene-impl-checked(scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}) get(src "animations" {}) get(src "tilesets" {})))
 
 # The file's entities, prefabs merged, in file order.
 defn scene-entities(file): get(file "entities" [])
@@ -81,7 +82,7 @@ defn scene-spawn(s file):
 # Take a spawned file's entities, bodies and joints out again (a level is
 # over). Returns fx(s effects...).
 defn scene-despawn(s name):
-  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil) {})
+  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil) {} {})
   apply fx: r.0 r.1
 
 # The entity with this id, or nil.
@@ -159,14 +160,18 @@ defn scene-posed(s id):
 # "draw" (a tilemap command). Use grid and size with tilemap-move and
 # tile-at; for a layer drawn at "x" / "y", pass [x y] as their origin
 # argument (world-to-cell, cell-center, tilemap-move), or use scene-path.
+# A layer with "tileset": name (a file in tilesets/) keeps terrain names in
+# its grid; its "drawn" holds the tiles terrain-resolve picked, which "draw"
+# draws (the sheet and tile size default to the tileset's). Both are worked
+# out when the file is spawned or edited, not every frame.
 defn scene-tilemaps(file):
-  vec: keep(scene-impl-tilemap get(file "layers" []))
+  vec: keep(partial(scene-impl-tilemap get(file "tilesets" {})) get(file "layers" []))
 
 # Live edits. The engine calls scene-edited(s edit) before update when scene,
-# prefab or animation files change while the game runs; edit is {"scenes"
+# prefab, animation or tileset files change while the game runs; edit is {"scenes"
 # {name scene-or-nil} "prefabs" {name prefab-or-nil} "animations" {name
-# clip-or-nil}} with only the changed files (nil: deleted). This default
-# refreshes the "scenes", "prefabs" and "animations" the state keeps, rebuilds every spawned file, and changes s["entities"] by
+# clip-or-nil} "tilesets" {name tileset-or-nil}} with only the changed files (nil: deleted). This default
+# refreshes the "scenes", "prefabs", "animations" and "tilesets" the state keeps, rebuilds every spawned file, and changes s["entities"] by
 # id: new entities are spawned, deleted ones removed, and only the fields
 # that changed in the file are written into a live entity (so state the
 # game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
@@ -175,9 +180,10 @@ defn scene-edited(s edit):
   sc =: get(edit "scenes" {})
   pc =: get(edit "prefabs" {})
   ac =: get(edit "animations" {})
-  s1 =: scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc) "animations" ac)
+  tc =: get(edit "tilesets" {})
+  s1 =: scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc) "animations" ac) "tilesets" tc)
   names =: sort(keys(get(s1 "scene-files" {})))
-  r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc ac)) vector(s1 []) names)
+  r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc ac tc)) vector(s1 []) names)
   if empty?(r.1): r.0 apply(fx r.0 r.1)
 
 #---------------------------------------------------------------- internals
@@ -190,11 +196,11 @@ defn scene-impl-raw(src name):
     throw: ex-info(str("no scene file " pr-str(name) "; scenes are " known) {})
   =>: raw
 
-defn scene-impl-build(name raw prefabs anims):
+defn scene-impl-build(name raw prefabs anims tilesets):
   ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
-  layers =: vec(map(scene-impl-layer get(raw "layers" [])))
-  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "animations" anims "entities" ents "joints" joints "layers" layers)
+  layers =: vec(map(partial(scene-impl-layer name tilesets) get(raw "layers" [])))
+  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
 
 # The file, after checking every clip its looks name.
 defn scene-impl-checked(file):
@@ -270,25 +276,58 @@ defn scene-impl-prefab(name prefabs pf e):
 defn scene-impl-joint(name i j):
   assoc: j "id" get(j "id" str(name "/joint/" i))
 
-defn scene-impl-layer(layer):
-  if contains?(layer "tilemap"): scene-impl-tilemap-layer(layer) layer
+defn scene-impl-layer(name tilesets layer):
+  if contains?(layer "tilemap"): scene-impl-tilemap-layer(name tilesets layer) layer
 
-defn scene-impl-tilemap(layer):
+defn scene-impl-tilemap(tilesets layer):
   when contains?(layer "tilemap"):
-    if contains?(layer "draw"): layer scene-impl-tilemap-layer(layer)
+    if contains?(layer "draw"): layer scene-impl-tilemap-layer(nil tilesets layer)
 
 defn scene-impl-cells(legend row):
   cells =: if(string?(row) map(str row) row)
   vec: map(\(get(legend _ _)) cells)
 
-defn scene-impl-tilemap-layer(layer):
+defn scene-impl-tilemap-layer(name tilesets layer):
   rows =: get(layer "rows" [])
   rows2 =: if(string?(rows) remove(blank? lines(rows)) rows)
   grid =: vec(map(partial(scene-impl-cells get(layer "legend" {})) rows2))
-  size =: get(layer "size" get(layer "tile"))
-  opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles"])
-  cmd =: assoc(tilemap-view(grid opts) "id" get(layer "tilemap"))
-  assoc: layer "grid" grid "size" size "draw" cmd
+  if contains?(layer "tileset"):
+    then: scene-impl-terrain-layer(name tilesets layer grid)
+    else:
+      size =: get(layer "size" get(layer "tile"))
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles"])
+      cmd =: assoc(tilemap-view(grid opts) "id" get(layer "tilemap"))
+      =>: assoc(layer "grid" grid "size" size "draw" cmd)
+
+# A layer with a tileset: terrain cells drawn as the tiles terrain-resolve
+# picks, other cells through the layer's "tiles" map when it has one.
+defn scene-impl-terrain-layer(name tilesets layer grid):
+  ts =: scene-impl-tileset(name tilesets layer)
+  tiles =: get(layer "tiles")
+  terrains =: get(ts "terrains" {})
+  plain =:
+    if tiles:
+      then: \(if(contains?(terrains _) _ get(tiles _)))
+      else: identity
+  drawn =: terrain-resolve(vec(map(\(vec(map(plain _))) grid)) ts)
+  sheet =: get(layer "sheet" get(ts "sheet"))
+  tile =: get(layer "tile" get(ts "tile"))
+  size =: get(layer "size" tile)
+  base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
+  cmd =: merge(base select-keys(layer ["x" "y" "color"]))
+  assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
+
+defn scene-impl-tileset(name tilesets layer):
+  tname =: get(layer "tileset")
+  where =: str(if(name str("scene " pr-str(name) " ") "") "tilemap layer " pr-str(get(layer "tilemap")))
+  when-not contains?(tilesets tname):
+    known =: pr-str(vec(sort(keys(tilesets))))
+    throw: ex-info(str(where " uses tileset " pr-str(tname) ", which is not in tilesets/ (tilesets are " known ")") {})
+  ts =: get(tilesets tname)
+  bad =: tileset-check(ts)
+  when seq(bad):
+    throw: ex-info(str(where " uses tilesets/" tname ".yaml, which is wrong (" apply(str interpose("; " bad)) ")") {})
+  =>: ts
 
 defn scene-impl-place(e): select-keys(e ["pos" "rot"])
 
@@ -485,15 +524,16 @@ defn scene-impl-by-id(xs):
   reduce(fn([m x] assoc(m get(x "id") x)) {} xs)
 
 # One spawned file: acc is [state effects]. Rebuild it with the changed
-# prefabs, clips and scene (sc[name] nil: the file is gone), then diff old
-# and new.
-defn scene-impl-edit-file(acc name pc sc ac):
+# prefabs, clips, tilesets and scene (sc[name] nil: the file is gone), then
+# diff old and new.
+defn scene-impl-edit-file(acc name pc sc ac tc):
   s fxs =: acc
   old =: get(get(s "scene-files" {}) name)
   prefabs =: scene-impl-changed(get(old "prefabs" {}) pc)
   anims =: scene-impl-changed(get(old "animations" {}) ac)
+  tilesets =: scene-impl-changed(get(old "tilesets" {}) tc)
   raw =: if(contains?(sc name) get(sc name) get(old "source"))
-  new =: if(raw scene-impl-checked(scene-impl-build(name raw prefabs anims)) nil)
+  new =: if(raw scene-impl-checked(scene-impl-build(name raw prefabs anims tilesets)) nil)
   r =: scene-impl-diff(s scene-entities(old) scene-entities(new))
   rebuilt =: set(r.2)
   jfx =: scene-impl-joint-diff(get(old "joints" []) get(new "joints" []) rebuilt)

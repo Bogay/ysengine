@@ -8,6 +8,10 @@ s1 =: test-edit(s0 {"scenes" {"level" walled}})
 right =: hash-map("keys" {"right" true})
 moved =: test-run(s0 repeat(30 right))
 blocked =: test-run(s1 repeat(30 right))
+# Grass is a terrain of tilesets/ground.yaml: the grid says "grass", the
+# drawing has the tile that fits. Moving the terrain's block redraws it.
+ts =: get(get(engine-env "tilesets") "ground")
+s2 =: test-edit(s0 {"tilesets" {"ground" assoc-in(ts ["terrains" "grass" "at"] [0 2])}})
 # Put the player in the top-right corner of the level for two seconds.
 far =: test-run(assoc-in(s0 ["player" "x"] 1062) repeat(120 {}))
 # Stand in the mud left of the start of row 7 (cell 1,7): the player moves
@@ -28,6 +32,11 @@ later =: test-run(s0 repeat(60 {}))
   expect("the player walks right" (player-cell(moved).0 > 1) true)
   expect("a live edit changes the ground" tile-at(grid(s1) 2 1) "wall")
   expect("and the player can't pass it" player-cell(blocked) [1 1])
+  expect("grass keeps its name in the grid" tile-at(grid(s0) 8 1) "grass")
+  expect("and draws its edge tile" get-in(ground(s0) ["drawn" 1 8]) [2 1])
+  expect("plain cells draw as they are" get-in(ground(s0) ["drawn" 1 1]) "floor")
+  expect("a tileset edit redraws the grass" get-in(ground(s2) ["drawn" 1 8]) [2 2])
+
   expect("the camera starts at the top-left corner" [s0.camera.x s0.camera.y] [320.0 240.0])
   truthy("the camera follows the player right" \(_ > 320) get(far.camera "x"))
   near("and stops at the right edge of the level" get(far.camera "x") (1152 - 320))

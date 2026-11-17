@@ -184,7 +184,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
   two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
-  paint it with `gay-engine edit games/maze` (the Tiles tool).
+  paint it with `gay-engine edit games/maze` (the Tiles tool). Its grass is a terrain of
+  `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
@@ -294,13 +295,14 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 ### Scene files
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
-each scene, `prefabs/<name>.yaml` for shared entity defaults and
-`animations/<name>.yaml` for animation clips (`.yml` works too). They are plain
+each scene, `prefabs/<name>.yaml` for shared entity defaults,
+`animations/<name>.yaml` for animation clips and `tilesets/<name>.yaml` for
+tilesets with terrains (autotiling) (`.yml` works too). They are plain
 YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
-`env.scenes`, `env.prefabs` and `env.animations`, as written (prefabs are not
+`env.scenes`, `env.prefabs`, `env.animations` and `env.tilesets`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md) and [sprite](docs/prelude/sprite.md)
-prelude modules read them, and
+the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md) and
+[terrain](docs/prelude/terrain.md) prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -311,11 +313,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene, prefab or clip file applies it to the
+While `run` is going, saving a scene, prefab, clip or tileset file applies it to the
 running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. Before
@@ -532,11 +534,13 @@ batch, which is much cheaper than a sprite per cell:
 ```
 
 - A cell is an index into the sheet, counting `tile`-sized tiles left to right,
-  then top to bottom; or the name of a region in `assets/<sheet>.atlas.json`
+  then top to bottom; or `[col row]`, the tile at that column and row of the
+  sheet (also needs `tile`); or the name of a region in `assets/<sheet>.atlas.json`
   (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
 - The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
   rows, builds this command with `tilemap-view`, and does tile collision and A*
-  pathfinding.
+  pathfinding. The [terrain](docs/prelude/terrain.md) module picks edge and
+  corner tiles for terrains (autotiling) from a tileset file.
 
 ### Text and fonts
 
@@ -733,6 +737,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
+- [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
