@@ -92,8 +92,8 @@ defn view(s): scene-draw(s)
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look, posed by its timeline clip. Every command carries `id` (entity id or layer name), for picking. |
-| `scene-tilemaps(file)` | The file's tilemap layers in order, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
+| `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look (sorted by the look's `z`), posed by its timeline clip. A tilemap layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Every command carries `id` (entity id or layer name), for picking. |
+| `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
 | `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
@@ -188,6 +188,10 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   `[x y]` as the origin to `world-to-cell`, `cell-center` and `tilemap-move`,
   or use `scene-path(s layer-name from to opts)`, which does it for you (see
   [tilemap](tilemap.md#paths-over-a-scenes-tilemap-layer)).
+- **Flipped tiles.** In list rows, a cell `[col row flip]` or
+  `{region: name, flip: n}` draws mirrored (1 in X, 2 in Y, 3 both; see the
+  README's Tilemaps section). The grid keeps the cell as written, so
+  `tile-at` returns the list or map.
 - **Camera.** A top-level `camera:` describes how the game's camera follows,
   stops at the level's edges and shakes; see [camera](camera.md#scene-camera).
   The scene helpers here ignore it.
@@ -198,6 +202,37 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   reads, and `scene-format-error(name doc)` gives nil or the reason, for tools
   that open scene files themselves (the editor does). See
   [docs/stability.md](../stability.md#file-formats).
+
+### Layer order and hidden layers
+
+By default `scene-draw` draws every tilemap layer first, in file order, and
+the entities' looks over them. Two optional layer keys change that:
+
+```yaml
+layers:
+- tilemap: back            # no z: under every look, as before
+  sheet: tiles
+  tile: 16
+  rows: [...]
+- tilemap: front
+  sheet: tiles
+  tile: 16
+  z: 1                     # sorted among the looks by z: over looks with z 0
+  rows: [[[0, 3, 1], [0, 3, 0]]]   # [col row flip] cells
+- tilemap: solid
+  hidden: true             # drawn nowhere; its grid still works
+  legend: {'#': wall, '.': null}
+  rows: ['#..#']
+```
+
+- `z` is a number. A layer with `z` draws in order with the looks (a look's
+  own `z`, default 0); at the same `z` the layer draws under the looks, and
+  layers keep file order among themselves.
+- `hidden: true` keeps the layer in `scene-tilemaps` (its `grid`, `size` and
+  `draw`), so `tile-at`, `tilemap-move` and `scene-path` use it, but
+  `scene-draw` leaves it out. Use it for collision or path data that is not
+  meant to be seen. The editor's Tiles tool still shows the layer, dimmed,
+  while it is the selected layer, and marks it "(hidden)" in the layer list.
 
 ### Tilemap layers with a tileset
 

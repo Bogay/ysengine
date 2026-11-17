@@ -95,16 +95,23 @@ defn scene-find(s tag):
 
 # Draw commands for the spawned files: their tilemap layers first, then
 # every entity's look, in file order (a look's "z" sorts it, default 0).
-# Bodies are drawn where physics has them. Each command carries "id", the
-# entity id or the layer name. A look with "anim": clip draws the clip's
-# frame at the entity's "anim" player time (scene-animate), and an entity
-# whose player plays a timeline clip is drawn posed by it (scene-posed).
+# A tilemap layer with "z" sorts among the looks instead (at the same z the
+# layer draws under the looks), so a layer can cover entities; a layer with
+# "hidden": true draws nothing (its grid still works for tilemap-move and
+# scene-path). Bodies are drawn where physics has them. Each command
+# carries "id", the entity id or the layer name. A look with "anim": clip
+# draws the clip's frame at the entity's "anim" player time (scene-animate),
+# and an entity whose player plays a timeline clip is drawn posed by it
+# (scene-posed).
 defn scene-draw(s):
   files =: scene-impl-files(s)
-  tiles =: map(\(get(_ "draw")) mapcat(scene-tilemaps files))
-  ents =: scene-impl-zsort(scene-impl-draw-order(s files))
+  layers =: remove(\(get(_ "hidden")) mapcat(scene-tilemaps files))
+  under =: map(\(get(_ "draw")) remove(scene-impl-layer-z layers))
+  zlayers =: map-indexed(\(vector(get(_2 "z") 0 _1 _2)) filter(scene-impl-layer-z layers))
+  ents =: map-indexed(\(vector(scene-impl-z(_2) 1 _1 _2)) scene-impl-draw-order(s files))
+  items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 2))) concat(zlayers ents))
   clips =: scene-clips(s)
-  vec: concat(tiles mapcat(partial(scene-impl-look-draws s clips) ents))
+  vec: concat(under mapcat(partial(scene-impl-draw-item s clips) items))
 
 # ---- animated looks: look {sprite: hero, anim: run} (docs/prelude/scene.md)
 
@@ -163,7 +170,8 @@ defn scene-posed(s id):
 # A layer with "tileset": name (a file in tilesets/) keeps terrain names in
 # its grid; its "drawn" holds the tiles terrain-resolve picked, which "draw"
 # draws (the sheet and tile size default to the tileset's). Both are worked
-# out when the file is spawned or edited, not every frame.
+# out when the file is spawned or edited, not every frame. Layers with
+# "hidden": true are here too (scene-draw skips them).
 defn scene-tilemaps(file):
   vec: keep(partial(scene-impl-tilemap get(file "tilesets" {})) get(file "layers" []))
 
@@ -361,9 +369,17 @@ defn scene-impl-z(e):
   look =: get(e "look")
   if map?(look): get(look "z" 0) 0
 
-defn scene-impl-zsort(ents):
-  keyed =: map-indexed(\(vector(scene-impl-z(_2) _1 _2)) ents)
-  map: \(nth(_ 2)) sort-by(\(vector(nth(_ 0) nth(_ 1))) keyed)
+# A tilemap layer's "z", or nil when it has none (drawn under every look).
+defn scene-impl-layer-z(layer):
+  z =: get(layer "z")
+  when number?(z): z
+
+# [z kind index layer-or-entity] -> its draw commands (kind 0: a layer).
+defn scene-impl-draw-item(s clips item):
+  it =: nth(item 3)
+  if zero?(nth(item 1)):
+    then: vector(get(it "draw"))
+    else: scene-impl-look-draws(s clips it)
 
 # Where an entity is now: its body's pose when physics has one.
 defn scene-impl-pose(s e):

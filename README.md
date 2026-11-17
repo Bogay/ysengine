@@ -461,7 +461,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left |
-| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color` (see below) |
+| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
@@ -544,6 +544,8 @@ batch, which is much cheaper than a sprite per cell:
   then top to bottom; or `[col row]`, the tile at that column and row of the
   sheet (also needs `tile`); or the name of a region in `assets/<sheet>.atlas.json`
   (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
+- `[col row flip]` and `{region: name, flip: n}` draw a cell mirrored: `flip` is
+  0 (none), 1 (in X), 2 (in Y) or 3 (both), the same bits as LDtk's `f`.
 - The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
   rows, builds this command with `tilemap-view`, and does tile collision and A*
   pathfinding. The [terrain](docs/prelude/terrain.md) module picks edge and

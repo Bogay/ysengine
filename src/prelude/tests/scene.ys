@@ -71,6 +71,25 @@ sf-err1 =: try(scene-file(sf-env "nope") catch(Exception e ex-message(e)))
 sf-err2 =: try(scene-file(sf-env "level2") catch(Exception e ex-message(e)))
 sf-tm =: scene-tilemaps(sf-file).0
 
+# Layer z (sorted among the looks) and hidden layers (grid kept, not drawn).
+sz-env =::
+  scenes:
+    stack:
+      layers:
+      - {tilemap: back, sheet: tiles, tile: 16, rows: ['a']}
+      - {tilemap: front, sheet: tiles, tile: 16, z: 1, rows: [[[1, 2, 3]]]}
+      - {tilemap: mid, sheet: tiles, tile: 16, z: 0, rows: ['b']}
+      - {tilemap: walls, sheet: tiles, tile: 16, hidden: true, rows: ['#.'], legend: {'#': wall, '.': null}}
+      - {tilemap: low, sheet: tiles, tile: 16, z: -1, rows: [[{region: r, flip: 1}]]}
+      entities:
+      - {id: hero, pos: [0, 0], look: {circle: 1, z: 1}}
+      - {id: coin, pos: [0, 0], look: {circle: 1}}
+      - {id: shadow, pos: [0, 0], look: {circle: 1, z: -1}}
+  prefabs: {}
+sz-file =: scene-file(sz-env "stack")
+sz-draw =: scene-draw(engine-split(scene-spawn({} sz-file)).0)
+sz-walls =: first(filter(\(get(_ "tilemap") == "walls") scene-tilemaps(sz-file)))
+
 sf-edit-scene =::
   layers: []
   entities:
@@ -246,6 +265,11 @@ sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
   expect("draw order, z last" map(\(get(_ "id")) sf-draw) ["ground" "crate1" "crate2" "level1/3" "hero"])
   near("draw poly" get(sf-draw.3 "poly") [[0 0] [10 0] [0 10]])
   near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
+  expect("layer z order" map(\(get(_ "id")) sz-draw) ["back" "low" "shadow" "mid" "coin" "front" "hero"])
+  expect("flip cells pass through" get(nth(sz-draw 5) "tilemap") [[[1 2 3]]])
+  expect("region flip cells pass through" get(nth(sz-draw 1) "tilemap") [[{"region" "r" "flip" 1}]])
+  expect("hidden layer keeps its grid" get(sz-walls "grid") [["wall" nil]])
+  expect("hidden layer still has a draw" get-in(sz-walls ["draw" "id"]) "walls")
   expect("z is not drawn" contains?(sf-draw.4 "z") false)
   near("draw at body pose" get(scene-draw(sf-moved).1 "rect") [-5 1 20 10])
   near("body rot" get(scene-draw(sf-moved).1 "rot") 0.5)
