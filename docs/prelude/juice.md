@@ -45,7 +45,10 @@ Turn-based games get `dt` 0, so timers don't advance there.
 ## Camera
 
 A camera is a map: `"x"`, `"y"` (the world point shown at the screen centre),
-and optional `"zoom"` (default 1) and `"rot"` (radians, default 0).
+and optional `"zoom"` (default 1) and `"rot"` (radians, default 0). The
+[camera](camera.md) module steps the same map with a dead zone, limits, a
+camera shake (with rotation) and pixel snap, and reads a scene file's
+`camera:`; the functions here keep working on it.
 
 | Function | What it does |
 |---|---|
