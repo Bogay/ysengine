@@ -157,6 +157,14 @@ defn ed-cmd-select(s c):
   id =: get(c "id")
   ed-cmd-ok: merge(s hash-map("sel" when(id str(id)) "id-draft" nil "tags-draft" nil)) c hash-map()
 
+# Pick a tool, as the toolbar's Tool menu does (a shot then shows its panel).
+defn ed-cmd-tool(s c):
+  t =: str(get(c "tool" ""))
+  i =: first(keep-indexed(\(when((_2 == t) _1)) ed-tools()))
+  if i:
+    then: ed-cmd-ok(ed-pick-tool(s i) c hash-map("tool" t))
+    else: ed-cmd-fail(s c str("no tool " pr-str(t) " (tools " ed-cmd-names(ed-tools()) ")"))
+
 # Make a prefab from an entity, as the Assets tool's New from selected does:
 # prefabs/<name>.yaml gets its look, body, tags and props, and the entity
 # keeps its id, place and the prefab. The name is the entity's (made free)
@@ -178,22 +186,31 @@ defn ed-cmd-prefab-from(s c):
 # tile (or "erase" true) erases. Cells count in the layer's grid as it is
 # before the command; painting past an edge grows it (past the left or top
 # edge the layer's x / y move back, so nothing else moves).
+# The tilemap layer a command's "layer" names (its name, or its index among
+# the tilemap layers; the only one when left out): [index-in-layers layer]
+# or nil.
+defn ed-cmd-layer(s c):
+  ls =: ed-tile-layers(ed-doc(s))
+  want =: get(c "layer")
+  cond:
+    nil?(want): when((count(ls) == 1) first(ls))
+    number?(want): get(ls want)
+    else: first(filter(\(get(second(_) "tilemap") == want) ls))
+
+defn ed-cmd-which-layer(s):
+  str("which layer? one of " ed-cmd-names(map(\(get(second(_) "tilemap")) ed-tile-layers(ed-doc(s)))) " (or its index)")
+
 defn ed-cmd-paint(s c):
   doc =: ed-doc(s)
   ls =: ed-tile-layers(doc)
-  want =: get(c "layer")
-  hit =:
-    cond:
-      nil?(want): when((count(ls) == 1) first(ls))
-      number?(want): get(ls want)
-      else: first(filter(\(get(second(_) "tilemap") == want) ls))
+  hit =: ed-cmd-layer(s c)
   cell? =: \(sequential?(_) && (count(_) == 2) && every?(integer? _))
   rect =: get(c "rect")
   cells =: vec(concat(get(c "cells" []) if(rect ed-tile-rect-cells(first(rect) second(rect)) [])))
   value =: if(get(c "erase") nil get(c "tile"))
   cond:
     empty?(ls): ed-cmd-fail(s c "the scene has no tilemap layer")
-    nil?(hit): ed-cmd-fail(s c str("which layer? one of " ed-cmd-names(map(\(get(second(_) "tilemap")) ls)) " (or its index)"))
+    nil?(hit): ed-cmd-fail(s c ed-cmd-which-layer(s))
     not((sequential?(get(c "cells" [])) && every?(cell? get(c "cells" [])))): ed-cmd-fail(s c "cells is a list of [cx, cy] whole numbers")
     (rect && not(sequential?(rect) && (count(rect) == 2) && every?(cell? rect))): ed-cmd-fail(s c "rect is [[cx, cy], [cx, cy]]")
     (nil?(value) && not(get(c "erase")) && not(contains?(c "tile"))): ed-cmd-fail(s c "paint needs a tile value (null, or erase true, erases)")
@@ -203,6 +220,108 @@ defn ed-cmd-paint(s c):
       s =: if((doc2 == doc) s ed-edit(s doc2 str(if(nil?(value) "Erase " "Paint ") get(layer "tilemap")) nil))
       grid =: ed-tile-rows(layer)
       =>: ed-cmd-ok(s c hash-map("layer" get(layer "tilemap") "x" get(layer "x" 0) "y" get(layer "y" 0) "cols" ed-tile-cols(grid) "rows" count(grid)))
+
+# ---- tilesets (tilesets/<name>.yaml, 50-terrain.ys)
+#
+# tileset-set edits a tileset as a draft: the game in the view draws with it
+# at once, and tileset-save writes it. "tileset" names it; left out, the
+# only tileset there is.
+
+defn ed-cmd-ts-name(s c):
+  if contains?(c "tileset"):
+    then: str(get(c "tileset"))
+    else: when((count(ed-ts-names(s)) == 1) first(ed-ts-names(s)))
+
+defn ed-cmd-ts-reply(s name m):
+  ts =: ed-ts-of(s name)
+  merge: hash-map("tileset" name "data" ts "path" ed-ts-path(name) "tileset-dirty" ed-ts-dirty?(s name) "problems" tileset-check(ts) "terrains" vec(sort(keys(get(ts "terrains" {}))))) m
+
+defn ed-cmd-ts-unknown(s name):
+  str("no tileset " pr-str(name) " (tilesets " ed-cmd-names(ed-ts-names(s)) ")")
+
+# The tilesets (and the unsaved ones); with tileset, that tileset as edited;
+# with layer, a tilemap layer's tileset and its cells as drawn ("drawn":
+# the tile each cell resolves to).
+defn ed-cmd-tileset-get(s c):
+  base =: hash-map("tilesets" ed-ts-names(s) "unsaved" ed-ts-dirty-names(s))
+  hit =: when(contains?(c "layer") (s.hist && ed-cmd-layer(s c)))
+  tname =: when(hit get(second(hit) "tileset"))
+  look =: when(hit ed-terrain-look(s second(hit)))
+  name =: if(contains?(c "tileset") str(get(c "tileset")) tname)
+  cond:
+    (contains?(c "layer") && nil?(s.hist)): ed-cmd-fail(s c "no scene is open")
+    (contains?(c "layer") && nil?(hit)): ed-cmd-fail(s c ed-cmd-which-layer(s))
+    (hit && nil?(tname)): ed-cmd-fail(s c str("layer " get(second(hit) "tilemap") " has no tileset"))
+    (hit && not(get(look "ed-ts"))): ed-cmd-fail(s c ed-terrain-problem(s second(hit)))
+    hit:
+      drawn =: terrain-resolve(ed-terrain-values(look) get(look "ed-ts"))
+      =>: ed-cmd-ok(s c ed-cmd-ts-reply(s name merge(base hash-map("layer" get(second(hit) "tilemap") "drawn" drawn))))
+    nil?(name): ed-cmd-ok(s c base)
+    nil?(ed-ts-of(s name)): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
+    else: ed-cmd-ok(s c ed-cmd-ts-reply(s name base))
+
+# Put v at path in m (maps and lists; a number indexes a list, one past its
+# end appends). A null v removes the key (or the list item). Returns
+# [ok m].
+defn ed-cmd-ts-put(m path v):
+  k =: first(path)
+  more =: rest(path)
+  idx =: number?(k)
+  cond:
+    (idx && not(vector?(m) && (k >= 0) && (k <= count(m)))): vector(false m)
+    (idx && (k == count(m)) && (seq(more) || nil?(v))): vector(false m)
+    (not(idx) && not(nil?(m) || map?(m))): vector(false m)
+    (empty?(more) && nil?(v) && idx): vector(true vec(concat(subvec(m 0 k) subvec(m (k + 1)))))
+    (empty?(more) && nil?(v)): vector(true dissoc(m k))
+    empty?(more): vector(true assoc((m || hash-map()) k v))
+    else:
+      r =: ed-cmd-ts-put(get(m k) more v)
+      =>: if(r.0 vector(true assoc((m || hash-map()) k r.1)) r)
+
+# Change a tileset: {"tileset" "path" "value"}, {"tileset" "set" {path
+# value ...}} or {"tileset" "data" {...}} (all of it). A null value removes
+# the key. A tileset that isn't there yet is made (tileset-save writes it).
+# A change that makes it wrong (tileset-check) is refused.
+defn ed-cmd-tileset-set(s c):
+  name =: ed-cmd-ts-name(s c)
+  pairs =:
+    cond:
+      map?(get(c "set")): vec(get(c "set"))
+      contains?(c "path"): vector(vector(get(c "path") get(c "value")))
+      else: vector()
+  old =: name && ed-ts-of(s name)
+  start =: if(map?(get(c "data")) get(c "data") (old || hash-map("format" 1)))
+  step =: fn([acc kv] if(acc.0 ed-cmd-ts-put(acc.1 ed-cmd-path(first(kv)) second(kv)) acc))
+  r =: reduce(step vector(true start) pairs)
+  before =: set(tileset-check((old || hash-map())))
+  bad =: remove(\(contains?(before _)) tileset-check(r.1))
+  cond:
+    nil?(name): ed-cmd-fail(s c str("which tileset? (tilesets " ed-cmd-names(ed-ts-names(s)) ")"))
+    not(ed-ts-name-ok?(name)): ed-cmd-fail(s c "a tileset name uses letters, digits, - and _")
+    (empty?(pairs) && not(map?(get(c "data")))): ed-cmd-fail(s c "tileset-set needs path and value, a set map of path to value, or data")
+    some(\(empty?(ed-cmd-path(first(_)))) pairs): ed-cmd-fail(s c "a path can't be empty")
+    not(r.0): ed-cmd-fail(s c "a path goes through maps, or lists by index (one past the end appends)")
+    seq(bad): ed-cmd-fail(s c clojure::string/join("; " bad))
+    else:
+      s =: assoc(ed-ts-put(s name r.1) "msg" str("tileset " name " changed"))
+      =>: ed-cmd-ok(s c ed-cmd-ts-reply(s name hash-map("new" nil?(old))))
+
+# Write the tileset to tilesets/<name>.yaml; replies once it is written.
+defn ed-cmd-tileset-save(s c):
+  name =: ed-cmd-ts-name(s c)
+  cond:
+    nil?(name): ed-cmd-fail(s c str("which tileset? (tilesets " ed-cmd-names(ed-ts-names(s)) ")"))
+    nil?(ed-ts-of(s name)): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
+    else: ed-cmd-wait(ed-ts-save(s name) c str("ts-save:" name) hash-map("tileset" name "path" ed-ts-path(name)))
+
+# Back to the file (a tileset not saved yet goes away).
+defn ed-cmd-tileset-revert(s c):
+  name =: ed-cmd-ts-name(s c)
+  on-disk =: name && contains?(get(ed-ts(s) "disk" {}) name)
+  cond:
+    (nil?(name) || nil?(ed-ts-of(s name))): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
+    on-disk: ed-cmd-ok(ed-ts-revert(s name) c ed-cmd-ts-reply(ed-ts-revert(s name) name {}))
+    else: ed-cmd-ok(ed-ts-revert(s name) c hash-map("tileset" name "gone" true))
 
 # Slice a sprite sheet, as the Assets tool's slicer does (53-assets-slice.ys):
 # {"image" "tiles" (or "tiles.png", in assets/), "grid" {"cell" [w h]
@@ -514,8 +633,13 @@ ED-CMDS =::
   rename:: vector(ed-cmd-rename "entity")
   duplicate:: vector(ed-cmd-duplicate "entity")
   select:: vector(ed-cmd-select "scene")
+  tool:: vector(ed-cmd-tool nil)
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
+  tileset-get:: vector(ed-cmd-tileset-get nil)
+  tileset-set:: vector(ed-cmd-tileset-set nil)
+  tileset-save:: vector(ed-cmd-tileset-save nil)
+  tileset-revert:: vector(ed-cmd-tileset-revert nil)
   slice:: vector(ed-cmd-slice nil)
   anim-get:: vector(ed-cmd-anim-get nil)
   anim-new:: vector(ed-cmd-anim-new nil)

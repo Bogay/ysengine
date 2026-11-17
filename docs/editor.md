@@ -219,6 +219,26 @@ right panel becomes the tile panel:
 The view shows the layer's grid, the cell under the mouse with the brush on
 it, and the rectangle being dragged. `games/maze` is a scene to try it on.
 
+#### Terrains
+
+A layer with a `tileset:` ([terrains](prelude/terrain.md)) keeps terrain
+names in its cells, and the game draws each one with the edge or corner tile
+its neighbours call for. For such a layer the panel has a **Terrains** row
+above the palette: one swatch per terrain of the tileset (its `full` tile),
+and the palette below lists the other tiles. Pick a terrain and paint, erase
+or fill a rectangle as with any tile: the cells get the terrain's name (the
+legend gets a key for it, as for any value). Under the mouse the view shows
+the cell as the brush would paint it and its eight neighbours with the tiles
+they would change to, so a stroke shows its edges and corners at once; the
+game in the view then restarts from the scene and draws the whole layer
+resolved. A tileset that is missing or wrong is named in the panel instead
+of the row (`tileset-check` says what is wrong).
+
+The editor reads `tilesets/` when it starts and again when a file there
+changes. Tilesets are edited by the `tileset-*` commands below (the Assets
+tool's terrain setup is to come); the view draws with the edited tileset
+before it is saved.
+
 ### Physics tool
 
 Pick **physics** in the Tool menu (the toolbar's right end) to see and edit
@@ -384,7 +404,11 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (delete drops its joints too) |
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
-| `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does |
+| `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does. On a layer with a `tileset`, a terrain's name is a tile like any other |
+| `{cmd: tileset-get}` / `{cmd: tileset-get, tileset: t}` / `{cmd: tileset-get, layer: ground}` | the tilesets (`tilesets`) and the unsaved ones (`unsaved`); with `tileset`, that tileset as edited (`data`), its `terrains` and `problems` (what [`tileset-check`](prelude/terrain.md#functions) finds); with `layer`, that layer's tileset and its cells as drawn (`drawn`: the tile each cell resolves to), to check edges without a shot |
+| `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
+| `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
+| `{cmd: tool, tool: tiles}` | pick a tool, as the Tool menu does, so a `shot` shows its panel |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: anim-get}` / `{cmd: anim-get, clip: c}` | the timeline clips (`clips`) and the unsaved ones (`unsaved`); with `clip`, that clip as edited (`anim`), now the one later commands use |
 | `{cmd: anim-new, clip: c, length: 2, loop: true}` | a new timeline clip (2 s and looping unless given; `from: other` copies one), shown in the Timeline panel and unsaved until `anim-save` |
@@ -423,6 +447,19 @@ is written until `input-save`; `scenes` lists `input.yaml` under `unsaved` until
 then. The game in the view gets the edited file at once, so a `shot` after
 shows its effect.
 
+The `tileset-*` commands work the same way on `tilesets/<name>.yaml`: each
+reply has the tileset as edited (`data`), `tileset-dirty`, its `terrains` and
+its `problems`, and a run that ends with unsaved tilesets names them on
+stderr. Saving writes the file with the engine's YAML writer, so its comments
+are not kept (as for scenes). For example, to drop the maze grass's second
+full tile, paint a field, check its edges and keep both files:
+
+```bash
+gay-engine edit games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.tiles.full, value: [[6, 6]]},
+  {cmd: paint, layer: ground, rect: [[1, 12], [5, 14]], tile: grass}, {cmd: tileset-get, layer: ground},
+  {cmd: tool, tool: tiles}, {cmd: shot, out: out/grass.png}, {cmd: tileset-save}, {cmd: save}]'
+```
+
 Several agents (or an agent and a person) editing the same scene file in
 separate editors still overwrite each other on save: each one saves its own
 copy.
@@ -438,7 +475,7 @@ first save of a hand-written scene is a bigger diff than later ones.
 
 Other programs can change the game's files while the editor is open: a
 text editor, `git pull`, or another agent. The editor watches `scenes/`,
-`prefabs/`, `animations/`, `main.ys`, `src/` and `input.yaml` (an `fs-watch`, docs/prelude/fs.md) and
+`prefabs/`, `animations/`, `tilesets/`, `main.ys`, `src/` and `input.yaml` (an `fs-watch`, docs/prelude/fs.md) and
 picks the change up within about a second:
 
 - **The open scene, with no unsaved changes here**, reloads. Undo takes the
@@ -458,7 +495,7 @@ picks the change up within about a second:
   refuses and says why.
 - The scene list and the prefabs are read again when their files change. A
   prefab open in the Assets tool follows its file unless you changed it, and
-  so does a timeline clip.
+  so do a timeline clip and a tileset.
 - The Code tool reloads the file it shows when you haven't changed it, else
   it says the file changed on disk (Save then writes yours over it). The
   Input tool does the same with `input.yaml`.
@@ -508,6 +545,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `30-panels.ys` | Toolbar, lists, inspector, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |

@@ -123,22 +123,23 @@ defn ed-posed(s e):
   t =: if(prev get(tl "t" 0) get(get(e "anim") "t" 0))
   if (clip && number?(t) && empty?(tl-check(clip))): tl-apply(e clip t) e
 
-# What the hosted game is sent: [scene-doc {name clip}]. The previewed
-# entity's anim holds the playhead.
+# What the hosted game is sent: [scene-doc {name clip} {name tileset}]. The
+# previewed entity's anim holds the playhead; the tilesets are the ones
+# edited by the tileset-* commands (50-terrain.ys) and the files.
 defn ed-shown(s):
   doc =: ed-doc(s)
   id =: ed-tl-target(s)
   tl =: ed-tl(s)
   pose =: \(assoc(_ "anim" merge(dissoc(get(_ "anim") "name") hash-map("clip" get(tl "clip") "t" get(tl "t" 0) "paused" true))))
-  =>: vector(if((doc && id) ed-change(s.scene doc id pose) doc) ed-tl-drafts(s))
+  =>: vector(if((doc && id) ed-change(s.scene doc id pose) doc) ed-tl-drafts(s) ed-ts-all(s))
 
 # The host-restart options that show the scene being edited.
 defn ed-host-opts(s):
   sh =: ed-shown(s)
   # The Input tool's input.yaml as edited, too (56-input.ys).
   if sh.0:
-    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1) ed-input-host-opts(s))
-    else: merge(hash-map("animations" sh.1) ed-input-host-opts(s))
+    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
+    else: merge(hash-map("animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
 
 # ---- the panel's place: a strip across the bottom of the view
 
