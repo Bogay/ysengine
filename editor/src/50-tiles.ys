@@ -500,7 +500,7 @@ defn ed-tiles-edits(s ui in lay):
   s =: reduce(fn([s e] ed-tiles-edge-click(s ui e)) s ED-EDGES)
   s =: if((ui-changed?(ui "tiles-cols") || ui-changed?(ui "tiles-rows")) ed-tiles-resize(s ui) s)
   s =: if(ui-changed?(ui "tiles-diag") ed-tool-set(s assoc(ed-tiles-st(s) "diagonal" ui-value(ui "tiles-diag" false))) s)
-  s =: if(ui-clicked?(ui "tiles-path-clear") ed-tool-set(s dissoc(ed-tiles-st(s) "path")) s)
+  s =: if(ui-clicked?(ui "tiles-path-clear") ed-tool-set(s dissoc(ed-tiles-st(s) "path" "cost")) s)
   s =: if(ui-changed?(ui "tiles-solid") ed-tool-set(s assoc(ed-tiles-st(s) "solid" ui-value(ui "tiles-solid" ""))) s)
   =>: ed-tiles-files(ed-tiles-path-cache(s) in)
 

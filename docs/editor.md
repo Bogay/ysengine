@@ -239,8 +239,8 @@ right panel becomes the tile panel:
   says how many steps it takes and what it costs, or why there is none (a
   solid end, or no way through). A third shift-click starts a new path.
   **Diagonal** allows diagonal steps (cost √2 times the cell's cost, never
-  cutting a closed corner); **Clear** drops the path. What blocks and what
-  costs come from the layer's tileset (`tileset:`, see
+  cutting a closed corner); **Clear** drops the path (and costs a `path`
+  command set). What blocks and what costs come from the layer's tileset (`tileset:`, see
   [terrain](prelude/terrain.md), as edited): tiles with `solid: true` block
   and tiles with a number `cost` cost that much, others 1. **Solid** lists
   the values that block (`wall, water`), starting from the tileset's; edit
