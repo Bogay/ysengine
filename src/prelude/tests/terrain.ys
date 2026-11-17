@@ -1,0 +1,122 @@
+# Tests for 66-terrain.ys (and tilemap layers with a tileset in 45-scene.ys).
+
+# A 2x2 block of grass "g" in the middle of a 4x4 grid.
+tr-g =: tilemap-parse("....\n.gg.\n.gg.\n....\n")
+tr-full =: tilemap-parse("ggg\nggg\nggg\n")
+tr-lone =: tilemap-parse("...\n.g.\n...\n")
+tr-strip =: tilemap-parse(".....\n.ggg.\n.....\n")
+
+tr-sides =:: {"sheet": "tiles", "tile": 16, "terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "at": [0, 4]}}}
+tr-wang =:: {"terrains": {"g": {"mode": "corners", "layout": "wang-4x4", "at": [4, 0]}}}
+tr-blob =:: {"terrains": {"g": {"mode": "blob", "layout": "blob-47"}}}
+tr-over =:: {"terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "tiles": {"s e": "corner", "w e": [9, 9]}}}}
+tr-vars =:: {"terrains": {"g": {"mode": "sides", "tiles": {"full": ["a", "b", "c"]}}}}
+tr-bare =:: {"terrains": {"g": {"mode": "blob"}}}
+tr-fullonly =:: {"terrains": {"g": {"mode": "corners", "tiles": {"full": "g-full", "none": "g-dot"}}}}
+
+tr-resolved =: terrain-resolve(tr-g tr-sides)
+tr-g2 =: tile-set(tr-g 2 2 ".")
+tr-big =: tilemap-parse("gggggggg\ngggggggg\ngggggggg\ngggggggg\n")
+tr-picks =: flatten(terrain-resolve(tr-big tr-vars))
+
+tr-bad =::
+  sheet: 3
+  tile: [1, 2, 3]
+  terrains:
+    a: {mode: diagonal}
+    b: {mode: blob, layout: wang-4x4}
+    c: {mode: sides, at: [1, -1], tiles: {"n x": t1, "ne": t2, "n": {x: 1}}}
+    d: 7
+
+# ---- scene files with a tileset
+
+tr-env =::
+  scenes:
+    level:
+      layers:
+      - tilemap: ground
+        tileset: ground
+        size: 32
+        legend: {'#': wall, '.': floor, ',': g}
+        rows: ['#####', '#,,.#', '#,,.#', '#####']
+      - tilemap: plain
+        sheet: tiles
+        tile: 16
+        rows: ['ab']
+  tilesets:
+    ground:
+      sheet: tiles
+      tile: 16
+      tiles: {wall: {solid: true}}
+      terrains:
+        g: {mode: sides, layout: sides-4x4, at: [0, 4]}
+
+tr-file =: scene-file(tr-env "level")
+tr-layer =: scene-tilemaps(tr-file).0
+tr-plain =: scene-tilemaps(tr-file).1
+tr-spawned =: first(engine-split(scene-spawn(hash-map("tilesets" tr-env.tilesets) tr-file)))
+tr-moved =:: {"tilesets": {"ground": {"sheet": "tiles", "tile": 16, "terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "at": [4, 0]}}}}}
+tr-edited =: first(engine-split(scene-edited(tr-spawned tr-moved)))
+tr-edited-layer =: scene-tilemaps(get-in(tr-edited ["scene-files" "level"])).0
+tr-no-ts =: try(scene-file(hash-map("scenes" tr-env.scenes) "level") catch(Exception e ex-message(e)))
+tr-no-ts-want =: "scene \"level\" tilemap layer \"ground\" uses tileset \"ground\", which is not in tilesets/ (tilesets are [])"
+tr-wrong-ts =: try(scene-file(assoc-in(tr-env ["tilesets" "ground" "terrains" "g" "mode"] "hex") "level") catch(Exception e ex-message(e)))
+tr-wrong-ts-want =: "scene \"level\" tilemap layer \"ground\" uses tilesets/ground.yaml, which is wrong (terrain \"g\" has mode \"hex\", which should be corners, sides or blob)"
+tr-tiles-env =: assoc-in(tr-env ["scenes" "level" "layers" 0 "tiles"] {"wall" "brick"})
+
+=>: check(
+  expect("sides mask" vector(terrain-mask(tr-g 1 1 "g" "sides") terrain-mask(tr-g 2 1 "g" "sides") terrain-mask(tr-g 1 2 "g" "sides") terrain-mask(tr-g 2 2 "g" "sides"))
+    ["e s" "s w" "n e" "n w"])
+  expect("corners mask" vector(terrain-mask(tr-g 1 1 "g" "corners") terrain-mask(tr-g 2 2 "g" "corners")) ["se" "nw"])
+  expect("blob mask" vector(terrain-mask(tr-g 1 1 "g" "blob") terrain-mask(tr-g 2 1 "g" "blob")) ["e se s" "s sw w"])
+  expect("a lone cell" vector(terrain-mask(tr-lone 1 1 "g" "sides") terrain-mask(tr-lone 1 1 "g" "blob")) ["none" "none"])
+  expect("outside the grid matches" terrain-mask(tr-full 0 0 "g" "blob") "n ne e se s sw w nw")
+  expect("a strip in corners mode" terrain-mask(tr-strip 2 1 "g" "corners") "none")
+  expect("a strip in blob mode" terrain-mask(tr-strip 2 1 "g" "blob") "e w")
+  expect("other names don't match" terrain-mask(tilemap-parse("gh\ngg\n") 0 0 "g" "sides") "n s w")
+  expect("sides-4x4 layout" tr-resolved [["." "." "." "."] ["." [2 5] [0 7] "."] ["." [3 4] [1 6] "."] ["." "." "." "."]])
+  expect("wang-4x4 layout" terrain-resolve(tr-g tr-wang).1 ["." [6 0] [4 1] "."])
+  expect("blob-47 layout" vector(get-in(terrain-resolve(tr-g tr-blob) [1 1]) get-in(terrain-resolve(tr-full tr-blob) [1 1]) get-in(terrain-resolve(tr-lone tr-blob) [1 1]))
+    [[2 1] [6 5] [0 0]])
+  expect("blob has 47 masks" count(terrain-impl-masks("blob")) 47)
+  expect("an override wins over the layout" get-in(terrain-resolve(tr-g tr-over) [1 1]) "corner")
+  expect("an override can be [col row]" get-in(terrain-resolve(tr-strip tr-over) [1 2]) [9 9])
+  expect("masks without an override use the layout" get-in(terrain-resolve(tr-g tr-over) [2 1]) [3 0])
+  expect("no layout and no tile gives the terrain name" get-in(terrain-resolve(tr-g tr-bare) [1 1]) "g")
+  expect("no layout gives the full tile" vector(get-in(terrain-resolve(tr-g tr-fullonly) [1 1]) get-in(terrain-resolve(tr-full tr-fullonly) [1 1]) get-in(terrain-resolve(tr-lone tr-fullonly) [1 1]))
+    ["g-full" "g-full" "g-dot"])
+  expect("terrain-tile" vector(terrain-tile(tr-sides "g" "s e") terrain-tile(tr-sides "g" "full") terrain-tile(tr-vars "g" "full") terrain-tile(tr-sides "x" "full") terrain-tile(tr-sides "g" "ne"))
+    [[2 5] [3 7] ["a" "b" "c"] nil nil])
+  expect("variants are deterministic" terrain-resolve(tr-big tr-vars) terrain-resolve(tr-big tr-vars))
+  expect("variants come from the list" every?(\(contains?(set(["a" "b" "c"]) _)) tr-picks) true)
+  truthy("variants are mixed" \(_ > 2) count(filter(\(_ == "a") tr-picks)))
+  truthy("variants are mixed (b)" \(_ > 2) count(filter(\(_ == "b") tr-picks)))
+  expect("variant hash is fixed" vector(terrain-impl-hash(0 0) terrain-impl-hash(3 4) terrain-impl-hash(-5 2)) [21468 30088 7126])
+  expect("resolve-at matches a full resolve" terrain-resolve-at(tr-resolved tr-g2 2 2 tr-sides) terrain-resolve(tr-g2 tr-sides))
+  expect("resolve-at at the edge" terrain-resolve-at(terrain-resolve(tr-full tr-sides) tile-set(tr-full 0 0 ".") 0 0 tr-sides)
+    terrain-resolve(tile-set(tr-full 0 0 ".") tr-sides))
+  expect("good tilesets" mapcat(tileset-check [tr-sides tr-wang tr-blob tr-over tr-vars tr-bare tr-fullonly]) [])
+  expect("not a map" tileset-check(3) ["a tileset should be a map with sheet, tile, tiles and terrains"])
+  expect("bad tileset" tileset-check(tr-bad)
+    ["sheet should be the name of a sprite sheet in assets/"
+     "tile should be a number or [w h]"
+     "terrain \"a\" has mode \"diagonal\", which should be corners, sides or blob"
+     "terrain \"b\" has layout wang-4x4, which is for mode corners, not blob"
+     "terrain \"c\" has at [1 -1], which should be [col row] of the sheet (whole numbers)"
+     "terrain \"c\" tiles \"n\" should be a region name, [col row] or a list of them, got {\"x\" 1}"
+     "terrain \"c\" tiles has \"n x\", which is not a sides mask (letters n e s w, full or none)"
+     "terrain \"c\" tiles has \"ne\", which is not a sides mask (letters n e s w, full or none)"
+     "terrain \"d\" should be a map with mode, layout, at and tiles"])
+  expect("the grid keeps terrain names" get(tr-layer "grid").1 ["wall" "g" "g" "floor" "wall"])
+  expect("drawn holds the tiles" get(tr-layer "drawn").1 ["wall" [2 5] [0 7] "floor" "wall"])
+  expect("the draw command" dissoc(get(tr-layer "draw") "tilemap") {"sheet" "tiles" "tile" 16 "size" 32 "id" "ground"})
+  expect("it draws drawn" get(get(tr-layer "draw") "tilemap") get(tr-layer "drawn"))
+  expect("size" get(tr-layer "size") 32)
+  expect("tile-at sees terrain names" tile-at(get(tr-layer "grid") 1 1) "g")
+  expect("layers without a tileset are as before" vector(get(tr-plain "drawn") get(tr-plain "draw")) [nil {"tilemap" [["a" "b"]] "sheet" "tiles" "tile" 16 "id" "plain"}])
+  expect("scene-draw draws the resolved tiles" get(first(scene-draw(tr-spawned)) "tilemap") get(tr-layer "drawn"))
+  expect("a tileset edit re-resolves" get(tr-edited-layer "drawn").1 ["wall" [6 1] [4 3] "floor" "wall"])
+  expect("the state keeps the new tileset" get-in(tr-edited ["tilesets" "ground" "terrains" "g" "at"]) [4 0])
+  expect("a missing tileset" subs(tr-no-ts 0 count(tr-no-ts-want)) tr-no-ts-want)
+  expect("a wrong tileset" subs(tr-wrong-ts 0 count(tr-wrong-ts-want)) tr-wrong-ts-want)
+  expect("the layer's tiles map plain cells" get(scene-tilemaps(scene-file(tr-tiles-env "level")).0 "drawn").1 ["brick" [2 5] [0 7] nil "brick"]))

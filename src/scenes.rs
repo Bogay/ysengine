@@ -1,17 +1,18 @@
-//! Scene, prefab and animation files: the game's world as data an editor can
-//! write.
+//! Scene, prefab, animation and tileset files: the game's world as data an
+//! editor can write.
 //!
-//! `scenes/<name>.yaml`, `prefabs/<name>.yaml` and `animations/<name>.yaml`
-//! in the game folder are read with the source, like `data/`, and reach
-//! `init` as `env.scenes`, `env.prefabs` and `env.animations` (`{name: data}`,
-//! raw: prefabs are not merged in). The engine never looks inside them, except
-//! for the top-level `format:` key: a file newer than this engine reads is an
-//! error that names it (src/version.rs). The scene and sprite prelude modules
-//! read the rest.
+//! `scenes/<name>.yaml`, `prefabs/<name>.yaml`, `animations/<name>.yaml` and
+//! `tilesets/<name>.yaml` in the game folder are read with the source, like
+//! `data/`, and reach `init` as `env.scenes`, `env.prefabs`, `env.animations`
+//! and `env.tilesets` (`{name: data}`, raw: prefabs are not merged in). The
+//! engine never looks inside them, except for the top-level `format:` key: a
+//! file newer than this engine reads is an error that names it
+//! (src/version.rs). The scene, sprite and terrain prelude modules read the
+//! rest.
 //!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
-//! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...}}`,
-//! only what changed;
+//! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...},
+//! "tilesets": {...}}`, only what changed;
 //! null is a deleted file). The driver hands it to `scene-edited(s edit)`
 //! before `update`. It is part of the input, so recordings replay it.
 
@@ -22,16 +23,16 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The folders, in the order they appear in env and in edits.
-pub const KINDS: [&str; 3] = ["scenes", "prefabs", "animations"];
+pub const KINDS: [&str; 4] = ["scenes", "prefabs", "animations", "tilesets"];
 
-/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}}` as read from a
+/// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...}}` as read from a
 /// game folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}}))
     }
 }
 
@@ -84,13 +85,16 @@ impl Scenes {
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
-    /// An empty animations/ is left out, so games without one hash as they
-    /// did before animation files existed (older recordings still match).
+    /// An empty animations/ or tilesets/ is left out, so games without one
+    /// hash as they did before those files existed (older recordings still
+    /// match).
     pub fn hash(&self) -> String {
         let mut v = self.0.clone();
         if let Some(m) = v.as_object_mut() {
-            if m.get("animations").and_then(Value::as_object).is_some_and(Map::is_empty) {
-                m.remove("animations");
+            for kind in ["animations", "tilesets"] {
+                if m.get(kind).and_then(Value::as_object).is_some_and(Map::is_empty) {
+                    m.remove(kind);
+                }
             }
         }
         let digest = Sha256::digest(v.to_string().as_bytes());
@@ -238,6 +242,36 @@ mod tests {
     }
 
     #[test]
+    fn reads_tilesets_as_they_are() {
+        let g = tmp("tilesets");
+        fs::create_dir_all(g.join("tilesets")).unwrap();
+        let ts = "sheet: tiles\ntile: 16\ntiles: {water: {solid: true}}\nterrains:\n  grass: {mode: sides, layout: sides-4x4, at: [0, 1], tiles: {'n e': grass-ne}}\n";
+        fs::write(g.join("tilesets/ground.yaml"), ts).unwrap();
+        let s = Scenes::read(&g).unwrap();
+        assert_eq!(s.0["tilesets"]["ground"]["terrains"]["grass"]["at"], json!([0, 1]));
+        assert_eq!(s.0["tilesets"]["ground"]["terrains"]["grass"]["tiles"]["n e"], "grass-ne");
+        assert_eq!(s.0["tilesets"]["ground"]["tiles"]["water"], json!({"solid": true}));
+        assert!(!s.is_empty());
+        // A changed tileset is a live edit under "tilesets".
+        let mut b = s.clone();
+        b.0["tilesets"]["ground"]["tile"] = json!(32);
+        let d = s.diff(&b).unwrap();
+        assert_eq!(d["tilesets"], json!({"ground": b.0["tilesets"]["ground"].clone()}));
+        assert_eq!(d["scenes"], json!({}));
+        let mut gone = s.clone();
+        gone.0["tilesets"] = json!({});
+        assert_eq!(s.diff(&gone).unwrap()["tilesets"], json!({"ground": null}));
+        // An empty tilesets/ hashes as before it existed; a tileset changes the hash.
+        let old = Scenes(json!({"scenes": {}, "prefabs": {}}));
+        assert_eq!(Scenes::default().hash(), old.hash());
+        assert_ne!(s.hash(), old.hash());
+        // Tilesets follow the scene `format:` rule.
+        fs::write(g.join("tilesets/new.yaml"), "format: 2\nsheet: tiles\n").unwrap();
+        let err = Scenes::read(&g).unwrap_err().to_string();
+        assert!(err.contains("tilesets/new.yaml") && err.contains("format 2"), "{err}");
+    }
+
+    #[test]
     fn missing_folders_are_empty_and_bad_files_name_themselves() {
         let g = tmp("bad");
         assert_eq!(Scenes::read(&g).unwrap(), Scenes::default());
@@ -264,10 +298,10 @@ mod tests {
         let b = Scenes(json!({"scenes": {"one": {"n": 1}, "two": {"n": 3}, "three": {}}, "prefabs": {}}));
         assert_eq!(a.diff(&a), None);
         let d = a.diff(&b).unwrap();
-        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}, "animations": {}}));
+        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}, "animations": {}, "tilesets": {}}));
         let mut m = d.clone();
         merge_edits(&mut m, json!({"scenes": {"two": null}, "prefabs": {"q": {}}}));
-        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}}));
+        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}, "tilesets": {}}));
         assert_ne!(a.hash(), b.hash());
         assert_eq!(a.hash(), a.clone().hash());
     }

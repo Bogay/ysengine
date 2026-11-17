@@ -184,7 +184,7 @@ async function newPhysicsWorld() {
 }
 
 // The folders of scene data files, as in src/scenes.rs KINDS.
-const SCENE_KINDS = ['scenes', 'prefabs', 'animations'];
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
 
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
@@ -208,7 +208,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {} };   // see loadScenes
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -298,12 +298,12 @@ export class Game {
   }
 
   /**
-   * scenes/, prefabs/ and animations/*.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/, animations/ and tilesets/*.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -315,7 +315,7 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {} };
       for (const kind of SCENE_KINDS) {
         for (const [name, text] of Object.entries(got.yaml[kind] ?? {})) {
           try {
@@ -453,6 +453,7 @@ export class Game {
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
       animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
+      tilesets: { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets },
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
@@ -1626,7 +1627,8 @@ export class Game {
   }
 
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
-  // of tile-sized cells), an atlas region name, or nil / negative / "" for none.
+  // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
+  // nil / negative / "" for none.
   tilemap(cmd) {
     const { ctx } = this;
     const img = this.sprite(cmd.sheet);
@@ -1648,6 +1650,8 @@ export class Game {
         if (typeof cell === 'number' && cell >= 0 && tile) {
           const i = Math.trunc(cell);
           src = [(i % cols) * tile[0], Math.floor(i / cols) * tile[1], tile[0], tile[1]];
+        } else if (Array.isArray(cell) && cell.length === 2 && tile) {
+          src = [Math.floor(cell[0]) * tile[0], Math.floor(cell[1]) * tile[1], tile[0], tile[1]];
         } else if (typeof cell === 'string' && cell) src = atlas?.get(cell)?.rect;
         if (src) ctx.drawImage(img, ...src, x0 + c * cw, y0 + r * ch, cw, ch);
       });

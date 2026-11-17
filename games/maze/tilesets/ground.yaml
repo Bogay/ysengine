@@ -1,0 +1,15 @@
+# The maze's ground tiles (docs/prelude/terrain.md). Grass cells in
+# scenes/level.yaml keep the name "grass"; drawing picks each one's edge or
+# corner tile from the blob-47 block at column 0, row 1 of assets/tiles.png,
+# and a full grass cell is one of two variants.
+sheet: tiles
+tile: 16
+tiles:
+  wall: {solid: true}
+terrains:
+  grass:
+    mode: blob
+    layout: blob-47
+    at: [0, 1]
+    tiles:
+      full: [[6, 6], [7, 6]]
