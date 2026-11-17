@@ -76,7 +76,7 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() host-open(GAME ".") ed-watch())
+    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() host-open(GAME ".") ed-watch())
     else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
@@ -274,7 +274,7 @@ defn ed-commands(s ui in lay):
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, cam-overlay, scene-scroll]
+ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -295,7 +295,10 @@ defn update(s in):
   # Files changed elsewhere (21-disk.ys).
   d =: ed-disk-answers(b.0 in)
   e =: ed-code-on-disk(d.0 in)
-  t =: ed-tl-answers(e.0 in)
+  t0 =: ed-tl-answers(e.0 in)
+  # Tilesets (50-terrain.ys).
+  t1 =: ed-ts-answers(t0.0 in)
+  t =: vector(t1.0 vec(concat(t0.1 t1.1)))
   s =: ed-gcam-take(ed-live-take(ed-on-pick(ed-assets-follow-disk(t.0 get(s "prefabs" {})) in) in) in)
   q =: ed-close-input(s in)
   s =: q.0
@@ -334,8 +337,8 @@ defn update(s in):
 
 # ---- unsaved work and closing the window
 
-# What isn't saved: the scene, the Code tool's file, the open prefab, the
-# sheet being sliced (paths).
+# What isn't saved: the scene, the timeline clips, the tilesets, the Code
+# tool's file, the open prefab, the sheet being sliced (paths).
 defn ed-unsaved(s):
   code =: get-in(s ["tools" "code"] {})
   pf =: get-in(s ["tools" "assets"] {})
@@ -343,6 +346,7 @@ defn ed-unsaved(s):
     concat:
       if((s.hist && undo-dirty?(s.hist)) vector(ed-scene-path(s s.scene)) [])
       map(ed-tl-path ed-tl-dirty-names(s))
+      map(ed-ts-path ed-ts-dirty-names(s))
       if(ed-code-dirty?(code) vector(get(code "file")) [])
       if(ed-assets-dirty?(s pf) vector(str("prefabs/" get(pf "prefab") ".yaml")) [])
       if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-path(get(pf "slice"))) [])
@@ -383,6 +387,7 @@ defn ed-close-mark-saved(s in):
   pf =: get-in(s ["tools" "assets"] {})
   s =: if(fs-ok?(in "close-code") assoc-in(s ["tools" "code" "saved"] get(code "text")) s)
   s =: reduce(\(if(fs-ok?(in str("close-tl:" _2)) ed-tl-saved(_1 _2 ed-tl-draft(_1 _2)) _1)) s ed-tl-dirty-names(s))
+  s =: reduce(\(if(fs-ok?(in str("close-ts:" _2)) ed-ts-merge(_1 hash-map("disk" assoc(get(ed-ts(_1) "disk" {}) _2 ed-ts-of(_1 _2)) "drafts" dissoc(get(ed-ts(_1) "drafts" {}) _2))) _1)) s ed-ts-dirty-names(s))
   s =: if(fs-ok?(in "close-prefab") assoc-in(s ["prefabs" get(pf "prefab")] get(pf "draft")) s)
   =>: if(fs-ok?(in "close-atlas") ed-slice-saved(s ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"]))) s)
 
@@ -395,6 +400,7 @@ defn ed-close-save(s):
       concat:
         if((s.hist && undo-dirty?(s.hist)) vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))) [])
         map(\(fs-write-yaml(str("close-tl:" _) ed-tl-path(_) ed-tl-draft(s _))) ed-tl-dirty-names(s))
+        map(\(fs-write-yaml(str("close-ts:" _) ed-ts-path(_) ed-ts-of(s _))) ed-ts-dirty-names(s))
         if(ed-code-dirty?(code) vector(fs-write("close-code" get(code "file") get(code "text"))) [])
         if(ed-assets-dirty?(s pf) vector(fs-write("close-prefab" str("prefabs/" get(pf "prefab") ".yaml") get(pf "draft"))) [])
         if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-write("close-atlas" ed-slice-path(get(pf "slice")) ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"])))) [])
