@@ -7,11 +7,15 @@
 # command of atlas region names) plus the player, the ghost and the gems
 # as entities. The player slides along walls with tilemap-move, and the
 # ghost chases with A* (tilemap-path). Paint the ground in the editor's
-# Tiles tool (`gay-engine edit games/maze`).
+# Tiles tool (`gay-engine edit games/maze`). The level is bigger than the
+# screen: the scene file's `camera:` follows the player inside the
+# tilemap's bounds (73-camera.ys), and shakes when the ghost catches you.
 # Arrow keys or WASD move. Click a cell to see the path to it. R restarts.
 
 T =: 32           # tile size on screen (px); the sheet's tiles are 16px
-HUD =: 40
+W =: 20 * T       # the screen; the level is bigger
+H =: 15 * T
+HUD =: 32
 SPEED =: 150      # player speed (px/s)
 GHOST-STEP =: 0.3 # seconds the ghost takes per cell
 SIZE =: 20        # player box (px)
@@ -19,8 +23,8 @@ WALK =: \(_ != "wall")
 
 defn config()::
   title: Maze (tilemap + A*)
-  width:: 20 * T
-  height:: (14 * T) + HUD
+  width:: W
+  height:: H
   tick-rate: 60
   background: '#0b0c12'
 
@@ -46,7 +50,8 @@ defn level(src):
   start =: entity-cell(s "player" [1 1])
   ghost =: entity-cell(s "ghost" [1 1])
   p =: cell-to-world(start.0 start.1 T)
-  merge s::
+  s2 =: scene-camera-init(s "level" W H)
+  merge s2::
     total:: count(gems(s))
     player:: hash-map("x" (p.0 + ((T - SIZE) / 2)) "y" (p.1 + ((T - SIZE) / 2)) "w" SIZE "h" SIZE)
     ghost:: hash-map("cell" ghost "next" ghost "t" 0)
@@ -66,15 +71,17 @@ defn scene-edited(s edit):
 defn update(s in):
   cond:
     in.pressed.r: level(s)
-    s.mode != "play": s
-    else: check-end(ghost-step(collect(click(move(s in) in)) in.dt))
+    s.mode != "play": scene-camera-step(s in)
+    else: scene-camera-step(check-end(ghost-step(collect(click(move(s in) in)) in.dt)) in)
 
 defn move(s in):
   k =: in.keys
   dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * SPEED * in.dt
   dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * SPEED * in.dt
-  assoc s "player":
-    select-keys: tilemap-move(s.player dx dy grid(s) T "wall") ["x" "y" "w" "h"]
+  p =: select-keys(tilemap-move(s.player dx dy grid(s) T "wall") ["x" "y" "w" "h"])
+  # The player entity is what the camera follows.
+  centre =: vector((p.x + (p.w / 2)) (p.y + (p.h / 2)))
+  =>: assoc-in(assoc(s "player" p) ["entities" "player" "pos"] centre)
 
 defn player-cell(s):
   p =: s.player
@@ -83,7 +90,9 @@ defn player-cell(s):
 # Clicking a cell shows the shortest path from the player to it.
 defn click(s in):
   if in.mouse.pressed:
-    then: assoc(s "target" world-to-cell(in.mouse.x in.mouse.y T))
+    then:
+      m =: camera-mouse(s in W H)
+      assoc s "target": world-to-cell(m.0 m.1 T)
     else: s
 
 defn collect(s):
@@ -118,12 +127,16 @@ defn check-end(s):
   dy =: (p.y + (p.h / 2)) - g.1
   cond:
     empty?(gems(s)): assoc(s "mode" "won")
-    ((dx * dx) + (dy * dy)) < (18 * 18): assoc(s "mode" "caught")
+    ((dx * dx) + (dy * dy)) < (18 * 18): scene-camera-shake(assoc(s "mode" "caught") 0.9)
     else: s
 
 #------------------------------------------------------------------------ view
 
+# The world through the scene camera, then the HUD on the screen.
 defn view(s):
+  cons: scene-camera-view(s W H world(s)) hud(s)
+
+defn world(s):
   concat:
     # The ground and the gems, from the scene file (ids for the editor).
     scene-draw(s)
@@ -131,7 +144,6 @@ defn view(s):
     path-view(target-path(s) "#5fd3ff88" 10)
     ghost-view(s)
     player-view(s)
-    hud(s)
 
 defn target-path(s):
   when s.target:
@@ -158,7 +170,7 @@ defn player-view(s):
     hash-map("rect" vector((p.x + 12) (p.y + 5) 4 4) "color" "#0b0c12")
 
 defn hud(s):
-  top =: 14 * T
+  top =: H - HUD
   got =: s.total - count(gems(s))
   msg =:
     case s.mode:
@@ -166,4 +178,5 @@ defn hud(s):
       "caught": "CAUGHT! Press R to try again"
       else: "Gems $got/$(s.total)   click a cell to show a path"
   vector:
-    hash-map("text" msg "x" 12 "y" (top + 12) "size" 2 "color" if((s.mode == "play") "#c8d0e0" "#ffd75e"))
+    hash-map("rect" vector(0 top W HUD) "color" "#0b0c12dd")
+    hash-map("text" msg "x" 12 "y" (top + 9) "size" 2 "color" if((s.mode == "play") "#c8d0e0" "#ffd75e"))
