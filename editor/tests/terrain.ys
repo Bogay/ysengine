@@ -34,6 +34,7 @@ set1 =: run(s2 {"cmd" "tileset-set" "path" "terrains.grass.tiles.n" "value" "g-n
 set-fx =: test-effects(s2 {"cmd" {"cmd" "tileset-set" "path" "terrains.grass.tiles.n" "value" "g-n"}})
 saving =: test-update(set1 {"cmd" {"cmd" "tileset-save"}})
 saved =: test-update(saving.0 {"fs" {"ts-save:ground" {"ok" true}}})
+outside =: test-step(s2 {"fs" {"ts:ground" {"data" assoc(ts "tile" 8)}}})
 new =: run(s2 {"cmd" "tileset-set" "tileset" "water" "data" {"sheet" "tiles" "terrains" {"water" {"mode" "blob"}}}})
 
 =>: check(
@@ -77,5 +78,6 @@ new =: run(s2 {"cmd" "tileset-set" "tileset" "water" "data" {"sheet" "tiles" "te
   expect("revert goes back to the file" ed-ts-of(run(set1 {"cmd" "tileset-revert"}) "ground") ts)
   expect("revert drops a new one" [get(reply(new {"cmd" "tileset-revert" "tileset" "water"}) "gone") ed-ts-names(run(new {"cmd" "tileset-revert" "tileset" "water"}))] [true ["ground"]])
   expect("a file read while a draft is open keeps the draft" ed-ts-dirty-names(test-step(set1 {"fs" {"ts:ground" {"data" ts}}})) ["ground"])
+  expect("a file changed outside, with no draft, is taken" [ed-ts-dirty-names(outside) get(ed-ts-of(outside "ground") "tile")] [[] 8])
   expect("the tool command" [get(run(s2 {"cmd" "tool" "tool" "tiles"}) "tool") get(reply(s2 {"cmd" "tool" "tool" "nope"}) "ok")] ["tiles" false])
   )

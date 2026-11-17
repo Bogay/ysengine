@@ -69,8 +69,9 @@ defn ed-ts-on-list(s in):
       =>: vector(ed-ts-merge(s hash-map("disk" disk)) mapv(\(fs-read(str("ts:" get(_ "name")) get(_ "path"))) files))
     else: vector(s [])
 
-# A tileset's file was read. A draft that now equals it is dropped; one with
-# other changes stays (tileset-save writes it over the file).
+# A tileset's file was read. Without a draft the file's data is taken as it
+# is. A draft that now equals it is dropped; one with other changes stays
+# (tileset-save writes it over the file).
 defn ed-ts-on-read(s in):
   answers =: filter(\(clojure::string/starts-with?(str(key(_)) "ts:")) get(in "fs" {}))
   =>: reduce(ed-ts-read-one s answers)
@@ -80,7 +81,7 @@ defn ed-ts-read-one(s a):
   data =: get(val(a) "data")
   if (map?(data) && not(get(val(a) "error"))):
     then:
-      draft =: ed-ts-of(s name)
+      draft =: get(get(ed-ts(s) "drafts" {}) name)
       =>: ed-ts-put(ed-ts-merge(s hash-map("disk" assoc(get(ed-ts(s) "disk" {}) name data))) name draft)
     else: s
 
