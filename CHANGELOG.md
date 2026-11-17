@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Tweens module (`74-tween.ys`):** one-line tweens of entity fields and state
+  values, kept as plain data in `s["tweens"]`: `tween-to(s "door" "pos" [320 96] 0.4
+  "out-quad")`, then `tweens-step(s in.dt)` once per update writes the values and
+  returns `[s events]`. Steps combine with `tween-seq`, `tween-par`, `tween-delay` and
+  `tween-call` (events), run with `tween-run` (options `loops`, `yoyo`, `speed`,
+  `replace`), and stop or pause with `tween-stop`, `tween-stop-target` and
+  `tween-pause`. A tween on `pos`/`rot` of an entity with a physics `body` throws.
+  The step builder is `tween-prop`; the ease module's low-level `tween` /
+  `tween-step` / `tween-value` are unchanged. `games/juice` moves its HUD with tweens.
 - **Touch input:** `input.touches` lists the fingers on the screen as
   `{"id" "x" "y" "pressed" "released"}` in canvas pixels, on desktop touch screens
   (winit) and in the browser (pointer events; the canvas no longer scrolls or zooms
@@ -22,7 +31,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `limits: tilemap`, ...) is read by `scene-camera-init`, `scene-camera-step`,
   `scene-camera-view` and `camera-mouse`. The juice camera functions are unchanged.
   `games/maze` now has a level bigger than the screen.
-
 - **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
   many shapes in one command, with one `color` or a `colors` list (one per shape), plus
   `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a

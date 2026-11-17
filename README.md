@@ -166,7 +166,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
-  [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
+  [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
+  [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
@@ -725,6 +726,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
+- [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
