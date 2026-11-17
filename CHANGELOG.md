@@ -25,7 +25,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `limits: tilemap`, ...) is read by `scene-camera-init`, `scene-camera-step`,
   `scene-camera-view` and `camera-mouse`. The juice camera functions are unchanged.
   `games/maze` now has a level bigger than the screen.
-
 - **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
   many shapes in one command, with one `color` or a `colors` list (one per shape), plus
   `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a
