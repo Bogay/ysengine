@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **On-screen touch controls:** `input.yaml` can place buttons (circles or rects) and
+  sticks with a `touch:` section, anchored to a corner or edge. Fingers on them hold
+  `touch-<name>` keys (a stick also `touch-<name>-left` ... with analog strength), which
+  bind like any key; a control's `action` / `actions` binds them for you.
+  `input-actions` reads `input.touches` for them and returns `"touch"`;
+  `touch-controls-view(act)` draws the controls once the screen has been touched, and
+  `touch-control-at` tells a game which control a click is on. `games/inputs` has a stick
+  and three buttons for phones.
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives

@@ -38,9 +38,17 @@ defn input-impl-with-keys(v ks):
 # True for an action's binding (a list or a map), false for "deadzone".
 defn input-impl-action?(v): (sequential?(v) || map?(v))
 
+# Names in a binding map that are not actions: the dead zone and the
+# on-screen touch controls (input.yaml's touch: section).
+defn input-impl-reserved?(name): ((name == "deadzone") || (name == "touch"))
+
+# True for a [name binding] pair that is an action.
+defn input-impl-action-entry?(e):
+  boolean: (not(input-impl-reserved?(first(e))) && input-impl-action?(second(e)))
+
 # The binding map's actions, as [name binding] pairs.
 defn input-impl-pairs(binds):
-  filter: fn([e] input-impl-action?(second(e))) binds
+  filter: input-impl-action-entry? binds
 
 # True when any key bound to the action is on in key-map (one of
 # input.keys / input.pressed / input.released).
@@ -81,6 +89,12 @@ defn input-impl-past(v dz):
 # half way also holds its key, so the analog value wins whenever a pad reports
 # one; the key alone (no axis, e.g. a digital trigger) counts as 1.
 defn input-impl-key-strength(in k dz):
+  ts =: get-in(in ["touch-strength" k])
+  if number?(ts):
+    then: ts
+    else: input-impl-pad-strength(in k dz)
+
+defn input-impl-pad-strength(in k dz):
   ax =: get(input-impl-analog k)
   held =: if(get-in(in ["keys" k]) 1 0)
   raw =: if(ax map(fn([p] (ax.1 * get-in(p ["axes" ax.0] 0))) get(in "pads")) vector())
@@ -95,6 +109,9 @@ defn input-impl-deadzone(binds):
 
 # How far an action is on, 0..1: the strongest of its keys.
 defn action-strength(in binds action):
+  input-impl-action-strength: input-impl-with-touch(in binds nil false) binds action
+
+defn input-impl-action-strength(in binds action):
   dz =: input-impl-deadzone(binds)
   reduce max 0: map(fn([k] input-impl-key-strength(in k dz)) input-impl-keys(get(binds action)))
 
@@ -104,7 +121,7 @@ defn input-impl-strengths(in binds):
     keep: partial(input-impl-strength-pair in binds) input-impl-pairs(binds)
 
 defn input-impl-strength-pair(in binds e):
-  st =: action-strength(in binds first(e))
+  st =: input-impl-action-strength(in binds first(e))
   when pos?(st): vector(first(e) st)
 
 # Seconds between repeats of a binding, or nil.
@@ -139,18 +156,33 @@ defn input-impl-again?(r old a t):
 # per held action) and honour "repeat": a held action with a repeat is in
 # "pressed" (and "repeated") again every repeat seconds. Keep it in the
 # state (nil at first):   act =: input-actions(in s.binds s.act)
+# With on-screen touch controls in binds (input.yaml's touch:), touches over
+# them press touch-<name> keys, and the result also holds "touch", what
+# touch-controls-view draws. Passing prev makes the touch keys exact (a
+# finger that slides off a button releases it; a stick keeps the finger
+# that grabbed it).
 defn input-actions:
-  (in binds)::
+  (in binds): input-impl-actions(input-impl-with-touch(in binds nil false) binds)
+  (in binds prev):
+    in2 =: input-impl-with-touch(in binds get(prev "touch") true)
+    input-impl-repeat: input-impl-actions(in2 binds) in2 binds prev
+
+defn input-impl-actions(in binds):
+  act =::
     held:: input-impl-active(get(in "keys") binds)
     pressed:: input-impl-active(get(in "pressed") binds)
     released:: input-impl-active(get(in "released") binds)
     strength:: input-impl-strengths(in binds)
-  (in binds prev): input-impl-repeat(input-actions(in binds) in binds prev)
+  tr =: get(in "touch-record")
+  if tr: assoc(act "touch" tr) act
 
 # One action at a time.
-defn action-held?(in binds action): input-impl-on?(get(in "keys") binds action)
-defn action-pressed?(in binds action): input-impl-on?(get(in "pressed") binds action)
-defn action-released?(in binds action): input-impl-on?(get(in "released") binds action)
+defn action-held?(in binds action):
+  input-impl-on?: get(input-impl-with-touch(in binds nil false) "keys") binds action
+defn action-pressed?(in binds action):
+  input-impl-on?: get(input-impl-with-touch(in binds nil false) "pressed") binds action
+defn action-released?(in binds action):
+  input-impl-on?: get(input-impl-with-touch(in binds nil false) "released") binds action
 
 # -1, 0 or 1 from two opposite actions in an action map (act.held, act.pressed).
 # Both on cancel out. With act.strength it gives the analog value, -1..1.
@@ -175,7 +207,7 @@ defn rebind(binds action keys):
 defn unbind-key(binds key):
   into {}:
     for [a ks] binds:
-      vector: a if(input-impl-action?(ks) input-impl-with-keys(ks vec(remove(fn([k] (k == key)) input-impl-keys(ks)))) ks)
+      vector: a if(input-impl-action-entry?(vector(a ks)) input-impl-with-keys(ks vec(remove(fn([k] (k == key)) input-impl-keys(ks)))) ks)
 
 # Bind a key to an action, taking it off any other action first, so one
 # key never triggers two actions. This is what a "press a key" menu wants.
@@ -198,7 +230,8 @@ defn input-file-binds(file):
   f =: input-impl-file(file)
   b =: merge(default-actions get(f "actions"))
   dz =: get(f "deadzone")
-  if number?(dz): assoc(b "deadzone" dz) b
+  b =: if(number?(dz) assoc(b "deadzone" dz) b)
+  input-impl-touch-binds: b get(f "touch")
 
 defn input-impl-file(x):
   cond:
@@ -211,7 +244,7 @@ defn input-impl-file(x):
 # "input"). Keep the result in the state:   binds:: input-binds(env)
 defn input-binds(env):
   saved =: get-in(env ["saves" "input" "actions"])
-  ok =: into({} filter(fn([e] input-impl-action?(second(e))) saved))
+  ok =: into({} input-impl-pairs(saved))
   merge: input-file-binds(env) ok
 
 # The actions of binds that differ from the file's (the player's rebinds).
@@ -310,6 +343,261 @@ defn input-impl-pad-label(b):
 # or nil. Use it to capture a key for bind-key.
 defn pressed-key(in):
   first: sort(for([[k v] get(in "pressed") :when v] k))
+
+# ---- on-screen touch controls ----
+# input.yaml's touch: section places buttons and sticks on the screen:
+#   touch:
+#     jump: {button: [-70, -70, 44], anchor: bottom-right, label: A, action: jump}
+#     move: {stick: [90, -90, 60], anchor: bottom-left, actions: [left, right, up, down]}
+# input-file-binds keeps it in the binding map as "touch" (not an action).
+# A finger on a button holds touch-<name>; a stick holds touch-<name> while
+# a finger has it, and touch-<name>-left / -right / -up / -down past halfway,
+# with their strength (0..1) in act.strength like a gamepad stick. Bind them
+# like any key; a button's "action" and a stick's "actions" (left right up
+# down) do that for you. button: [x y r] is a circle, [x y w h] a rect (x y
+# its top left); stick: [x y r]. x and y count from the anchor's corner or
+# edge (top-left by default; top, bottom, left, right, center, top-right,
+# bottom-left, bottom-right), so negative numbers reach in from the right
+# and bottom.
+
+input-impl-touch-anchors =::
+  top-left: [0, 0]
+  top: [0.5, 0]
+  top-right: [1, 0]
+  left: [0, 0.5]
+  center: [0.5, 0.5]
+  right: [1, 0.5]
+  bottom-left: [0, 1]
+  bottom: [0.5, 1]
+  bottom-right: [1, 1]
+
+input-impl-touch-dirs =:: [left, right, up, down]
+
+# binds with the touch: section kept as "touch" and the controls' "action"
+# and "actions" bound to their touch keys.
+defn input-impl-touch-binds(b spec):
+  if (map?(spec) && seq(spec)):
+    then: assoc(reduce(input-impl-touch-autobind b sort-by(first spec)) "touch" spec)
+    else: b
+
+defn input-impl-touch-autobind(b e):
+  n =: str("touch-" first(e))
+  c =: second(e)
+  cond:
+    not(map?(c)): b
+    contains?(c "stick"): reduce(input-impl-touch-add b map(vector get(c "actions") map(fn([d] str(n "-" d)) input-impl-touch-dirs)))
+    get(c "action"): input-impl-touch-add(b vector(get(c "action") n))
+    else: b
+
+# Add key ak.1 to action ak.0 (no action, no change).
+defn input-impl-touch-add(b ak):
+  a =: ak.0
+  if (string?(a) && not(empty?(a))):
+    then: assoc(b a input-impl-with-keys(get(b a) vec(distinct(conj(vec(input-impl-keys(get(b a))) ak.1)))))
+    else: b
+
+# The canvas size from config() (input.screen is not there unless the game
+# is resizable), else 640 x 480.
+defn input-impl-touch-config-size():
+  f =: resolve(quote(config))
+  c =: if(f f() nil)
+  vector: get(c "width" 640) get(c "height" 480)
+
+# Every control of the section placed on a wh = [w h] screen, sorted by
+# name: {"name" "kind" ("button" or "stick") "x" "y" and "r" or "w" "h",
+# "label"}.
+defn input-impl-touch-place-all(spec wh):
+  vec: keep(partial(input-impl-touch-place wh) sort-by(first spec))
+
+defn input-impl-touch-place(wh e):
+  c =: second(e)
+  when map?(c):
+    kind =: if(contains?(c "stick") "stick" "button")
+    g =: vec(get(c kind) || vector())
+    an =: get(input-impl-touch-anchors str(get(c "anchor" "top-left"))) || [0 0]
+    base =: hash-map("name" str(first(e)) "kind" kind "x" ((an.0 * wh.0) + get(g 0 0)) "y" ((an.1 * wh.1) + get(g 1 0)) "label" get(c "label"))
+    if ((kind == "button") && (count(g) >= 4)):
+      then: assoc(base "w" get(g 2) "h" get(g 3))
+      else: assoc(base "r" get(g 2 40))
+
+# True when touch t is over control c.
+defn input-impl-touch-in?(c t):
+  x =: get(t "x" 0)
+  y =: get(t "y" 0)
+  if contains?(c "w"):
+    then: boolean(((c.x <= x) && (x < (c.x + c.w)) && (c.y <= y) && (y < (c.y + c.h))))
+    else: input-impl-touch-near?(c x y)
+
+defn input-impl-touch-near?(c x y):
+  dx =: x - c.x
+  dy =: y - c.y
+  =>: (((dx * dx) + (dy * dy)) <= (c.r * c.r))
+
+# The sticks' fingers, {stick-name touch-id}: a stick keeps the finger it
+# had while it is down, else takes a finger over it that no other stick
+# has (one that just went down, unless any is true).
+defn input-impl-touch-owners(cs live old any):
+  sticks =: filter(fn([c] (get(c "kind") == "stick")) cs)
+  reduce: partial(input-impl-touch-own live (old || hash-map()) any) hash-map() sticks
+
+defn input-impl-touch-own(live old any m c):
+  was =: get(old get(c "name"))
+  stays =: boolean((some?(was) && some(fn([t] (get(t "id") == was)) live)))
+  taken =: set(vals(m))
+  grab =: first(filter(fn([t] input-impl-touch-grab?(c t taken any)) live))
+  id =: if(stays was get(grab "id"))
+  if some?(id): assoc(m get(c "name") id) m
+
+defn input-impl-touch-grab?(c t taken any):
+  boolean: (not(contains?(taken get(t "id"))) && input-impl-touch-in?(c t) && (any || get(t "pressed")))
+
+# {key raw} for stick c pushed by touch t: touch-<name> 1 and how far it is
+# pushed along each direction (0..1, the knob is kept inside the circle).
+defn input-impl-touch-stick-raw(c t):
+  r =: max(1 c.r)
+  dx =: (get(t "x" 0) - c.x) / r
+  dy =: (get(t "y" 0) - c.y) / r
+  len =: clojure::math/sqrt(((dx * dx) + (dy * dy)))
+  k =: if((len > 1) (1 / len) 1)
+  vx =: dx * k
+  vy =: dy * k
+  n =: str("touch-" c.name)
+  hash-map: n 1 str(n "-left") max(0 (0 - vx)) str(n "-right") max(0 vx) str(n "-up") max(0 (0 - vy)) str(n "-down") max(0 vy)
+
+# What one control does this update: [raw new gone taps], raw its keys
+# {key 0..1}, new true when the finger holding it just went down, gone the
+# keys a finger lifted from it releases (used without prev), taps the keys
+# of quick taps (down and up in one update: pressed and released at once).
+defn input-impl-touch-control(ts live owners c):
+  n =: str("touch-" get(c "name"))
+  if (get(c "kind") == "stick"):
+    then:
+      id =: get(owners get(c "name"))
+      t =: when(some?(id) first(filter(fn([t] (get(t "id") == id)) live)))
+      up =: when(nil?(t) first(filter(fn([t] (get(t "released") && input-impl-touch-in?(c t))) ts)))
+      gone =: when(up into({} for([[k v] input-impl-touch-stick-raw(c up) :when (v >= 0.5)] vector(k true))))
+      vector: if(t input-impl-touch-stick-raw(c t) hash-map()) boolean(get(t "pressed")) (gone || hash-map()) hash-map()
+    else:
+      owned =: set(vals(owners))
+      on =: filter(fn([t] (not(contains?(owned get(t "id"))) && input-impl-touch-in?(c t))) ts)
+      down =: remove(fn([t] get(t "released")) on)
+      tap =: some(fn([t] (get(t "pressed") && get(t "released"))) on)
+      up =: some(fn([t] get(t "released")) on)
+      vector: if(seq(down) hash-map(n 1) hash-map()) boolean(some(fn([t] get(t "pressed")) down)) if((up && empty?(down)) hash-map(n true) hash-map()) if(tap hash-map(n true) hash-map())
+
+defn input-impl-touch-true(ks): zipmap(ks repeat(true))
+
+# in with the touch controls' keys added to keys / pressed / released, their
+# strengths as "touch-strength" and what touch-controls-view needs as
+# "touch-record". ptouch is the last update's act.touch; diff true when the
+# caller passed prev (pressed and released then come from what was held).
+defn input-impl-with-touch(in binds ptouch diff):
+  spec =: get(binds "touch")
+  cond:
+    contains?(in "touch-strength"): in
+    not(map?(spec)): in
+    else: input-impl-touch-apply(in binds spec ptouch diff)
+
+defn input-impl-touch-apply(in binds spec ptouch diff):
+  ts =: vec(get(in "touches") || vector())
+  sc =: get(in "screen")
+  wh =:
+    cond:
+      map?(sc): vector(get(sc "width" 640) get(sc "height" 480))
+      get(ptouch "screen"): get(ptouch "screen")
+      else: input-impl-touch-config-size()
+  cs =:
+    if (identical?(get(ptouch "spec") spec) && (get(ptouch "screen") == wh)):
+      then: get(ptouch "controls")
+      else: input-impl-touch-place-all(spec wh)
+  live =: vec(remove(fn([t] get(t "released")) ts))
+  owners =: input-impl-touch-owners(cs live get(ptouch "owners") (not(diff) || nil?(ptouch)))
+  parts =: mapv(partial(input-impl-touch-control ts live owners) cs)
+  raw =: apply(merge hash-map() map(first parts))
+  held =: input-impl-touch-true(for([[k v] raw :when (v >= 0.5)] k))
+  pre =: get(ptouch "held") || hash-map()
+  taps =: apply(merge hash-map() map(fn([p] p.3) parts))
+  pressed =:
+    if diff:
+      then: merge(input-impl-touch-true(remove(partial(contains? pre) keys(held))) taps)
+      else: merge(apply(merge hash-map() map(fn([p] if(p.1 select-keys(held keys(p.0)) hash-map())) parts)) taps)
+  released =:
+    if diff:
+      then: merge(input-impl-touch-true(remove(partial(contains? held) keys(pre))) taps)
+      else: merge(apply(merge hash-map() map(fn([p] p.2) parts)) taps)
+  dz =: input-impl-deadzone(binds)
+  strength =: into({} for([[k v] raw :when pos?(input-impl-past(v dz))] vector(k if((v >= 1) 1 input-impl-past(v dz)))))
+  rec =: hash-map("seen" boolean((get(ptouch "seen") || seq(ts))) "screen" wh "spec" spec "controls" cs "owners" owners "held" held "raw" raw)
+  merge in::
+    keys:: merge(get(in "keys") held)
+    pressed:: merge(get(in "pressed") pressed)
+    released:: merge(get(in "released") released)
+    touch-strength:: strength
+    touch-record:: rec
+
+# The name of the touch control at canvas point (x, y), or nil. act is
+# input-actions' result. Mouse emulation (a tap clicks, the first finger
+# holds mouse-left) also reaches the game, so a game that clicks things
+# can skip clicks over a control:   when-not touch-control-at(act mx my): ...
+defn touch-control-at(act x y):
+  t =: hash-map("x" x "y" y)
+  get: first(filter(fn([c] input-impl-touch-in?(c t)) get-in(act ["touch" "controls"]))) "name"
+
+# True while a finger is on a touch control (or was lifted from one in this
+# update).
+defn touch-controls-used?(act):
+  t =: get(act "touch")
+  boolean: (seq(get(t "raw")) || seq(get(t "owners")))
+
+# Draw commands for the on-screen touch controls of act (input-actions'
+# result; pass prev to it so this remembers that a touch was seen). They
+# show only once the player has touched the screen, so desktop players
+# never see them; opts {"always" true} shows them anyway, "color" (a
+# "#rrggbb", default white) tints them. Draw them last, over the game.
+defn touch-controls-view:
+  (act): touch-controls-view(act {})
+  (act opts):
+    t =: get(act "touch")
+    if (t && (get(t "seen") || get(opts "always"))):
+      then: vec(mapcat(partial(input-impl-touch-draw t str(get(opts "color" "#ffffff"))) get(t "controls")))
+      else: vector()
+
+defn input-impl-touch-draw(t col c):
+  raw =: get(t "raw") || hash-map()
+  n =: str("touch-" get(c "name"))
+  on =: contains?(raw n)
+  lab =: get(c "label")
+  cond:
+    (get(c "kind") == "stick"): input-impl-touch-draw-stick(c raw n col on)
+    contains?(c "w"): input-impl-touch-draw-rect(c col on lab)
+    else: input-impl-touch-draw-circle(c col on lab)
+
+defn input-impl-touch-label(lab x y col):
+  when lab: hash-map("text" str(lab) "x" x "y" (y - 8) "align" "center" "size" 2 "color" str(col "d0"))
+
+defn input-impl-touch-draw-circle(c col on lab):
+  vec:
+    remove nil?:
+      vector:
+        hash-map("circle" vector(c.x c.y c.r) "color" str(col if(on "70" "28")))
+        hash-map("circle" vector(c.x c.y c.r) "color" str(col "90") "fill" false "line" 2)
+        input-impl-touch-label(lab c.x c.y col)
+
+defn input-impl-touch-draw-rect(c col on lab):
+  vec:
+    remove nil?:
+      vector:
+        hash-map("rect" vector(c.x c.y c.w c.h) "color" str(col if(on "70" "28")))
+        hash-map("rect" vector(c.x c.y c.w c.h) "color" str(col "90") "fill" false "line" 2)
+        input-impl-touch-label(lab (c.x + (c.w / 2)) (c.y + (c.h / 2)) col)
+
+defn input-impl-touch-draw-stick(c raw n col on):
+  vx =: (get(raw str(n "-right") 0) - get(raw str(n "-left") 0))
+  vy =: (get(raw str(n "-down") 0) - get(raw str(n "-up") 0))
+  vector:
+    hash-map("circle" vector(c.x c.y c.r) "color" str(col "20"))
+    hash-map("circle" vector(c.x c.y c.r) "color" str(col "70") "fill" false "line" 2)
+    hash-map("circle" vector((c.x + (vx * c.r)) (c.y + (vy * c.r)) (c.r * 0.45)) "color" str(col if(on "a0" "50")))
 
 # ---- gamepads ----
 # input.pads lists the connected pads, each {"id" "name" "buttons" "pressed"

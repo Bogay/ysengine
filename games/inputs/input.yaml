@@ -1,6 +1,8 @@
 # The inputs demo's actions (docs/prelude/input.md). input-binds(env) puts
 # these over default-actions, then the player's rebinds from the Controls
-# screen (save slot "input") over them.
+# screen (save slot "input") over them. The touch: controls show once the
+# screen is touched (a phone): a stick moves the dot, Drop drops a ring, + and
+# - grow and shrink it.
 format: 1
 deadzone: 0.2
 actions:
@@ -12,3 +14,8 @@ actions:
   shrink: [home, pad-lt]
   drop: {keys: [delete, pad-x], repeat: 0.25}   # held: a ring every 0.25 s
   controls: [pad-start]
+touch:
+  move: {stick: [90, -180, 56], anchor: bottom-left, actions: [left, right, up, down]}
+  drop: {button: [-64, -180, 36], anchor: bottom-right, label: Drop, action: drop}
+  grow: {button: [-150, -214, 26], anchor: bottom-right, label: '+', action: grow}
+  shrink: {button: [-150, -146, 26], anchor: bottom-right, label: '-', action: shrink}
