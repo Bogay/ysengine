@@ -201,6 +201,13 @@ pub fn has_edge(p: &Value) -> bool {
         || p.get("pads").and_then(Value::as_array).is_some_and(|ps| {
             ps.iter().any(|pad| pad.get("pressed").and_then(Value::as_object).is_some_and(|m| !m.is_empty()))
         })
+        || touch_edge(p)
+}
+
+/// A touch went down or came up, in an input map's `touches`.
+pub fn touch_edge(p: &Value) -> bool {
+    let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
+    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
 }
 
 //------------------------------------------------------------------- desync
@@ -1716,6 +1723,8 @@ mod tests {
         assert!(has_edge(&json!({"pressed": {"space": true}})));
         assert!(has_edge(&json!({"text": "a"})));
         assert!(has_edge(&json!({"pads": [{"pressed": {"a": true}}]})));
+        assert!(!has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": false}]})));
+        assert!(has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": true}]})));
     }
 
     /// Wait for a message of type `ty`, skipping others.
