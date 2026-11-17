@@ -402,9 +402,8 @@ impl Game {
         }
     }
 
-    /// Call init(env) with a fresh state.
-    pub fn start(&mut self) {
-        self.tick = 0;
+    /// The env init gets (`gay-engine dump` prints it, for scripts/parity.sh).
+    pub fn env(&self) -> Value {
         let mut env = json!({
             "seed": self.seed % 2147483648,
             "engine": crate::version::VERSION,
@@ -418,8 +417,6 @@ impl Game {
             "tilesets": self.env_scenes("tilesets"),
             "input": self.env_input(),
         });
-        // init sees the files as they are now, so there is nothing to tell it.
-        self.scene_edit = None;
         if !self.net.is_null() {
             env["net"] = self.net.clone();
         }
@@ -429,7 +426,15 @@ impl Game {
         if !self.edit.is_null() {
             env["edit"] = self.edit.clone();
         }
-        let src = format!("!ys-0\nengine-env =:: {env}\n=>: engine-start(engine-env)\n");
+        env
+    }
+
+    /// Call init(env) with a fresh state.
+    pub fn start(&mut self) {
+        self.tick = 0;
+        let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
+        // init sees the files as they are now, so there is nothing to tell it.
+        self.scene_edit = None;
         self.physics.reset();
         self.picks.clear();
         if self.rate_override.take().is_some() {

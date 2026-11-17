@@ -1,0 +1,326 @@
+//! ysc: GAY Engine's runtime for YS.
+//!
+//! It reads the Clojure that YS compiles to, compiles each form into a tree
+//! of slot-resolved expressions and runs it. The same code builds natively
+//! (the desktop engine) and as wasm (the browser), so both run games bit for
+//! bit alike. See `/mnt/project-files/ys-compiler/design.md` in the project
+//! and `crates/ysc/README.md`.
+//!
+//! - [`Runtime`] is one instance: its own namespace, vars and log. The
+//!   editor and every game it hosts each get one.
+//! - Errors ([`Error`]) carry the message and the call sites the error
+//!   passed, with file, line and column.
+//!
+//! The YAML -> Clojure step is not here yet: for now the Clojure comes from
+//! upstream YS (see `scripts/parity.sh`); a Rust front end replaces it.
+
+pub mod core;
+pub mod eval;
+pub mod macros;
+pub mod map;
+pub mod reader;
+pub mod value;
+#[cfg(feature = "web")]
+pub mod web;
+
+use eval::{Compiler, Env, Flow, Thrown, call, enter, env, find_var, flow_msg};
+use std::fmt;
+use std::rc::Rc;
+use value::{Value, canon};
+
+/// Write a line to the current runtime's log (`say`, `out`, `println`).
+pub fn log(s: &str) {
+    env().log.borrow_mut().push(s.to_string());
+}
+
+/// One runtime instance. Values (and functions) can be passed between
+/// instances; a function keeps working in the instance that made it.
+pub struct Runtime {
+    env: Rc<Env>,
+    compiler: Compiler,
+    /// Top-level forms loaded so far.
+    pub forms: usize,
+}
+
+/// Where an error was: one call site it passed through.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Location {
+    pub file: String,
+    /// 1-based; 0 when unknown.
+    pub line: u32,
+    /// 1-based; 0 when unknown (or when a line map gave the line).
+    pub col: u32,
+    /// The function the call is in ("" at top level).
+    pub func: String,
+    /// What was called there ("" for a compile error).
+    pub callee: String,
+}
+
+/// A load or call error: the message and the call sites it passed on the
+/// way out, innermost first.
+#[derive(Clone, Debug)]
+pub struct Error {
+    pub message: String,
+    pub at: Vec<Location>,
+    /// Call sites left out of `at` (deep recursion).
+    pub more: usize,
+}
+
+impl Error {
+    fn plain(message: impl Into<String>) -> Error {
+        Error {
+            message: message.into(),
+            at: Vec::new(),
+            more: 0,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)?;
+        for l in &self.at {
+            write!(f, "\n  at {}", l.file)?;
+            if l.line > 0 {
+                write!(f, ":{}", l.line)?;
+                if l.col > 0 {
+                    write!(f, ":{}", l.col)?;
+                }
+            }
+            match (l.func.is_empty(), l.callee.is_empty()) {
+                (false, false) => write!(f, " (in {}, calling {})", l.func, l.callee)?,
+                (false, true) => write!(f, " (in {})", l.func)?,
+                (true, false) => write!(f, " (calling {})", l.callee)?,
+                (true, true) => {}
+            }
+        }
+        if self.more > 0 {
+            write!(f, "\n  ... and {} more", self.more)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Maps the lines of a Clojure text to the lines of the files it was made
+/// from: entry `i` is (file, line) for Clojure line `i + 1`. A front end
+/// that knows where each line came from passes one to
+/// [`Runtime::load_mapped`], so errors name the YS file and line.
+pub type LineMap = [(String, u32)];
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        let _g = enter(&self.env);
+        self.env.clear();
+    }
+}
+
+impl Runtime {
+    pub fn new() -> Self {
+        let env = Rc::new(Env::default());
+        {
+            let _g = enter(&env);
+            core::install();
+        }
+        Runtime {
+            env,
+            compiler: Compiler::new(),
+            forms: 0,
+        }
+    }
+
+    /// Read, compile and run every top-level form of a Clojure program, in
+    /// order. Returns the last form's value. Errors name "input" as the file.
+    pub fn load(&mut self, clj: &str) -> Result<Value, Error> {
+        self.load_named("input", clj)
+    }
+
+    /// [`Runtime::load`], naming the file in error positions.
+    pub fn load_named(&mut self, name: &str, clj: &str) -> Result<Value, Error> {
+        self.load_inner(name, clj, None)
+    }
+
+    /// [`Runtime::load`], with error positions in the files `lines` names.
+    pub fn load_mapped(&mut self, name: &str, clj: &str, lines: &LineMap) -> Result<Value, Error> {
+        self.load_inner(name, clj, Some(lines))
+    }
+
+    fn load_inner(
+        &mut self,
+        name: &str,
+        clj: &str,
+        lines: Option<&LineMap>,
+    ) -> Result<Value, Error> {
+        let _g = enter(&self.env);
+        let file = self.file_id(name);
+        let (forms, mut positions) = reader::read_all_with_positions(clj, file)
+            .map_err(|e| Error::plain(format!("{name}:{e}")))?;
+        if let Some(map) = lines {
+            for p in positions.values_mut() {
+                if let Some((f, l)) = map.get(p.1 as usize - 1) {
+                    *p = (self.file_id(f), *l, 0);
+                }
+            }
+        }
+        self.compiler.set_positions(positions);
+        let mut last = Value::Nil;
+        for f in &forms {
+            self.forms += 1;
+            match self.compiler.eval_top(f) {
+                Err(e) => {
+                    let at = match self.compiler.err_pos.take() {
+                        Some(p) => vec![self.location(&p, "")],
+                        None => Vec::new(),
+                    };
+                    self.compiler.set_positions(Default::default());
+                    return Err(Error {
+                        message: e,
+                        at,
+                        more: 0,
+                    });
+                }
+                Ok(Err(e)) => {
+                    self.compiler.set_positions(Default::default());
+                    return Err(self.error(e));
+                }
+                Ok(Ok(v)) => last = v,
+            }
+        }
+        self.compiler.set_positions(Default::default());
+        Ok(last)
+    }
+
+    fn file_id(&self, name: &str) -> u32 {
+        let mut files = self.env.files.borrow_mut();
+        match files.iter().position(|f| &**f == name) {
+            Some(i) => i as u32,
+            None => {
+                files.push(Rc::from(name));
+                files.len() as u32 - 1
+            }
+        }
+    }
+
+    fn location(&self, p: &eval::Pos, callee: &str) -> Location {
+        let files = self.env.files.borrow();
+        Location {
+            file: files
+                .get(p.file as usize)
+                .map_or("?".to_string(), |f| f.to_string()),
+            line: p.line,
+            col: p.col,
+            func: p.func.to_string(),
+            callee: callee.to_string(),
+        }
+    }
+
+    fn error(&self, e: Flow) -> Error {
+        match e {
+            Flow::Recur => Error::plain("recur outside a loop"),
+            Flow::Throw(t) => {
+                let Thrown {
+                    value,
+                    trace,
+                    dropped,
+                } = *t;
+                let message = flow_msg(&Flow::throw(value));
+                let positions = self.env.positions.borrow();
+                let mut at = Vec::new();
+                for fr in &trace {
+                    match positions.get(fr.pos as usize).filter(|_| fr.pos > 0) {
+                        Some(p) => at.push(self.location(p, &fr.callee)),
+                        None => at.push(Location {
+                            file: "?".into(),
+                            line: 0,
+                            col: 0,
+                            func: String::new(),
+                            callee: fr.callee.to_string(),
+                        }),
+                    }
+                }
+                Error {
+                    message,
+                    at,
+                    more: dropped,
+                }
+            }
+        }
+    }
+
+    /// Call a global function by name.
+    pub fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, Error> {
+        let _g = enter(&self.env);
+        let v = find_var(name).ok_or_else(|| Error::plain(format!("no function {name}")))?;
+        let f = v.value.borrow().clone();
+        call(&f, args).map_err(|e| self.error(e))
+    }
+
+    /// A global's value, if it is defined.
+    pub fn get(&self, name: &str) -> Option<Value> {
+        let _g = enter(&self.env);
+        find_var(name).map(|v| v.value.borrow().clone())
+    }
+
+    /// Names code referred to that are not defined.
+    pub fn unbound(&self) -> Vec<String> {
+        let _g = enter(&self.env);
+        eval::unbound_names()
+    }
+
+    /// Define (or redefine) a global, as `(def name v)` would.
+    pub fn define(&mut self, name: &str, v: Value) {
+        let _g = enter(&self.env);
+        eval::def(name, v);
+    }
+
+    /// What `say`, `out` and `println` wrote since the last call.
+    pub fn take_log(&mut self) -> Vec<String> {
+        std::mem::take(&mut *self.env.log.borrow_mut())
+    }
+
+    /// The driver's engine-start / engine-tick, with JSON in and out.
+    /// `start` defines `engine-env` first, as the engine does (test helpers
+    /// read it).
+    pub fn start(&mut self, env: &serde_json::Value) -> Result<serde_json::Value, Error> {
+        let env = value::from_json(env);
+        self.define("engine-env", env.clone());
+        let out = self.call("engine-start", &[env])?;
+        Ok(value::to_json(&out))
+    }
+    pub fn tick(&mut self, input: &serde_json::Value) -> Result<serde_json::Value, Error> {
+        let out = self.call("engine-tick", &[value::from_json(input)])?;
+        Ok(value::to_json(&out))
+    }
+    /// engine-tick, returning the canonical text of {fx view} too.
+    pub fn tick_canon(
+        &mut self,
+        input: &serde_json::Value,
+    ) -> Result<(serde_json::Value, String), Error> {
+        let out = self.call("engine-tick", &[value::from_json(input)])?;
+        let mut c = String::new();
+        canon(&out, &mut c);
+        Ok((value::to_json(&out), c))
+    }
+    /// The state as canonical text (see value::canon).
+    pub fn state_canon(&mut self) -> Result<String, Error> {
+        let s = self.call("engine-get-state", &[])?;
+        let mut out = String::new();
+        canon(&s, &mut out);
+        Ok(out)
+    }
+}
+
+/// The first 16 hex digits of a SHA-256: the per-tick hashes parity runs
+/// compare.
+pub fn sha(s: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(s.as_bytes());
+    h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}

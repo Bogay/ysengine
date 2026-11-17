@@ -1,0 +1,1153 @@
+//! The compiler: Clojure forms -> macroexpanded, scope-resolved expression
+//! trees with numbered slots, run by a small evaluator. The same code runs
+//! natively and as wasm in the browser.
+
+use crate::value::{List, Map, Set, Value, Var};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+pub enum Flow {
+    Recur,
+    Throw(Box<Thrown>),
+}
+pub type R<T> = Result<T, Flow>;
+
+/// A thrown value and where it went: the call sites it passed through,
+/// innermost first (indexes into the runtime's position table, see `Pos`).
+pub struct Thrown {
+    pub value: Value,
+    pub trace: Vec<Frame>,
+    /// Frames left out of `trace` (deep recursion).
+    pub dropped: usize,
+}
+
+pub struct Frame {
+    pub pos: u32,
+    pub callee: Rc<str>,
+}
+
+/// The most frames an error keeps.
+const MAX_FRAMES: usize = 24;
+
+impl Flow {
+    pub fn throw(value: Value) -> Flow {
+        Flow::Throw(Box::new(Thrown {
+            value,
+            trace: Vec::new(),
+            dropped: 0,
+        }))
+    }
+    /// Add the call site an error passed on its way out.
+    fn at(mut self, pos: u32, callee: &Rc<str>) -> Flow {
+        if let Flow::Throw(t) = &mut self {
+            if t.trace.len() < MAX_FRAMES {
+                t.trace.push(Frame {
+                    pos,
+                    callee: callee.clone(),
+                });
+            } else {
+                t.dropped += 1;
+            }
+        }
+        self
+    }
+}
+
+pub fn err<T>(msg: impl Into<String>) -> R<T> {
+    Err(Flow::throw(ex_info(&msg.into(), Value::Nil)))
+}
+
+/// A source position: file (an index into the runtime's file names), line
+/// and column (1-based; 0 when unknown), and the function it is in.
+#[derive(Clone)]
+pub struct Pos {
+    pub file: u32,
+    pub line: u32,
+    pub col: u32,
+    pub func: Rc<str>,
+}
+
+/// Exceptions are maps with these two keys (ex-info's message and data).
+pub fn ex_info(msg: &str, data: Value) -> Value {
+    let mut m = Map::default();
+    m.insert(Value::kw("__ex-message"), Value::str(msg));
+    m.insert(Value::kw("__ex-data"), data);
+    Value::map(m)
+}
+
+pub type NativeFn = fn(&[Value]) -> R<Value>;
+
+pub enum Function {
+    Native(&'static str, NativeFn),
+    Closure(Closure),
+    /// partial, comp, complement and friends.
+    Bound(Value, Vec<Value>, BoundKind),
+}
+#[derive(Clone, Copy)]
+pub enum BoundKind {
+    Partial,
+    Comp,
+    Complement,
+    Constantly,
+    Fnil,
+}
+pub struct Closure {
+    pub proto: Rc<FnProto>,
+    pub captured: Vec<Value>,
+}
+impl Function {
+    pub fn name(&self) -> String {
+        match self {
+            Function::Native(n, _) => n.to_string(),
+            Function::Closure(c) => c.proto.name.to_string(),
+            Function::Bound(..) => "fn".into(),
+        }
+    }
+}
+
+pub struct FnProto {
+    pub name: Rc<str>,
+    pub arities: Vec<Arity>,
+}
+pub struct Arity {
+    pub nfixed: usize,
+    pub rest: bool,
+    pub nslots: usize,
+    pub self_slot: Option<u32>,
+    pub body: Expr,
+}
+
+pub enum Capture {
+    Local(u32),
+    Up(u32),
+}
+
+pub enum Expr {
+    Const(Value),
+    Local(u32),
+    Up(u32),
+    Global(Rc<Var>),
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
+    Do(Vec<Expr>),
+    Let(Vec<(u32, Expr)>, Box<Expr>),
+    Loop(Vec<(u32, Expr)>, Box<Expr>),
+    Recur(Vec<u32>, Vec<Expr>),
+    MakeFn(Rc<FnProto>, Vec<Capture>),
+    /// A call, with its position (an index into the runtime's positions).
+    Call(Box<Expr>, Vec<Expr>, u32),
+    CallGlobal(Rc<Var>, Vec<Expr>, u32),
+    Def(Rc<Var>, Box<Expr>),
+    DefOnce(Rc<Var>, Box<Expr>),
+    Throw(Box<Expr>),
+    Try(Box<Expr>, Option<(u32, Box<Expr>)>, Option<Box<Expr>>),
+    VecLit(Vec<Expr>),
+    MapLit(Vec<(Expr, Expr)>),
+    SetLit(Vec<Expr>),
+}
+
+// ---------------------------------------------------------------- globals
+
+/// One runtime instance's namespaces, its gensym counter and its log. Each
+/// `Runtime` owns one, so the editor and every game it hosts are isolated
+/// from each other.
+///
+/// There are two var tables, as in Clojure: `core` (clojure.core, ys.std,
+/// clojure.string ... all the natives) and `main`, where the game's defs go.
+/// A symbol resolves when its form is compiled: to main's var if main has
+/// one (defined or declared), else to core's. So a game's `(def first ...)`
+/// shadows `first` for code compiled after it, while the prelude, compiled
+/// before, keeps clojure.core's. Compiled code holds its vars directly; the
+/// tables are only consulted while compiling and by the few natives that
+/// look names up (`resolve`, `intern`, `call` ...).
+#[derive(Default)]
+pub struct Env {
+    core: RefCell<HashMap<Rc<str>, Rc<Var>>>,
+    globals: RefCell<HashMap<Rc<str>, Rc<Var>>>,
+    /// True while the natives are installed: defs go to `core`.
+    pub installing: Cell<bool>,
+    gensym: Cell<u64>,
+    pub log: RefCell<Vec<String>>,
+    pub namespaces: RefCell<Vec<String>>,
+    /// File names, for `Pos::file`.
+    pub files: RefCell<Vec<Rc<str>>>,
+    /// Call positions; index 0 means unknown.
+    pub positions: RefCell<Vec<Pos>>,
+}
+
+impl Env {
+    /// Unbind every var, which frees the functions (closures refer to vars
+    /// and vars to closures, so a dropped runtime would otherwise leak).
+    pub fn clear(&self) {
+        let mut vars: Vec<Rc<Var>> = self.globals.borrow_mut().drain().map(|(_, v)| v).collect();
+        vars.extend(self.core.borrow_mut().drain().map(|(_, v)| v));
+        for v in vars {
+            let old = std::mem::replace(&mut *v.value.borrow_mut(), Value::Nil);
+            v.bound.set(false);
+            drop(old);
+        }
+    }
+}
+
+thread_local! {
+    /// The runtimes being run, innermost last (a host can call into a hosted
+    /// game's runtime from inside its own call).
+    static ENVS: RefCell<Vec<Rc<Env>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The runtime instance the current code runs in.
+pub fn env() -> Rc<Env> {
+    ENVS.with(|s| s.borrow().last().cloned())
+        .expect("ysc: no runtime entered (use Runtime methods)")
+}
+
+/// Makes `e` the current runtime until the guard drops.
+pub fn enter(e: &Rc<Env>) -> EnvGuard {
+    ENVS.with(|s| s.borrow_mut().push(e.clone()));
+    EnvGuard(())
+}
+
+pub struct EnvGuard(());
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        ENVS.with(|s| s.borrow_mut().pop());
+    }
+}
+
+const CORE_PREFIXES: [&str; 6] = [
+    "clojure.core/",
+    "ys.v0.std/",
+    "ys.std/",
+    "ys.v0.dwim/",
+    "ys.dwim/",
+    "ys.v0/",
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Core,
+    Main,
+    Any,
+}
+
+fn split_name(name: &str) -> (Scope, &str) {
+    for p in CORE_PREFIXES {
+        if let Some(r) = name.strip_prefix(p) {
+            return (Scope::Core, r);
+        }
+    }
+    match name.strip_prefix("main/") {
+        Some(r) => (Scope::Main, r),
+        None => (Scope::Any, name),
+    }
+}
+
+/// The name without a clojure.core/, ys.std/ ... or main/ prefix.
+pub fn canonical_name(name: &str) -> &str {
+    split_name(name).1
+}
+
+fn get_or_create(table: &RefCell<HashMap<Rc<str>, Rc<Var>>>, name: &str) -> Rc<Var> {
+    let mut g = table.borrow_mut();
+    if let Some(v) = g.get(name) {
+        return v.clone();
+    }
+    let v = Rc::new(Var {
+        name: Rc::from(name),
+        value: RefCell::new(Value::Nil),
+        bound: Cell::new(false),
+        is_macro: Cell::new(false),
+    });
+    g.insert(v.name.clone(), v.clone());
+    v
+}
+
+/// The var a `def` (or `declare`, `intern`) of `name` sets: main's, made if
+/// needed (core's while the natives are installed).
+pub fn var(name: &str) -> Rc<Var> {
+    let (scope, n) = split_name(name);
+    let e = env();
+    if e.installing.get() || scope == Scope::Core {
+        get_or_create(&e.core, n)
+    } else {
+        get_or_create(&e.globals, n)
+    }
+}
+
+/// The var a symbol in code refers to (see `Env`). An unknown name gets an
+/// unbound var in main, which a later def binds.
+pub fn resolve_var(name: &str) -> Rc<Var> {
+    let (scope, n) = split_name(name);
+    let e = env();
+    match scope {
+        Scope::Core => get_or_create(&e.core, n),
+        Scope::Main => get_or_create(&e.globals, n),
+        Scope::Any => {
+            if let Some(v) = e.globals.borrow().get(n) {
+                return v.clone();
+            }
+            if let Some(v) = e.core.borrow().get(n) {
+                return v.clone();
+            }
+            get_or_create(&e.globals, n)
+        }
+    }
+}
+
+/// True when main has its own var for `name` (a def or declare that
+/// shadows clojure.core's).
+pub fn in_main(name: &str) -> bool {
+    let (scope, n) = split_name(name);
+    scope != Scope::Core && env().globals.borrow().contains_key(n)
+}
+
+/// The names code referred to that nothing defined (yet): for finding
+/// natives the runtime lacks.
+pub fn unbound_names() -> Vec<String> {
+    let mut v: Vec<String> = env()
+        .globals
+        .borrow()
+        .values()
+        .filter(|v| !v.bound.get())
+        .map(|v| v.name.to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+/// A bound var by name, as `resolve` finds it at run time.
+pub fn find_var(name: &str) -> Option<Rc<Var>> {
+    let (scope, n) = split_name(name);
+    let e = env();
+    let main = || e.globals.borrow().get(n).cloned().filter(|v| v.bound.get());
+    let core = || e.core.borrow().get(n).cloned().filter(|v| v.bound.get());
+    match scope {
+        Scope::Core => core(),
+        Scope::Main => main(),
+        Scope::Any => main().or_else(core),
+    }
+}
+
+pub fn def(name: &str, v: Value) {
+    let var = var(name);
+    *var.value.borrow_mut() = v;
+    var.bound.set(true);
+}
+
+pub fn def_native(name: &'static str, f: NativeFn) {
+    def(name, Value::Fn(Rc::new(Function::Native(name, f))));
+}
+
+fn gensym(base: &str) -> Value {
+    let e = env();
+    let n = e.gensym.get() + 1;
+    e.gensym.set(n);
+    Value::sym(&format!("{base}__{n}"))
+}
+
+// ---------------------------------------------------------------- calling
+
+pub fn call(f: &Value, args: &[Value]) -> R<Value> {
+    match f {
+        Value::Fn(func) => match &**func {
+            Function::Native(_, nf) => nf(args),
+            Function::Closure(c) => call_closure(c, func, args),
+            Function::Bound(inner, bound, kind) => match kind {
+                BoundKind::Partial => {
+                    let mut all = bound.clone();
+                    all.extend_from_slice(args);
+                    call(inner, &all)
+                }
+                BoundKind::Comp => {
+                    // bound holds the functions right to left after `inner`.
+                    let mut v = if bound.is_empty() {
+                        call(inner, args)?
+                    } else {
+                        call(&bound[bound.len() - 1], args)?
+                    };
+                    if !bound.is_empty() {
+                        for g in bound[..bound.len() - 1].iter().rev() {
+                            v = call(g, &[v])?;
+                        }
+                        v = call(inner, &[v])?;
+                    }
+                    Ok(v)
+                }
+                BoundKind::Complement => Ok(Value::Bool(!call(inner, args)?.truthy())),
+                BoundKind::Constantly => Ok(inner.clone()),
+                BoundKind::Fnil => {
+                    let mut a = args.to_vec();
+                    for (i, d) in bound.iter().enumerate() {
+                        if a.get(i).is_some_and(Value::is_nil) {
+                            a[i] = d.clone();
+                        }
+                    }
+                    call(inner, &a)
+                }
+            },
+        },
+        Value::Kw(_) | Value::Str(_) | Value::Sym(_) if matches!(f, Value::Kw(_)) => {
+            let m = args.first().cloned().unwrap_or(Value::Nil);
+            let d = args.get(1).cloned().unwrap_or(Value::Nil);
+            Ok(crate::core::get3(&m, f, d))
+        }
+        Value::Map(_) | Value::Set(_) => {
+            let k = args.first().cloned().unwrap_or(Value::Nil);
+            let d = args.get(1).cloned().unwrap_or(Value::Nil);
+            Ok(crate::core::get3(f, &k, d))
+        }
+        Value::Vec(v) => match args.first() {
+            Some(Value::Int(i)) if *i >= 0 && (*i as usize) < v.len() => Ok(v[*i as usize].clone()),
+            _ => err("vector index out of range"),
+        },
+        Value::Var(v) => {
+            let f = v.value.borrow().clone();
+            call(&f, args)
+        }
+        other => err(format!(
+            "can't call a {} ({})",
+            other.type_name(),
+            crate::value::pr_str(other)
+        )),
+    }
+}
+
+fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
+    let n = args.len();
+    let ar = c
+        .proto
+        .arities
+        .iter()
+        .find(|a| !a.rest && a.nfixed == n)
+        .or_else(|| c.proto.arities.iter().find(|a| a.rest && n >= a.nfixed));
+    let Some(ar) = ar else {
+        return err(format!(
+            "wrong number of args ({n}) passed to {}",
+            c.proto.name
+        ));
+    };
+    let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
+    frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
+    if ar.rest {
+        frame[ar.nfixed] = if n > ar.nfixed {
+            Value::list(args[ar.nfixed..].to_vec())
+        } else {
+            Value::Nil
+        };
+    }
+    if let Some(s) = ar.self_slot {
+        frame[s as usize] = Value::Fn(me.clone());
+    }
+    loop {
+        match eval(&ar.body, &mut frame, &c.captured) {
+            Err(Flow::Recur) => continue,
+            other => return other,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- eval
+
+pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
+    match e {
+        Expr::Const(v) => Ok(v.clone()),
+        Expr::Local(i) => Ok(frame[*i as usize].clone()),
+        Expr::Up(i) => Ok(up[*i as usize].clone()),
+        Expr::Global(v) => {
+            if !v.bound.get() {
+                return err(format!("Unable to resolve symbol: {}", v.name));
+            }
+            Ok(v.value.borrow().clone())
+        }
+        Expr::If(c, t, f) => {
+            if eval(c, frame, up)?.truthy() {
+                eval(t, frame, up)
+            } else {
+                eval(f, frame, up)
+            }
+        }
+        Expr::Do(es) => {
+            let mut last = Value::Nil;
+            for x in es {
+                last = eval(x, frame, up)?;
+            }
+            Ok(last)
+        }
+        Expr::Let(bs, body) => {
+            for (slot, x) in bs {
+                frame[*slot as usize] = eval(x, frame, up)?;
+            }
+            eval(body, frame, up)
+        }
+        Expr::Loop(bs, body) => {
+            for (slot, x) in bs {
+                frame[*slot as usize] = eval(x, frame, up)?;
+            }
+            loop {
+                match eval(body, frame, up) {
+                    Err(Flow::Recur) => continue,
+                    other => return other,
+                }
+            }
+        }
+        Expr::Recur(slots, args) => {
+            let vals: Vec<Value> = args.iter().map(|a| eval(a, frame, up)).collect::<R<_>>()?;
+            for (s, v) in slots.iter().zip(vals) {
+                frame[*s as usize] = v;
+            }
+            Err(Flow::Recur)
+        }
+        Expr::MakeFn(proto, caps) => {
+            let captured = caps
+                .iter()
+                .map(|c| match c {
+                    Capture::Local(i) => frame[*i as usize].clone(),
+                    Capture::Up(i) => up[*i as usize].clone(),
+                })
+                .collect();
+            Ok(Value::Fn(Rc::new(Function::Closure(Closure {
+                proto: proto.clone(),
+                captured,
+            }))))
+        }
+        Expr::CallGlobal(v, args, pos) => {
+            let mut a: smallvec_like::Args = smallvec_like::Args::new();
+            for x in args {
+                a.push(eval(x, frame, up)?);
+            }
+            if !v.bound.get() {
+                return Err(Flow::throw(ex_info(
+                    &format!("Unable to resolve symbol: {}", v.name),
+                    Value::Nil,
+                ))
+                .at(*pos, &v.name));
+            }
+            let f = v.value.borrow().clone();
+            call(&f, a.as_slice()).map_err(|e| e.at(*pos, &v.name))
+        }
+        Expr::Call(f, args, pos) => {
+            let f = eval(f, frame, up)?;
+            let mut a = smallvec_like::Args::new();
+            for x in args {
+                a.push(eval(x, frame, up)?);
+            }
+            call(&f, a.as_slice()).map_err(|e| match &f {
+                Value::Fn(func) => {
+                    let name: Rc<str> = Rc::from(func.name());
+                    e.at(*pos, &name)
+                }
+                other => e.at(*pos, &Rc::from(other.type_name())),
+            })
+        }
+        Expr::Def(v, x) => {
+            let val = eval(x, frame, up)?;
+            *v.value.borrow_mut() = val;
+            v.bound.set(true);
+            Ok(Value::Var(v.clone()))
+        }
+        Expr::DefOnce(v, x) => {
+            if !v.bound.get() {
+                let val = eval(x, frame, up)?;
+                *v.value.borrow_mut() = val;
+                v.bound.set(true);
+            }
+            Ok(Value::Var(v.clone()))
+        }
+        Expr::Throw(x) => Err(Flow::throw(eval(x, frame, up)?)),
+        Expr::Try(body, catch, finally) => {
+            let r = match eval(body, frame, up) {
+                Err(Flow::Throw(ex)) if catch.is_some() => {
+                    let (slot, h) = catch.as_ref().unwrap();
+                    frame[*slot as usize] = ex.value;
+                    eval(h, frame, up)
+                }
+                other => other,
+            };
+            if let Some(f) = finally {
+                eval(f, frame, up)?;
+            }
+            r
+        }
+        Expr::VecLit(xs) => {
+            let mut v = imbl::Vector::new();
+            for x in xs {
+                v.push_back(eval(x, frame, up)?);
+            }
+            Ok(Value::Vec(v))
+        }
+        Expr::MapLit(kvs) => {
+            let mut m = Map::with_capacity(kvs.len());
+            for (k, v) in kvs {
+                let k = eval(k, frame, up)?;
+                let v = eval(v, frame, up)?;
+                m.insert(k, v);
+            }
+            Ok(Value::map(m))
+        }
+        Expr::SetLit(xs) => {
+            let mut s = Set::default();
+            for x in xs {
+                s.insert(eval(x, frame, up)?);
+            }
+            Ok(Value::Set(Rc::new(s)))
+        }
+    }
+}
+
+mod smallvec_like {
+    use crate::value::Value;
+    /// Call arguments; most calls have at most 4.
+    pub struct Args {
+        v: smallvec::SmallVec<[Value; 4]>,
+    }
+    impl Args {
+        pub fn new() -> Self {
+            Args {
+                v: smallvec::SmallVec::new(),
+            }
+        }
+        pub fn push(&mut self, x: Value) {
+            self.v.push(x)
+        }
+        pub fn as_slice(&self) -> &[Value] {
+            &self.v
+        }
+    }
+}
+
+// ---------------------------------------------------------------- compiler
+
+struct FnScope {
+    /// Visible locals, innermost last: (name, slot).
+    locals: Vec<(Rc<str>, u32)>,
+    nslots: u32,
+    captures: Vec<(Rc<str>, Capture)>,
+}
+
+pub struct Compiler {
+    scopes: Vec<FnScope>,
+    /// Slots that `recur` writes, for the innermost loop or fn.
+    recur_target: Vec<Option<Vec<u32>>>,
+    /// Where the forms being compiled were read: list identity -> position
+    /// (see `reader::Positions`). Forms a macro made have none and take the
+    /// position of the form they came from.
+    src: crate::reader::Positions,
+    /// The position of the innermost form being compiled (file, line, col).
+    cur: (u32, u32, u32),
+    /// The names of the functions being compiled, innermost last.
+    fn_names: Vec<Rc<str>>,
+    /// Where the first compile error happened.
+    pub err_pos: Option<Pos>,
+}
+
+pub type CR<T> = Result<T, String>;
+
+fn sym_eq(v: &Value, s: &str) -> bool {
+    matches!(v, Value::Sym(x) if &**x == s)
+}
+
+fn items(v: &Value) -> Option<Vec<Value>> {
+    match v {
+        Value::List(l) => Some(l.as_slice().to_vec()),
+        Value::Vec(x) => Some(x.iter().cloned().collect()),
+        _ => None,
+    }
+}
+
+fn l(v: Vec<Value>) -> Value {
+    Value::list(v)
+}
+fn s(name: &str) -> Value {
+    Value::sym(name)
+}
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Compiler {
+    pub fn new() -> Self {
+        Compiler {
+            scopes: vec![FnScope {
+                locals: vec![],
+                nslots: 0,
+                captures: vec![],
+            }],
+            recur_target: vec![None],
+            src: Default::default(),
+            cur: (0, 0, 0),
+            fn_names: Vec::new(),
+            err_pos: None,
+        }
+    }
+
+    /// Use these positions for the forms compiled next.
+    pub fn set_positions(&mut self, src: crate::reader::Positions) {
+        self.src = src;
+        self.cur = (0, 0, 0);
+    }
+
+    fn here(&self) -> Pos {
+        let (file, line, col) = self.cur;
+        let func = self
+            .fn_names
+            .last()
+            .cloned()
+            .unwrap_or_else(|| Rc::from(""));
+        Pos {
+            file,
+            line,
+            col,
+            func,
+        }
+    }
+
+    /// The current position as an index into the runtime's positions.
+    fn pos_index(&self) -> u32 {
+        if self.cur.1 == 0 {
+            return 0;
+        }
+        let p = self.here();
+        let e = env();
+        let mut ps = e.positions.borrow_mut();
+        if ps.is_empty() {
+            ps.push(Pos {
+                file: 0,
+                line: 0,
+                col: 0,
+                func: Rc::from(""),
+            });
+        }
+        if let Some(last) = ps.last()
+            && last.file == p.file
+            && last.line == p.line
+            && last.col == p.col
+            && Rc::ptr_eq(&last.func, &p.func)
+        {
+            return ps.len() as u32 - 1;
+        }
+        ps.push(p);
+        ps.len() as u32 - 1
+    }
+
+    /// Compile and run one top-level form.
+    pub fn eval_top(&mut self, form: &Value) -> CR<R<Value>> {
+        // (do a b) at top level: each in turn, so macros defined by `a`
+        // apply in `b`.
+        if let Value::List(lst) = form
+            && lst.as_slice().first().is_some_and(|h| sym_eq(h, "do"))
+        {
+            let mut last = Ok(Value::Nil);
+            for f in &lst.as_slice()[1..] {
+                last = self.eval_top(f)?;
+                if last.is_err() {
+                    return Ok(last);
+                }
+            }
+            return Ok(last);
+        }
+        self.scopes = vec![FnScope {
+            locals: vec![],
+            nslots: 0,
+            captures: vec![],
+        }];
+        self.recur_target = vec![None];
+        self.fn_names.clear();
+        self.err_pos = None;
+        let e = self.compile(form)?;
+        let n = self.scopes[0].nslots as usize;
+        let mut frame = vec![Value::Nil; n];
+        Ok(eval(&e, &mut frame, &[]))
+    }
+
+    fn scope(&mut self) -> &mut FnScope {
+        self.scopes.last_mut().unwrap()
+    }
+
+    fn new_slot(&mut self, name: &str) -> u32 {
+        let sc = self.scope();
+        let slot = sc.nslots;
+        sc.nslots += 1;
+        sc.locals.push((Rc::from(name), slot));
+        slot
+    }
+
+    /// Look a local up in scope `depth`, capturing it from outer fns.
+    fn lookup(&mut self, depth: usize, name: &str) -> Option<Expr> {
+        let sc = &self.scopes[depth];
+        if let Some((_, slot)) = sc.locals.iter().rev().find(|(n, _)| &**n == name) {
+            return Some(Expr::Local(*slot));
+        }
+        if let Some(i) = sc.captures.iter().position(|(n, _)| &**n == name) {
+            return Some(Expr::Up(i as u32));
+        }
+        if depth == 0 {
+            return None;
+        }
+        let outer = self.lookup(depth - 1, name)?;
+        let cap = match outer {
+            Expr::Local(i) => Capture::Local(i),
+            Expr::Up(i) => Capture::Up(i),
+            _ => unreachable!(),
+        };
+        let sc = &mut self.scopes[depth];
+        sc.captures.push((Rc::from(name), cap));
+        Some(Expr::Up(sc.captures.len() as u32 - 1))
+    }
+
+    fn is_local(&self, name: &str) -> bool {
+        self.scopes.iter().any(|sc| {
+            sc.locals.iter().any(|(n, _)| &**n == name)
+                || sc.captures.iter().any(|(n, _)| &**n == name)
+        })
+    }
+
+    pub fn compile(&mut self, form: &Value) -> CR<Expr> {
+        match form {
+            Value::Sym(name) => {
+                let d = self.scopes.len() - 1;
+                if let Some(e) = self.lookup(d, name) {
+                    return Ok(e);
+                }
+                if name.contains('/') && !name.starts_with('/') && name.len() > 1 {
+                    // Host interop: System/exit and friends.
+                    let canon = canonical_name(name);
+                    if canon.contains('/')
+                        && !canon.starts_with("clojure.")
+                        && find_var(canon).is_none()
+                    {
+                        // Host interop (System/getenv ...) is outside the
+                        // subset: it compiles to a function that fails when called.
+                        if canon.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                            fn no_interop(_: &[Value]) -> R<Value> {
+                                err("host interop (Class/member) is not supported")
+                            }
+                            return Ok(Expr::Const(Value::Fn(Rc::new(Function::Native(
+                                "interop", no_interop,
+                            )))));
+                        }
+                        return Ok(Expr::Global(resolve_var(canon)));
+                    }
+                }
+                Ok(Expr::Global(resolve_var(name)))
+            }
+            Value::List(lst) if !lst.as_slice().is_empty() => {
+                let saved = self.cur;
+                if lst.start == 0
+                    && let Some(p) = self.src.get(&(Rc::as_ptr(&lst.items) as usize))
+                {
+                    self.cur = *p;
+                }
+                let r = self.compile_list(lst.as_slice());
+                if r.is_err() && self.err_pos.is_none() {
+                    self.err_pos = Some(self.here());
+                }
+                self.cur = saved;
+                r
+            }
+            Value::Vec(v) => {
+                if v.iter().all(is_const) {
+                    return Ok(Expr::Const(form.clone()));
+                }
+                Ok(Expr::VecLit(
+                    v.iter().map(|x| self.compile(x)).collect::<CR<_>>()?,
+                ))
+            }
+            Value::Map(m) => {
+                if m.iter().all(|(k, v)| is_const(k) && is_const(v)) {
+                    return Ok(Expr::Const(form.clone()));
+                }
+                let mut kvs = Vec::new();
+                for (k, v) in m.iter() {
+                    kvs.push((self.compile(k)?, self.compile(v)?));
+                }
+                Ok(Expr::MapLit(kvs))
+            }
+            Value::Set(st) => Ok(Expr::SetLit(
+                st.iter().map(|x| self.compile(x)).collect::<CR<_>>()?,
+            )),
+            other => Ok(Expr::Const(other.clone())),
+        }
+    }
+
+    fn body(&mut self, forms: &[Value]) -> CR<Expr> {
+        match forms.len() {
+            0 => Ok(Expr::Const(Value::Nil)),
+            1 => self.compile(&forms[0]),
+            _ => Ok(Expr::Do(
+                forms.iter().map(|f| self.compile(f)).collect::<CR<_>>()?,
+            )),
+        }
+    }
+
+    fn compile_list(&mut self, f: &[Value]) -> CR<Expr> {
+        let head = &f[0];
+        if let Value::Sym(h) = head
+            && !self.is_local(h)
+        {
+            let h = canonical_name(h);
+            match h {
+                "quote" => return Ok(Expr::Const(f.get(1).cloned().unwrap_or(Value::Nil))),
+                "if" => {
+                    let c = self.compile(&f[1])?;
+                    let t = self.compile(&f[2])?;
+                    let e = match f.get(3) {
+                        Some(x) => self.compile(x)?,
+                        None => Expr::Const(Value::Nil),
+                    };
+                    return Ok(Expr::If(Box::new(c), Box::new(t), Box::new(e)));
+                }
+                "do" => return self.body(&f[1..]),
+                "let*" => return self.compile_let(f, false),
+                "loop*" => return self.compile_let(f, true),
+                "fn*" => return self.compile_fn(f),
+                "recur" => {
+                    let Some(Some(slots)) = self.recur_target.last().cloned() else {
+                        return Err("recur outside loop or fn".into());
+                    };
+                    let args = f[1..]
+                        .iter()
+                        .map(|x| self.compile(x))
+                        .collect::<CR<Vec<_>>>()?;
+                    if args.len() != slots.len() {
+                        return Err(format!(
+                            "recur expects {} args, got {}",
+                            slots.len(),
+                            args.len()
+                        ));
+                    }
+                    return Ok(Expr::Recur(slots, args));
+                }
+                "def" => {
+                    let name = f[1].as_sym().ok_or("def needs a symbol")?;
+                    let v = var(name);
+                    // Bind now so later forms in the same file see a var.
+                    let x = match f.len() {
+                        2 => Expr::Const(Value::Nil),
+                        3 => self.compile(&f[2])?,
+                        _ => self.compile(&f[3])?, // docstring
+                    };
+                    return Ok(Expr::Def(v, Box::new(x)));
+                }
+                "defonce" => {
+                    let name = f[1].as_sym().ok_or("defonce needs a symbol")?;
+                    let v = var(name);
+                    let x = self.compile(&f[2])?;
+                    return Ok(Expr::DefOnce(v, Box::new(x)));
+                }
+                "throw" => return Ok(Expr::Throw(Box::new(self.compile(&f[1])?))),
+                "try" => return self.compile_try(f),
+                "var" => {
+                    let name = f[1].as_sym().ok_or("var needs a symbol")?;
+                    return Ok(Expr::Const(Value::Var(resolve_var(name))));
+                }
+                "defmacro" => {
+                    let name = f[1].as_sym().ok_or("defmacro needs a symbol")?.to_string();
+                    let mut fnf = vec![s("fn"), s(&name)];
+                    fnf.extend_from_slice(&f[2..]);
+                    let e = self.compile(&l(fnf))?;
+                    let v = var(&name);
+                    let mut frame = vec![Value::Nil; self.scopes[0].nslots as usize];
+                    let val =
+                        eval(&e, &mut frame, &[]).map_err(|_| "defmacro failed".to_string())?;
+                    *v.value.borrow_mut() = val;
+                    v.bound.set(true);
+                    v.is_macro.set(true);
+                    return Ok(Expr::Const(Value::Nil));
+                }
+                _ => {}
+            }
+            // A built-in macro, unless the game defined its own `h`.
+            let shadowed = in_main(head.as_sym().unwrap_or(h));
+            if let Some(expanded) = if shadowed {
+                None
+            } else {
+                crate::macros::expand(h, f)?
+            } {
+                return self.compile(&expanded);
+            }
+            // A macro the game (or prelude) defined.
+            if let Some(v) = find_var(head.as_sym().unwrap_or(h))
+                && v.is_macro.get()
+            {
+                let m = v.value.borrow().clone();
+                let out =
+                    call(&m, &f[1..]).map_err(|e| format!("macro {h} failed: {}", flow_msg(&e)))?;
+                return self.compile(&out);
+            }
+            let args = f[1..]
+                .iter()
+                .map(|x| self.compile(x))
+                .collect::<CR<Vec<_>>>()?;
+            return Ok(Expr::CallGlobal(
+                resolve_var(head.as_sym().unwrap_or(h)),
+                args,
+                self.pos_index(),
+            ));
+        }
+        let fe = self.compile(head)?;
+        let args = f[1..]
+            .iter()
+            .map(|x| self.compile(x))
+            .collect::<CR<Vec<_>>>()?;
+        Ok(Expr::Call(Box::new(fe), args, self.pos_index()))
+    }
+
+    /// (let* [a 1 b 2] body) with plain symbols (destructuring is expanded
+    /// before, in macros.rs).
+    fn compile_let(&mut self, f: &[Value], is_loop: bool) -> CR<Expr> {
+        let bs = items(&f[1]).ok_or("let needs a binding vector")?;
+        let mark = self.scope().locals.len();
+        let mut out = Vec::new();
+        for p in bs.chunks(2) {
+            let name = p[0].as_sym().ok_or("let* binds symbols")?.to_string();
+            let x = self.compile(&p[1])?;
+            let slot = self.new_slot(&name);
+            out.push((slot, x));
+        }
+        if is_loop {
+            self.recur_target
+                .push(Some(out.iter().map(|(s, _)| *s).collect()));
+        }
+        let body = self.body(&f[2..]);
+        if is_loop {
+            self.recur_target.pop();
+        }
+        self.scope().locals.truncate(mark);
+        let body = body?;
+        Ok(if is_loop {
+            Expr::Loop(out, Box::new(body))
+        } else {
+            Expr::Let(out, Box::new(body))
+        })
+    }
+
+    /// (fn* name? ([params] body)+) with plain symbol params and maybe `&`.
+    fn compile_fn(&mut self, f: &[Value]) -> CR<Expr> {
+        let (name, rest) = match &f[1] {
+            Value::Sym(n) => (Some(n.to_string()), &f[2..]),
+            _ => (None, &f[1..]),
+        };
+        self.scopes.push(FnScope {
+            locals: vec![],
+            nslots: 0,
+            captures: vec![],
+        });
+        self.fn_names
+            .push(Rc::from(name.as_deref().unwrap_or("fn")));
+        let mut arities = Vec::new();
+        for a in rest {
+            let parts = items(a).ok_or("fn* arity must be a list")?;
+            let params = items(&parts[0]).ok_or("fn* params must be a vector")?;
+            let mark = self.scope().locals.len();
+            let base = self.scope().nslots;
+            // Each arity gets its own frame layout starting at 0.
+            self.scope().nslots = 0;
+            let mut nfixed = 0;
+            let mut is_rest = false;
+            let mut slots = Vec::new();
+            let mut i = 0;
+            while i < params.len() {
+                let p = params[i].as_sym().ok_or("fn* params are symbols")?;
+                if p == "&" {
+                    is_rest = true;
+                    let r = params[i + 1]
+                        .as_sym()
+                        .ok_or("rest param is a symbol")?
+                        .to_string();
+                    slots.push(self.new_slot(&r));
+                    break;
+                }
+                slots.push(self.new_slot(p));
+                nfixed += 1;
+                i += 1;
+            }
+            let self_slot = name.as_ref().map(|n| self.new_slot(n));
+            self.recur_target.push(Some(slots));
+            let body = self.body(&parts[1..]);
+            self.recur_target.pop();
+            let body = body?;
+            let nslots = self.scope().nslots as usize;
+            self.scope().locals.truncate(mark);
+            self.scope().nslots = base;
+            arities.push(Arity {
+                nfixed,
+                rest: is_rest,
+                nslots,
+                self_slot,
+                body,
+            });
+        }
+        let sc = self.scopes.pop().unwrap();
+        self.fn_names.pop();
+        let proto = Rc::new(FnProto {
+            name: Rc::from(name.as_deref().unwrap_or("fn")),
+            arities,
+        });
+        Ok(Expr::MakeFn(
+            proto,
+            sc.captures.into_iter().map(|(_, c)| c).collect(),
+        ))
+    }
+
+    fn compile_try(&mut self, f: &[Value]) -> CR<Expr> {
+        let mut body = Vec::new();
+        let mut catch = None;
+        let mut finally = None;
+        for x in &f[1..] {
+            if let Value::List(lst) = x {
+                let p = lst.as_slice();
+                if p.first().is_some_and(|h| sym_eq(h, "catch")) {
+                    let name = p[2].as_sym().ok_or("catch binds a symbol")?.to_string();
+                    let mark = self.scope().locals.len();
+                    let slot = self.new_slot(&name);
+                    let h = self.body(&p[3..]);
+                    self.scope().locals.truncate(mark);
+                    catch = Some((slot, Box::new(h?)));
+                    continue;
+                }
+                if p.first().is_some_and(|h| sym_eq(h, "finally")) {
+                    finally = Some(Box::new(self.body(&p[1..])?));
+                    continue;
+                }
+            }
+            body.push(x.clone());
+        }
+        // recur can't cross try
+        self.recur_target.push(None);
+        let b = self.body(&body);
+        self.recur_target.pop();
+        Ok(Expr::Try(Box::new(b?), catch, finally))
+    }
+}
+
+fn is_const(v: &Value) -> bool {
+    match v {
+        Value::Sym(_) => false,
+        Value::List(l) => l.as_slice().is_empty(),
+        Value::Vec(x) => x.iter().all(is_const),
+        Value::Map(m) => m.iter().all(|(k, v)| is_const(k) && is_const(v)),
+        Value::Set(_) => false,
+        _ => true,
+    }
+}
+
+pub fn flow_msg(e: &Flow) -> String {
+    match e {
+        Flow::Recur => "recur".into(),
+        Flow::Throw(t) => crate::core::ex_message(&t.value),
+    }
+}
+
+pub fn gensym_pub(base: &str) -> Value {
+    gensym(base)
+}
+
+pub fn list_of(v: &Value) -> Option<&List> {
+    match v {
+        Value::List(l) => Some(l),
+        _ => None,
+    }
+}

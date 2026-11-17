@@ -1,0 +1,506 @@
+//! Runtime values: the Clojure data types YS games use.
+//!
+//! Maps keep insertion order at every size (YS's `%` is an ordered map, and
+//! one order everywhere keeps desktop and browser identical). The spike uses
+//! copy-on-write `IndexMap`s; a real build wants a persistent ordered map.
+
+use indexmap::IndexSet;
+use std::cell::RefCell;
+use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use crate::eval::Function;
+
+pub use crate::map::Map;
+pub type Set = IndexSet<Value, BuildFx>;
+pub type BuildFx = std::hash::BuildHasherDefault<FxHasher>;
+
+/// A small fast deterministic hasher (FxHash): the same on every platform,
+/// so nothing depends on a random seed.
+#[derive(Default, Clone, Copy)]
+pub struct FxHasher(u64);
+impl Hasher for FxHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            self.write_u64(u64::from_le_bytes(c.try_into().unwrap()));
+        }
+        let mut last = 0u64;
+        for (i, b) in chunks.remainder().iter().enumerate() {
+            last |= (*b as u64) << (8 * i);
+        }
+        self.write_u64(last ^ bytes.len() as u64);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.write_u64(i as u64)
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.write_u64(i as u64)
+    }
+}
+
+/// A seq: a shared vector seen from `start`. `rest` is O(1).
+#[derive(Clone)]
+pub struct List {
+    pub items: Rc<Vec<Value>>,
+    pub start: usize,
+}
+impl List {
+    pub fn new(v: Vec<Value>) -> List {
+        List {
+            items: Rc::new(v),
+            start: 0,
+        }
+    }
+    pub fn as_slice(&self) -> &[Value] {
+        &self.items[self.start..]
+    }
+}
+
+pub struct Var {
+    pub name: Rc<str>,
+    pub value: RefCell<Value>,
+    pub bound: std::cell::Cell<bool>,
+    pub is_macro: std::cell::Cell<bool>,
+}
+
+/// Infinite seqs. Only these are lazy: `(range)`, `iterate`, `repeat` and
+/// `cycle`, and `map`, `filter`, `remove`, `keep`, `map-indexed`, `cons`,
+/// `concat`, `drop` and `rest` over them. `first`, `nth`, `take`,
+/// `take-while`, `some` ... consume them; finite seqs are eager.
+pub enum Lazy {
+    Range(i64, i64),
+    Iterate(Value, Value),
+    Repeat(Value),
+    Cycle(Vec<Value>),
+    /// (map f lazy)
+    Map(Value, Rc<Lazy>),
+    /// (map-indexed f lazy)
+    MapIndexed(Value, Rc<Lazy>),
+    /// (filter pred lazy) when true, (remove pred lazy) when false.
+    Filter(Value, Rc<Lazy>, bool),
+    /// (keep f lazy)
+    Keep(Value, Rc<Lazy>),
+    /// Finite items, then a lazy seq: cons and concat.
+    Prefix(Vec<Value>, Rc<Lazy>),
+    /// (drop n lazy)
+    Drop(usize, Rc<Lazy>),
+}
+
+#[derive(Clone)]
+pub enum Value {
+    Nil,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(Rc<str>),
+    Kw(Rc<str>),
+    Sym(Rc<str>),
+    List(List),
+    Vec(imbl::Vector<Value>),
+    Map(Rc<Map>),
+    Set(Rc<Set>),
+    Fn(Rc<Function>),
+    Atom(Rc<RefCell<Value>>),
+    Var(Rc<Var>),
+    Regex(Rc<regex::Regex>),
+    Lazy(Rc<Lazy>),
+    /// A form's position marker, never seen by games.
+    Recur,
+}
+
+impl Value {
+    pub fn str(s: &str) -> Value {
+        Value::Str(Rc::from(s))
+    }
+    pub fn sym(s: &str) -> Value {
+        Value::Sym(Rc::from(s))
+    }
+    pub fn kw(s: &str) -> Value {
+        Value::Kw(Rc::from(s))
+    }
+    pub fn list(v: Vec<Value>) -> Value {
+        Value::List(List::new(v))
+    }
+    pub fn vec(v: Vec<Value>) -> Value {
+        Value::Vec(v.into_iter().collect())
+    }
+    pub fn map(m: Map) -> Value {
+        Value::Map(Rc::new(m))
+    }
+    pub fn truthy(&self) -> bool {
+        !matches!(self, Value::Nil | Value::Bool(false))
+    }
+    pub fn is_nil(&self) -> bool {
+        matches!(self, Value::Nil)
+    }
+    pub fn as_sym(&self) -> Option<&str> {
+        match self {
+            Value::Sym(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn is_seqish(&self) -> bool {
+        matches!(self, Value::List(_) | Value::Vec(_))
+    }
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Nil => "nil",
+            Value::Bool(_) => "boolean",
+            Value::Int(_) => "int",
+            Value::Float(_) => "float",
+            Value::Str(_) => "string",
+            Value::Kw(_) => "keyword",
+            Value::Sym(_) => "symbol",
+            Value::List(_) => "seq",
+            Value::Vec(_) => "vector",
+            Value::Map(_) => "map",
+            Value::Set(_) => "set",
+            Value::Fn(_) => "function",
+            Value::Atom(_) => "atom",
+            Value::Var(_) => "var",
+            Value::Regex(_) => "regex",
+            Value::Lazy(_) => "lazy-seq",
+            Value::Recur => "recur",
+        }
+    }
+}
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Value) -> bool {
+        use Value::*;
+        match (self, other) {
+            (Nil, Nil) => true,
+            (Bool(a), Bool(b)) => a == b,
+            (Int(a), Int(b)) => a == b,
+            (Float(a), Float(b)) => a == b,
+            (Str(a), Str(b)) => a == b,
+            (Kw(a), Kw(b)) => a == b,
+            (Sym(a), Sym(b)) => a == b,
+            (Map(a), Map(b)) => {
+                Rc::ptr_eq(a, b)
+                    || (a.len() == b.len() && a.iter().all(|(k, v)| b.get(k) == Some(v)))
+            }
+            (Set(a), Set(b)) => a.len() == b.len() && a.iter().all(|k| b.contains(k)),
+            (Fn(a), Fn(b)) => Rc::ptr_eq(a, b),
+            (Atom(a), Atom(b)) => Rc::ptr_eq(a, b),
+            (Var(a), Var(b)) => Rc::ptr_eq(a, b),
+            (Vec(a), Vec(b)) => a == b,
+            (List(a), List(b)) => a.as_slice() == b.as_slice(),
+            (Vec(a), List(b)) | (List(b), Vec(a)) => {
+                a.len() == b.as_slice().len() && a.iter().zip(b.as_slice()).all(|(x, y)| x == y)
+            }
+            _ => false,
+        }
+    }
+}
+impl Eq for Value {}
+
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        use Value::*;
+        match self {
+            Nil => h.write_u8(0),
+            Bool(b) => h.write_u8(1 + *b as u8),
+            Int(i) => {
+                h.write_u8(3);
+                h.write_u64(*i as u64)
+            }
+            Float(f) => {
+                h.write_u8(4);
+                h.write_u64(if *f == 0.0 { 0 } else { f.to_bits() })
+            }
+            Str(s) => {
+                h.write_u8(5);
+                s.hash(h)
+            }
+            Kw(s) => {
+                h.write_u8(6);
+                s.hash(h)
+            }
+            Sym(s) => {
+                h.write_u8(7);
+                s.hash(h)
+            }
+            Vec(v) => {
+                h.write_u8(8);
+                for x in v {
+                    x.hash(h)
+                }
+            }
+            List(l) => {
+                h.write_u8(8);
+                for x in l.as_slice() {
+                    x.hash(h)
+                }
+            }
+            Map(m) => {
+                // Order-independent, like Clojure's.
+                let mut acc = 0u64;
+                for (k, v) in m.iter() {
+                    let mut hh = FxHasher::default();
+                    k.hash(&mut hh);
+                    v.hash(&mut hh);
+                    acc = acc.wrapping_add(hh.finish());
+                }
+                h.write_u8(9);
+                h.write_u64(acc)
+            }
+            Set(s) => {
+                let mut acc = 0u64;
+                for k in s.iter() {
+                    let mut hh = FxHasher::default();
+                    k.hash(&mut hh);
+                    acc = acc.wrapping_add(hh.finish());
+                }
+                h.write_u8(10);
+                h.write_u64(acc)
+            }
+            Fn(f) => h.write_usize(Rc::as_ptr(f) as *const u8 as usize),
+            Atom(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
+            Var(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
+            Regex(r) => r.as_str().hash(h),
+            Lazy(l) => h.write_usize(Rc::as_ptr(l) as *const u8 as usize),
+            Recur => h.write_u8(99),
+        }
+    }
+}
+
+/// Floats print the way Glojure prints them: shortest round-trip digits,
+/// never an exponent, and ".0" on whole numbers.
+pub fn fmt_float(f: f64, out: &mut String) {
+    if f.is_nan() {
+        out.push_str("NaN");
+    } else if f.is_infinite() {
+        out.push_str(if f > 0.0 { "+Inf" } else { "-Inf" });
+    } else if f == 0.0 {
+        // Glojure prints -0.0 as 0.0 too.
+        out.push_str("0.0");
+    } else {
+        let s = format!("{f}");
+        out.push_str(&s);
+        if !s.contains('.') {
+            out.push_str(".0");
+        }
+    }
+}
+
+/// `pr-str` (readable) or `str` (strings raw) printing.
+pub fn print(v: &Value, readable: bool, out: &mut String) {
+    match v {
+        Value::Nil => {
+            if readable {
+                out.push_str("nil")
+            }
+        }
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Int(i) => {
+            let _ = write!(out, "{i}");
+        }
+        Value::Float(f) => fmt_float(*f, out),
+        Value::Str(s) => {
+            if readable {
+                out.push('"');
+                for c in s.chars() {
+                    match c {
+                        '"' => out.push_str("\\\""),
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\t' => out.push_str("\\t"),
+                        '\r' => out.push_str("\\r"),
+                        c => out.push(c),
+                    }
+                }
+                out.push('"');
+            } else {
+                out.push_str(s)
+            }
+        }
+        Value::Kw(s) => {
+            out.push(':');
+            out.push_str(s)
+        }
+        Value::Sym(s) => out.push_str(s),
+        Value::List(l) => print_seq(l.as_slice().iter(), "(", ")", out),
+        Value::Lazy(_) => out.push_str("(...)"),
+        Value::Vec(v) => print_seq(v.iter(), "[", "]", out),
+        Value::Set(s) => print_seq(s.iter(), "#{", "}", out),
+        Value::Map(m) => {
+            out.push('{');
+            for (i, (k, v)) in m.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                print(k, true, out);
+                out.push(' ');
+                print(v, true, out);
+            }
+            out.push('}');
+        }
+        Value::Fn(f) => {
+            let _ = write!(out, "#function[{}]", f.name());
+        }
+        Value::Atom(a) => {
+            out.push_str("#atom[");
+            print(&a.borrow(), true, out);
+            out.push(']');
+        }
+        Value::Var(v) => {
+            let _ = write!(out, "#'{}", v.name);
+        }
+        Value::Regex(r) => {
+            let _ = write!(out, "#\"{}\"", r.as_str());
+        }
+        Value::Recur => out.push_str("#recur"),
+    }
+}
+
+fn print_seq<'a>(it: impl Iterator<Item = &'a Value>, open: &str, close: &str, out: &mut String) {
+    out.push_str(open);
+    for (i, x) in it.enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        print(x, true, out);
+    }
+    out.push_str(close);
+}
+
+pub fn pr_str(v: &Value) -> String {
+    let mut s = String::new();
+    print(v, true, &mut s);
+    s
+}
+
+/// The text two runtimes must agree on for a state: maps with their keys
+/// sorted, vectors and seqs alike, floats as shortest digits (so equal text
+/// means equal bits). The libys side computes the same text in Clojure
+/// (spike/harness/canon.clj).
+pub fn canon(v: &Value, out: &mut String) {
+    match v {
+        Value::Map(m) => {
+            let mut es: Vec<(String, &Value)> = m
+                .iter()
+                .map(|(k, v)| {
+                    let mut s = String::new();
+                    canon(k, &mut s);
+                    (s, v)
+                })
+                .collect();
+            es.sort_by(|a, b| a.0.cmp(&b.0));
+            out.push('{');
+            for (k, v) in es {
+                out.push_str(&k);
+                out.push(' ');
+                canon(v, out);
+                out.push(',');
+            }
+            out.push('}');
+        }
+        Value::Set(s) => {
+            let mut es: Vec<String> = s
+                .iter()
+                .map(|k| {
+                    let mut s = String::new();
+                    canon(k, &mut s);
+                    s
+                })
+                .collect();
+            es.sort();
+            out.push_str("#{");
+            for k in es {
+                out.push_str(&k);
+                out.push(',');
+            }
+            out.push('}');
+        }
+        Value::Vec(v) => {
+            out.push('[');
+            for x in v {
+                canon(x, out);
+                out.push(',');
+            }
+            out.push(']');
+        }
+        Value::List(l) => {
+            out.push('[');
+            for x in l.as_slice() {
+                canon(x, out);
+                out.push(',');
+            }
+            out.push(']');
+        }
+        Value::Fn(_) => out.push_str("#fn"),
+        Value::Atom(_) => out.push_str("#atom"),
+        other => print(other, true, out),
+    }
+}
+
+pub fn from_json(j: &serde_json::Value) -> Value {
+    use serde_json::Value as J;
+    match j {
+        J::Null => Value::Nil,
+        J::Bool(b) => Value::Bool(*b),
+        J::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Value::Int(i)
+            } else {
+                Value::Float(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        J::String(s) => Value::str(s),
+        J::Array(a) => Value::vec(a.iter().map(from_json).collect()),
+        J::Object(o) => {
+            let mut m = Map::default();
+            for (k, v) in o {
+                m.insert(Value::str(k), from_json(v));
+            }
+            Value::map(m)
+        }
+    }
+}
+
+pub fn to_json(v: &Value) -> serde_json::Value {
+    use serde_json::Value as J;
+    match v {
+        Value::Nil => J::Null,
+        Value::Bool(b) => J::Bool(*b),
+        Value::Int(i) => J::from(*i),
+        Value::Float(f) => serde_json::Number::from_f64(*f)
+            .map(J::Number)
+            .unwrap_or(J::Null),
+        Value::Str(s) | Value::Kw(s) | Value::Sym(s) => J::String(s.to_string()),
+        Value::Vec(x) => J::Array(x.iter().map(to_json).collect()),
+        Value::List(l) => J::Array(l.as_slice().iter().map(to_json).collect()),
+        Value::Set(s) => J::Array(s.iter().map(to_json).collect()),
+        Value::Map(m) => {
+            let mut o = serde_json::Map::new();
+            for (k, v) in m.iter() {
+                let key = match k {
+                    Value::Str(s) | Value::Kw(s) | Value::Sym(s) => s.to_string(),
+                    other => {
+                        let mut s = String::new();
+                        print(other, false, &mut s);
+                        s
+                    }
+                };
+                o.insert(key, to_json(v));
+            }
+            J::Object(o)
+        }
+        _ => J::Null,
+    }
+}
+
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&pr_str(self))
+    }
+}
