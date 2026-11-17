@@ -88,8 +88,8 @@ so do its `bind` / `unbind` / `input-*` commands for agents: see
 [the editor](../editor.md#input).
 
 An action is a list of key names, or a map with `keys` and `repeat` (seconds).
-A `touch:` section is allowed; it is for on-screen touch controls and this
-module ignores it.
+A `touch:` section places on-screen touch controls; see
+[Touch controls](#touch-controls).
 
 - `input-binds(env)` is the binding map to start with: `default-actions`, then
   the file's actions (each replaces the default of the same name), then the
@@ -251,8 +251,8 @@ can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
 
 `input.touches` lists the fingers on the screen (see "Touch" in the README):
 `{"id" "x" "y" "pressed" "released"}` in canvas pixels, sorted by id, with a
-finger that came up showing once more with `released`. There are no
-`touch-*` key names yet; read the list directly:
+finger that came up showing once more with `released`. Read the list directly
+for gestures of your own:
 
 ```yaml
 # Fingers that went down in this update.
@@ -264,3 +264,75 @@ held =: remove(fn([t] t.released) get(in "touches" []))
 Mouse UIs work on a touch screen without this: on the desktop the first
 finger down moves the mouse and holds `mouse-left`, and the browser clicks
 the mouse on a tap. `games/inputs` draws a circle under each finger.
+
+### Touch controls
+
+For a phone, `input.yaml` can put buttons and a stick on the screen. The
+prelude draws them and hit-tests the fingers, so they look and work the same
+on the desktop, in the browser and in a replay (there are no HTML overlays).
+
+```yaml
+touch:
+  jump: {button: [-70, -70, 44], anchor: bottom-right, label: A, action: jump}
+  menu: {button: [10, 10, 80, 30], label: Menu}            # [x y w h]: a rect
+  move: {stick: [90, -90, 60], anchor: bottom-left, actions: [left, right, up, down]}
+```
+
+- `button: [x y r]` is a circle around (x, y); `button: [x y w h]` is a rect
+  with its top left at (x, y). `stick: [x y r]` is a stick around (x, y).
+- x and y count from the `anchor`: `top-left` (the default), `top`,
+  `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or
+  `bottom-right`, so `[-70, -70, 44]` from `bottom-right` stays 70 pixels in
+  from that corner on any canvas size. The size is `input.screen` for a
+  resizable game, else the env's `width` and `height`: `input-binds(env)`
+  keeps them in the binding map as `"touch-screen"`. A game that rebuilds
+  its bindings later from the file (a Reset button) should keep the env's
+  size along with it: `file:: select-keys(env ["input" "width" "height"])`,
+  then `input-file-binds(s.file)`. Without either it is 640 x 480.
+- `label` is drawn on a button.
+- A button holds the key `touch-<name>` while a finger is on it (a finger
+  sliding onto it presses it too, and sliding off releases it).
+- A stick takes a finger that goes down on it and keeps it until it lifts,
+  even outside the circle. It holds `touch-<name>` meanwhile, and
+  `touch-<name>-left`, `-right`, `-up` and `-down` once pushed past halfway.
+  Their strength in `act.strength` is how far it is pushed that way (0..1,
+  past the binding map's dead zone), like a gamepad stick, so
+  `input-axis(act.strength "left" "right")` moves slower when the stick is
+  pushed part way.
+- These keys bind like any other: `jump: [space, pad-a, touch-jump]`. A
+  button's `action` and a stick's `actions` (the actions for left, right, up
+  and down, in that order) add them to those actions for you.
+  `key-label("touch-jump")` is `"Jump (touch)"`.
+
+`input-file-binds` and `input-binds` keep the section in the binding map as
+`"touch"` (like `"deadzone"` and `"touch-screen"`, not an action: rebinding, saving and the
+rebinding menu skip it). `input-actions(in binds)` then reads `input.touches`
+too, and adds `"touch"` to its result: what `touch-controls-view` draws.
+Pass the last result as `prev` (`input-actions(in s.binds s.act)`) for exact
+presses and releases and a stick that keeps its finger; without it a stick
+only follows a finger over it.
+
+- `touch-controls-view(act)`: the draw commands for the controls, with the
+  stick's knob where the finger pushes it and held buttons brighter. They
+  show only after the player has touched the screen (kept in `act` through
+  `prev`), so desktop players never see them. Put them last in the view, over
+  the game. `touch-controls-view(act {"always" true})` shows them anyway;
+  `"color"` (a `"#rrggbb"`, default white) tints them.
+- `touch-control-at(act x y)`: the name of the control at a canvas point, or
+  nil. The mouse emulation also reaches the game (a tap clicks), so a game
+  that reacts to clicks can skip the ones on a control:
+  `when-not touch-control-at(act in.mouse.x in.mouse.y): ...`
+- `touch-controls-used?(act)`: true while a finger is on a control.
+
+```yaml
+defn update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  # ... act.held.left, act.pressed.jump, input-axis(act.strength "left" "right")
+
+defn view(s):
+  concat: draw-game(s) touch-controls-view(s.act)
+```
+
+`games/inputs` has a stick and three buttons: open it in the browser on a
+phone (or with the browser's device toolbar) and touch the screen.

@@ -14,6 +14,8 @@
 #   Ctrl+V / Ctrl+C                      paste into the box / copy its line
 #   Double or triple click               a bigger ring (input.mouse.clicks)
 #   Touch (one or more fingers)          a circle under each finger (input.touches)
+#   On-screen stick, Drop, + and -       touch controls from input.yaml's touch:,
+#                                        shown once the screen is touched
 #   Tab                                  turn-based (tick-rate 0) and back; with
 #                                        wake: [mouse-move] the mouse still updates
 # The cursor is a pointer over the dot and a crosshair elsewhere.
@@ -53,7 +55,7 @@ defn init(env)::
   turns: false
   cursor: default
   note: ''
-  file:: env.input
+  file:: select-keys(env ["input" "width" "height"])   # the file and the canvas size the touch controls sit on
   binds:: input-binds(env)
   act: null
   controls: false
@@ -126,7 +128,8 @@ defn hypot(dx dy): clojure::math/sqrt((dx * dx) + (dy * dy))
 
 defn move-and-type(s in act):
   mv =: input-vec(act.strength "left" "right" "up" "down")
-  b =: if(act.pressed.drop "drop" when(not(over-button?(in)) ring-button(in)))
+  on-control =: over-button?(in) || touch-control-at(act in.mouse.x in.mouse.y)
+  b =: if(act.pressed.drop "drop" when(not(on-control) ring-button(in)))
   enter =: get-in(in ["pressed" "enter"])
   rx =: if((b == "drop") s.x in.mouse.x)
   ry =: if((b == "drop") s.y in.mouse.y)
@@ -140,7 +143,7 @@ defn move-and-type(s in act):
     rings:: vec(take-last(12 if(b conj(s.rings {"x" rx "y" ry "r" rr "color" get(ring-colors b)}) s.rings)))
     line:: if(enter "" str(if(ctrl s.line type-into(s.line in)) input-paste(in)))
     lines:: if(enter vec(take-last(3 conj(s.lines s.line))) s.lines)
-    held:: join(" " sort(keys(get(in "keys"))))
+    held:: join(" " sort(concat(keys(get(in "keys")) keys(get-in(act ["touch" "held"])))))
     strength:: join("  " map(fn([e] format("%s %.2f" e.0 double(e.1))) sort(act.strength)))
     pad:: pad-line(in)
     touches:: vec(remove(fn([t] t.released) get(in "touches" [])))
@@ -190,4 +193,5 @@ defn play-view(s):
      label(s.note 20 36 "#6ee7a8")
      label(str("held " s.held) 20 (H - 30) "#ffd166")]
     history
-    ui-view(s.ui))
+    ui-view(s.ui)
+    touch-controls-view(s.act))
