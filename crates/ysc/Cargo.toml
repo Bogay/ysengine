@@ -27,7 +27,9 @@ json-order = ["serde_json/preserve_order"]
 [dependencies]
 indexmap = "2"
 imbl = "5"
-serde_json = "1"
+# float_roundtrip: every float parses to the double it was printed from (the
+# default is off by one bit for some), so desktop and browser states agree.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 sha2 = "0.10"
 smallvec = "1"

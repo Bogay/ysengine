@@ -21,6 +21,10 @@ const ys = new m.YsInstance();
 const ev = (src) => JSON.parse(ys.eval(`!ys-0\n${src}`));
 check('eval', ev('defn plus(a b): a + b\n=>: plus(40 2)\n'), { ok: 42 });
 check('call', JSON.parse(ys.call('plus', '[1, 2.5]')), { ok: 3.5 });
+// Floats from JavaScript (physics bodies, inputs) parse to the very double
+// sent: without serde_json's float_roundtrip this one came out a bit off and
+// a desktop and a browser peer desynced in tumble at tick 60.
+check('floats round-trip', JSON.parse(ys.call('plus', '[179.85015368852459, 0]')), { ok: 179.85015368852459 });
 // The desync check's hash (driver.ys engine-hash): the same number as
 // src/game.rs state_hashes_for_the_desync_check pins for the desktop.
 const state = JSON.stringify(JSON.stringify({ seed: 1, n: 2, x: 0.1, v: [1, 2] }));

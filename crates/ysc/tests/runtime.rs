@@ -77,6 +77,19 @@ fn load_errors_have_positions() {
 }
 
 #[test]
+fn malformed_special_forms_are_errors() {
+    let mut rt = Runtime::new();
+    for (src, n) in [("(if)", 0), ("(if true)", 1), ("(if true 1 2 3)", 4)] {
+        let e = rt.load(src).unwrap_err();
+        assert!(e.message.contains(&format!("wrong number of args to if, had: {n}")), "{e}");
+    }
+    assert_eq!(rt.load("(if false 1)").unwrap(), Value::Nil);
+    for src in ["(fn*)", "(let*)", "(let* [x])", "(loop*)", "(def)", "(defonce x)", "(throw)", "(var)", "(defmacro)", "(try (catch))", "(try 1 (catch E))"] {
+        assert!(rt.load(src).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn line_maps_point_at_source_files() {
     let mut rt = Runtime::new();
     let map = vec![("main.ys".to_string(), 10), ("main.ys".to_string(), 12)];
