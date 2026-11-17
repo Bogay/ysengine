@@ -242,6 +242,14 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     if !clips.is_empty() {
         eprintln!("[cmd] unsaved clips: {} (add {{cmd: anim-save, clip: NAME}} to keep them)", clips.join(", "));
     }
+    let tilesets: Vec<&str> = last
+        .get("unsaved")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).filter(|p| p.starts_with("tilesets/")).collect())
+        .unwrap_or_default();
+    if !tilesets.is_empty() {
+        eprintln!("[cmd] unsaved tilesets: {} (add {{cmd: tileset-save, tileset: NAME}} to keep them)", tilesets.join(", "));
+    }
     if failed {
         std::process::exit(1);
     }
