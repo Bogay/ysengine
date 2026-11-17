@@ -1,0 +1,53 @@
+# Tests for 79-ui-rebind.ys. Frames run as in tests/ui.ys.
+
+defn ur-frame(ui in widgets):
+  ui-end: widgets(ui-begin(ui in))
+
+ur-binds =:: {"jump": ["space"], "fire": {"keys": ["x"], "repeat": 0.2}, "deadzone": 0.3}
+
+# Two 20px rows: fire (y 0..20) then jump (y 20..40), sorted by name.
+defn ur-list(binds):
+  fn([u] first(ui-rebind-list(u "keys" [0 0 200 40] binds)))
+
+defn ur-binds-after(ui): ui-value(ui "keys" nil)
+
+# Click the jump row: it waits; press k: jump is bound to k.
+ur-1 =: ur-frame(ui-new() {"mouse" {"x" 10 "y" 25 "pressed" true "down" true}} ur-list(ur-binds))
+ur-2 =: ur-frame(ur-1 {"mouse" {"x" 10 "y" 25 "released" true}} ur-list(ur-binds))
+ur-3 =: ur-frame(ur-2 {"pressed" {"k" true}} ur-list(ur-binds))
+ur-3b =: ur-binds-after(ur-3)
+# Escape cancels.
+ur-4 =: ur-frame(ur-2 {"pressed" {"escape" true}} ur-list(ur-binds))
+# Keyboard: focus fire, confirm, then space moves space from jump to fire;
+# the enter that started the wait isn't taken as the key.
+ur-k1 =: ur-frame(ui-new({"focus" "keys/fire"}) {"pressed" {"enter" true}} ur-list(ur-binds))
+ur-k2 =: ur-frame(ur-k1 {"pressed" {"space" true}} ur-list(ur-binds))
+# A mouse button can be bound, and its click doesn't start another wait.
+ur-m1 =: ur-frame(ur-2 {"mouse" {"x" 10 "y" 25 "pressed" true "down" true} "pressed" {"mouse-right" true}} ur-list(ur-binds))
+ur-m2 =: ur-frame(ur-m1 {"mouse" {"x" 10 "y" 25 "released" true}} ur-list(ur-binds-after(ur-m1)))
+ur-texts =: vec(keep(fn([c] get(c "text")) ui-view(ur-2)))
+# Too many keys for a narrow row: the first that fit, then "+n".
+ur-many =:: {"go": ["a", "b", "c", "d", "e", "f", "g", "h"]}
+ur-narrow =: ur-frame(ui-new() {} fn([u] first(ui-rebind-list(u "n" [0 0 200 20] ur-many))))
+ur-narrow-text =: last(vec(keep(fn([c] get(c "text")) ui-view(ur-narrow))))
+
+=>: check(
+  expect("not waiting" ui-rebind-waiting(ur-1 "keys") nil)
+  expect("click waits" ui-rebind-waiting(ur-2 "keys") "jump")
+  expect("waiting shows the prompt" ur-texts ["fire" "X" "jump" ui-rebind-prompt])
+  expect("unchanged while waiting" ur-binds-after(ur-2) ur-binds)
+  expect("key bound" get(ur-3b "jump") ["space" "k"])
+  expect("other actions kept" get(ur-3b "fire") {"keys" ["x"] "repeat" 0.2})
+  expect("deadzone kept" get(ur-3b "deadzone") 0.3)
+  expect("change event" ui-changed?(ur-3 "keys") true)
+  expect("done waiting" ui-rebind-waiting(ur-3 "keys") nil)
+  expect("escape cancels" ui-rebind-waiting(ur-4 "keys") nil)
+  expect("escape binds nothing" ur-binds-after(ur-4) ur-binds)
+  expect("no change on cancel" ui-changed?(ur-4 "keys") false)
+  expect("confirm waits" ui-rebind-waiting(ur-k1 "keys") "fire")
+  expect("confirm not taken" ur-binds-after(ur-k1) ur-binds)
+  expect("space moved" ur-binds-after(ur-k2) {"jump" [] "fire" {"keys" ["x" "space"] "repeat" 0.2} "deadzone" 0.3})
+  expect("mouse bound" get(ur-binds-after(ur-m1) "jump") ["space" "mouse-right"])
+  expect("mouse click doesn't wait again" ui-rebind-waiting(ur-m2 "keys") nil)
+  expect("narrow row" ur-narrow-text "A, B +6")
+  expect("ui-rebind-list returns binds" second(ui-rebind-list(ui-begin(ui-new() {}) "keys" [0 0 200 40] ur-binds)) ur-binds))

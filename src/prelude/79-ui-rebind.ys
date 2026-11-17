@@ -1,0 +1,79 @@
+# ---- ui rebind: a "press a key" menu for input actions ----
+# (see docs/prelude/input.md). A widget in the style of 78-ui.ys:
+#   r =: ui-rebind-list(ui "keys" [40 60 400 240] s.binds)
+#   ui =: r.0
+#   s =: assoc(s "binds" r.1)
+#   ui-changed?(ui "keys")   # then save: input-save-binds(r.1 env)
+# One row per action: its name on the left, its keys on the right. Click a
+# row (or focus it and press confirm), then press the new key: bind-key
+# moves it there. Escape cancels.
+
+# Text on a row that waits for a key.
+ui-rebind-prompt =: "press a key (Esc cancels)"
+
+# The action a rebind list waits for a key for, or nil. While it waits, the
+# next key goes to the list, so a game can leave its own keys (an Escape that
+# goes back) alone.
+defn ui-rebind-waiting(ui id): get-in(ui ["mem" id "wait"])
+
+# A list of actions to rebind in rect r, one row each (the rect's height
+# split evenly, or opts "row" px). Returns [ui binds]: binds with this
+# frame's new key bound (bind-key, so it leaves any other action), and a
+# "change" event when it changed. opts: "actions" (which actions, in
+# order; default every action of binds, sorted), "labels" ({action text}),
+# "row", "font", "size". A mouse button can be bound too: the click that
+# binds it doesn't start another wait.
+defn ui-rebind-list:
+  (ui id r binds): ui-rebind-list(ui id r binds {})
+  (ui id r binds opts):
+    acts =: vec(get(opts "actions") || sort(map(first input-impl-pairs(binds))))
+    n =: count(acts)
+    rh =: get(opts "row" if(pos?(n) (r.3 / n) r.3))
+    wait =: ui-rebind-waiting(ui id)
+    k =: when(wait pressed-key(ui-impl-in(ui)))
+    nb =: if((k && (k != "escape")) bind-key(binds wait k) binds)
+    m =: ui-impl-mouse(ui)
+    lock =: or(and(k clojure::string/starts-with?(k "mouse-")) get-in(ui ["mem" id "lock"]))
+    ui =: if(k assoc-in(ui ["mem" id "wait"] nil) ui)
+    st =: hash-map("ui" ui "wait" if(k nil wait) "skip" (boolean(k) || boolean(lock)))
+    st =: reduce(partial(ui-impl-rebind-row id r rh acts nb opts) st range(n))
+    ui =: get(st "ui")
+    ui =: assoc-in(ui ["mem" id "wait"] get(st "wait"))
+    ui =: assoc-in(ui ["mem" id "lock"] (boolean(lock) && boolean(get(m "down"))))
+    ui =: ui-impl-set(ui id nb)
+    ui =: if((nb != binds) ui-impl-emit(ui id "change" nb) ui)
+    =>: vector(ui nb)
+
+# One row: action i of acts. st holds the ui, the action waiting for a key
+# and "skip" (ignore clicks this frame: a key was just taken).
+defn ui-impl-rebind-row(id r rh acts binds opts st i):
+  a =: nth(acts i)
+  row =: vector(r.0 (r.1 + (i * rh)) r.2 rh)
+  res =: ui-impl-widget(get(st "ui") str(id "/" a) "button" row opts)
+  ui =: res.0
+  w =: res.1
+  clicked =: not(get(st "skip")) && (w.click || (w.keys && ui-impl-hit?(ui "confirm")))
+  wait =: if(clicked a get(st "wait"))
+  waiting =: (wait == a)
+  ks =: input-impl-keys(get(binds a))
+  name =: str(get(get(opts "labels") a a))
+  to =: ui-impl-text-opts(ui opts)
+  room =: row.2 - (text-width(name to) + 32)
+  right =:
+    cond:
+      waiting: ui-rebind-prompt
+      empty?(ks): "-"
+      else: ui-impl-rebind-fit(mapv(key-label ks) count(ks) room to)
+  fill =: if(waiting ui-impl-color(ui "press") ui-impl-fill-color(ui w))
+  ui =: ui-impl-draw(ui ui-impl-rect(vector(row.0 (row.1 + 1) row.2 (row.3 - 2)) fill))
+  ui =: ui-impl-focus-ring(ui row w)
+  ui =: ui-impl-draw(ui ui-impl-text-in(ui name row opts ui-impl-text-color(ui w) "left"))
+  ui =: ui-impl-draw(ui ui-impl-text-in(ui right row opts ui-impl-color(ui if(waiting "accent" "dim")) "right"))
+  =>: hash-map("ui" ui "wait" wait "skip" get(st "skip"))
+
+# The first n key labels that fit in room px, then "+k" for the k left out
+# (at least one label is shown).
+defn ui-impl-rebind-fit(labels n room to):
+  more =: count(labels) - n
+  t =: str(clojure::string/join(", " take(n labels)) if(pos?(more) str(" +" more) ""))
+  if ((n <= 1) || (text-width(t to) <= room)): t ui-impl-rebind-fit(labels (n - 1) room to)

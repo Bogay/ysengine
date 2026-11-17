@@ -66,6 +66,107 @@ defn update-remap(s in):
     =>: s
 ```
 
+## The input actions file
+
+A game can keep its actions in `input.yaml` at its root instead of in code. The
+engine reads it with the scene files and passes it to `init`, raw, as
+`env.input` (`{}` when there is none). It ships in bundles and the browser.
+
+```yaml
+# games/hop/input.yaml
+format: 1                  # optional; a newer format than the engine reads is an error
+deadzone: 0.2              # sticks and triggers below this give 0 strength (default 0.2)
+actions:
+  left:  [left, a, pad-left, pad-lstick-left]
+  right: [right, d, pad-right, pad-lstick-right]
+  jump:  [space, z, pad-a]
+  fire:  {keys: [x, mouse-left, pad-rt], repeat: 0.15}   # held: pressed again every 0.15 s
+```
+
+An action is a list of key names, or a map with `keys` and `repeat` (seconds).
+A `touch:` section is allowed; it is for on-screen touch controls and this
+module ignores it.
+
+- `input-binds(env)` is the binding map to start with: `default-actions`, then
+  the file's actions (each replaces the default of the same name), then the
+  player's rebinds saved in the `"input"` save slot. Keep it in the state:
+  `binds:: input-binds(env)`. When the file sets `deadzone`, the map holds it as
+  `"deadzone"`, a number rather than an action; every function here skips it.
+- `input-file-binds(file)` is the same without the saved rebinds. `file` is the
+  file's data or the env.
+- `input-save-binds(binds env)` is the save effect that keeps the player's
+  rebinds: only the actions that differ from the file (so a later change to the
+  file still reaches the rest). With no differences it deletes the slot. The
+  second argument is the env `init` got, or the file's data if the game keeps
+  that instead (env isn't around in `update`, so keep `env.input` in the state).
+- `input-file-edited(binds old new)`: while `run` is going, a change to
+  `input.yaml` reaches `scene-edited` as the edit's `"input"` (the whole new
+  file, `{}` when deleted). This gives the new file's bindings with the player's
+  rebinds kept over them. A game that leaves it out sees the file on the next start.
+
+```yaml
+defn init(env)::
+  binds:: input-binds(env)
+  file:: env.input
+  act: null
+
+defn scene-edited(s edit):
+  if contains?(edit "input"):
+    then: assoc(s "binds" input-file-edited(s.binds s.file get(edit "input")) "file" get(edit "input"))
+    else: s
+```
+
+## Strength and repeat
+
+- `input-actions(in binds)` also returns `"strength"`: how far each action is on,
+  0..1, for the actions that are on at all. Keys and buttons give 1. Stick
+  directions (`pad-lstick-left`, `pad-rstick-down` ...) and triggers (`pad-lt`,
+  `pad-rt`) give their analog value past the dead zone, rescaled so it starts at
+  0 there and still reaches 1. An action takes the strongest of its keys. A
+  stick only counts as held at halfway, so its strength starts before `held` does.
+- `action-strength(in binds action)` is one action's strength.
+- `input-axis` and `input-vec` take the strength map too, and then give analog
+  values: `input-axis(act.strength "left" "right")` is -1..1, like Godot's
+  `get_axis`.
+- `input-actions(in binds prev)`, with the last update's result as `prev` (nil
+  at first), counts how long each action has been held (`"time"`, seconds, from
+  `input.dt`) and honours `repeat`: a held action with `repeat: 0.15` is in
+  `"pressed"` again (and in `"repeated"`) each time its held time passes a
+  multiple of 0.15 s. Keep the result in the state:
+
+```yaml
+defn update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  if act.pressed.fire: shoot(s) s
+```
+
+## Rebinding menus
+
+- `input-binds-conflicts(binds)` lists keys bound to more than one action, as
+  `{key [action ...]}`. `bind-key` never makes one; a hand-written file can.
+- `key-label(key)` is how a key reads in a menu or a prompt: `"Space"`, `"W"`,
+  `"Left arrow"`, `"Left click"`, `"Wheel up"`, `"A (pad)"`, `"D-pad up (pad)"`,
+  `"L stick left (pad)"`, `"Jump (touch)"`.
+- `ui-rebind-list(ui id rect binds opts)` (in `79-ui-rebind.ys`, on the
+  [ui](ui.md) kit) draws one row per action, its name on the left and its keys
+  on the right, and returns `[ui binds]`. Click a row, or focus it and press
+  confirm, then press the new key: `bind-key` moves it there. Escape cancels.
+  Mouse and pad buttons bind too. It emits `"change"` when the binds changed, so
+  that is the time to save. `opts`: `"actions"` (which, in order; default every
+  action, sorted), `"labels"` (`{action text}`), `"row"` (row height; default the
+  rect split evenly), `"font"`, `"size"`. `ui-rebind-waiting(ui id)` is the action
+  waiting for a key, or nil: leave your own Escape alone while it is set.
+
+```yaml
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  r =: ui-rebind-list(ui "keys" [40 60 400 240] s.binds {"actions" ["left" "right" "jump" "fire"]})
+  ui =: ui-end(r.0)
+  s =: assoc(s "ui" ui "binds" r.1)
+  if ui-changed?(ui "keys"): fx(s input-save-binds(r.1 {"input" s.file})) s
+```
+
 ## Gamepad sticks and triggers
 
 `input.pads` lists the connected gamepads (see "Gamepads" in the README). Their
@@ -138,7 +239,8 @@ defn update(s in):
     else: s
 ```
 
-`games/inputs` shows all of it. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
+`games/inputs` shows all of it, with its actions in `games/inputs/input.yaml` and a
+rebinding screen (R) whose changes survive a restart. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
 can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
 
 ## Touch

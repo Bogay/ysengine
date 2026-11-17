@@ -190,6 +190,7 @@ export function fillInput(input, dt, tick) {
 /** scenes::merge_edits: a newer scene edit over an older one. */
 function mergeEdits(older, newer) {
   for (const k of SCENE_KINDS) older[k] = { ...(older[k] ?? {}), ...(newer?.[k] ?? {}) };
+  if (newer && 'input' in newer) older.input = newer.input;   // input.yaml, whole
   return older;
 }
 
@@ -309,7 +310,7 @@ class HostedGame {
 
   setOverrides(effect, old) {
     const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {} };
-    for (const k of SCENE_KINDS) {
+    for (const k of [...SCENE_KINDS, 'input']) {
       const v = effect[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
       else if (v == null && old?.[k]) out[k] = old[k];
@@ -444,7 +445,7 @@ export class Hosts {
       // go with the old one.
       const again = { ...h.opened };
       const old = h.game?.sceneOverrides ?? {};
-      for (const k of SCENE_KINDS) again[k] = k in e ? e[k] : old[k] ?? again[k];
+      for (const k of [...SCENE_KINDS, 'input']) again[k] = k in e ? e[k] : old[k] ?? again[k];
       const playing = h.playing;
       await this.effect({ ...again, game: 'open', id });
       this.games.get(id).playing = playing;

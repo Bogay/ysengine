@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Input actions file:** `input.yaml` at a game's root (`format`, `deadzone`, `actions`;
+  an action is a key list or `{keys, repeat}`) reaches `init` as `env.input`, live-reloads
+  as the `"input"` of `input.scene-edit`, and ships in bundles and the browser.
+  `input-binds(env)` merges default-actions, the file and the player's saved rebinds;
+  `input-save-binds` saves only the rebinds. `input-actions` gains a `"strength"` map
+  (sticks and triggers give 0..1, `action-strength`; `input-axis` / `input-vec` accept it)
+  and, given the last result, held-time `repeat`. New `input-binds-conflicts`,
+  `key-label`, `input-file-edited` and a rebinding menu, `ui-rebind-list`.
+  `input-actions` returns one more key, `"strength"`; old bindings work as before.
 - **Tilesets and terrain autotiling:** `tilesets/<name>.yaml` (sheet, tile size, per-tile
   data and terrains; `format:` as for scenes) reach `init` as `env.tilesets`, live-reload
   under `"tilesets"` in `input.scene-edit`, and ship in bundles and the browser. A terrain
