@@ -12,6 +12,7 @@ pasted =: test-step(typed {"paste" "ab" "keys" ["ctrl" "v"] "pressed" ["v"]})
 copy-fx =: test-effects(pasted {"keys" ["ctrl" "c"] "pressed" ["c"]})
 dbl =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 40 "y" 50 "pressed" true "clicks" 2}})
 tab-fx =: test-effects(s0 {"pressed" ["tab"]})
+touched =: test-step(s0 {"touches" [{"id" 0 "x" 10 "y" 20 "pressed" true} {"id" 1 "x" 30 "y" 40 "released" true}]})
 
 =>: check(
   expect("typing fills the line" typed.line "he!")
@@ -24,4 +25,5 @@ tab-fx =: test-effects(s0 {"pressed" ["tab"]})
   expect("tab goes turn-based" filter(fn([e] contains?(e "tick-rate")) tab-fx) [{"tick-rate" 0}])
   expect("wheel up grows the dot" scrolled.r 20)
   truthy("stick moves right" pos? (pushed.x - s0.x))
+  expect("a circle per finger, not the lifted one" touched.touches [{"id" 0 "x" 10 "y" 20 "pressed" true "released" false}])
   expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00"))

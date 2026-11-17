@@ -166,7 +166,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
-  [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
+  [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
+  [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
@@ -346,7 +347,8 @@ them for changes yet.
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "close": true,                     // only when the window was closed after an ask-close effect
- "pads": []}                        // connected gamepads, see below
+ "pads": [],                        // connected gamepads, see below
+ "touches": []}                     // fingers on the screen, see below
 ```
 
 Key names: `left right up down space enter escape tab backspace delete home end
@@ -377,10 +379,22 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
   `--no-default-features --features audio` to leave it out.
 
+- **Touch.** `touches` lists the fingers on the screen, sorted by `id`:
+  `{"id" 0 "x" 120 "y" 80 "pressed" false "released" false}`, in logical canvas pixels
+  like the mouse. `pressed` is true in the update the finger went down; a finger that
+  came up (or that the OS cancelled) shows once more with `released` true, then is gone,
+  and a quick tap can have both. Ids are small (the lowest one free when the finger went
+  down) and stay the same while the finger is down. Desktop touch screens go through
+  winit, the browser through pointer events (the canvas sets `touch-action: none`, so
+  a finger drags in the game instead of scrolling the page). Mouse UIs keep working: on
+  the desktop the first finger down also moves the mouse and holds `mouse-left`; in the
+  browser the browser's own emulation clicks the mouse on a tap. Hosted games get the
+  fingers over their canvas, in their own coordinates.
 All of this is part of the input map, so `--record` writes it and `replay` and
 `shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
-repeat, typed text, paste or wheel turn; with `wake: [mouse-move]` in `config()` also when
-the mouse moves (at most once a frame) or a mouse button is let go. A `tick-rate` effect
+repeat, typed text, paste, wheel turn or finger going down or up; with `wake: [mouse-move]`
+in `config()` also when the mouse or a finger moves (at most once a frame) or a mouse button
+is let go. A `tick-rate` effect
 switches between the two while the game runs, say to go real-time while dragging.
 
 `close` is only there after the game returned `{"ask-close" true}` (unsaved work) and
@@ -713,6 +727,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
+- [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)

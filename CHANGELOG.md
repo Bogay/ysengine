@@ -9,6 +9,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Tweens module (`74-tween.ys`):** one-line tweens of entity fields and state
+  values, kept as plain data in `s["tweens"]`: `tween-to(s "door" "pos" [320 96] 0.4
+  "out-quad")`, then `tweens-step(s in.dt)` once per update writes the values and
+  returns `[s events]`. Steps combine with `tween-seq`, `tween-par`, `tween-delay` and
+  `tween-call` (events), run with `tween-run` (options `loops`, `yoyo`, `speed`,
+  `replace`), and stop or pause with `tween-stop`, `tween-stop-target` and
+  `tween-pause`. A tween on `pos`/`rot` of an entity with a physics `body` throws.
+  The step builder is `tween-prop`; the ease module's low-level `tween` /
+  `tween-step` / `tween-value` are unchanged. `games/juice` moves its HUD with tweens.
+- **Touch input:** `input.touches` lists the fingers on the screen as
+  `{"id" "x" "y" "pressed" "released"}` in canvas pixels, on desktop touch screens
+  (winit) and in the browser (pointer events; the canvas no longer scrolls or zooms
+  the page on touch). The first finger also drives the mouse on the desktop. Touches
+  are recorded and replayed, wake turn-based games, and reach hosted games over their
+  canvas. Hand-written input files get `touches: []` filled in.
 - **Camera module (`73-camera.ys`):** `camera-step(cam target w h dt)` follows a target
   with a dead zone (`drag`), smoothing, `limits` (a small level is centred), a trauma
   shake with rotation (`camera-shake`) and pixel `snap`, on the same camera map

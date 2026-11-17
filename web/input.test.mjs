@@ -127,5 +127,25 @@ const names = (m) => Object.keys(m).sort().join(' ');
      [90, false, false, true, 0], [90, false, false, false, 0]]);
 }
 
+{
+  // Touches: small ids, a tap inside one update is pressed and released
+  // together, an ended touch shows once, released, then is gone.
+  const g = newGame();
+  const t = (id, phase, x, y) => g.touch({ pointerId: id, clientX: x, clientY: y }, phase);
+  const ts = (i) => i.touches.map((t) => [t.id, t.x, t.y, t.pressed, t.released]);
+  check('no touches', ts(g.takeInput(0)), []);
+  t(57, 'start', 10, 20); t(91, 'start', 30, 40);
+  check('two fingers wake a turn-based game', g.hasEdge(), true);
+  check('two fingers', ts(g.takeInput(0)), [[0, 10, 20, true, false], [1, 30, 40, true, false]]);
+  check('held fingers are no edge', g.hasEdge(), false);
+  t(57, 'move', 11, 21); t(57, 'end', 12, 22);
+  check('lift', ts(g.takeInput(0)), [[0, 12, 22, false, true], [1, 30, 40, false, false]]);
+  t(3, 'start', 5, 5); t(3, 'end', 5, 5); t(999, 'end', 0, 0);
+  check('tap takes the lowest free id', ts(g.takeInput(0)), [[0, 5, 5, true, true], [1, 30, 40, false, false]]);
+  t(91, 'end', 30, 40);
+  check('last finger lifts', ts(g.takeInput(0)), [[1, 30, 40, false, true]]);
+  check('then none', [ts(g.takeInput(0)), g.hasEdge()], [[], false]);
+}
+
 console.log(`${cases - failed}/${cases} input checks passed`);
 process.exit(failed ? 1 : 0);
