@@ -44,6 +44,14 @@ impl Ysc {
     }
 }
 
+impl Ysc {
+    /// Call a global function with JSON arguments, without compiling.
+    pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        on_big_stack(|| rt.call(name, args)).map_err(YsError)
+    }
+}
+
 /// Run `f` on a stack of [`STACK`] bytes.
 pub fn on_big_stack<R>(f: impl FnOnce() -> R) -> R {
     stacker::grow(STACK, f)

@@ -54,6 +54,9 @@ wgpu = "30"
 ysc-host = { path = "crates/ysc-host" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
 stacker = "0.1"
+# The allocator: ysc allocates and frees many small values per tick, and
+# glibc's malloc was about a fifth of a tick (scripts/perf.sh, swarm).
+mimalloc = { version = "0.1", default-features = false }
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 

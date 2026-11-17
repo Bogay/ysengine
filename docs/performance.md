@@ -135,12 +135,44 @@ Measured numbers and the per-module costs are in the PR that added the cache. Th
 (`78-ui`, `79-ui-*`) is about half the prelude; loading modules only for games that use
 them would save a further ~0.15 s on the desktop.
 
+## On ysc, the engine's own runtime
+
+ysc (`--runtime ysc`, see [crates/ysc](../crates/ysc/README.md)) runs YS in the engine's
+process, so none of the costs above apply in the same way:
+
+- **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
+  with time travel on) directly with the input as a value (`Ys::call`), so the floor is
+  about 0.02 ms instead of 3 to 4 ms.
+- **The view** still becomes JSON for the engine, which is now most of what is left at
+  the boundary: `boundary/view-1000` is about 1.6 ms against 13 ms on libys.
+- **The allocator.** ysc makes and frees many small values per tick, and glibc's malloc
+  was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
+  back-to-back run of the swarm probe (1000 moving entities) that took the tick from
+  about 3.1 ms to 2.6 ms, and the games' ticks from 5% to 25% (maze 1.05 to 0.78 ms).
+  The browser build keeps Rust's default wasm allocator.
+
+Milliseconds per tick in a cloud container (libys: perf/baseline.json and the swarm
+probe; ysc: this change, median of 5 runs):
+
+| case | libys | ysc |
+|---|---:|---:|
+| floor (`=>: 1`) | 3.4 | 0.02 |
+| swarm, 1000 entities | 14.3 | 2.6 |
+| `boundary/view-1000` | 13.1 | 1.6 |
+| `pong/tick` | 6.4 | 0.07 |
+| `maze/tick` | 6.7 | 0.78 |
+
+What is next is in the compiler design's follow-up (F1-F3): a view handed over without
+JSON, input without serde_json in between, and in-place edits for ticks that rewrite a
+whole entity list.
+
 ## Regression check
 
 ```bash
 scripts/perf.sh                      # build in release mode, then gay-engine bench
 scripts/perf.sh --only pong,boundary # only cases whose name contains one of these
 scripts/perf.sh --update             # re-measure and rewrite perf/baseline.json
+scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ysc.json
 ```
 
 `gay-engine bench` runs headless (no window, no GPU) and measures these cases:
@@ -189,6 +221,10 @@ itself, so a game's own update has to get noticeably slower to cross 25%. The
 The baseline in the repository was written in a cloud container (Linux x86_64,
 libys 0.3.7) with `--runs 5`. Updating libys changes the floor and the ratios, so
 rewrite the baseline when you do.
+
+On ysc the floor is tiny (about 0.02 ms), so `x_floor` ratios are large and the
+floor's own noise shows in them; `perf/baseline-ysc.json` was written the same way.
+A change to the runtime itself (crates/ysc) is what moves these numbers.
 
 ## Memory over a long run (soak test)
 

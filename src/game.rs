@@ -510,22 +510,24 @@ impl Game {
         // (If update then fails, the world is a step ahead of the state;
         // that only happens while the game shows an error.)
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
-        let mut text = input.to_string();
-        if let Some(report) = self.physics.tick(dt) {
-            // The report is JSON text already: put it in as input.physics.
-            let rest = text.strip_prefix('{').filter(|r| *r != "}").map(|r| format!(",{r}")).unwrap_or_else(|| "}".into());
-            text = format!("{{\"physics\":{report}{rest}");
+        let mut input = input.clone();
+        if let Some(report) = self.physics.tick(dt)
+            && let Value::Object(m) = &mut input {
+            // input.physics; the report is JSON text.
+            let mut with = Map::new();
+            with.insert("physics".into(), serde_json::from_str(&report).unwrap_or(Value::Null));
+            with.extend(std::mem::take(m));
+            *m = with;
         }
-        let call = match keep {
-            Some(id) => format!("(engine-keep {id} {} (engine-tick engine-input))", self.to_forget()),
-            None => "(engine-tick engine-input)".to_string(),
+        let (name, args) = match keep {
+            Some(id) => ("engine-tick-keep", vec![input, json!(id), self.forget_id().map_or(Value::Null, |k| json!(k))]),
+            None => ("engine-tick", vec![input]),
         };
-        let src = tick_source(&text, &call);
         // This input answered the last update's picks and fs requests (or,
         // online, they go unanswered: see answer_fs).
         self.picks.clear();
         self.fs_requests.clear();
-        match self.run_step(&src, "update") {
+        match self.run_call(name, &args, "update") {
             Ok(fx) => {
                 self.tick += 1;
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
@@ -627,6 +629,18 @@ impl Game {
         let started = Instant::now();
         let r = self.ys.eval_step(src);
         self.ys_time = started.elapsed();
+        self.take_step(r, what)
+    }
+
+    /// `run_step` for a call of a driver function (no YS to compile on ysc).
+    fn run_call(&mut self, name: &str, args: &[Value], what: &str) -> Result<Vec<Value>, YsError> {
+        let started = Instant::now();
+        let r = self.ys.call(name, args);
+        self.ys_time = started.elapsed();
+        self.take_step(r, what)
+    }
+
+    fn take_step(&mut self, r: Result<Value, YsError>, what: &str) -> Result<Vec<Value>, YsError> {
         let mut r = r.map_err(|e| {
             // ysc names the line of each function an error passed through,
             // as a line of the loaded source: name the game file and its own
@@ -748,7 +762,7 @@ impl Game {
     pub fn state(&mut self) -> &Value {
         if self.state_cache.is_none() {
             let v = if self.has_state {
-                self.ys.eval("!ys-0\n=>: engine-get-state()\n").unwrap_or_else(|e| {
+                self.ys.call("engine-get-state", &[]).unwrap_or_else(|e| {
                     eprintln!("reading state: {e}");
                     Value::Null
                 })
@@ -767,9 +781,7 @@ impl Game {
         if !self.has_state {
             return Value::Null;
         }
-        let text = serde_json::to_string(&paths.to_string()).expect("a string serializes");
-        let src = format!("!ys-0\n=>: engine-get-paths(ys::v0::json/load({text}))\n");
-        self.ys.eval(&src).unwrap_or_else(|e| {
+        self.ys.call("engine-get-paths", std::slice::from_ref(paths)).unwrap_or_else(|e| {
             eprintln!("reading state paths: {e}");
             Value::Null
         })
@@ -791,9 +803,7 @@ impl Game {
         if !self.has_state || self.error.is_some() {
             return None;
         }
-        let old = old.map_or("nil".to_string(), |t| t.to_string());
-        let src = format!("!ys-0\n=>: engine-hash({tick} {old})\n");
-        match self.ys.eval(&src) {
+        match self.ys.call("engine-hash", &[json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
             Ok(v) => v.as_i64(),
             Err(e) => {
                 eprintln!("hashing the state: {e}");
@@ -828,9 +838,14 @@ impl Game {
 
     /// The kept id that falls out (as a YS literal) when one more is kept.
     fn to_forget(&self) -> String {
+        self.forget_id().map_or("nil".into(), |k| k.to_string())
+    }
+
+    /// The kept id that falls out when one more is kept.
+    fn forget_id(&self) -> Option<u64> {
         match self.kept.front() {
-            Some(old) if self.kept.len() >= self.history.max(1) => old.to_string(),
-            _ => "nil".into(),
+            Some(&old) if self.kept.len() >= self.history.max(1) => Some(old),
+            _ => None,
         }
     }
 

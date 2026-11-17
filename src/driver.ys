@@ -52,6 +52,10 @@ defn engine-keep(id old out):
   swap! engine-kept: \(assoc(dissoc(_1 old) id deref(engine-current)))
   =>: out
 
+# One tick that keeps its new state for time travel (the engine's update
+# with a history): engine-keep(id old engine-tick(input)) as one call.
+defn engine-tick-keep(input id old): engine-keep(id old engine-tick(input))
+
 defn engine-forget(ids):
   swap! engine-kept: \(apply(dissoc _1 ids))
 
