@@ -1,0 +1,604 @@
+!ys-0
+
+# The Input tool: the game's input actions file, input.yaml at its root
+# (docs/prelude/input.md). The right panel lists the actions games get from
+# input-binds: the file's, and the default-actions it doesn't change
+# ("(default)"). Pick one to rename it, set its repeat, take keys off it, or
+# press "+ Press a key" and then the key (a mouse button: click that button
+# again; escape or a click elsewhere cancels). An action whose keys are also
+# another's is marked "!". Changing a default action writes it to the file.
+# Save (or ctrl+s) writes input.yaml; until then the game in the view gets
+# the edited file (host-restart's "input", or a live edit while playing).
+# Undo and redo take back input edits while this tool is the current one.
+#
+# The commands input-get, bind, unbind, input-action, input-set, input-save
+# and input-revert (below; docs/editor.md) make the same edits.
+#
+# State (s.tools.input, whatever tool is current, since the commands use it
+# too): hist (the file as edited, an undo history; nil until read or when it
+# has an error), disk (as on disk; nil: no file), error, saving (the doc
+# being written), sel (the action shown), wait (the action waiting for a
+# key), skip (ignore the next click of "+ Press a key"), new-draft,
+# name-draft. Its messages go to the status bar (s.msg).
+
+ED-INPUT-PATH =: "input.yaml"
+ED-INPUT-NEW =:: {format: 1, actions: {}}
+
+# The key names the engine sends (README "Key names", "Mouse", "Gamepads",
+# "Touch").
+ED-INPUT-KEY-NAMES =: "[a-z0-9]|left|right|up|down|space|enter|escape|tab|backspace|delete|home|end|shift|ctrl|alt|meta"
+ED-INPUT-KEY-MOUSE =: "|mouse-(left|right|middle|back|forward)|wheel-(up|down|left|right)"
+ED-INPUT-KEY-PAD =: "|pad-(a|b|x|y|lb|rb|lt|rt|back|start|guide|l3|r3|up|down|left|right|[lr]stick-(left|right|up|down))"
+ED-INPUT-KEY-RE =: re-pattern(str(ED-INPUT-KEY-NAMES ED-INPUT-KEY-MOUSE ED-INPUT-KEY-PAD "|touch-[a-z0-9][a-z0-9-]*"))
+
+ED-INPUT-KEYS-HELP =: "keys are a-z, 0-9, left, right, up, down, space, enter, escape, tab, backspace, delete, home, end, shift, ctrl, alt, mouse-left (right, middle, back, forward), wheel-up (down, left, right), pad-a (b, x, y, lb, rb, lt, rt, back, start, guide, l3, r3, up, down, left, right, lstick-left ..., rstick-up ...) and touch-<name>"
+
+ED-INPUT-DIM =: "#7a8197"
+ED-INPUT-KEYH =: 28
+
+defn ed-input(s): get-in(s ["tools" "input"] {})
+defn ed-input-set(s st): assoc-in(s ["tools" "input"] st)
+# Merge m into the tool's state; its "msg" goes to the status bar.
+defn ed-input-merge(s m):
+  s2 =: ed-input-set(s merge(ed-input(s) dissoc(m "msg")))
+  =>: if(get(m "msg") assoc(s2 "msg" get(m "msg")) s2)
+defn ed-input-hist(s): get(ed-input(s) "hist")
+defn ed-input-doc(s): when(ed-input-hist(s) undo-doc(ed-input-hist(s)))
+defn ed-input-dirty?(s): boolean(ed-input-hist(s) && undo-dirty?(ed-input-hist(s)))
+# Only while the tool is on: its edits hook (which takes the key) runs only
+# then, so a wait left behind by switching tools doesn't swallow the
+# editor's keys.
+defn ed-input-waiting?(s): boolean((get(s "tool") == "input") && get(ed-input(s) "wait"))
+defn ed-input-read(id): fs-read(id ED-INPUT-PATH "yaml")
+
+defn ed-input-key-ok?(k): boolean(string?(k) && re-matches(ED-INPUT-KEY-RE k))
+
+# ---- pure edits on the file's data
+
+defn ed-input-file-actions(doc):
+  a =: get(doc "actions")
+  =>: if(map?(a) a hash-map())
+
+# Where action a comes from: "file", "default" (only default-actions) or nil.
+defn ed-input-from(doc a):
+  cond:
+    contains?(ed-input-file-actions(doc) a): "file"
+    contains?(default-actions a): "default"
+    else: nil
+
+# The action's binding as games get it: the file's, else the default.
+defn ed-input-binding(doc a): get(ed-input-file-actions(doc) a get(default-actions a))
+
+defn ed-input-keys-of(v):
+  cond:
+    map?(v): vec(get(v "keys") || vector())
+    sequential?(v): vec(v)
+    string?(v): vector(v)
+    else: vector()
+
+defn ed-input-keys(doc a): ed-input-keys-of(ed-input-binding(doc a))
+
+defn ed-input-repeat-of(v): when(map?(v) get(v "repeat"))
+
+# A binding from its keys and repeat: a plain list, or {keys repeat} when it
+# repeats (any other setting a map had stays, and keeps it a map).
+defn ed-input-make(old ks rep):
+  base =: if(map?(old) dissoc(old "keys" "repeat") hash-map())
+  m =: merge(base hash-map("keys" vec(ks)) if((number?(rep) && pos?(rep)) hash-map("repeat" rep) hash-map()))
+  =>: if((count(m) == 1) vec(ks) m)
+
+# Every action games get: the file's and the defaults, by name.
+defn ed-input-names(doc):
+  vec: sort(distinct(concat(keys(ed-input-file-actions(doc)) keys(default-actions))))
+
+defn ed-input-put(doc a v): assoc(doc "actions" assoc(ed-input-file-actions(doc) a v))
+
+defn ed-input-set-keys(doc a ks):
+  old =: ed-input-binding(doc a)
+  =>: ed-input-put(doc a ed-input-make(old ks ed-input-repeat-of(old)))
+
+# Add keys to action a (made when it isn't there; a default one is copied
+# into the file first).
+defn ed-input-bind(doc a ks): ed-input-set-keys(doc a vec(distinct(concat(ed-input-keys(doc a) ks))))
+
+defn ed-input-unbind(doc a k):
+  ks =: ed-input-keys(doc a)
+  if some(\(_ == k) ks):
+    then: ed-input-set-keys(doc a vec(remove(\(_ == k) ks)))
+    else: doc
+
+# Take key k off every action (a default one that has it is written to the
+# file without it).
+defn ed-input-unbind-all(doc k):
+  reduce: \(ed-input-unbind(_1 _2 k)) doc ed-input-names(doc)
+
+defn ed-input-set-repeat(doc a rep):
+  old =: ed-input-binding(doc a)
+  =>: ed-input-put(doc a ed-input-make(old ed-input-keys-of(old) rep))
+
+defn ed-input-rename(doc a to):
+  acts =: ed-input-file-actions(doc)
+  =>: assoc(doc "actions" assoc(dissoc(acts a) to get(acts a)))
+
+defn ed-input-delete(doc a): assoc(doc "actions" dissoc(ed-input-file-actions(doc) a))
+
+defn ed-input-deadzone(doc v):
+  if number?(v): assoc(doc "deadzone" v) dissoc(doc "deadzone")
+
+# Keys on more than one action, as games get them: {key [action ...]}.
+defn ed-input-conflicts(doc): input-binds-conflicts(input-file-binds(doc))
+
+# nil when a is a good name for a new action, else why not.
+defn ed-input-name-error(doc a):
+  cond:
+    blank?(a): "an action needs a name"
+    not(re-matches(/[A-Za-z0-9_.-]+/ a)): "action names use letters, digits, -, _ and ."
+    (a == "deadzone"): "deadzone is a setting, not an action"
+    ((a == "touch") || (a == "touch-screen")): str(a " is kept for on-screen touch controls")
+    contains?(ed-input-file-actions(doc) a): str(a " is taken")
+    else: nil
+
+# ---- the file: read, watched, saved
+
+# Make doc (nil: no file) what is edited and what is on disk.
+defn ed-input-loaded(s doc msg):
+  h =: undo-new((doc || ED-INPUT-NEW))
+  =>: ed-input-merge(s hash-map("hist" h "disk" doc "error" nil "msg" msg))
+
+# Why doc can't be edited, or nil.
+defn ed-input-problem(doc):
+  cond:
+    not((nil?(doc) || map?(doc))): str(ED-INPUT-PATH " is not a map")
+    else: scene-format-error(ED-INPUT-PATH doc)
+
+defn ed-input-on-file(s in):
+  err =: fs-error(in "input-file")
+  doc =: fs-data(in "input-file")
+  bad =: when(nil?(err) ed-input-problem(doc))
+  cond:
+    nil?(fs-answer(in "input-file")): s
+    (err && ed-not-found?(err)): ed-input-loaded(s nil "no input.yaml yet - Save writes one")
+    err: ed-input-merge(s hash-map("hist" nil "error" err))
+    bad: ed-input-merge(s hash-map("hist" nil "error" bad))
+    else: ed-input-loaded(s doc nil)
+
+# input.yaml changed on disk (the watch, 21-disk.ys). Unchanged here, the
+# file is taken (one undo step); with changes here, they stay and Save
+# writes them over it.
+defn ed-input-on-disk(s in):
+  err =: fs-error(in "input-disk")
+  gone =: boolean(err && ed-not-found?(err))
+  theirs =: if(err nil fs-data(in "input-disk"))
+  st =: ed-input(s)
+  h =: get(st "hist")
+  bad =: when(nil?(err) ed-input-problem(theirs))
+  cond:
+    nil?(fs-answer(in "input-disk")): s
+    (err && not(gone)): ed-input-merge(s hash-map("msg" str("input.yaml changed on disk and has an error (" err ")")))
+    bad: ed-input-merge(s hash-map("msg" str("input.yaml changed on disk - " bad)))
+    ((theirs == get(st "disk")) || (some?(theirs) && (theirs == get(st "saving")))): s
+    nil?(h): ed-input-loaded(s theirs "read input.yaml again")
+    ed-input-dirty?(s): ed-input-merge(s hash-map("disk" theirs "msg" "input.yaml changed on disk - Save writes yours over it, Revert takes the file"))
+    else:
+      h =: undo-mark-saved(undo-do(undo-seal(h) (theirs || ED-INPUT-NEW) "Reload input.yaml" {}))
+      =>: ed-input-merge(s hash-map("hist" h "disk" theirs "msg" "reloaded input.yaml - it changed on disk"))
+
+defn ed-input-save(s):
+  doc =: ed-input-doc(s)
+  if doc:
+    then: vector(ed-input-merge(s hash-map("saving" doc "msg" "saving input.yaml...")) vector(fs-write("input-save" ED-INPUT-PATH doc)))
+    else: vector(s [])
+
+defn ed-input-saved(s doc):
+  h =: ed-input-hist(s)
+  h =: if((h && (undo-doc(h) == doc)) undo-mark-saved(h) h)
+  =>: ed-input-merge(s hash-map("hist" h "disk" doc "saving" nil "msg" "saved input.yaml"))
+
+defn ed-input-on-save(s in):
+  cond:
+    fs-error(in "input-save"): ed-input-merge(s hash-map("saving" nil "msg" str("not saved - " fs-error(in "input-save"))))
+    fs-ok?(in "input-save"): ed-input-saved(s get(ed-input(s) "saving"))
+    else: s
+
+# Back to the file on disk, as one undo step.
+defn ed-input-revert(s):
+  st =: ed-input(s)
+  h =: get(st "hist")
+  if h:
+    then:
+      h =: undo-mark-saved(undo-do(undo-seal(h) (get(st "disk") || ED-INPUT-NEW) "Revert input.yaml" {}))
+      =>: ed-input-merge(s hash-map("hist" h "wait" nil "name-draft" nil "msg" "back to input.yaml as it is on disk"))
+    else: s
+
+# Every update, whatever the tool: the file's answers.
+defn ed-input-answers(s in):
+  s =: ed-input-on-disk(ed-input-on-file(s in) in)
+  =>: ed-input-on-save(s in)
+
+# ---- edits, undo, and the game in the view
+
+# Make doc the file being edited, as one undo step (steps with the same
+# merge key join until the mouse is let go).
+defn ed-input-edit(s doc label merge-key):
+  h =: ed-input-hist(s)
+  if (h && (doc != undo-doc(h))):
+    then: ed-input-merge(s hash-map("hist" undo-do(h doc label if(merge-key hash-map("merge" merge-key) hash-map()))))
+    else: s
+
+defn ed-input-seal(s):
+  h =: ed-input-hist(s)
+  if h: ed-input-merge(s hash-map("hist" undo-seal(h))) s
+
+defn ed-input-undo-here?(s): boolean((get(s "tool") == "input") && ed-input-hist(s))
+defn ed-input-can-undo?(s): boolean(ed-input-undo-here?(s) && undo-can-undo?(ed-input-hist(s)))
+defn ed-input-can-redo?(s): boolean(ed-input-undo-here?(s) && undo-can-redo?(ed-input-hist(s)))
+defn ed-input-undo(s): ed-input-merge(s hash-map("hist" undo-undo(ed-input-hist(s)) "wait" nil "name-draft" nil))
+defn ed-input-redo(s): ed-input-merge(s hash-map("hist" undo-redo(ed-input-hist(s)) "wait" nil "name-draft" nil))
+
+# What the game in the view gets as input.yaml (host-restart's "input"):
+# the file as edited, or {} (no file) when there is none and nothing was
+# added. Nothing before the file is read.
+defn ed-input-host-opts(s):
+  doc =: ed-input-doc(s)
+  cond:
+    nil?(doc): hash-map()
+    (some?(get(ed-input(s) "disk")) || ed-input-dirty?(s)): hash-map("input" doc)
+    else: hash-map("input" hash-map())
+
+# The file as edited changed this update (before is ed-input-doc from its
+# start): a playing game gets it as a live edit (its scene-edited may apply
+# it); a paused one starts again with it, unless the scene's sync already
+# restarts it (restarting).
+defn ed-input-sync(s before restarting):
+  doc =: ed-input-doc(s)
+  cond:
+    (nil?(before) || nil?(doc) || (doc == before)): vector()
+    (s.mode == "play"): vector(host-scene-edit(GAME hash-map("input" get(ed-input-host-opts(s) "input"))))
+    restarting: vector()
+    else: vector(host-restart(GAME ed-host-opts(s)) host-step(GAME))
+
+# ---- the panel
+
+defn ed-input-hint(ui text x y): ui-label(ui text x y {"color" ED-INPUT-DIM "size" 13})
+
+# The action shown: the one picked, else the first.
+defn ed-input-sel(st doc):
+  names =: ed-input-names(doc)
+  a =: get(st "sel")
+  =>: if(some(\(_ == a) names) a first(names))
+
+# A list row: the action and as many of its keys as fit in w px ("+n" for
+# the rest).
+defn ed-input-item(doc conf w a):
+  ks =: ed-input-keys(doc a)
+  bad =: some(\(contains?(conf _)) ks)
+  tag =: if((ed-input-from(doc a) == "default") " (default)" "")
+  head =: str(if(bad "! " "") a tag "  -  ")
+  room =: w - text-width(head {"font" "outfit" "size" 15})
+  labels =: if(empty?(ks) "no keys" ed-input-fit(mapv(key-label ks) count(ks) room))
+  =>: hash-map("id" a "label" str(head labels))
+
+defn ed-input-fit(labels n room):
+  more =: count(labels) - n
+  t =: str(clojure::string/join(", " take(n labels)) if(pos?(more) str(" +" more) ""))
+  if ((n <= 1) || (text-width(t {"font" "outfit" "size" 15}) <= room)):
+    then: t
+    else: ed-input-fit(labels (n - 1) room)
+
+defn ed-input-panel(ui s r):
+  st =: ed-input(s)
+  doc =: ed-input-doc(s)
+  ui =: ui-panel(ui "in-panel" r "Input")
+  b =: ui-inset(ui-body(ui "in-panel") 8)
+  cond:
+    get(st "error"): ed-input-hint(ui text-wrap(str("input.yaml can't be edited here - " get(st "error") "\n\nFix it in a text editor; the editor reads it again when it changes.") b.2 {"font" "outfit" "size" 13}) b.0 b.1)
+    nil?(doc): ed-input-hint(ui "Loading input.yaml..." b.0 b.1)
+    else: ed-input-body(ui s st doc b)
+
+defn ed-input-body(ui s st doc b):
+  x =: b.0
+  dirty =: ed-input-dirty?(s)
+  ui =: ui-button(ui "in-save" vector(x b.1 96 28) if(dirty "Save*" "Save") {"disabled" not(dirty)})
+  ui =: ui-button(ui "in-revert" vector((x + 104) b.1 80 28) "Revert" {"disabled" not(dirty)})
+  ui =: ui-label(ui if(some?(get(st "disk")) "input.yaml" "no file yet") ((x + b.2) - 2) (b.1 + 7) {"color" ED-INPUT-DIM "size" 13 "align" "right"})
+  y1 =: b.1 + ROWH
+  ui =: ui-label(ui "Deadzone" x (y1 + 6) {"color" ED-INPUT-DIM})
+  dz =: get(doc "deadzone")
+  ui =: ui-number(ui "in-deadzone" vector((x + 84) y1 90 28) if(number?(dz) dz 0.2) {"step" 0.05 "min" 0 "max" 1 "decimals" 2})
+  ui =: ed-input-hint(ui if(number?(dz) "sticks, triggers" "(the default)") (x + 184) (y1 + 7))
+  names =: ed-input-names(doc)
+  a =: ed-input-sel(st doc)
+  conf =: ed-input-conflicts(doc)
+  ly =: y1 + ROWH
+  # The list gets the room the action's details leave, 80 to 220 px.
+  ks =: if(a ed-input-keys(doc a) [])
+  room =: ((b.1 + b.3) - ly) - (52 + ed-input-detail-h(count(ks)))
+  lh =: max(80 min(220 room (8 + (24 * count(names)))))
+  ui =: ui-list(ui "in-list" vector(x ly b.2 lh) mapv(\(ed-input-item(doc conf (b.2 - 28) _)) names) if(a vector(a) vector()))
+  ny =: ly + (lh + 8)
+  ui =: ui-text-field(ui "in-new" vector(x ny (b.2 - 72) 28) get(st "new-draft" "") {"placeholder" "new action"})
+  ui =: ui-button(ui "in-add" vector(((x + b.2) - 64) ny 64 28) "Add")
+  dy =: ny + 44
+  =>: if(a ed-input-detail(ui st doc conf a vector(x dy b.2 ((b.1 + b.3) - dy))) ui)
+
+# The height of the details of an action with n keys.
+defn ed-input-detail-h(n): (3 * ROWH) + (66 + (n * ED-INPUT-KEYH))
+
+
+# The action picked: its name, repeat, keys, and "+ Press a key".
+defn ed-input-detail(ui st doc conf a r):
+  x =: r.0
+  w =: r.2
+  from =: ed-input-from(doc a)
+  v =: ed-input-binding(doc a)
+  ui =: ui-label(ui "Name" x (r.1 + 6) {"color" ED-INPUT-DIM})
+  ui =:
+    if (from == "file"):
+      then: ui-text-field(ui "in-name" vector((x + 84) r.1 (w - 84) 28) (get(st "name-draft") || a))
+      else: ui-label(ui a (x + 84) (r.1 + 6))
+  y1 =: r.1 + ROWH
+  ui =: ui-label(ui "Repeat" x (y1 + 6) {"color" ED-INPUT-DIM})
+  ui =: ui-number(ui "in-repeat" vector((x + 84) y1 90 28) (ed-input-repeat-of(v) || 0) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-input-hint(ui "s held (0 = off)" (x + 184) (y1 + 7))
+  y2 =: y1 + ROWH
+  ui =:
+    cond:
+      (from == "default"): ed-input-hint(ui "from default-actions - a change\nwrites it to input.yaml" x y2)
+      contains?(default-actions a): ui-button(ui "in-delete" vector(x y2 150 28) "Reset to default")
+      else: ui-button(ui "in-delete" vector(x y2 150 28) "Delete action")
+  ky =: y2 + (ROWH + 8)
+  ui =: ui-label(ui "Keys" x ky {"color" ED-INPUT-DIM})
+  ks =: ed-input-keys-of(v)
+  ui =: reduce(fn([u ik] ed-input-key-row(u conf a x w (ky + 24) ik)) ui map-indexed(vector ks))
+  py =: (ky + 28) + (count(ks) * ED-INPUT-KEYH)
+  waiting =: (get(st "wait") == a)
+  pr =: vector(x py w 30)
+  ui =: ui-button(ui "in-press" pr if(waiting "Press a key...  (Esc cancels)" "+ Press a key to add") if(waiting {"color" "#2d3a5c"} {}))
+  # Kept for the next update: a mouse button binds by clicking here.
+  =>: assoc-in(ui ["mem" "in-press" "rect"] pr)
+
+defn ed-input-key-row(ui conf a x w y0 ik):
+  y =: y0 + (ik.0 * ED-INPUT-KEYH)
+  k =: ik.1
+  others =: vec(remove(\(_ == a) get(conf k [])))
+  ui =: ui-label(ui key-label(k) x (y + 5))
+  note =: if(seq(others) str("also " clojure::string/join(", " others)) k)
+  ui =: ui-label(ui note (x + 130) (y + 7) {"color" if(seq(others) "#ff8a8a" ED-INPUT-DIM) "size" 13})
+  =>: ui-button(ui str("in-x/" k) vector(((x + w) - 28) y 28 24) "x")
+
+# ---- reading the panel
+
+defn ed-input-inside?(r m):
+  x =: get(m "x" -1)
+  y =: get(m "y" -1)
+  =>: ((x >= r.0) && (x < (r.0 + r.2)) && (y >= r.1) && (y < (r.1 + r.3)))
+
+# Waiting for a key: the next key or button pressed is bound. A mouse
+# button binds when pressed over "+ Press a key" (elsewhere it cancels, as
+# escape does). skip keeps the click that ends the wait from starting
+# another.
+defn ed-input-capture(s ui in):
+  st =: ed-input(s)
+  a =: get(st "wait")
+  k =: when(a pressed-key(in))
+  r =: get-in(ui ["mem" "in-press" "rect"])
+  mouse? =: boolean(k && clojure::string/starts-with?(k "mouse-"))
+  inside =: boolean(r && ed-input-inside?(r get(in "mouse" {})))
+  cond:
+    nil?(k): s
+    (k == "escape"): ed-input-merge(s hash-map("wait" nil "skip" true "msg" "no key added"))
+    (mouse? && not(inside)): ed-input-merge(s hash-map("wait" nil "msg" "no key added"))
+    else:
+      s =: ed-input-edit(s ed-input-bind(ed-input-doc(s) a vector(k)) str("Bind " k) nil)
+      =>: ed-input-merge(s hash-map("wait" nil "skip" true "msg" str(key-label(k) " now does " a)))
+
+defn ed-input-pick(s a):
+  if a:
+    then: ed-input-merge(s hash-map("sel" a "name-draft" nil "wait" nil))
+    else: s
+
+# A new action: the defaults' keys for a default name, else none, and it
+# waits for its first key.
+defn ed-input-add(s name):
+  a =: clojure::string/trim(str(name))
+  doc =: ed-input-doc(s)
+  err =: ed-input-name-error(doc a)
+  if err:
+    then: ed-input-merge(s hash-map("msg" err))
+    else:
+      s =: ed-input-edit(s ed-input-put(doc a ed-input-keys-of(get(default-actions a))) str("Add action " a) nil)
+      # The focus leaves the name field, so the key isn't typed into it.
+      s =: assoc(s "ed-focus" "in-press")
+      =>: ed-input-merge(s hash-map("sel" a "new-draft" "" "name-draft" nil "wait" a "msg" str("press a key for " a)))
+
+defn ed-input-do-rename(s a to):
+  doc =: ed-input-doc(s)
+  err =: when((to != a) ed-input-name-error(doc to))
+  cond:
+    (to == a): ed-input-merge(s hash-map("name-draft" nil))
+    err: ed-input-merge(s hash-map("msg" str("can't rename to " pr-str(to) " - " err)))
+    else: ed-input-merge(ed-input-edit(s ed-input-rename(doc a to) str("Rename " a) nil) hash-map("sel" to "name-draft" nil "wait" nil))
+
+defn ed-input-do-delete(s a):
+  doc =: ed-input-doc(s)
+  if (ed-input-from(doc a) == "file"):
+    then: ed-input-merge(ed-input-edit(s ed-input-delete(doc a) str(if(contains?(default-actions a) "Reset " "Delete ") a) nil) hash-map("name-draft" nil "wait" nil))
+    else: s
+
+# The ui with this frame's text field changes dropped.
+defn ed-input-drop-typing(ui):
+  ev =: vec(remove(\((get(_ "type") == "change") && contains?(set(["in-new" "in-name"]) get(_ "id"))) get(ui "events" [])))
+  =>: assoc(ui "events" ev)
+
+defn ed-input-sel-edits(s ui a):
+  s =: if(ui-changed?(ui "in-name") ed-input-merge(s hash-map("name-draft" ui-value(ui "in-name" a))) s)
+  s =: if(ui-submitted?(ui "in-name") ed-input-do-rename(s a clojure::string/trim(str(ui-value(ui "in-name" a)))) s)
+  s =: if(ui-changed?(ui "in-repeat") ed-input-edit(s ed-input-set-repeat(ed-input-doc(s) a ui-value(ui "in-repeat" 0)) str("Repeat " a) str("repeat:" a)) s)
+  s =: if(ui-clicked?(ui "in-delete") ed-input-do-delete(s a) s)
+  ks =: ed-input-keys(ed-input-doc(s) a)
+  s =: reduce(\(if(ui-clicked?(ui str("in-x/" _2)) ed-input-edit(_1 ed-input-unbind(ed-input-doc(_1) a _2) str("Unbind " _2) nil) _1)) s ks)
+  press =: ui-clicked?(ui "in-press") && not(get(ed-input(s) "skip"))
+  =>: if(press ed-input-merge(s hash-map("wait" a "msg" str("press a key for " a))) s)
+
+# The tool's edits hook: every update while it is the current tool.
+defn ed-input-edits(s ui in lay):
+  if ed-input-doc(s):
+    then: ed-input-widget-edits(s ui in)
+    else: vector(s [])
+
+defn ed-input-widget-edits(s ui in):
+  # A key taken for a binding isn't also typing in a field.
+  took =: boolean(ed-input-waiting?(s) && pressed-key(in))
+  s =: ed-input-capture(s ui in)
+  ui =: if(took ed-input-drop-typing(ui) ui)
+  a =: ed-input-sel(ed-input(s) ed-input-doc(s))
+  s =: if(ui-changed?(ui "in-list") ed-input-pick(s first(ui-value(ui "in-list" []))) s)
+  s =: if(ui-changed?(ui "in-deadzone") ed-input-edit(s ed-input-deadzone(ed-input-doc(s) ui-value(ui "in-deadzone" 0.2)) "Deadzone" "deadzone") s)
+  s =: if(ui-changed?(ui "in-new") ed-input-merge(s hash-map("new-draft" ui-value(ui "in-new" ""))) s)
+  s =: if((ui-clicked?(ui "in-add") || ui-submitted?(ui "in-new")) ed-input-add(s get(ed-input(s) "new-draft" "")) s)
+  s =: if((a && not(ui-changed?(ui "in-list"))) ed-input-sel-edits(s ui a) s)
+  s =: if(get-in(in ["mouse" "released"]) ed-input-seal(s) s)
+  s =: if(get-in(in ["mouse" "down"]) s ed-input-merge(s hash-map("skip" nil)))
+  sk =: ui-shortcuts(ui in ui-shortcut-defaults)
+  save? =: ui-clicked?(ui "in-save") || (get(sk "save") && not(ed-input-waiting?(s)))
+  sv =: if(save? ed-input-save(s) vector(s []))
+  s =: if(ui-clicked?(ui "in-revert") ed-input-revert(sv.0) sv.0)
+  =>: vector(s sv.1)
+
+# ---- commands (90-cmd.ys lists them in ED-CMDS)
+#
+# Each replies "input" (the file as edited), "input-dirty" and "conflicts"
+# ({key [action ...]}, as games get the bindings), plus its own fields.
+
+defn ed-cmd-input-reply(s m):
+  doc =: ed-input-doc(s)
+  =>: merge(hash-map("input" doc "input-dirty" ed-input-dirty?(s) "conflicts" ed-input-conflicts(doc)) m)
+
+defn ed-cmd-input-ok(s c m): ed-cmd-ok(s c ed-cmd-input-reply(s m))
+
+# Run f(s c doc) on the file as edited, or fail while it can't be.
+defn ed-cmd-with-input(s c f):
+  st =: ed-input(s)
+  cond:
+    get(st "error"): ed-cmd-fail(s c str("input.yaml can't be edited - " get(st "error")))
+    nil?(ed-input-doc(s)): ed-cmd-fail(s c "input.yaml is still being read")
+    else: f(s c ed-input-doc(s))
+
+defn ed-input-action-info(doc a):
+  v =: ed-input-binding(doc a)
+  ks =: ed-input-keys-of(v)
+  m =: hash-map("keys" ks "labels" mapv(key-label ks) "from" ed-input-from(doc a))
+  =>: if(ed-input-repeat-of(v) assoc(m "repeat" ed-input-repeat-of(v)) m)
+
+defn ed-cmd-no-action(doc a):
+  =>: str("no action " pr-str(a) " (actions " ed-cmd-names(ed-input-names(doc)) ")")
+
+# Every action as games get it: keys, labels, from ("file" or "default"),
+# repeat; the deadzone; whether input.yaml is on disk.
+defn ed-cmd-input-get-on(s c doc):
+  acts =: into({} map(\(vector(_ ed-input-action-info(doc _))) ed-input-names(doc)))
+  dz =: get(doc "deadzone")
+  =>: ed-cmd-input-ok(s c hash-map("path" ED-INPUT-PATH "exists" some?(get(ed-input(s) "disk")) "actions" acts "deadzone" if(number?(dz) dz 0.2)))
+
+defn ed-cmd-input-get(s c): ed-cmd-with-input(s c ed-cmd-input-get-on)
+
+# The keys of a bind command: "key", or "keys" (a list); [bad] for one that
+# isn't a key name, else [nil keys].
+defn ed-cmd-input-keys(c):
+  raw =: if(contains?(c "keys") get(c "keys") vector(get(c "key")))
+  ks =: if(sequential?(raw) vec(raw) vector(raw))
+  bad =: some(\(when(not(ed-input-key-ok?(_)) vector(_))) ks)
+  =>: if(bad vector(bad nil) vector(nil ks))
+
+defn ed-cmd-repeat-ok?(c):
+  r =: get(c "repeat")
+  =>: (not(contains?(c "repeat")) || nil?(r) || (number?(r) && (r >= 0)))
+
+defn ed-cmd-with-repeat(doc c a):
+  if contains?(c "repeat"): ed-input-set-repeat(doc a get(c "repeat")) doc
+
+# Bind keys to an action: {"action" "key"} or {"action" "keys" [...]}.
+# "replace" true makes them its only keys; "repeat" sets its repeat too. A
+# new name makes the action; a default one is written to the file.
+defn ed-cmd-bind-on(s c doc):
+  a =: str(get(c "action" ""))
+  kk =: ed-cmd-input-keys(c)
+  err =: when(nil?(ed-input-from(doc a)) ed-input-name-error(doc a))
+  cond:
+    (blank?(a) || (not(contains?(c "key")) && not(contains?(c "keys")))): ed-cmd-fail(s c "bind needs action and key (or keys)")
+    err: ed-cmd-fail(s c err)
+    kk.0: ed-cmd-fail(s c str("unknown key " pr-str(first(kk.0)) " - " ED-INPUT-KEYS-HELP))
+    not(ed-cmd-repeat-ok?(c)): ed-cmd-fail(s c "repeat is seconds (0 or null for off)")
+    else:
+      doc2 =: if(get(c "replace") ed-input-set-keys(doc a kk.1) ed-input-bind(doc a kk.1))
+      doc2 =: ed-cmd-with-repeat(doc2 c a)
+      s =: ed-input-merge(ed-input-edit(s doc2 str("Bind " a) nil) hash-map("sel" a "wait" nil))
+      =>: ed-cmd-input-ok(s c hash-map("action" a "keys" ed-input-keys(doc2 a)))
+
+defn ed-cmd-bind(s c): ed-cmd-with-input(s c ed-cmd-bind-on)
+
+# Take a key off an action ({"action" "key"}), or off every action
+# ({"key"}).
+defn ed-cmd-unbind-on(s c doc):
+  k =: get(c "key")
+  a =: when(contains?(c "action") str(get(c "action")))
+  doc2 =: if(a ed-input-unbind(doc a k) ed-input-unbind-all(doc k))
+  cond:
+    not(string?(k)): ed-cmd-fail(s c "unbind needs key (and action; without one, every action)")
+    (a && nil?(ed-input-from(doc a))): ed-cmd-fail(s c ed-cmd-no-action(doc a))
+    (doc2 == doc): ed-cmd-fail(s c str(pr-str(k) " is not bound" if(a str(" to " a) "")))
+    else:
+      s =: ed-input-edit(s doc2 str("Unbind " k) nil)
+      s =: if(a ed-input-merge(s hash-map("sel" a)) s)
+      =>: ed-cmd-input-ok(s c if(a hash-map("action" a "keys" ed-input-keys(doc2 a)) hash-map()))
+
+defn ed-cmd-unbind(s c): ed-cmd-with-input(s c ed-cmd-unbind-on)
+
+# An action itself: {"action"} alone makes an empty one; "to" renames it,
+# "repeat" sets its repeat (0 or null for off), "delete" true removes it from
+# the file (a default name goes back to default-actions).
+defn ed-cmd-input-action-on(s c doc):
+  a =: str(get(c "action" ""))
+  from =: ed-input-from(doc a)
+  to =: when(contains?(c "to") clojure::string/trim(str(get(c "to"))))
+  terr =: when((to && (to != a)) ed-input-name-error(doc to))
+  cond:
+    blank?(a): ed-cmd-fail(s c "input-action needs action")
+    (get(c "delete") && (from == "default")): ed-cmd-fail(s c str(a " comes from default-actions, which games always get - unbind its keys instead"))
+    (get(c "delete") && nil?(from)): ed-cmd-fail(s c ed-cmd-no-action(doc a))
+    get(c "delete"):
+      s =: ed-input-edit(s ed-input-delete(doc a) str("Delete " a) nil)
+      =>: ed-cmd-input-ok(s c hash-map("action" a "deleted" true "default" contains?(default-actions a)))
+    not(ed-cmd-repeat-ok?(c)): ed-cmd-fail(s c "repeat is seconds (0 or null for off)")
+    (to && (from != "file")): ed-cmd-fail(s c if(from str(a " comes from default-actions - bind a key to it first, or add a new action") ed-cmd-no-action(doc a)))
+    terr: ed-cmd-fail(s c str("can't rename to " pr-str(to) " - " terr))
+    (nil?(from) && ed-input-name-error(doc a)): ed-cmd-fail(s c ed-input-name-error(doc a))
+    else:
+      doc2 =: if(from doc ed-input-put(doc a vector()))
+      doc2 =: ed-cmd-with-repeat(doc2 c a)
+      b =: to || a
+      doc2 =: if((b != a) ed-input-rename(doc2 a b) doc2)
+      s =: ed-input-merge(ed-input-edit(s doc2 str("Action " a) nil) hash-map("sel" b "wait" nil "name-draft" nil))
+      =>: ed-cmd-input-ok(s c hash-map("action" b "binding" ed-input-action-info(doc2 b)))
+
+defn ed-cmd-input-action(s c): ed-cmd-with-input(s c ed-cmd-input-action-on)
+
+# File settings: {"deadzone" 0.25} (null for the default, 0.2).
+defn ed-cmd-input-set-on(s c doc):
+  dz =: get(c "deadzone")
+  cond:
+    not(contains?(c "deadzone")): ed-cmd-fail(s c "input-set needs deadzone (0 to 1, or null)")
+    not((nil?(dz) || (number?(dz) && (dz >= 0) && (dz <= 1)))): ed-cmd-fail(s c "deadzone is 0 to 1, or null")
+    else: ed-cmd-input-ok(ed-input-edit(s ed-input-deadzone(doc dz) "Deadzone" nil) c hash-map())
+
+defn ed-cmd-input-set(s c): ed-cmd-with-input(s c ed-cmd-input-set-on)
+
+# Write input.yaml; replies once it is written.
+defn ed-cmd-input-save-on(s c doc):
+  ed-cmd-wait: ed-input-save(s) c "input-save" hash-map("path" ED-INPUT-PATH)
+
+defn ed-cmd-input-save(s c): ed-cmd-with-input(s c ed-cmd-input-save-on)
+
+defn ed-cmd-input-revert-on(s c doc): ed-cmd-input-ok(ed-input-revert(s) c hash-map())
+
+defn ed-cmd-input-revert(s c): ed-cmd-with-input(s c ed-cmd-input-revert-on)

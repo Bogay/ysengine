@@ -5,7 +5,8 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game). The engine sends the next command only after
+# prefab-from, create-game, anim-save, input-save). The engine sends the
+# next command only after
 # the reply.
 #
 # The commands call the same functions the panels and the view do (ed-add,
@@ -680,6 +681,13 @@ ED-CMDS =::
   anim-revert:: vector(ed-cmd-anim-revert nil)
   anim-rename:: vector(ed-cmd-anim-rename nil)
   anim-scrub:: vector(ed-cmd-anim-scrub nil)
+  input-get:: vector(ed-cmd-input-get nil)
+  bind:: vector(ed-cmd-bind nil)
+  unbind:: vector(ed-cmd-unbind nil)
+  input-action:: vector(ed-cmd-input-action nil)
+  input-set:: vector(ed-cmd-input-set nil)
+  input-save:: vector(ed-cmd-input-save nil)
+  input-revert:: vector(ed-cmd-input-revert nil)
   undo:: vector(ed-cmd-undo nil)
   redo:: vector(ed-cmd-redo nil)
   save:: vector(ed-cmd-save "scene")

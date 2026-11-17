@@ -38,8 +38,8 @@ defn ed-toolbar(ui s r):
   ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play"))
   ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
   # Undo and Redo also take back timeline edits (45-timeline.ys).
-  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s))})
-  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s))})
+  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s))})
+  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s))})
   # The grid: shown, and moves snap to it, while on; its cell size.
   ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
   ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")

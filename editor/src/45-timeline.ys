@@ -136,9 +136,10 @@ defn ed-shown(s):
 # The host-restart options that show the scene being edited.
 defn ed-host-opts(s):
   sh =: ed-shown(s)
+  # The Input tool's input.yaml as edited, too (56-input.ys).
   if sh.0:
-    then: hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2)
-    else: hash-map("animations" sh.1 "tilesets" sh.2)
+    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
+    else: merge(hash-map("animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
 
 # ---- the panel's place: a strip across the bottom of the view
 

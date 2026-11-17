@@ -83,6 +83,10 @@ actions:
   fire:  {keys: [x, mouse-left, pad-rt], repeat: 0.15}   # held: pressed again every 0.15 s
 ```
 
+The scene editor's **Input** tool edits this file (press a key to bind it), and
+so do its `bind` / `unbind` / `input-*` commands for agents: see
+[the editor](../editor.md#input).
+
 An action is a list of key names, or a map with `keys` and `repeat` (seconds).
 A `touch:` section places on-screen touch controls; see
 [Touch controls](#touch-controls).
