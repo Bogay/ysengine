@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ys.wasm.gz, src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
+# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ysc (web/ysc/pkg), ys.wasm.gz, src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 set -euo pipefail
@@ -9,10 +9,12 @@ cd "$(dirname "$0")/.."
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,codecache.js,gpu.js,ys.js,ys-worker.js,wasi.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,yaml-out.js,codecache.js,gpu.js,ys.js,ysc.js,ys-worker.js,wasi.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
+# The engine's own YS runtime (web/ysc.js; ?runtime=ysc picks it).
+mkdir -p "$out/ysc/pkg" && cp web/ysc/pkg/* "$out/ysc/pkg/"
 # Hosts that only serve web types get the gzipped bytes under a .wasm name;
 # the worker checks for the gzip header either way.
 cp web/ys.wasm.gz "$out/ys-gz.wasm"

@@ -8,11 +8,18 @@ scripts/build-web.sh          # all three below, installing the wasm tools when 
 scripts/get-ys-wasm.sh        # fetches ys.wasm (YAMLScript 0.3.7, WASI build) as web/ys.wasm.gz
 scripts/build-web-render.sh   # optional: the wgpu renderer, for shaders (see Rendering)
 scripts/build-web-physics.sh  # needed by games that use physics (tumble, dominoes)
+scripts/build-web-ysc.sh      # the engine's own YS runtime (web/ysc), for ?runtime=ysc
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
 # http://localhost:8000/web/edit.html#tumble is the scene editor (docs/editor.md)
 ```
+
+Add `?runtime=ysc` to any page (`play.html?runtime=ysc#pong`, `edit.html?runtime=ysc#maze`)
+to run it on ysc, the engine's own YS runtime (`web/ysc.js`), instead of ys.wasm: the
+prelude loads in under half a second instead of 20-30 s, ticks take a fraction of a
+millisecond, and it runs on the page with no worker. A `<meta name="ysweb-runtime"
+content="ysc">` does the same for a page. ys.wasm is still the default.
 
 Chrome and Edge 137+ need nothing special. Other browsers need the page served
 with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).

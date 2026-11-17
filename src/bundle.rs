@@ -28,6 +28,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("audio.js", include_str!("../web/audio.js")),
     ("gpu.js", include_str!("../web/gpu.js")),
     ("ys.js", include_str!("../web/ys.js")),
+    ("ysc.js", include_str!("../web/ysc.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
     ("net.js", include_str!("../web/net.js")),
@@ -184,6 +185,18 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
             }
         }
         None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
+    }
+
+    // The engine's own YS runtime (scripts/build-web-ysc.sh), when it is
+    // built: `?runtime=ysc` on the page runs the game on it.
+    match find_ysc_pkg() {
+        Some(pkg) => {
+            for f in ["gay_ysc_web.js", "gay_ysc_web_bg.wasm"] {
+                let p = pkg.join(f);
+                sink.file(&format!("ysc/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
+            }
+        }
+        None => eprintln!("note: web/ysc/pkg is not built (scripts/build-web.sh), so the export runs on ys.wasm only"),
     }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
@@ -358,6 +371,10 @@ fn find_render_pkg() -> Option<PathBuf> {
 }
 
 /// web/physics/pkg (the built physics) in one of the [`search_dirs`].
+fn find_ysc_pkg() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/ysc/pkg")).find(|p| p.join("gay_ysc_web_bg.wasm").is_file())
+}
+
 fn find_physics_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/physics/pkg")).find(|p| p.join("gay_physics_web_bg.wasm").is_file())
 }

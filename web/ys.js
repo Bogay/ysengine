@@ -1,7 +1,27 @@
 // Page-side handle to the YS runtime running in ys-worker.js.
 // eval(source) resolves to {data} or {error}, like libys's load_ys_to_json.
 
+import { Ysc } from './ysc.js';
+
 const BUF = 16 << 20;
+
+/**
+ * Which YS runtime a page uses: `?runtime=ysc|libys` in its URL, else its
+ * `<meta name="ysweb-runtime">`, else libys (ys.wasm) for now. `ysc` is the
+ * engine's own runtime (web/ysc.js); the desktop's `--runtime` is the same
+ * choice.
+ */
+export function runtimeName(doc = globalThis.document) {
+  const q = new URLSearchParams(globalThis.location?.search ?? '').get('runtime');
+  const m = doc?.querySelector?.('meta[name="ysweb-runtime"]')?.content;
+  return q === 'ysc' || q === 'libys' ? q : m === 'ysc' ? 'ysc' : 'libys';
+}
+
+/** A new runtime instance: `runtime` 'ysc' or 'libys' (default: runtimeName()).
+ *  `wasmUrl` is ys.wasm.gz's URL for libys, the ysc module's for ysc. */
+export function openYs({ wasmUrl, runtime = runtimeName() } = {}) {
+  return runtime === 'ysc' ? new Ysc(wasmUrl) : new Ys(wasmUrl);
+}
 
 /** How the worker can block on stdin: JSPI, else SharedArrayBuffer. */
 export function runtimeMode() {
@@ -12,6 +32,7 @@ export function runtimeMode() {
 
 export class Ys {
   constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
+    this.kind = 'libys';
     this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) loads the same
     this.mode = runtimeMode();
     if (!this.mode) {
