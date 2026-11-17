@@ -235,18 +235,19 @@ defn ed-tile-values(layer):
   =>: mapv(fn([row] mapv(fn([k] get(legend k k)) row)) ed-tile-rows(layer))
 
 # What blocks and what costs on layer, from its tileset (tilesets is
-# {name tileset}): {"solid" set-of-values "cost" {value cost}}, values as text
-# (a tileset's tiles are named by region name).
+# {name tileset}): {"solid" [value ...] "cost" {value cost}}, values as text
+# (a tileset's tiles are named by region name). Plain lists and maps only:
+# these end up in the editor's state, which goes out as JSON (no sets).
 defn ed-tile-path-rules(layer tilesets):
   tiles =: get(get(tilesets get(layer "tileset")) "tiles" {})
   tiles =: if(map?(tiles) filter(\(map?(val(_))) tiles) [])
-  solid =: set(map(\(str(key(_))) filter(\(get(val(_) "solid")) tiles)))
+  solid =: vec(sort(map(\(str(key(_))) filter(\(get(val(_) "solid")) tiles))))
   cost =: into({} keep(fn([kv] when(number?(get(val(kv) "cost")) vector(str(key(kv)) get(val(kv) "cost")))) tiles))
   =>: hash-map("solid" solid "cost" cost)
 
-# The Solid field's text ("wall, water") as a set of values, and back.
+# The Solid field's text ("wall, water") as a sorted list of values, and back.
 defn ed-tile-solid-set(text):
-  set: remove(blank? map(clojure::string/trim clojure::string/split(str(text) /,/)))
+  vec: sort(distinct(remove(blank? map(clojure::string/trim clojure::string/split(str(text) /,/)))))
 
 defn ed-tile-solid-text(solid): clojure::string/join(", " sort(map(str solid)))
 
@@ -261,12 +262,12 @@ defn ed-tile-step-cost(grid costs ab):
   =>: if(((a.0 != b.0) && (a.1 != b.1)) (k * clojure::math/sqrt(2)) k)
 
 # The cheapest path on layer from cell `from` to cell `to`. opts: "solid"
-# (a set of values, as text, that block), "cost" ({value-text cost}, others
+# (a list of values, as text, that block), "cost" ({value-text cost}, others
 # cost 1) and "diagonal". Returns {"found" bool "cells" [[cx cy] ...]
 # "steps" n "cost" total}, and "why" when there is no path.
 defn ed-tile-path(layer from to opts):
   grid =: ed-tile-values(layer)
-  solid =: get(opts "solid" set([]))
+  solid =: set(get(opts "solid" []))
   costs =: get(opts "cost" {})
   open? =: fn([c] not(contains?(solid str(tile-at(grid c.0 c.1)))))
   why =:
