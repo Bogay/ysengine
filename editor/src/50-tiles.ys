@@ -362,7 +362,7 @@ defn ed-tiles-panel(ui s r):
   x =: b.0
   w =: b.2
   y =: \(b.1 + (_ * ROWH))
-  names =: if(s.hist mapv(\(get(second(_) "tilemap")) ed-tile-layers(ed-doc(s))) [])
+  names =: if(s.hist mapv(\(ed-tiles-layer-name(second(_))) ed-tile-layers(ed-doc(s))) [])
   ui =:
     if seq(names):
       then: ui-dropdown(ui "tiles-layer" [x y(0) (w - 88) 28] names min(get(st "layer" 0) (count(names) - 1)))
@@ -371,6 +371,11 @@ defn ed-tiles-panel(ui s r):
   if cur:
     then: ed-tiles-layer-panel(ui s cur.1 b)
     else: ui
+
+# A layer as the layer picker lists it: its name, marked when hidden.
+defn ed-tiles-layer-name(layer):
+  n =: str(get(layer "tilemap"))
+  if get(layer "hidden"): str(n " (hidden)") n
 
 defn ed-tiles-layer-panel(ui s layer b):
   st =: ed-tiles-st(s)
@@ -666,7 +671,22 @@ defn ed-tiles-overlay(s r):
       box =: if(cell ed-tiles-outline(cell "#ffd23d" 2) [])
       fill =: if((from && hover) ed-tiles-outline(ed-tiles-screen-rect(s r layer from hover) if(v "#5fd3ff" "#ff6b8a") 2) [])
       path =: ed-tiles-path-view(s r layer)
-      =>: vector(hash-map("group" vec(concat(ed-tiles-grid-lines(s r layer) path brush box fill)) "clip" r))
+      hidden =: ed-tiles-hidden-view(s r look)
+      =>: vector(hash-map("group" vec(concat(hidden ed-tiles-grid-lines(s r layer) path brush box fill)) "clip" r))
+    else: vector()
+
+# A layer with "hidden": true draws nothing in the game (scene-draw), so
+# while it is the Tiles tool's layer it is drawn here, dimmed, over the view.
+defn ed-tiles-hidden-view(s r look):
+  ts =: get(look "ed-ts")
+  tsets =: if(ts hash-map(str(get(look "tileset")) ts) {})
+  layer =: dissoc(look "ed-ts" "draw")
+  built =: when(get(look "hidden") try(first(scene-tilemaps(hash-map("layers" vector(layer) "tilesets" tsets))) catch(Exception e nil)))
+  cmd =: built && get(built "draw")
+  if (cmd && get(cmd "sheet")):
+    then:
+      rc =: ed-tiles-screen-rect(s r look [0 0] [0 0])
+      =>: vector(merge(cmd hash-map("x" rc.0 "y" rc.1 "size" vector(rc.2 rc.3) "sheet" host-asset(GAME get(cmd "sheet")) "color" "#ffffff99")))
     else: vector()
 
 # The path preview: a line through the path's cell centres with a dot on

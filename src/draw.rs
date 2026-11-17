@@ -12,7 +12,9 @@
 //!    fit: true}     keep the image's shape inside w x h, centred in that box
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
 //!    size: [w h], x, y, color}     cells: sheet index, region name,
-//!                                   [col row] in sheet tiles, or nil
+//!                                   [col row] in sheet tiles, or nil;
+//!                                   [col row flip] and {region: name, flip}
+//!                                   flip a cell (1 X, 2 Y, 3 both)
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
 //!     draws its commands moved by (x, y), scaled by `scale` (a number or
 //!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
@@ -672,7 +674,9 @@ impl<'a> Builder<'a> {
     /// A grid of tiles from one sheet, drawn as quads into a single batch.
     /// A cell is an index into the sheet (read in rows of `tile`-sized
     /// cells, left to right, top to bottom), the name of an atlas region,
-    /// or nil / a negative number / "" for an empty cell.
+    /// or nil / a negative number / "" for an empty cell. `[col row flip]`
+    /// and `{region: name, flip: n}` mirror the cell: bit 1 in X, bit 2 in Y
+    /// (LDtk's `f` bits).
     fn tilemap(&mut self, cmd: &Value, grid: &Value, color: [f32; 4]) -> Result<(), String> {
         let Value::Array(rows) = grid else { return Err("tilemap needs a list of rows".into()) };
         let Some(name) = cmd.get("sheet").and_then(Value::as_str) else {
@@ -704,6 +708,7 @@ impl<'a> Builder<'a> {
                 continue;
             };
             for (c, cell) in row.iter().enumerate() {
+                let mut flip = 0;
                 let src = match cell {
                     Value::Null => None,
                     Value::String(s) if s.is_empty() => None,
@@ -724,11 +729,31 @@ impl<'a> Builder<'a> {
                             None
                         }
                     },
-                    Value::Array(cr) if cr.len() == 2 => match (cr[0].as_f64(), cr[1].as_f64(), tile) {
-                        (Some(c), Some(r), Some([tw, th])) => Some([c.floor() as f32 * tw, r.floor() as f32 * th, tw, th]),
+                    Value::Array(cr) if cr.len() == 2 || cr.len() == 3 => match (cr[0].as_f64(), cr[1].as_f64(), tile) {
+                        (Some(c), Some(r), Some([tw, th])) if cr.len() == 2 || cr[2].is_u64() => {
+                            flip = cr.get(2).and_then(Value::as_u64).unwrap_or(0);
+                            Some([c.floor() as f32 * tw, r.floor() as f32 * th, tw, th])
+                        }
                         (Some(_), Some(_), None) => {
                             problem = problem.and(Err("tilemap: [col row] cells need tile: [w h]".into()));
                             None
+                        }
+                        _ => {
+                            problem = problem.and(Err(format!("tilemap: bad cell {cell}")));
+                            None
+                        }
+                    },
+                    Value::Object(m) => match (m.get("region").and_then(Value::as_str), m.get("flip").map(Value::as_u64)) {
+                        (Some(""), _) => None,
+                        (Some(s), None | Some(Some(_))) => {
+                            flip = m.get("flip").and_then(Value::as_u64).unwrap_or(0);
+                            match self.textures.region(&sheet, s) {
+                                Ok(reg) => Some(reg.rect),
+                                Err(e) => {
+                                    problem = problem.and(Err(format!("tilemap {name}: {e}")));
+                                    None
+                                }
+                            }
                         }
                         _ => {
                             problem = problem.and(Err(format!("tilemap: bad cell {cell}")));
@@ -742,7 +767,13 @@ impl<'a> Builder<'a> {
                 };
                 let Some([rx, ry, rw, rh]) = src else { continue };
                 let (x, y) = (x0 + c as f32 * cw, y0 + r as f32 * ch);
-                let (u0, v0, u1, v1) = (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
+                let (mut u0, mut v0, mut u1, mut v1) = (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
+                if flip & 1 != 0 {
+                    (u0, u1) = (u1, u0);
+                }
+                if flip & 2 != 0 {
+                    (v0, v1) = (v1, v0);
+                }
                 self.quad(
                     tex,
                     [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]],
@@ -1659,6 +1690,35 @@ mod tests {
         assert_eq!((v[6].pos, v[6].uv), ([16.0, 0.0], [0.75, 0.0]));
         assert!(b.command(&json!({"tilemap": [[[1, 1]]], "sheet": "hero", "size": 16})).is_err());
         assert!(b.command(&json!({"tilemap": [[[1, "x"]]], "sheet": "hero", "tile": 16})).is_err());
+    }
+
+    #[test]
+    fn tilemap_cells_flip() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        // [col row flip]: 0 none, 1 X, 2 Y, 3 both. Tile [1 1] spans u 0.25..0.5, v 0.5..1.
+        b.command(&json!({"tilemap": [[[1, 1, 0], [1, 1, 1], [1, 1, 2], [1, 1, 3]]], "sheet": "hero", "tile": 16, "x": 0, "y": 0}))
+            .unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 4 * 6);
+        // Each quad's first and third corners (top-left, bottom-right).
+        let uv = |q: usize| (v[q * 6].uv, v[q * 6 + 2].uv);
+        assert_eq!(uv(0), ([0.25, 0.5], [0.5, 1.0]));
+        assert_eq!(uv(1), ([0.5, 0.5], [0.25, 1.0]));
+        assert_eq!(uv(2), ([0.25, 1.0], [0.5, 0.5]));
+        assert_eq!(uv(3), ([0.5, 1.0], [0.25, 0.5]));
+        assert_eq!(v[6].pos, [16.0, 0.0]);
+        // {region, flip}: the region's rect, mirrored; without flip it matches the name cell.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"tilemap": [["run-1", {"region": "run-1"}, {"region": "run-1", "flip": 1}, {"region": ""}]], "sheet": "hero", "tile": 16, "x": 0, "y": 0}))
+            .unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 3 * 6);
+        assert_eq!((v[0].uv, v[2].uv), (v[6].uv, v[8].uv));
+        assert_eq!((v[12].uv, v[14].uv), ([v[2].uv[0], v[0].uv[1]], [v[0].uv[0], v[2].uv[1]]));
+        assert!(b.command(&json!({"tilemap": [[[1, 1, "x"]]], "sheet": "hero", "tile": 16})).is_err());
+        assert!(b.command(&json!({"tilemap": [[{"flip": 1}]], "sheet": "hero", "tile": 16})).is_err());
+        assert!(b.command(&json!({"tilemap": [[{"region": "run-1", "flip": "x"}]], "sheet": "hero", "tile": 16})).is_err());
     }
 
     #[test]

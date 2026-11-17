@@ -1656,7 +1656,8 @@ export class Game {
 
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
   // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
-  // nil / negative / "" for none.
+  // nil / negative / "" for none. [col row flip] and {region, flip} mirror
+  // the cell: bit 1 in X, bit 2 in Y.
   tilemap(cmd) {
     const { ctx } = this;
     const img = this.sprite(cmd.sheet);
@@ -1667,21 +1668,38 @@ export class Game {
     if (!cell) return;
     const [cw, ch] = cell;
     const cols = tile ? Math.max(1, Math.floor(img.naturalWidth / tile[0])) : 1;
-    const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some((c) => typeof c === 'string' && c))
-      ? this.atlas(cmd.sheet) : null;
+    const named = (c) => (typeof c === 'string' && c) || (c && typeof c === 'object' && !Array.isArray(c) && c.region);
+    const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
     const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
     ctx.imageSmoothingEnabled = false;
     cmd.tilemap.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {
         let src = null;
+        let flip = 0;
         if (typeof cell === 'number' && cell >= 0 && tile) {
           const i = Math.trunc(cell);
           src = [(i % cols) * tile[0], Math.floor(i / cols) * tile[1], tile[0], tile[1]];
-        } else if (Array.isArray(cell) && cell.length === 2 && tile) {
+        } else if (Array.isArray(cell) && (cell.length === 2 || cell.length === 3) && tile) {
           src = [Math.floor(cell[0]) * tile[0], Math.floor(cell[1]) * tile[1], tile[0], tile[1]];
+          flip = cell[2] ?? 0;
         } else if (typeof cell === 'string' && cell) src = atlas?.get(cell)?.rect;
-        if (src) ctx.drawImage(img, ...src, x0 + c * cw, y0 + r * ch, cw, ch);
+        else if (named(cell)) {
+          src = atlas?.get(cell.region)?.rect;
+          flip = cell.flip ?? 0;
+        }
+        if (!src) return;
+        const [x, y] = [x0 + c * cw, y0 + r * ch];
+        if (!(flip & 3)) {
+          ctx.drawImage(img, ...src, x, y, cw, ch);
+          return;
+        }
+        const [fx, fy] = [flip & 1 ? -1 : 1, flip & 2 ? -1 : 1];
+        ctx.save();
+        ctx.translate(x + cw / 2, y + ch / 2);
+        ctx.scale(fx, fy);
+        ctx.drawImage(img, ...src, -cw / 2, -ch / 2, cw, ch);
+        ctx.restore();
       });
     });
   }

@@ -210,7 +210,10 @@ right panel becomes the tile panel:
   with the current one's sheet, cell size and `x`/`y` (or the first sheet in
   `assets/` and 16 px cells when the scene has none), on top of the others.
   It has enough cells to cover the scene: its `size`, else the game's window
-  (`width` x `height` in `config`).
+  (`width` x `height` in `config`). A layer with `hidden: true` (see
+  [layer order and hidden layers](prelude/scene.md#layer-order-and-hidden-layers))
+  is listed as "name (hidden)": the game doesn't draw it, so while it is the
+  selected layer the view shows it dimmed over the game.
 - **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
   cells under the mouse (a stroke is one undo step); with Rect on, drag a
   rectangle and let go to fill it. Painting past an edge grows the grid to
