@@ -15,6 +15,8 @@
 #   30-panels  toolbar, lists, inspector, status bar
 #   35-live    the inspector while playing: the selected entity, live
 #   40-view    the viewport: camera, select, drag, markers
+#   41-camera  the scene's camera: its overlay, the inspector's Scene
+#              section, Preview camera
 #   42-select  several selected, copy and paste, arrow-key nudge, the grid
 #   45-timeline the Timeline panel along the bottom: timeline clips
 #              (animations/), scrub, play, keys, record
@@ -69,6 +71,7 @@ defn init(env):
     game-config: {}
     tool: select
     tools: {}
+    cam-overlay: true
   # Without env.edit this editor is not running under `gay-engine edit`:
   # it is hosted by another editor (editing editor/ itself) or run as a
   # plain game, so it has no folder and no game of its own; it shows its
@@ -131,7 +134,10 @@ defn ed-inspector-edits(s ui):
   id =: s.sel
   doc =: ed-doc(s)
   e =: id && doc && ed-entity(s.scene doc id)
-  if e: ed-field-edits(s ui id doc) s
+  cond:
+    e: ed-field-edits(s ui id doc)
+    (doc && nil?(id)): ed-scene-edits(s ui)
+    else: s
 
 defn ed-field-edits(s ui id doc):
   sc =: s.scene
@@ -236,6 +242,7 @@ defn ed-commands(s ui in lay):
       (redo? && s.hist): assoc(s "hist" undo-redo(s.hist))
       else: s
   s =: if(ui-changed?(ui "snap") assoc(s "snap" ui-value(ui "snap" false)) s)
+  s =: if(ui-changed?(ui "cam-overlay") assoc(s "cam-overlay" ui-value(ui "cam-overlay" true)) s)
   s =: if(ui-changed?(ui "grid-size") assoc(s "grid" max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
   s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)
   s =: if(ui-changed?(ui "tool") ed-pick-tool(s ui-value(ui "tool" 0)) s)
@@ -274,7 +281,7 @@ defn ed-commands(s ui in lay):
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts]
+ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -303,7 +310,7 @@ defn update(s in):
   in0 =: ed-input-doc(s)
   pf0 =: get(s "prefabs" {})
   s =: ed-input-answers(t.0 in)
-  s =: ed-live-take(ed-on-pick(ed-assets-follow-disk(s pf0) in) in)
+  s =: ed-gcam-take(ed-live-take(ed-on-pick(ed-assets-follow-disk(s pf0) in) in) in)
   q =: ed-close-input(s in)
   s =: q.0
   lay =: ed-lay(s)
@@ -338,7 +345,11 @@ defn update(s in):
   s =: live.0
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
-  apply fx: s vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  # Ask the game for its camera once these effects have restarted it
+  # (41-camera.ys).
+  g =: ed-gcam-poll(s in out)
+  apply fx: g.0 vec(concat(out g.1))
 
 # ---- unsaved work and closing the window
 
@@ -443,6 +454,7 @@ defn view(s):
       vector(hash-map("rect" r "color" "#06070a"))
       if(get(s "no-game") [] vector(ed-viewport(s r)))
       if(ed-tool-call(s "markers?" [s] true) ed-markers(s r) [])
+      if(ed-cam-overlay-on?(s) ed-cam-overlay(s r) [])
       if((s.mode == "play") [] ed-tool-call(s "overlay" [s r] []))
       ed-no-game-backdrop(s r)
       ui-view(s.ui)

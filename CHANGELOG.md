@@ -15,6 +15,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in the view gets the edited file before it is saved. New `--cmd` commands `input-get`,
   `bind`, `unbind`, `input-action`, `input-set`, `input-save` and `input-revert` do the same
   for agents. The editor also watches `input.yaml` for outside changes.
+- **Scene camera in the editor:** with nothing selected the inspector shows a Scene
+  section (the scene's `size` and its `camera:` fields, Add / Remove camera, Preview
+  camera), **Camera** in the toolbar draws the camera's start view, drag zone and limits
+  over the view, C previews the game camera's view, and `--cmd` gains `scene-set`
+  (scene-level twin of `set`) and `preview-camera`. While editing, a game drawn through
+  its scene camera now lines up with the editor's markers and tools (they missed when
+  the camera wasn't at the origin).
 - **Editor terrain brush:** for a tilemap layer with a `tileset`, the Tiles tool shows a
   Terrains row (one swatch per terrain) above the palette; painting a terrain writes its
   name, and the view shows the cell and its neighbours with their resolved edge and
@@ -22,7 +29,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   New `edit --cmd` commands: `tileset-get` (with `layer`, the cells as drawn),
   `tileset-set` (a draft the view draws with at once), `tileset-save`, `tileset-revert`,
   and `tool` (pick a tool, so a shot shows its panel).
-
 - **Faster loading:** the compiled prelude is cached, so a game starts in about 0.3 s
   instead of 3 s on the desktop, and the browser loads it in about 3 to 5 s instead of
   about 19 s (see docs/performance.md). The editor's code is cached too. The cache lives
