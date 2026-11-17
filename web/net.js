@@ -89,14 +89,15 @@ export function playerInput(input) {
 export const NEUTRAL = Object.freeze(canon({
   keys: {}, pressed: {}, released: {}, repeated: {},
   mouse: { x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0 },
-  text: '', pads: [],
+  text: '', pads: [], touches: [],
 }));
 
 /** What a turn-based game updates on, in one player's input. */
 export function hasEdge(p) {
   const some = (m) => m && Object.keys(m).length > 0;
   return some(p?.pressed) || some(p?.repeated) || !!p?.text ||
-    (p?.pads ?? []).some((pad) => some(pad.pressed));
+    (p?.pads ?? []).some((pad) => some(pad.pressed)) ||
+    (p?.touches ?? []).some((t) => t.pressed === true || t.released === true);
 }
 
 /** The desync check (src/net.rs DesyncCheck): every HASH_EVERY network

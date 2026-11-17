@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Touch input:** `input.touches` lists the fingers on the screen as
+  `{"id" "x" "y" "pressed" "released"}` in canvas pixels, on desktop touch screens
+  (winit) and in the browser (pointer events; the canvas no longer scrolls or zooms
+  the page on touch). The first finger also drives the mouse on the desktop. Touches
+  are recorded and replayed, wake turn-based games, and reach hosted games over their
+  canvas. Hand-written input files get `touches: []` filled in.
 - **Camera module (`73-camera.ys`):** `camera-step(cam target w h dt)` follows a target
   with a dead zone (`drag`), smoothing, `limits` (a small level is centred), a trauma
   shake with rotation (`camera-shake`) and pixel `snap`, on the same camera map

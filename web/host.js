@@ -114,6 +114,11 @@ export function routed(input, place) {
     }
   }
   out.mouse = mouse;
+  // Fingers on its canvas, in its coordinates (one that slides off is gone).
+  out.touches = (input.touches ?? []).filter((t) => placementContains(place, [t.x, t.y])).map((t) => {
+    const [x, y] = toGame(place, [t.x, t.y]);
+    return { ...t, x, y };
+  });
   return out;
 }
 
@@ -126,6 +131,7 @@ export function withoutEdges(input) {
     for (const k of ['pressed', 'released']) if (k in i.mouse) i.mouse[k] = false;
     for (const k of ['wheel', 'wheel-x', 'clicks']) if (k in i.mouse) i.mouse[k] = 0;
   }
+  if (Array.isArray(i.touches)) i.touches = i.touches.filter((t) => t.released !== true).map((t) => ({ ...t, pressed: false }));
   return i;
 }
 
@@ -145,12 +151,25 @@ export function gather(old, input) {
     for (const k of ['wheel', 'wheel-x']) if (om[k]) m[k] = om[k] + (m[k] ?? 0);
     if ((om.clicks ?? 0) > (m.clicks ?? 0)) m.clicks = om.clicks;
   }
+  // Touches keep their presses and releases; one that ended in between
+  // shows once, released.
+  if (Array.isArray(old.touches)) {
+    const now = [...(out.touches ?? [])];
+    for (const t of old.touches) {
+      const n = now.find((n) => n.id === t.id);
+      if (n) {
+        for (const k of ['pressed', 'released']) if (t[k] === true) n[k] = true;
+      } else now.push({ ...t, released: true });
+    }
+    out.touches = now.sort((a, b) => a.id - b.id);
+  }
   return out;
 }
 
 export function hasEdge(input) {
   const nonempty = (k) => input[k] && typeof input[k] === 'object' && Object.keys(input[k]).length > 0;
-  return nonempty('pressed') || nonempty('repeated') || (typeof input.text === 'string' && input.text !== '');
+  return nonempty('pressed') || nonempty('repeated') || (typeof input.text === 'string' && input.text !== '') ||
+    (input.touches ?? []).some((t) => t.pressed === true || t.released === true);
 }
 
 /** main.rs fill_input: give a partial input the shape of a live one. */
@@ -164,6 +183,7 @@ export function fillInput(input, dt, tick) {
   }
   input.text ??= '';
   input.pads ??= [];
+  input.touches ??= [];
   return input;
 }
 
