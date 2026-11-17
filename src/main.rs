@@ -55,7 +55,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -485,6 +485,16 @@ impl App {
             Some(s) if self.game.config.resizable => s,
             _ => (self.game.config.width, self.game.config.height),
         }
+    }
+
+    /// A window position (physical pixels) in logical canvas coordinates,
+    /// for the mouse and touches.
+    fn to_canvas(&self, p: winit::dpi::PhysicalPosition<f64>) -> Option<(f32, f32)> {
+        let w = self.win.as_ref()?;
+        let logical = self.logical();
+        let size = (w.surface_config.width, w.surface_config.height);
+        let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+        Some(((p.x as f32 - vx) / vw * logical.0 as f32, (p.y as f32 - vy) / vh * logical.1 as f32))
     }
 
     /// Recompute the window's logical size (resizable games), so the next
@@ -1119,14 +1129,19 @@ impl App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some(w) = &self.win {
-                    let logical = self.logical();
-                    let size = (w.surface_config.width, w.surface_config.height);
-                    let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
-                    self.input.move_mouse(
-                        (position.x as f32 - vx) / vw * logical.0 as f32,
-                        (position.y as f32 - vy) / vh * logical.1 as f32,
-                    );
+                if let Some((x, y)) = self.to_canvas(position) {
+                    self.input.move_mouse(x, y);
+                }
+            }
+            WindowEvent::Touch(t) => {
+                let phase = match t.phase {
+                    TouchPhase::Started if self.dev.paused => None,
+                    TouchPhase::Started => Some("start"),
+                    TouchPhase::Moved => Some("move"),
+                    TouchPhase::Ended | TouchPhase::Cancelled => Some("end"),
+                };
+                if let (Some(phase), Some((x, y))) = (phase, self.to_canvas(t.location)) {
+                    self.input.touch(t.id, phase, x, y, Instant::now());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
@@ -1559,7 +1574,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
 }
 
 /// Fill in what a recorded or hand-written input leaves out (`dt`, the key
-/// sets, every mouse field, `text`, `pads`), so it has the shape of a live
+/// sets, every mouse field, `text`, `pads`, `touches`), so it has the shape of a live
 /// run's input. `tick` is always set to the game's.
 pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
     if let Value::Object(m) = input {
@@ -1580,6 +1595,7 @@ pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
         }
         m.entry("text").or_insert(json!(""));
         m.entry("pads").or_insert(json!([]));
+        m.entry("touches").or_insert(json!([]));
     }
 }
 

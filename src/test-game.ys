@@ -13,7 +13,8 @@ defn test-key-set(ks):
     else: zipmap(ks repeat(true))
 
 # One tick of input. opts may give "keys", "pressed", "released" and
-# "repeated" as lists of key names, "dt", "tick", "mouse", "text" and "pads".
+# "repeated" as lists of key names, "dt", "tick", "mouse", "text", "pads" and
+# "touches" (a list of {"id" "x" "y" "pressed" "released"}; missing flags are false).
 # Pressed keys also count as held.
 #   test-input({"pressed" ["left"]})
 defn test-input(opts):
@@ -29,6 +30,7 @@ defn test-input(opts):
     mouse:: merge({"x" 0 "y" 0 "down" false "pressed" false "released" false "wheel" 0 "wheel-x" 0 "clicks" 0} get(o "mouse"))
     text:: get(o "text" "")
     pads:: get(o "pads" [])
+    touches:: mapv(fn([t] merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} t)) get(o "touches" []))
 
 # update(state input) split into [new-state effects].
 defn test-update(s in): engine-split(update(s test-input(in)))

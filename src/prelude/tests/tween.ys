@@ -1,0 +1,134 @@
+# Tests for 74-tween.ys.
+
+defn tw-t-steps(s dts):
+  reduce: fn([s dt] first(tweens-step(s dt))) s dts
+
+# [s events] after stepping by each of dts, with the events of every step.
+defn tw-t-run(s dts):
+  reduce: tw-t-run-one vector(s []) dts
+
+defn tw-t-run-one(acc dt):
+  r =: tweens-step(acc.0 dt)
+  vector: r.0 vec(concat(acc.1 r.1))
+
+defn tw-t-names(evs): mapv(\(get(_ "name")) evs)
+
+tw-t-s0 =: hash-map("entities" hash-map("door" hash-map("id" "door" "pos" [0 0]) "coin" hash-map("id" "coin" "pos" [10 10] "look" hash-map("color" "#ff0000")) "box" hash-map("id" "box" "pos" [0 0] "body" hash-map("type" "dynamic"))) "hud" hash-map("alpha" 1 "scale" 1))
+
+# one-liners
+tw-t-door =: tween-to(tw-t-s0 "door" "pos" [100 0] 1)
+tw-t-half =: first(tweens-step(tw-t-door 0.5))
+tw-t-end =: tweens-step(tw-t-half 0.5)
+tw-t-eased =: first(tweens-step(tween-to(tw-t-s0 "door" "pos" [100 0] 1 "in-quad") 0.5))
+tw-t-hud =: tw-t-steps(tween-to(tw-t-s0 ["hud"] "alpha" 0 2) [1])
+tw-t-hud2 =: tw-t-steps(tween-to(tw-t-s0 ["hud" "alpha"] nil 0 2) [1])
+tw-t-col =: tw-t-steps(tween-to(tw-t-s0 "coin" "look.color" "#0000ff" 1) [0.5])
+tw-t-rot =: tw-t-steps(tween-to(tw-t-s0 "door" "rot" 90 1) [0.25])
+tw-t-by =: tw-t-steps(tween-to(tw-t-s0 "coin" "pos" [0 -20] 1 {"by" true}) [1])
+tw-t-delay =: tw-t-steps(tween-to(tw-t-s0 "door" "pos" [100 0] 1 {"delay" 0.5}) [0.25 0.5])
+tw-t-speed =: tw-t-steps(tween-to(tw-t-s0 "door" "pos" [100 0] 1 {"speed" 2}) [0.25])
+tw-t-zero =: tweens-step(tween-to(tw-t-s0 "door" "pos" [7 7] 0) 0)
+
+# seq / par / delay / call timing
+tw-t-par =: tween-par(tween-prop("door" "pos" [100 100] 1) tween-prop(["hud"] "scale" 3 0.5))
+tw-t-seq =: tween-seq(tween-prop("door" "pos" [100 0] 1) tween-delay(0.5) tween-call("half") tw-t-par)
+tw-t-sq =: tween-run(tw-t-s0 "walk" tw-t-seq)
+tw-t-sq1 =: tw-t-run(tw-t-sq [1.2])
+tw-t-sq2 =: tw-t-run(tw-t-sq1.0 [0.35])
+tw-t-sq3 =: tw-t-run(tw-t-sq2.0 [0.25])
+tw-t-sq4 =: tw-t-run(tw-t-sq3.0 [1])
+tw-t-big =: tw-t-run(tw-t-sq [10])
+
+# loops and yoyo
+tw-t-yo =: tween-run(tw-t-s0 "bob" tween-seq(tween-call("top") tween-prop(["hud"] "alpha" 0 1)) {"loops" 2 "yoyo" true})
+tw-t-yo1 =: tw-t-run(tw-t-yo [0.25])
+tw-t-yo2 =: tw-t-run(tw-t-yo1.0 [1])
+tw-t-yo3 =: tw-t-run(tw-t-yo2.0 [1])
+tw-t-loop =: tween-run(tw-t-s0 "spin" tween-prop("door" "rot" 10 1) {"loops" -1})
+tw-t-loop1 =: tw-t-run(tw-t-loop [2.5])
+tw-t-loop3 =: tween-run(tw-t-s0 "beep" tween-seq(tween-delay(0.5) tween-call("beep") tween-delay(0.5)) {"loops" 3})
+tw-t-beeps =: tw-t-run(tw-t-loop3 [0.4 3])
+
+# chained: the second step starts where the first ended
+tw-t-chain =: tw-t-steps(tween-run(tw-t-s0 "c" tween-seq(tween-prop("coin" "pos" [0 -10] 1 {"by" true}) tween-prop("coin" "pos" [5 0] 1 {"by" true}))) [3])
+
+# replace, stop, pause
+tw-t-two =: tween-to(tween-to(tw-t-s0 "door" "pos" [100 0] 1 {"name" "a"}) "door" "pos" [0 100] 1 {"name" "b"})
+tw-t-both =: tween-to(tween-to(tw-t-s0 "door" "pos" [100 0] 1 {"name" "a"}) "door" "pos" [0 100] 1 {"name" "b" "replace" false})
+tw-t-other =: tween-to(tween-to(tw-t-s0 "door" "pos" [100 0] 1) "door" "rot" 1 1)
+tw-t-same =: tween-to(tween-to(tw-t-s0 "door" "pos" [100 0] 1) "door" "pos" [50 0] 2)
+tw-t-stopped =: tween-stop(tw-t-other "door pos")
+tw-t-stopt =: tween-stop-target(tween-to(tw-t-other ["hud"] "alpha" 0 1) "door")
+tw-t-paused =: tw-t-steps(tween-pause(tw-t-door "door pos" true) [0.5])
+tw-t-resumed =: tw-t-steps(tween-pause(tw-t-paused "door pos" false) [0.5])
+
+# a removed entity stops its tween
+tw-t-gone =: tweens-step(update-in(tw-t-door ["entities"] dissoc "door") 0.5)
+
+defn tw-t-err(f):
+  try f():
+    catch e: ex-message(e)
+
+tw-t-body-err =: tw-t-err(\(tween-to(tw-t-s0 "box" "pos" [5 5] 1)))
+tw-t-body-ok =: tw-t-steps(tween-to(tw-t-s0 "box" "look.color" "#ffffff" 1) [1])
+tw-t-missing =: tw-t-err(\(tween-to(tw-t-s0 "nope" "pos" [5 5] 1)))
+tw-t-badpath =: tw-t-err(\(tween-to(tw-t-s0 "door" "hp" 5 1)))
+tw-t-badease =: tw-t-err(\(tween-prop("door" "pos" [5 5] 1 "bouncy")))
+
+# determinism: the same steps give the same state
+tw-t-det-dts =: vector(0.016 0.017 0.016 0.5 0.016 0.3 1 0.016)
+tw-t-det-a =: tw-t-run(tween-run(tw-t-s0 "walk" tw-t-seq {"loops" 3 "yoyo" true}) tw-t-det-dts)
+tw-t-det-b =: tw-t-run(tween-run(tw-t-s0 "walk" tw-t-seq {"loops" 3 "yoyo" true}) tw-t-det-dts)
+
+=>: check(
+  near("tween-to halfway" get-in(tw-t-half ["entities" "door" "pos"]) [50 0])
+  near("tween-to ends at to" get-in(tw-t-end.0 ["entities" "door" "pos"]) [100 0])
+  expect("done event" tw-t-end.1 [{"tween" "door pos" "name" "done"}])
+  expect("done tween is removed" get(tw-t-end.0 "tweens") [])
+  expect("running before the end" tween-running?(tw-t-half "door pos") true)
+  expect("not running after done" tween-running?(tw-t-end.0 "door pos") false)
+  near("ease name as the last arg" get-in(tw-t-eased ["entities" "door" "pos"]) [25 0])
+  near("state path target plus path" get-in(tw-t-hud ["hud" "alpha"]) 0.5)
+  near("state path target, nil path" get-in(tw-t-hud2 ["hud" "alpha"]) 0.5)
+  expect("colours blend" get-in(tw-t-col ["entities" "coin" "look" "color"]) color-mix("#ff0000" "#0000ff" 0.5))
+  near("missing rot starts at 0" get-in(tw-t-rot ["entities" "door" "rot"]) 22.5)
+  near("by adds to the start" get-in(tw-t-by ["entities" "coin" "pos"]) [10 -10])
+  near("delay waits" get-in(tw-t-delay ["entities" "door" "pos"]) [25 0])
+  near("speed" get-in(tw-t-speed ["entities" "door" "pos"]) [50 0])
+  expect("zero length lands at once" get-in(tw-t-zero.0 ["entities" "door" "pos"]) [7 7])
+  expect("zero length is done at once" tw-t-names(tw-t-zero.1) ["done"])
+  near("seq first step" get-in(tw-t-sq1.0 ["entities" "door" "pos"]) [100 0])
+  expect("no event yet" tw-t-sq1.1 [])
+  expect("call after the delay" tw-t-sq2.1 [{"tween" "walk" "name" "half"}])
+  near("par, pos" get-in(tw-t-sq3.0 ["entities" "door" "pos"]) [100 30])
+  near("par, scale" get-in(tw-t-sq3.0 ["hud" "scale"]) 2.2)
+  near("par, shorter step holds its end" get-in(tw-t-sq4.0 ["hud" "scale"]) 3)
+  near("seq ends" get-in(tw-t-sq4.0 ["entities" "door" "pos"]) [100 100])
+  expect("seq done" tw-t-sq4.1 [{"tween" "walk" "name" "done"}])
+  expect("one big step fires everything in order" tw-t-names(tw-t-big.1) ["half" "done"])
+  near("one big step lands at the end" get-in(tw-t-big.0 ["entities" "door" "pos"]) [100 100])
+  near("yoyo forward" get-in(tw-t-yo1.0 ["hud" "alpha"]) 0.75)
+  expect("call at 0 fires on start" tw-t-names(tw-t-yo1.1) ["top"])
+  near("yoyo back" get-in(tw-t-yo2.0 ["hud" "alpha"]) 0.25)
+  expect("nothing to fire mid pass" tw-t-names(tw-t-yo2.1) [])
+  near("yoyo ends at the start" get-in(tw-t-yo3.0 ["hud" "alpha"]) 1)
+  expect("backward pass passes the call at its end" tw-t-names(tw-t-yo3.1) ["top" "done"])
+  near("loops forever" get-in(tw-t-loop1.0 ["entities" "door" "rot"]) 5)
+  expect("forever never ends" tween-running?(tw-t-loop1.0 "spin") true)
+  expect("an event every pass" tw-t-names(tw-t-beeps.1) ["beep" "beep" "beep" "done"])
+  near("chained steps" get-in(tw-t-chain ["entities" "coin" "pos"]) [15 0])
+  expect("replace stops the other tween on the value" mapv(\(get(_ "name")) get(tw-t-two "tweens")) ["b"])
+  expect("replace false keeps it" mapv(\(get(_ "name")) get(tw-t-both "tweens")) ["a" "b"])
+  expect("other values are kept" mapv(\(get(_ "name")) get(tw-t-other "tweens")) ["door pos" "door rot"])
+  expect("the same name replaces" count(get(tw-t-same "tweens")) 1)
+  expect("tween-stop" mapv(\(get(_ "name")) get(tw-t-stopped "tweens")) ["door rot"])
+  expect("tween-stop-target" mapv(\(get(_ "name")) get(tw-t-stopt "tweens")) ["[\"hud\"] alpha"])
+  near("paused holds" get-in(tw-t-paused ["entities" "door" "pos"]) [0 0])
+  near("resumed" get-in(tw-t-resumed ["entities" "door" "pos"]) [50 0])
+  expect("entity gone, tween stops quietly" vector(get(tw-t-gone.0 "tweens") tw-t-gone.1) [[] []])
+  expect("body error names entity and path" boolean(re-find(/tween can't move "box" pos.*physics body/ tw-t-body-err)) true)
+  expect("look of a body is fine" get-in(tw-t-body-ok ["entities" "box" "look" "color"]) "#ffffff")
+  expect("missing entity" boolean(re-find(/"nope" is not an entity/ tw-t-missing)) true)
+  expect("bad path" boolean(re-find(/can't animate "hp"/ tw-t-badpath)) true)
+  expect("bad ease" boolean(re-find(/unknown ease "bouncy"/ tw-t-badease)) true)
+  expect("same steps, same state" (tw-t-det-a == tw-t-det-b) true))

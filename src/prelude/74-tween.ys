@@ -1,0 +1,320 @@
+# ---- tween: one-line tweens of entity fields and state values ----
+# A tween moves a value to a new one over time, decided while the game runs
+# ("slide the door up", "pop the score"). Running tweens live in state
+# "tweens" as plain data, so they save, replay and show in the inspector.
+#   s =: tween-to(s "door" "pos" [320 96] 0.4 "out-quad")
+#   s =: tween-run s "pop":
+#     tween-seq:
+#       tween-prop(["hud"] "scale" 1.5 0.1 "out-sine")
+#       tween-prop(["hud"] "scale" 1 0.2)
+#       tween-call("popped")
+#   # in update, once per tick:
+#   r =: tweens-step(s in.dt)       # writes the values into the state
+#   s =: r.0                        # r.1: events, e.g. {"tween" "pop" "name" "done"}
+# A target is an entity id (writes s["entities"][id] through timeline paths:
+# pos, rot, scale, look.<field>, props.<field>) or a state path vector
+# (["hud"] with path "alpha" writes s["hud"]["alpha"]). Values blend as in
+# timeline clips (72-timeline.ys): numbers, number lists and colours, and
+# anything else jumps at the end. The low-level one-number tween of the ease
+# module (tween, tween-step, tween-value) is separate and still works.
+
+# ---- building steps
+# A step is a map: a prop step moves one value, seq / par hold steps, a delay
+# waits and a call fires an event. Run one with tween-run.
+
+defn tween-impl-opts(ease-or-opts):
+  cond:
+    nil?(ease-or-opts): hash-map()
+    string?(ease-or-opts): hash-map("ease" ease-or-opts)
+    map?(ease-or-opts): ease-or-opts
+    else: throw(ex-info(str("tween options must be an ease name or a map, got " pr-str(ease-or-opts)) {}))
+
+defn tween-impl-num(what v):
+  when-not (number?(v) && (v >= 0)):
+    throw: ex-info(str("tween " what " must be a number of seconds from 0, got " pr-str(v)) {})
+  =>: v
+
+# Where a target and path write in the state, as a key vector.
+# "door" "pos" -> ["entities" "door" "pos"]; ["hud"] "alpha" -> ["hud" "alpha"].
+defn tween-impl-at(target path):
+  cond:
+    string?(target): vec(concat(["entities" target] tl-path(path)))
+    sequential?(target):
+      ks =:
+        cond:
+          (nil?(path) || (path == "")): vector()
+          string?(path): clojure::string/split(path /\./)
+          sequential?(path): path
+          else: throw(ex-info(str("tween path must be a string or a list, got " pr-str(path)) {}))
+      vec: concat(target ks)
+    else: throw(ex-info(str("tween target must be an entity id or a state path list, got " pr-str(target)) {}))
+
+# A step that moves target's path to `to` over dur seconds. ease-or-opts is
+# an ease name ("out-quad") or a map: "ease" (any ease-curves name, or
+# "step"), "delay" (seconds before it starts) and "by" true (to is added to
+# the value the step starts from, like a timeline track's add).
+#   tween-prop("coin" "pos" [0 -24] 0.3 {"ease" "out-quad" "by" true})
+defn tween-prop(target path to dur ease-or-opts=nil):
+  o =: tween-impl-opts(ease-or-opts)
+  e =: get(o "ease" "linear")
+  when-not (contains?(ease-curves e) || (e == "step")):
+    throw: ex-info(str("unknown ease " pr-str(e)) {})
+  d =: tween-impl-num("duration" dur)
+  wait =: tween-impl-num("delay" get(o "delay" 0))
+  at =: tween-impl-at(target path)
+  =>: hash-map("tween" "prop" "target" target "path" path "at" at "to" to "dur" d "ease" e "by" boolean(get(o "by" false)) "delay" wait)
+
+# Steps one after another.
+defn tween-seq(& steps): hash-map("tween" "seq" "steps" vec(steps))
+
+# Steps at the same time; it ends when the longest one does.
+defn tween-par(& steps): hash-map("tween" "par" "steps" vec(steps))
+
+# Wait secs seconds (in a seq).
+defn tween-delay(secs): hash-map("tween" "delay" "dur" tween-impl-num("delay" secs))
+
+# An event {"tween" <run name> "name" name} that tweens-step returns when
+# playback passes this point.
+defn tween-call(name): hash-map("tween" "call" "name" name)
+
+# ---- compiling a step tree into prop segments and calls, each at a time
+
+# The next step of a seq starting at t0, after acc = [length segs calls].
+defn tween-impl-flat-next(t0 acc st):
+  r =: tween-impl-flat(st (t0 + acc.0))
+  vector: (acc.0 + r.0) vec(concat(acc.1 r.1)) vec(concat(acc.2 r.2))
+
+# [length segs calls] of step placed at time t0.
+defn tween-impl-flat(step t0):
+  kind =: get(step "tween")
+  cond:
+    (kind == "prop"):
+      start =: t0 + get(step "delay" 0)
+      seg =: assoc(dissoc(step "tween" "delay") "t0" start)
+      vector: (get(step "delay" 0) + get(step "dur")) vector(seg) []
+    (kind == "delay"): vector(get(step "dur") [] [])
+    (kind == "call"): vector(0 [] vector(hash-map("t" t0 "name" get(step "name"))))
+    (kind == "seq"): reduce(partial(tween-impl-flat-next t0) vector(0 [] []) get(step "steps"))
+    (kind == "par"):
+      rs =: map(\(tween-impl-flat(_ t0)) get(step "steps"))
+      vector: reduce(max 0 map(first rs)) vec(mapcat(second rs)) vec(mapcat(\(_.2) rs))
+    else: throw(ex-info(str("not a tween step "  pr-str(step)) {}))
+
+# ---- running
+
+defn tween-impl-list(s): get(s "tweens" [])
+
+defn tween-impl-ats(tw): set(map(\(get(_ "at")) get(tw "segs")))
+
+# Decision 4 of the plan: tweens write the stored entity, and a body's
+# pos / rot belong to the physics world.
+defn tween-impl-check-body(s seg):
+  id =: get(seg "target")
+  moves =: string?(id) && contains?(set(["pos" "rot"]) get(get(seg "at") 2))
+  when (moves && get-in(s vector("entities" id "body"))):
+    throw: ex-info(str("tween can't move " pr-str(get(seg "target")) " " get(seg "path") ":" " it has a physics body, so use phys-* effects (docs/prelude/physics.md)") {})
+
+defn tween-impl-check-entity(s seg):
+  id =: get(seg "target")
+  when (string?(id) && not(contains?(get(s "entities" {}) id))):
+    throw: ex-info(str("tween target " pr-str(id) " is not an entity (no such id in the state's entities)") {})
+  =>: seg
+
+# Whether a running tween survives a new one called name that moves the
+# values ats.
+defn tween-impl-keep?(name ats replace other):
+  clash =: some(\(contains?(ats _)) tween-impl-ats(other))
+  and: (get(other "name") != name) (not(replace) || not(clash))
+
+# Start the step tree `step` as the tween called name (a running tween with
+# that name is replaced). opts: "loops" (passes to play, default 1, -1
+# forever), "yoyo" true (every second pass plays backwards), "speed" (time
+# scale, default 1) and "replace" (default true: stop every other tween that
+# moves one of the same values, like Godot's kill).
+defn tween-run(s name step opts=nil):
+  o =: tween-impl-opts(opts)
+  r =: tween-impl-flat(step 0)
+  checked =: dorun(map(\(tween-impl-check-body(s tween-impl-check-entity(s _))) r.1))
+  tw =: hash-map("name" name "length" r.0 "segs" r.1 "calls" r.2 "t" nil "loops" get(o "loops" 1) "yoyo" boolean(get(o "yoyo" false)) "speed" get(o "speed" 1) "paused" false)
+  keep? =: partial(tween-impl-keep? name tween-impl-ats(tw) get(o "replace" true))
+  assoc s "tweens": conj(vec(filter(keep? tween-impl-list(s))) tw)
+
+# One line: move target's path to `to` over dur seconds. ease-or-opts is an
+# ease name or a map with the options of both tween-prop and tween-run, plus
+# "name" (default "<target> <path>", so a new tween-to on the same value
+# replaces the old one).
+#   s =: tween-to(s "door" "pos" [320 96] 0.4 "out-quad")
+#   s =: tween-to(s ["hud"] "alpha" 0 0.5 {"delay" 1})
+defn tween-to(s target path to dur ease-or-opts=nil):
+  o =: tween-impl-opts(ease-or-opts)
+  name =: get(o "name" str(if(string?(target) target pr-str(target)) " " path))
+  tween-run: s name tween-prop(target path to dur o) o
+
+# True while the tween called name runs (paused counts as running).
+defn tween-running?(s name):
+  boolean: some(\(get(_ "name") == name) tween-impl-list(s))
+
+# Stop the tween called name where it is (no done event).
+defn tween-stop(s name):
+  assoc s "tweens": vec(remove(\(get(_ "name") == name) tween-impl-list(s)))
+
+# Stop every tween that moves anything of target (an entity id or a state
+# path vector, as given to tween-prop).
+defn tween-stop-target(s target):
+  hits? =: fn([tw] some(\(get(_ "target") == target) get(tw "segs")))
+  assoc s "tweens": vec(remove(hits? tween-impl-list(s)))
+
+# Pause (true) or resume (false) the tween called name.
+defn tween-pause(s name paused):
+  assoc s "tweens":
+    mapv: \(if((get(_ "name") == name) assoc(_ "paused" boolean(paused)) _)) tween-impl-list(s)
+
+# ---- stepping
+
+# The value a field starts from when it isn't set: pos [0 0], rot 0, scale 1
+# on entities, else 0 (or zeros) when the end value is a number (or list).
+defn tween-impl-base(seg):
+  at =: get(seg "at")
+  to =: get(seg "to")
+  root =: if((string?(get(seg "target")) && (count(at) == 3)) get(at 2) nil)
+  cond:
+    (root == "pos"): vector(0 0)
+    (root == "rot"): 0
+    (root == "scale"): 1
+    number?(to): 0
+    tl-impl-nums?(to): vec(repeat(count(to) 0))
+    else: nil
+
+defn tween-impl-add(seg a b):
+  cond:
+    (number?(a) && number?(b)): a + b
+    (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b))): mapv(+ a b)
+    (number?(a) && tl-impl-nums?(b)): mapv(\(a + _) b)
+    (tl-impl-nums?(a) && number?(b)): mapv(\(_ + b) a)
+    else: throw(ex-info(str("tween of " pr-str(get(seg "at")) " has \"by\" true but " pr-str(a) " and " pr-str(b) " are not numbers") {}))
+
+# The segment as a one-track timeline clip, from its captured start value.
+defn tween-impl-clip(seg):
+  k0 =: hash-map("t" 0 "v" get(seg "from"))
+  k1 =: hash-map("t" get(seg "dur") "v" get(seg "end") "ease" get(seg "ease"))
+  track =: hash-map("path" "v" "keys" vector(k0 k1))
+  =>: hash-map("length" get(seg "dur") "tracks" vector(track))
+
+defn tween-impl-value(seg lt):
+  local =: max(0 min(get(seg "dur") (lt - get(seg "t0"))))
+  get: tl-sample(tween-impl-clip(seg) local) "v"
+
+# The segment that sets the value at `at` at pass time lt: the latest one
+# started by then, else (before any of them starts) the first one at its
+# start value. nil when none has been captured.
+defn tween-impl-ruler(segs at lt):
+  mine =: filter(\(get(_ "started") && (get(_ "at") == at)) segs)
+  begun =: filter(\(get(_ "t0") <= lt) mine)
+  cond:
+    seq(begun): vector(last(sort-by(\(get(_ "t0")) begun)) lt)
+    seq(mine):
+      f =: first(sort-by(\(get(_ "t0")) mine))
+      vector: f get(f "t0")
+    else: nil
+
+# Write the values of the segments at `ats` at pass time lt.
+defn tween-impl-write(s segs ats lt):
+  reduce: partial(tween-impl-write-one segs lt) s ats
+
+defn tween-impl-write-one(segs lt s at):
+  r =: tween-impl-ruler(segs at lt)
+  if r: assoc-in(s at tween-impl-value(r.0 r.1)) s
+
+defn tween-impl-gone?(s segs):
+  ents =: get(s "entities" {})
+  some: \(string?(get(_ "target")) && not(contains?(ents get(_ "target")))) segs
+
+# Capture the start values of segments that playback reached (global time
+# t1 of the first, forward pass), in start order. Before a segment reads its
+# value, earlier segments on the same value are settled at its start time,
+# so chained steps start where the previous one ended.
+defn tween-impl-capture(s segs t1):
+  todo =: sort-by(\(get(get(segs _) "t0")) filter(\(not(get(get(segs _) "started")) && (get(get(segs _) "t0") <= t1)) range(count(segs))))
+  reduce: tween-impl-capture-one vector(s segs) todo
+
+# Capture segment i, after acc = [s segs].
+defn tween-impl-capture-one(acc i):
+  segs =: acc.1
+  seg =: get(segs i)
+  checked =: tween-impl-check-body(acc.0 seg)
+  s =: tween-impl-write(acc.0 segs vector(get(seg "at")) get(seg "t0"))
+  own =: get-in(s get(seg "at"))
+  from =: if(nil?(own) tween-impl-base(seg) own)
+  from =: if(nil?(from) get(seg "to") from)
+  end =: if(get(seg "by") tween-impl-add(seg from get(seg "to")) get(seg "to"))
+  vector: s assoc(segs i assoc(seg "started" true "from" from "end" end))
+
+# Pass time at global time t (t no more than the total length).
+defn tween-impl-local(tw t):
+  len =: get(tw "length")
+  n =: get(tw "loops")
+  if (len <= 0):
+    then: 0
+    else:
+      p0 =: long(clojure::math/floor(t / len))
+      p =: if(((n >= 0) && (p0 >= n)) (n - 1) p0)
+      r =: t - (p * len)
+      if (get(tw "yoyo") && odd?(p)): (len - r) r
+
+# The call events of tw that happen as global time goes from t0 (nil: the
+# tween starts now, so events at 0 count) to t1, in time order.
+defn tween-impl-events(tw t0 t1):
+  len =: get(tw "length")
+  n =: get(tw "loops")
+  lo =: if(nil?(t0) 0 t0)
+  passes =:
+    if (len > 0):
+      then:
+        p0 =: max(0 (long(clojure::math/floor(lo / len)) - 1))
+        p1 =: long(clojure::math/floor(t1 / len)) + 1
+        p1 =: min(p1 (p0 + 1001))
+        p1 =: if((n >= 0) min(p1 (n - 1)) p1)
+        range: p0 (p1 + 1)
+      else: vector(0)
+  hits =:
+    for [p passes c get(tw "calls")]:
+      back =: get(tw "yoyo") && odd?(p)
+      at =: (p * len) + if(back (len - get(c "t")) get(c "t"))
+      =>: hash-map("at" at "name" get(c "name"))
+  vec: map(\(get(_ "name")) sort-by(\(get(_ "at")) filter(\(tl-impl-in?(t0 t1 get(_ "at"))) hits)))
+
+# Advance one tween by dt. Returns [s tw-or-nil events].
+defn tween-impl-advance(s tw dt):
+  len =: get(tw "length")
+  n =: get(tw "loops")
+  total =: if((len <= 0) 0 if((n < 0) nil (n * len)))
+  t0 =: get(tw "t")
+  t1 =: if(nil?(t0) 0 t0) + (dt * get(tw "speed" 1))
+  t1 =: if(total min(t1 total) t1)
+  done =: total && (t1 >= total) && (nil?(t0) || (t0 < total))
+  r =: tween-impl-capture(s get(tw "segs") if((len <= 0) 0 t1))
+  s =: r.0
+  segs =: r.1
+  s =: tween-impl-write(s segs vec(distinct(map(\(get(_ "at")) segs))) tween-impl-local(tw t1))
+  names =: tween-impl-events(tw t0 t1)
+  evs =: mapv(\(hash-map("tween" get(tw "name") "name" _)) concat(names if(done ["done"] [])))
+  vector: s if(done nil assoc(tw "t" t1 "segs" segs)) evs
+
+# Advance every running tween by dt (usually input.dt) and write their
+# values into the state. Returns [s events]: each event is {"tween" name
+# "name" ev}, from tween-call steps and "done" when a tween ends (it is then
+# removed). A tween whose entity is gone stops without an event; a paused
+# one waits. Call it once per update.
+defn tweens-step(s dt):
+  r =: reduce(partial(tween-impl-step-one dt) vector(s [] []) tween-impl-list(s))
+  vector: assoc(r.0 "tweens" r.1) r.2
+
+# Step one tween, after acc = [s kept-tweens events].
+defn tween-impl-step-one(dt acc tw):
+  s =: acc.0
+  cond:
+    get(tw "paused"): vector(s conj(acc.1 tw) acc.2)
+    tween-impl-gone?(s get(tw "segs")): acc
+    else:
+      a =: tween-impl-advance(s tw dt)
+      vector: a.0 if(a.1 conj(acc.1 a.1) acc.1) vec(concat(acc.2 a.2))
