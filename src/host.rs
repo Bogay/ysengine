@@ -97,7 +97,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
 fn die_with_parent() {
     #[cfg(target_os = "linux")]
     unsafe {
-        extern "C" {
+        unsafe extern "C" {
             fn prctl(option: i32, ...) -> i32;
         }
         const PR_SET_PDEATHSIG: i32 = 1;
@@ -112,7 +112,7 @@ fn protocol_out() -> Box<dyn Write> {
     #[cfg(unix)]
     {
         use std::os::fd::FromRawFd;
-        extern "C" {
+        unsafe extern "C" {
             fn dup(fd: i32) -> i32;
             fn dup2(from: i32, to: i32) -> i32;
         }
@@ -799,10 +799,9 @@ impl Hosts {
                     r => 1.0 / r as f64,
                 };
                 let mut inputs = vec![json!({"dt": dt}); n];
-                if let Some(first) = inputs.first_mut() {
-                    if let Some(edit) = h.scene_edit.take() {
-                        first["scene-edit"] = edit;
-                    }
+                if let Some(first) = inputs.first_mut()
+                    && let Some(edit) = h.scene_edit.take() {
+                    first["scene-edit"] = edit;
                 }
                 if n > 0 {
                     h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
@@ -971,10 +970,9 @@ impl Hosts {
             }
         }
         let theirs = Value::Object(theirs);
-        if let Some((o, t)) = &self.merged {
-            if o == own && *t == theirs {
-                return self.merged_value(own, &theirs);
-            }
+        if let Some((o, t)) = &self.merged
+            && o == own && *t == theirs {
+            return self.merged_value(own, &theirs);
         }
         self.merged = Some((own.clone(), theirs.clone()));
         self.merged_value(own, &theirs)
@@ -1228,10 +1226,9 @@ mod tests {
         let mut h = Host::new(PathBuf::from("."), false, json!({}));
         h.proc = Some(Proc::new(child).unwrap());
         for _ in 0..200 {
-            if let Some(Some(c)) = h.proc.as_mut().map(|p| p.child.as_mut()) {
-                if c.try_wait().ok().flatten().is_some() {
-                    break;
-                }
+            if let Some(Some(c)) = h.proc.as_mut().map(|p| p.child.as_mut())
+                && c.try_wait().ok().flatten().is_some() {
+                break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }

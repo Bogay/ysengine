@@ -519,10 +519,9 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
-        if std::mem::take(&mut self.game.assets_written) {
-            if let Some(w) = self.win.as_mut() {
-                w.gpu.reload_assets();
-            }
+        if std::mem::take(&mut self.game.assets_written)
+            && let Some(w) = self.win.as_mut() {
+            w.gpu.reload_assets();
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
@@ -717,10 +716,9 @@ impl App {
             return;
         }
 
-        if self.net.is_none() {
-            if let Some((joined, room)) = self.lobby.as_mut().and_then(net::Lobby::poll) {
-                self.go_online(joined, room);
-            }
+        if self.net.is_none()
+            && let Some((joined, room)) = self.lobby.as_mut().and_then(net::Lobby::poll) {
+            self.go_online(joined, room);
         }
         if self.net.is_some() {
             self.net_step(elapsed);
@@ -786,10 +784,9 @@ impl App {
                         }
                         Some("hash") => {
                             let t = m.get("tick").and_then(Value::as_u64);
-                            if let (Some(p), Some(t), Some(h)) = (player, t, m.get("hash").and_then(Value::as_i64)) {
-                                if let Some(d) = np.check.theirs(p, t, h) {
-                                    desync_found(np, &self.game, d);
-                                }
+                            if let (Some(p), Some(t), Some(h)) = (player, t, m.get("hash").and_then(Value::as_i64))
+                                && let Some(d) = np.check.theirs(p, t, h) {
+                                desync_found(np, &self.game, d);
                             }
                         }
                         Some("state") => {
@@ -845,11 +842,10 @@ impl App {
         // After a player leaves, the ticks whose inputs are all here still
         // run, so every machine sees the same last ticks (one of them may
         // be everybody going back to the lobby).
-        if let Some(logged) = &mut np.sync_log {
-            if np.check.matched > *logged {
-                *logged = np.check.matched;
-                println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
-            }
+        if let Some(logged) = &mut np.sync_log
+            && np.check.matched > *logged {
+            *logged = np.check.matched;
+            println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
         }
         if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.lock.delay >= np.catch_up) {
             np.confirmed = true;
@@ -919,14 +915,13 @@ impl App {
             let Some(np) = self.net.as_mut() else { return };
             let t = np.lock.next;
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
-            if net::DesyncCheck::due(t) && np.desync.is_none() && recent {
-                if let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
-                    if np.reconnect.is_none() {
-                        np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
-                    }
-                    if let Some(d) = np.check.mine(t, h) {
-                        desync_found(np, &self.game, d);
-                    }
+            if net::DesyncCheck::due(t) && np.desync.is_none() && recent
+                && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
+                if np.reconnect.is_none() {
+                    np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
+                }
+                if let Some(d) = np.check.mine(t, h) {
+                    desync_found(np, &self.game, d);
                 }
             }
         }
@@ -1192,10 +1187,9 @@ impl ApplicationHandler for App {
             return;
         }
         // A bundled game stopped by an error: Esc quits, as the screen says.
-        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) = (self.bundled, &self.player_error, &event) {
-            if k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
-                return el.exit();
-            }
+        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) = (self.bundled, &self.player_error, &event)
+            && k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
+            return el.exit();
         }
         if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.on_window_event(el, event))) {
             self.crash(el, p);
@@ -1205,10 +1199,9 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
         // After its first few frames, the crash screen is drawn when the
         // window asks (resize, expose).
-        if let Some(w) = &self.win {
-            if self.crashed.is_none() || self.crash_frames > 0 {
-                w.window.request_redraw();
-            }
+        if let Some(w) = &self.win
+            && (self.crashed.is_none() || self.crash_frames > 0) {
+            w.window.request_redraw();
         }
     }
 }
@@ -1236,10 +1229,9 @@ impl Recording {
     /// Say so when the game's scene files are not the ones recorded with:
     /// the replay starts from today's files, so it may play out differently.
     pub fn check_scenes(&self, game: &Game) {
-        if let Some(h) = &self.scenes {
-            if *h != game.scenes.hash() {
-                eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
-            }
+        if let Some(h) = &self.scenes
+            && *h != game.scenes.hash() {
+            eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
         }
     }
 }
@@ -1363,15 +1355,14 @@ fn main() -> Result<()> {
         return bench::run(std::env::args().skip(2));
     }
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
-    if std::env::args().len() == 1 {
-        if let Some(dir) = bundle::bundled_game() {
-            let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
-            return run_window(a, true).inspect_err(|e| {
-                if let Some(p) = crash::log_error(e) {
-                    eprintln!("crash log: {}", p.display());
-                }
-            });
-        }
+    if std::env::args().len() == 1
+        && let Some(dir) = bundle::bundled_game() {
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
+        return run_window(a, true).inspect_err(|e| {
+            if let Some(p) = crash::log_error(e) {
+                eprintln!("crash log: {}", p.display());
+            }
+        });
     }
     let args = parse_args()?;
     match args.cmd.as_str() {

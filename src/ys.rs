@@ -14,7 +14,7 @@ use std::path::PathBuf;
 type CreateIsolate = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
 type LoadYsToJson = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_char;
 
-extern "C" {
+unsafe extern "C" {
     fn free(ptr: *mut c_void);
 }
 
@@ -105,10 +105,9 @@ impl Ys {
     pub fn eval(&self, source: &str) -> Result<Value, YsError> {
         let calls = self.calls.get() + 1;
         self.calls.set(calls % FORGET_STREAM_EVERY);
-        if calls == FORGET_STREAM_EVERY {
-            if let Err(e) = self.eval_raw(FORGET_STREAM) {
-                eprintln!("libys: could not empty the YS stream: {e}");
-            }
+        if calls == FORGET_STREAM_EVERY
+            && let Err(e) = self.eval_raw(FORGET_STREAM) {
+            eprintln!("libys: could not empty the YS stream: {e}");
         }
         self.eval_raw(source)
     }
@@ -139,14 +138,13 @@ pub fn find_libys() -> Option<PathBuf> {
         return Some(PathBuf::from(p));
     }
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
-            dirs.push(d.to_path_buf());
-            dirs.push(d.join("lib"));
-            // target/debug/gay-engine -> project root lib/
-            for up in d.ancestors().skip(1).take(3) {
-                dirs.push(up.join("lib"));
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = exe.parent() {
+        dirs.push(d.to_path_buf());
+        dirs.push(d.join("lib"));
+        // target/debug/gay-engine -> project root lib/
+        for up in d.ancestors().skip(1).take(3) {
+            dirs.push(up.join("lib"));
         }
     }
     dirs.push(PathBuf::from("lib"));

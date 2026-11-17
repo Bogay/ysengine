@@ -31,10 +31,9 @@ impl Clipboard {
     /// Put text on the clipboard.
     pub fn copy(&mut self, text: &str) {
         #[cfg(feature = "clipboard")]
-        if let Some(c) = self.open() {
-            if let Err(e) = c.set_text(text) {
-                eprintln!("[clipboard] copy: {e}");
-            }
+        if let Some(c) = self.open()
+            && let Err(e) = c.set_text(text) {
+            eprintln!("[clipboard] copy: {e}");
         }
         #[cfg(not(feature = "clipboard"))]
         let _ = text;

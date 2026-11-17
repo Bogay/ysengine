@@ -105,22 +105,20 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
     }
     let key = key(&version, src);
     let file = dir.map(|d| d.join(format!("{label}-{}.clj", &key[..32])));
-    if let Some(f) = &file {
-        if let Ok(clj) = std::fs::read_to_string(f) {
-            if ys.eval(&load_source(&clj)).is_ok() {
-                return Ok(());
-            }
-            // A damaged file: compile again below.
-            let _ = std::fs::remove_file(f);
-        }
-    }
-    if let Ok(Value::String(clj)) = ys.eval(&compile_source(src)) {
+    if let Some(f) = &file
+        && let Ok(clj) = std::fs::read_to_string(f) {
         if ys.eval(&load_source(&clj)).is_ok() {
-            if let Some(f) = &file {
-                store(f, label, &clj);
-            }
             return Ok(());
         }
+        // A damaged file: compile again below.
+        let _ = std::fs::remove_file(f);
+    }
+    if let Ok(Value::String(clj)) = ys.eval(&compile_source(src))
+        && ys.eval(&load_source(&clj)).is_ok() {
+        if let Some(f) = &file {
+            store(f, label, &clj);
+        }
+        return Ok(());
     }
     ys.eval(src).map(drop)
 }

@@ -192,10 +192,9 @@ impl Verifier {
         if num("nbf").is_some_and(|nbf| nbf > (now + LEEWAY) as f64) {
             return Err("the login token is not valid yet (nbf); check the clock".into());
         }
-        if let Some(iss) = &self.issuer {
-            if text("iss") != Some(iss.as_str()) {
-                return Err(format!("the login token is not from {iss:?} (iss)"));
-            }
+        if let Some(iss) = &self.issuer
+            && text("iss") != Some(iss.as_str()) {
+            return Err(format!("the login token is not from {iss:?} (iss)"));
         }
         if let Some(aud) = &self.audience {
             let ok = match claims.get("aud") {
