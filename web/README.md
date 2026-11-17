@@ -36,7 +36,7 @@ with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).
   `web/vendor/`), so browser and desktop players can share a room. See `docs/multiplayer.md`.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
   examples. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
-  `sparks` shows particles, `maze` tilemaps and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.
+  `sparks` shows particles, `maze` tilemaps, flow fields and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.
   The canvas scales to the pane, following the game's `scale` and `resizable` config.
 
 ## How it works

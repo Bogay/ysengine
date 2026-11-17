@@ -17,6 +17,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `scene-camera-view` and `camera-mouse`. The juice camera functions are unchanged.
   `games/maze` now has a level bigger than the screen.
 
+- **Pathfinding upgrades:** `tilemap-path` takes a `"cost"` option (a map or function of
+  the tile value; `nil`/`false` = impassable), and is several times faster on big maps.
+  `world-to-cell`, `cell-to-world`, `cell-center`, `tilemap-hit?` and `tilemap-move` take an
+  optional origin (`[x y]` or `{"origin" [x y]}`) for layers drawn away from (0, 0). New in
+  `67-path.ys`: `tilemap-path-points` (world points, `"smooth"`), `tilemap-line-clear?`,
+  flow fields (`tilemap-flow`, `flow-step`, `flow-dist`), `grid-path`, `graph-path`,
+  `path-follow`, and `scene-path` / `scene-path-layer` over a spawned scene tilemap layer.
+  `games/maze` has two ghosts on one flow field and mud.
 - **Batch draw commands:** `rects: [x y w h ...]` and `circles: [cx cy r ...]` draw
   many shapes in one command, with one `color` or a `colors` list (one per shape), plus
   `fill`, `line` and (rects) `rot`. A flat list is much cheaper to build and send than a

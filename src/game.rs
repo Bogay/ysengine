@@ -1362,6 +1362,58 @@ mod tests {
         assert!(failures.is_empty(), "prelude test failures:\n{}", failures.join("\n"));
     }
 
+    /// Logs how long pathfinding takes in YAMLScript on a 64x64 maze (about
+    /// 3000 open cells, the path winding through most of them): one A* path
+    /// corner to corner, with diagonals, a smoothed path, and flow fields.
+    /// The numbers go in docs/prelude/tilemap.md; the bounds only catch a
+    /// search gone badly wrong. Run with
+    /// `cargo test --release path_timing -- --ignored --nocapture`
+    /// (about a minute, so it is not part of the default run).
+    #[test]
+    #[ignore = "slow timing log; run with --ignored --nocapture"]
+    fn path_timing() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open().is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        const N: u32 = 5;
+        let grid = r##"
+defn bx-cell(x y):
+  if ((x % 4) == 2) && (y != ((x * 5) % 64)):
+    then: "#"
+    else: "."
+defn bx-row(y): vec(map(\(bx-cell(_ y)) range(64)))
+bx-g =: vec(map(bx-row range(64)))
+bx-walk =: \(_ != "#")
+"##;
+        // Each eval compiles the prelude again, so time N runs of the call
+        // against a run without it and take the difference.
+        let run = |body: &str| {
+            let src = format!("!ys-0\n{PRELUDE}{grid}{body}\n");
+            let t = Instant::now();
+            let v = crate::ys::Ys::open().unwrap().eval(&src).unwrap_or_else(|e| panic!("{body}: {e}"));
+            (t.elapsed(), v)
+        };
+        let base = (0..2).map(|_| run("=>: count(bx-g)").0).min().unwrap();
+        let cases = [
+            ("path 64x64", "tilemap-path(bx-g [0 0] [63 63] bx-walk)", 479),
+            ("path 64x64 diagonal", r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"diagonal" true})"#, 448),
+            ("path 64x64 with costs", r#"tilemap-path(bx-g [0 0] [63 63] bx-walk {"cost" {"." 1}})"#, 479),
+            ("short path", "tilemap-path(bx-g [0 0] [1 5] bx-walk)", 7),
+            ("smoothed points", r#"tilemap-path-points(bx-g [5 5] [2021 2021] 32 bx-walk {"smooth" true})"#, 34),
+            ("flow field 64x64", "get(tilemap-flow(bx-g [63 63] bx-walk) \"dist\")", 64),
+            ("flow field diagonal", r#"get(tilemap-flow(bx-g [63 63] bx-walk {"diagonal" true}) "dist")"#, 64),
+        ];
+        for (name, call, want) in cases {
+            let (t, v) = run(&format!("=>: count(last(map((fn [i] {call}) range({N}))))"));
+            assert_eq!(v, json!(want), "{name}");
+            let each = t.saturating_sub(base) / N;
+            eprintln!("path timing: {name}: {} ms", each.as_millis());
+            assert!(each < Duration::from_secs(3), "{name} took {each:?}");
+        }
+    }
+
     /// Save effects update the slots, and init sees slots and data files.
     #[test]
     fn saves_and_data_reach_init() {
