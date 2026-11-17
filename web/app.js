@@ -1,4 +1,4 @@
-import { Ys } from './ys.js';
+import { openYs, runtimeName } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer } from './gpu.js';
 
@@ -23,17 +23,19 @@ const t0 = performance.now();
 let ys;
 try {
   const wasm = document.querySelector('meta[name="ysweb-wasm"]')?.content;
-  ys = new Ys(wasm ? new URL(wasm, import.meta.url).href : undefined);
+  ys = openYs({ wasmUrl: wasm && runtimeName() === 'libys' ? new URL(wasm, import.meta.url).href : undefined });
 } catch (e) {
   $('status').textContent = String(e.message);
   print(String(e.message), 'err');
   throw e;
 }
 ys.onStderr = (t) => print(t, 'err');
+ys.onLog = (t) => print(t, 'log');
+const rtName = ys.kind === 'ysc' ? 'ysc' : 'ys.wasm';
 ys.onProgress = (got, total) => {
   if (ys.readyMs != null) return;
   const mb = (n) => (n / 1e6).toFixed(1);
-  $('status').textContent = total ? `loading ys.wasm: ${mb(got)} of ${mb(total)} MB…` : `loading ys.wasm: ${mb(got)} MB…`;
+  $('status').textContent = total ? `loading ${rtName}: ${mb(got)} of ${mb(total)} MB…` : `loading ${rtName}: ${mb(got)} MB…`;
 };
 // The renderer loads while ys.wasm does; games wait for it.
 const rendering = makeRenderer(canvas, new URLSearchParams(location.search).get('renderer') || 'auto')
@@ -49,7 +51,7 @@ function status() {
   const s = game.stats;
   const rate = game.config['tick-rate'];
   $('status').textContent = [
-    `ys.wasm ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
+    `${rtName} ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
     s.loadMs != null && `load ${s.loadMs.toFixed(0)} ms`,
     `${rate ? 'tick' : 'turn'} ${s.lastMs.toFixed(1)} ms`,
     rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,
@@ -212,7 +214,7 @@ $('game').onchange = (e) => openGame(e.target.value);
 
 ys.ready.then(() => {
   ys.readyMs = performance.now() - t0;
-  print(`ys.wasm (YAMLScript 0.3.7, WASI) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
+  print(`${ys.kind === 'ysc' ? `${ys.version} (the engine's own YS runtime)` : 'ys.wasm (YAMLScript 0.3.7, WASI)'} ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
 const first = [location.hash.slice(1), new URLSearchParams(location.search).get('game')]
   .find((g) => g && g in ABOUT) || 'hello';

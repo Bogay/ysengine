@@ -1024,8 +1024,7 @@ dependencies = [
  "wgpu",
  "winit",
  "wtransport",
- "ys-front",
- "ysc",
+ "ysc-host",
  "zip",
 ]
 
@@ -4812,6 +4811,15 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smallvec",
+]
+
+[[package]]
+name = "ysc-host"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ys-front",
+ "ysc",
 ]
 
 [[package]]

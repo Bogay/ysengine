@@ -5,7 +5,7 @@
 //! license and the license texts that ship in the crate, plus the
 //! non-Rust parts we ship (libys, the editor's fonts). `notices-web.txt`
 //! does the same for a web export: the wasm crates in web/render and
-//! web/physics, ys.wasm and js-yaml. `gay-engine licenses` prints them and
+//! web/physics and web/ysc, ys.wasm and js-yaml. `gay-engine licenses` prints them and
 //! `gay-engine bundle` puts them in every bundle (src/licenses.rs).
 //!
 //! It runs `cargo metadata --offline`: by the time a build script runs,
@@ -43,10 +43,10 @@ pub fn write() {
     text.push_str(&fonts(&root));
     fs::write(out.join("notices.txt"), text).unwrap();
 
-    // A web export: the two wasm crates, then ys.wasm and js-yaml.
+    // A web export: the wasm crates, then ys.wasm and js-yaml.
     let wasm = "wasm32-unknown-unknown";
     let mut web = header("A GAY Engine web export", wasm, &["default".to_string()]);
-    for dir in ["web/render", "web/physics"] {
+    for dir in ["web/render", "web/physics", "web/ysc"] {
         println!("cargo:rerun-if-changed={}", root.join(dir).join("Cargo.lock").display());
         println!("cargo:rerun-if-changed={}", root.join(dir).join("Cargo.toml").display());
         web.push_str(&format!("\n\n######## {dir} (its wasm module, when built)\n"));

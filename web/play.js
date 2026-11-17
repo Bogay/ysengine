@@ -1,6 +1,6 @@
 // A player page: one game, no editor or REPL. `gay-engine bundle --web` ships
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
-import { Ys } from './ys.js';
+import { openYs, runtimeName } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer } from './gpu.js';
 import { setLogin } from './net.js';
@@ -64,7 +64,7 @@ const wasm = meta('ysweb-wasm');
 
 let ys;
 try {
-  ys = new Ys(wasm ? new URL(wasm, import.meta.url).href : undefined);
+  ys = openYs({ wasmUrl: wasm && runtimeName() === 'libys' ? new URL(wasm, import.meta.url).href : undefined });
 } catch (e) {
   say(e.message, true);
   showCrash('The YAMLScript runtime could not start in this browser.', errorText(e));

@@ -1,0 +1,83 @@
+// The engine's own YS runtime in the browser: ys-front + ysc compiled to wasm
+// (web/ysc, built by scripts/build-web-ysc.sh into web/ysc/pkg). It stands in
+// for the ys.wasm worker (web/ys.js) with the same interface: eval(source)
+// and call(name, ...args) resolve to {data} or {error}.
+//
+// It runs on the page itself: a tick takes well under a millisecond for most
+// games, so there is no worker, no JSPI and no SharedArrayBuffer. The wasm
+// module is loaded once per page; every Ysc (the editor and each game it
+// hosts) is its own instance in it, with its own names.
+
+const PKG = new URL('ysc/pkg/', import.meta.url);
+const modules = new Map();
+
+function loadModule(wasmUrl, onProgress) {
+  if (!modules.has(wasmUrl)) {
+    modules.set(wasmUrl, (async () => {
+      const m = await import(new URL('gay_ysc_web.js', PKG).href);
+      const res = await fetch(wasmUrl);
+      if (!res.ok) throw new Error(`loading ${wasmUrl}: HTTP ${res.status} (run scripts/build-web-ysc.sh)`);
+      const bytes = await res.arrayBuffer();
+      onProgress?.(bytes.byteLength, bytes.byteLength);
+      await m.default({ module_or_path: bytes });
+      return m;
+    })());
+  }
+  return modules.get(wasmUrl);
+}
+
+export class Ysc {
+  constructor(wasmUrl = new URL('gay_ysc_web_bg.wasm', PKG).href) {
+    this.kind = 'ysc';
+    this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) uses the same module
+    this.chain = Promise.resolve();
+    this.onStderr = (t) => console.warn('[ys]', t);
+    this.onLog = (t) => console.log(t);
+    // A tick ahead so pages can set onProgress before the download starts.
+    this.ready = Promise.resolve().then(() => loadModule(wasmUrl, (g, t) => this.onProgress?.(g, t)))
+      .then((m) => {
+        this.inst = new m.YsInstance();
+        this.version = m.version();
+        return { type: 'ready' };
+      });
+  }
+
+  /** Compile and run YS source in this instance. Calls run one at a time. */
+  eval(source) {
+    // ys.wasm read headerless source in code mode; ysc needs the header.
+    const src = /^﻿?!ys/.test(source) ? source : `!ys-0\n${source}`;
+    return this.run((i) => i.eval(src));
+  }
+
+  /** Call a function defined in the runtime with JSON arguments. */
+  call(name, ...args) {
+    return this.run((i) => i.call(name, JSON.stringify(args)));
+  }
+
+  /** End the instance: every call after this answers with an error. */
+  stop(why = 'ys runtime closed') {
+    this.dead ??= why;
+    try { this.inst?.free(); } catch { /* already gone */ }
+    this.inst = null;
+  }
+
+  run(f) {
+    const go = () => {
+      if (this.dead) return { error: this.dead };
+      let text;
+      try {
+        text = f(this.inst);
+      } catch (e) {
+        // A Rust panic (a bug in ysc): the wasm instance can't be trusted after it.
+        this.stop(`ys runtime crashed: ${e?.message ?? e}`);
+        return { error: this.dead };
+      }
+      for (const line of this.inst.take_log()) this.onLog(line);
+      const r = JSON.parse(text);
+      return 'err' in r ? { error: r.err } : { data: r.ok };
+    };
+    const p = this.chain.then(() => this.ready).then(go);
+    this.chain = p.catch(() => {});
+    return p;
+  }
+}

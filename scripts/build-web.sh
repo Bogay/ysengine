@@ -3,6 +3,7 @@
 #   web/ys.wasm.gz     the YAMLScript runtime        (scripts/get-ys-wasm.sh)
 #   web/render/pkg/    the wgpu renderer, shaders    (scripts/build-web-render.sh)
 #   web/physics/pkg/   the Rapier physics            (scripts/build-web-physics.sh)
+#   web/ysc/pkg/       the engine's own YS runtime   (scripts/build-web-ysc.sh)
 # After it, `gay-engine bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
@@ -62,5 +63,6 @@ fi
 # --- renderer and physics ---------------------------------------------------
 scripts/build-web-render.sh
 scripts/build-web-physics.sh
+scripts/build-web-ysc.sh
 
-echo "web build ready: web/ys.wasm.gz, web/render/pkg, web/physics/pkg"
+echo "web build ready: web/ys.wasm.gz, web/render/pkg, web/physics/pkg, web/ysc/pkg"

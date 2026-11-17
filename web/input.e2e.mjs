@@ -13,6 +13,8 @@
 //     hold, in the entity list and in the view, and on a press and release
 //     sent together.
 // The editor part takes about a minute while the hosted game opens.
+// `--runtime ysc` runs the pages on the engine's own YS runtime (web/ysc.js;
+// needs web/ysc/pkg from scripts/build-web-ysc.sh) instead of ys.wasm.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -28,6 +30,10 @@ const freePort = () => new Promise((ok) => {
 const port = await freePort();
 const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, stdio: 'ignore' });
 const base = `http://localhost:${port}/web/`;
+const ri = process.argv.indexOf('--runtime');
+const runtime = ri > 0 ? process.argv[ri + 1] : null;
+// page.html#x -> page.html?runtime=R#x
+const url = (page) => base + (runtime ? page.replace(/^([^#]*)/, `$1?runtime=${runtime}`) : page);
 
 let failed = 0, cases = 0;
 const check = (what, got, want) => {
@@ -45,7 +51,7 @@ try {
   }
   const open = async (page) => {
     const p = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-    await p.goto(base + page);
+    await p.goto(url(page));
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     return p;
   };
@@ -119,7 +125,7 @@ try {
     // own mouse emulation clicks on a tap as it does on a phone.
     const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
     const p = await ctx.newPage();
-    await p.goto(base + 'play.html#inputs');
+    await p.goto(url('play.html#inputs'));
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     const cdp = await ctx.newCDPSession(p);
     const r = await p.evaluate(() => { const b = document.querySelector('canvas').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; });
