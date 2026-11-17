@@ -117,6 +117,8 @@ defn juice-view(s w h cmds):
 
 # ---- camera: a map with "x" "y" (the world point at the screen centre),
 # and optional "zoom" (default 1) and "rot" (radians, default 0).
+# 73-camera.ys steps it (camera-step: dead zone, limits, shake, snap) and
+# reads a scene file's camera: (docs/prelude/camera.md).
 
 # Draw world-space commands through the camera on a w x h screen.
 defn camera-view(cam w h cmds)::
