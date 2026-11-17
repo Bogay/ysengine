@@ -140,6 +140,10 @@ defn view(s):
 
 - One terrain matches only itself. Transitions between two terrains (grass
   into sand) are a later step; for now, draw each over a plain background.
+- The editor's Tiles tool paints terrains with a terrain brush and shows
+  the resolved tiles as you paint, and `gay-engine edit --cmd` edits and
+  saves tilesets (`tileset-get`, `tileset-set`, `tileset-save`); see
+  [the editor](../editor.md#terrains).
 - `games/maze` uses a blob grass terrain: see `games/maze/tilesets/ground.yaml`
   and the block under row 0 of `games/maze/assets/tiles.png`
   (`scripts/terrain-layouts.py maze` draws it).

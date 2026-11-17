@@ -122,7 +122,7 @@ defn ed-on-created(s in):
       s =: merge(s {"creating" nil "no-game" false "msg" "made main.ys - edit the level, or its code in the Code tool"})
       s =: assoc-in(s ["tools" "code"] {})
       s =: if(s.hist merge(s {"hist" undo-mark-saved(s.hist) "disk" ed-doc(s)}) s)
-      =>: vector(s vector(fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") fs-list("tilesets" "tilesets") host-open(GAME ".")))
+      =>: vector(s vector(fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") host-open(GAME ".")))
     else: vector(s [])
 
 # The card in the middle of the view while there is no game.

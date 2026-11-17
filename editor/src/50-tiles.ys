@@ -311,21 +311,32 @@ defn ed-tiles-commit(s layer label key d):
 
 # The palette: the legend's values (not empty ones), then the sheet's
 # atlas regions it does not use yet (when the layer has no "tiles" map).
+# The terrains of a layer's tileset have their own row (ed-terrain-names).
 defn ed-tiles-values(s layer):
   legend =: get(layer "legend" {})
-  have =: distinct(remove(nil? map(second sort-by(\(str(first(_))) legend))))
-  atlas =: get-in(ed-tiles-st(s) ["atlas" get(layer "sheet")] {})
-  more =: if(get(layer "tiles") [] remove(set(have) sort(keys(atlas))))
+  terrains =: set(ed-terrain-names(s layer))
+  have =: distinct(remove(\(nil?(_) || contains?(terrains _)) map(second sort-by(\(str(first(_))) legend))))
+  atlas =: get-in(ed-tiles-st(s) ["atlas" get(ed-terrain-look(s layer) "sheet")] {})
+  more =: if(get(layer "tiles") [] remove(\(contains?(set(have) _) || contains?(terrains _)) sort(keys(atlas))))
   =>: vec(concat(have more))
 
-# What a value draws as: through the layer's "tiles" map when it has one.
+# What a value draws as: a terrain as its full tile (layer is the layer as
+# drawn, ed-terrain-look), else through the layer's "tiles" map when it has
+# one.
 defn ed-tiles-drawn(layer v):
   t =: get(layer "tiles")
-  if t: get(t v) v
+  ts =: get(layer "ed-ts")
+  cond:
+    (ts && contains?(get(ts "terrains" {}) v)): ed-terrain-swatch-tile(ts v)
+    t: get(t v)
+    else: v
 
 # A one-cell tilemap of v from the game's sheet, size px square.
-defn ed-tiles-swatch(layer v x y size):
-  hash-map("tilemap" vector(vector(ed-tiles-drawn(layer v))) "sheet" host-asset(GAME get(layer "sheet" "")) "tile" get(layer "tile" 16) "size" size "x" x "y" y)
+defn ed-tiles-swatch(layer v x y size): ed-tiles-cell(layer ed-tiles-drawn(layer v) x y size)
+
+# A one-cell tilemap of a tile as drawn (a region name or [col row]).
+defn ed-tiles-cell(layer tile x y size):
+  hash-map("tilemap" vector(vector(tile)) "sheet" host-asset(GAME get(layer "sheet" "")) "tile" get(layer "tile" 16) "size" size "x" x "y" y)
 
 defn ed-tiles-label(layer v):
   k =: first(keep(fn([kv] when((second(kv) == v) first(kv))) get(layer "legend" {})))
@@ -333,7 +344,13 @@ defn ed-tiles-label(layer v):
 
 defn ed-tiles-items(s layer):
   vs =: ed-tiles-values(s layer)
-  =>: vec(map-indexed(\(hash-map("id" str(_1) "label" ed-tiles-label(layer _2) "draw" vector(ed-tiles-swatch(layer _2 0 0 32)) "size" 32)) vs))
+  look =: ed-terrain-look(s layer)
+  =>: vec(map-indexed(\(hash-map("id" str(_1) "label" ed-tiles-label(layer _2) "draw" vector(ed-tiles-swatch(look _2 0 0 32)) "size" 32)) vs))
+
+# The terrain row: one swatch per terrain of the layer's tileset.
+defn ed-tiles-terrain-items(s layer):
+  look =: ed-terrain-look(s layer)
+  =>: mapv(\(hash-map("id" str("t:" _) "label" _ "draw" vector(ed-tiles-swatch(look _ 0 0 32)) "size" 32)) ed-terrain-names(s layer))
 
 ED-EDGES =:: [top, bottom, left, right]
 
@@ -372,7 +389,21 @@ defn ed-tiles-layer-panel(ui s layer b):
   items =: ed-tiles-items(s layer)
   vs =: ed-tiles-values(s layer)
   bi =: first(keep-indexed(\(when((_2 == get(st "brush")) _1)) vs))
-  pal =: vector(x y(3) w 250)
+  terrains =: ed-terrain-names(s layer)
+  problem =: ed-terrain-problem(s layer)
+  tsel =: if((not(erase) && contains?(set(terrains) get(st "brush"))) vector(str("t:" get(st "brush"))) [])
+  ui =:
+    cond:
+      seq(terrains):
+        u =: ui-label(ui str("Terrains (tileset " get(layer "tileset") ")") x (y(3) + 4) {"color" "#7a8197" "size" 13})
+        =>: ui-thumbs(u "tiles-terrains" vector(x (y(3) + 24) w 92) ed-tiles-terrain-items(s layer) tsel {"cell" 64})
+      problem: ui-label(ui problem x (y(3) + 6) {"color" "#ff8a8a" "size" 13})
+      else: ui
+  pal =:
+    cond:
+      seq(terrains): vector(x (y(3) + 124) w 170)
+      problem: vector(x y(4) w 216)
+      else: vector(x y(3) w 250)
   ui =: ui-thumbs(ui "tiles-palette" pal items if((bi && not(erase)) vector(str(bi)) []) {"cell" 64})
   ey =: pal.1 + pal.3 + 10
   ui =: ui-label(ui "Size in cells" x (ey + 6) {"color" "#7a8197"})
@@ -398,7 +429,7 @@ defn ed-tiles-path-panel(ui s layer x y w):
 
 defn ed-tiles-solid-field(s layer):
   st =: ed-tiles-st(s)
-  if contains?(st "solid"): get(st "solid") ed-tile-solid-text(get(ed-tile-path-rules(layer get(s "tilesets" {})) "solid"))
+  if contains?(st "solid"): get(st "solid") ed-tile-solid-text(get(ed-tile-path-rules(layer ed-ts-all(s)) "solid"))
 
 defn ed-tiles-path-text(s):
   p =: get(ed-tiles-st(s) "path")
@@ -420,7 +451,7 @@ defn ed-tiles-cell-text(c): str("[" c.0 " " c.1 "]")
 # over the costs, and Diagonal.
 defn ed-tiles-path-opts(s layer):
   st =: ed-tiles-st(s)
-  rules =: ed-tile-path-rules(layer get(s "tilesets" {}))
+  rules =: ed-tile-path-rules(layer ed-ts-all(s))
   solid =: if(contains?(st "solid") ed-tile-solid-set(get(st "solid")) get(rules "solid"))
   =>: hash-map("solid" solid "cost" merge(get(rules "cost") get(st "cost" {})) "diagonal" boolean(get(st "diagonal")))
 
@@ -462,6 +493,7 @@ defn ed-tiles-edits(s ui in lay):
   s =: if(ui-clicked?(ui "tiles-erase") ed-tool-set(s assoc(ed-tiles-st(s) "erase" true)) s)
   s =: if(ui-changed?(ui "tiles-rect") ed-tool-set(s assoc(ed-tiles-st(s) "rect" ui-value(ui "tiles-rect" false))) s)
   s =: if(ui-changed?(ui "tiles-palette") ed-tiles-pick(s first(ui-value(ui "tiles-palette" []))) s)
+  s =: if(ui-changed?(ui "tiles-terrains") ed-tiles-pick-terrain(s first(ui-value(ui "tiles-terrains" []))) s)
   s =: reduce(fn([s e] ed-tiles-edge-click(s ui e)) s ED-EDGES)
   s =: if((ui-changed?(ui "tiles-cols") || ui-changed?(ui "tiles-rows")) ed-tiles-resize(s ui) s)
   s =: if(ui-changed?(ui "tiles-diag") ed-tool-set(s assoc(ed-tiles-st(s) "diagonal" ui-value(ui "tiles-diag" false))) s)
@@ -474,6 +506,13 @@ defn ed-tiles-pick(s id):
   vs =: if(cur ed-tiles-values(s cur.1) [])
   i =: if(id parse-long(id) nil)
   if (i && (i < count(vs))): ed-tool-set(s merge(ed-tiles-st(s) {"brush" nth(vs i) "erase" false})) s
+
+# A terrain swatch ("t:<name>") picked: paint with the terrain's name.
+defn ed-tiles-pick-terrain(s id):
+  cur =: ed-tiles-current(s)
+  name =: when((string?(id) && clojure::string/starts-with?(id "t:")) subs(id 2))
+  ok =: cur && name && contains?(set(ed-terrain-names(s cur.1)) name)
+  if ok: ed-tool-set(s merge(ed-tiles-st(s) {"brush" name "erase" false})) s
 
 defn ed-tiles-edge-click(s ui edge):
   cur =: ed-tiles-current(s)
@@ -618,7 +657,9 @@ defn ed-tiles-overlay(s r):
       grows =: hover && v && ed-tile-reach?(ed-tile-cols(grid) count(grid) hover)
       on =: inside || grows
       cell =: if(on ed-tiles-screen-rect(s r layer hover hover) nil)
-      brush =: if((cell && v && not(from)) vector(assoc(ed-tiles-swatch(layer v cell.0 cell.1 cell.2) "color" "#ffffffa0")) [])
+      look =: ed-terrain-look(s layer)
+      around =: if((inside && v && not(from)) ed-tiles-terrain-preview(s r look hover v) [])
+      brush =: if((cell && v && not(from) && empty?(around)) vector(assoc(ed-tiles-swatch(look v cell.0 cell.1 cell.2) "color" "#ffffffa0")) around)
       box =: if(cell ed-tiles-outline(cell "#ffd23d" 2) [])
       fill =: if((from && hover) ed-tiles-outline(ed-tiles-screen-rect(s r layer from hover) if(v "#5fd3ff" "#ff6b8a") 2) [])
       path =: ed-tiles-path-view(s r layer)
@@ -639,3 +680,16 @@ defn ed-tiles-path-view(s r layer):
   mark =: fn([c color] if(c ed-tiles-outline(ed-tiles-screen-rect(s r layer c c) color 3) []))
   bad =: res && not(get(res "found"))
   =>: vec(concat(line dots mark(get(p "from") "#5fff8a") mark(get(p "to") if(bad "#ff4d6d" "#ff8a5f"))))
+
+# On a layer with a tileset, the cell under the mouse as the brush would
+# paint it and its 8 neighbours re-resolved around it (their edges and
+# corners change with it), drawn over the game. Empty for a layer without
+# one. The cells painted so far are in the scene already, so during a
+# stroke this shows them before the game in the view has restarted.
+defn ed-tiles-terrain-preview(s r look hover v):
+  cells =: ed-terrain-around(look hover.0 hover.1 v)
+  here =: some(\((_.0 == hover.0) && (_.1 == hover.1)) cells)
+  rc =: \(ed-tiles-screen-rect(s r look vector(_1 _2) vector(_1 _2)))
+  tiles =: mapv(\(ed-tiles-cell(look _.2 rc(_.0 _.1).0 rc(_.0 _.1).1 rc(_.0 _.1).2)) cells)
+  own =: if((seq(cells) && not(here)) vector(ed-tiles-swatch(look v rc(hover.0 hover.1).0 rc(hover.0 hover.1).1 rc(hover.0 hover.1).2)) [])
+  =>: if(seq(cells) vec(concat(tiles own)) [])

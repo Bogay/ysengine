@@ -28,10 +28,10 @@ walled =: ed-tile-path(layer [1 1] [3 3] assoc(rules "solid" ["wall" "mud"]))
 into-wall =: ed-tile-path(layer [1 1] [0 0] rules)
 outside =: ed-tile-path(layer [1 1] [9 9] rules)
 
-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, tilesets: {entries: [{name: ground.yaml, dir: false, size: 10}]}}}
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, ts-list: {entries: [{name: ground.yaml, dir: false, size: 10}]}}}
 s0 =: test-init(1)
 s1 =: test-step(s0 listed)
-s2 =: test-step(s1 {"fs" {"open" {"data" doc} "tileset:ground" {"data" ground}}})
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "ts:ground" {"data" ground}}})
 
 defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
 defn reply(s c): first(replies(test-effects(s {"cmd" c})))
@@ -66,7 +66,7 @@ view =: ed-tiles-path-view(c2 lay.view layer)
   expect("outside the layer" outside.why "the goal is outside the layer")
   expect("cost text" [ed-tile-cost-text(8) ed-tile-cost-text(2.5)] ["8" "2.5"])
   expect("solid field text" [ed-tile-solid-text(set(["wall" "lava"])) ed-tile-solid-set(" wall,lava ,")] ["lava, wall" ["lava" "wall"]])
-  expect("the editor reads the tilesets" get(s2 "tilesets") {"ground" ground})
+  expect("the editor reads the tilesets" ed-ts-all(s2) {"ground" ground})
   expect("the path command" select-keys(r1 ["ok" "layer" "found" "steps" "cost"]) {"ok" true "layer" "ground" "found" true "steps" 8 "cost" 8})
   expect("it shows the Tiles tool" [cmd1.0.tool get(st(cmd1.0) "path")] ["tiles" {"from" [1 3] "to" [5 3]}])
   expect("solid from the command" [r-solid.found r-solid.why get(st(test-step(s2 {"cmd" {"cmd" "path" "from" [1 1] "to" [3 3] "solid" ["wall" "mud"]}})) "solid")] [false "the goal is solid (mud)" "mud, wall"])
