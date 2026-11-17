@@ -876,8 +876,12 @@ impl Game {
         }
     }
 
-    pub fn libys_path(&self) -> &Path {
-        &self.ys.path
+    /// "libys <path>" or "ysc <version>", for the start-up line.
+    pub fn runtime_name(&self) -> String {
+        match self.ys.runtime() {
+            crate::ys::Runtime::Libys => format!("libys {}", self.ys.path.display()),
+            crate::ys::Runtime::Ysc => self.ys.version(),
+        }
     }
 }
 
@@ -1412,6 +1416,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
+        run_prelude_tests();
+    }
+
+    /// The prelude tests on ysc, the engine's own runtime (no libys needed).
+    #[test]
+    fn prelude_tests_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, run_prelude_tests);
+    }
+
+    fn run_prelude_tests() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude/tests");
         let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
         files.sort();

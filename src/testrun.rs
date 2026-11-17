@@ -132,6 +132,29 @@ mod tests {
         assert!(failures.is_empty(), "game test failures:\n{}", failures.join("\n"));
     }
 
+    /// Every game's tests and the editor's pass on ysc, the engine's own
+    /// runtime (no libys needed, and each test file gets its own instance).
+    #[test]
+    fn all_game_tests_pass_on_ysc() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut dirs: Vec<_> = std::fs::read_dir(root.join("games")).unwrap().map(|e| e.unwrap().path()).collect();
+        dirs.push(root.join("editor"));
+        dirs.sort();
+        let mut failures = Vec::new();
+        let mut ran = 0;
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            for dir in dirs.iter().filter(|d| d.join("tests").is_dir()) {
+                for f in test_files(dir, None).unwrap() {
+                    let r = run_file(dir, &f).unwrap();
+                    ran += 1;
+                    failures.extend(r.failures.iter().map(|m| format!("{}/{}: {m}", dir.display(), r.name)));
+                }
+            }
+        });
+        assert!(ran >= 14, "only {ran} test files ran");
+        assert!(failures.is_empty(), "game test failures on ysc:\n{}", failures.join("\n"));
+    }
+
     /// A failing check and a YS error are both reported, with the error's
     /// line number counted in the test file.
     #[test]
@@ -141,7 +164,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}", std::process::id()));
+        failures_and_errors("libys");
+    }
+
+    #[test]
+    fn failures_and_errors_are_reported_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || failures_and_errors("ysc"));
+    }
+
+    fn failures_and_errors(label: &str) {
+        let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}-{label}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/snake/main.ys");
         std::fs::copy(main, tmp.join("main.ys")).unwrap();

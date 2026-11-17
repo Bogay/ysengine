@@ -17,13 +17,17 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:mimalloc"]
-web = ["dep:wasm-bindgen"]
+cli = ["dep:mimalloc", "json-order"]
+web = ["dep:wasm-bindgen", "json-order"]
+# JSON objects keep their key order (as JavaScript's do). The engine leaves
+# it off: its own serde_json sorts keys, and turning this on would change
+# that for the whole engine (Cargo unifies features).
+json-order = ["serde_json/preserve_order"]
 
 [dependencies]
 indexmap = "2"
 imbl = "5"
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 sha2 = "0.10"
 smallvec = "1"

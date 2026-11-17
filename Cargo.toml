@@ -49,6 +49,12 @@ webpki-roots = "1"
 time = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 wgpu = "30"
+# The engine's own YS runtime (`--runtime ysc`): the Rust YS front end
+# compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
+ysc = { path = "crates/ysc", default-features = false }
+ys-front = { path = "crates/ys-front" }
+# ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
+stacker = "0.1"
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 

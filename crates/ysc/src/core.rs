@@ -2502,6 +2502,14 @@ pub fn install() {
         }
     });
     native!("eval", |a| eval_forms(std::slice::from_ref(&a[0])));
+    // ys::json: the engine hands inputs and states over as JSON text.
+    native!("ys.v0.json/load", |a| {
+        match serde_json::from_str::<serde_json::Value>(&to_str(&a[0])) {
+            Ok(j) => Ok(crate::value::from_json(&j)),
+            Err(e) => err(format!("json/load: {e}")),
+        }
+    });
+    native!("ys.v0.json/dump", |a| Ok(Value::str(&crate::value::to_json(&a[0]).to_string())));
     native!("load-string", |a| {
         let s = to_str(&a[0]);
         match crate::reader::read_all(&s) {

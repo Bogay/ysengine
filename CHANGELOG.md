@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The ysc runtime:** `--runtime ysc` (or `GAY_ENGINE_RUNTIME=ysc`) runs games on the
+  engine's own YS runtime instead of libys: no libys needed, games load in a fraction of
+  a second, ticks are many times faster, and errors name the function they happened in.
+  libys is still the default. Maps keep insertion order at every size on ysc, so code
+  that walks a map of more than 8 entries (for example `scene-view` over many entities)
+  can see a different order than on libys.
+
 - **Editor path preview:** in the Tiles tool, shift-click two cells to see the cheapest
   path between them and its cost (Diagonal, Clear, and a Solid field; solid and cost tiles
   come from the layer's tileset). `gay-engine edit <dir> --cmd '{cmd: path, from: [1, 1],

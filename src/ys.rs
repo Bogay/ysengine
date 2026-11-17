@@ -18,7 +18,114 @@ unsafe extern "C" {
     fn free(ptr: *mut c_void);
 }
 
+/// Which YS runtime runs games: libys (upstream YS, a GraalVM native
+/// library) or ysc (the engine's own, crates/ysc). `--runtime ysc|libys`
+/// on the command line, or `GAY_ENGINE_RUNTIME`, picks it; libys is the
+/// default for now (the YS compiler plan flips it in its last PR).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runtime {
+    Libys,
+    Ysc,
+}
+
+impl Runtime {
+    pub fn parse(s: &str) -> Option<Runtime> {
+        match s {
+            "libys" => Some(Runtime::Libys),
+            "ysc" => Some(Runtime::Ysc),
+            _ => None,
+        }
+    }
+}
+
+/// The runtime `GAY_ENGINE_RUNTIME` names (main sets it from `--runtime`,
+/// so hosted games, which run as child processes, use the same one).
+pub fn runtime() -> Runtime {
+    #[cfg(test)]
+    if let Some(r) = TEST_RUNTIME.with(|c| c.get()) {
+        return r;
+    }
+    std::env::var("GAY_ENGINE_RUNTIME").ok().and_then(|v| Runtime::parse(&v)).unwrap_or(Runtime::Libys)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_RUNTIME: std::cell::Cell<Option<Runtime>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with [`runtime`] answering `r` on this thread (tests run the
+/// same games on both runtimes).
+#[cfg(test)]
+pub fn with_runtime<T>(r: Runtime, f: impl FnOnce() -> T) -> T {
+    let old = TEST_RUNTIME.with(|c| c.replace(Some(r)));
+    let out = f();
+    TEST_RUNTIME.with(|c| c.set(old));
+    out
+}
+
+/// A YS runtime instance: libys, or ysc (see [`Runtime`]).
 pub struct Ys {
+    backend: Backend,
+    /// The libys file, or "ysc" for the built-in runtime.
+    pub path: PathBuf,
+}
+
+enum Backend {
+    Libys(Libys),
+    Ysc(crate::ysc_backend::Ysc),
+}
+
+impl Ys {
+    /// An instance of the runtime chosen by [`runtime`].
+    pub fn open() -> Result<Self> {
+        Ys::open_runtime(runtime())
+    }
+
+    pub fn open_runtime(r: Runtime) -> Result<Self> {
+        Ok(match r {
+            Runtime::Libys => {
+                let l = Libys::open()?;
+                Ys { path: l.path.clone(), backend: Backend::Libys(l) }
+            }
+            Runtime::Ysc => Ys { path: PathBuf::from("ysc"), backend: Backend::Ysc(crate::ysc_backend::Ysc::new()) },
+        })
+    }
+
+    pub fn runtime(&self) -> Runtime {
+        match self.backend {
+            Backend::Libys(_) => Runtime::Libys,
+            Backend::Ysc(_) => Runtime::Ysc,
+        }
+    }
+
+    /// The runtime and its version, e.g. "0.3.7" (libys's YS version) or
+    /// "ysc 0.1.0" (part of the key of compiled code, src/codecache.rs).
+    pub fn version(&self) -> String {
+        match &self.backend {
+            Backend::Libys(l) => l.version(),
+            Backend::Ysc(_) => crate::ysc_backend::Ysc::version(),
+        }
+    }
+
+    /// Compile and evaluate a YS program, returning its value as JSON.
+    pub fn eval(&self, source: &str) -> Result<Value, YsError> {
+        match &self.backend {
+            Backend::Libys(l) => l.eval(source),
+            Backend::Ysc(y) => y.eval(source),
+        }
+    }
+
+    #[cfg(test)]
+    fn eval_raw(&self, source: &str) -> Result<Value, YsError> {
+        match &self.backend {
+            Backend::Libys(l) => l.eval_raw(source),
+            Backend::Ysc(y) => y.eval(source),
+        }
+    }
+}
+
+/// The libys shared library, loaded, with one isolate.
+pub struct Libys {
     _lib: libloading::Library,
     thread: *mut c_void,
     load: LoadYsToJson,
@@ -66,7 +173,7 @@ impl std::fmt::Display for YsError {
     }
 }
 
-impl Ys {
+impl Libys {
     pub fn open() -> Result<Self> {
         let path = find_libys().ok_or_else(|| {
             anyhow!(
@@ -84,7 +191,7 @@ impl Ys {
             if create(std::ptr::null_mut(), &mut isolate, &mut thread) != 0 {
                 bail!("libys: failed to create isolate");
             }
-            let ys = Ys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0), version: Default::default() };
+            let ys = Libys { _lib: lib, thread, load, path, calls: std::cell::Cell::new(0), version: Default::default() };
             ys.eval_raw(NO_CHUNKS).map_err(|e| anyhow!("libys: {e}"))?;
             Ok(ys)
         }
@@ -182,7 +289,7 @@ mod tests {
     #[test]
     fn the_stream_does_not_keep_every_result() {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let Ok(ys) = Ys::open() else {
+        let Ok(ys) = Ys::open_runtime(Runtime::Libys) else {
             eprintln!("libys not found; skipping");
             return;
         };

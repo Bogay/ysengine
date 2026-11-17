@@ -99,6 +99,10 @@ pub fn load_source(clj: &str) -> String {
 pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), YsError> {
     // Without a known YS version a key can't tell compilers apart, so a
     // cached file could be stale: load the plain way.
+    // ysc compiles the prelude in about 50 ms: nothing to cache.
+    if ys.runtime() == crate::ys::Runtime::Ysc {
+        return ys.eval(src).map(drop);
+    }
     let version = ys.version();
     if disabled() || version.starts_with("unknown") {
         return ys.eval(src).map(drop);
@@ -137,7 +141,7 @@ pub fn shipped_prelude(ys: &Ys) -> Result<String, YsError> {
 /// `gay-engine prelude-clj FILE`: write `shipped_prelude` to FILE.
 pub fn run(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     let out = args.next().ok_or_else(|| anyhow::anyhow!("usage: gay-engine prelude-clj FILE"))?;
-    let text = shipped_prelude(&Ys::open()?).map_err(|e| anyhow::anyhow!("prelude: {e}"))?;
+    let text = shipped_prelude(&Ys::open_runtime(crate::ys::Runtime::Libys)?).map_err(|e| anyhow::anyhow!("prelude: {e}"))?;
     std::fs::write(&out, text)?;
     Ok(())
 }

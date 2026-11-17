@@ -157,6 +157,18 @@ else
   step game-tests game_tests
 fi
 
+# The same suites on ysc, the engine's own runtime (no libys needed).
+if [ ${#suites[@]} = 0 ]; then
+  skip game-tests-ysc "no changed game has tests"
+else
+  jobs=$(nproc 2>/dev/null || echo 2)
+  game_tests_ysc() {
+    printf '%s\n' "${suites[@]}" |
+      xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime ysc > "$2/test-ysc-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-ysc-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
+  }
+  step game-tests-ysc game_tests_ysc
+fi
+
 # --- ysc vs libys on every game and test file (only with --full) ---------------
 if [ $full = 1 ]; then
   if [ $have_libys = 0 ]; then
