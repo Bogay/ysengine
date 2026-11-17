@@ -1,0 +1,1963 @@
+//! Built-in functions: the parts of clojure.core, clojure.string,
+//! clojure.math and ys.std that YS games and the prelude use.
+
+use crate::eval::{call, def, def_native, err, ex_info, find_var, BoundKind, Flow, Function, R};
+use crate::value::{fmt_float, pr_str, print, Lazy, List, Map, Set, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+// ---------------------------------------------------------------- helpers
+
+fn arg(a: &[Value], i: usize) -> Value {
+    a.get(i).cloned().unwrap_or(Value::Nil)
+}
+
+fn int(v: &Value) -> R<i64> {
+    match v {
+        Value::Int(i) => Ok(*i),
+        Value::Float(f) => Ok(*f as i64),
+        other => err(format!("expected a number, got {}", other.type_name())),
+    }
+}
+
+fn flt(v: &Value) -> R<f64> {
+    match v {
+        Value::Int(i) => Ok(*i as f64),
+        Value::Float(f) => Ok(*f),
+        other => err(format!("expected a number, got {} ({})", other.type_name(), pr_str(other))),
+    }
+}
+
+/// Every item of a seqable, materialized.
+pub fn seq_vec(v: &Value) -> R<Vec<Value>> {
+    Ok(match v {
+        Value::Nil => vec![],
+        Value::Vec(x) => x.iter().cloned().collect(),
+        Value::List(l) => l.as_slice().to_vec(),
+        Value::Map(m) => m.iter().map(|(k, v)| Value::vec(vec![k.clone(), v.clone()])).collect(),
+        Value::Set(s) => s.iter().cloned().collect(),
+        Value::Str(s) => s.chars().map(|c| Value::str(&c.to_string())).collect(),
+        Value::Lazy(_) => return err("this infinite seq needs take or take-while first"),
+        other => return err(format!("don't know how to make a seq from a {}", other.type_name())),
+    })
+}
+
+fn for_each(v: &Value, mut f: impl FnMut(Value) -> R<bool>) -> R<()> {
+    match v {
+        Value::Nil => {}
+        Value::Vec(x) => {
+            for i in x {
+                if !f(i.clone())? {
+                    break;
+                }
+            }
+        }
+        Value::List(l) => {
+            for i in l.as_slice() {
+                if !f(i.clone())? {
+                    break;
+                }
+            }
+        }
+        Value::Lazy(lz) => {
+            let mut it = LazyIter::new(lz);
+            loop {
+                let x = it.next()?;
+                if !f(x)? {
+                    break;
+                }
+            }
+        }
+        other => {
+            for i in seq_vec(other)? {
+                if !f(i)? {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+struct LazyIter<'a> {
+    lz: &'a Lazy,
+    i: i64,
+    cur: Option<Value>,
+}
+impl<'a> LazyIter<'a> {
+    fn new(lz: &'a Lazy) -> Self {
+        LazyIter { lz, i: 0, cur: None }
+    }
+    fn next(&mut self) -> R<Value> {
+        let v = match self.lz {
+            Lazy::Range(start, step) => Value::Int(start + step * self.i),
+            Lazy::Repeat(x) => x.clone(),
+            Lazy::Cycle(xs) => xs[(self.i as usize) % xs.len()].clone(),
+            Lazy::Iterate(f, x) => {
+                let v = match self.cur.take() {
+                    None => x.clone(),
+                    Some(prev) => call(f, &[prev])?,
+                };
+                self.cur = Some(v.clone());
+                v
+            }
+        };
+        self.i += 1;
+        Ok(v)
+    }
+}
+
+fn seq_out(v: Vec<Value>) -> Value {
+    if v.is_empty() {
+        Value::list(vec![])
+    } else {
+        Value::list(v)
+    }
+}
+
+pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
+    match m {
+        Value::Map(mm) => mm.get(k).cloned().unwrap_or(d),
+        Value::Set(s) => {
+            if s.contains(k) {
+                k.clone()
+            } else {
+                d
+            }
+        }
+        Value::Vec(v) => match k {
+            Value::Int(i) if *i >= 0 && (*i as usize) < v.len() => v[*i as usize].clone(),
+            _ => d,
+        },
+        Value::Str(s) => match k {
+            Value::Int(i) if *i >= 0 => s.chars().nth(*i as usize).map(|c| Value::str(&c.to_string())).unwrap_or(d),
+            _ => d,
+        },
+        _ => d,
+    }
+}
+
+fn contains(m: &Value, k: &Value) -> bool {
+    match m {
+        Value::Map(mm) => mm.contains_key(k),
+        Value::Set(s) => s.contains(k),
+        Value::Vec(v) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < v.len()),
+        Value::Str(s) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < s.chars().count()),
+        _ => false,
+    }
+}
+
+fn count(v: &Value) -> R<i64> {
+    Ok(match v {
+        Value::Nil => 0,
+        Value::Vec(x) => x.len() as i64,
+        Value::List(l) => l.as_slice().len() as i64,
+        Value::Map(m) => m.len() as i64,
+        Value::Set(s) => s.len() as i64,
+        Value::Str(s) => s.chars().count() as i64,
+        other => return err(format!("count not supported on {}", other.type_name())),
+    })
+}
+
+pub fn assoc(m: &Value, k: Value, v: Value) -> R<Value> {
+    match m {
+        Value::Nil => {
+            let mut mm = Map::default();
+            mm.insert(k, v);
+            Ok(Value::map(mm))
+        }
+        Value::Map(mm) => {
+            let mut mm = mm.clone();
+            Rc::make_mut(&mut mm).insert(k, v);
+            Ok(Value::Map(mm))
+        }
+        Value::Vec(x) => {
+            let i = int(&k)?;
+            let mut x = x.clone();
+            if i >= 0 && (i as usize) < x.len() {
+                x.set(i as usize, v);
+            } else if i as usize == x.len() {
+                x.push_back(v);
+            } else {
+                return err("assoc index out of bounds");
+            }
+            Ok(Value::Vec(x))
+        }
+        other => err(format!("can't assoc on a {}", other.type_name())),
+    }
+}
+
+fn dissoc(m: &Value, ks: &[Value]) -> R<Value> {
+    match m {
+        Value::Nil => Ok(Value::Nil),
+        Value::Map(mm) => {
+            if !ks.iter().any(|k| mm.contains_key(k)) {
+                return Ok(m.clone());
+            }
+            let mut mm = mm.clone();
+            let inner = Rc::make_mut(&mut mm);
+            for k in ks {
+                inner.shift_remove(k);
+            }
+            Ok(Value::Map(mm))
+        }
+        other => err(format!("can't dissoc on a {}", other.type_name())),
+    }
+}
+
+pub fn conj1(c: &Value, x: Value) -> R<Value> {
+    Ok(match c {
+        Value::Nil => Value::list(vec![x]),
+        Value::Vec(v) => {
+            let mut v = v.clone();
+            v.push_back(x);
+            Value::Vec(v)
+        }
+        Value::List(l) => {
+            let mut v = Vec::with_capacity(l.as_slice().len() + 1);
+            v.push(x);
+            v.extend_from_slice(l.as_slice());
+            Value::list(v)
+        }
+        Value::Set(s) => {
+            let mut s = s.clone();
+            Rc::make_mut(&mut s).insert(x);
+            Value::Set(s)
+        }
+        Value::Map(_) => match &x {
+            Value::Vec(kv) if kv.len() == 2 => assoc(c, kv[0].clone(), kv[1].clone())?,
+            Value::Map(m2) => {
+                let mut out = c.clone();
+                for (k, v) in m2.iter() {
+                    out = assoc(&out, k.clone(), v.clone())?;
+                }
+                out
+            }
+            Value::Nil => c.clone(),
+            _ => return err("conj on a map takes [k v] pairs"),
+        },
+        other => return err(format!("can't conj on a {}", other.type_name())),
+    })
+}
+
+pub fn ex_message(v: &Value) -> String {
+    match v {
+        Value::Map(m) => match m.get(&Value::kw("__ex-message")) {
+            Some(Value::Str(s)) => s.to_string(),
+            _ => pr_str(v),
+        },
+        Value::Str(s) => s.to_string(),
+        other => pr_str(other),
+    }
+}
+
+fn to_str(v: &Value) -> String {
+    let mut s = String::new();
+    print(v, false, &mut s);
+    s
+}
+
+// ---------------------------------------------------------------- numbers
+
+#[derive(Clone, Copy)]
+enum Op {
+    Add,
+    Sub,
+    Mul,
+}
+
+fn arith(op: Op, a: &Value, b: &Value) -> R<Value> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            let r = match op {
+                Op::Add => x.checked_add(*y),
+                Op::Sub => x.checked_sub(*y),
+                Op::Mul => x.checked_mul(*y),
+            };
+            r.map(Value::Int).map_or_else(|| err("integer overflow"), Ok)
+        }
+        _ => {
+            let (x, y) = (flt(a)?, flt(b)?);
+            Ok(Value::Float(match op {
+                Op::Add => x + y,
+                Op::Sub => x - y,
+                Op::Mul => x * y,
+            }))
+        }
+    }
+}
+
+fn divide(a: &Value, b: &Value) -> R<Value> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            if *y == 0 {
+                return err("divide by zero");
+            }
+            if x % y == 0 {
+                Ok(Value::Int(x / y))
+            } else {
+                // Clojure makes a ratio; YS's div turns it into a double.
+                Ok(Value::Float(*x as f64 / *y as f64))
+            }
+        }
+        _ => {
+            // Glojure throws on a float divide by zero too.
+            let d = flt(b)?;
+            if d == 0.0 {
+                return err("divide by zero");
+            }
+            Ok(Value::Float(flt(a)? / d))
+        }
+    }
+}
+
+fn cmp_num(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
+        _ => flt(a)?.partial_cmp(&flt(b)?).map_or_else(|| Ok(std::cmp::Ordering::Less), Ok),
+    }
+}
+
+fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
+    use std::cmp::Ordering::*;
+    Ok(match (a, b) {
+        (Value::Nil, Value::Nil) => Equal,
+        (Value::Nil, _) => Less,
+        (_, Value::Nil) => Greater,
+        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => cmp_num(a, b)?,
+        (Value::Str(x), Value::Str(y)) | (Value::Kw(x), Value::Kw(y)) | (Value::Sym(x), Value::Sym(y)) => x.cmp(y),
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        (Value::Vec(x), Value::Vec(y)) => {
+            if x.len() != y.len() {
+                x.len().cmp(&y.len())
+            } else {
+                for (p, q) in x.iter().zip(y.iter()) {
+                    let c = compare(p, q)?;
+                    if c != Equal {
+                        return Ok(c);
+                    }
+                }
+                Equal
+            }
+        }
+        _ => return err(format!("can't compare {} with {}", a.type_name(), b.type_name())),
+    })
+}
+
+fn chain(a: &[Value], ok: fn(std::cmp::Ordering) -> bool) -> R<Value> {
+    for w in a.windows(2) {
+        if !ok(cmp_num(&w[0], &w[1])?) {
+            return Ok(Value::Bool(false));
+        }
+    }
+    Ok(Value::Bool(true))
+}
+
+fn modulo(a: &Value, b: &Value) -> R<Value> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => {
+            if *y == 0 {
+                return err("divide by zero");
+            }
+            let m = x % y;
+            Ok(Value::Int(if m != 0 && ((m < 0) != (*y < 0)) { m + y } else { m }))
+        }
+        _ => {
+            let (x, y) = (flt(a)?, flt(b)?);
+            let m = x % y;
+            Ok(Value::Float(if m != 0.0 && ((m < 0.0) != (y < 0.0)) { m + y } else { m }))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- seqs
+
+fn map_fn(a: &[Value]) -> R<Value> {
+    let f = &a[0];
+    if a.len() == 2 {
+        let mut out = Vec::new();
+        for_each_finite(&a[1], |x| {
+            out.push(call(f, &[x])?);
+            Ok(true)
+        })?;
+        return Ok(seq_out(out));
+    }
+    let colls: Vec<Vec<Value>> = a[1..].iter().map(|c| take_finite(c, None)).collect::<R<_>>()?;
+    let n = colls.iter().map(Vec::len).min().unwrap_or(0);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let args: Vec<Value> = colls.iter().map(|c| c[i].clone()).collect();
+        out.push(call(f, &args)?);
+    }
+    Ok(seq_out(out))
+}
+
+fn for_each_finite(v: &Value, f: impl FnMut(Value) -> R<bool>) -> R<()> {
+    if matches!(v, Value::Lazy(_)) {
+        return err("this infinite seq needs take or take-while first");
+    }
+    for_each(v, f)
+}
+
+/// Items of a coll; infinite ones only when `limit` is given.
+fn take_finite(v: &Value, limit: Option<usize>) -> R<Vec<Value>> {
+    if let Value::Lazy(lz) = v {
+        let Some(n) = limit else { return err("this infinite seq needs take first") };
+        let mut it = LazyIter::new(lz);
+        return (0..n).map(|_| it.next()).collect();
+    }
+    let mut v = seq_vec(v)?;
+    if let Some(n) = limit {
+        v.truncate(n);
+    }
+    Ok(v)
+}
+
+fn sort_values(v: &mut [Value], cmp: Option<&Value>) -> R<()> {
+    let mut e: Option<Flow> = None;
+    v.sort_by(|a, b| {
+        if e.is_some() {
+            return std::cmp::Ordering::Equal;
+        }
+        let r = match cmp {
+            None => compare(a, b),
+            Some(f) => call(f, &[a.clone(), b.clone()]).and_then(|r| match r {
+                Value::Int(i) => Ok(i.cmp(&0)),
+                Value::Bool(true) => Ok(std::cmp::Ordering::Less),
+                Value::Bool(false) => {
+                    // a boolean comparator: (f b a) decides Greater vs Equal
+                    match call(f, &[b.clone(), a.clone()]) {
+                        Ok(x) if x.truthy() => Ok(std::cmp::Ordering::Greater),
+                        Ok(_) => Ok(std::cmp::Ordering::Equal),
+                        Err(e) => Err(e),
+                    }
+                }
+                other => flt(&other).map(|f| f.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)),
+            }),
+        };
+        match r {
+            Ok(o) => o,
+            Err(x) => {
+                e = Some(x);
+                std::cmp::Ordering::Equal
+            }
+        }
+    });
+    match e {
+        Some(x) => Err(x),
+        None => Ok(()),
+    }
+}
+
+fn get_in(m: &Value, path: &Value, d: Value) -> R<Value> {
+    let mut cur = m.clone();
+    for k in seq_vec(path)? {
+        if !contains(&cur, &k) {
+            return Ok(d);
+        }
+        cur = get3(&cur, &k, Value::Nil);
+    }
+    Ok(cur)
+}
+
+fn assoc_in(m: &Value, path: &[Value], v: Value) -> R<Value> {
+    if path.len() == 1 {
+        return assoc(m, path[0].clone(), v);
+    }
+    let inner = get3(m, &path[0], Value::Nil);
+    assoc(m, path[0].clone(), assoc_in(&inner, &path[1..], v)?)
+}
+
+fn update_in(m: &Value, path: &[Value], f: &Value, extra: &[Value]) -> R<Value> {
+    let inner = get3(m, &path[0], Value::Nil);
+    let nv = if path.len() == 1 {
+        let mut args = vec![inner];
+        args.extend_from_slice(extra);
+        call(f, &args)?
+    } else {
+        update_in(&inner, &path[1..], f, extra)?
+    };
+    assoc(m, path[0].clone(), nv)
+}
+
+fn into(to: &Value, from: &Value) -> R<Value> {
+    let mut out = to.clone();
+    // Fast paths for vectors and maps.
+    match (&mut out, from) {
+        (Value::Vec(v), _) => {
+            for_each_finite(from, |x| {
+                v.push_back(x);
+                Ok(true)
+            })?;
+            return Ok(out);
+        }
+        (Value::Map(m), _) => {
+            let mm = Rc::make_mut(m);
+            let mut bad = false;
+            for_each_finite(from, |x| {
+                match &x {
+                    Value::Vec(kv) if kv.len() == 2 => {
+                        mm.insert(kv[0].clone(), kv[1].clone());
+                    }
+                    Value::Map(m2) => {
+                        for (k, v) in m2.iter() {
+                            mm.insert(k.clone(), v.clone());
+                        }
+                    }
+                    _ => bad = true,
+                }
+                Ok(true)
+            })?;
+            if bad {
+                return err("into a map takes [k v] pairs");
+            }
+            return Ok(out);
+        }
+        _ => {}
+    }
+    for x in seq_vec(from)? {
+        out = conj1(&out, x)?;
+    }
+    Ok(out)
+}
+
+fn regex_of(v: &Value) -> R<Rc<regex::Regex>> {
+    match v {
+        Value::Regex(r) => Ok(r.clone()),
+        Value::Str(s) => regex::Regex::new(s).map(Rc::new).map_or_else(|e| err(e.to_string()), Ok),
+        _ => err("expected a regex"),
+    }
+}
+
+fn re_groups(c: &regex::Captures) -> Value {
+    if c.len() == 1 {
+        Value::str(c.get(0).unwrap().as_str())
+    } else {
+        Value::vec(c.iter().map(|m| m.map(|m| Value::str(m.as_str())).unwrap_or(Value::Nil)).collect())
+    }
+}
+
+fn format_str(fmt: &str, args: &[Value]) -> R<Value> {
+    // %s %d %f %.Nf %x %% only
+    let mut out = String::new();
+    let mut it = fmt.chars().peekable();
+    let mut ai = 0;
+    while let Some(c) = it.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        let mut spec = String::new();
+        while let Some(&n) = it.peek() {
+            spec.push(n);
+            it.next();
+            if n.is_ascii_alphabetic() || n == '%' {
+                break;
+            }
+        }
+        let conv = spec.chars().last().unwrap_or('s');
+        let flags = &spec[..spec.len().saturating_sub(1)];
+        if conv == '%' {
+            out.push('%');
+            continue;
+        }
+        let a = arg(args, ai);
+        ai += 1;
+        let (width, prec) = match flags.split_once('.') {
+            Some((w, p)) => (w.trim_start_matches('0').parse::<usize>().ok(), p.parse::<usize>().ok()),
+            None => (flags.trim_start_matches('0').trim_start_matches('-').parse::<usize>().ok(), None),
+        };
+        let zero = flags.starts_with('0');
+        let body = match conv {
+            'd' => format!("{}", int(&a)?),
+            'f' => format!("{:.*}", prec.unwrap_or(6), flt(&a)?),
+            'x' => format!("{:x}", int(&a)?),
+            'X' => format!("{:X}", int(&a)?),
+            _ => to_str(&a),
+        };
+        let body = match width {
+            Some(w) if body.len() < w => {
+                if flags.starts_with('-') {
+                    format!("{body:<w$}")
+                } else if zero {
+                    let neg = body.starts_with('-');
+                    let digits = body.trim_start_matches('-');
+                    format!("{}{:0>width$}", if neg { "-" } else { "" }, digits, width = w - neg as usize)
+                } else {
+                    format!("{body:>w$}")
+                }
+            }
+            _ => body,
+        };
+        out.push_str(&body);
+    }
+    Ok(Value::str(&out))
+}
+
+fn bound(inner: Value, args: Vec<Value>, k: BoundKind) -> Value {
+    Value::Fn(Rc::new(Function::Bound(inner, args, k)))
+}
+
+fn sequential(v: &Value) -> bool {
+    matches!(v, Value::Vec(_) | Value::List(_) | Value::Lazy(_))
+}
+
+fn seqable(v: &Value) -> bool {
+    matches!(v, Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_) | Value::Str(_) | Value::Nil | Value::Lazy(_))
+}
+
+// ---------------------------------------------------------------- install
+
+macro_rules! native {
+    ($name:expr, |$a:ident| $body:expr) => {{
+        fn f($a: &[Value]) -> R<Value> {
+            #[allow(unused_imports)]
+            use super::core::*;
+            $body
+        }
+        def_native($name, f);
+    }};
+}
+
+pub fn install() {
+    // ----- numbers
+    native!("+", |a| {
+        let mut acc = Value::Int(0);
+        for x in a {
+            acc = arith(Op::Add, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("*", |a| {
+        let mut acc = Value::Int(1);
+        for x in a {
+            acc = arith(Op::Mul, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("-", |a| {
+        if a.len() == 1 {
+            return arith(Op::Sub, &Value::Int(0), &a[0]);
+        }
+        let mut acc = a[0].clone();
+        for x in &a[1..] {
+            acc = arith(Op::Sub, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("/", |a| {
+        if a.len() == 1 {
+            return divide(&Value::Int(1), &a[0]);
+        }
+        let mut acc = a[0].clone();
+        for x in &a[1..] {
+            acc = divide(&acc, x)?;
+        }
+        Ok(acc)
+    });
+    for n in ["add", "add+"] {
+        let _ = n;
+    }
+    native!("add", |a| {
+        let mut acc = Value::Int(0);
+        for x in a {
+            acc = arith(Op::Add, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("sub", |a| {
+        let mut acc = a[0].clone();
+        for x in &a[1..] {
+            acc = arith(Op::Sub, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("mul", |a| {
+        let mut acc = Value::Int(1);
+        for x in a {
+            acc = arith(Op::Mul, &acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("div", |a| {
+        let mut acc = a[0].clone();
+        for x in &a[1..] {
+            acc = divide(&acc, x)?;
+        }
+        Ok(acc)
+    });
+    native!("add+", |a| {
+        let mut acc = a[0].clone();
+        for y in &a[1..] {
+            acc = match (&acc, y) {
+                (Value::Int(_) | Value::Float(_), _) => arith(Op::Add, &acc, &to_num(y)?)?,
+                (Value::Str(s), _) => Value::str(&format!("{}{}", s, to_str(y))),
+                (Value::Map(_), Value::Map(m2)) => {
+                    let mut out = acc.clone();
+                    for (k, v) in m2.iter() {
+                        out = assoc(&out, k.clone(), v.clone())?;
+                    }
+                    out
+                }
+                (Value::Vec(v), _) => {
+                    let mut v = v.clone();
+                    if sequential(y) || matches!(y, Value::Set(_)) {
+                        for x in seq_vec(y)? {
+                            v.push_back(x);
+                        }
+                    } else {
+                        v.push_back(y.clone());
+                    }
+                    Value::Vec(v)
+                }
+                (Value::Nil, _) => return err("Can't add+ to a nil value"),
+                _ => return err(format!("add+ not supported on {}", acc.type_name())),
+            };
+        }
+        Ok(acc)
+    });
+    native!("sub+", |a| {
+        let mut acc = a[0].clone();
+        for y in &a[1..] {
+            acc = match &acc {
+                Value::Int(_) | Value::Float(_) => arith(Op::Sub, &acc, &to_num(y)?)?,
+                Value::Str(s) => Value::str(&s.replace(&to_str(y), "")),
+                Value::Map(_) => dissoc(&acc, std::slice::from_ref(y))?,
+                Value::Vec(v) => Value::Vec(v.iter().filter(|x| *x != y).cloned().collect()),
+                Value::Nil => return err("Can't sub+ to a nil value"),
+                _ => return err(format!("sub+ not supported on {}", acc.type_name())),
+            };
+        }
+        Ok(acc)
+    });
+    native!("mul+", |a| {
+        let mut acc = a[0].clone();
+        for y in &a[1..] {
+            acc = match (&acc, y) {
+                (Value::Str(s), Value::Int(n)) => Value::str(&s.repeat(*n as usize)),
+                (Value::Int(n), Value::Str(s)) => Value::str(&s.repeat(*n as usize)),
+                (Value::Nil, _) => return err("Can't mul+ to a nil value"),
+                _ => arith(Op::Mul, &to_num(&acc)?, &to_num(y)?)?,
+            };
+        }
+        Ok(acc)
+    });
+    native!("div+", |a| {
+        let mut acc = to_num(&a[0])?;
+        for x in &a[1..] {
+            acc = divide(&acc, &to_num(x)?)?;
+        }
+        Ok(acc)
+    });
+    native!("inc", |a| arith(Op::Add, &a[0], &Value::Int(1)));
+    native!("dec", |a| arith(Op::Sub, &a[0], &Value::Int(1)));
+    native!("inc+", |a| arith(Op::Add, &a[0], &Value::Int(1)));
+    native!("dec+", |a| arith(Op::Sub, &a[0], &Value::Int(1)));
+    native!("quot", |a| match (&a[0], &a[1]) {
+        (Value::Int(x), Value::Int(y)) => {
+            if *y == 0 {
+                err("divide by zero")
+            } else {
+                Ok(Value::Int(x / y))
+            }
+        }
+        _ => Ok(Value::Float((flt(&a[0])? / flt(&a[1])?).trunc())),
+    });
+    native!("rem", |a| match (&a[0], &a[1]) {
+        (Value::Int(x), Value::Int(y)) => {
+            if *y == 0 {
+                err("divide by zero")
+            } else {
+                Ok(Value::Int(x % y))
+            }
+        }
+        _ => Ok(Value::Float(flt(&a[0])? % flt(&a[1])?)),
+    });
+    native!("mod", |a| modulo(&a[0], &a[1]));
+    native!("abs", |a| match &a[0] {
+        Value::Int(i) => Ok(Value::Int(i.abs())),
+        x => Ok(Value::Float(flt(x)?.abs())),
+    });
+    native!("max", |a| {
+        let mut best = a[0].clone();
+        for x in &a[1..] {
+            if cmp_num(x, &best)?.is_ge() {
+                best = x.clone();
+            }
+        }
+        Ok(best)
+    });
+    native!("min", |a| {
+        let mut best = a[0].clone();
+        for x in &a[1..] {
+            if cmp_num(x, &best)?.is_le() {
+                best = x.clone();
+            }
+        }
+        Ok(best)
+    });
+    native!("int", |a| match &a[0] {
+        Value::Str(s) if s.chars().count() == 1 => Ok(Value::Int(s.chars().next().unwrap() as i64)),
+        x => Ok(Value::Int(int(x)?)),
+    });
+    native!("long", |a| Ok(Value::Int(int(&a[0])?)));
+    native!("double", |a| Ok(Value::Float(flt(&a[0])?)));
+    native!("float", |a| Ok(Value::Float(flt(&a[0])?)));
+    native!("num", |a| Ok(a[0].clone()));
+    native!("<", |a| chain(a, |o| o.is_lt()));
+    native!(">", |a| chain(a, |o| o.is_gt()));
+    native!("<=", |a| chain(a, |o| o.is_le()));
+    native!(">=", |a| chain(a, |o| o.is_ge()));
+    native!("lt", |a| chain(a, |o| o.is_lt()));
+    native!("gt", |a| chain(a, |o| o.is_gt()));
+    native!("le", |a| chain(a, |o| o.is_le()));
+    native!("ge", |a| chain(a, |o| o.is_ge()));
+    native!("==", |a| chain(a, |o| o.is_eq()));
+    native!("=", |a| Ok(Value::Bool(a.windows(2).all(|w| w[0] == w[1]))));
+    native!("eq", |a| Ok(Value::Bool(a.windows(2).all(|w| w[0] == w[1]))));
+    native!("not=", |a| Ok(Value::Bool(!a.windows(2).all(|w| w[0] == w[1]))));
+    native!("ne", |a| Ok(Value::Bool(!a.windows(2).all(|w| w[0] == w[1]))));
+    native!("compare", |a| Ok(Value::Int(compare(&a[0], &a[1])? as i64)));
+    native!("zero?", |a| Ok(Value::Bool(flt(&a[0])? == 0.0)));
+    native!("pos?", |a| Ok(Value::Bool(flt(&a[0])? > 0.0)));
+    native!("neg?", |a| Ok(Value::Bool(flt(&a[0])? < 0.0)));
+    native!("even?", |a| Ok(Value::Bool(int(&a[0])? % 2 == 0)));
+    native!("odd?", |a| Ok(Value::Bool(int(&a[0])? % 2 != 0)));
+    native!("bit-and", |a| Ok(Value::Int(a.iter().map(int).collect::<R<Vec<_>>>()?.into_iter().fold(-1, |x, y| x & y))));
+    native!("bit-or", |a| Ok(Value::Int(a.iter().map(int).collect::<R<Vec<_>>>()?.into_iter().fold(0, |x, y| x | y))));
+    native!("bit-xor", |a| Ok(Value::Int(a.iter().map(int).collect::<R<Vec<_>>>()?.into_iter().fold(0, |x, y| x ^ y))));
+    native!("bit-not", |a| Ok(Value::Int(!int(&a[0])?)));
+    native!("bit-shift-left", |a| Ok(Value::Int(int(&a[0])?.wrapping_shl(int(&a[1])? as u32))));
+    native!("bit-shift-right", |a| Ok(Value::Int(int(&a[0])? >> int(&a[1])?)));
+    native!("unsigned-bit-shift-right", |a| Ok(Value::Int(((int(&a[0])? as u64) >> int(&a[1])?) as i64)));
+    // clojure.math: IEEE-exact ones only differ by platform libm for the
+    // transcendental ones (sin, cos, ...), which is why the prelude has det-*.
+    native!("clojure.math/floor", |a| Ok(Value::Float(flt(&a[0])?.floor())));
+    native!("clojure.math/ceil", |a| Ok(Value::Float(flt(&a[0])?.ceil())));
+    native!("clojure.math/sqrt", |a| Ok(Value::Float(flt(&a[0])?.sqrt())));
+    native!("clojure.math/round", |a| Ok(Value::Int((flt(&a[0])? + 0.5).floor() as i64)));
+    native!("clojure.math/rint", |a| Ok(Value::Float(flt(&a[0])?.round_ties_even())));
+    native!("clojure.math/sin", |a| Ok(Value::Float(libm::sin(flt(&a[0])?))));
+    native!("clojure.math/cos", |a| Ok(Value::Float(libm::cos(flt(&a[0])?))));
+    native!("clojure.math/tan", |a| Ok(Value::Float(libm::tan(flt(&a[0])?))));
+    native!("clojure.math/atan", |a| Ok(Value::Float(libm::atan(flt(&a[0])?))));
+    native!("clojure.math/atan2", |a| Ok(Value::Float(libm::atan2(flt(&a[0])?, flt(&a[1])?))));
+    native!("clojure.math/log", |a| Ok(Value::Float(libm::log(flt(&a[0])?))));
+    native!("clojure.math/exp", |a| Ok(Value::Float(libm::exp(flt(&a[0])?))));
+    native!("clojure.math/pow", |a| Ok(Value::Float(libm::pow(flt(&a[0])?, flt(&a[1])?))));
+    native!("clojure.math/abs", |a| Ok(Value::Float(flt(&a[0])?.abs())));
+    native!("floor", |a| Ok(Value::Float(flt(&a[0])?.floor())));
+    native!("round", |a| Ok(Value::Int((flt(&a[0])? + 0.5).floor() as i64)));
+    native!("sqrt", |a| Ok(Value::Float(flt(&a[0])?.sqrt())));
+    native!("pow", |a| match (&a[0], &a[1]) {
+        (Value::Int(x), Value::Int(y)) if *y >= 0 => {
+            let f = (*x as f64).powf(*y as f64);
+            Ok(if f <= i64::MAX as f64 { Value::Int(f as i64) } else { Value::Float(f) })
+        }
+        _ => Ok(Value::Float(libm::pow(flt(&a[0])?, flt(&a[1])?))),
+    });
+    native!("parse-double", |a| Ok(match &a[0] {
+        Value::Str(s) => s.trim().parse::<f64>().map(Value::Float).unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }));
+    native!("parse-long", |a| Ok(match &a[0] {
+        Value::Str(s) => s.trim().parse::<i64>().map(Value::Int).unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }));
+    native!("Integer/parseInt", |a| match &a[0] {
+        Value::Str(s) => s.trim().parse::<i64>().map(Value::Int).map_or_else(|_| err(format!("not a number: {s}")), Ok),
+        _ => err("parseInt takes a string"),
+    });
+
+    // ----- predicates
+    native!("nil?", |a| Ok(Value::Bool(a[0].is_nil())));
+    native!("some?", |a| Ok(Value::Bool(!a[0].is_nil())));
+    native!("true?", |a| Ok(Value::Bool(matches!(a[0], Value::Bool(true)))));
+    native!("false?", |a| Ok(Value::Bool(matches!(a[0], Value::Bool(false)))));
+    native!("not", |a| Ok(Value::Bool(!a[0].truthy())));
+    native!("boolean", |a| Ok(Value::Bool(a[0].truthy())));
+    native!("map?", |a| Ok(Value::Bool(matches!(a[0], Value::Map(_)))));
+    native!("vector?", |a| Ok(Value::Bool(matches!(a[0], Value::Vec(_)))));
+    native!("set?", |a| Ok(Value::Bool(matches!(a[0], Value::Set(_)))));
+    native!("seq?", |a| Ok(Value::Bool(matches!(a[0], Value::List(_) | Value::Lazy(_)))));
+    native!("list?", |a| Ok(Value::Bool(matches!(a[0], Value::List(_)))));
+    native!("sequential?", |a| Ok(Value::Bool(sequential(&a[0]))));
+    native!("seqable?", |a| Ok(Value::Bool(seqable(&a[0]))));
+    native!("coll?", |a| Ok(Value::Bool(matches!(a[0], Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_) | Value::Lazy(_)))));
+    native!("string?", |a| Ok(Value::Bool(matches!(a[0], Value::Str(_)))));
+    native!("keyword?", |a| Ok(Value::Bool(matches!(a[0], Value::Kw(_)))));
+    native!("symbol?", |a| Ok(Value::Bool(matches!(a[0], Value::Sym(_)))));
+    native!("number?", |a| Ok(Value::Bool(matches!(a[0], Value::Int(_) | Value::Float(_)))));
+    native!("integer?", |a| Ok(Value::Bool(matches!(a[0], Value::Int(_)))));
+    native!("int?", |a| Ok(Value::Bool(matches!(a[0], Value::Int(_)))));
+    native!("float?", |a| Ok(Value::Bool(matches!(a[0], Value::Float(_)))));
+    native!("double?", |a| Ok(Value::Bool(matches!(a[0], Value::Float(_)))));
+    native!("boolean?", |a| Ok(Value::Bool(matches!(a[0], Value::Bool(_)))));
+    native!("fn?", |a| Ok(Value::Bool(matches!(a[0], Value::Fn(_)))));
+    native!("ifn?", |a| Ok(Value::Bool(matches!(a[0], Value::Fn(_) | Value::Kw(_) | Value::Map(_) | Value::Set(_) | Value::Vec(_) | Value::Var(_)))));
+    native!("var?", |a| Ok(Value::Bool(matches!(a[0], Value::Var(_)))));
+    native!("regex?", |a| Ok(Value::Bool(matches!(a[0], Value::Regex(_)))));
+    native!("identical?", |a| Ok(Value::Bool(match (&a[0], &a[1]) {
+        (Value::Map(x), Value::Map(y)) => Rc::ptr_eq(x, y),
+        (Value::Fn(x), Value::Fn(y)) => Rc::ptr_eq(x, y),
+        (x, y) => x == y,
+    })));
+    native!("empty?", |a| Ok(Value::Bool(match &a[0] {
+        Value::Lazy(_) => false,
+        x => count(x)? == 0,
+    })));
+    native!("not-empty", |a| Ok(if count(&a[0])? == 0 { Value::Nil } else { a[0].clone() }));
+    native!("contains?", |a| Ok(Value::Bool(contains(&a[0], &a[1]))));
+
+    // ----- collections
+    native!("get", |a| Ok(get3(&a[0], &a[1], arg(a, 2))));
+    native!("get+", |a| {
+        let (c, k) = (&a[0], &a[1]);
+        Ok(match c {
+            Value::Map(m) => {
+                if let Value::Sym(s) = k {
+                    if let Some(v) = m.get(k) {
+                        v.clone()
+                    } else if let Some(v) = m.get(&Value::Str(s.clone())) {
+                        v.clone()
+                    } else {
+                        m.get(&Value::Kw(s.clone())).cloned().unwrap_or(Value::Nil)
+                    }
+                } else if let Some(v) = m.get(k) {
+                    v.clone()
+                } else {
+                    m.get(&Value::str(&to_str(k))).cloned().unwrap_or(Value::Nil)
+                }
+            }
+            Value::Set(s) => {
+                if s.contains(k) {
+                    k.clone()
+                } else if let Value::Sym(n) = k {
+                    let st = Value::Str(n.clone());
+                    if s.contains(&st) {
+                        st
+                    } else {
+                        Value::Nil
+                    }
+                } else {
+                    Value::Nil
+                }
+            }
+            Value::Nil => Value::Nil,
+            Value::Vec(_) | Value::List(_) | Value::Str(_) => match k {
+                Value::Int(_) => nth(c, k, Some(Value::Nil))?,
+                Value::Sym(s) if &**s == "$" => last(c)?,
+                _ => Value::Nil,
+            },
+            _ => Value::Nil,
+        })
+    });
+    native!("get-in", |a| get_in(&a[0], &a[1], arg(a, 2)));
+    native!("assoc", |a| {
+        let mut m = a[0].clone();
+        for kv in a[1..].chunks(2) {
+            m = assoc(&m, kv[0].clone(), arg(kv, 1))?;
+        }
+        Ok(m)
+    });
+    native!("put", |a| {
+        let mut m = a[0].clone();
+        for kv in a[1..].chunks(2) {
+            m = assoc(&m, kv[0].clone(), arg(kv, 1))?;
+        }
+        Ok(m)
+    });
+    native!("assoc-in", |a| assoc_in(&a[0], &seq_vec(&a[1])?, a[2].clone()));
+    native!("dissoc", |a| dissoc(&a[0], &a[1..]));
+    native!("update", |a| update_in(&a[0], std::slice::from_ref(&a[1]), &a[2], &a[3..]));
+    native!("update-in", |a| update_in(&a[0], &seq_vec(&a[1])?, &a[2], &a[3..]));
+    native!("merge", |a| {
+        let mut out = Value::Nil;
+        for m in a {
+            match m {
+                Value::Nil => {}
+                Value::Map(m2) => {
+                    if out.is_nil() {
+                        out = m.clone();
+                        continue;
+                    }
+                    let Value::Map(om) = &mut out else { unreachable!() };
+                    let mm = Rc::make_mut(om);
+                    for (k, v) in m2.iter() {
+                        mm.insert(k.clone(), v.clone());
+                    }
+                }
+                _ => return err("merge takes maps"),
+            }
+        }
+        Ok(out)
+    });
+    native!("merge-with", |a| {
+        let f = &a[0];
+        let mut out = Value::Nil;
+        for m in &a[1..] {
+            if let Value::Map(m2) = m {
+                if out.is_nil() {
+                    out = m.clone();
+                    continue;
+                }
+                for (k, v) in m2.iter() {
+                    let nv = match &out {
+                        Value::Map(om) if om.contains_key(k) => call(f, &[om[k].clone(), v.clone()])?,
+                        _ => v.clone(),
+                    };
+                    out = assoc(&out, k.clone(), nv)?;
+                }
+            }
+        }
+        Ok(out)
+    });
+    native!("select-keys", |a| {
+        let mut m = Map::default();
+        for k in seq_vec(&a[1])? {
+            if let Value::Map(src) = &a[0] {
+                if let Some(v) = src.get(&k) {
+                    m.insert(k, v.clone());
+                }
+            }
+        }
+        Ok(Value::map(m))
+    });
+    native!("keys", |a| Ok(match &a[0] {
+        Value::Map(m) if !m.is_empty() => Value::list(m.keys().cloned().collect()),
+        _ => Value::Nil,
+    }));
+    native!("vals", |a| Ok(match &a[0] {
+        Value::Map(m) if !m.is_empty() => Value::list(m.values().cloned().collect()),
+        _ => Value::Nil,
+    }));
+    native!("key", |a| Ok(get3(&a[0], &Value::Int(0), Value::Nil)));
+    native!("val", |a| Ok(get3(&a[0], &Value::Int(1), Value::Nil)));
+    native!("zipmap", |a| {
+        let (ks, vs) = (seq_vec(&a[0])?, take_finite(&a[1], Some(count(&a[0])? as usize))?);
+        let mut m = Map::default();
+        for (k, v) in ks.into_iter().zip(vs) {
+            m.insert(k, v);
+        }
+        Ok(Value::map(m))
+    });
+    native!("count", |a| Ok(Value::Int(count(&a[0])?)));
+    native!("len", |a| Ok(Value::Int(count(&a[0])?)));
+    native!("nth", |a| nth(&a[0], &a[1], a.get(2).cloned()));
+    native!("+nth", |a| if seqable(&a[1]) && !matches!(a[1], Value::Nil) { nth(&a[1], &a[0], None) } else { nth(&a[0], &a[1], None) });
+    native!("first", |a| first(&a[0]));
+    native!("second", |a| nth(&a[0], &Value::Int(1), Some(Value::Nil)));
+    native!("last", |a| last(&a[0]));
+    native!("peek", |a| Ok(match &a[0] {
+        Value::Vec(v) => v.last().cloned().unwrap_or(Value::Nil),
+        x => first(x)?,
+    }));
+    native!("pop", |a| Ok(match &a[0] {
+        Value::Vec(v) => {
+            if v.is_empty() {
+                return err("can't pop an empty vector");
+            }
+            let mut v = v.clone();
+            v.pop_back();
+            Value::Vec(v)
+        }
+        x => rest(x)?,
+    }));
+    native!("rest", |a| rest(&a[0]));
+    native!("next", |a| {
+        let r = rest(&a[0])?;
+        Ok(if count(&r)? == 0 { Value::Nil } else { r })
+    });
+    native!("nthnext", |a| {
+        let mut r = a[0].clone();
+        for _ in 0..int(&a[1])? {
+            r = rest(&r)?;
+        }
+        Ok(if matches!(r, Value::Lazy(_)) || count(&r)? > 0 { r } else { Value::Nil })
+    });
+    native!("butlast", |a| {
+        let mut v = seq_vec(&a[0])?;
+        v.pop();
+        Ok(if v.is_empty() { Value::Nil } else { Value::list(v) })
+    });
+    native!("seq", |a| Ok(match &a[0] {
+        Value::Lazy(_) => a[0].clone(),
+        Value::List(l) if !l.as_slice().is_empty() => a[0].clone(),
+        x => {
+            let v = seq_vec(x)?;
+            if v.is_empty() {
+                Value::Nil
+            } else {
+                Value::list(v)
+            }
+        }
+    }));
+    native!("conj", |a| {
+        let mut c = arg(a, 0);
+        if c.is_nil() && a.len() > 1 {
+            c = Value::list(vec![]);
+        }
+        for x in &a[1..] {
+            c = conj1(&c, x.clone())?;
+        }
+        Ok(c)
+    });
+    native!("cons", |a| {
+        let mut v = vec![a[0].clone()];
+        v.extend(seq_vec(&a[1])?);
+        Ok(Value::list(v))
+    });
+    native!("concat", |a| {
+        let mut v = Vec::new();
+        for c in a {
+            v.extend(seq_vec(c)?);
+        }
+        Ok(seq_out(v))
+    });
+    native!("vec", |a| Ok(match &a[0] {
+        Value::Vec(_) => a[0].clone(),
+        x => Value::vec(seq_vec(x)?),
+    }));
+    native!("vector", |a| Ok(Value::vec(a.to_vec())));
+    native!("list", |a| Ok(Value::list(a.to_vec())));
+    native!("list*", |a| {
+        let mut v = a[..a.len() - 1].to_vec();
+        v.extend(seq_vec(&a[a.len() - 1])?);
+        Ok(Value::list(v))
+    });
+    native!("hash-map", |a| {
+        let mut m = Map::default();
+        for kv in a.chunks(2) {
+            m.insert(kv[0].clone(), arg(kv, 1));
+        }
+        Ok(Value::map(m))
+    });
+    native!("%", |a| {
+        let mut m = Map::default();
+        for kv in a.chunks(2) {
+            m.insert(kv[0].clone(), arg(kv, 1));
+        }
+        Ok(Value::map(m))
+    });
+    native!("omap", |a| {
+        let mut m = Map::default();
+        for kv in a.chunks(2) {
+            m.insert(kv[0].clone(), arg(kv, 1));
+        }
+        Ok(Value::map(m))
+    });
+    native!("array-map", |a| {
+        let mut m = Map::default();
+        for kv in a.chunks(2) {
+            m.insert(kv[0].clone(), arg(kv, 1));
+        }
+        Ok(Value::map(m))
+    });
+    native!("set", |a| {
+        let mut s = Set::default();
+        for x in seq_vec(&a[0])? {
+            s.insert(x);
+        }
+        Ok(Value::Set(Rc::new(s)))
+    });
+    native!("hash-set", |a| Ok(Value::Set(Rc::new(a.iter().cloned().collect()))));
+    native!("sorted-set", |a| {
+        let mut v = a.to_vec();
+        sort_values(&mut v, None)?;
+        Ok(Value::Set(Rc::new(v.into_iter().collect())))
+    });
+    native!("disj", |a| {
+        let Value::Set(s) = &a[0] else { return err("disj takes a set") };
+        let mut s = s.clone();
+        for x in &a[1..] {
+            Rc::make_mut(&mut s).shift_remove(x);
+        }
+        Ok(Value::Set(s))
+    });
+    native!("into", |a| if a.len() == 2 { into(&a[0], &a[1]) } else {
+        let mapped = call(&a[1], &[])?; // (into to xform from) is not supported
+        let _ = mapped;
+        err("into with a transducer is not supported")
+    });
+    native!("empty", |a| Ok(match &a[0] {
+        Value::Vec(_) => Value::vec(vec![]),
+        Value::Map(_) => Value::map(Map::default()),
+        Value::Set(_) => Value::Set(Rc::new(Set::default())),
+        Value::List(_) => Value::list(vec![]),
+        _ => Value::Nil,
+    }));
+    native!("subvec", |a| {
+        let Value::Vec(v) = &a[0] else { return err("subvec takes a vector") };
+        let s = int(&a[1])? as usize;
+        let e = if a.len() > 2 { int(&a[2])? as usize } else { v.len() };
+        if s > e || e > v.len() {
+            return err("subvec index out of bounds");
+        }
+        Ok(Value::Vec(v.clone().slice(s..e)))
+    });
+    native!("map", |a| map_fn(a));
+    native!("mapv", |a| Ok(Value::vec(seq_vec(&map_fn(a)?)?)));
+    native!("map-indexed", |a| {
+        let mut out = Vec::new();
+        for (i, x) in seq_vec(&a[1])?.into_iter().enumerate() {
+            out.push(call(&a[0], &[Value::Int(i as i64), x])?);
+        }
+        Ok(seq_out(out))
+    });
+    native!("mapcat", |a| {
+        let mut out = Vec::new();
+        for x in seq_vec(&map_fn(a)?)? {
+            out.extend(seq_vec(&x)?);
+        }
+        Ok(seq_out(out))
+    });
+    native!("filter", |a| {
+        let mut out = Vec::new();
+        for_each_finite(&a[1], |x| {
+            if call(&a[0], std::slice::from_ref(&x))?.truthy() {
+                out.push(x);
+            }
+            Ok(true)
+        })?;
+        Ok(seq_out(out))
+    });
+    native!("filterv", |a| {
+        let mut out = imbl::Vector::new();
+        for_each_finite(&a[1], |x| {
+            if call(&a[0], std::slice::from_ref(&x))?.truthy() {
+                out.push_back(x);
+            }
+            Ok(true)
+        })?;
+        Ok(Value::Vec(out))
+    });
+    native!("remove", |a| {
+        let mut out = Vec::new();
+        for_each_finite(&a[1], |x| {
+            if !call(&a[0], std::slice::from_ref(&x))?.truthy() {
+                out.push(x);
+            }
+            Ok(true)
+        })?;
+        Ok(seq_out(out))
+    });
+    native!("keep", |a| {
+        let mut out = Vec::new();
+        for_each_finite(&a[1], |x| {
+            let r = call(&a[0], &[x])?;
+            if !r.is_nil() {
+                out.push(r);
+            }
+            Ok(true)
+        })?;
+        Ok(seq_out(out))
+    });
+    native!("keep-indexed", |a| {
+        let mut out = Vec::new();
+        for (i, x) in seq_vec(&a[1])?.into_iter().enumerate() {
+            let r = call(&a[0], &[Value::Int(i as i64), x])?;
+            if !r.is_nil() {
+                out.push(r);
+            }
+        }
+        Ok(seq_out(out))
+    });
+    native!("reduce", |a| {
+        let (f, mut acc, coll) = if a.len() == 2 {
+            let items = seq_vec(&a[1])?;
+            if items.is_empty() {
+                return call(&a[0], &[]);
+            }
+            let first = items[0].clone();
+            (a[0].clone(), first, Value::list(items[1..].to_vec()))
+        } else {
+            (a[0].clone(), a[1].clone(), a[2].clone())
+        };
+        let mut stop = false;
+        for_each_finite(&coll, |x| {
+            acc = call(&f, &[acc.clone(), x])?;
+            if let Value::Map(m) = &acc {
+                if let Some(v) = m.get(&Value::kw("__reduced")) {
+                    acc = v.clone();
+                    stop = true;
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })?;
+        let _ = stop;
+        Ok(acc)
+    });
+    native!("reduced", |a| {
+        let mut m = Map::default();
+        m.insert(Value::kw("__reduced"), a[0].clone());
+        Ok(Value::map(m))
+    });
+    native!("reduce-kv", |a| {
+        let mut acc = a[1].clone();
+        match &a[2] {
+            Value::Map(m) => {
+                for (k, v) in m.iter() {
+                    acc = call(&a[0], &[acc, k.clone(), v.clone()])?;
+                }
+            }
+            Value::Vec(v) => {
+                for (i, x) in v.iter().enumerate() {
+                    acc = call(&a[0], &[acc, Value::Int(i as i64), x.clone()])?;
+                }
+            }
+            Value::Nil => {}
+            _ => return err("reduce-kv takes a map or vector"),
+        }
+        Ok(acc)
+    });
+    native!("reductions", |a| {
+        let (mut acc, items) = if a.len() == 2 {
+            let v = seq_vec(&a[1])?;
+            if v.is_empty() {
+                return Ok(Value::list(vec![call(&a[0], &[])?]));
+            }
+            (v[0].clone(), v[1..].to_vec())
+        } else {
+            (a[1].clone(), seq_vec(&a[2])?)
+        };
+        let mut out = vec![acc.clone()];
+        for x in items {
+            acc = call(&a[0], &[acc, x])?;
+            out.push(acc.clone());
+        }
+        Ok(Value::list(out))
+    });
+    native!("some", |a| {
+        let mut found = Value::Nil;
+        for_each(&a[1], |x| {
+            let r = call(&a[0], &[x])?;
+            if r.truthy() {
+                found = r;
+                return Ok(false);
+            }
+            Ok(true)
+        })?;
+        Ok(found)
+    });
+    native!("every?", |a| {
+        let mut all = true;
+        for_each(&a[1], |x| {
+            if !call(&a[0], &[x])?.truthy() {
+                all = false;
+                return Ok(false);
+            }
+            Ok(true)
+        })?;
+        Ok(Value::Bool(all))
+    });
+    native!("not-any?", |a| {
+        let mut any = false;
+        for_each(&a[1], |x| {
+            if call(&a[0], &[x])?.truthy() {
+                any = true;
+                return Ok(false);
+            }
+            Ok(true)
+        })?;
+        Ok(Value::Bool(!any))
+    });
+    native!("range", |a| {
+        let (s, e, st) = match a.len() {
+            0 => return Ok(Value::Lazy(Rc::new(Lazy::Range(0, 1)))),
+            1 => (Value::Int(0), a[0].clone(), Value::Int(1)),
+            2 => (a[0].clone(), a[1].clone(), Value::Int(1)),
+            _ => (a[0].clone(), a[1].clone(), a[2].clone()),
+        };
+        let mut out = Vec::new();
+        if let (Value::Int(s), Value::Int(e), Value::Int(st)) = (&s, &e, &st) {
+            let mut i = *s;
+            while (*st > 0 && i < *e) || (*st < 0 && i > *e) {
+                out.push(Value::Int(i));
+                i += st;
+            }
+        } else {
+            let (s, e, st) = (flt(&s)?, flt(&e)?, flt(&st)?);
+            let mut i = 0.0;
+            loop {
+                let x = s + i * st;
+                if !((st > 0.0 && x < e) || (st < 0.0 && x > e)) {
+                    break;
+                }
+                out.push(Value::Float(x));
+                i += 1.0;
+            }
+        }
+        Ok(seq_out(out))
+    });
+    native!("repeat", |a| Ok(if a.len() == 1 {
+        Value::Lazy(Rc::new(Lazy::Repeat(a[0].clone())))
+    } else {
+        seq_out(vec![a[1].clone(); int(&a[0])?.max(0) as usize])
+    }));
+    native!("iterate", |a| Ok(Value::Lazy(Rc::new(Lazy::Iterate(a[0].clone(), a[1].clone())))));
+    native!("cycle", |a| {
+        let v = seq_vec(&a[0])?;
+        Ok(if v.is_empty() { Value::list(vec![]) } else { Value::Lazy(Rc::new(Lazy::Cycle(v))) })
+    });
+    native!("take", |a| Ok(seq_out(take_finite(&a[1], Some(int(&a[0])?.max(0) as usize))?)));
+    native!("drop", |a| {
+        let n = int(&a[0])?.max(0) as usize;
+        if let Value::Lazy(_) = &a[1] {
+            return err("drop on an infinite seq is not supported");
+        }
+        let v = seq_vec(&a[1])?;
+        Ok(seq_out(v.into_iter().skip(n).collect()))
+    });
+    native!("take-while", |a| {
+        let mut out = Vec::new();
+        for_each(&a[1], |x| {
+            if call(&a[0], std::slice::from_ref(&x))?.truthy() {
+                out.push(x);
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })?;
+        Ok(seq_out(out))
+    });
+    native!("drop-while", |a| {
+        let v = seq_vec(&a[1])?;
+        let mut i = 0;
+        while i < v.len() && call(&a[0], &[v[i].clone()])?.truthy() {
+            i += 1;
+        }
+        Ok(seq_out(v[i..].to_vec()))
+    });
+    native!("take-last", |a| {
+        let v = seq_vec(&a[1])?;
+        let n = (int(&a[0])?.max(0) as usize).min(v.len());
+        Ok(if n == 0 { Value::Nil } else { Value::list(v[v.len() - n..].to_vec()) })
+    });
+    native!("drop-last", |a| {
+        let (n, c) = if a.len() == 1 { (1, &a[0]) } else { (int(&a[0])? as usize, &a[1]) };
+        let v = seq_vec(c)?;
+        Ok(seq_out(v[..v.len().saturating_sub(n)].to_vec()))
+    });
+    native!("reverse", |a| {
+        let mut v = seq_vec(&a[0])?;
+        v.reverse();
+        Ok(seq_out(v))
+    });
+    native!("sort", |a| {
+        let (cmp, c) = if a.len() == 2 { (Some(&a[0]), &a[1]) } else { (None, &a[0]) };
+        let mut v = seq_vec(c)?;
+        sort_values(&mut v, cmp)?;
+        Ok(seq_out(v))
+    });
+    native!("sort-by", |a| {
+        let (kf, cmp, c) = if a.len() == 3 { (&a[0], Some(&a[1]), &a[2]) } else { (&a[0], None, &a[1]) };
+        let v = seq_vec(c)?;
+        let mut keyed: Vec<Value> = Vec::with_capacity(v.len());
+        for x in &v {
+            keyed.push(Value::vec(vec![call(kf, std::slice::from_ref(x))?, x.clone()]));
+        }
+        let mut idx: Vec<usize> = (0..v.len()).collect();
+        let keys: Vec<Value> = keyed.iter().map(|k| get3(k, &Value::Int(0), Value::Nil)).collect();
+        let mut e = None;
+        idx.sort_by(|i, j| {
+            let r = match cmp {
+                None => compare(&keys[*i], &keys[*j]),
+                Some(f) => call(f, &[keys[*i].clone(), keys[*j].clone()]).and_then(|r| match r {
+                    Value::Int(n) => Ok(n.cmp(&0)),
+                    Value::Bool(true) => Ok(std::cmp::Ordering::Less),
+                    _ => Ok(std::cmp::Ordering::Greater),
+                }),
+            };
+            r.unwrap_or_else(|x| {
+                e = Some(x);
+                std::cmp::Ordering::Equal
+            })
+        });
+        if let Some(x) = e {
+            return Err(x);
+        }
+        Ok(seq_out(idx.into_iter().map(|i| v[i].clone()).collect()))
+    });
+    native!("distinct", |a| {
+        let mut seen = Set::default();
+        let mut out = Vec::new();
+        for x in seq_vec(&a[0])? {
+            if seen.insert(x.clone()) {
+                out.push(x);
+            }
+        }
+        Ok(seq_out(out))
+    });
+    native!("partition", |a| {
+        let (n, step, c) = match a.len() {
+            2 => (int(&a[0])? as usize, int(&a[0])? as usize, &a[1]),
+            _ => (int(&a[0])? as usize, int(&a[1])? as usize, &a[2]),
+        };
+        let v = seq_vec(c)?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i + n <= v.len() {
+            out.push(Value::list(v[i..i + n].to_vec()));
+            i += step.max(1);
+        }
+        Ok(seq_out(out))
+    });
+    native!("partition-all", |a| {
+        let (n, c) = (int(&a[0])? as usize, &a[1]);
+        let v = seq_vec(c)?;
+        Ok(seq_out(v.chunks(n.max(1)).map(|ch| Value::list(ch.to_vec())).collect()))
+    });
+    native!("interpose", |a| {
+        let v = seq_vec(&a[1])?;
+        let mut out = Vec::new();
+        for (i, x) in v.into_iter().enumerate() {
+            if i > 0 {
+                out.push(a[0].clone());
+            }
+            out.push(x);
+        }
+        Ok(seq_out(out))
+    });
+    native!("group-by", |a| {
+        let mut m = Map::default();
+        for x in seq_vec(&a[1])? {
+            let k = call(&a[0], std::slice::from_ref(&x))?;
+            let e = m.entry(k).or_insert_with(|| Value::vec(vec![]));
+            if let Value::Vec(v) = e {
+                v.push_back(x);
+            }
+        }
+        Ok(Value::map(m))
+    });
+    native!("frequencies", |a| {
+        let mut m = Map::default();
+        for x in seq_vec(&a[0])? {
+            let e = m.entry(x).or_insert(Value::Int(0));
+            if let Value::Int(n) = e {
+                *n += 1;
+            }
+        }
+        Ok(Value::map(m))
+    });
+    native!("doall", |a| Ok(a[0].clone()));
+    native!("dorun", |_a| Ok(Value::Nil));
+    native!("run!", |a| {
+        for_each_finite(&a[1], |x| {
+            call(&a[0], &[x])?;
+            Ok(true)
+        })?;
+        Ok(Value::Nil)
+    });
+    native!("apply", |a| {
+        let mut args = a[1..a.len() - 1].to_vec();
+        args.extend(seq_vec(&a[a.len() - 1])?);
+        call(&a[0], &args)
+    });
+    native!("identity", |a| Ok(a[0].clone()));
+    native!("constantly", |a| Ok(bound(a[0].clone(), vec![], BoundKind::Constantly)));
+    native!("partial", |a| Ok(bound(a[0].clone(), a[1..].to_vec(), BoundKind::Partial)));
+    native!("complement", |a| Ok(bound(a[0].clone(), vec![], BoundKind::Complement)));
+    native!("fnil", |a| Ok(bound(a[0].clone(), a[1..].to_vec(), BoundKind::Fnil)));
+    native!("comp", |a| Ok(match a.len() {
+        0 => crate::eval::find_var("identity").map(|v| v.value.borrow().clone()).unwrap_or(Value::Nil),
+        1 => a[0].clone(),
+        _ => bound(a[0].clone(), a[1..].to_vec(), BoundKind::Comp),
+    }));
+    native!("max-key", |a| {
+        let mut best = a[1].clone();
+        let mut bk = call(&a[0], &[best.clone()])?;
+        for x in &a[2..] {
+            let k = call(&a[0], std::slice::from_ref(x))?;
+            if cmp_num(&k, &bk)?.is_ge() {
+                best = x.clone();
+                bk = k;
+            }
+        }
+        Ok(best)
+    });
+    native!("min-key", |a| {
+        let mut best = a[1].clone();
+        let mut bk = call(&a[0], &[best.clone()])?;
+        for x in &a[2..] {
+            let k = call(&a[0], std::slice::from_ref(x))?;
+            if cmp_num(&k, &bk)?.is_le() {
+                best = x.clone();
+                bk = k;
+            }
+        }
+        Ok(best)
+    });
+    native!("destructure-map", |a| Ok(match &a[0] {
+        Value::List(l) if !l.as_slice().is_empty() => {
+            let mut m = Map::default();
+            for kv in l.as_slice().chunks(2) {
+                m.insert(kv[0].clone(), arg(kv, 1));
+            }
+            Value::map(m)
+        }
+        x => x.clone(),
+    }));
+
+    // ----- strings
+    native!("str", |a| {
+        let mut s = String::new();
+        for x in a {
+            print(x, false, &mut s);
+        }
+        Ok(Value::str(&s))
+    });
+    native!("pr-str", |a| {
+        let parts: Vec<String> = a.iter().map(pr_str).collect();
+        Ok(Value::str(&parts.join(" ")))
+    });
+    native!("format", |a| match &a[0] {
+        Value::Str(f) => format_str(f, &a[1..]),
+        _ => err("format takes a string"),
+    });
+    native!("subs", |a| {
+        let Value::Str(s) = &a[0] else { return err("subs takes a string") };
+        let chars: Vec<char> = s.chars().collect();
+        let st = int(&a[1])? as usize;
+        let e = if a.len() > 2 { int(&a[2])? as usize } else { chars.len() };
+        if st > e || e > chars.len() {
+            return err("subs index out of range");
+        }
+        Ok(Value::str(&chars[st..e].iter().collect::<String>()))
+    });
+    native!("name", |a| Ok(match &a[0] {
+        Value::Str(s) | Value::Kw(s) | Value::Sym(s) => Value::Str(Rc::from(s.rsplit('/').next().unwrap_or(s))),
+        x => Value::str(&to_str(x)),
+    }));
+    native!("keyword", |a| Ok(match &a[0] {
+        Value::Str(s) | Value::Sym(s) => Value::Kw(s.clone()),
+        Value::Kw(_) => a[0].clone(),
+        _ => Value::Nil,
+    }));
+    native!("symbol", |a| Ok(match &a[0] {
+        Value::Str(s) | Value::Kw(s) => Value::Sym(s.clone()),
+        Value::Sym(_) => a[0].clone(),
+        x => Value::sym(&to_str(x)),
+    }));
+    native!("clojure.string/join", |a| {
+        let (sep, c) = if a.len() == 2 { (to_str(&a[0]), &a[1]) } else { (String::new(), &a[0]) };
+        let parts: Vec<String> = seq_vec(c)?.iter().map(to_str).collect();
+        Ok(Value::str(&parts.join(&sep)))
+    });
+    native!("join", |a| {
+        let (sep, c) = if a.len() == 2 { (to_str(&a[0]), &a[1]) } else { (String::new(), &a[0]) };
+        let parts: Vec<String> = seq_vec(c)?.iter().map(to_str).collect();
+        Ok(Value::str(&parts.join(&sep)))
+    });
+    native!("clojure.string/split", |a| {
+        let Value::Str(s) = &a[0] else { return err("split takes a string") };
+        let re = regex_of(&a[1])?;
+        let mut parts: Vec<Value> = re.split(s).map(Value::str).collect();
+        while parts.len() > 1 && matches!(parts.last(), Some(Value::Str(x)) if x.is_empty()) {
+            parts.pop();
+        }
+        Ok(Value::vec(parts))
+    });
+    native!("split", |a| {
+        let (sv, rv) = if matches!(a.get(0), Some(Value::Regex(_))) { (arg(a, 1), arg(a, 0)) } else { (arg(a, 0), arg(a, 1)) };
+        let st = to_str(&sv);
+        if a.len() == 1 || matches!(&rv, Value::Str(r) if r.is_empty()) {
+            return Ok(Value::vec(st.chars().map(|c| Value::str(&c.to_string())).collect()));
+        }
+        let re = regex_of(&rv)?;
+        let mut parts: Vec<Value> = re.split(&st).map(Value::str).collect();
+        while parts.len() > 1 && matches!(parts.last(), Some(Value::Str(x)) if x.is_empty()) {
+            parts.pop();
+        }
+        Ok(Value::vec(parts))
+    });
+    native!("clojure.string/split-lines", |a| {
+        let Value::Str(s) = &a[0] else { return err("split-lines takes a string") };
+        Ok(Value::vec(s.lines().map(Value::str).collect()))
+    });
+    native!("lines", |a| {
+        let Value::Str(s) = &a[0] else { return err("lines takes a string") };
+        Ok(Value::vec(s.lines().map(Value::str).collect()))
+    });
+    native!("words", |a| {
+        let Value::Str(s) = &a[0] else { return err("words takes a string") };
+        Ok(Value::vec(s.split_whitespace().map(Value::str).collect()))
+    });
+    native!("clojure.string/trim", |a| Ok(Value::str(to_str(&a[0]).trim())));
+    native!("trim", |a| Ok(Value::str(to_str(&a[0]).trim())));
+    native!("clojure.string/triml", |a| Ok(Value::str(to_str(&a[0]).trim_start())));
+    native!("clojure.string/trimr", |a| Ok(Value::str(to_str(&a[0]).trim_end())));
+    native!("clojure.string/lower-case", |a| Ok(Value::str(&to_str(&a[0]).to_lowercase())));
+    native!("clojure.string/upper-case", |a| Ok(Value::str(&to_str(&a[0]).to_uppercase())));
+    native!("clojure.string/capitalize", |a| {
+        let s = to_str(&a[0]);
+        let mut c = s.chars();
+        Ok(Value::str(&match c.next() {
+            Some(f) => f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase(),
+            None => String::new(),
+        }))
+    });
+    native!("clojure.string/starts-with?", |a| Ok(Value::Bool(to_str(&a[0]).starts_with(&to_str(&a[1])))));
+    native!("clojure.string/ends-with?", |a| Ok(Value::Bool(to_str(&a[0]).ends_with(&to_str(&a[1])))));
+    native!("clojure.string/includes?", |a| Ok(Value::Bool(to_str(&a[0]).contains(&to_str(&a[1])))));
+    native!("clojure.string/blank?", |a| Ok(Value::Bool(to_str(&a[0]).trim().is_empty())));
+    native!("clojure.string/index-of", |a| {
+        let (s, x) = (to_str(&a[0]), to_str(&a[1]));
+        Ok(s.find(&x).map(|i| Value::Int(s[..i].chars().count() as i64)).unwrap_or(Value::Nil))
+    });
+    native!("clojure.string/replace", |a| {
+        let s = to_str(&a[0]);
+        match &a[1] {
+            Value::Regex(re) => {
+                let rep = to_str(&a[2]);
+                Ok(Value::str(&re.replace_all(&s, rep.as_str())))
+            }
+            x => Ok(Value::str(&s.replace(&to_str(x), &to_str(&a[2])))),
+        }
+    });
+    native!("re-pattern", |a| Ok(Value::Regex(regex_of(&a[0])?)));
+    native!("re-find", |a| {
+        let re = regex_of(&a[0])?;
+        let s = to_str(&a[1]);
+        Ok(re.captures(&s).map(|c| re_groups(&c)).unwrap_or(Value::Nil))
+    });
+    native!("re-matches", |a| {
+        let re = regex_of(&a[0])?;
+        let s = to_str(&a[1]);
+        let full = regex::Regex::new(&format!("^(?:{})$", re.as_str())).map_or_else(|e| err(e.to_string()), Ok)?;
+        Ok(full.captures(&s).map(|c| re_groups(&c)).unwrap_or(Value::Nil))
+    });
+    native!("re-seq", |a| {
+        let re = regex_of(&a[0])?;
+        let s = to_str(&a[1]);
+        let v: Vec<Value> = re.captures_iter(&s).map(|c| re_groups(&c)).collect();
+        Ok(if v.is_empty() { Value::Nil } else { Value::list(v) })
+    });
+
+    // ----- state, errors, vars
+    native!("atom", |a| Ok(Value::Atom(Rc::new(RefCell::new(a[0].clone())))));
+    native!("deref", |a| Ok(match &a[0] {
+        Value::Atom(x) => x.borrow().clone(),
+        Value::Var(v) => v.value.borrow().clone(),
+        _ => return err("deref takes an atom"),
+    }));
+    native!("reset!", |a| {
+        let Value::Atom(x) = &a[0] else { return err("reset! takes an atom") };
+        *x.borrow_mut() = a[1].clone();
+        Ok(a[1].clone())
+    });
+    native!("swap!", |a| {
+        let Value::Atom(x) = &a[0] else { return err("swap! takes an atom") };
+        let cur = x.borrow().clone();
+        let mut args = vec![cur];
+        args.extend_from_slice(&a[2..]);
+        let nv = call(&a[1], &args)?;
+        *x.borrow_mut() = nv.clone();
+        Ok(nv)
+    });
+    native!("alter-var-root", |a| {
+        let Value::Var(v) = &a[0] else { return err("alter-var-root takes a var") };
+        let cur = v.value.borrow().clone();
+        let nv = call(&a[1], &[cur])?;
+        *v.value.borrow_mut() = nv.clone();
+        Ok(nv)
+    });
+    native!("ex-info", |a| Ok(ex_info(&to_str(&a[0]), arg(a, 1))));
+    native!("ex-message", |a| Ok(Value::str(&ex_message(&a[0]))));
+    native!("ex-data", |a| Ok(match &a[0] {
+        Value::Map(m) => m.get(&Value::kw("__ex-data")).cloned().unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }));
+    native!("die", |a| {
+        let mut s = String::new();
+        for x in a {
+            print(x, false, &mut s);
+        }
+        err(s)
+    });
+    native!("hash", |a| {
+        use std::hash::{Hash, Hasher};
+        let mut h = crate::value::FxHasher::default();
+        a[0].hash(&mut h);
+        Ok(Value::Int((h.finish() & 0xffff_ffff) as i64))
+    });
+    native!("type", |a| Ok(Value::str(a[0].type_name())));
+    native!("resolve", |a| Ok(match &a[0] {
+        Value::Sym(s) => find_var(s).map(Value::Var).unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }));
+    native!("ns-resolve", |a| Ok(match &a[1] {
+        Value::Sym(s) => find_var(s).map(Value::Var).unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }));
+    native!("intern", |a| {
+        let ns = to_str(&a[0]);
+        let name = to_str(&a[1]);
+        let full = if ns == "main" || ns == "user" { name } else { format!("{ns}/{name}") };
+        let v = crate::eval::var(&full);
+        if a.len() > 2 {
+            *v.value.borrow_mut() = a[2].clone();
+            v.bound.set(true);
+        }
+        Ok(Value::Var(v))
+    });
+    native!("find-ns", |a| Ok(if NAMESPACES.with(|n| n.borrow().contains(&to_str(&a[0]))) { a[0].clone() } else { Value::Nil }));
+    native!("create-ns", |a| {
+        NAMESPACES.with(|n| n.borrow_mut().push(to_str(&a[0])));
+        Ok(a[0].clone())
+    });
+    native!("alias", |_a| Ok(Value::Nil));
+    native!("call", |a| {
+        let f = match &a[0] {
+            Value::Str(s) | Value::Sym(s) => match find_var(s) {
+                Some(v) => Value::Var(v),
+                None => return err(format!("Can't call({s})")),
+            },
+            x => x.clone(),
+        };
+        call(&f, &a[1..])
+    });
+    native!("out", |a| {
+        let mut s = String::new();
+        for x in a {
+            print(x, false, &mut s);
+        }
+        crate::log(&s);
+        Ok(Value::Nil)
+    });
+    native!("say", |a| {
+        let mut s = String::new();
+        for x in a {
+            print(x, false, &mut s);
+        }
+        crate::log(&s);
+        Ok(Value::Nil)
+    });
+    native!("println", |a| {
+        let parts: Vec<String> = a.iter().map(to_str).collect();
+        crate::log(&parts.join(" "));
+        Ok(Value::Nil)
+    });
+    native!("to-num", |a| to_num(&a[0]));
+    native!("to-str", |a| Ok(Value::str(&to_str(&a[0]))));
+    native!("to-vec", |a| Ok(Value::vec(seq_vec(&a[0])?)));
+    native!("sum", |a| {
+        let mut acc = Value::Int(0);
+        for x in seq_vec(&a[0])? {
+            if !x.is_nil() {
+                acc = arith(Op::Add, &acc, &x)?;
+            }
+        }
+        Ok(acc)
+    });
+    // System/... interop is not part of the subset: the prelude's
+    // engine-no-exit table points at these names and they stay unbound.
+    def("*ns*", Value::sym("main"));
+    def("clojure.math/PI", Value::Float(std::f64::consts::PI));
+    def("clojure.math/E", Value::Float(std::f64::consts::E));
+    let _ = fmt_float;
+    let _ = List::new;
+}
+
+thread_local! {
+    static NAMESPACES: RefCell<Vec<String>> = RefCell::new(vec!["main".into(), "clojure.core".into()]);
+}
+
+fn to_num(v: &Value) -> R<Value> {
+    Ok(match v {
+        Value::Int(_) | Value::Float(_) => v.clone(),
+        Value::Str(s) => {
+            if let Ok(i) = s.parse::<i64>() {
+                Value::Int(i)
+            } else if let Ok(f) = s.parse::<f64>() {
+                Value::Float(f)
+            } else {
+                Value::Nil
+            }
+        }
+        Value::Nil => return err("Can't convert a nil value to a number"),
+        Value::Bool(b) => Value::Int(*b as i64),
+        Value::Vec(_) | Value::List(_) | Value::Map(_) | Value::Set(_) => Value::Int(count(v)?),
+        other => return err(format!("Can't convert a value of type '{}' to a number", other.type_name())),
+    })
+}
+
+pub fn nth(c: &Value, i: &Value, d: Option<Value>) -> R<Value> {
+    let i = int(i)?;
+    let oob = |d: Option<Value>| match d {
+        Some(x) => Ok(x),
+        None => err(format!("index {i} out of bounds")),
+    };
+    if i < 0 {
+        return oob(d);
+    }
+    let i = i as usize;
+    match c {
+        Value::Vec(v) => v.get(i).cloned().map_or_else(|| oob(d), Ok),
+        Value::List(l) => l.as_slice().get(i).cloned().map_or_else(|| oob(d), Ok),
+        Value::Nil => Ok(d.unwrap_or(Value::Nil)),
+        Value::Lazy(lz) => {
+            let mut it = LazyIter::new(lz);
+            for _ in 0..i {
+                it.next()?;
+            }
+            it.next()
+        }
+        Value::Str(s) => s.chars().nth(i).map(|c| Value::str(&c.to_string())).map_or_else(|| oob(d), Ok),
+        other => {
+            let v = seq_vec(other)?;
+            v.get(i).cloned().map_or_else(|| oob(d), Ok)
+        }
+    }
+}
+
+fn first(c: &Value) -> R<Value> {
+    match c {
+        Value::Vec(v) => Ok(v.front().cloned().unwrap_or(Value::Nil)),
+        Value::List(l) => Ok(l.as_slice().first().cloned().unwrap_or(Value::Nil)),
+        Value::Nil => Ok(Value::Nil),
+        Value::Lazy(_) => nth(c, &Value::Int(0), None),
+        Value::Map(m) => Ok(m.iter().next().map(|(k, v)| Value::vec(vec![k.clone(), v.clone()])).unwrap_or(Value::Nil)),
+        other => Ok(seq_vec(other)?.into_iter().next().unwrap_or(Value::Nil)),
+    }
+}
+
+fn last(c: &Value) -> R<Value> {
+    match c {
+        Value::Vec(v) => Ok(v.last().cloned().unwrap_or(Value::Nil)),
+        other => Ok(seq_vec(other)?.pop().unwrap_or(Value::Nil)),
+    }
+}
+
+fn rest(c: &Value) -> R<Value> {
+    Ok(match c {
+        Value::List(l) => {
+            if l.as_slice().is_empty() {
+                Value::list(vec![])
+            } else {
+                Value::List(List { items: l.items.clone(), start: l.start + 1 })
+            }
+        }
+        Value::Lazy(lz) => match &**lz {
+            Lazy::Range(s, st) => Value::Lazy(Rc::new(Lazy::Range(s + st, *st))),
+            Lazy::Repeat(_) => c.clone(),
+            Lazy::Cycle(xs) => {
+                let mut v = xs.clone();
+                v.rotate_left(1);
+                Value::Lazy(Rc::new(Lazy::Cycle(v)))
+            }
+            Lazy::Iterate(f, x) => Value::Lazy(Rc::new(Lazy::Iterate(f.clone(), call(f, std::slice::from_ref(x))?))),
+        },
+        other => {
+            let v = seq_vec(other)?;
+            if v.is_empty() {
+                Value::list(vec![])
+            } else {
+                Value::List(List { items: Rc::new(v), start: 1 })
+            }
+        }
+    })
+}
+
+#[allow(dead_code)]
+fn unused(_: Flow) {}

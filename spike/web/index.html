@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ysc spike</title>
+<style>body{background:#0b0e14;color:#c8d0e0;font:14px monospace;margin:16px} canvas{display:block;margin-top:8px}</style>
+<div id="status">loading...</div>
+<canvas id="c" width="800" height="600"></canvas>
+<script type="module">
+// The spike's browser side: the Rust compiler (as wasm) compiles the
+// prelude and the game's Clojure, then runs the scripted inputs; every
+// tick's state and output hash is kept for comparing with libys, and the
+// last view is drawn with Canvas 2D.
+import init, * as ysc from "./pkg/ysc.js";
+const q = new URLSearchParams(location.search);
+const game = q.get("game") || "pong";
+const status = document.getElementById("status");
+const ctx = document.getElementById("c").getContext("2d");
+function draw(view, bg) {
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 800, 600);
+  for (const d of view) {
+    ctx.fillStyle = d.color || "#fff";
+    if (d.rect) ctx.fillRect(...d.rect);
+    else if (d.circle) { ctx.beginPath(); ctx.arc(d.circle[0], d.circle[1], d.circle[2], 0, 7); ctx.fill(); }
+    else if (d.text !== undefined) {
+      ctx.font = `${8 * (d.size || 1)}px monospace`; ctx.textAlign = d.align || "left"; ctx.textBaseline = "top";
+      ctx.fillText(d.text, d.x, d.y);
+    }
+  }
+}
+const t0 = performance.now();
+await init();
+const tInit = performance.now() - t0;
+const [prelude, src, env, inputs] = await Promise.all(
+  ["prelude.clj", `${game}.clj`, "env.json", q.get("inputs") || "inputs.jsonl"].map(f => fetch("../harness/" + f).then(r => r.text())));
+const t1 = performance.now();
+ysc.load(prelude);
+const tPrelude = performance.now() - t1;
+const t2 = performance.now();
+ysc.load(src);
+const tGame = performance.now() - t2;
+ysc.start(env);
+const lines = inputs.split("\n").filter(l => l.trim());
+const hashes = ["0 " + ysc.state_hash()];
+const times = [];
+const bench = q.has("bench");
+let last;
+for (let i = 0; i < lines.length; i++) {
+  const t = performance.now();
+  if (bench) last = ysc.tick(lines[i]);
+  else hashes.push(`${i + 1} ${ysc.tick_hashed(lines[i])}`);
+  times.push(performance.now() - t);
+}
+if (!bench) last = ysc.tick(lines[lines.length - 1]);
+draw(JSON.parse(last).view, "#0f1420");
+times.sort((a, b) => a - b);
+window.result = { hashes: hashes.join("\n") + "\n", tInit, tPrelude, tGame,
+  median: times[times.length >> 1], p90: times[Math.floor(times.length * 0.9)], ticks: times.length };
+status.textContent = `${game} in the browser via ysc (Rust -> wasm): wasm init ${tInit.toFixed(0)} ms, ` +
+  `prelude compile+load ${tPrelude.toFixed(0)} ms, game ${tGame.toFixed(1)} ms, ${times.length} ticks, ` +
+  `median ${window.result.median.toFixed(3)} ms/tick` + (bench ? " (bench)" : " (incl. hashing)");
+window.done = true;
+</script>

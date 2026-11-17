@@ -1,0 +1,36 @@
+[package]
+name = "ysc"
+version = "0.0.1"
+edition = "2021"
+description = "Spike: a Rust compiler and runtime for the YS subset GAY Engine games use"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "ysc"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:mimalloc"]
+web = ["dep:wasm-bindgen"]
+
+[dependencies]
+indexmap = "2"
+imbl = "5"
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
+sha2 = "0.10"
+smallvec = "1"
+libm = "0.2"
+mimalloc = { version = "0.1", default-features = false, optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
+
+[profile.release]
+opt-level = 3
+debug = false

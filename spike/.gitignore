@@ -1,0 +1,8 @@
+ysc/target/
+web/pkg/
+web/*.png
+harness/*.clj
+harness/*.txt
+harness/*.jsonl
+harness/env.json
+harness/cg.out*
