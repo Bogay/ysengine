@@ -86,7 +86,7 @@ function stickKeys(axes) {
 }
 const trueMap = (keys) => Object.fromEntries([...keys].map((k) => [k, true]));
 
-/** Route a canvas's keyboard, mouse and wheel events to game() (which may be null). */
+/** Route a canvas's keyboard, mouse, wheel and touch events to game() (which may be null). */
 export function attachInput(canvas, game) {
   canvas.addEventListener('keydown', (e) => { if (game()?.keyDown(e)) e.preventDefault(); });
   canvas.addEventListener('keyup', (e) => { if (game()?.keyUp(e)) e.preventDefault(); });
@@ -95,6 +95,21 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Touches (input.touches). The browser's own mouse emulation still clicks
+  // on a tap; touch-action: none keeps it from scrolling or zooming instead.
+  canvas.style.touchAction = 'none';
+  const touch = (phase) => (e) => {
+    if (e.pointerType !== 'touch') return;
+    if (phase === 'start') {
+      canvas.focus();
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ }
+    }
+    game()?.touch(e, phase);
+  };
+  canvas.addEventListener('pointerdown', touch('start'));
+  canvas.addEventListener('pointermove', touch('move'));
+  canvas.addEventListener('pointerup', touch('end'));
+  canvas.addEventListener('pointercancel', touch('end'));
   // Ctrl+V / Cmd+V: keyDown lets the key through, so the browser pastes here.
   canvas.addEventListener('paste', (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); });
 }
@@ -169,7 +184,7 @@ async function newPhysicsWorld() {
 }
 
 // The folders of scene data files, as in src/scenes.rs KINDS.
-const SCENE_KINDS = ['scenes', 'prefabs', 'animations'];
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
 
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
@@ -193,7 +208,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {}, input: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };   // see loadScenes
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -215,6 +230,8 @@ export class Game {
     this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
     this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
+    this.touches = new Map(); // small touch id -> {x, y, pressed, released} (input.touches)
+    this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
     this.lock = Promise.resolve();
     this.stats = { lastMs: 0 };
@@ -281,12 +298,12 @@ export class Game {
   }
 
   /**
-   * scenes/, prefabs/ and animations/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/, animations/ and tilesets/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {}, input: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -298,7 +315,7 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {}, input: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
       if (typeof got.yaml.input === 'string') {
         // input.yaml: a map, {} when empty, its format checked like the rest.
         let v;
@@ -453,6 +470,7 @@ export class Game {
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
       animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
+      tilesets: { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets },
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
@@ -674,7 +692,8 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return this.latched || Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || this.pasted !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size);
+      this.typed !== '' || this.pasted !== '' || this.resized || [...this.pads.values()].some((p) => p.pressed.size) ||
+      [...this.touches.values()].some((t) => t.pressed || t.released);
   }
 
   /** hasEdge, plus with config `wake: [mouse-move]` the mouse moving or a
@@ -709,6 +728,8 @@ export class Game {
         clicks: this.clicks,
       },
       text: this.typed, pads,
+      touches: [...this.touches.entries()].sort((a, b) => a[0] - b[0])
+        .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     if (this.pasted) input.paste = this.pasted;
@@ -716,6 +737,10 @@ export class Game {
     this.pasted = ''; this.clicks = 0; this.moved = false;
     this.wheelX = 0; this.wheelY = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
+    for (const [id, t] of this.touches) {
+      if (t.released) this.touches.delete(id);
+      else t.pressed = false;
+    }
     this.resized = false;
     // The events held back for this update come now, up to the next one
     // that has to wait again.
@@ -1346,6 +1371,33 @@ export class Game {
       }, b);
     }
   }
+  /** A touch pointer went down ('start'), moved ('move') or came up or was
+   *  cancelled ('end'): input.touches, as Input::touch in src/input.rs.
+   *  Games see small ids, the lowest free one, kept until the touch is gone.
+   *  The mouse follows the browser's own emulation, not this. */
+  touch(e, phase) {
+    const r = this.canvas.getBoundingClientRect();
+    const { width: lw, height: lh } = this.logical();
+    const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
+    let id = this.touchIds.get(e.pointerId);
+    if (phase === 'start' && id === undefined) {
+      id = 0;
+      while (this.touches.has(id)) id++;
+      this.touchIds.set(e.pointerId, id);
+      this.touches.set(id, { x, y, pressed: true, released: false });
+      this.moved = true;
+      this.audio.unlock();
+      return;
+    }
+    const t = this.touches.get(id);
+    if (!t) return;
+    if (t.x !== x || t.y !== y) this.moved = true;
+    t.x = x; t.y = y;
+    if (phase === 'end') {
+      t.released = true;
+      this.touchIds.delete(e.pointerId);
+    }
+  }
   /** Wheel, in lines with +y down (as on the desktop). */
   wheel(e) {
     const per = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 20 : 1 / 100;
@@ -1595,7 +1647,8 @@ export class Game {
   }
 
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
-  // of tile-sized cells), an atlas region name, or nil / negative / "" for none.
+  // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
+  // nil / negative / "" for none.
   tilemap(cmd) {
     const { ctx } = this;
     const img = this.sprite(cmd.sheet);
@@ -1617,6 +1670,8 @@ export class Game {
         if (typeof cell === 'number' && cell >= 0 && tile) {
           const i = Math.trunc(cell);
           src = [(i % cols) * tile[0], Math.floor(i / cols) * tile[1], tile[0], tile[1]];
+        } else if (Array.isArray(cell) && cell.length === 2 && tile) {
+          src = [Math.floor(cell[0]) * tile[0], Math.floor(cell[1]) * tile[1], tile[0], tile[1]];
         } else if (typeof cell === 'string' && cell) src = atlas?.get(cell)?.rect;
         if (src) ctx.drawImage(img, ...src, x0 + c * cw, y0 + r * ch, cw, ch);
       });

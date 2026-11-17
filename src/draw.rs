@@ -11,7 +11,8 @@
 //!    region: "run-1", flip-x, flip-y, pivot: [px py],  (assets/name.atlas.json)
 //!    fit: true}     keep the image's shape inside w x h, centred in that box
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
-//!    size: [w h], x, y, color}     cells: sheet index, region name, or nil
+//!    size: [w h], x, y, color}     cells: sheet index, region name,
+//!                                   [col row] in sheet tiles, or nil
 //!   {group: [cmd ...], x, y, scale, rot, origin: [ox oy]}
 //!     draws its commands moved by (x, y), scaled by `scale` (a number or
 //!     [sx sy]) and rotated by `rot` radians around `origin`. Groups nest.
@@ -720,6 +721,17 @@ impl<'a> Builder<'a> {
                         }
                         _ => {
                             problem = problem.and(Err("tilemap: index cells need tile: [w h]".into()));
+                            None
+                        }
+                    },
+                    Value::Array(cr) if cr.len() == 2 => match (cr[0].as_f64(), cr[1].as_f64(), tile) {
+                        (Some(c), Some(r), Some([tw, th])) => Some([c.floor() as f32 * tw, r.floor() as f32 * th, tw, th]),
+                        (Some(_), Some(_), None) => {
+                            problem = problem.and(Err("tilemap: [col row] cells need tile: [w h]".into()));
+                            None
+                        }
+                        _ => {
+                            problem = problem.and(Err(format!("tilemap: bad cell {cell}")));
                             None
                         }
                     },
@@ -1635,6 +1647,20 @@ mod tests {
         assert!(b.command(&json!({"tilemap": [[0]], "sheet": "hero"})).is_err());
         assert!(b.command(&json!({"tilemap": [[0]], "sheet": "nope", "tile": 16})).is_err());
         assert!(b.command(&json!({"tilemap": [["missing"]], "sheet": "hero", "tile": 16})).is_err());
+    }
+
+    #[test]
+    fn tilemap_cells_by_col_and_row() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        // [col row] in sheet tiles: [1 1] is the same tile as index 5 above.
+        b.command(&json!({"tilemap": [[[1, 1], [3, 0]]], "sheet": "hero", "tile": 16, "x": 0, "y": 0})).unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 2 * 6);
+        assert_eq!((v[0].pos, v[0].uv), ([0.0, 0.0], [0.25, 0.5]));
+        assert_eq!((v[6].pos, v[6].uv), ([16.0, 0.0], [0.75, 0.0]));
+        assert!(b.command(&json!({"tilemap": [[[1, 1]]], "sheet": "hero", "size": 16})).is_err());
+        assert!(b.command(&json!({"tilemap": [[[1, "x"]]], "sheet": "hero", "tile": 16})).is_err());
     }
 
     #[test]

@@ -1,0 +1,22 @@
+# Juice tests: run with `gay-engine test games/juice`.
+# The HUD moves with tweens (74-tween.ys).
+
+s0 =: test-init(1)
+hit =: test-step(s0 {"pressed" ["space"]})
+dropping =: test-run(hit repeat(5 {}))
+landed =: test-run(hit repeat(24 {}))
+gone =: test-run(landed repeat(60 {}))
+popped =: test-step(on-bounce(s0) {})
+settled =: test-run(popped repeat(40 {}))
+
+=>: check(
+  expect("banner starts above the screen" s0.hud.banner-y -40)
+  expect("space starts the banner tween" tween-running?(hit "banner") true)
+  truthy("banner is dropping" \((_ > -40) && (_ < 120)) dropping.hud.banner-y)
+  expect("banner lands" landed.hud.banner-y 120)
+  expect("banner fades in" landed.hud.banner-color "#ffd24a")
+  truthy("landing shakes the screen again" \(_ > 3) juice-shake-amount(landed))
+  expect("banner leaves" gone.hud.banner-y -40)
+  expect("banner tween is done" tween-running?(gone "banner") false)
+  truthy("a bounce pops the counter" \(_ > 1) popped.hud.pop)
+  expect("the counter settles" settled.hud.pop 1))

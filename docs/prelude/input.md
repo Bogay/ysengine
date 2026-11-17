@@ -242,3 +242,21 @@ defn update(s in):
 `games/inputs` shows all of it, with its actions in `games/inputs/input.yaml` and a
 rebinding screen (R) whose changes survive a restart. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
 can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
+
+## Touch
+
+`input.touches` lists the fingers on the screen (see "Touch" in the README):
+`{"id" "x" "y" "pressed" "released"}` in canvas pixels, sorted by id, with a
+finger that came up showing once more with `released`. There are no
+`touch-*` key names yet; read the list directly:
+
+```yaml
+# Fingers that went down in this update.
+taps =: filter(fn([t] t.pressed) get(in "touches" []))
+# Fingers still down.
+held =: remove(fn([t] t.released) get(in "touches" []))
+```
+
+Mouse UIs work on a touch screen without this: on the desktop the first
+finger down moves the mouse and holds `mouse-left`, and the browser clicks
+the mouse on a tap. `games/inputs` draws a circle under each finger.

@@ -166,7 +166,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
-  [juice](docs/prelude/juice.md) prelude module, drawn with `group`.
+  [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
+  [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
@@ -183,6 +184,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and a
   ghost that chases you with A* (`tilemap-path`). Click a cell to see a path. The level is a
   scene file with a tilemap layer: paint it with `gay-engine edit games/maze` (the Tiles tool).
+  Its grass is a terrain of `tilesets/ground.yaml`, so each grass cell draws the edge or
+  corner tile that fits its neighbours.
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
@@ -292,13 +295,14 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 ### Scene files
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
-each scene, `prefabs/<name>.yaml` for shared entity defaults and
-`animations/<name>.yaml` for animation clips (`.yml` works too). They are plain
+each scene, `prefabs/<name>.yaml` for shared entity defaults,
+`animations/<name>.yaml` for animation clips and `tilesets/<name>.yaml` for
+tilesets with terrains (autotiling) (`.yml` works too). They are plain
 YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
-`env.scenes`, `env.prefabs` and `env.animations`, as written (prefabs are not
+`env.scenes`, `env.prefabs`, `env.animations` and `env.tilesets`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md) and [sprite](docs/prelude/sprite.md)
-prelude modules read them, and
+the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md) and
+[terrain](docs/prelude/terrain.md) prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -313,11 +317,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene, prefab or clip file applies it to the
+While `run` is going, saving a scene, prefab, clip or tileset file applies it to the
 running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. A change to
@@ -350,7 +354,8 @@ them for changes yet.
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "close": true,                     // only when the window was closed after an ask-close effect
- "pads": []}                        // connected gamepads, see below
+ "pads": [],                        // connected gamepads, see below
+ "touches": []}                     // fingers on the screen, see below
 ```
 
 Key names: `left right up down space enter escape tab backspace delete home end
@@ -381,10 +386,22 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
   `--no-default-features --features audio` to leave it out.
 
+- **Touch.** `touches` lists the fingers on the screen, sorted by `id`:
+  `{"id" 0 "x" 120 "y" 80 "pressed" false "released" false}`, in logical canvas pixels
+  like the mouse. `pressed` is true in the update the finger went down; a finger that
+  came up (or that the OS cancelled) shows once more with `released` true, then is gone,
+  and a quick tap can have both. Ids are small (the lowest one free when the finger went
+  down) and stay the same while the finger is down. Desktop touch screens go through
+  winit, the browser through pointer events (the canvas sets `touch-action: none`, so
+  a finger drags in the game instead of scrolling the page). Mouse UIs keep working: on
+  the desktop the first finger down also moves the mouse and holds `mouse-left`; in the
+  browser the browser's own emulation clicks the mouse on a tap. Hosted games get the
+  fingers over their canvas, in their own coordinates.
 All of this is part of the input map, so `--record` writes it and `replay` and
 `shot` feed it back exactly. Turn-based games (`tick-rate: 0`) update on any press,
-repeat, typed text, paste or wheel turn; with `wake: [mouse-move]` in `config()` also when
-the mouse moves (at most once a frame) or a mouse button is let go. A `tick-rate` effect
+repeat, typed text, paste, wheel turn or finger going down or up; with `wake: [mouse-move]`
+in `config()` also when the mouse or a finger moves (at most once a frame) or a mouse button
+is let go. A `tick-rate` effect
 switches between the two while the game runs, say to go real-time while dragging.
 
 `close` is only there after the game returned `{"ask-close" true}` (unsaved work) and
@@ -522,11 +539,13 @@ batch, which is much cheaper than a sprite per cell:
 ```
 
 - A cell is an index into the sheet, counting `tile`-sized tiles left to right,
-  then top to bottom; or the name of a region in `assets/<sheet>.atlas.json`
+  then top to bottom; or `[col row]`, the tile at that column and row of the
+  sheet (also needs `tile`); or the name of a region in `assets/<sheet>.atlas.json`
   (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
 - The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
   rows, builds this command with `tilemap-view`, and does tile collision and A*
-  pathfinding.
+  pathfinding. The [terrain](docs/prelude/terrain.md) module picks edge and
+  corner tiles for terrains (autotiling) from a tileset file.
 
 ### Text and fonts
 
@@ -717,10 +736,12 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
+- [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
+- [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar

@@ -12,6 +12,7 @@ one walks through them in the order you meet them.
 | Timeline clips (keyframes, events) | `src/prelude/72-timeline.ys` | [timeline](prelude/timeline.md) |
 | Playing clips on scene entities | `src/prelude/45-scene.ys` | [scene](prelude/scene.md#scene-files) |
 | Authoring by hand | the Timeline panel | [editor](editor.md#timeline) |
+| Motion decided at run time (tweens) | `src/prelude/74-tween.ys` | [tween](prelude/tween.md) |
 | Authoring by an agent | `gay-engine edit <dir> --cmd` | [editor commands](editor.md#commands-for-agents-and-scripts) |
 
 `games/timeline` uses all of it: a platform that slides and fires a `bump`
@@ -97,6 +98,12 @@ defn view(s): scene-draw(s)          # each entity posed by its clip
 A game without scene files can call the timeline module directly:
 `tl-apply(entity clip t)` poses an entity and `tl-events(clip t0 t1)` gives the
 events between two times ([timeline](prelude/timeline.md#using-it-in-a-game)).
+
+Motion that the game decides while it runs (slide to where the player
+clicked, pop the counter that just changed) is a tween instead:
+`tween-to(s "door" "pos" [320 96] 0.4 "out-quad")` writes the stored entity
+over time, with sequences, loops and events. See [tween](prelude/tween.md),
+including "tween or timeline clip?".
 
 ## 3. Authoring in the editor
 

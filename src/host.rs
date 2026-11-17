@@ -287,10 +287,10 @@ impl Child_ {
     }
 }
 
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `input`), each kind
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `input`), each kind
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
-    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}});
+    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
     for kind in crate::scenes::KINDS {
         match req.get(kind) {
             Some(v @ Value::Object(_)) => out[kind] = v.clone(),
@@ -1034,6 +1034,30 @@ fn gather(old: Value, new: Value) -> Value {
             m.insert("clicks".into(), json!(c));
         }
     }
+    // Touches keep their presses and releases; one that ended in between
+    // shows once, released.
+    if let Some(Value::Array(was)) = old.get("touches") {
+        let mut now = out.get("touches").and_then(Value::as_array).cloned().unwrap_or_default();
+        for t in was {
+            let id = t.get("id");
+            match now.iter_mut().find(|n| n.get("id") == id) {
+                Some(n) => {
+                    for k in ["pressed", "released"] {
+                        if t.get(k) == Some(&Value::Bool(true)) {
+                            n[k] = json!(true);
+                        }
+                    }
+                }
+                None => {
+                    let mut t = t.clone();
+                    t["released"] = json!(true);
+                    now.push(t);
+                }
+            }
+        }
+        now.sort_by_key(|t| t.get("id").and_then(Value::as_u64));
+        out["touches"] = json!(now);
+    }
     out
 }
 
@@ -1070,6 +1094,24 @@ fn routed(input: &Value, place: Option<&Placement>) -> Value {
         }
     }
     out.insert("mouse".into(), mouse);
+    // Fingers on its canvas, in its coordinates (one that slides off is gone).
+    let touches: Vec<Value> = input
+        .get("touches")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let at = [t.get("x")?.as_f64()? as f32, t.get("y")?.as_f64()? as f32];
+            p.contains(at).then(|| {
+                let [gx, gy] = p.to_game(at);
+                let mut t = t.clone();
+                t["x"] = json!(gx);
+                t["y"] = json!(gy);
+                t
+            })
+        })
+        .collect();
+    out.insert("touches".into(), json!(touches));
     Value::Object(out)
 }
 
@@ -1083,6 +1125,12 @@ fn without_edges(input: &Value) -> Value {
     i["text"] = json!("");
     if let Some(m) = i.as_object_mut() {
         m.remove("paste");
+    }
+    if let Some(Value::Array(ts)) = i.get_mut("touches") {
+        ts.retain(|t| t.get("released") != Some(&Value::Bool(true)));
+        for t in ts.iter_mut() {
+            t["pressed"] = json!(false);
+        }
     }
     if let Some(m) = i.get_mut("mouse").and_then(Value::as_object_mut) {
         for k in ["pressed", "released"] {
@@ -1102,7 +1150,10 @@ fn without_edges(input: &Value) -> Value {
 /// Something a turn-based game updates on.
 fn has_edge(input: &Value) -> bool {
     let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    nonempty("pressed") || nonempty("repeated") || input.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+    nonempty("pressed")
+        || nonempty("repeated")
+        || input.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+        || crate::net::touch_edge(input)
 }
 
 #[cfg(test)]
@@ -1142,6 +1193,24 @@ mod tests {
         assert_eq!(later["mouse"]["down"], true);
         assert!(!has_edge(&later));
         assert!(has_edge(&routed(&input, Some(&place()))));
+    }
+
+    #[test]
+    fn routing_touches() {
+        let t = |id: u64, x: f64, pressed: bool, released: bool| json!({"id": id, "x": x, "y": 75, "pressed": pressed, "released": released});
+        let input = json!({"touches": [t(0, 150.0, true, false), t(1, 20.0, true, false)]});
+        let r = routed(&input, Some(&place()));
+        // Only the finger on the hosted canvas, in its coordinates.
+        assert_eq!(r["touches"], json!([{"id": 0, "x": 100.0, "y": 50.0, "pressed": true, "released": false}]));
+        assert!(has_edge(&r));
+        let later = without_edges(&r);
+        assert_eq!(later["touches"][0]["pressed"], false);
+        assert!(!has_edge(&later));
+        // Gathered while busy: the press is kept, and a finger that went
+        // away in between shows released.
+        let g = gather(json!({"touches": [t(0, 1.0, true, false), t(2, 3.0, false, false)]}), json!({"touches": [t(0, 2.0, false, false)]}));
+        assert_eq!(g["touches"], json!([t(0, 2.0, true, false), t(2, 3.0, false, true)]));
+        assert_eq!(without_edges(&g)["touches"], json!([t(0, 2.0, false, false)]));
     }
 
     #[cfg(unix)]
@@ -1239,8 +1308,8 @@ mod tests {
     #[test]
     fn scene_overrides() {
         let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}}));
-        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}}));
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}}));
         let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
         assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
         assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);

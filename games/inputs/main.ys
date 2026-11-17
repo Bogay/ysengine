@@ -13,6 +13,7 @@
 #   Type                                 fill the text box; Enter keeps the line
 #   Ctrl+V / Ctrl+C                      paste into the box / copy its line
 #   Double or triple click               a bigger ring (input.mouse.clicks)
+#   Touch (one or more fingers)          a circle under each finger (input.touches)
 #   Tab                                  turn-based (tick-rate 0) and back; with
 #                                        wake: [mouse-move] the mouse still updates
 # The cursor is a pointer over the dot and a crosshair elsewhere.
@@ -57,6 +58,7 @@ defn init(env)::
   act: null
   controls: false
   ui:: ui-new()
+  touches: []
 
 defn ring-button(in):
   first: filter(fn([b] get-in(in ["pressed" b])) ["mouse-left" "mouse-right" "mouse-middle"])
@@ -141,6 +143,7 @@ defn move-and-type(s in act):
     held:: join(" " sort(keys(get(in "keys"))))
     strength:: join("  " map(fn([e] format("%s %.2f" e.0 double(e.1))) sort(act.strength)))
     pad:: pad-line(in)
+    touches:: vec(remove(fn([t] t.released) get(in "touches" [])))
 
 # The first gamepad, as one line of text.
 defn pad-line(in):
@@ -161,13 +164,17 @@ defn ring-view(r)::
   fill: false
   line: 2
 
+# A finger: a filled circle with its touch id.
+defn touch-view(t):
+  vector(hash-map("circle" vector(t.x t.y 28) "color" "#ff6a3d80") label(str(t.id) (t.x - 4) (t.y - 44) "white"))
+
 defn view(s):
   if s.controls:
     then: ui-view(s.ui)
     else: play-view(s)
 
 defn play-view(s):
-  rings =: map(ring-view s.rings)
+  rings =: concat(map(ring-view s.rings) mapcat(touch-view get(s "touches" [])))
   history =:
     for il map-indexed(vector s.lines):
       label: il.1 28 ((H - 150) + (16 * il.0)) '#8a91a3'

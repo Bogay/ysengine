@@ -21,6 +21,7 @@ waiting =: test-run(opened [{"mouse" merge(row {"pressed" true "down" true})} {"
 bound-r =: test-update(waiting {"pressed" ["g"]})
 back =: test-step(bound-r.0 {"pressed" ["escape"]})
 grown =: test-step(back {"keys" ["g"] "dt" 0.5})
+touched =: test-step(s0 {"touches" [{"id" 0 "x" 10 "y" 20 "pressed" true} {"id" 1 "x" 30 "y" 40 "released" true}]})
 
 =>: check(
   expect("typing fills the line" typed.line "he!")
@@ -41,4 +42,5 @@ grown =: test-step(back {"keys" ["g"] "dt" 0.5})
   expect("g is bound to grow" get(bound-r.0.binds "grow") ["end" "pad-rt" "g"])
   expect("the rebind is saved" bound-r.1 [{"save" {"format" 1 "actions" {"grow" ["end" "pad-rt" "g"]}} "slot" "input"}])
   expect("escape goes back" back.controls false)
-  truthy("g grows the dot" partial(< s0.r) grown.r))
+  truthy("g grows the dot" partial(< s0.r) grown.r)
+  expect("a circle per finger, not the lifted one" touched.touches [{"id" 0 "x" 10 "y" 20 "pressed" true "released" false}]))
