@@ -1295,7 +1295,7 @@ struct Args {
 
 fn parse_args() -> Result<Args> {
     let mut it = std::env::args().skip(1);
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
@@ -1326,6 +1326,41 @@ fn parse_args() -> Result<Args> {
         }
     }
     Ok(a)
+}
+
+/// `gay-engine dump <game-dir>`: print, as one JSON object, what the engine
+/// loads and passes for this game: the YS programs (`prelude`; `source`, the
+/// game's files with the plugins line and the driver; `test_assert` and
+/// `test_game` for test files), init's `env`, the `fonts` metrics handed to
+/// the prelude and the `tick_rate`. scripts/parity.sh runs games on libys
+/// and on ysc from it.
+fn dump(args: Args) -> Result<()> {
+    let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
+    if let Some(e) = &game.error {
+        bail!("{e}");
+    }
+    let mut texts = Vec::new();
+    for p in game::sources(&args.dir) {
+        let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+        let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+        texts.push((name, text));
+    }
+    let pre = game::plugins_line(&game::plugin_names(texts.iter().map(|(n, _)| n.as_str())));
+    let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
+    let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
+    println!(
+        "{}",
+        json!({
+            "prelude": format!("!ys-0\n{}=>: nil\n", game::PRELUDE),
+            "source": format!("!ys-0\n{pre}{body}{}\n=>: nil\n", game::DRIVER),
+            "test_assert": game::TEST_ASSERT,
+            "test_game": testrun::TEST_GAME,
+            "env": game.env(),
+            "fonts": fonts,
+            "tick_rate": game.config.tick_rate,
+        })
+    );
+    Ok(())
 }
 
 fn time_seed() -> u64 {
@@ -1382,6 +1417,7 @@ fn main() -> Result<()> {
         }
         "run" | "replay" | "edit" => run_window(args, false),
         "shot" => shot(args),
+        "dump" => dump(args),
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
                 std::process::exit(1);

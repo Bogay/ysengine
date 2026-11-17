@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const TEST_GAME: &str = include_str!("test-game.ys");
+pub const TEST_GAME: &str = include_str!("test-game.ys");
 
 /// The outcome of one test file: the failure messages (empty when it passed).
 pub struct FileResult {

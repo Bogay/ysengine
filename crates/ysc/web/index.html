@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ysc parity</title>
+<style>body{background:#0b0e14;color:#c8d0e0;font:14px monospace;margin:16px}</style>
+<div id="status">loading...</div>
+<script type="module">
+// The browser side of scripts/parity.sh --browser: ysc built as wasm loads
+// a game's Clojure (written to out/parity/ by the desktop run), runs the
+// same scripted input and keeps every tick's state and output hash, which
+// must equal desktop ysc's. Served from the repository root.
+import init, { YsRuntime } from "./pkg/ysc.js";
+const q = new URLSearchParams(location.search);
+const game = q.get("game");
+const status = document.getElementById("status");
+const data = "../../../out/parity/";
+const get = f => fetch(data + f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.text(); });
+try {
+  await init();
+  const files = JSON.parse(await get(`${game}.files.json`));
+  const [env, inputs] = await Promise.all([get(`${game}.env.json`), get(`${game}.inputs.jsonl`)]);
+  const rt = new YsRuntime();
+  const t0 = performance.now();
+  for (const f of files) rt.load(f, await get(f));
+  const tLoad = performance.now() - t0;
+  rt.start(env);
+  const hashes = ["0 " + rt.state_hash()];
+  const times = [];
+  const lines = inputs.split("\n").filter(l => l.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const t = performance.now();
+    hashes.push(`${i + 1} ${rt.tick_hashed(lines[i])}`);
+    times.push(performance.now() - t);
+  }
+  times.sort((a, b) => a - b);
+  window.result = { hashes: hashes.join("\n") + "\n", tLoad, median: times[times.length >> 1] || 0 };
+  status.textContent = `${game}: load ${tLoad.toFixed(0)} ms, ${lines.length} ticks`;
+} catch (e) {
+  window.result = { error: String(e && e.message || e) };
+  status.textContent = window.result.error;
+}
+window.done = true;
+</script>

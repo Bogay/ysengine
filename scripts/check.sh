@@ -5,8 +5,9 @@
 #   scripts/check.sh            # build, Rust tests, web unit tests, and the
 #                               # game tests of what changed since origin/main
 #   scripts/check.sh --full     # the same, with every game's and the editor's
-#                               # tests, clippy, the browser e2e test and a
-#                               # short desktop + browser physics match
+#                               # tests, clippy, the browser e2e test, a
+#                               # short desktop + browser physics match and
+#                               # scripts/parity.sh (ysc vs libys)
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
@@ -86,6 +87,12 @@ if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
 
+# --- ysc, the Rust YS runtime (crates/ysc) ------------------------------------
+step ysc-tests cargo test --release --manifest-path crates/ysc/Cargo.toml
+if [ $full = 1 ]; then
+  step ysc-clippy cargo clippy --release --quiet --manifest-path crates/ysc/Cargo.toml -- -D warnings
+fi
+
 # --- Web unit tests ------------------------------------------------------------
 if command -v node >/dev/null; then
   web_units() {
@@ -138,6 +145,22 @@ else
   }
   echo "game tests: ${suites[*]}"
   step game-tests game_tests
+fi
+
+# --- ysc vs libys on every game and test file (only with --full) ---------------
+if [ $full = 1 ]; then
+  if [ $have_libys = 0 ]; then
+    skip parity "no libys"
+  else
+    parity_args=()
+    if command -v wasm-bindgen >/dev/null && rustup target list --installed 2>/dev/null | grep -q wasm32 &&
+       NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; then
+      parity_args=(--browser)
+    else
+      echo "note: no wasm32 target, wasm-bindgen or Playwright: parity runs without --browser"
+    fi
+    step parity scripts/parity.sh "${parity_args[@]}"
+  fi
 fi
 
 # --- Browser e2e (only with --full) ----------------------------------------------
