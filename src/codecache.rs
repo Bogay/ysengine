@@ -97,10 +97,13 @@ pub fn load_source(clj: &str) -> String {
 /// Evaluate the YS program `src` (one whose value is not needed) through
 /// the cache in `dir`, under `label` (a file-name prefix).
 pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), YsError> {
-    if disabled() {
+    // Without a known YS version a key can't tell compilers apart, so a
+    // cached file could be stale: load the plain way.
+    let version = ys.version();
+    if disabled() || version.starts_with("unknown") {
         return ys.eval(src).map(drop);
     }
-    let key = key(&ys.version(), src);
+    let key = key(&version, src);
     let file = dir.map(|d| d.join(format!("{label}-{}.clj", &key[..32])));
     if let Some(f) = &file {
         if let Ok(clj) = std::fs::read_to_string(f) {

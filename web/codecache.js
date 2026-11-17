@@ -48,9 +48,11 @@ export const compileSource = (src) => `!ys-0\n=>: !clj |2\n  (yamlscript.compile
 /** The YS program that evaluates compiled Clojure and returns nil. */
 export const loadSource = (clj) => `!ys-0\n=>: !clj |2\n${indent(LOADER.replace('CLJ', () => JSON.stringify(clj)))}\n`;
 
-// IndexedDB: one store, entries {key, label, clj, at}.
+// IndexedDB: one store, entries {key, label, clj, at}. One connection per
+// page, reused by every load (a hot reload loads the prelude again).
+let dbPromise = null;
 function openDb() {
-  return new Promise((resolve) => {
+  dbPromise ??= new Promise((resolve) => {
     try {
       const req = indexedDB.open('gay-engine-clj', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('clj', { keyPath: 'key' });
@@ -58,6 +60,7 @@ function openDb() {
       req.onerror = () => resolve(null);
     } catch { resolve(null); }
   });
+  return dbPromise;
 }
 
 function tx(db, mode, fn) {
@@ -94,7 +97,10 @@ async function ysVersion(ys) {
  * before compiling. Resolves to {data: null} or {error}, like ys.eval.
  */
 export async function evalCached(ys, label, src, shippedUrl = null) {
-  const key = await cacheKey(await ysVersion(ys), src);
+  // Without a known YS version a key can't tell compilers apart.
+  const version = await ysVersion(ys);
+  if (version === 'unknown') return ys.eval(src);
+  const key = await cacheKey(version, src);
   const db = key ? await openDb() : null;
   const tryLoad = async (clj) => clj != null && !(await ys.eval(loadSource(clj))).error;
   if (db) {
