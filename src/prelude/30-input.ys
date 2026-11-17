@@ -247,7 +247,7 @@ defn input-impl-file(x):
 defn input-binds(env):
   saved =: get-in(env ["saves" "input" "actions"])
   ok =: into({} input-impl-pairs(saved))
-  merge: input-file-binds(env) ok
+  input-impl-touch-rebound: merge(input-file-binds(env) ok)
 
 # The actions of binds that differ from the file's (the player's rebinds).
 defn input-impl-diff(binds base):
@@ -268,7 +268,7 @@ defn input-save-binds(binds file):
 # new file's bindings with the player's rebinds (their differences from the
 # old file) kept over them. Use it in scene-edited.
 defn input-file-edited(binds old new):
-  b =: merge(input-file-binds(new) input-impl-diff(binds input-file-binds(old)))
+  b =: input-impl-touch-rebound(merge(input-file-binds(new) input-impl-diff(binds input-file-binds(old))))
   sz =: get(binds "touch-screen")
   if (sz && contains?(b "touch")): assoc(b "touch-screen" sz) b
 
@@ -396,6 +396,15 @@ defn input-impl-touch-autobind(b e):
     not(map?(c)): b
     contains?(c "stick"): reduce(input-impl-touch-add b map(vector get(c "actions") map(fn([d] str(n "-" d)) input-impl-touch-dirs)))
     get(c "action"): input-impl-touch-add(b vector(get(c "action") n))
+    else: b
+
+# binds with the touch controls' keys put back on their actions, for
+# rebinds saved before the file had them (or before a control's action
+# changed): a touch button keeps working after the player rebinds its action.
+defn input-impl-touch-rebound(b):
+  spec =: get(b "touch")
+  if map?(spec):
+    then: reduce(input-impl-touch-autobind b sort-by(first spec))
     else: b
 
 # Add key ak.1 to action ak.0 (no action, no change).

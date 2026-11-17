@@ -29,8 +29,11 @@ touch-t-wide =: input-actions(assoc(touch-t-in([{"x" 730 "y" 410 "pressed" true}
 # The env's canvas size places the controls when input.screen is not there.
 touch-t-eb =: input-binds({"input" touch-t-file "width" 800 "height" 480})
 touch-t-env-wide =: input-actions(touch-t-in([{"x" 730 "y" 410 "pressed" true}]) touch-t-eb)
+# A rebind saved before the file had touch controls keeps the touch key.
+touch-t-old =: input-binds({"input" touch-t-file "saves" {"input" {"actions" {"jump" ["z"]}}}})
 
 =>: check(
+  expect("old rebind keeps the touch key" get(touch-t-old "jump") ["z" "touch-jump"])
   expect("env size kept" get(touch-t-eb "touch-screen") [800 480])
   expect("env size places controls" touch-t-env-wide.held {"jump" true})
   expect("env size kept on a file edit" get(input-file-edited(touch-t-eb touch-t-file touch-t-file) "touch-screen") [800 480])
