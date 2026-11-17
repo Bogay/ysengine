@@ -328,3 +328,23 @@ pub fn sha(s: &str) -> String {
     let h = Sha256::digest(s.as_bytes());
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine loads small programs again and again (one per call on
+    /// libys's model); their call positions are reused, not added each time
+    /// (that grew a game's memory by about 30 MB an hour).
+    #[test]
+    fn loading_the_same_code_again_keeps_memory_flat() {
+        let mut rt = Runtime::new();
+        rt.load("(defn f [x] (inc x))").unwrap();
+        rt.load("(f (f 1))").unwrap();
+        let n = rt.env.positions.borrow().len();
+        for _ in 0..1000 {
+            rt.load("(f (f 1))").unwrap();
+        }
+        assert_eq!(rt.env.positions.borrow().len(), n);
+    }
+}

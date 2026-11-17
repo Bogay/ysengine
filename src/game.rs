@@ -1053,6 +1053,15 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
+        font_metrics_reach_text_width_body();
+    }
+
+    #[test]
+    fn font_metrics_reach_text_width_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, font_metrics_reach_text_width_body);
+    }
+
+    fn font_metrics_reach_text_width_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset");
         let game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
@@ -1088,7 +1097,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}", std::process::id()));
+        games_can_have_several_files_body();
+    }
+
+    #[test]
+    fn games_can_have_several_files_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, games_can_have_several_files_body);
+    }
+
+    fn games_can_have_several_files_body() {
+        let dir = std::env::temp_dir().join(format!("gay-multi-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/a-base.ys"), "!ys-0\ndefn multi-base(): 40\n").unwrap();
@@ -1135,7 +1153,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-plugins-{}", std::process::id()));
+        plugins_load_with_the_game_files_body();
+    }
+
+    #[test]
+    fn plugins_load_with_the_game_files_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, plugins_load_with_the_game_files_body);
+    }
+
+    fn plugins_load_with_the_game_files_body() {
+        let dir = std::env::temp_dir().join(format!("gay-plugins-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
@@ -1190,7 +1217,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}", std::process::id()));
+        scene_files_and_live_edits_body();
+    }
+
+    #[test]
+    fn scene_files_and_live_edits_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, scene_files_and_live_edits_body);
+    }
+
+    fn scene_files_and_live_edits_body() {
+        let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("scenes")).unwrap();
         std::fs::write(
@@ -1260,7 +1296,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-input-file-{}", std::process::id()));
+        input_file_reaches_env_and_edits_body();
+    }
+
+    #[test]
+    fn input_file_reaches_env_and_edits_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, input_file_reaches_env_and_edits_body);
+    }
+
+    fn input_file_reaches_env_and_edits_body() {
+        let dir = std::env::temp_dir().join(format!("gay-input-file-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -1304,13 +1349,26 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
+        games_cannot_exit_the_engine_body();
+    }
+
+    #[test]
+    fn games_cannot_exit_the_engine_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, games_cannot_exit_the_engine_body);
+    }
+
+    fn games_cannot_exit_the_engine_body() {
+        let dir = std::env::temp_dir().join(format!("gay-no-exit-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // ysc has no host interop at all (crates/ysc/README.md), so only
+        // libys games can read the environment and the clock.
+        let host = crate::ys::runtime() == crate::ys::Runtime::Libys;
+        let init = if host { "home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)" } else { "home: x\n  up: true" };
         let src = |call: &str| {
             format!(
                 "!ys-0\n\
-                 defn init(env)::\n  home:: System/getenv(\"PATH\")\n  up:: (System/nanoTime() > 0)\n\
+                 defn init(env)::\n  {init}\n\
                  defn update(s in):\n  when (in.tick == 1): {call}\n  =>: s\n\
                  defn view(s): vector()\n"
             )
@@ -1465,6 +1523,16 @@ mod tests {
             eprintln!("libys not found; skipping");
             return;
         }
+        path_timing_body();
+    }
+
+    #[test]
+    #[ignore = "slow timing log; run with --ignored --nocapture"]
+    fn path_timing_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, path_timing_body);
+    }
+
+    fn path_timing_body() {
         const N: u32 = 5;
         let grid = r##"
 defn bx-cell(x y):
@@ -1510,6 +1578,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        saves_and_data_reach_init_body();
+    }
+
+    #[test]
+    fn saves_and_data_reach_init_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, saves_and_data_reach_init_body);
+    }
+
+    fn saves_and_data_reach_init_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
         let saves = Saves::memory(json!({"main": {"n": 2}}).as_object().unwrap().clone());
         let mut game = Game::open(&dir, 1, saves).unwrap();
@@ -1533,7 +1610,16 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}", std::process::id()));
+        tick_rate_effect_and_wake_body();
+    }
+
+    #[test]
+    fn tick_rate_effect_and_wake_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, tick_rate_effect_and_wake_body);
+    }
+
+    fn tick_rate_effect_and_wake_body() {
+        let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = "!ys-0\n\
@@ -1572,6 +1658,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        picks_wait_for_the_next_input_body();
+    }
+
+    #[test]
+    fn picks_wait_for_the_next_input_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, picks_wait_for_the_next_input_body);
+    }
+
+    fn picks_wait_for_the_next_input_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/picking");
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         let mut input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 95, "y": 170}});
@@ -1597,8 +1692,17 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        fs_requests_are_answered_in_the_next_input_body();
+    }
+
+    #[test]
+    fn fs_requests_are_answered_in_the_next_input_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, fs_requests_are_answered_in_the_next_input_body);
+    }
+
+    fn fs_requests_are_answered_in_the_next_input_body() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/files");
-        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}-{:?}", std::process::id(), crate::ys::runtime()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("scenes")).unwrap();
         std::fs::write(root.join("notes.txt"), "x").unwrap();
@@ -1673,6 +1777,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        state_hashes_for_the_desync_check_body();
+    }
+
+    #[test]
+    fn state_hashes_for_the_desync_check_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, state_hashes_for_the_desync_check_body);
+    }
+
+    fn state_hashes_for_the_desync_check_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
         let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
         let mut hash = |state: Value, tick: u64| {
@@ -1686,8 +1799,12 @@ bx-walk =: \(_ != "#")
         assert_eq!(a, b, "key order does not matter");
         assert_ne!(a, c, "the last bit of a float does");
         assert_ne!(a, d, "and so does 2 vs 2.0");
-        // This hash is what ys.wasm computes too (see docs/multiplayer.md).
-        assert_eq!(a, 1380079767);
+        // This hash is what ys.wasm computes too (see docs/multiplayer.md);
+        // ysc's is its own, the same on the desktop and in the browser.
+        match crate::ys::runtime() {
+            crate::ys::Runtime::Libys => assert_eq!(a, 1380079767),
+            crate::ys::Runtime::Ysc => assert_eq!(a, 626086485),
+        }
         assert_eq!(game.hashed_state(120)["v"], json!([1, 2]));
         game.state_hash(300, Some(60)).unwrap();
         assert!(game.hashed_state(60).is_null());
@@ -1702,6 +1819,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        state_stays_in_ys_body();
+    }
+
+    #[test]
+    fn state_stays_in_ys_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, state_stays_in_ys_body);
+    }
+
+    fn state_stays_in_ys_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
         let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
         let input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
@@ -1727,6 +1853,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        kept_states_for_time_travel_body();
+    }
+
+    #[test]
+    fn kept_states_for_time_travel_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, kept_states_for_time_travel_body);
+    }
+
+    fn kept_states_for_time_travel_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/savegame");
         let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
         game.history = 3;
@@ -1759,6 +1894,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        delve_demo_replays_deterministically_body();
+    }
+
+    #[test]
+    fn delve_demo_replays_deterministically_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, delve_demo_replays_deterministically_body);
+    }
+
+    fn delve_demo_replays_deterministically_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/delve");
         let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
         let mut lines = rec.lines();
@@ -1784,6 +1928,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        tumble_physics_replays_and_restores_body();
+    }
+
+    #[test]
+    fn tumble_physics_replays_and_restores_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, tumble_physics_replays_and_restores_body);
+    }
+
+    fn tumble_physics_replays_and_restores_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/tumble");
         let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
         let mut lines = rec.lines();
@@ -1833,6 +1986,15 @@ bx-walk =: \(_ != "#")
             eprintln!("libys not found; skipping");
             return;
         }
+        restore_then_replay_matches_body();
+    }
+
+    #[test]
+    fn restore_then_replay_matches_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, restore_then_replay_matches_body);
+    }
+
+    fn restore_then_replay_matches_body() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/delve");
         let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
         let mut lines = rec.lines();

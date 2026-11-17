@@ -2425,7 +2425,13 @@ pub fn install() {
             .push(to_str(&a[0]));
         Ok(a[0].clone())
     });
-    native!("alias", |_a| Ok(Value::Nil));
+    native!("alias", |a| {
+        crate::eval::env()
+            .aliases
+            .borrow_mut()
+            .insert(to_str(&a[0]), to_str(&a[1]));
+        Ok(Value::Nil)
+    });
     native!("call", |a| {
         let f = match &a[0] {
             Value::Str(s) | Value::Sym(s) => match find_var(s) {

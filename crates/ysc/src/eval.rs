@@ -172,10 +172,17 @@ pub struct Env {
     gensym: Cell<u64>,
     pub log: RefCell<Vec<String>>,
     pub namespaces: RefCell<Vec<String>>,
+    /// Namespace aliases (`alias`): `System/exit` resolves as
+    /// `gay.system/exit` once the prelude aliases System to gay.system.
+    pub aliases: RefCell<HashMap<String, String>>,
     /// File names, for `Pos::file`.
     pub files: RefCell<Vec<Rc<str>>>,
     /// Call positions; index 0 means unknown.
     pub positions: RefCell<Vec<Pos>>,
+    /// Where each position is in `positions`, so code compiled again and
+    /// again (the engine's small per-call programs) reuses its entries
+    /// instead of adding new ones on every load.
+    pub position_ids: RefCell<HashMap<(u32, u32, u32, Rc<str>), u32>>,
 }
 
 impl Env {
@@ -280,6 +287,7 @@ pub fn var(name: &str) -> Rc<Var> {
 /// The var a symbol in code refers to (see `Env`). An unknown name gets an
 /// unbound var in main, which a later def binds.
 pub fn resolve_var(name: &str) -> Rc<Var> {
+    let name = &*dealias(name);
     let (scope, n) = split_name(name);
     let e = env();
     match scope {
@@ -295,6 +303,18 @@ pub fn resolve_var(name: &str) -> Rc<Var> {
             get_or_create(&e.globals, n)
         }
     }
+}
+
+/// `ns/name` with an aliased `ns` replaced by the namespace it stands for.
+fn dealias(name: &str) -> std::borrow::Cow<'_, str> {
+    if let Some((ns, rest)) = name.split_once('/')
+        && !ns.is_empty()
+        && !rest.is_empty()
+        && let Some(target) = env().aliases.borrow().get(ns)
+    {
+        return format!("{target}/{rest}").into();
+    }
+    name.into()
 }
 
 /// True when main has its own var for `name` (a def or declare that
@@ -320,6 +340,7 @@ pub fn unbound_names() -> Vec<String> {
 
 /// A bound var by name, as `resolve` finds it at run time.
 pub fn find_var(name: &str) -> Option<Rc<Var>> {
+    let name = &*dealias(name);
     let (scope, n) = split_name(name);
     let e = env();
     let main = || e.globals.borrow().get(n).cloned().filter(|v| v.bound.get());
@@ -778,16 +799,15 @@ impl Compiler {
                 func: Rc::from(""),
             });
         }
-        if let Some(last) = ps.last()
-            && last.file == p.file
-            && last.line == p.line
-            && last.col == p.col
-            && Rc::ptr_eq(&last.func, &p.func)
-        {
-            return ps.len() as u32 - 1;
+        let key = (p.file, p.line, p.col, p.func.clone());
+        let mut ids = e.position_ids.borrow_mut();
+        if let Some(&i) = ids.get(&key) {
+            return i;
         }
         ps.push(p);
-        ps.len() as u32 - 1
+        let i = ps.len() as u32 - 1;
+        ids.insert(key, i);
+        i
     }
 
     /// Compile and run one top-level form.
