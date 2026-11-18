@@ -168,6 +168,22 @@ pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache)
     m
 }
 
+fn key_map<S: AsRef<str>>(set: &BTreeSet<S>, keys: &mut YscKeyCache) -> YscValue {
+    if set.is_empty() {
+        return keys.empty_map.clone();
+    }
+    if set.len() <= ysc_host::ysc::map::SMALL {
+        return YscValue::map(YscMap::from_distinct_small(
+            set.iter().map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true))).collect(),
+        ));
+    }
+    let mut m = YscMap::default();
+    for k in set {
+        m.insert(keys.intern(k.as_ref()), YscValue::Bool(true));
+    }
+    YscValue::map(m)
+}
+
 /// One connected gamepad.
 #[derive(Default, Clone)]
 pub struct Pad {
@@ -241,24 +257,8 @@ impl Pad {
             buttons.insert(keys.intern(b), YscValue::Bool(true));
         }
         let buttons = if buttons.is_empty() { keys.empty_map.clone() } else { YscValue::map(buttons) };
-        let pressed = if self.pressed.is_empty() {
-            keys.empty_map.clone()
-        } else {
-            let mut m = YscMap::default();
-            for k in &self.pressed {
-                m.insert(keys.intern(k), YscValue::Bool(true));
-            }
-            YscValue::map(m)
-        };
-        let released = if self.released.is_empty() {
-            keys.empty_map.clone()
-        } else {
-            let mut m = YscMap::default();
-            for k in &self.released {
-                m.insert(keys.intern(k), YscValue::Bool(true));
-            }
-            YscValue::map(m)
-        };
+        let pressed = key_map(&self.pressed, keys);
+        let released = key_map(&self.released, keys);
         let axes = YscValue::map(YscMap::from_distinct_small(
             (0..6)
                 .map(|i| {
@@ -374,8 +374,8 @@ impl Input {
     }
 
     pub fn to_ysc(&self, dt: f64, tick: u64, keys: &mut YscKeyCache) -> YscMap {
-        let mut keys_map = if self.held.is_empty() && self.pads.is_empty() {
-            None
+        let keys_val = if self.pads.is_empty() {
+            key_map(&self.held, keys)
         } else {
             let mut m = YscMap::default();
             for k in &self.held {
@@ -386,10 +386,10 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            Some(m)
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
-        let mut pressed_map = if self.pressed.is_empty() && self.pads.is_empty() {
-            None
+        let pressed_val = if self.pads.is_empty() {
+            key_map(&self.pressed, keys)
         } else {
             let mut m = YscMap::default();
             for k in &self.pressed {
@@ -400,10 +400,10 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            Some(m)
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
-        let mut released_map = if self.released.is_empty() && self.pads.is_empty() {
-            None
+        let released_val = if self.pads.is_empty() {
+            key_map(&self.released, keys)
         } else {
             let mut m = YscMap::default();
             for k in &self.released {
@@ -414,29 +414,9 @@ impl Input {
                     m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
                 }
             }
-            Some(m)
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
-        let keys_val = match keys_map.take() {
-            Some(m) if !m.is_empty() => YscValue::map(m),
-            _ => keys.empty_map.clone(),
-        };
-        let pressed_val = match pressed_map.take() {
-            Some(m) if !m.is_empty() => YscValue::map(m),
-            _ => keys.empty_map.clone(),
-        };
-        let released_val = match released_map.take() {
-            Some(m) if !m.is_empty() => YscValue::map(m),
-            _ => keys.empty_map.clone(),
-        };
-        let repeated_val = if self.repeated.is_empty() {
-            keys.empty_map.clone()
-        } else {
-            let mut m = YscMap::default();
-            for k in &self.repeated {
-                m.insert(keys.intern(k), YscValue::Bool(true));
-            }
-            YscValue::map(m)
-        };
+        let repeated_val = key_map(&self.repeated, keys);
         let mouse_val = YscValue::map(YscMap::from_distinct_small(vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
@@ -984,6 +964,19 @@ mod tests {
         assert_eq!(
             YscValue::map(inp.to_ysc(dt, tick + 1, &mut cache)),
             ysc_host::ysc::value::from_json(&inp.to_json(dt, tick + 1)),
+        );
+    }
+
+    #[test]
+    fn key_map_large_set_matches_json() {
+        let mut cache = YscKeyCache::default();
+        let mut inp = Input::default();
+        for k in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
+            inp.key(k.into(), true);
+        }
+        assert_eq!(
+            YscValue::map(inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
+            ysc_host::ysc::value::from_json(&inp.to_json(1.0 / 60.0, 0)),
         );
     }
 }
