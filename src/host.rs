@@ -196,6 +196,7 @@ impl Child_ {
                 if !g.load_failed() {
                     g.error = None;
                     g.start();
+                    g.clear_history();
                     self.timeline.clear();
                     self.scrubbed_kept = None;
                     if let Some(id) = g.keep() {
@@ -276,6 +277,7 @@ impl Child_ {
                 match self.kept.get(&name) {
                     Some((id, tick, physics)) => {
                         g.recall(*id, *tick, physics.clone());
+                        g.clear_history();
                         self.timeline.clear();
                         self.scrubbed_kept = None;
                         if let Some(kid) = g.keep() {

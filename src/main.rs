@@ -1369,6 +1369,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--seed" => a.seed = Some(val()?.parse()?),
             "--record" => a.record = Some(val()?.into()),
             "--replay" if a.cmd == "run" => {
+                anyhow::ensure!(!replay_flag, "--replay given more than once");
                 anyhow::ensure!(a.input.is_none(), "--replay cannot be used with --input");
                 a.input = Some(val()?.into());
                 replay_flag = true;
