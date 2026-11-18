@@ -279,7 +279,7 @@ What is left is about 1 KB a tick that the YS compiler keeps when it builds the
 ### On ysc
 
 Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
-120 s warm-up, 32 MB / 5% budget) confirmed the `libys` leak is gone on `ysc`:
+120 s warm-up, 32 MB / 5% budget) confirmed the libys leak is gone on ysc:
 
 - `relay`: `69.2 -> 47.5 MB` (`-21.7 MB`, trend `-164.3 MB/h`), 0 bot errors
 - `online-a` (`pong`): `180.3 -> 179.8 MB` (`-0.5 MB`, trend `-4.7 MB/h`)
@@ -287,9 +287,8 @@ Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
 - `solo` (`tumble`): `175.0 -> 169.6 MB` (`-5.4 MB`, trend `-19.3 MB/h`)
 - `editor` (`maze`): `499.3 -> 513.1 MB` (`+13.8 MB`, trend `+125.4 MB/h`)
 
-The `libys` leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
+The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) remain in place until
-`libys` is removed (decision D6). A full 60-minute desktop soak and a browser
-`ysc` wasm soak (`web/ysc/pkg`) remain to be run in an environment with
-`wasm32-unknown-unknown`, `wasm-bindgen-cli`, and Playwright.
-
+libys is removed. A full 60-minute desktop soak and a browser ysc wasm soak
+(`web/ysc/pkg`) remain to be run in an environment with `wasm32-unknown-unknown`,
+`wasm-bindgen-cli`, and Playwright.
