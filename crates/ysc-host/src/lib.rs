@@ -7,6 +7,7 @@
 
 use serde_json::Value as Json;
 use std::collections::HashMap;
+pub use ysc;
 use ysc::value::{from_json, to_json};
 
 /// One runtime instance: its own names, kept between calls (as libys keeps
@@ -57,13 +58,18 @@ impl Instance {
         }
     }
 
+    /// Call a global function with ysc values directly, without JSON conversion.
+    pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, String> {
+        match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args)) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(describe(&e, &self.defs)),
+        }
+    }
+
     /// Call a global function with JSON arguments, without compiling any YS.
     pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, String> {
         let args: Vec<_> = args.iter().map(from_json).collect();
-        match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, &args)) {
-            Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(describe(&e, &self.defs)),
-        }
+        self.call_values(name, &args).map(|v| to_json(&v))
     }
 
     /// What `say`, `out` and `println` wrote since the last call.

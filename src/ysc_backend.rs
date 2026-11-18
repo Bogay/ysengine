@@ -50,6 +50,16 @@ impl Ysc {
         let mut rt = self.rt.borrow_mut();
         on_big_stack(|| rt.call(name, args)).map_err(YsError)
     }
+
+    /// Call a global function with ysc values directly, without JSON conversion.
+    pub fn call_values(
+        &self,
+        name: &str,
+        args: &[ysc_host::ysc::value::Value],
+    ) -> Result<ysc_host::ysc::value::Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        on_big_stack(|| rt.call_values(name, args)).map_err(YsError)
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

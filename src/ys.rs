@@ -110,6 +110,13 @@ impl Ys {
         }
     }
 
+    pub fn as_ysc(&self) -> Option<&crate::ysc_backend::Ysc> {
+        match &self.backend {
+            Backend::Ysc(y) => Some(y),
+            Backend::Libys(_) => None,
+        }
+    }
+
     /// The runtime and its version, e.g. "0.3.7" (libys's YS version) or
     /// "ysc 0.1.0" (part of the key of compiled code, src/codecache.rs).
     pub fn version(&self) -> String {

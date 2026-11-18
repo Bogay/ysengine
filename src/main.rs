@@ -541,6 +541,10 @@ impl App {
         if self.game.tick != tick {
             self.dev_snapshot(Some(input));
         }
+        self.finish_tick(fx);
+    }
+
+    fn finish_tick(&mut self, fx: Vec<Value>) {
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         // A game catching up after rejoining plays no sounds from the past.
         let fx: Vec<Value> = if self.quiet { fx.into_iter().filter(|e| e.get("sound").is_none()).collect() } else { fx };
@@ -557,6 +561,38 @@ impl App {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
                 self.lobby_effect(e);
             }
+        }
+    }
+
+    fn can_fast_tick(&self) -> bool {
+        self.record.is_none()
+            && self.net.is_none()
+            && self.replay.is_none()
+            && self.game.history == 0
+            && !self.hosts.used
+            && self.game.picks.is_empty()
+            && !self.game.has_fs_requests()
+            && self.lobby.is_none()
+            && !self.game.has_scene_edit()
+            && !self.close_asked
+            && !self.game.assets_written
+            && self.game.is_ysc()
+    }
+
+    fn tick_local(&mut self, dt: f64) {
+        if self.can_fast_tick() {
+            if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
+                self.screen = Some((w, h));
+            }
+            let started = Instant::now();
+            let fx = self.game.update_input(&self.input, dt);
+            self.input.clear_edges();
+            self.dev.timed_tick(started.elapsed(), self.game.ys_time);
+            self.finish_tick(fx);
+        } else {
+            let inp = self.local_input(dt);
+            self.input.clear_edges();
+            self.tick_once(inp);
         }
     }
 
@@ -748,9 +784,7 @@ impl App {
             let asked = !self.game.picks.is_empty() || self.game.has_fs_requests() || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             if woke || lobby_moved || self.game.has_scene_edit() || asked {
-                let inp = self.local_input(0.0);
-                self.input.clear_edges();
-                self.tick_once(inp);
+                self.tick_local(0.0);
             }
             return;
         }
@@ -758,9 +792,7 @@ impl App {
         self.acc += elapsed;
         let mut steps = 0;
         while self.acc >= dt && steps < 5 {
-            let inp = self.local_input(dt);
-            self.input.clear_edges();
-            self.tick_once(inp);
+            self.tick_local(dt);
             self.acc -= dt;
             steps += 1;
         }

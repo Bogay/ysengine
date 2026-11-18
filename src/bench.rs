@@ -154,13 +154,19 @@ fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
     }
     floor_samples(&|s| game.eval(s), 10, floor)?;
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
+    let idle = crate::input::Input::default();
     let mut ticks = Vec::with_capacity(o.ticks as usize);
     for i in 0..o.warmup + o.ticks {
-        let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
-        crate::fill_input(&mut input, dt, game.tick);
-        let t = Instant::now();
-        game.update(&input);
-        let el = ms_since(t);
+        let el = if let Some(mut input) = inputs.pop_front() {
+            crate::fill_input(&mut input, dt, game.tick);
+            let t = Instant::now();
+            game.update(&input);
+            ms_since(t)
+        } else {
+            let t = Instant::now();
+            game.update_input(&idle, dt);
+            ms_since(t)
+        };
         if let Some(e) = &game.error {
             bail!("tick {}: {e}", game.tick + 1);
         }

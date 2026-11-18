@@ -14,6 +14,7 @@
 //! fetched when the engine asks for it. The engine owns time, input,
 //! randomness seeds, rendering and effects; the game is pure functions.
 
+use crate::input::{from_json_interned, from_json_object_interned, Input, YscKeyCache};
 use crate::physics::{self, Physics};
 use crate::save::{self, Saves};
 use crate::scenes::{self, Scenes};
@@ -23,6 +24,7 @@ use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
+use ysc_host::ysc::value::{to_json as ysc_to_json, Value as YscValue};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
@@ -102,6 +104,7 @@ pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
 
 pub struct Game {
     ys: Ys,
+    ysc_keys: YscKeyCache,
     pub dir: PathBuf,
     /// Cache the compiled Clojure of the game's own code too, under this
     /// label: the editor, whose code is big and fixed (src/codecache.rs).
@@ -245,6 +248,7 @@ impl Game {
         let ys = Ys::open()?;
         let game = Game {
             ys,
+            ysc_keys: YscKeyCache::default(),
             dir: dir.to_path_buf(),
             cache_code: None,
             stamp: Vec::new(),
@@ -500,16 +504,40 @@ impl Game {
         }
     }
 
+    pub fn is_ysc(&self) -> bool {
+        self.ys.as_ysc().is_some()
+    }
+
+    /// Run one update from a live [`Input`] without constructing `serde_json::Value` on ysc.
+    pub fn update_input(&mut self, input: &Input, dt: f64) -> Vec<Value> {
+        if self.error.is_some() {
+            return Vec::new();
+        }
+        if self.ys.as_ysc().is_some() {
+            let map = input.to_ysc(dt, self.tick, &mut self.ysc_keys);
+            self.update_ysc(YscValue::map(map), dt)
+        } else {
+            self.update(&input.to_json(dt, self.tick))
+        }
+    }
+
     /// Run one update. Returns the effects the game asked for.
     pub fn update(&mut self, input: &Value) -> Vec<Value> {
         if self.error.is_some() {
             return Vec::new();
         }
+        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        if self.ys.as_ysc().is_some() {
+            let ysc_input = match input {
+                Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
+                other => from_json_interned(other, &mut self.ysc_keys),
+            };
+            return self.update_ysc(ysc_input, dt);
+        }
         let keep = (self.history > 0).then_some(self.next_keep);
         // Physics steps first, and update sees the result as input.physics.
         // (If update then fails, the world is a step ahead of the state;
         // that only happens while the game shows an error.)
-        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
         let mut input = input.clone();
         if let Some(report) = self.physics.tick(dt)
             && let Value::Object(m) = &mut input {
@@ -527,7 +555,49 @@ impl Game {
         // online, they go unanswered: see answer_fs).
         self.picks.clear();
         self.fs_requests.clear();
-        match self.run_call(name, &args, "update") {
+        let res = self.run_call(name, &args, "update");
+        self.finish_update(res, keep, dt)
+    }
+
+    fn update_ysc(&mut self, mut input: YscValue, dt: f64) -> Vec<Value> {
+        let keep = (self.history > 0).then_some(self.next_keep);
+        if let Some(report) = self.physics.tick(dt)
+            && let YscValue::Map(m) = &mut input
+        {
+            let phys_val = serde_json::from_str::<Value>(&report)
+                .map(|v| from_json_interned(&v, &mut self.ysc_keys))
+                .unwrap_or(YscValue::Nil);
+            std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), phys_val);
+        }
+        let forget = self.forget_id().map_or(YscValue::Nil, |k| {
+            i64::try_from(k).map(YscValue::Int).unwrap_or(YscValue::Float(k as f64))
+        });
+        let (name, args) = match keep {
+            Some(id) => (
+                "engine-tick-keep",
+                vec![
+                    input,
+                    i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64)),
+                    forget,
+                ],
+            ),
+            None => ("engine-tick", vec![input]),
+        };
+        self.picks.clear();
+        self.fs_requests.clear();
+        let started = Instant::now();
+        let r = self
+            .ys
+            .as_ysc()
+            .expect("update_ysc called without ysc backend")
+            .call_values(name, &args);
+        self.ys_time = started.elapsed();
+        let res = self.take_step_ysc(r, "update");
+        self.finish_update(res, keep, dt)
+    }
+
+    fn finish_update(&mut self, res: Result<Vec<Value>, YsError>, keep: Option<u64>, dt: f64) -> Vec<Value> {
+        match res {
             Ok(fx) => {
                 self.tick += 1;
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
@@ -659,6 +729,31 @@ impl Game {
         Ok(match r.get_mut("fx").map(Value::take) {
             Some(Value::Array(a)) => a,
             _ => Vec::new(),
+        })
+    }
+
+    fn take_step_ysc(&mut self, r: Result<YscValue, YsError>, what: &str) -> Result<Vec<Value>, YsError> {
+        let r = r.map_err(|e| YsError(format!("{what}(): {}", self.source_map.fix_sites(&e.0))))?;
+        self.state_cache = None;
+        self.has_state = true;
+        let YscValue::Map(m) = &r else {
+            self.view = Vec::new();
+            return Ok(Vec::new());
+        };
+        self.view = match m.get(&self.ysc_keys.view) {
+            Some(v) => match ysc_to_json(v) {
+                Value::Array(a) => a,
+                Value::Null => Vec::new(),
+                other => vec![other],
+            },
+            None => Vec::new(),
+        };
+        Ok(match m.get(&self.ysc_keys.fx) {
+            Some(v) => match ysc_to_json(v) {
+                Value::Array(a) => a,
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
         })
     }
 
@@ -2149,6 +2244,34 @@ mod bench {
             ys.eval("!ys-0\ndefn view(s): vector()\n=>: nil\n").unwrap();
             let bytes = st.to_string().len();
             eprintln!("{n:8}  {bytes:11}  {literal:10.1}  {load:12.1}  {resident:11.1}  {view:12.1}");
+        }
+    }
+
+    #[test]
+    fn game_update_input_matches_update_json() {
+        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Path::new("games/pong");
+        let mut g_ysc = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
+        let mut g_json = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
+        assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
+        assert!(g_json.error.is_none(), "{:?}", g_json.error);
+
+        let dt = 1.0 / 60.0;
+        let mut inp = Input::default();
+        for tick in 0..5u64 {
+            if tick == 1 {
+                inp.key("w".into(), true);
+                inp.move_mouse(100.0, 200.0);
+            } else if tick == 2 {
+                inp.clear_edges();
+                inp.key("w".into(), false);
+            }
+            let fx_ysc = g_ysc.update_input(&inp, dt);
+            let json_inp = inp.to_json(dt, tick);
+            let fx_json = g_json.update(&json_inp);
+            assert_eq!(fx_ysc, fx_json);
+            assert_eq!(g_ysc.view, g_json.view);
+            assert_eq!(g_ysc.state(), g_json.state());
         }
     }
 }
