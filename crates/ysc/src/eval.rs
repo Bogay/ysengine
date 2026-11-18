@@ -1297,23 +1297,15 @@ impl Compiler {
                 if let Some(e) = self.lookup(d, name) {
                     return Ok(e);
                 }
+                if let Some(msg) = interop_error(name) {
+                    return Err(msg);
+                }
                 if name.contains('/') && !name.starts_with('/') && name.len() > 1 {
-                    // Host interop: System/exit and friends.
                     let canon = canonical_name(name);
                     if canon.contains('/')
                         && !canon.starts_with("clojure.")
                         && find_var(canon).is_none()
                     {
-                        // Host interop (System/getenv ...) is outside the
-                        // subset: it compiles to a function that fails when called.
-                        if canon.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-                            fn no_interop(_: &[Value]) -> R<Value> {
-                                err("host interop (Class/member) is not supported")
-                            }
-                            return Ok(Expr::Const(Value::Fn(Rc::new(Function::Native(
-                                "interop", no_interop,
-                            )))));
-                        }
                         return Ok(Expr::Global(resolve_var(canon), self.pos_index()));
                     }
                 }
@@ -1477,12 +1469,16 @@ impl Compiler {
                     call(&m, &f[1..]).map_err(|e| format!("macro {h} failed: {}", flow_msg(&e)))?;
                 return self.compile(&out);
             }
+            let raw_head = head.as_sym().unwrap_or(h);
+            if let Some(msg) = interop_error(raw_head) {
+                return Err(msg);
+            }
             let args = f[1..]
                 .iter()
                 .map(|x| self.compile(x))
                 .collect::<CR<Vec<_>>>()?;
             return Ok(Expr::CallGlobal(
-                resolve_var(head.as_sym().unwrap_or(h)),
+                resolve_var(raw_head),
                 args,
                 self.pos_index(),
             ));
@@ -1747,3 +1743,42 @@ fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
         }
     }
 }
+
+/// If `sym` is a host interop form (`Class/member`, `.method`, `.-field`,
+/// `Class.`, `new`, `import`) that is not a known var, return a compile error.
+fn interop_error(sym: &str) -> Option<String> {
+    if sym.starts_with('.') {
+        return Some(format!("host interop ({sym}) is not supported"));
+    }
+    if (sym == "new" || sym == "import") && find_var(sym).is_none() {
+        return Some(format!("host interop ({sym}) is not supported"));
+    }
+    if sym.ends_with('.')
+        && sym.len() > 1
+        && sym
+            .rsplit('.')
+            .nth(1)
+            .is_some_and(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()))
+        && find_var(sym).is_none()
+    {
+        return Some(format!("host interop ({sym}) is not supported"));
+    }
+    if sym.contains('/') && !sym.starts_with('/') && sym.len() > 1 {
+        let canon = canonical_name(sym);
+        if let Some((ns, _)) = canon.split_once('/')
+            && !canon.starts_with("clojure.")
+            && find_var(canon).is_none()
+            && (ns
+                .rsplit('.')
+                .next()
+                .is_some_and(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()))
+                || ns.starts_with("java.")
+                || ns.starts_with("javax.")
+                || ns.starts_with("clojure.lang."))
+        {
+            return Some(format!("host interop ({sym}) is not supported"));
+        }
+    }
+    None
+}
+
