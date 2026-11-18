@@ -958,7 +958,8 @@ impl App {
             let Some(np) = self.net.as_mut() else { return };
             let t = np.lock.next;
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
-            if net::DesyncCheck::due(t) && np.desync.is_none() && recent
+            let every = if self.game.runtime() == ys::Runtime::Ysc { 1 } else { net::HASH_EVERY };
+            if net::DesyncCheck::due_every(t, every) && np.desync.is_none() && recent
                 && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
                 if np.reconnect.is_none() {
                     np.client.send(json!({"type": "hash", "tick": t, "hash": h}));

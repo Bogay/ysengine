@@ -12,9 +12,10 @@
 //! Iteration is in insertion order. Re-inserting an existing key keeps its
 //! place; removing a key and adding it again moves it to the end.
 
-use crate::value::{BuildFx, Value};
+use crate::value::{entry_hash, BuildFx, Value};
 use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
+use std::cell::Cell;
 
 /// The most entries a map keeps as a plain vector.
 pub const SMALL: usize = 8;
@@ -23,7 +24,10 @@ type Index = GenericHashMap<Value, u64, BuildFx, RcK>;
 type Order = GenericOrdMap<u64, (Value, Value), RcK>;
 
 #[derive(Clone)]
-pub struct Map(Repr);
+pub struct Map {
+    repr: Repr,
+    hash: Cell<Option<u64>>,
+}
 
 #[derive(Clone)]
 enum Repr {
@@ -40,7 +44,10 @@ struct Big {
 
 impl Default for Map {
     fn default() -> Self {
-        Map(Repr::Small(Vec::new()))
+        Map {
+            repr: Repr::Small(Vec::new()),
+            hash: Cell::new(None),
+        }
     }
 }
 
@@ -50,17 +57,23 @@ impl Map {
     }
 
     pub fn with_capacity(n: usize) -> Map {
-        Map(Repr::Small(Vec::with_capacity(n.min(SMALL))))
+        Map {
+            repr: Repr::Small(Vec::with_capacity(n.min(SMALL))),
+            hash: Cell::new(None),
+        }
     }
 
     /// Build a small map from pairs whose keys are known to be distinct.
     pub fn from_distinct_small(pairs: Vec<(Value, Value)>) -> Map {
         debug_assert!(pairs.len() <= SMALL);
-        Map(Repr::Small(pairs))
+        Map {
+            repr: Repr::Small(pairs),
+            hash: Cell::new(None),
+        }
     }
 
     pub fn len(&self) -> usize {
-        match &self.0 {
+        match &self.repr {
             Repr::Small(v) => v.len(),
             Repr::Big(b) => b.order.len(),
         }
@@ -71,7 +84,7 @@ impl Map {
     }
 
     pub fn get(&self, k: &Value) -> Option<&Value> {
-        match &self.0 {
+        match &self.repr {
             Repr::Small(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v),
             Repr::Big(b) => {
                 let n = b.index.get(k)?;
@@ -81,7 +94,8 @@ impl Map {
     }
 
     pub fn get_mut(&mut self, k: &Value) -> Option<&mut Value> {
-        match &mut self.0 {
+        self.hash.set(None);
+        match &mut self.repr {
             Repr::Small(v) => v.iter_mut().find(|(x, _)| x == k).map(|(_, v)| v),
             Repr::Big(b) => {
                 let n = *b.index.get(k)?;
@@ -91,21 +105,45 @@ impl Map {
     }
 
     pub fn contains_key(&self, k: &Value) -> bool {
-        match &self.0 {
+        match &self.repr {
             Repr::Small(v) => v.iter().any(|(x, _)| x == k),
             Repr::Big(b) => b.index.contains_key(k),
         }
     }
 
+    /// Order-independent structural hash of all `(k, v)` entries, cached
+    /// lazily and updated incrementally on `insert` / `remove` when present.
+    pub fn structural_hash(&self) -> u64 {
+        if let Some(acc) = self.hash.get() {
+            return acc;
+        }
+        let mut acc = 0u64;
+        for (k, v) in self.iter() {
+            acc = acc.wrapping_add(entry_hash(k, v));
+        }
+        self.hash.set(Some(acc));
+        acc
+    }
+
     /// Set k to v. An existing key keeps its place; a new one goes last.
     /// Returns the old value.
     pub fn insert(&mut self, k: Value, v: Value) -> Option<Value> {
-        match &mut self.0 {
+        let cached = self.hash.get();
+        match &mut self.repr {
             Repr::Small(items) => {
                 if let Some(slot) = items.iter_mut().find(|(x, _)| *x == k) {
+                    if let Some(acc) = cached {
+                        let h_old = entry_hash(&k, &slot.1);
+                        let h_new = entry_hash(&k, &v);
+                        self.hash
+                            .set(Some(acc.wrapping_sub(h_old).wrapping_add(h_new)));
+                    }
                     return Some(std::mem::replace(&mut slot.1, v));
                 }
                 if items.len() < SMALL {
+                    if let Some(acc) = cached {
+                        self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
+                    }
                     items.push((k, v));
                     return None;
                 }
@@ -117,14 +155,26 @@ impl Map {
                 for (k, v) in items.drain(..) {
                     big.push(k, v);
                 }
+                if let Some(acc) = cached {
+                    self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
+                }
                 big.push(k, v);
-                self.0 = Repr::Big(Box::new(big));
+                self.repr = Repr::Big(Box::new(big));
                 None
             }
             Repr::Big(b) => {
                 if let Some(n) = b.index.get(&k) {
                     let slot = b.order.get_mut(n).expect("map order index");
+                    if let Some(acc) = cached {
+                        let h_old = entry_hash(&k, &slot.1);
+                        let h_new = entry_hash(&k, &v);
+                        self.hash
+                            .set(Some(acc.wrapping_sub(h_old).wrapping_add(h_new)));
+                    }
                     return Some(std::mem::replace(&mut slot.1, v));
+                }
+                if let Some(acc) = cached {
+                    self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
                 }
                 b.push(k, v);
                 None
@@ -134,20 +184,24 @@ impl Map {
 
     /// Remove k, keeping the order of the rest. Returns its value.
     pub fn remove(&mut self, k: &Value) -> Option<Value> {
-        match &mut self.0 {
+        let old = match &mut self.repr {
             Repr::Small(items) => {
                 let i = items.iter().position(|(x, _)| x == k)?;
-                Some(items.remove(i).1)
+                items.remove(i).1
             }
             Repr::Big(b) => {
                 let n = b.index.remove(k)?;
-                b.order.remove(&n).map(|(_, v)| v)
+                b.order.remove(&n).map(|(_, v)| v)?
             }
+        };
+        if let Some(acc) = self.hash.get() {
+            self.hash.set(Some(acc.wrapping_sub(entry_hash(k, &old))));
         }
+        Some(old)
     }
 
     pub fn iter(&self) -> Iter<'_> {
-        match &self.0 {
+        match &self.repr {
             Repr::Small(v) => Iter::Small(v.iter()),
             Repr::Big(b) => Iter::Big(b.order.values()),
         }
@@ -168,7 +222,7 @@ impl Map {
 
     /// True when the map is stored as a plain vector (tests and benches).
     pub fn is_small(&self) -> bool {
-        matches!(self.0, Repr::Small(_))
+        matches!(self.repr, Repr::Small(_))
     }
 }
 
@@ -278,5 +332,107 @@ mod tests {
         m.remove(&Value::str("y"));
         let ks: Vec<String> = m.keys().map(crate::value::pr_str).collect();
         assert_eq!(ks, ["\"x\"", "\"w\"", "\"h\""]);
+    }
+
+    fn uncached_hash(m: &Map) -> u64 {
+        let fresh: Map = m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        fresh.structural_hash()
+    }
+
+    #[test]
+    fn cached_hash_matches_uncached_across_mutations() {
+        // Small map: cache, update, insert, remove.
+        let mut small = Map::new();
+        for i in 0..4 {
+            small.insert(int(i), int(i * 10));
+        }
+        let h_small = small.structural_hash();
+        assert_eq!(h_small, uncached_hash(&small));
+        small.insert(int(2), int(99));
+        assert_eq!(small.structural_hash(), uncached_hash(&small));
+        small.insert(int(4), int(40));
+        assert_eq!(small.structural_hash(), uncached_hash(&small));
+        small.remove(&int(1));
+        assert_eq!(small.structural_hash(), uncached_hash(&small));
+
+        // Promote Small -> Big while cached.
+        let mut m = Map::new();
+        for i in 0..SMALL as i64 {
+            m.insert(int(i), int(i * 3));
+        }
+        assert!(m.is_small());
+        let h_before_promote = m.structural_hash();
+        assert_eq!(h_before_promote, uncached_hash(&m));
+
+        for i in (SMALL as i64)..40 {
+            m.insert(int(i), int(i * 3));
+            assert_eq!(m.structural_hash(), uncached_hash(&m));
+        }
+        assert!(!m.is_small());
+
+        // Cloned snapshot retains its own cached hash while mutant updates incrementally.
+        let snap = m.clone();
+        let snap_h = snap.structural_hash();
+
+        assert_eq!(m.insert(int(15), int(-1)), Some(int(45)));
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+
+        assert_eq!(m.insert(int(100), int(777)), None);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+
+        assert_eq!(m.remove(&int(0)), Some(int(0)));
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+
+        assert_eq!(m.remove(&int(999)), None);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+
+        // get_mut invalidates cache and recomputes cleanly.
+        *m.get_mut(&int(20)).unwrap() = int(12345);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+
+        assert_eq!(snap.structural_hash(), snap_h);
+    }
+
+    #[test]
+    fn cached_hash_parity_with_value_hash() {
+        use std::hash::{Hash, Hasher};
+        use std::rc::Rc;
+
+        fn hash_val(v: &Value) -> u64 {
+            let mut h = crate::value::FxHasher::default();
+            v.hash(&mut h);
+            h.finish()
+        }
+
+        let mut inner = Map::new();
+        inner.insert(Value::kw("neg_zero"), Value::Float(-0.0));
+        inner.insert(Value::kw("two_f"), Value::Float(2.0));
+        inner.insert(Value::kw("two_i"), Value::Int(2));
+
+        let mut outer = Map::new();
+        outer.insert(Value::kw("nested"), Value::Map(Rc::new(inner.clone())));
+        outer.insert(
+            Value::kw("vec"),
+            Value::Vec(vec![Value::Int(1), Value::Int(2)].into()),
+        );
+
+        let v_uncached = Value::Map(Rc::new(outer.clone()));
+        let h1 = hash_val(&v_uncached);
+        // Second call hits the populated cache on both outer and inner.
+        let h2 = hash_val(&v_uncached);
+        assert_eq!(h1, h2);
+
+        // Float(-0.0) and Float(0.0) hash identically; Int(2) and Float(2.0) differ.
+        let mut inner_zero = inner.clone();
+        inner_zero.insert(Value::kw("neg_zero"), Value::Float(0.0));
+        let mut outer_zero = outer.clone();
+        outer_zero.insert(Value::kw("nested"), Value::Map(Rc::new(inner_zero)));
+        assert_eq!(hash_val(&Value::Map(Rc::new(outer_zero))), h1);
+
+        let mut inner_diff = inner;
+        inner_diff.insert(Value::kw("two_f"), Value::Int(2));
+        let mut outer_diff = outer;
+        outer_diff.insert(Value::kw("nested"), Value::Map(Rc::new(inner_diff)));
+        assert_ne!(hash_val(&Value::Map(Rc::new(outer_diff))), h1);
     }
 }
