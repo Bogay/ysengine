@@ -423,3 +423,66 @@ fn load_spanned_and_friendly_errors() {
     let e = rt.load("(merge {:a 1} 42)").unwrap_err();
     assert!(e.message.contains("expected a map, got int"), "{e}");
 }
+
+#[test]
+fn host_interop_is_a_compile_error() {
+    let mut rt = Runtime::new();
+    // Wrap in an uncalled fn so we verify these fail at compile time, not runtime.
+    for form in [
+        "(fn [] (System/exit 1))",
+        "(fn [] (System/getenv \"PATH\"))",
+        "(fn [] System/getenv)",
+        "(fn [] (java.lang.System/getenv \"PATH\"))",
+        "(fn [] java.lang.System/exit)",
+        "(fn [s] (.toUpperCase s))",
+        "(fn [s] (. s toUpperCase))",
+        "(fn [x] (.-field x))",
+        "(fn [] (new java.io.File \"x\"))",
+        "(fn [] (java.io.File. \"x\"))",
+        "(fn [] (Object.))",
+        "(fn [] (import java.io.File))",
+        "(fn [] (import [java.io File]))",
+        "(fn [] (clojure.core/new Object))",
+        "(fn [] (ys.std/import java.io.File))",
+        "(fn [] (clojure.lang.RT/var \"a\" \"b\"))",
+        "(fn [] clojure.lang.PersistentVector/EMPTY)",
+    ] {
+        let e = rt.load(form).unwrap_err();
+        assert!(
+            e.message.contains("host interop") && e.message.contains("not supported"),
+            "{form}: {e}"
+        );
+    }
+    // Integer/parseInt is an explicit allowlisted native and still works.
+    assert_eq!(rt.load("(Integer/parseInt \"42\")").unwrap(), Value::Int(42));
+}
+
+#[test]
+fn eval_and_macros_cannot_bypass_sandbox() {
+    let mut rt = Runtime::new();
+    for form in [
+        "(eval '(System/exit 1))",
+        "(eval '(java.lang.System/getenv \"PATH\"))",
+        "(eval '(.toUpperCase \"hi\"))",
+        "(eval '(new Object))",
+        "(eval '(import java.io.File))",
+        "(load-string \"(System/getenv \\\"PATH\\\")\")",
+        "(load-string \"(.toUpperCase \\\"hi\\\")\")",
+        "(do (defmacro bad [] '(System/exit 1)) (bad))",
+        "(do (defmacro bad [] '(new java.io.File \"x\")) (bad))",
+        "(do (defmacro bad [] '(.toUpperCase \"a\")) (bad))",
+        "(do (defmacro bad [] '(import java.io.File)) (bad))",
+    ] {
+        let e = rt.load(form).unwrap_err();
+        assert!(
+            e.message.contains("host interop") && e.message.contains("not supported"),
+            "{form}: {e}"
+        );
+    }
+    assert_eq!(rt.load("(resolve 'System/exit)").unwrap(), Value::Nil);
+    assert_eq!(rt.load("(resolve 'System/getenv)").unwrap(), Value::Nil);
+    assert_eq!(rt.load("(resolve 'slurp)").unwrap(), Value::Nil);
+    assert_eq!(rt.load("(resolve 'spit)").unwrap(), Value::Nil);
+    assert_eq!(rt.load("(resolve 'sh)").unwrap(), Value::Nil);
+}
+

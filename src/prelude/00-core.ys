@@ -51,21 +51,27 @@ defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))
 defn- engine-no-exit(& _):
   die: "a game can't quit the engine (System/exit or exit); use the quit effect"
 
-when-not find-ns(symbol("gay.system")):
-  create-ns: symbol("gay.system")
-  intern: symbol("gay.system") symbol("exit") engine-no-exit
-  intern: symbol("gay.system") symbol("getenv") System/getenv
-  intern: symbol("gay.system") symbol("getProperty") System/getProperty
-  intern: symbol("gay.system") symbol("getProperties") System/getProperties
-  intern: symbol("gay.system") symbol("setProperty") System/setProperty
-  intern: symbol("gay.system") symbol("clearProperty") System/clearProperty
-  intern: symbol("gay.system") symbol("currentTimeMillis") System/currentTimeMillis
-  intern: symbol("gay.system") symbol("nanoTime") System/nanoTime
-  intern: symbol("gay.system") symbol("lineSeparator") System/lineSeparator
-  intern: symbol("gay.system") symbol("gc") System/gc
-  intern: symbol("gay.system") symbol("in") System/in
-  intern: symbol("gay.system") symbol("out") System/out
-  intern: symbol("gay.system") symbol("err") System/err
-  alias: symbol("System") symbol("gay.system")
+# On libys, block System/exit while keeping the other System/... members.
+# On ysc, host interop (System/...) is a compile error, so skip this block.
+when find-ns(symbol("ys.std")):
+  when-not find-ns(symbol("gay.system")):
+    eval:
+      read-string: |-
+        (do
+          (create-ns (symbol "gay.system"))
+          (intern (symbol "gay.system") (symbol "exit") engine-no-exit)
+          (intern (symbol "gay.system") (symbol "getenv") System/getenv)
+          (intern (symbol "gay.system") (symbol "getProperty") System/getProperty)
+          (intern (symbol "gay.system") (symbol "getProperties") System/getProperties)
+          (intern (symbol "gay.system") (symbol "setProperty") System/setProperty)
+          (intern (symbol "gay.system") (symbol "clearProperty") System/clearProperty)
+          (intern (symbol "gay.system") (symbol "currentTimeMillis") System/currentTimeMillis)
+          (intern (symbol "gay.system") (symbol "nanoTime") System/nanoTime)
+          (intern (symbol "gay.system") (symbol "lineSeparator") System/lineSeparator)
+          (intern (symbol "gay.system") (symbol "gc") System/gc)
+          (intern (symbol "gay.system") (symbol "in") System/in)
+          (intern (symbol "gay.system") (symbol "out") System/out)
+          (intern (symbol "gay.system") (symbol "err") System/err)
+          (alias (symbol "System") (symbol "gay.system")))
 
 defn- exit(& _): engine-no-exit()

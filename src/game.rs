@@ -1913,6 +1913,11 @@ mod tests {
         for call in ["System/exit(3)", "exit()"] {
             std::fs::write(dir.join("main.ys"), src(call)).unwrap();
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            if !host && call.starts_with("System/") {
+                let e = game.error.clone().unwrap_or_default();
+                assert!(e.contains("host interop"), "{call}: {e}");
+                continue;
+            }
             for _ in 0..2 {
                 assert!(game.error.is_none(), "{call}: {:?}", game.error);
                 assert_eq!(game.state()["up"], true);
