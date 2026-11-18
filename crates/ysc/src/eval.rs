@@ -1344,7 +1344,7 @@ impl Compiler {
             let body = self.body(&parts[1..]);
             self.recur_target.pop();
             let mut body = body?;
-            mark_moves(&mut body, &mut std::collections::HashSet::new(), 0);
+            mark_moves(&mut body, &mut 0u128, 0);
             let nslots = self.scope().nslots as usize;
             self.scope().locals.truncate(mark);
             self.scope().nslots = base;
@@ -1435,21 +1435,24 @@ pub fn list_of(v: &Value) -> Option<&List> {
 /// Replace the last read of a local variable (in evaluation order) with
 /// `Expr::MoveLocal` so transient-capable operations (e.g. `assoc` inside
 /// `reduce` or `loop`) see `Rc::strong_count == 1` and mutate in place.
-fn mark_moves(e: &mut Expr, used_after: &mut std::collections::HashSet<u32>, protected_up_to: u32) {
+fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
     match e {
         Expr::Const(_) | Expr::Up(_) | Expr::Global(_) | Expr::MoveLocal(_) => {}
         Expr::Local(i) => {
             let slot = *i;
-            if slot >= protected_up_to && !used_after.contains(&slot) {
-                *e = Expr::MoveLocal(slot);
+            if slot < 128 {
+                let bit = 1u128 << slot;
+                if slot >= protected_up_to && (*used_after & bit) == 0 {
+                    *e = Expr::MoveLocal(slot);
+                }
+                *used_after |= bit;
             }
-            used_after.insert(slot);
         }
         Expr::If(c, t, f) => {
-            let mut used_f = used_after.clone();
+            let mut used_f = *used_after;
             mark_moves(f, &mut used_f, protected_up_to);
             mark_moves(t, used_after, protected_up_to);
-            used_after.extend(used_f);
+            *used_after |= used_f;
             mark_moves(c, used_after, protected_up_to);
         }
         Expr::Do(es) | Expr::VecLit(es) | Expr::SetLit(es) => {
@@ -1490,8 +1493,10 @@ fn mark_moves(e: &mut Expr, used_after: &mut std::collections::HashSet<u32>, pro
         }
         Expr::MakeFn(_, caps) => {
             for c in caps {
-                if let Capture::Local(i) = c {
-                    used_after.insert(*i);
+                if let Capture::Local(i) = c
+                    && *i < 128
+                {
+                    *used_after |= 1u128 << *i;
                 }
             }
         }
@@ -1503,9 +1508,9 @@ fn mark_moves(e: &mut Expr, used_after: &mut std::collections::HashSet<u32>, pro
                 mark_moves(fin, used_after, protected_up_to);
             }
             if let Some((_, h)) = catch {
-                let mut used_catch = used_after.clone();
+                let mut used_catch = *used_after;
                 mark_moves(h, &mut used_catch, protected_up_to);
-                used_after.extend(used_catch);
+                *used_after |= used_catch;
             }
             mark_moves(body, used_after, protected_up_to);
         }
