@@ -1344,7 +1344,10 @@ impl Compiler {
             let body = self.body(&parts[1..]);
             self.recur_target.pop();
             let mut body = body?;
-            mark_moves(&mut body, &mut 0u128, 0);
+            let mut used = self_slot
+                .filter(|&s| s < 128)
+                .map_or(0u128, |s| 1u128 << s);
+            mark_moves(&mut body, &mut used, 0);
             let nslots = self.scope().nslots as usize;
             self.scope().locals.truncate(mark);
             self.scope().nslots = base;
@@ -1473,7 +1476,7 @@ fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
             }
         }
         Expr::Loop(bs, body) => {
-            let loop_min = bs.iter().map(|(s, _)| *s).min().unwrap_or(protected_up_to);
+            let loop_min = bs.iter().map(|(s, _)| *s).min().unwrap_or(u32::MAX);
             let inner_protected = protected_up_to.max(loop_min);
             mark_moves(body, used_after, inner_protected);
             for (_, init) in bs.iter_mut().rev() {

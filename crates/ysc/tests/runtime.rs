@@ -351,7 +351,20 @@ fn move_liveness_handles_loops_branches_closures_and_try() {
                   (let [y (assoc x :b 8)]
                     (throw (ex-info \"boom\" {:y y})))
                   (catch Exception e
-                    (:a x))))]",
+                    (:a x))))
+              (let [outer {:k 42}
+                    a (atom 0)]
+                (loop []
+                  (swap! a + (:k outer))
+                  (if (< @a 126) (recur) @a)))
+              ((fn f [n]
+                 (if (> n 0)
+                   (do (f 0) (recur (dec n)))
+                   :done))
+               2)
+              (let [p (partial assoc {:a 1})]
+                (p :b 2))
+              (reduce (fn [m i] (if (= i 3) (reduced m) (assoc m i i))) {} (range 10))]",
         )
         .unwrap();
     assert_eq!(
@@ -369,6 +382,21 @@ fn move_liveness_handles_loops_branches_closures_and_try() {
                 Value::Int(5),
             ]),
             Value::Int(7),
+            Value::Int(126),
+            Value::kw("done"),
+            Value::map({
+                let mut m = ysc::value::Map::default();
+                m.insert(Value::kw("a"), Value::Int(1));
+                m.insert(Value::kw("b"), Value::Int(2));
+                m
+            }),
+            Value::map({
+                let mut m = ysc::value::Map::default();
+                m.insert(Value::Int(0), Value::Int(0));
+                m.insert(Value::Int(1), Value::Int(1));
+                m.insert(Value::Int(2), Value::Int(2));
+                m
+            }),
         ])
     );
 }
