@@ -6,7 +6,7 @@
 //! errors alike.
 
 use serde_json::Value as Json;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 pub use ysc;
 use ysc::value::{from_json, to_json};
 
@@ -21,6 +21,7 @@ pub struct Instance {
     defs: HashMap<String, usize>,
     game_src: Option<String>,
     tick_src: Option<String>,
+    file_srcs: HashMap<String, String>,
 }
 
 impl Default for Instance {
@@ -42,6 +43,7 @@ impl Instance {
             defs: HashMap::new(),
             game_src: None,
             tick_src: None,
+            file_srcs: HashMap::new(),
         }
     }
 
@@ -84,6 +86,30 @@ impl Instance {
         self.call_values(name, &args).map(|v| to_json(&v))
     }
 
+    /// Compile and run a single named YS file in the existing runtime, keeping
+    /// its source for per-file error snippets.
+    pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, String> {
+        let (clj, spans) = compile_spanned(src, file)?;
+        self.file_srcs.insert(file.to_string(), src.to_string());
+        let r = ysc::eval::with_time_limit(EVAL_LIMIT_MS, || {
+            self.rt.load_spanned(file, &clj, &spans)
+        });
+        match r {
+            Ok(v) => Ok(to_json(&v)),
+            Err(e) => Err(self.format_ysc_error(&e)),
+        }
+    }
+
+    /// Find bound globals in `main` (outside `names`) that reference any var in `names`.
+    pub fn find_var_references(&self, names: &[&str]) -> Vec<(String, String)> {
+        self.rt.find_var_references(names)
+    }
+
+    /// Unbind the named vars in `main`.
+    pub fn unbind_vars(&mut self, names: &[&str]) {
+        self.rt.unbind_vars(names);
+    }
+
     /// What `say`, `out` and `println` wrote since the last call.
     pub fn take_log(&mut self) -> Vec<String> {
         self.rt.take_log()
@@ -94,7 +120,7 @@ impl Instance {
             let src = match loc.file.as_str() {
                 "ys" => self.game_src.as_deref(),
                 "ys-eval" => self.tick_src.as_deref(),
-                _ => None,
+                other => self.file_srcs.get(other).map(String::as_str),
             };
             format_error(&loc.file, loc.line, loc.col, &e.message, src, &e.at, e.more)
         } else {
@@ -240,6 +266,161 @@ fn defn_lines(src: &str) -> HashMap<String, Def> {
     out
 }
 
+/// Top-level shape of `init`, used to detect incompatible state-shape changes
+/// during hot reload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InitShape {
+    MapKeys(BTreeSet<String>),
+    Body(String),
+}
+
+/// Top-level definitions extracted from a single YS file.
+#[derive(Debug, Clone, Default)]
+pub struct FileDefs {
+    pub defs: HashSet<String>,
+    pub macros: HashMap<String, String>,
+    pub init_shape: Option<InitShape>,
+}
+
+fn canon_form(v: &ysc::value::Value) -> String {
+    let mut s = String::new();
+    ysc::value::canon(v, &mut s);
+    s
+}
+
+fn is_static_map_key(v: &ysc::value::Value) -> bool {
+    use ysc::value::Value;
+    matches!(
+        v,
+        Value::Str(_)
+            | Value::Kw(_)
+            | Value::Sym(_)
+            | Value::Int(_)
+            | Value::Bool(_)
+            | Value::Nil
+    )
+}
+
+fn unwrap_body_expr(mut expr: &ysc::value::Value) -> &ysc::value::Value {
+    use ysc::value::Value;
+    loop {
+        if let Value::List(l) = expr {
+            let items = l.as_slice();
+            if let Some(Value::Sym(head)) = items.first()
+                && matches!(&**head, "do" | "let" | "let*")
+                && let Some(last) = items.last()
+                && items.len() > 1
+            {
+                expr = last;
+                continue;
+            }
+        }
+        return expr;
+    }
+}
+
+fn extract_init_shape(form: &ysc::value::Value, head: &str) -> InitShape {
+    use ysc::value::Value;
+    let body_last = match head {
+        "def" => {
+            if let Value::List(l) = form {
+                l.as_slice().get(2)
+            } else {
+                None
+            }
+        }
+        "defn" | "defn-" => {
+            if let Value::List(l) = form {
+                let items = l.as_slice();
+                let mut idx = 2;
+                if matches!(items.get(idx), Some(Value::Str(_))) {
+                    idx += 1;
+                }
+                if matches!(items.get(idx), Some(Value::Map(_))) {
+                    idx += 1;
+                }
+                match items.get(idx) {
+                    Some(Value::Vec(_)) => items.last().filter(|_| items.len() > idx + 1),
+                    Some(Value::List(arity)) => arity.as_slice().last(),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    if let Some(ret) = body_last.map(unwrap_body_expr) {
+        match ret {
+            Value::Map(m) => {
+                let keys = m.iter().map(|(k, _)| canon_form(k)).collect();
+                return InitShape::MapKeys(keys);
+            }
+            Value::List(l) => {
+                let items = l.as_slice();
+                if let Some(Value::Sym(op)) = items.first()
+                    && (matches!(
+                        &**op,
+                        "%" | "hash-map" | "array-map" | "sorted-map" | "ordered-map"
+                    ) || op.ends_with("/hash-map")
+                        || op.ends_with("/%"))
+                {
+                    let args = &items[1..];
+                    if args.len().is_multiple_of(2)
+                        && args.chunks_exact(2).all(|kv| is_static_map_key(&kv[0]))
+                    {
+                        let keys = args.chunks_exact(2).map(|kv| canon_form(&kv[0])).collect();
+                        return InitShape::MapKeys(keys);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    InitShape::Body(canon_form(form))
+}
+
+fn inspect_form(form: &ysc::value::Value, out: &mut FileDefs) {
+    use ysc::value::Value;
+    let Value::List(l) = form else { return };
+    let items = l.as_slice();
+    let Some(Value::Sym(head)) = items.first() else {
+        return;
+    };
+    match &**head {
+        "do" | "+++" => {
+            for item in &items[1..] {
+                inspect_form(item, out);
+            }
+        }
+        "def" | "defonce" | "defn" | "defn-" | "defmacro" => {
+            if let Some(Value::Sym(name)) = items.get(1) {
+                let name_str = name.to_string();
+                out.defs.insert(name_str.clone());
+                if &**head == "defmacro" {
+                    out.macros.insert(name_str, canon_form(form));
+                } else if name_str == "init" && matches!(&**head, "def" | "defn" | "defn-") {
+                    out.init_shape = Some(extract_init_shape(form, head));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Inspect top-level definitions, macros, and `init` shape in a single YS file.
+pub fn inspect_defs(src: &str) -> Result<FileDefs, String> {
+    let (clj, _) = compile_spanned(src, "inspect")?;
+    let forms = ysc::reader::read_all(&clj).map_err(|e| format!("inspect: {e}"))?;
+    let mut out = FileDefs::default();
+    for f in &forms {
+        inspect_form(f, &mut out);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +494,55 @@ mod tests {
         let e = ys2.eval("!ys-0\nh::pick =: 1\n").unwrap_err();
         assert!(e.starts_with("ys:2:"), "{e}");
         assert!(e.contains("2 | h::pick =: 1"), "{e}");
+    }
+
+    #[test]
+    fn eval_file_keeps_defonce_updates_defn_and_formats_file_errors() {
+        let mut ys = Instance::new();
+        ys.eval_file(
+            "a.ys",
+            "!ys-0\ndefonce counter: atom(0)\ndefn bump(): swap!(counter inc)\n",
+        )
+        .unwrap();
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  bump()\n  10\n",
+        )
+        .unwrap();
+        assert_eq!(ys.call("step", &[]).unwrap(), json!(10));
+        assert_eq!(ys.eval("!ys-0\n=>: deref(counter)\n").unwrap(), json!(1));
+
+        // Reload only b.ys: defonce counter stays at 1, step is updated.
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  bump()\n  20\n",
+        )
+        .unwrap();
+        assert_eq!(ys.call("step", &[]).unwrap(), json!(20));
+        assert_eq!(ys.eval("!ys-0\n=>: deref(counter)\n").unwrap(), json!(2));
+
+        // Runtime error in b.ys names b.ys:<line>:<col> with snippet and caret.
+        ys.eval_file(
+            "b.ys",
+            "!ys-0\ndefn step():\n  1 + nil\n",
+        )
+        .unwrap();
+        let e = ys.call("step", &[]).unwrap_err();
+        assert!(e.starts_with("b.ys:3:3:"), "{e}");
+        assert!(e.contains("3 |   1 + nil"), "{e}");
+        assert!(e.contains("  |   ^"), "{e}");
+    }
+
+    #[test]
+    fn inspect_defs_detects_init_shape_changes_vs_same_shape_edits() {
+        let a = inspect_defs("!ys-0\ndefn init(env):: {x: 1, y: 2}\ndefn helper(): 1\n").unwrap();
+        let b = inspect_defs("!ys-0\ndefn init(env):: {x: 100, y: 2 + 3}\ndefn helper(): 2\n").unwrap();
+        let c = inspect_defs("!ys-0\ndefn init(env):: {x: 1, y: 2, z: 3}\ndefn helper(): 1\n").unwrap();
+
+        assert!(a.defs.contains("init"));
+        assert!(a.defs.contains("helper"));
+        assert!(matches!(a.init_shape, Some(InitShape::MapKeys(_))));
+        assert_eq!(a.init_shape, b.init_shape);
+        assert_ne!(a.init_shape, c.init_shape);
     }
 }

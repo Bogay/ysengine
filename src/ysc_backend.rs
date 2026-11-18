@@ -42,6 +42,24 @@ impl Ysc {
         let mut rt = self.rt.borrow_mut();
         on_big_stack(|| rt.eval_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError)
     }
+
+    /// Compile and run a single named YS file in the existing runtime.
+    pub fn eval_file(&self, file: &str, src: &str) -> Result<Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        on_big_stack(|| rt.eval_file(file, src)).map_err(YsError)
+    }
+
+    /// Find bound globals in `main` (outside `names`) that reference any var in `names`.
+    pub fn find_var_references(&self, names: &[&str]) -> Vec<(String, String)> {
+        let rt = self.rt.borrow();
+        rt.find_var_references(names)
+    }
+
+    /// Unbind the named vars in `main`.
+    pub fn unbind_vars(&self, names: &[&str]) {
+        let mut rt = self.rt.borrow_mut();
+        rt.unbind_vars(names);
+    }
 }
 
 impl Ysc {
