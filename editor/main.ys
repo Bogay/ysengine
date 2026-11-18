@@ -321,7 +321,9 @@ defn update(s in):
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
   s =:
     if (s.mode == "play"):
-      then: merge(s {"play-playing" host-playing?(in GAME) "play-tick" host-tick(in GAME) "play-hist" (host-history(in GAME) || [0 0])})
+      then:
+        tick =: if(host-busy?(in GAME) get(s "play-tick" host-tick(in GAME)) host-tick(in GAME))
+        =>: merge(s {"play-playing" host-playing?(in GAME) "play-tick" tick "play-hist" (host-history(in GAME) || [0 0])})
       else: dissoc(s "play-playing" "play-tick" "play-hist")
   a =: ed-answers(s in)
   b =: ed-scene-answers(a.0 in)

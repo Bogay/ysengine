@@ -1164,10 +1164,24 @@ impl Game {
         }
     }
 
+    /// Forget all time-travel kept states (e.g. after a hosted restart or recall).
+    pub fn clear_history(&mut self) {
+        let gone: Vec<String> = self.kept.drain(..).map(|k| k.to_string()).collect();
+        self.last_kept = None;
+        self.physics_history = physics::History::default();
+        if !gone.is_empty() {
+            let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
+            if let Err(e) = self.ys.eval(&src) {
+                eprintln!("forgetting kept states: {e}");
+            }
+        }
+    }
+
     /// Go back to a kept state (time travel): make it current, set the tick,
     /// and render it with view(). No effects run.
     pub fn restore(&mut self, kept: u64, tick: u64) {
         self.tick = tick;
+        self.error = None;
         self.picks.clear();
         self.fs_requests.clear();
         if let Some(p) = self.physics_history.restore(kept) {
