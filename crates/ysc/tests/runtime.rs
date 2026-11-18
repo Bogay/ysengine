@@ -442,6 +442,10 @@ fn host_interop_is_a_compile_error() {
         "(fn [] (Object.))",
         "(fn [] (import java.io.File))",
         "(fn [] (import [java.io File]))",
+        "(fn [] (clojure.core/new Object))",
+        "(fn [] (ys.std/import java.io.File))",
+        "(fn [] (clojure.lang.RT/var \"a\" \"b\"))",
+        "(fn [] clojure.lang.PersistentVector/EMPTY)",
     ] {
         let e = rt.load(form).unwrap_err();
         assert!(

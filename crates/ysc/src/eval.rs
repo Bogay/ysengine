@@ -1750,7 +1750,8 @@ fn interop_error(sym: &str) -> Option<String> {
     if sym.starts_with('.') {
         return Some(format!("host interop ({sym}) is not supported"));
     }
-    if (sym == "new" || sym == "import") && find_var(sym).is_none() {
+    let canon = canonical_name(sym);
+    if (canon == "new" || canon == "import") && find_var(canon).is_none() {
         return Some(format!("host interop ({sym}) is not supported"));
     }
     if sym.ends_with('.')
@@ -1764,9 +1765,8 @@ fn interop_error(sym: &str) -> Option<String> {
         return Some(format!("host interop ({sym}) is not supported"));
     }
     if sym.contains('/') && !sym.starts_with('/') && sym.len() > 1 {
-        let canon = canonical_name(sym);
         if let Some((ns, _)) = canon.split_once('/')
-            && !canon.starts_with("clojure.")
+            && (!canon.starts_with("clojure.") || ns.starts_with("clojure.lang."))
             && find_var(canon).is_none()
             && (ns
                 .rsplit('.')
