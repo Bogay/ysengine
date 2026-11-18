@@ -22,6 +22,11 @@ dup =: test-step(picked {"pressed" ["d"] "keys" ["ctrl"]})
 undone =: test-step(dup {"pressed" ["z"] "keys" ["ctrl"]})
 del =: test-step(picked {"pressed" ["delete"]})
 newer =: test-step(s1 {"fs" {"open" {"data" {"format" 2 "entities" []}}}})
+# Play mode shows the timeline scrubber and clicking < scrubs back one tick.
+gplay =: hash-map("games" {"game" {"status" "playing" "tick" 15 "history" [0 15]}})
+playing =: test-step(assoc(s2 "mode" "play") gplay)
+pressed =: test-step(playing merge(gplay {"mouse" {"x" 174 "y" 14 "pressed" true "down" true}}))
+scrubbed =: test-update(pressed merge(gplay {"mouse" {"x" 174 "y" 14 "released" true}}))
 
 =>: check(
   expect("lists the scenes" map(\(get(_ "name")) s1.scenes) ["level"])
@@ -36,4 +41,6 @@ newer =: test-step(s1 {"fs" {"open" {"data" {"format" 2 "entities" []}}}})
   expect("delete deletes" map(\(get(_ "id")) ed-ents(ed-doc(del))) ["b"])
   expect("a newer format is not opened" [newer.scene ed-doc(newer)] [nil nil])
   expect("and says why" newer.msg str("not opened - scenes/level.yaml is format 2, but this engine reads up to format 1:" " update the engine to open it"))
+  expect("play mode shows scrubber slider" get-in(playing.ui ["values" "play-scrub"]) 15)
+  expect("play-back emits host-scrub to tick 14" some(\(when((get(_ "game") == "scrub") get(_ "tick"))) scrubbed.1) 14)
   )

@@ -150,6 +150,65 @@ impl Value {
     pub fn is_seqish(&self) -> bool {
         matches!(self, Value::List(_) | Value::Vec(_))
     }
+
+    /// Approximate heap bytes retained by this value, deduplicating shared `Rc`s via `seen`.
+    pub fn retained_bytes(&self, seen: &mut std::collections::HashSet<usize>) -> usize {
+        match self {
+            Value::Nil | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Recur => 0,
+            Value::Str(s) | Value::Kw(s) | Value::Sym(s) => {
+                let ptr = Rc::as_ptr(s) as *const u8 as usize;
+                if seen.insert(ptr) { s.len() + 16 } else { 0 }
+            }
+            Value::List(l) => {
+                let ptr = Rc::as_ptr(&l.items) as usize;
+                if seen.insert(ptr) {
+                    let mut total = l.items.capacity() * std::mem::size_of::<Value>() + 16;
+                    for item in l.items.iter() {
+                        total += item.retained_bytes(seen);
+                    }
+                    total
+                } else {
+                    0
+                }
+            }
+            Value::Vec(v) => {
+                let mut total = v.len() * (std::mem::size_of::<Value>() + 4);
+                for item in v.iter() {
+                    total += item.retained_bytes(seen);
+                }
+                total
+            }
+            Value::Map(m) => {
+                let ptr = Rc::as_ptr(m) as usize;
+                if seen.insert(ptr) {
+                    std::mem::size_of::<Map>() + 16 + m.retained_bytes(seen)
+                } else {
+                    0
+                }
+            }
+            Value::Set(s) => {
+                let ptr = Rc::as_ptr(s) as usize;
+                if seen.insert(ptr) {
+                    let mut total = s.capacity() * (std::mem::size_of::<Value>() + 8) + 16;
+                    for item in s.iter() {
+                        total += item.retained_bytes(seen);
+                    }
+                    total
+                } else {
+                    0
+                }
+            }
+            Value::Atom(a) => {
+                let ptr = Rc::as_ptr(a) as usize;
+                if seen.insert(ptr) {
+                    std::mem::size_of::<RefCell<Value>>() + 16 + a.borrow().retained_bytes(seen)
+                } else {
+                    0
+                }
+            }
+            Value::Fn(_) | Value::Var(_) | Value::Regex(_) | Value::Lazy(_) => 0,
+        }
+    }
     pub fn type_name(&self) -> &'static str {
         match self {
             Value::Nil => "nil",

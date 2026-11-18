@@ -22,6 +22,8 @@ use winit::keyboard::KeyCode;
 
 /// States kept for time travel (10 seconds at 60 ticks per second).
 pub const HISTORY: usize = 600;
+/// Maximum retained bytes for kept states on ysc (64 MiB).
+pub const HISTORY_BYTES: usize = 64 << 20;
 
 /// The state after one update, and what produced it.
 pub struct Snapshot {
@@ -325,6 +327,11 @@ impl App {
         };
         let Some(kept) = kept else { return };
         self.dev.push(Snapshot { kept, tick: self.game.tick, input, rec_len });
+        if let Some(oldest) = self.game.oldest_kept() {
+            while self.dev.history.front().is_some_and(|s| s.kept < oldest) {
+                self.dev.history.pop_front();
+            }
+        }
     }
 
     /// Handle a key for the dev tools. Returns true when the game must not

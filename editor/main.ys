@@ -274,14 +274,36 @@ defn ed-commands(s ui in lay):
       not(ui-clicked?(ui "play")): vector(s [])
       (s.mode == "play"): ed-stop(s)
       else: ed-play(s)
-  tool =: ed-tool-call(play.0 "edits" [play.0 ui in lay] vector(play.0 []))
-  =>: vector(tool.0 vec(concat(sc.1 picks.1 scene.1 save.1 tsave.1 play.1 tool.1)))
+  hist =: get(play.0 "play-hist" [0 0])
+  lo =: hist.0
+  hi =: hist.1
+  cur =: get(play.0 "play-tick" hi)
+  scrub =:
+    cond:
+      (play.0.mode != "play"): vector(play.0 [])
+      ui-clicked?(ui "play-pause"):
+        if get(play.0 "play-playing"): vector(assoc(play.0 "play-playing" false) [host-pause(GAME)]) vector(assoc(play.0 "play-playing" true) [host-play(GAME)])
+      ui-clicked?(ui "play-back"):
+        t =: max(lo (cur - 1))
+        =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
+      ui-clicked?(ui "play-fwd"):
+        if (cur < hi):
+          then:
+            t =: min(hi (cur + 1))
+            =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
+          else: vector(assoc(play.0 "play-playing" false) vector(host-pause(GAME) host-step(GAME 1)))
+      ui-changed?(ui "play-scrub"):
+        t =: clojure::math/round(double(ui-value(ui "play-scrub" cur)))
+        =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
+      else: vector(play.0 [])
+  tool =: ed-tool-call(scrub.0 "edits" [scrub.0 ui in lay] vector(scrub.0 []))
+  =>: vector(tool.0 vec(concat(sc.1 picks.1 scene.1 save.1 tsave.1 play.1 scrub.1 tool.1)))
 
 # What the panels show. The ui above was built before the buttons, shortcuts
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll]
+ED-SHOWN =:: [hist, sel, sels, ent-filter, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll, play-playing, play-tick, play-hist]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -297,6 +319,10 @@ defn update(s in):
   msg0 =: s.msg
   s =: ed-screen(s in)
   s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
+  s =:
+    if (s.mode == "play"):
+      then: merge(s {"play-playing" host-playing?(in GAME) "play-tick" host-tick(in GAME) "play-hist" (host-history(in GAME) || [0 0])})
+      else: dissoc(s "play-playing" "play-tick" "play-hist")
   a =: ed-answers(s in)
   b =: ed-scene-answers(a.0 in)
   # Files changed elsewhere (21-disk.ys).
