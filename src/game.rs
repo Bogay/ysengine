@@ -134,6 +134,8 @@ pub struct Game {
     /// How many states to keep inside YS for time travel (0: none). When
     /// set, each update keeps its new state; `last_kept` is its id.
     pub history: usize,
+    /// Optional byte budget for `engine-kept` on ysc (0: no byte cap).
+    pub history_bytes: usize,
     /// Ids of the kept states, oldest first.
     kept: VecDeque<u64>,
     next_keep: u64,
@@ -262,6 +264,7 @@ impl Game {
             state_cache: None,
             has_state: false,
             history: 0,
+            history_bytes: 0,
             kept: VecDeque::new(),
             next_keep: 0,
             last_kept: None,
@@ -638,6 +641,12 @@ impl Game {
                 if let Some(id) = keep {
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
+                    if self.history_bytes > 0
+                        && self.kept.len() > 1
+                        && (self.history_bytes < (1 << 20) || self.tick % 16 == 0)
+                    {
+                        self.trim_history_to_bytes();
+                    }
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1187,6 +1196,41 @@ impl Game {
         }
     }
 
+    /// Approximate heap bytes retained by kept states inside ysc (0 on libys).
+    pub fn kept_bytes(&self) -> usize {
+        self.ys
+            .as_ysc()
+            .map_or(0, |y| y.global_retained_bytes("engine-kept"))
+    }
+
+    /// Oldest kept state id currently held for time travel.
+    pub fn oldest_kept(&self) -> Option<u64> {
+        self.kept.front().copied()
+    }
+
+    /// Drop oldest kept states until `kept_bytes() <= history_bytes` (keeping at least 1).
+    pub fn trim_history_to_bytes(&mut self) {
+        if self.history_bytes == 0 || self.kept.len() <= 1 {
+            return;
+        }
+        let mut trimmed = false;
+        while self.kept.len() > 1 && self.kept_bytes() > self.history_bytes {
+            let Some(&old) = self.kept.front() else { break };
+            let src = format!("!ys-0\n=>: engine-forget([{old}])\n");
+            if let Err(e) = self.ys.eval(&src) {
+                eprintln!("forgetting kept state: {e}");
+                break;
+            }
+            self.kept.pop_front();
+            trimmed = true;
+        }
+        if trimmed
+            && let Some(&oldest) = self.kept.front()
+        {
+            self.physics_history.trim(oldest);
+        }
+    }
+
     pub fn runtime(&self) -> crate::ys::Runtime {
         self.ys.runtime()
     }
@@ -1195,6 +1239,14 @@ impl Game {
     pub fn runtime_name(&self) -> String {
         match self.ys.runtime() {
             crate::ys::Runtime::Libys => format!("libys {}", self.ys.path.display()),
+            crate::ys::Runtime::Ysc => self.ys.version(),
+        }
+    }
+
+    /// Portable runtime identifier for recordings: `"libys"` or `"ysc <version>"`.
+    pub fn runtime_version(&self) -> String {
+        match self.ys.runtime() {
+            crate::ys::Runtime::Libys => "libys".into(),
             crate::ys::Runtime::Ysc => self.ys.version(),
         }
     }
@@ -2355,6 +2407,52 @@ bx-walk =: \(_ != "#")
         assert_eq!(game.state()["n"], 3);
         game.restore(ids[3], 3); // forgotten
         assert!(game.error.as_deref().unwrap_or("").contains("no longer kept"), "{:?}", game.error);
+    }
+
+    #[test]
+    fn kept_history_memory_at_5000_entities_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay_5k_history_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                r#"!ys-0
+defn init(env):
+  ents =: vec(map(\(hash-map("id" _ "x" _ "y" (_ * 2))) range(5000)))
+  =>: hash-map("ents" ents "n" 0)
+defn update(s in):
+  n =: inc(s.n)
+  ents =: reduce(\(update-in _1 [_2 "x"] inc) s.ents range(25))
+  =>: hash-map("ents" ents "n" n)
+defn view(s): vector()
+"#,
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.history = 120;
+            game.keep().unwrap();
+            let one_bytes = game.kept_bytes();
+            let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+            for _ in 0..60 {
+                game.update(&input);
+                assert!(game.error.is_none(), "{:?}", game.error);
+            }
+            let sixty_bytes = game.kept_bytes();
+            // Structural sharing: 61 kept 5000-entity states must cost far less than 61x a single state.
+            assert!(
+                sixty_bytes < one_bytes * 15,
+                "expected structural sharing at 5000 entities: one={one_bytes} B, 61={sixty_bytes} B"
+            );
+            // Capping by history_bytes drops older kept states while keeping at least 1.
+            game.history_bytes = one_bytes + (one_bytes / 2);
+            game.trim_history_to_bytes();
+            assert!(game.kept.len() < 61, "expected trim, kept={}", game.kept.len());
+            assert!(!game.kept.is_empty());
+            assert!(game.kept_bytes() <= game.history_bytes);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     /// Replays the Delve demo through libys (skipped when libys is absent).

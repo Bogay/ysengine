@@ -137,6 +137,11 @@ struct Child_ {
     audio: crate::audio::Audio,
     /// Kept states: name -> (id in YS, tick, physics).
     kept: BTreeMap<String, (u64, u64, crate::physics::Physics)>,
+    /// Time-travel timeline: (tick, kept_id) in chronological order.
+    timeline: VecDeque<(u64, u64)>,
+    /// When scrubbed back, the kept_id currently restored; future entries are
+    /// forgotten on the next update or play.
+    scrubbed_kept: Option<u64>,
     next_keep: u64,
     last_reload_check: std::time::Instant,
 }
@@ -151,6 +156,8 @@ impl Child_ {
             failed: None,
             audio,
             kept: BTreeMap::new(),
+            timeline: VecDeque::new(),
+            scrubbed_kept: None,
             next_keep: KEEP_IDS,
             last_reload_check: std::time::Instant::now(),
         }
@@ -163,7 +170,14 @@ impl Child_ {
             "open" => {
                 let overrides = overrides(req, &Value::Null);
                 match Game::open_with(&self.dir, self.seed, Saves::default(), Value::Null, overrides) {
-                    Ok(g) => {
+                    Ok(mut g) => {
+                        g.history = crate::devtools::HISTORY;
+                        g.history_bytes = crate::devtools::HISTORY_BYTES;
+                        self.timeline.clear();
+                        self.scrubbed_kept = None;
+                        if let Some(id) = g.keep() {
+                            self.timeline.push_back((g.tick, id));
+                        }
                         self.game = Some(g);
                         self.failed = None;
                     }
@@ -182,12 +196,23 @@ impl Child_ {
                 if !g.load_failed() {
                     g.error = None;
                     g.start();
+                    self.timeline.clear();
+                    self.scrubbed_kept = None;
+                    if let Some(id) = g.keep() {
+                        self.timeline.push_back((g.tick, id));
+                    }
                 }
             }
             "update" => {
                 self.poll_reload(&mut extra);
                 let inputs = req.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
                 let g = self.game.as_mut().unwrap();
+                if let Some(kept_id) = self.scrubbed_kept.take() {
+                    g.forget_after(kept_id);
+                    if let Some(pos) = self.timeline.iter().position(|(_, id)| *id == kept_id) {
+                        self.timeline.truncate(pos + 1);
+                    }
+                }
                 for mut input in inputs {
                     if g.error.is_some() {
                         break;
@@ -199,6 +224,31 @@ impl Child_ {
                     let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
                     // Sounds and logs here; a hosted game can't quit its host.
                     crate::apply_effects(&fx, None, &mut self.audio, None);
+                    if let Some(id) = g.last_kept
+                        && self.timeline.back().map(|(t, _)| *t) != Some(g.tick)
+                    {
+                        self.timeline.push_back((g.tick, id));
+                    }
+                }
+                if let Some(oldest) = g.oldest_kept() {
+                    while self.timeline.front().is_some_and(|(_, id)| *id < oldest) {
+                        self.timeline.pop_front();
+                    }
+                }
+                while self.timeline.len() > crate::devtools::HISTORY {
+                    self.timeline.pop_front();
+                }
+            }
+            "scrub" => {
+                let target = req.get("tick").and_then(Value::as_u64).unwrap_or(0);
+                let g = self.game.as_mut().unwrap();
+                if let Some(&(snap_tick, kept_id)) = self
+                    .timeline
+                    .iter()
+                    .min_by_key(|(t, _)| t.abs_diff(target))
+                {
+                    g.restore(kept_id, snap_tick);
+                    self.scrubbed_kept = Some(kept_id);
                 }
             }
             "keep" => {
@@ -224,7 +274,14 @@ impl Child_ {
                 let name = key(req);
                 let g = self.game.as_mut().unwrap();
                 match self.kept.get(&name) {
-                    Some((id, tick, physics)) => g.recall(*id, *tick, physics.clone()),
+                    Some((id, tick, physics)) => {
+                        g.recall(*id, *tick, physics.clone());
+                        self.timeline.clear();
+                        self.scrubbed_kept = None;
+                        if let Some(kid) = g.keep() {
+                            self.timeline.push_back((g.tick, kid));
+                        }
+                    }
                     None => {
                         extra.insert("problem".into(), json!(format!("recall: nothing kept as {name:?}")));
                     }
@@ -280,6 +337,9 @@ impl Child_ {
         extra.insert("view".into(), Value::Array(g.view.clone()));
         extra.insert("shaders".into(), g.shaders.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
+        if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back()) {
+            extra.insert("history".into(), json!([first, last]));
+        }
         if let Some(e) = &g.error {
             extra.insert("error".into(), json!(e));
         }
@@ -368,6 +428,7 @@ struct Host {
     proc: Option<Proc>,
     playing: bool,
     tick: u64,
+    history: Option<[u64; 2]>,
     config: Value,
     error: Option<String>,
     /// The answer to a `state` request, for the next input.
@@ -479,6 +540,7 @@ impl Host {
             proc: None,
             playing: false,
             tick: 0,
+            history: None,
             config: json!({}),
             error: None,
             state: None,
@@ -608,6 +670,12 @@ impl Host {
         if let Some(t) = r.get("tick").and_then(Value::as_u64) {
             self.tick = t;
         }
+        if let Some(arr) = r.get("history").and_then(Value::as_array)
+            && arr.len() == 2
+            && let (Some(a), Some(b)) = (arr[0].as_u64(), arr[1].as_u64())
+        {
+            self.history = Some([a, b]);
+        }
         if let Some(c) = r.get("config").filter(|c| c.is_object()) {
             self.config = c.clone();
         }
@@ -676,6 +744,9 @@ impl Host {
             "paused"
         };
         let mut s = json!({"status": status, "tick": self.tick, "config": self.config});
+        if let Some([lo, hi]) = self.history {
+            s["history"] = json!([lo, hi]);
+        }
         if let Some(e) = &self.error {
             s["error"] = json!(e);
         }
@@ -806,6 +877,13 @@ impl Hosts {
                 if n > 0 {
                     h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
                 }
+            }
+            "scrub" => {
+                h.playing = false;
+                h.acc = 0.0;
+                h.held = None;
+                let tick = e.get("tick").and_then(Value::as_u64).unwrap_or(0);
+                h.send(json!({"op": "scrub", "tick": tick}));
             }
             "keep" => {
                 h.send(json!({"op": "keep", "as": e.get("as").cloned().unwrap_or(Value::Null)}));

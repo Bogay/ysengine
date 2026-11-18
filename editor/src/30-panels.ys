@@ -31,29 +31,43 @@ defn ed-lay(s):
 
 defn ed-add-items(s): vec(cons("plain box" get(s "prefab-names" [])))
 
+defn ed-toolbar-play(ui s x y):
+  hist =: get(s "play-hist" [0 0])
+  lo =: hist.0
+  hi =: hist.1
+  cur =: get(s "play-tick" hi)
+  ui =: ui-button(ui "play-pause" [(x + 78) y 74 28] if(get(s "play-playing") "Pause" "Resume"))
+  ui =: ui-button(ui "play-back" [(x + 160) y 28 28] "<" {"disabled" (cur <= lo)})
+  ui =: ui-button(ui "play-fwd" [(x + 192) y 28 28] ">")
+  ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
+  =>: ui-label(ui "play-tick" [(x + 496) (y + 4) 180 20] str("tick " cur " (" lo ".." hi ")"))
+
 defn ed-toolbar(ui s r):
   x =: r.0 + 8
   y =: r.1 + 6
   dirty =: s.hist && undo-dirty?(s.hist)
   ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play"))
-  ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
-  # Undo and Redo also take back timeline edits (45-timeline.ys).
-  ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s))})
-  ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s))})
-  # The grid: shown, and moves snap to it, while on; its cell size.
-  ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
-  ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")
-  ui =: ui-number(ui "grid-size" [(x + 374) y 64 28] get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
-  ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
-  ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
-  # The Tool menu, once there is more than the Select tool (25-tools.ys).
-  ui =: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
-  # The Timeline panel along the bottom (45-timeline.ys).
-  ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
-  ui =: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
-  # The scene camera's overlay over the view (41-camera.ys).
-  ui =: ui-toggle(ui "cam-overlay" [(x + 922) y 96 28] "Camera" boolean(get(s "cam-overlay" true)))
-  =>: ui-tooltip(ui "cam-overlay-tip" [(x + 922) y 96 28] "Show the scene camera (its view, drag zone and limits)")
+  if (s.mode == "play"):
+    then: ed-toolbar-play(ui s x y)
+    else:
+      ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
+      # Undo and Redo also take back timeline edits (45-timeline.ys).
+      ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s))})
+      ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s))})
+      # The grid: shown, and moves snap to it, while on; its cell size.
+      ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
+      ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")
+      ui =: ui-number(ui "grid-size" [(x + 374) y 64 28] get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
+      ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
+      ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
+      # The Tool menu, once there is more than the Select tool (25-tools.ys).
+      ui =: if((count(ed-tools()) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools() ed-tool-index(s)) ui)
+      # The Timeline panel along the bottom (45-timeline.ys).
+      ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
+      ui =: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
+      # The scene camera's overlay over the view (41-camera.ys).
+      ui =: ui-toggle(ui "cam-overlay" [(x + 922) y 96 28] "Camera" boolean(get(s "cam-overlay" true)))
+      =>: ui-tooltip(ui "cam-overlay-tip" [(x + 922) y 96 28] "Show the scene camera (its view, drag zone and limits)")
 
 defn ed-left(ui s r):
   halves =: ui-cut(r "top" 184)

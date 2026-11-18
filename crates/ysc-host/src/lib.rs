@@ -115,6 +115,11 @@ impl Instance {
         self.rt.take_log()
     }
 
+    /// Approximate heap bytes retained by a global var (or its dereferenced atom).
+    pub fn global_retained_bytes(&self, name: &str) -> usize {
+        self.rt.global_retained_bytes(name)
+    }
+
     fn format_ysc_error(&self, e: &ysc::Error) -> String {
         if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
             let src = match loc.file.as_str() {

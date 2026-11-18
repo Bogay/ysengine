@@ -275,6 +275,16 @@ impl Runtime {
         }
     }
 
+    /// Approximate heap bytes retained by a global var (or its dereferenced atom).
+    pub fn global_retained_bytes(&self, name: &str) -> usize {
+        let globals = self.env.globals.borrow();
+        let Some(var) = globals.get(name) else {
+            return 0;
+        };
+        let mut seen = std::collections::HashSet::new();
+        var.value.borrow().retained_bytes(&mut seen)
+    }
+
     fn error(&self, e: Flow) -> Error {
         match e {
             Flow::Recur => Error::plain("recur outside a loop"),

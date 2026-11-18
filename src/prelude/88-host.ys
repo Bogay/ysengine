@@ -26,6 +26,9 @@ defn host-pause(id): hash-map("game" "pause" "id" id)
 # Run n updates now (paused or not), with no input.
 defn host-step(id n=1): hash-map("game" "step" "id" id "ticks" n)
 
+# Pause and restore the kept state closest to `tick` (time travel).
+defn host-scrub(id tick): hash-map("game" "scrub" "id" id "tick" tick)
+
 # Keep its state (and physics) as `name`; host-recall goes back to it.
 # Play/Stop: keep "edit" before playing, recall "edit" to stop.
 defn host-keep(id name="kept"): hash-map("game" "keep" "id" id "as" name)
@@ -47,11 +50,15 @@ defn host-scene-edit(id edit): hash-map("game" "scene-edit" "id" id "edit" edit)
 defn host-close(id): hash-map("game" "close" "id" id)
 
 # What input.games says about it: {"status" "paused"|"playing"|"error"
-# "tick" n "config" {...} "error" msg "state" s "busy" true}, or nil before
+# "tick" n "history" [oldest newest] "config" {...} "error" msg "state" s "busy" true}, or nil before
 # it opened.
 defn host-status(in id): get(get(in "games") id)
 
 defn host-playing?(in id): (get(host-status(in id) "status") == "playing")
+
+defn host-tick(in id): get(host-status(in id) "tick" 0)
+
+defn host-history(in id): get(host-status(in id) "history")
 
 defn host-error(in id): get(host-status(in id) "error")
 

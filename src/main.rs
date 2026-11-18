@@ -701,7 +701,14 @@ impl App {
     /// for the input and the clock.
     fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
-            let mut head = json!({"format": version::RECORDING_FORMAT, "engine": version::VERSION, "seed": self.game.seed, "saves": self.game.saves.slots, "scenes": self.game.scenes.hash()});
+            let mut head = json!({
+                "format": version::RECORDING_FORMAT,
+                "engine": version::VERSION,
+                "runtime": self.game.runtime_version(),
+                "seed": self.game.seed,
+                "saves": self.game.saves.slots,
+                "scenes": self.game.scenes.hash(),
+            });
             if !self.game.net.is_null() {
                 head["net"] = self.game.net.clone();
             }
@@ -1267,6 +1274,8 @@ pub(crate) struct Recording {
     /// Hash of the scene and prefab files the recording started with (see
     /// src/scenes.rs). Older recordings don't have one.
     pub scenes: Option<String>,
+    /// Runtime version that recorded this file (`"ysc 0.1.0"`, `"libys"`, etc.).
+    pub runtime: Option<String>,
 }
 
 impl Recording {
@@ -1276,6 +1285,16 @@ impl Recording {
         if let Some(h) = &self.scenes
             && *h != game.scenes.hash() {
             eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+        }
+    }
+
+    /// Warn when replaying on a different runtime than the one that recorded it.
+    pub fn check_runtime(&self, game: &Game) {
+        if let Some(rt) = &self.runtime {
+            let have = game.runtime_version();
+            if *rt != have {
+                eprintln!("warning: recorded on {rt}, replaying on {have}; behavior may differ");
+            }
         }
     }
 }
@@ -1296,7 +1315,8 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     }
     let net = head.get("net").cloned().unwrap_or(Value::Null);
     let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
-    Ok(Recording { seed, saves, net, inputs, scenes })
+    let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -1330,11 +1350,15 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args> {
-    let mut it = cli_args().skip(1);
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    parse_args_from(cli_args().skip(1))
+}
+
+fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
+    let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
@@ -1344,7 +1368,15 @@ fn parse_args() -> Result<Args> {
         match flag.as_str() {
             "--seed" => a.seed = Some(val()?.parse()?),
             "--record" => a.record = Some(val()?.into()),
-            "--input" => a.input = Some(val()?.into()),
+            "--replay" if a.cmd == "run" => {
+                anyhow::ensure!(a.input.is_none(), "--replay cannot be used with --input");
+                a.input = Some(val()?.into());
+                replay_flag = true;
+            }
+            "--input" => {
+                anyhow::ensure!(!replay_flag, "--replay cannot be used with --input");
+                a.input = Some(val()?.into());
+            }
             "--out" => a.out = Some(val()?.into()),
             "--ticks" => a.ticks = Some(val()?.parse()?),
             "--state" => a.state = Some(val()?.into()),
@@ -1360,6 +1392,10 @@ fn parse_args() -> Result<Args> {
             other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
             other => bail!("unknown argument {other}\n{usage}"),
         }
+    }
+    if replay_flag {
+        anyhow::ensure!(a.net.is_none(), "--replay cannot be used with --net");
+        a.cmd = "replay".into();
     }
     Ok(a)
 }
@@ -1581,6 +1617,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);
+        r.check_runtime(&game);
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
@@ -1620,7 +1657,14 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            let mut head = json!({"format": version::RECORDING_FORMAT, "engine": version::VERSION, "seed": seed, "saves": start_saves, "scenes": game.scenes.hash()});
+            let mut head = json!({
+                "format": version::RECORDING_FORMAT,
+                "engine": version::VERSION,
+                "runtime": game.runtime_version(),
+                "seed": seed,
+                "saves": start_saves,
+                "scenes": game.scenes.hash(),
+            });
             if !game.net.is_null() {
                 head["net"] = game.net.clone();
             }
@@ -1674,6 +1718,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         crash_frames: 0,
     };
     app.game.history = devtools::HISTORY;
+    app.game.history_bytes = devtools::HISTORY_BYTES;
     app.dev_snapshot(None);
     event_loop.run_app(&mut app)?;
     match app.fatal.take() {
@@ -1792,4 +1837,37 @@ fn shot(args: Args) -> Result<()> {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
     save(&mut gpu, &game, &mut hosts, size, &out)
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    #[test]
+    fn run_with_replay_flag_parses_as_replay() {
+        let args = parse_args_from(
+            ["run", "games/pong", "--replay", "rec.jsonl"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        assert_eq!(args.cmd, "replay");
+        assert_eq!(args.dir, PathBuf::from("games/pong"));
+        assert_eq!(args.input, Some(PathBuf::from("rec.jsonl")));
+    }
+
+    #[test]
+    fn recording_reads_runtime_version() {
+        let p = std::env::temp_dir().join(format!("gay_rec_rt_{}.jsonl", std::process::id()));
+        std::fs::write(
+            &p,
+            "{\"format\":1,\"engine\":\"0.1.0\",\"runtime\":\"ysc 0.1.0\",\"seed\":42,\"saves\":{}}\n{\"dt\":0.016}\n",
+        )
+        .unwrap();
+        let rec = read_recording(&p).unwrap();
+        assert_eq!(rec.seed, 42);
+        assert_eq!(rec.runtime.as_deref(), Some("ysc 0.1.0"));
+        assert_eq!(rec.inputs.len(), 1);
+        let _ = std::fs::remove_file(&p);
+    }
 }

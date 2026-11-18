@@ -78,6 +78,11 @@ impl Ysc {
         let mut rt = self.rt.borrow_mut();
         on_big_stack(|| rt.call_values(name, args)).map_err(YsError)
     }
+
+    /// Approximate heap bytes retained by a global var (or its dereferenced atom).
+    pub fn global_retained_bytes(&self, name: &str) -> usize {
+        self.rt.borrow().global_retained_bytes(name)
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

@@ -169,7 +169,7 @@ pub enum Expr {
 #[derive(Default)]
 pub struct Env {
     core: RefCell<HashMap<Rc<str>, Rc<Var>>>,
-    globals: RefCell<HashMap<Rc<str>, Rc<Var>>>,
+    pub(crate) globals: RefCell<HashMap<Rc<str>, Rc<Var>>>,
     /// True while the natives are installed: defs go to `core`.
     pub installing: Cell<bool>,
     gensym: Cell<u64>,

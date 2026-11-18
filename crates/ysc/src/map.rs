@@ -224,6 +224,26 @@ impl Map {
     pub fn is_small(&self) -> bool {
         matches!(self.repr, Repr::Small(_))
     }
+
+    /// Approximate heap bytes retained by this map, deduplicating shared `Rc`s via `seen`.
+    pub fn retained_bytes(&self, seen: &mut std::collections::HashSet<usize>) -> usize {
+        match &self.repr {
+            Repr::Small(v) => {
+                let mut total = v.capacity() * std::mem::size_of::<(Value, Value)>();
+                for (k, val) in v {
+                    total += k.retained_bytes(seen) + val.retained_bytes(seen);
+                }
+                total
+            }
+            Repr::Big(b) => {
+                let mut total = std::mem::size_of::<Big>() + b.order.len() * 64;
+                for (k, val) in b.order.values() {
+                    total += k.retained_bytes(seen) + val.retained_bytes(seen);
+                }
+                total
+            }
+        }
+    }
 }
 
 impl Big {
