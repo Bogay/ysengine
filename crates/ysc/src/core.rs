@@ -1,7 +1,10 @@
 //! Built-in functions: the parts of clojure.core, clojure.string,
 //! clojure.math and ys.std that YS games and the prelude use.
 
-use crate::eval::{BoundKind, Flow, Function, R, call, def, def_native, err, ex_info, find_var};
+use crate::eval::{
+    BoundKind, Flow, Function, R, call, call_mut, def, def_native, def_native_mut, err, ex_info,
+    find_var,
+};
 use crate::value::{Lazy, List, Map, Set, Value, fmt_float, pr_str, print};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -66,6 +69,13 @@ fn for_each(v: &Value, mut f: impl FnMut(Value) -> R<bool>) -> R<()> {
         }
         Value::List(l) => {
             for i in l.as_slice() {
+                if !f(i.clone())? {
+                    break;
+                }
+            }
+        }
+        Value::Set(s) => {
+            for i in s.iter() {
                 if !f(i.clone())? {
                     break;
                 }
@@ -256,21 +266,20 @@ fn count(v: &Value) -> R<i64> {
     })
 }
 
-pub fn assoc(m: &Value, k: Value, v: Value) -> R<Value> {
+pub fn assoc_mut(m: &mut Value, k: Value, v: Value) -> R<()> {
     match m {
         Value::Nil => {
             let mut mm = Map::default();
             mm.insert(k, v);
-            Ok(Value::map(mm))
+            *m = Value::map(mm);
+            Ok(())
         }
         Value::Map(mm) => {
-            let mut mm = mm.clone();
-            Rc::make_mut(&mut mm).insert(k, v);
-            Ok(Value::Map(mm))
+            Rc::make_mut(mm).insert(k, v);
+            Ok(())
         }
         Value::Vec(x) => {
             let i = int(&k)?;
-            let mut x = x.clone();
             if i >= 0 && (i as usize) < x.len() {
                 x.set(i as usize, v);
             } else if i as usize == x.len() {
@@ -278,63 +287,76 @@ pub fn assoc(m: &Value, k: Value, v: Value) -> R<Value> {
             } else {
                 return err("assoc index out of bounds");
             }
-            Ok(Value::Vec(x))
+            Ok(())
         }
         other => err(format!("can't assoc on a {}", other.type_name())),
     }
 }
 
-fn dissoc(m: &Value, ks: &[Value]) -> R<Value> {
+pub fn assoc(m: &Value, k: Value, v: Value) -> R<Value> {
+    let mut out = m.clone();
+    assoc_mut(&mut out, k, v)?;
+    Ok(out)
+}
+
+fn dissoc_mut(m: &mut Value, ks: &[Value]) -> R<()> {
     match m {
-        Value::Nil => Ok(Value::Nil),
+        Value::Nil => Ok(()),
         Value::Map(mm) => {
             if !ks.iter().any(|k| mm.contains_key(k)) {
-                return Ok(m.clone());
+                return Ok(());
             }
-            let mut mm = mm.clone();
-            let inner = Rc::make_mut(&mut mm);
+            let inner = Rc::make_mut(mm);
             for k in ks {
                 inner.remove(k);
             }
-            Ok(Value::Map(mm))
+            Ok(())
         }
         other => err(format!("can't dissoc on a {}", other.type_name())),
     }
 }
 
-pub fn conj1(c: &Value, x: Value) -> R<Value> {
-    Ok(match c {
-        Value::Nil => Value::list(vec![x]),
-        Value::Vec(v) => {
-            let mut v = v.clone();
-            v.push_back(x);
-            Value::Vec(v)
-        }
+fn dissoc(m: &Value, ks: &[Value]) -> R<Value> {
+    let mut out = m.clone();
+    dissoc_mut(&mut out, ks)?;
+    Ok(out)
+}
+
+pub fn conj_mut(c: &mut Value, x: Value) -> R<()> {
+    match c {
+        Value::Nil => *c = Value::list(vec![x]),
+        Value::Vec(v) => v.push_back(x),
         Value::List(l) => {
             let mut v = Vec::with_capacity(l.as_slice().len() + 1);
             v.push(x);
             v.extend_from_slice(l.as_slice());
-            Value::list(v)
+            *c = Value::list(v);
         }
         Value::Set(s) => {
-            let mut s = s.clone();
-            Rc::make_mut(&mut s).insert(x);
-            Value::Set(s)
+            Rc::make_mut(s).insert(x);
         }
-        Value::Map(_) => match &x {
-            Value::Vec(kv) if kv.len() == 2 => assoc(c, kv[0].clone(), kv[1].clone())?,
-            Value::Map(m2) => {
-                let mut out = c.clone();
-                for (k, v) in m2.iter() {
-                    out = assoc(&out, k.clone(), v.clone())?;
-                }
-                out
+        Value::Map(mm) => match &x {
+            Value::Vec(kv) if kv.len() == 2 => {
+                Rc::make_mut(mm).insert(kv[0].clone(), kv[1].clone());
             }
-            Value::Nil => c.clone(),
+            Value::Map(m2) => {
+                let inner = Rc::make_mut(mm);
+                for (k, v) in m2.iter() {
+                    inner.insert(k.clone(), v.clone());
+                }
+            }
+            Value::Nil => {}
             _ => return err("conj on a map takes [k v] pairs"),
         },
         other => return err(format!("can't conj on a {}", other.type_name())),
-    })
+    }
+    Ok(())
+}
+
+pub fn conj1(c: &Value, x: Value) -> R<Value> {
+    let mut out = c.clone();
+    conj_mut(&mut out, x)?;
+    Ok(out)
 }
 
 pub fn ex_message(v: &Value) -> String {
@@ -515,11 +537,50 @@ fn map_fn(a: &[Value]) -> R<Value> {
         .collect::<R<_>>()?;
     let n = colls.iter().map(Vec::len).min().unwrap_or(0);
     let mut out = Vec::with_capacity(n);
+    let mut args = Vec::with_capacity(colls.len());
     for i in 0..n {
-        let args: Vec<Value> = colls.iter().map(|c| c[i].clone()).collect();
-        out.push(call(f, &args)?);
+        args.clear();
+        for c in &colls {
+            args.push(c[i].clone());
+        }
+        out.push(call_mut(f, &mut args)?);
     }
     Ok(seq_out(out))
+}
+
+fn mapv_fn(a: &[Value]) -> R<Value> {
+    let f = &a[0];
+    if a.len() == 2 {
+        let mut out = imbl::Vector::new();
+        for_each_finite(&a[1], |x| {
+            let mut arg = x;
+            out.push_back(call_mut(f, std::slice::from_mut(&mut arg))?);
+            Ok(true)
+        })?;
+        return Ok(Value::Vec(out));
+    }
+    let mut limit = None;
+    for c in &a[1..] {
+        if !matches!(c, Value::Lazy(_)) {
+            let n = count(c)? as usize;
+            limit = Some(limit.map_or(n, |m: usize| m.min(n)));
+        }
+    }
+    let colls: Vec<Vec<Value>> = a[1..]
+        .iter()
+        .map(|c| take_finite(c, limit))
+        .collect::<R<_>>()?;
+    let n = colls.iter().map(Vec::len).min().unwrap_or(0);
+    let mut out = imbl::Vector::new();
+    let mut args = Vec::with_capacity(colls.len());
+    for i in 0..n {
+        args.clear();
+        for c in &colls {
+            args.push(c[i].clone());
+        }
+        out.push_back(call_mut(f, &mut args)?);
+    }
+    Ok(Value::Vec(out))
 }
 
 fn for_each_finite(v: &Value, f: impl FnMut(Value) -> R<bool>) -> R<()> {
@@ -614,15 +675,25 @@ fn update_in(m: &Value, path: &[Value], f: &Value, extra: &[Value]) -> R<Value> 
     assoc(m, path[0].clone(), nv)
 }
 
-fn into(to: &Value, from: &Value) -> R<Value> {
-    let mut out = to.clone();
-    // Fast paths for vectors and maps.
+fn into_mut(mut out: Value, from: &Value) -> R<Value> {
+    // Fast paths for vectors, maps, sets and lists.
     match (&mut out, from) {
+        (Value::Vec(v), Value::Vec(src)) => {
+            v.append(src.clone());
+            return Ok(out);
+        }
         (Value::Vec(v), _) => {
             for_each_finite(from, |x| {
                 v.push_back(x);
                 Ok(true)
             })?;
+            return Ok(out);
+        }
+        (Value::Map(m), Value::Map(m2)) => {
+            let mm = Rc::make_mut(m);
+            for (k, v) in m2.iter() {
+                mm.insert(k.clone(), v.clone());
+            }
             return Ok(out);
         }
         (Value::Map(m), _) => {
@@ -647,10 +718,28 @@ fn into(to: &Value, from: &Value) -> R<Value> {
             }
             return Ok(out);
         }
+        (Value::Set(s), _) => {
+            let ss = Rc::make_mut(s);
+            for_each_finite(from, |x| {
+                ss.insert(x);
+                Ok(true)
+            })?;
+            return Ok(out);
+        }
+        (Value::List(l), _) => {
+            let mut prefix = Vec::new();
+            for_each_finite(from, |x| {
+                prefix.push(x);
+                Ok(true)
+            })?;
+            prefix.reverse();
+            prefix.extend_from_slice(l.as_slice());
+            return Ok(Value::list(prefix));
+        }
         _ => {}
     }
     for x in seq_vec(from)? {
-        out = conj1(&out, x)?;
+        conj_mut(&mut out, x)?;
     }
     Ok(out)
 }
@@ -861,6 +950,17 @@ macro_rules! native {
             $body
         }
         def_native($name, f);
+    }};
+}
+
+macro_rules! native_mut {
+    ($name:expr, |$a:ident| $body:expr) => {{
+        fn f($a: &mut [Value]) -> R<Value> {
+            #[allow(unused_imports)]
+            use super::core::*;
+            $body
+        }
+        def_native_mut($name, f);
     }};
 }
 
@@ -1331,17 +1431,29 @@ pub fn install() {
         })
     });
     native!("get-in", |a| get_in(&a[0], &a[1], arg(a, 2)));
-    native!("assoc", |a| {
-        let mut m = a[0].clone();
-        for kv in a[1..].chunks(2) {
-            m = assoc(&m, kv[0].clone(), arg(kv, 1))?;
+    native_mut!("assoc", |a| {
+        let mut m = std::mem::replace(&mut a[0], Value::Nil);
+        for kv in a[1..].chunks_mut(2) {
+            let k = std::mem::replace(&mut kv[0], Value::Nil);
+            let v = if kv.len() > 1 {
+                std::mem::replace(&mut kv[1], Value::Nil)
+            } else {
+                Value::Nil
+            };
+            assoc_mut(&mut m, k, v)?;
         }
         Ok(m)
     });
-    native!("put", |a| {
-        let mut m = a[0].clone();
-        for kv in a[1..].chunks(2) {
-            m = assoc(&m, kv[0].clone(), arg(kv, 1))?;
+    native_mut!("put", |a| {
+        let mut m = std::mem::replace(&mut a[0], Value::Nil);
+        for kv in a[1..].chunks_mut(2) {
+            let k = std::mem::replace(&mut kv[0], Value::Nil);
+            let v = if kv.len() > 1 {
+                std::mem::replace(&mut kv[1], Value::Nil)
+            } else {
+                Value::Nil
+            };
+            assoc_mut(&mut m, k, v)?;
         }
         Ok(m)
     });
@@ -1350,7 +1462,12 @@ pub fn install() {
         &seq_vec(&a[1])?,
         a[2].clone()
     ));
-    native!("dissoc", |a| dissoc(&a[0], &a[1..]));
+    native_mut!("dissoc", |a| {
+        let (head, rest) = a.split_first_mut().unwrap();
+        let mut m = std::mem::replace(head, Value::Nil);
+        dissoc_mut(&mut m, rest)?;
+        Ok(m)
+    });
     native!("update", |a| update_in(
         &a[0],
         std::slice::from_ref(&a[1]),
@@ -1363,14 +1480,14 @@ pub fn install() {
         &a[2],
         &a[3..]
     ));
-    native!("merge", |a| {
+    native_mut!("merge", |a| {
         let mut out = Value::Nil;
-        for m in a {
+        for m in a.iter_mut() {
             match m {
                 Value::Nil => {}
                 Value::Map(m2) => {
                     if out.is_nil() {
-                        out = m.clone();
+                        out = std::mem::replace(m, Value::Nil);
                         continue;
                     }
                     let Value::Map(om) = &mut out else {
@@ -1386,23 +1503,25 @@ pub fn install() {
         }
         Ok(out)
     });
-    native!("merge-with", |a| {
-        let f = &a[0];
+    native_mut!("merge-with", |a| {
+        let (f, maps) = a.split_first_mut().unwrap();
         let mut out = Value::Nil;
-        for m in &a[1..] {
+        for m in maps.iter_mut() {
             if let Value::Map(m2) = m {
                 if out.is_nil() {
-                    out = m.clone();
+                    out = std::mem::replace(m, Value::Nil);
                     continue;
                 }
                 for (k, v) in m2.iter() {
                     let nv = match &out {
                         Value::Map(om) if om.contains_key(k) => {
-                            call(f, &[om.get(k).cloned().unwrap_or(Value::Nil), v.clone()])?
+                            let mut call_args =
+                                [om.get(k).cloned().unwrap_or(Value::Nil), v.clone()];
+                            call_mut(f, &mut call_args)?
                         }
                         _ => v.clone(),
                     };
-                    out = assoc(&out, k.clone(), nv)?;
+                    assoc_mut(&mut out, k.clone(), nv)?;
                 }
             }
         }
@@ -1506,13 +1625,26 @@ pub fn install() {
             }
         }
     }));
-    native!("conj", |a| {
-        let mut c = arg(a, 0);
+    native_mut!("conj", |a| {
+        if a.is_empty() {
+            return Ok(Value::list(vec![]));
+        }
+        let mut c = std::mem::replace(&mut a[0], Value::Nil);
         if c.is_nil() && a.len() > 1 {
             c = Value::list(vec![]);
         }
-        for x in &a[1..] {
-            c = conj1(&c, x.clone())?;
+        if let Value::List(l) = &c
+            && a.len() > 2
+        {
+            let mut v = Vec::with_capacity(l.as_slice().len() + a.len() - 1);
+            for x in a[1..].iter_mut().rev() {
+                v.push(std::mem::replace(x, Value::Nil));
+            }
+            v.extend_from_slice(l.as_slice());
+            return Ok(Value::list(v));
+        }
+        for x in &mut a[1..] {
+            conj_mut(&mut c, std::mem::replace(x, Value::Nil))?;
         }
         Ok(c)
     });
@@ -1537,7 +1669,14 @@ pub fn install() {
     });
     native!("vec", |a| Ok(match &a[0] {
         Value::Vec(_) => a[0].clone(),
-        x => Value::vec(seq_vec(x)?),
+        x => {
+            let mut v = imbl::Vector::new();
+            for_each_finite(x, |item| {
+                v.push_back(item);
+                Ok(true)
+            })?;
+            Value::Vec(v)
+        }
     }));
     native!("vector", |a| Ok(Value::vec(a.to_vec())));
     native!("list", |a| Ok(Value::list(a.to_vec())));
@@ -1576,9 +1715,10 @@ pub fn install() {
     });
     native!("set", |a| {
         let mut s = Set::default();
-        for x in seq_vec(&a[0])? {
+        for_each_finite(&a[0], |x| {
             s.insert(x);
-        }
+            Ok(true)
+        })?;
         Ok(Value::Set(Rc::new(s)))
     });
     native!("hash-set", |a| Ok(Value::Set(Rc::new(
@@ -1589,18 +1729,23 @@ pub fn install() {
         sort_values(&mut v, None)?;
         Ok(Value::Set(Rc::new(v.into_iter().collect())))
     });
-    native!("disj", |a| {
-        let Value::Set(s) = &a[0] else {
+    native_mut!("disj", |a| {
+        let (head, rest) = a.split_first_mut().unwrap();
+        let mut out = std::mem::replace(head, Value::Nil);
+        let Value::Set(s) = &mut out else {
             return err("disj takes a set");
         };
-        let mut s = s.clone();
-        for x in &a[1..] {
-            Rc::make_mut(&mut s).shift_remove(x);
+        if rest.iter().any(|x| s.contains(x)) {
+            let ss = Rc::make_mut(s);
+            for x in rest {
+                ss.shift_remove(x);
+            }
         }
-        Ok(Value::Set(s))
+        Ok(out)
     });
-    native!("into", |a| if a.len() == 2 {
-        into(&a[0], &a[1])
+    native_mut!("into", |a| if a.len() == 2 {
+        let to = std::mem::replace(&mut a[0], Value::Nil);
+        into_mut(to, &a[1])
     } else {
         let mapped = call(&a[1], &[])?; // (into to xform from) is not supported
         let _ = mapped;
@@ -1629,7 +1774,7 @@ pub fn install() {
         Ok(Value::Vec(v.clone().slice(s..e)))
     });
     native!("map", |a| map_fn(a));
-    native!("mapv", |a| Ok(Value::vec(seq_vec(&map_fn(a)?)?)));
+    native!("mapv", |a| mapv_fn(a));
     native!("map-indexed", |a| {
         if let Value::Lazy(l) = &a[1] {
             return Ok(lazy(Lazy::MapIndexed(a[0].clone(), l.clone())));
@@ -1707,30 +1852,42 @@ pub fn install() {
         }
         Ok(seq_out(out))
     });
-    native!("reduce", |a| {
-        let (f, mut acc, coll) = if a.len() == 2 {
+    native_mut!("reduce", |a| {
+        if a.len() == 2 {
             let items = seq_vec(&a[1])?;
             if items.is_empty() {
                 return call(&a[0], &[]);
             }
-            let first = items[0].clone();
-            (a[0].clone(), first, Value::list(items[1..].to_vec()))
-        } else {
-            (a[0].clone(), a[1].clone(), a[2].clone())
-        };
-        let mut stop = false;
-        for_each_finite(&coll, |x| {
-            acc = call(&f, &[acc.clone(), x])?;
+            let f = &a[0];
+            let mut it = items.into_iter();
+            let mut acc = it.next().unwrap();
+            for x in it {
+                let prev = std::mem::replace(&mut acc, Value::Nil);
+                let mut call_args = [prev, x];
+                acc = call_mut(f, &mut call_args)?;
+                if let Value::Map(m) = &acc
+                    && let Some(v) = m.get(&Value::kw("__reduced"))
+                {
+                    acc = v.clone();
+                    break;
+                }
+            }
+            return Ok(acc);
+        }
+        let mut acc = std::mem::replace(&mut a[1], Value::Nil);
+        let f = &a[0];
+        for_each_finite(&a[2], |x| {
+            let prev = std::mem::replace(&mut acc, Value::Nil);
+            let mut call_args = [prev, x];
+            acc = call_mut(f, &mut call_args)?;
             if let Value::Map(m) = &acc
                 && let Some(v) = m.get(&Value::kw("__reduced"))
             {
                 acc = v.clone();
-                stop = true;
                 return Ok(false);
             }
             Ok(true)
         })?;
-        let _ = stop;
         Ok(acc)
     });
     native!("reduced", |a| {
@@ -1738,17 +1895,21 @@ pub fn install() {
         m.insert(Value::kw("__reduced"), a[0].clone());
         Ok(Value::map(m))
     });
-    native!("reduce-kv", |a| {
-        let mut acc = a[1].clone();
+    native_mut!("reduce-kv", |a| {
+        let mut acc = std::mem::replace(&mut a[1], Value::Nil);
         match &a[2] {
             Value::Map(m) => {
                 for (k, v) in m.iter() {
-                    acc = call(&a[0], &[acc, k.clone(), v.clone()])?;
+                    let prev = std::mem::replace(&mut acc, Value::Nil);
+                    let mut call_args = [prev, k.clone(), v.clone()];
+                    acc = call_mut(&a[0], &mut call_args)?;
                 }
             }
             Value::Vec(v) => {
                 for (i, x) in v.iter().enumerate() {
-                    acc = call(&a[0], &[acc, Value::Int(i as i64), x.clone()])?;
+                    let prev = std::mem::replace(&mut acc, Value::Nil);
+                    let mut call_args = [prev, Value::Int(i as i64), x.clone()];
+                    acc = call_mut(&a[0], &mut call_args)?;
                 }
             }
             Value::Nil => {}

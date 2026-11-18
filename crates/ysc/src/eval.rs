@@ -77,9 +77,11 @@ pub fn ex_info(msg: &str, data: Value) -> Value {
 }
 
 pub type NativeFn = fn(&[Value]) -> R<Value>;
+pub type NativeFnMut = fn(&mut [Value]) -> R<Value>;
 
 pub enum Function {
     Native(&'static str, NativeFn),
+    NativeMut(&'static str, NativeFnMut),
     Closure(Closure),
     /// partial, comp, complement and friends.
     Bound(Value, Vec<Value>, BoundKind),
@@ -99,7 +101,7 @@ pub struct Closure {
 impl Function {
     pub fn name(&self) -> String {
         match self {
-            Function::Native(n, _) => n.to_string(),
+            Function::Native(n, _) | Function::NativeMut(n, _) => n.to_string(),
             Function::Closure(c) => c.proto.name.to_string(),
             Function::Bound(..) => "fn".into(),
         }
@@ -129,6 +131,7 @@ pub enum Capture {
 pub enum Expr {
     Const(Value),
     Local(u32),
+    MoveLocal(u32),
     Up(u32),
     Global(Rc<Var>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
@@ -365,6 +368,10 @@ pub fn def_native(name: &'static str, f: NativeFn) {
     def(name, Value::Fn(Rc::new(Function::Native(name, f))));
 }
 
+pub fn def_native_mut(name: &'static str, f: NativeFnMut) {
+    def(name, Value::Fn(Rc::new(Function::NativeMut(name, f))));
+}
+
 fn gensym(base: &str) -> Value {
     let e = env();
     let n = e.gensym.get() + 1;
@@ -378,40 +385,15 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
     match f {
         Value::Fn(func) => match &**func {
             Function::Native(_, nf) => nf(args),
+            Function::NativeMut(_, nf) => {
+                let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
+                nf(&mut owned)
+            }
             Function::Closure(c) => call_closure(c, func, args),
-            Function::Bound(inner, bound, kind) => match kind {
-                BoundKind::Partial => {
-                    let mut all = bound.clone();
-                    all.extend_from_slice(args);
-                    call(inner, &all)
-                }
-                BoundKind::Comp => {
-                    // bound holds the functions right to left after `inner`.
-                    let mut v = if bound.is_empty() {
-                        call(inner, args)?
-                    } else {
-                        call(&bound[bound.len() - 1], args)?
-                    };
-                    if !bound.is_empty() {
-                        for g in bound[..bound.len() - 1].iter().rev() {
-                            v = call(g, &[v])?;
-                        }
-                        v = call(inner, &[v])?;
-                    }
-                    Ok(v)
-                }
-                BoundKind::Complement => Ok(Value::Bool(!call(inner, args)?.truthy())),
-                BoundKind::Constantly => Ok(inner.clone()),
-                BoundKind::Fnil => {
-                    let mut a = args.to_vec();
-                    for (i, d) in bound.iter().enumerate() {
-                        if a.get(i).is_some_and(Value::is_nil) {
-                            a[i] = d.clone();
-                        }
-                    }
-                    call(inner, &a)
-                }
-            },
+            Function::Bound(..) => {
+                let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
+                call_mut(f, &mut owned)
+            }
         },
         Value::Kw(_) | Value::Sym(_) => {
             let m = args.first().cloned().unwrap_or(Value::Nil);
@@ -436,6 +418,68 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
             other.type_name(),
             crate::value::pr_str(other)
         )),
+    }
+}
+
+pub fn call_mut(f: &Value, args: &mut [Value]) -> R<Value> {
+    match f {
+        Value::Fn(func) => match &**func {
+            Function::Native(_, nf) => nf(args),
+            Function::NativeMut(_, nf) => nf(args),
+            Function::Closure(c) => call_closure_mut(c, func, args),
+            Function::Bound(inner, bound, kind) => call_bound_mut(inner, bound, *kind, args),
+        },
+        Value::Var(v) => {
+            let f = v.value.borrow().clone();
+            call_mut(&f, args)
+        }
+        _ => call(f, args),
+    }
+}
+
+#[inline(never)]
+fn call_bound_mut(
+    inner: &Value,
+    bound: &[Value],
+    kind: BoundKind,
+    args: &mut [Value],
+) -> R<Value> {
+    match kind {
+        BoundKind::Partial => {
+            let mut all = Vec::with_capacity(bound.len() + args.len());
+            all.extend(bound.iter().cloned());
+            all.extend(args.iter_mut().map(|x| std::mem::replace(x, Value::Nil)));
+            call_mut(inner, &mut all)
+        }
+        BoundKind::Comp => {
+            // bound holds the functions right to left after `inner`.
+            let mut v = if bound.is_empty() {
+                call_mut(inner, args)?
+            } else {
+                call_mut(&bound[bound.len() - 1], args)?
+            };
+            if !bound.is_empty() {
+                for g in bound[..bound.len() - 1].iter().rev() {
+                    v = call_mut(g, std::slice::from_mut(&mut v))?;
+                }
+                v = call_mut(inner, std::slice::from_mut(&mut v))?;
+            }
+            Ok(v)
+        }
+        BoundKind::Complement => Ok(Value::Bool(!call_mut(inner, args)?.truthy())),
+        BoundKind::Constantly => Ok(inner.clone()),
+        BoundKind::Fnil => {
+            let mut a: Vec<Value> = args
+                .iter_mut()
+                .map(|x| std::mem::replace(x, Value::Nil))
+                .collect();
+            for (i, d) in bound.iter().enumerate() {
+                if a.get(i).is_some_and(Value::is_nil) {
+                    a[i] = d.clone();
+                }
+            }
+            call_mut(inner, &mut a)
+        }
     }
 }
 
@@ -469,7 +513,12 @@ impl Drop for DepthGuard {
 fn nesting(e: &Expr) -> u32 {
     let max = |xs: &mut dyn Iterator<Item = &Expr>| xs.map(nesting).max().unwrap_or(0);
     1 + match e {
-        Expr::Const(_) | Expr::Local(_) | Expr::Up(_) | Expr::Global(_) | Expr::MakeFn(..) => 0,
+        Expr::Const(_)
+        | Expr::Local(_)
+        | Expr::MoveLocal(_)
+        | Expr::Up(_)
+        | Expr::Global(_)
+        | Expr::MakeFn(..) => 0,
         Expr::If(c, t, f) => nesting(c).max(nesting(t)).max(nesting(f)),
         Expr::Do(es) | Expr::VecLit(es) | Expr::SetLit(es) => max(&mut es.iter()),
         Expr::Let(bs, body) | Expr::Loop(bs, body) => {
@@ -604,12 +653,64 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     }
 }
 
+fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Value> {
+    let n = args.len();
+    let ar = c
+        .proto
+        .arities
+        .iter()
+        .find(|a| !a.rest && a.nfixed == n)
+        .or_else(|| c.proto.arities.iter().find(|a| a.rest && n >= a.nfixed));
+    let Some(ar) = ar else {
+        return err(format!(
+            "wrong number of args ({n}) passed to {}",
+            c.proto.name
+        ));
+    };
+    spend()?;
+    let depth = DEPTH.with(|d| d.get());
+    if depth + ar.cost > STACK_BUDGET {
+        return err(format!(
+            "stack overflow: calls nested too deeply (in {})",
+            c.proto.name
+        ));
+    }
+    DEPTH.with(|d| d.set(depth + ar.cost));
+    let _restore = DepthGuard(depth);
+    let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
+    for i in 0..ar.nfixed {
+        frame[i] = std::mem::replace(&mut args[i], Value::Nil);
+    }
+    if ar.rest {
+        frame[ar.nfixed] = if n > ar.nfixed {
+            Value::list(
+                args[ar.nfixed..]
+                    .iter_mut()
+                    .map(|x| std::mem::replace(x, Value::Nil))
+                    .collect(),
+            )
+        } else {
+            Value::Nil
+        };
+    }
+    if let Some(s) = ar.self_slot {
+        frame[s as usize] = Value::Fn(me.clone());
+    }
+    loop {
+        match eval(&ar.body, &mut frame, &c.captured) {
+            Err(Flow::Recur) => spend()?,
+            other => return other,
+        }
+    }
+}
+
 // ---------------------------------------------------------------- eval
 
 pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
     match e {
         Expr::Const(v) => Ok(v.clone()),
         Expr::Local(i) => Ok(frame[*i as usize].clone()),
+        Expr::MoveLocal(i) => Ok(std::mem::replace(&mut frame[*i as usize], Value::Nil)),
         Expr::Up(i) => Ok(up[*i as usize].clone()),
         Expr::Global(v) => {
             if !v.bound.get() {
@@ -681,7 +782,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
                 .at(*pos, &v.name));
             }
             let f = v.value.borrow().clone();
-            call(&f, a.as_slice()).map_err(|e| e.at(*pos, &v.name))
+            call_mut(&f, a.as_mut_slice()).map_err(|e| e.at(*pos, &v.name))
         }
         Expr::Call(f, args, pos) => {
             let f = eval(f, frame, up)?;
@@ -689,7 +790,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             for x in args {
                 a.push(eval(x, frame, up)?);
             }
-            call(&f, a.as_slice()).map_err(|e| match &f {
+            call_mut(&f, a.as_mut_slice()).map_err(|e| match &f {
                 Value::Fn(func) => {
                     let name: Rc<str> = Rc::from(func.name());
                     e.at(*pos, &name)
@@ -767,8 +868,8 @@ mod smallvec_like {
         pub fn push(&mut self, x: Value) {
             self.v.push(x)
         }
-        pub fn as_slice(&self) -> &[Value] {
-            &self.v
+        pub fn as_mut_slice(&mut self) -> &mut [Value] {
+            &mut self.v
         }
     }
 }
@@ -1242,7 +1343,11 @@ impl Compiler {
             self.recur_target.push(Some(slots));
             let body = self.body(&parts[1..]);
             self.recur_target.pop();
-            let body = body?;
+            let mut body = body?;
+            let mut used = self_slot
+                .filter(|&s| s < 128)
+                .map_or(0u128, |s| 1u128 << s);
+            mark_moves(&mut body, &mut used, 0);
             let nslots = self.scope().nslots as usize;
             self.scope().locals.truncate(mark);
             self.scope().nslots = base;
@@ -1327,5 +1432,90 @@ pub fn list_of(v: &Value) -> Option<&List> {
     match v {
         Value::List(l) => Some(l),
         _ => None,
+    }
+}
+
+/// Replace the last read of a local variable (in evaluation order) with
+/// `Expr::MoveLocal` so transient-capable operations (e.g. `assoc` inside
+/// `reduce` or `loop`) see `Rc::strong_count == 1` and mutate in place.
+fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
+    match e {
+        Expr::Const(_) | Expr::Up(_) | Expr::Global(_) | Expr::MoveLocal(_) => {}
+        Expr::Local(i) => {
+            let slot = *i;
+            if slot < 128 {
+                let bit = 1u128 << slot;
+                if slot >= protected_up_to && (*used_after & bit) == 0 {
+                    *e = Expr::MoveLocal(slot);
+                }
+                *used_after |= bit;
+            }
+        }
+        Expr::If(c, t, f) => {
+            let mut used_f = *used_after;
+            mark_moves(f, &mut used_f, protected_up_to);
+            mark_moves(t, used_after, protected_up_to);
+            *used_after |= used_f;
+            mark_moves(c, used_after, protected_up_to);
+        }
+        Expr::Do(es) | Expr::VecLit(es) | Expr::SetLit(es) => {
+            for x in es.iter_mut().rev() {
+                mark_moves(x, used_after, protected_up_to);
+            }
+        }
+        Expr::MapLit(kvs) => {
+            for (k, v) in kvs.iter_mut().rev() {
+                mark_moves(v, used_after, protected_up_to);
+                mark_moves(k, used_after, protected_up_to);
+            }
+        }
+        Expr::Let(bs, body) => {
+            mark_moves(body, used_after, protected_up_to);
+            for (_, init) in bs.iter_mut().rev() {
+                mark_moves(init, used_after, protected_up_to);
+            }
+        }
+        Expr::Loop(bs, body) => {
+            let loop_min = bs.iter().map(|(s, _)| *s).min().unwrap_or(u32::MAX);
+            let inner_protected = protected_up_to.max(loop_min);
+            mark_moves(body, used_after, inner_protected);
+            for (_, init) in bs.iter_mut().rev() {
+                mark_moves(init, used_after, protected_up_to);
+            }
+        }
+        Expr::Recur(_, args) | Expr::CallGlobal(_, args, _) => {
+            for x in args.iter_mut().rev() {
+                mark_moves(x, used_after, protected_up_to);
+            }
+        }
+        Expr::Call(f, args, _) => {
+            for x in args.iter_mut().rev() {
+                mark_moves(x, used_after, protected_up_to);
+            }
+            mark_moves(f, used_after, protected_up_to);
+        }
+        Expr::MakeFn(_, caps) => {
+            for c in caps {
+                if let Capture::Local(i) = c
+                    && *i < 128
+                {
+                    *used_after |= 1u128 << *i;
+                }
+            }
+        }
+        Expr::Def(_, x) | Expr::DefOnce(_, x) | Expr::Throw(x) => {
+            mark_moves(x, used_after, protected_up_to);
+        }
+        Expr::Try(body, catch, finally) => {
+            if let Some(fin) = finally {
+                mark_moves(fin, used_after, protected_up_to);
+            }
+            if let Some((_, h)) = catch {
+                let mut used_catch = *used_after;
+                mark_moves(h, &mut used_catch, protected_up_to);
+                *used_after |= used_catch;
+            }
+            mark_moves(body, used_after, protected_up_to);
+        }
     }
 }
