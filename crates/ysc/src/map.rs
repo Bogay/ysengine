@@ -53,6 +53,12 @@ impl Map {
         Map(Repr::Small(Vec::with_capacity(n.min(SMALL))))
     }
 
+    /// Build a small map from pairs whose keys are known to be distinct.
+    pub fn from_distinct_small(pairs: Vec<(Value, Value)>) -> Map {
+        debug_assert!(pairs.len() <= SMALL);
+        Map(Repr::Small(pairs))
+    }
+
     pub fn len(&self) -> usize {
         match &self.0 {
             Repr::Small(v) => v.len(),

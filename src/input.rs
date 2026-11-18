@@ -11,11 +11,12 @@
 //! moves the mouse and holds `mouse-left`, so mouse UIs work on a touch screen.
 
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 use winit::window::CursorIcon;
+use ysc_host::ysc::{map::Map as YscMap, value::Value as YscValue};
 
 /// A stick past this far in one direction holds `pad-lstick-left` and friends.
 const STICK_KEY_AT: f32 = 0.5;
@@ -28,6 +29,162 @@ pub const CLICK_SLOP: f32 = 4.0;
 
 /// Gamepad axes, in the order of `Pad::axes`.
 pub const AXES: [&str; 6] = ["lx", "ly", "rx", "ry", "lt", "rt"];
+
+/// Pre-interned `ysc::Value::Str` keys so per-tick input construction and
+/// JSON conversion reuse `Rc<str>` handles instead of allocating every tick.
+pub struct YscKeyCache {
+    pub dt: YscValue,
+    pub tick: YscValue,
+    pub keys: YscValue,
+    pub pressed: YscValue,
+    pub released: YscValue,
+    pub repeated: YscValue,
+    pub mouse: YscValue,
+    pub text: YscValue,
+    pub pads: YscValue,
+    pub touches: YscValue,
+    pub screen: YscValue,
+    pub paste: YscValue,
+    pub physics: YscValue,
+    pub view: YscValue,
+    pub fx: YscValue,
+    x: YscValue,
+    y: YscValue,
+    down: YscValue,
+    wheel: YscValue,
+    wheel_x: YscValue,
+    clicks: YscValue,
+    id: YscValue,
+    name: YscValue,
+    buttons: YscValue,
+    axes: YscValue,
+    axes_names: [YscValue; 6],
+    width: YscValue,
+    height: YscValue,
+    empty_str: YscValue,
+    empty_map: YscValue,
+    empty_vec: YscValue,
+    dynamic: HashMap<String, YscValue>,
+}
+
+impl Default for YscKeyCache {
+    fn default() -> Self {
+        Self {
+            dt: YscValue::str("dt"),
+            tick: YscValue::str("tick"),
+            keys: YscValue::str("keys"),
+            pressed: YscValue::str("pressed"),
+            released: YscValue::str("released"),
+            repeated: YscValue::str("repeated"),
+            mouse: YscValue::str("mouse"),
+            text: YscValue::str("text"),
+            pads: YscValue::str("pads"),
+            touches: YscValue::str("touches"),
+            screen: YscValue::str("screen"),
+            paste: YscValue::str("paste"),
+            physics: YscValue::str("physics"),
+            view: YscValue::str("view"),
+            fx: YscValue::str("fx"),
+            x: YscValue::str("x"),
+            y: YscValue::str("y"),
+            down: YscValue::str("down"),
+            wheel: YscValue::str("wheel"),
+            wheel_x: YscValue::str("wheel-x"),
+            clicks: YscValue::str("clicks"),
+            id: YscValue::str("id"),
+            name: YscValue::str("name"),
+            buttons: YscValue::str("buttons"),
+            axes: YscValue::str("axes"),
+            axes_names: AXES.map(YscValue::str),
+            width: YscValue::str("width"),
+            height: YscValue::str("height"),
+            empty_str: YscValue::str(""),
+            empty_map: YscValue::map(YscMap::default()),
+            empty_vec: YscValue::vec(Default::default()),
+            dynamic: HashMap::new(),
+        }
+    }
+}
+
+impl YscKeyCache {
+    pub fn intern(&mut self, s: &str) -> YscValue {
+        if s.is_empty() {
+            return self.empty_str.clone();
+        }
+        if let Some(v) = self.dynamic.get(s) {
+            return v.clone();
+        }
+        let v = YscValue::str(s);
+        if self.dynamic.len() < 4096 {
+            self.dynamic.insert(s.to_string(), v.clone());
+        }
+        v
+    }
+}
+
+pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
+    match j {
+        Value::Null => YscValue::Nil,
+        Value::Bool(b) => YscValue::Bool(*b),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                YscValue::Int(i)
+            } else {
+                YscValue::Float(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        Value::String(s) => {
+            if s.is_empty() {
+                keys.empty_str.clone()
+            } else {
+                YscValue::str(s)
+            }
+        }
+        Value::Array(a) => {
+            if a.is_empty() {
+                keys.empty_vec.clone()
+            } else {
+                YscValue::vec(a.iter().map(|v| from_json_interned(v, keys)).collect())
+            }
+        }
+        Value::Object(o) => {
+            if o.is_empty() {
+                keys.empty_map.clone()
+            } else {
+                YscValue::map(from_json_object_interned(o, keys))
+            }
+        }
+    }
+}
+
+pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache) -> YscMap {
+    if o.len() <= ysc_host::ysc::map::SMALL {
+        return YscMap::from_distinct_small(
+            o.iter().map(|(k, v)| (keys.intern(k), from_json_interned(v, keys))).collect(),
+        );
+    }
+    let mut m = YscMap::default();
+    for (k, v) in o {
+        m.insert(keys.intern(k), from_json_interned(v, keys));
+    }
+    m
+}
+
+fn key_map<S: AsRef<str>>(set: &BTreeSet<S>, keys: &mut YscKeyCache) -> YscValue {
+    if set.is_empty() {
+        return keys.empty_map.clone();
+    }
+    if set.len() <= ysc_host::ysc::map::SMALL {
+        return YscValue::map(YscMap::from_distinct_small(
+            set.iter().map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true))).collect(),
+        ));
+    }
+    let mut m = YscMap::default();
+    for k in set {
+        m.insert(keys.intern(k.as_ref()), YscValue::Bool(true));
+    }
+    YscValue::map(m)
+}
 
 /// One connected gamepad.
 #[derive(Default, Clone)]
@@ -94,6 +251,36 @@ impl Pad {
             "released": set(&self.released),
             "axes": axes,
         })
+    }
+
+    fn to_ysc(&self, id: usize, keys: &mut YscKeyCache) -> YscValue {
+        let mut buttons = YscMap::default();
+        for b in self.held.iter().copied().chain(self.stick_keys()) {
+            buttons.insert(keys.intern(b), YscValue::Bool(true));
+        }
+        let buttons = if buttons.is_empty() { keys.empty_map.clone() } else { YscValue::map(buttons) };
+        let pressed = key_map(&self.pressed, keys);
+        let released = key_map(&self.released, keys);
+        let axes = YscValue::map(YscMap::from_distinct_small(
+            (0..6)
+                .map(|i| {
+                    (
+                        keys.axes_names[i].clone(),
+                        YscValue::Float((self.axes[i] as f64 * 1000.0).round() / 1000.0),
+                    )
+                })
+                .collect(),
+        ));
+        let id_val = i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64));
+        let name_val = if self.name.is_empty() { keys.empty_str.clone() } else { YscValue::str(&self.name) };
+        YscValue::map(YscMap::from_distinct_small(vec![
+            (keys.id.clone(), id_val),
+            (keys.name.clone(), name_val),
+            (keys.buttons.clone(), buttons),
+            (keys.pressed.clone(), pressed),
+            (keys.released.clone(), released),
+            (keys.axes.clone(), axes),
+        ]))
     }
 }
 
@@ -186,6 +373,113 @@ impl Input {
             v["paste"] = json!(self.paste);
         }
         v
+    }
+
+    pub fn to_ysc(&self, dt: f64, tick: u64, keys: &mut YscKeyCache) -> YscMap {
+        let keys_val = if self.pads.is_empty() {
+            key_map(&self.held, keys)
+        } else {
+            let mut m = YscMap::default();
+            for k in &self.held {
+                m.insert(keys.intern(k), YscValue::Bool(true));
+            }
+            for p in self.pads.values() {
+                for b in p.held.iter().copied().chain(p.stick_keys()) {
+                    m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
+                }
+            }
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+        };
+        let pressed_val = if self.pads.is_empty() {
+            key_map(&self.pressed, keys)
+        } else {
+            let mut m = YscMap::default();
+            for k in &self.pressed {
+                m.insert(keys.intern(k), YscValue::Bool(true));
+            }
+            for p in self.pads.values() {
+                for b in &p.pressed {
+                    m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
+                }
+            }
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+        };
+        let released_val = if self.pads.is_empty() {
+            key_map(&self.released, keys)
+        } else {
+            let mut m = YscMap::default();
+            for k in &self.released {
+                m.insert(keys.intern(k), YscValue::Bool(true));
+            }
+            for p in self.pads.values() {
+                for b in &p.released {
+                    m.insert(keys.intern(&format!("pad-{b}")), YscValue::Bool(true));
+                }
+            }
+            if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
+        };
+        let repeated_val = key_map(&self.repeated, keys);
+        let mouse_val = YscValue::map(YscMap::from_distinct_small(vec![
+            (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
+            (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
+            (keys.down.clone(), YscValue::Bool(self.held.contains("mouse-left"))),
+            (keys.pressed.clone(), YscValue::Bool(self.pressed.contains("mouse-left"))),
+            (keys.released.clone(), YscValue::Bool(self.released.contains("mouse-left"))),
+            (keys.wheel.clone(), YscValue::Float(f64::from(self.wheel.1))),
+            (keys.wheel_x.clone(), YscValue::Float(f64::from(self.wheel.0))),
+            (keys.clicks.clone(), YscValue::Int(i64::from(self.clicks))),
+        ]));
+        let text_val = if self.text.is_empty() {
+            keys.empty_str.clone()
+        } else {
+            YscValue::str(&self.text)
+        };
+        let pads_val = if self.pads.is_empty() {
+            keys.empty_vec.clone()
+        } else {
+            YscValue::vec(self.pads.iter().map(|(id, p)| p.to_ysc(*id, keys)).collect())
+        };
+        let touches_val = if self.touches.is_empty() {
+            keys.empty_vec.clone()
+        } else {
+            YscValue::vec(
+                self.touches
+                    .iter()
+                    .map(|(id, t)| {
+                        YscValue::map(YscMap::from_distinct_small(vec![
+                            (keys.id.clone(), YscValue::Int(i64::from(*id))),
+                            (keys.x.clone(), YscValue::Float(f64::from(t.x))),
+                            (keys.y.clone(), YscValue::Float(f64::from(t.y))),
+                            (keys.pressed.clone(), YscValue::Bool(t.pressed)),
+                            (keys.released.clone(), YscValue::Bool(t.released)),
+                        ]))
+                    })
+                    .collect(),
+            )
+        };
+        let tick_val = i64::try_from(tick).map(YscValue::Int).unwrap_or(YscValue::Float(tick as f64));
+        let mut m = YscMap::default();
+        m.insert(keys.dt.clone(), YscValue::Float(dt));
+        m.insert(keys.tick.clone(), tick_val);
+        m.insert(keys.keys.clone(), keys_val);
+        m.insert(keys.pressed.clone(), pressed_val);
+        m.insert(keys.released.clone(), released_val);
+        m.insert(keys.repeated.clone(), repeated_val);
+        m.insert(keys.mouse.clone(), mouse_val);
+        m.insert(keys.text.clone(), text_val);
+        m.insert(keys.pads.clone(), pads_val);
+        m.insert(keys.touches.clone(), touches_val);
+        if let Some((w, h)) = self.screen {
+            let screen_val = YscValue::map(YscMap::from_distinct_small(vec![
+                (keys.width.clone(), YscValue::Int(i64::from(w))),
+                (keys.height.clone(), YscValue::Int(i64::from(h))),
+            ]));
+            m.insert(keys.screen.clone(), screen_val);
+        }
+        if !self.paste.is_empty() {
+            m.insert(keys.paste.clone(), YscValue::str(&self.paste));
+        }
+        m
     }
 
     /// Something happened that a turn-based game (tick-rate 0) updates on.
@@ -629,5 +923,72 @@ mod tests {
         assert!(j["keys"].as_object().unwrap().is_empty());
         i.reset_after_pause();
         assert_eq!(i.pads.len(), 1);
+    }
+
+    #[test]
+    fn input_to_ysc_matches_from_json() {
+        let mut cache = YscKeyCache::default();
+        let default_inp = Input::default();
+        assert_eq!(
+            YscValue::map(default_inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
+            ysc_host::ysc::value::from_json(&default_inp.to_json(1.0 / 60.0, 0)),
+        );
+
+        let mut inp = Input::default();
+        let now = Instant::now();
+        inp.key("w".into(), true);
+        inp.key("space".into(), true);
+        inp.key("space".into(), false);
+        inp.repeated.insert("w".into());
+        inp.move_mouse(123.5, 45.25);
+        inp.mouse_button("mouse-left", true, now);
+        inp.wheel = (1.5, -2.0);
+        inp.text = "hi".into();
+        inp.paste = "pasted".into();
+        inp.screen = Some((1280, 720));
+        inp.touch(1, "start", 10.0, 20.0, now);
+        inp.touch(2, "start", 30.0, 40.0, now);
+        inp.touch(2, "end", 30.0, 40.0, now);
+        let mut pad = Pad { name: "Pad One".into(), ..Pad::default() };
+        pad.press("a");
+        pad.set_axis(0, -0.8);
+        pad.set_axis(1, 0.12345);
+        pad.release("b");
+        inp.pads.insert(0, pad);
+
+        let dt = 1.0 / 60.0;
+        let tick = 42;
+        assert_eq!(
+            YscValue::map(inp.to_ysc(dt, tick, &mut cache)),
+            ysc_host::ysc::value::from_json(&inp.to_json(dt, tick)),
+        );
+        // Second call exercises cached keys in YscKeyCache.
+        assert_eq!(
+            YscValue::map(inp.to_ysc(dt, tick + 1, &mut cache)),
+            ysc_host::ysc::value::from_json(&inp.to_json(dt, tick + 1)),
+        );
+    }
+
+    #[test]
+    fn key_map_large_set_matches_json() {
+        let mut cache = YscKeyCache::default();
+        let mut inp = Input::default();
+        for k in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
+            inp.key(k.into(), true);
+        }
+        assert_eq!(
+            YscValue::map(inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
+            ysc_host::ysc::value::from_json(&inp.to_json(1.0 / 60.0, 0)),
+        );
+    }
+
+    #[test]
+    fn ysc_key_cache_caps_dynamic_entries() {
+        let mut cache = YscKeyCache::default();
+        for i in 0..4100 {
+            let k = format!("k{i}");
+            assert_eq!(cache.intern(&k), YscValue::str(&k));
+        }
+        assert_eq!(cache.dynamic.len(), 4096);
     }
 }
