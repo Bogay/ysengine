@@ -15,7 +15,25 @@ use crate::form::{self, K, V, lst, string, sym, vect};
 use crate::re::{self, SYMW, find, whole};
 use crate::reader::{self, p_bpar};
 
-type R<T> = Result<T, String>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildError {
+    pub message: String,
+    pub mark: Option<crate::Mark>,
+}
+
+impl From<String> for BuildError {
+    fn from(message: String) -> Self {
+        Self { message, mark: None }
+    }
+}
+
+impl From<&str> for BuildError {
+    fn from(message: &str) -> Self {
+        Self { message: message.to_string(), mark: None }
+    }
+}
+
+type R<T> = Result<T, BuildError>;
 
 static COLON_NONWORD: LazyLock<Regex> = LazyLock::new(|| whole(r":.*[^-0-9A-Za-z_].*"));
 static STAR_END: LazyLock<Regex> = LazyLock::new(|| find(r"(?:^| )\*$"));
@@ -44,12 +62,12 @@ pub fn build(node: &Node) -> R<V> {
                         && v.tag.is_none()
                         && v.cond.is_none()
                     {
-                        Node::new(Kind::Expr(String::new()), None)
+                        Node::new(Kind::Expr(String::new()), v.span)
                     } else {
                         v.clone()
                     };
-                    let xmap = Node::new(Kind::XMap(vec![Node::new(Kind::Expr(key[1..].into()), None), val]), None);
-                    let mut map = vec![Node::new(Kind::Expr("=>".into()), None), xmap];
+                    let xmap = Node::new(Kind::XMap(vec![Node::new(Kind::Expr(key[1..].into()), k.span), val]), node.span);
+                    let mut map = vec![Node::new(Kind::Expr("=>".into()), k.span), xmap];
                     map.extend(items[2..].iter().cloned());
                     let mut top = Node::new(Kind::Map(map), node.span);
                     top.anchor = node.anchor.clone();
@@ -96,7 +114,7 @@ fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> R<O
         .iter()
         .map(|a| match a.kind() {
             Some(K::SymD(s, _)) | Some(K::Sym(s)) => Ok(sym(s.clone())),
-            _ => Err("no conversion to symbol".to_string()),
+            _ => Err("no conversion to symbol".into()),
         })
         .collect::<R<_>>()?;
     let orig_args = args.clone();
@@ -129,13 +147,15 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
         Kind::Fn(s) => (s.as_str(), &*re::AFNK),
         _ => unreachable!(),
     };
-    let caps = kind_re.captures(text).ok_or_else(|| format!("Invalid defn key: {text}"))?;
+    let caps = kind_re
+        .captures(text)
+        .ok_or_else(|| BuildError { message: format!("Invalid defn key: {text}"), mark: key.span.map(|s| s.start) })?;
     let kind = caps[1].to_string();
     let name = caps.get(2).map(|m| sym(m.as_str())).unwrap_or_default();
     let args = match caps.get(3) {
         None => V::Nil,
         Some(a) => {
-            let built = build_node(&Node::new(Kind::Expr(fix_args(a.as_str())), None))?;
+            let built = build_node(&Node::new(Kind::Expr(fix_args(a.as_str())), key.span))?;
             vect(as_items(built))
         }
     };
@@ -148,18 +168,21 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
                     break;
                 }
                 // Upstream runs `fix-args` (str/replace) on `(:expr k)`, nil for a non-expression key.
-                let a = k.expr().map(fix_args).ok_or("cannot call clojure.string function on nil")?;
-                xmap.push(Node::new(Kind::Expr(a), None));
+                let a = k.expr().map(fix_args).ok_or_else(|| BuildError {
+                    message: "cannot call clojure.string function on nil".to_string(),
+                    mark: k.span.map(|s| s.start),
+                })?;
+                xmap.push(Node::new(Kind::Expr(a), k.span));
                 xmap.push(v.clone());
             }
-            Node::new(Kind::XMap(xmap), None)
+            Node::new(Kind::XMap(xmap), val.span)
         }
         _ => val.clone(),
     };
     let body = build_node(&body_src)?;
     let (doc, body) = match body.xmap() {
         Some(items) if items.len() >= 2 && items[0].is_nil() && items[1].str_val().is_some() => {
-            (items[1].clone(), K::XMap(items[2..].to_vec()).v())
+            (items[1].clone(), K::XMap(items[2..].to_vec()).v().with_span(body.span()))
         }
         _ => (V::Nil, body),
     };
@@ -177,7 +200,7 @@ fn build_xmap(items: &[Node]) -> R<V> {
         let (k, v) = (&pair[0], &pair[1]);
         let (k, v) = match &k.kind {
             Kind::Defn(_) | Kind::Fn(_) => build_defn(k, v)?,
-            Kind::Form(inner) => (K::Form(build_node(inner)?).v(), build_node(v)?),
+            Kind::Form(inner) => (K::Form(build_node(inner)?).v().with_span(k.span), build_node(v)?),
             _ => (build_node(k)?, build_node(v)?),
         };
         nodes.push(k);
@@ -247,10 +270,10 @@ fn build_map(node: &Node, items: &[Node]) -> R<V> {
         let (k, v) = (&pair[0], pair.get(1));
         match k.expr() {
             Some(e) if e.starts_with(':') => {
-                adjusted.push(Node::new(Kind::Nil(String::new()), None));
-                let mut xmap = vec![Node::new(Kind::Expr(e[1..].to_string()), None)];
+                adjusted.push(Node::new(Kind::Nil(String::new()), k.span));
+                let mut xmap = vec![Node::new(Kind::Expr(e[1..].to_string()), k.span)];
                 xmap.extend(v.cloned());
-                adjusted.push(Node::new(Kind::XMap(xmap), None));
+                adjusted.push(Node::new(Kind::XMap(xmap), k.span));
             }
             _ => {
                 adjusted.push(k.clone());
@@ -268,12 +291,16 @@ fn build_map(node: &Node, items: &[Node]) -> R<V> {
         return Ok(build_dmap(body));
     }
     let built: Vec<V> = items.iter().map(build_node).collect::<R<_>>()?;
-    form::map_node(built)
+    Ok(form::map_node(built)?)
 }
 
 /// `build-xstr`: a string with `$name`, `${name}`, `$(expr)` or
 /// `$name(args)` interpolation.
-pub fn build_xstr(s: &str) -> R<V> {
+pub fn build_xstr(s: &str) -> Result<V, String> {
+    build_xstr_inner(s).map_err(|e| e.message)
+}
+
+fn build_xstr_inner(s: &str) -> R<V> {
     if !INTERP_FIND.is_match(s) {
         let s = s.replace("\\$", "$").replace("\\ ", " ");
         return Ok(string(s));
@@ -320,14 +347,13 @@ pub fn build_xstr(s: &str) -> R<V> {
     Ok(lst(call))
 }
 
-/// `build-node`.
-pub fn build_node(node: &Node) -> R<V> {
+fn build_node_inner(node: &Node) -> R<V> {
     let built = match &node.kind {
         Kind::Nothing => V::Nil,
         Kind::XMap(items) => build_xmap(items)?,
         Kind::FMap(items) => K::FMap(items.iter().map(build_node).collect::<R<_>>()?).v(),
         Kind::Expr(s) => build_expr(s)?,
-        Kind::XStr(s) => build_xstr(s)?,
+        Kind::XStr(s) => build_xstr_inner(s)?,
         Kind::Str(s) => string(s.clone()),
         Kind::Def(s) => build_def(s)?,
         Kind::BareAlias(s) => K::BareAli(s.clone()).v(),
@@ -343,7 +369,7 @@ pub fn build_node(node: &Node) -> R<V> {
         Kind::Key(s) => form::key(&s[1..]),
         Kind::Clj(s) => K::Clj(s.clone()).v(),
         Kind::Nil(_) => form::nil(),
-        _ => return Err(format!("Don't know how to build node: {{:{} ...}}", node.key_name())),
+        _ => return Err(format!("Don't know how to build node: {{:{} ...}}", node.key_name()).into()),
     };
     let extra = node.anchor.is_some() || node.cond.is_some() || node.tag.is_some();
     let built = match built {
@@ -364,9 +390,22 @@ pub fn build_node(node: &Node) -> R<V> {
             if node.tag.is_some() {
                 n.tag = node.tag.clone();
             }
+            if n.span.is_none() {
+                n.span = node.span;
+            }
             n.data = node.data;
             V::N(n_rc)
         }
         other => other,
+    })
+}
+
+/// `build-node`.
+pub fn build_node(node: &Node) -> R<V> {
+    build_node_inner(node).map_err(|mut e| {
+        if e.mark.is_none() {
+            e.mark = node.span.map(|s| s.start);
+        }
+        e
     })
 }

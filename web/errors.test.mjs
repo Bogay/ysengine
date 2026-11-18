@@ -15,4 +15,14 @@ if (got !== want) {
   console.log(`FAIL fixSites\n got: ${JSON.stringify(got)}\nwant: ${JSON.stringify(want)}`);
   process.exit(1);
 }
-console.log('errors: 1 case ok');
+const got2 = fixSites(
+  'ys:12:3: boom\n  12 | y: 2\n     |   ^\n  in a, calling b (ys:12:3)\n  in engine-tick, calling update (ys:99:1)',
+  map,
+);
+const want2 =
+  'src/a.ys:3:3: boom\n  3 | y: 2\n    |   ^\n  in a, calling b (src/a.ys:3:3)\n  in engine-tick, calling update';
+if (got2 !== want2) {
+  console.log(`FAIL fixSites spanned\n got: ${JSON.stringify(got2)}\nwant: ${JSON.stringify(want2)}`);
+  process.exit(1);
+}
+console.log('errors: 2 cases ok');

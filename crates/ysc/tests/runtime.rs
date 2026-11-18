@@ -400,3 +400,26 @@ fn move_liveness_handles_loops_branches_closures_and_try() {
         ])
     );
 }
+
+#[test]
+fn load_spanned_and_friendly_errors() {
+    let mut rt = Runtime::new();
+    let clj = "(defn f [] (+ 1 missing_sym)) (f)";
+    let spans = vec![
+        ysc::SpanEntry { clj_offset: 0, file: "main.ys".into(), line: 10, col: 3 },
+        ysc::SpanEntry { clj_offset: 11, file: "main.ys".into(), line: 11, col: 5 },
+        ysc::SpanEntry { clj_offset: 30, file: "main.ys".into(), line: 12, col: 4 },
+    ];
+    let e = rt.load_spanned("main.ys", clj, &spans).unwrap_err();
+    assert!(e.message.contains("unknown symbol: missing_sym"), "{e}");
+    assert_eq!(e.at[0].file, "main.ys");
+    assert_eq!(e.at[0].line, 11);
+    assert_eq!(e.at[0].col, 5);
+    assert_eq!(e.at[0].callee, "missing_sym");
+
+    let e = rt.load("(nil 1)").unwrap_err();
+    assert!(e.message.contains("can't call nil (expected a function)"), "{e}");
+
+    let e = rt.load("(merge {:a 1} 42)").unwrap_err();
+    assert!(e.message.contains("expected a map, got int"), "{e}");
+}

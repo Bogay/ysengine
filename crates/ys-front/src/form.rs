@@ -39,6 +39,7 @@ pub struct Node {
     pub anchor_first: bool,
     /// Already through `transform_node`; see there.
     pub done: bool,
+    pub span: Option<crate::Span>,
 }
 
 impl PartialEq for Node {
@@ -147,6 +148,7 @@ impl K {
             data: false,
             anchor_first: false,
             done: false,
+            span: None,
         }))
     }
 }
@@ -250,6 +252,23 @@ impl V {
         match self {
             V::N(n) => Some(Rc::make_mut(n)),
             _ => None,
+        }
+    }
+
+    pub fn span(&self) -> Option<crate::Span> {
+        self.node().and_then(|n| n.span)
+    }
+
+    pub fn with_span(self, span: Option<crate::Span>) -> V {
+        match (self, span) {
+            (V::N(mut n_rc), Some(s)) => {
+                let n = Rc::make_mut(&mut n_rc);
+                if n.span.is_none() {
+                    n.span = Some(s);
+                }
+                V::N(n_rc)
+            }
+            (v, _) => v,
         }
     }
 
@@ -748,55 +767,201 @@ fn pr_symbol(s: &str) -> Result<String, String> {
     .to_string())
 }
 
-fn join(items: &[V], sep: &str) -> Result<String, String> {
-    let parts: Result<Vec<String>, String> = items.iter().map(print_node).collect();
-    Ok(parts?.join(sep))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrintError {
+    pub message: String,
+    pub mark: Option<crate::Mark>,
+}
+
+struct Printer {
+    out: String,
+    spans: Option<Vec<(u32, crate::Span)>>,
+    cur_span: Option<crate::Span>,
+}
+
+impl Printer {
+    fn err(&self, message: String) -> PrintError {
+        PrintError { message, mark: self.cur_span.map(|s| s.start) }
+    }
+
+    fn write_join(&mut self, items: &[V], sep: &str) -> Result<(), PrintError> {
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                self.out.push_str(sep);
+            }
+            self.write_node(item)?;
+        }
+        Ok(())
+    }
+
+    fn write_node(&mut self, v: &V) -> Result<(), PrintError> {
+        let n = match v {
+            V::Nil => return Ok(()),
+            V::L(_) => return Err(self.err(format!("Unknown AST node type:{}", v.pr()))),
+            V::N(n) => n,
+        };
+        let prev_span = self.cur_span;
+        let active = n.span.or(prev_span);
+        self.cur_span = active;
+        let res = match &n.k {
+            K::Lst(v) => {
+                if let (Some(spans), Some(s)) = (&mut self.spans, active) {
+                    spans.push((self.out.len() as u32, s));
+                }
+                self.out.push('(');
+                self.write_join(v, " ")?;
+                self.out.push(')');
+                Ok(())
+            }
+            K::Vec(v) => {
+                self.out.push('[');
+                self.write_join(v, " ")?;
+                self.out.push(']');
+                Ok(())
+            }
+            K::Set(v) => {
+                self.out.push_str("#{");
+                self.write_join(v, " ")?;
+                self.out.push('}');
+                Ok(())
+            }
+            K::Map(v) => {
+                if let (Some(spans), Some(s)) = (&mut self.spans, active) {
+                    spans.push((self.out.len() as u32, s));
+                }
+                self.out.push_str("(% ");
+                for (i, pair) in v.chunks(2).enumerate() {
+                    if i > 0 {
+                        self.out.push_str(", ");
+                    }
+                    self.write_node(&pair[0])?;
+                    self.out.push(' ');
+                    if let Some(b) = pair.get(1) {
+                        self.write_node(b)?;
+                    }
+                }
+                self.out.push(')');
+                Ok(())
+            }
+            K::Str(s) => {
+                self.out.push('"');
+                self.out.push_str(&pr_string(s));
+                self.out.push('"');
+                Ok(())
+            }
+            K::Rgx(s) => {
+                self.out.push_str("#\"");
+                self.out.push_str(&pr_regex(s));
+                self.out.push('"');
+                Ok(())
+            }
+            K::Chr(s) => {
+                self.out.push('\\');
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::QSym(s) | K::Qts(s) => {
+                self.out.push('\'');
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::Spc(s) => {
+                self.out.push_str(&s.replace("::", "."));
+                Ok(())
+            }
+            K::Sym(s) => match pr_symbol(s) {
+                Ok(sym) => {
+                    self.out.push_str(&sym);
+                    Ok(())
+                }
+                Err(e) => Err(self.err(e)),
+            },
+            K::SymD(..) => match pr_symbol(&v.sym_str()) {
+                Ok(sym) => {
+                    self.out.push_str(&sym);
+                    Ok(())
+                }
+                Err(e) => Err(self.err(e)),
+            },
+            K::Tok(s) => {
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::Tup(v) => self.write_join(v, ""),
+            K::Key(s) => {
+                self.out.push(':');
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::Int(i) => {
+                use std::fmt::Write;
+                let _ = write!(self.out, "{i}");
+                Ok(())
+            }
+            K::Flt(f) => {
+                if let Some(f) = f {
+                    let s = match format_float(*f).as_str() {
+                        "Infinity" => "##Inf".into(),
+                        "-Infinity" => "##-Inf".into(),
+                        "NaN" => "##NaN".into(),
+                        s => s.to_string(),
+                    };
+                    self.out.push_str(&s);
+                }
+                Ok(())
+            }
+            K::Num(s) => {
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::Bln(b) => {
+                self.out.push_str(if *b { "true" } else { "false" });
+                Ok(())
+            }
+            K::Clj(s) => {
+                if let (Some(spans), Some(base)) = (&mut self.spans, active) {
+                    let mut line = base.start.line;
+                    let mut col = base.start.column;
+                    for (i, ch) in s.char_indices() {
+                        if ch == '(' {
+                            let mut sp = base;
+                            sp.start.line = line;
+                            sp.start.column = col;
+                            spans.push((self.out.len() as u32 + i as u32, sp));
+                        }
+                        if ch == '\n' {
+                            line += 1;
+                            col = 0;
+                        } else {
+                            col += 1;
+                        }
+                    }
+                }
+                self.out.push_str(s);
+                Ok(())
+            }
+            K::Nil => {
+                self.out.push_str("nil");
+                Ok(())
+            }
+            K::Empty => Ok(()),
+            _ => Err(self.err(format!("Unknown AST node type:{}", v.pr()))),
+        };
+        self.cur_span = prev_span;
+        res
+    }
 }
 
 /// `print-node`.
 pub fn print_node(v: &V) -> Result<String, String> {
-    let n = match v {
-        V::Nil => return Ok(String::new()),
-        V::L(_) => return Err(format!("Unknown AST node type:{}", v.pr())),
-        V::N(n) => n,
-    };
-    Ok(match &n.k {
-        K::Lst(v) => format!("({})", join(v, " ")?),
-        K::Vec(v) => format!("[{}]", join(v, " ")?),
-        K::Set(v) => format!("#{{{}}}", join(v, " ")?),
-        K::Map(v) => {
-            let mut parts = Vec::new();
-            for pair in v.chunks(2) {
-                let b = pair.get(1).map(print_node).transpose()?.unwrap_or_default();
-                parts.push(format!("{} {b}", print_node(&pair[0])?));
-            }
-            format!("(% {})", parts.join(", "))
-        }
-        K::Str(s) => format!("\"{}\"", pr_string(s)),
-        K::Rgx(s) => format!("#\"{}\"", pr_regex(s)),
-        K::Chr(s) => format!("\\{s}"),
-        K::QSym(s) | K::Qts(s) => format!("'{s}"),
-        K::Spc(s) => s.replace("::", "."),
-        K::Sym(s) => pr_symbol(s)?,
-        K::SymD(..) => pr_symbol(&v.sym_str())?,
-        K::Tok(s) => s.clone(),
-        K::Tup(v) => join(v, "")?,
-        K::Key(s) => format!(":{s}"),
-        K::Int(i) => i.to_string(),
-        K::Flt(f) => match f {
-            None => String::new(),
-            Some(f) => match format_float(*f).as_str() {
-                "Infinity" => "##Inf".into(),
-                "-Infinity" => "##-Inf".into(),
-                "NaN" => "##NaN".into(),
-                s => s.to_string(),
-            },
-        },
-        K::Num(s) => s.clone(),
-        K::Bln(b) => b.to_string(),
-        K::Clj(s) => s.clone(),
-        K::Nil => "nil".into(),
-        K::Empty => String::new(),
-        _ => return Err(format!("Unknown AST node type:{}", v.pr())),
-    })
+    let mut p = Printer { out: String::new(), spans: None, cur_span: None };
+    p.write_node(v).map_err(|e| e.message)?;
+    Ok(p.out)
+}
+
+/// Print a form node and record `(clj_byte_offset, Span)` for every emitted `(` / map.
+pub fn print_node_mapped(v: &V) -> Result<(String, Vec<(u32, crate::Span)>), PrintError> {
+    let mut p = Printer { out: String::new(), spans: Some(Vec::new()), cur_span: None };
+    p.write_node(v)?;
+    Ok((p.out, p.spans.unwrap()))
 }

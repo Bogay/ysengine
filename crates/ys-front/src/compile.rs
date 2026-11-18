@@ -4,8 +4,8 @@
 //! `yamlscript.compiler/compile`: every stage, one document at a time.
 
 use crate::events::{EventKind, Style};
-use crate::form::print_node;
-use crate::{Ctx, Error, Stage, build, compose, construct, documents, parse, refs, resolve, transform};
+use crate::form::print_node_mapped;
+use crate::{Ctx, Error, Span, Stage, build, compose, construct, documents, parse, refs, resolve, transform};
 
 /// The Clojure code of one YAML document, and the 0-based source line its
 /// first event starts on (upstream's observer `:source-line`).
@@ -15,13 +15,20 @@ pub struct Block {
     pub line: u32,
 }
 
+/// A compiled block along with `(clj_byte_offset, Span)` entries for emitted forms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MappedBlock {
+    pub code: String,
+    pub line: u32,
+    pub spans: Vec<(u32, Span)>,
+}
+
 fn later(stage: Stage, message: String) -> Error {
     Error { stage, message, mark: None }
 }
 
-/// Compile YS source to Clojure text, one block per YAML document. Joined,
-/// the blocks are exactly what upstream's `compile` returns.
-pub fn compile_blocks(src: &str) -> Result<Vec<Block>, Error> {
+/// Compile YS source to Clojure text with byte-offset source spans, one block per YAML document.
+pub fn compile_blocks_mapped(src: &str) -> Result<Vec<MappedBlock>, Error> {
     let groups = documents(parse(src)?);
     let n = groups.len();
     let mut ctx = Ctx::default();
@@ -38,18 +45,32 @@ pub fn compile_blocks(src: &str) -> Result<Vec<Block>, Error> {
         st.used = used_anchor_names(groups[i..].iter().flatten().map(|e| &e.kind));
         st.result = false;
         let ast = resolve(composed)?;
-        let built = build::build(&ast).map_err(|e| later(Stage::Build, e))?;
+        let built =
+            build::build(&ast).map_err(|e| Error { stage: Stage::Build, message: e.message, mark: e.mark })?;
         let transformed = transform::transform(built, &mut st).map_err(|e| later(Stage::Transform, e))?;
         let forms = construct::construct(&transformed).map_err(|e| later(Stage::Construct, e))?;
         let mut code = String::new();
+        let mut spans = Vec::new();
         for f in &forms {
-            code.push_str(&print_node(f).map_err(|e| later(Stage::Print, e))?);
+            let (s, fspans) =
+                print_node_mapped(f).map_err(|e| Error { stage: Stage::Print, message: e.message, mark: e.mark })?;
+            let base = code.len() as u32;
+            for (off, sp) in fspans {
+                spans.push((base + off, sp));
+            }
+            code.push_str(&s);
         }
         let line = events.first().map_or(0, |e| e.span.start.line);
         codes.push(code.clone());
-        blocks.push(Block { code, line });
+        blocks.push(MappedBlock { code, line, spans });
     }
     Ok(blocks)
+}
+
+/// Compile YS source to Clojure text, one block per YAML document. Joined,
+/// the blocks are exactly what upstream's `compile` returns.
+pub fn compile_blocks(src: &str) -> Result<Vec<Block>, Error> {
+    Ok(compile_blocks_mapped(src)?.into_iter().map(|b| Block { code: b.code, line: b.line }).collect())
 }
 
 /// Compile YS source to Clojure text, as upstream's `compile` does.

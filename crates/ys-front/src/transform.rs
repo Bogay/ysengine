@@ -656,7 +656,7 @@ pub fn transform_node(node: V) -> R<V> {
     if n.done && !quirk {
         return Ok(V::N(Rc::new(n)));
     }
-    let Node { k, anchor, tag, cond, data, .. } = n;
+    let Node { k, anchor, tag, cond, data, span, .. } = n;
     let mut keep_cond = false;
     let out = match k {
         K::XMap(_) if quirk => {
@@ -670,6 +670,7 @@ pub fn transform_node(node: V) -> R<V> {
                 o.anchor = anchor;
                 o.tag = tag;
                 o.data = data;
+                o.span = span;
             }
             return Ok(e);
         }
@@ -698,7 +699,7 @@ pub fn transform_node(node: V) -> R<V> {
             K::Splat(transform_node(x)?).v()
         }
         k => {
-            let n = Node { k, anchor, tag, cond, data, anchor_first: n.anchor_first, done: true };
+            let n = Node { k, anchor, tag, cond, data, anchor_first: n.anchor_first, done: true, span };
             return Ok(V::N(Rc::new(n)));
         }
     };
@@ -714,6 +715,9 @@ pub fn transform_node(node: V) -> R<V> {
             }
             if keep_cond {
                 o.cond = cond;
+            }
+            if o.span.is_none() {
+                o.span = span;
             }
             o.data = data;
             o.done = settled(&o.k);

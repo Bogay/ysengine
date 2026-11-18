@@ -19,6 +19,8 @@ pub struct Instance {
     /// and then runs small programs or calls each tick, so an error raised
     /// in `update` during a tick still names the line of `update`.
     defs: HashMap<String, usize>,
+    game_src: Option<String>,
+    tick_src: Option<String>,
 }
 
 impl Default for Instance {
@@ -35,7 +37,12 @@ pub const CALL_LIMIT_MS: f64 = 5_000.0;
 
 impl Instance {
     pub fn new() -> Instance {
-        Instance { rt: ysc::Runtime::new(), defs: HashMap::new() }
+        Instance {
+            rt: ysc::Runtime::new(),
+            defs: HashMap::new(),
+            game_src: None,
+            tick_src: None,
+        }
     }
 
     /// Compile a YS program and run it; its value as JSON.
@@ -46,15 +53,20 @@ impl Instance {
     /// `eval` with a time limit of `ms` (the desktop runs ticks as evals:
     /// they get `CALL_LIMIT_MS`, as `call` does in the browser).
     pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, String> {
-        let (clj, lines) = compile(src)?;
         let defs = defn_lines(src);
-        if defs.values().any(|d| d.function) {
+        let has_fns = defs.values().any(|d| d.function) || self.game_src.is_none();
+        let file_key = if has_fns { "ys" } else { "ys-eval" };
+        let (clj, spans) = compile_spanned(src, file_key)?;
+        if has_fns {
             self.defs = defs.into_iter().map(|(k, d)| (k, d.line)).collect();
+            self.game_src = Some(src.to_string());
+        } else {
+            self.tick_src = Some(src.to_string());
         }
-        let r = ysc::eval::with_time_limit(ms, || self.rt.load_mapped("ys", &clj, &lines));
+        let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
         match r {
             Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(describe(&e, &self.defs)),
+            Err(e) => Err(self.format_ysc_error(&e)),
         }
     }
 
@@ -62,7 +74,7 @@ impl Instance {
     pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, String> {
         match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args)) {
             Ok(v) => Ok(v),
-            Err(e) => Err(describe(&e, &self.defs)),
+            Err(e) => Err(self.format_ysc_error(&e)),
         }
     }
 
@@ -75,6 +87,19 @@ impl Instance {
     /// What `say`, `out` and `println` wrote since the last call.
     pub fn take_log(&mut self) -> Vec<String> {
         self.rt.take_log()
+    }
+
+    fn format_ysc_error(&self, e: &ysc::Error) -> String {
+        if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
+            let src = match loc.file.as_str() {
+                "ys" => self.game_src.as_deref(),
+                "ys-eval" => self.tick_src.as_deref(),
+                _ => None,
+            };
+            format_error(&loc.file, loc.line, loc.col, &e.message, src, &e.at, e.more)
+        } else {
+            format_error("", 0, 0, &e.message, None, &e.at, e.more)
+        }
     }
 }
 
@@ -106,6 +131,87 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), String> {
         clj.push('\n');
     }
     Ok((clj, lines))
+}
+
+/// YS to Clojure with a byte-offset span table mapping Clojure `(` offsets
+/// to 1-based `(file, line, col)` in `src`.
+pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEntry>), String> {
+    let blocks = ys_front::compile_blocks_mapped(src).map_err(|e| {
+        if let Some(m) = e.mark {
+            format_error(file, m.line + 1, m.column + 1, &e.message, Some(src), &[], 0)
+        } else {
+            e.message
+        }
+    })?;
+    let mut clj = String::new();
+    let mut spans = Vec::new();
+    for b in &blocks {
+        let base = clj.len() as u32;
+        for &(off, sp) in &b.spans {
+            spans.push(ysc::SpanEntry {
+                clj_offset: base + off,
+                file: file.to_string(),
+                line: sp.start.line + 1,
+                col: sp.start.column + 1,
+            });
+        }
+        clj.push_str(&b.code);
+        clj.push('\n');
+    }
+    Ok((clj, spans))
+}
+
+/// Format an error with `file:line:col: message`, an optional source snippet
+/// with caret, and the call stack.
+pub fn format_error(
+    file: &str,
+    line: u32,
+    col: u32,
+    message: &str,
+    src: Option<&str>,
+    stack: &[ysc::Location],
+    more: usize,
+) -> String {
+    let mut out = if line > 0 {
+        if col > 0 {
+            format!("{file}:{line}:{col}: {message}")
+        } else {
+            format!("{file}:{line}: {message}")
+        }
+    } else {
+        message.to_string()
+    };
+    if line > 0
+        && let Some(src_line) = src.and_then(|s| s.lines().nth(line as usize - 1))
+    {
+        let line_str = line.to_string();
+        let pad = " ".repeat(line_str.len());
+        out.push_str(&format!("\n  {line_str} | {src_line}"));
+        if col > 0 {
+            let caret_pad = " ".repeat((col as usize).saturating_sub(1));
+            out.push_str(&format!("\n  {pad} | {caret_pad}^"));
+        }
+    }
+    for l in stack {
+        out.push_str("\n  ");
+        match (l.func.as_str(), l.callee.as_str()) {
+            ("", "") => out.push_str("at top level"),
+            ("", c) => out.push_str(&format!("calling {c}")),
+            (f, "") => out.push_str(&format!("in {f}")),
+            (f, c) => out.push_str(&format!("in {f}, calling {c}")),
+        }
+        if l.line > 0 {
+            if l.col > 0 {
+                out.push_str(&format!(" ({}:{}:{})", l.file, l.line, l.col));
+            } else {
+                out.push_str(&format!(" ({}:{})", l.file, l.line));
+            }
+        }
+    }
+    if more > 0 {
+        out.push_str(&format!("\n  ... {more} more"));
+    }
+    out
 }
 
 /// A ysc error as text: the message, then each call site it passed, as
@@ -186,9 +292,13 @@ mod tests {
         let mut ys = Instance::new();
         let src = "!ys-0\ndefn init(env): hash-map()\n\ndefn step(x):\n  x + nil\n=>: step(1)\n";
         let e = ys.eval(src).unwrap_err();
-        assert!(e.contains("in step, calling add+ (L4)"), "{e}");
+        assert!(e.starts_with("ys:5:3:"), "{e}");
+        assert!(e.contains("5 |   x + nil"), "{e}");
+        assert!(e.contains("  |   ^"), "{e}");
+        assert!(e.contains("in step, calling add+ (ys:5:3)"), "{e}");
         let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
-        assert!(e.contains(" at L"), "{e}");
+        assert!(e.starts_with("ys-eval:2:5:"), "{e}");
+        assert!(e.contains("2 | a: b: c"), "{e}");
         // One position, not go-yaml's plus ours.
         let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err();
         assert_eq!(e.matches(" at L").count(), 1, "{e}");
@@ -203,12 +313,30 @@ mod tests {
         let game = "!ys-0\nlimit =: 3\n\ndefn update(s):\n  s + nil\n";
         ys.eval(game).unwrap();
         let e = ys.eval("!ys-0\n=>: update(1)\n").unwrap_err();
-        assert!(e.contains("in update, calling add+ (L4)"), "{e}");
+        assert!(e.starts_with("ys:5:3:"), "{e}");
+        assert!(e.contains("5 |   s + nil"), "{e}");
+        assert!(e.contains("in update, calling add+ (ys:5:3)"), "{e}");
         let e = ys.call("update", &[json!(1)]).unwrap_err();
-        assert!(e.contains("in update, calling add+ (L4)"), "{e}");
+        assert!(e.starts_with("ys:5:3:"), "{e}");
+        assert!(e.contains("in update, calling add+ (ys:5:3)"), "{e}");
         // A program that defines only values keeps the game's lines.
         ys.eval("!ys-0\nfonts =:: {}\n").unwrap();
         let e = ys.call("update", &[json!(1)]).unwrap_err();
-        assert!(e.contains("(L4)"), "{e}");
+        assert!(e.starts_with("ys:5:3:"), "{e}");
+        assert!(e.contains("(ys:5:3)"), "{e}");
+    }
+
+    #[test]
+    fn compile_error_formats_snippet_and_caret() {
+        let mut ys = Instance::new();
+        let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
+        assert!(e.starts_with("ys:2:5:"), "{e}");
+        assert!(e.contains("2 | a: b: c"), "{e}");
+        assert!(e.contains("  |     ^"), "{e}");
+
+        let mut ys2 = Instance::new();
+        let e = ys2.eval("!ys-0\nh::pick =: 1\n").unwrap_err();
+        assert!(e.starts_with("ys:2:"), "{e}");
+        assert!(e.contains("2 | h::pick =: 1"), "{e}");
     }
 }

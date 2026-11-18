@@ -382,7 +382,12 @@ impl Game {
         for (name, text) in texts.iter().filter(|(n, _)| changed(n)) {
             let (body, one) = join_sources(1, std::slice::from_ref(&(name.clone(), text.clone())));
             if let Err(e) = self.ys.eval(&format!("!ys-0\n{body}=>: nil\n")) {
-                return one.fix(&e.0).replacen("main.ys: ", &format!("{name}: "), 1);
+                let f = one.fix(&e.0);
+                return if f.starts_with(&format!("{name}:")) {
+                    f
+                } else {
+                    f.replacen("main.ys: ", &format!("{name}: "), 1)
+                };
             }
         }
         fixed
@@ -1094,7 +1099,7 @@ fn stamp(files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
 
 /// Where each game file sits in the joined source: (name, joined line of
 /// its first body line, body lines, header lines stripped before it).
-pub struct SourceMap(Vec<(String, i64, i64, i64)>);
+pub struct SourceMap(pub Vec<(String, i64, i64, i64)>);
 
 /// Join the game's files (name, text) without their `!ys` headers, the first
 /// starting at joined line `first`. Each body ends with a newline.
@@ -1117,19 +1122,128 @@ pub fn join_sources(first: i64, files: &[(String, String)]) -> (String, SourceMa
 }
 
 impl SourceMap {
-    /// Does the message have a line number inside one of the game's files?
-    pub fn has_position(&self, msg: &str) -> bool {
-        msg.match_indices('L').any(|(i, _)| {
-            let digits: String = msg[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
-            digits.parse::<i64>().is_ok_and(|n| self.0.iter().any(|(_, s, len, _)| n >= *s && n < s + len))
-        })
+    fn map_line(&self, n: i64) -> Option<(&str, i64)> {
+        self.0
+            .iter()
+            .find(|(_, start, len, _)| n >= *start && n < start + len)
+            .map(|(name, start, _, header)| (name.as_str(), n - start + 1 + header))
     }
 
-    /// Turn "L<n>" positions in a YS error into the line numbers of the file
-    /// they fall in, and name that file (the first one mentioned).
+    /// Does the message have a line number inside one of the game's files?
+    pub fn has_position(&self, msg: &str) -> bool {
+        let has_l = msg.match_indices('L').any(|(i, _)| {
+            let digits: String = msg[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
+        });
+        let has_ys = msg.match_indices("ys:").any(|(i, _)| {
+            let digits: String = msg[i + 3..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
+        });
+        has_l || has_ys
+    }
+
+    /// Rewrite `ys:<n>:<col>` / `(ys:<n>:<col>)` and `<n> | ` snippet lines using `self`.
+    /// Returns `(rewritten, had_ys_prefix)`.
+    pub fn fix_spanned(&self, msg: &str) -> (String, bool) {
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut had_ys = false;
+        let mut snippet_width: Option<(usize, usize)> = None;
+
+        for line in msg.split('\n') {
+            // Check for stack frame: `  ... (ys:<n>:<col>)` or `  ... (ys:<n>)`
+            if line.starts_with("  ") && line.contains(" (ys:") {
+                let mut fixed_line = String::new();
+                let mut rest = line;
+                while let Some(i) = rest.find(" (ys:") {
+                    fixed_line.push_str(&rest[..i]);
+                    let after = &rest[i + 5..];
+                    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    let after_line = &after[digits.len()..];
+                    let (col_part, tail) = if let Some(c_rest) = after_line.strip_prefix(':') {
+                        let col_digits: String = c_rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        if !col_digits.is_empty() && c_rest[col_digits.len()..].starts_with(')') {
+                            (Some(col_digits.clone()), &c_rest[col_digits.len() + 1..])
+                        } else {
+                            (None, after_line)
+                        }
+                    } else if let Some(stripped) = after_line.strip_prefix(')') {
+                        (None, stripped)
+                    } else {
+                        (None, after_line)
+                    };
+                    if let Ok(n) = digits.parse::<i64>()
+                        && (after_line.starts_with(')') || col_part.is_some())
+                    {
+                        if let Some((name, m)) = self.map_line(n) {
+                            match col_part {
+                                Some(col) => fixed_line.push_str(&format!(" ({name}:{m}:{col})")),
+                                None => fixed_line.push_str(&format!(" ({name}:{m})")),
+                            }
+                        }
+                        rest = tail;
+                        continue;
+                    }
+                    fixed_line.push_str(" (ys:");
+                    rest = after;
+                }
+                fixed_line.push_str(rest);
+                out_lines.push(fixed_line);
+                snippet_width = None;
+                continue;
+            }
+
+            // Check for snippet line: `  <n> | ...`
+            if let Some(after_ws) = line.strip_prefix("  ") {
+                let digits: String = after_ws.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if !digits.is_empty()
+                    && let Some(rest_after_bar) = after_ws[digits.len()..].strip_prefix(" | ")
+                    && let Ok(n) = digits.parse::<i64>()
+                    && let Some((_, m)) = self.map_line(n)
+                {
+                    let m_str = m.to_string();
+                    snippet_width = Some((digits.len(), m_str.len()));
+                    out_lines.push(format!("  {m_str} | {rest_after_bar}"));
+                    continue;
+                }
+                if let Some((old_w, new_w)) = snippet_width.take() {
+                    let expected_prefix = format!("  {} | ", " ".repeat(old_w));
+                    if let Some(rest_after_bar) = line.strip_prefix(&expected_prefix) {
+                        out_lines.push(format!("  {} | {rest_after_bar}", " ".repeat(new_w)));
+                        continue;
+                    }
+                }
+            } else {
+                snippet_width = None;
+            }
+
+            // Check for header or inline `ys:<n>:<col>`
+            if let Some(rest_after_ys) = line.strip_prefix("ys:") {
+                let digits: String = rest_after_ys.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(n) = digits.parse::<i64>()
+                    && let Some((name, m)) = self.map_line(n)
+                {
+                    had_ys = true;
+                    out_lines.push(format!("{name}:{m}{}", &rest_after_ys[digits.len()..]));
+                    continue;
+                }
+            }
+
+            out_lines.push(line.to_string());
+        }
+
+        (out_lines.join("\n"), had_ys)
+    }
+
+    /// Turn "L<n>" or "ys:<n>:<col>" positions in a YS error into the line
+    /// numbers of the file they fall in, and name that file (the first one
+    /// mentioned).
     pub fn fix(&self, msg: &str) -> String {
+        let (spanned, had_ys) = self.fix_spanned(msg);
+        if had_ys {
+            return spanned;
+        }
         let mut out = String::new();
-        let mut rest = msg;
+        let mut rest = spanned.as_str();
         let mut file: Option<&str> = None;
         while let Some(i) = rest.find('L') {
             out.push_str(&rest[..i + 1]);
@@ -1137,10 +1251,10 @@ impl SourceMap {
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty() {
                 let n: i64 = digits.parse().unwrap_or(0);
-                match self.0.iter().find(|(_, start, len, _)| n >= *start && n < start + len) {
-                    Some((name, start, _, header)) => {
+                match self.map_line(n) {
+                    Some((name, m)) => {
                         file.get_or_insert(name);
-                        out.push_str(&(n - start + 1 + header).to_string());
+                        out.push_str(&m.to_string());
                     }
                     None => out.push_str(&digits),
                 }
@@ -1153,13 +1267,14 @@ impl SourceMap {
 }
 
 impl SourceMap {
-    /// Turn each call site's "(L<n>)" in a ysc error into "(file L<m>)",
-    /// the game file and its own line, and drop those outside the game's
+    /// Turn each call site's "(L<n>)" or "(ys:<n>:<col>)" in a ysc error into
+    /// "(file L<m>)" or "(file:<m>:<col>)", and drop those outside the game's
     /// files (the prelude and the driver, which the game author didn't
-    /// write).
+    /// write). Also rewrites `ys:<n>:<col>` headers and `<n> | ` snippets.
     pub fn fix_sites(&self, msg: &str) -> String {
+        let (spanned, _) = self.fix_spanned(msg);
         let mut out = String::new();
-        let mut rest = msg;
+        let mut rest = spanned.as_str();
         while let Some(i) = rest.find(" (L") {
             out.push_str(&rest[..i]);
             let after = &rest[i + 3..];
@@ -1167,10 +1282,8 @@ impl SourceMap {
             let close = after[digits.len()..].starts_with(')');
             match digits.parse::<i64>() {
                 Ok(n) if close => {
-                    if let Some((name, start, _, header)) =
-                        self.0.iter().find(|(_, start, len, _)| n >= *start && n < start + len)
-                    {
-                        out.push_str(&format!(" ({name} L{})", n - start + 1 + header));
+                    if let Some((name, m)) = self.map_line(n) {
+                        out.push_str(&format!(" ({name} L{m})"));
                     }
                     rest = &after[digits.len() + 1..];
                 }
@@ -1249,6 +1362,14 @@ mod tests {
             map.fix_sites("boom\n  in a, calling b (L12)\n  in update, calling a (L15)\n  in engine-tick, calling update (L99)"),
             "boom\n  in a, calling b (src/a.ys L3)\n  in update, calling a (main.ys L3)\n  in engine-tick, calling update"
         );
+        assert_eq!(
+            map.fix_sites("ys:12:3: boom\n  12 | y: 2\n     |   ^\n  in a, calling b (ys:12:3)\n  in engine-tick, calling update (ys:99:1)"),
+            "src/a.ys:3:3: boom\n  3 | y: 2\n    |   ^\n  in a, calling b (src/a.ys:3:3)\n  in engine-tick, calling update"
+        );
+        assert_eq!(
+            map.fix("ys:15:4: bad\n  15 | w: 4\n     |    ^"),
+            "main.ys:3:4: bad\n  3 | w: 4\n    |    ^"
+        );
     }
 
     /// `src/*.ys` load before main.ys in name order; errors name their file;
@@ -1291,7 +1412,7 @@ mod tests {
         std::fs::write(dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n").unwrap();
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
-        assert!(e.starts_with("src/b-more.ys: "), "{e}");
+        assert!(e.starts_with("src/b-more.ys: ") || e.starts_with("src/b-more.ys:3:"), "{e}");
         // Fixed: the state is kept and the new code runs.
         std::fs::write(dir.join("src/b-more.ys"), "!ys-0\ndefn multi-more(): multi-base() + 3\n").unwrap();
         assert!(game.poll_reload());
@@ -1357,7 +1478,10 @@ mod tests {
         std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\n\ndefn plug-more(): plug-base( + 2\n").unwrap();
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
-        assert!(e.starts_with("plugins/later/20-later.ys: "), "{e}");
+        assert!(
+            e.starts_with("plugins/later/20-later.ys: ") || e.starts_with("plugins/later/20-later.ys:3:"),
+            "{e}"
+        );
 
         // A new plugin is a reload, and the state is kept.
         std::fs::write(dir.join("plugins/later/20-later.ys"), "!ys-0\ndefn plug-more(): plug-base() + 2\n").unwrap();

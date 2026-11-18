@@ -259,11 +259,15 @@ defn ed-code-select(ui id r text ab):
 # the engine reports YS errors) or "... line 12 ...".
 defn ed-code-error-at(err):
   t =: str(err)
-  f =: re-find(/^([\w.\/-]+\.ys):/ t)
-  l =: re-find(/\bL(\d+)\.C\d+/ t) || re-find(/\bline (\d+)/ t)
-  file =: if(f second(f) re-find(/^[\w.\/-]+\.ys/ t))
-  when (file && l):
-    =>: hash-map("file" file "line" parse-long(second(l)))
+  sp =: re-find(/([\w.\/-]+\.ys):(\d+)(?::\d+)?/ t)
+  if sp:
+    =>: hash-map("file" second(sp) "line" parse-long(nth(sp 2)))
+    else:
+      f =: re-find(/^([\w.\/-]+\.ys):/ t)
+      l =: re-find(/\bL(\d+)\.C\d+/ t) || re-find(/\bline (\d+)/ t)
+      file =: if(f second(f) re-find(/^[\w.\/-]+\.ys/ t))
+      when (file && l):
+        =>: hash-map("file" file "line" parse-long(second(l)))
 
 # Go to the line of the game's error: in this file, or open its file first
 # (unless this one has unsaved changes). Returns [st effects].
