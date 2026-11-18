@@ -570,6 +570,7 @@ impl App {
             && self.replay.is_none()
             && self.game.history == 0
             && !self.hosts.used
+            && self.game.init_games.is_empty()
             && self.game.picks.is_empty()
             && !self.game.has_fs_requests()
             && self.lobby.is_none()
@@ -586,7 +587,13 @@ impl App {
             }
             let started = Instant::now();
             let fx = self.game.update_input(&self.input, dt);
-            self.input.clear_edges();
+            if fx.iter().any(|e| e.get("game").is_some()) {
+                let inp = self.local_input(dt);
+                self.input.clear_edges();
+                host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &inp, &fx, &[]);
+            } else {
+                self.input.clear_edges();
+            }
             self.dev.timed_tick(started.elapsed(), self.game.ys_time);
             self.finish_tick(fx);
         } else {

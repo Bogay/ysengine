@@ -115,7 +115,9 @@ impl YscKeyCache {
             return v.clone();
         }
         let v = YscValue::str(s);
-        self.dynamic.insert(s.to_string(), v.clone());
+        if self.dynamic.len() < 4096 {
+            self.dynamic.insert(s.to_string(), v.clone());
+        }
         v
     }
 }
@@ -978,5 +980,15 @@ mod tests {
             YscValue::map(inp.to_ysc(1.0 / 60.0, 0, &mut cache)),
             ysc_host::ysc::value::from_json(&inp.to_json(1.0 / 60.0, 0)),
         );
+    }
+
+    #[test]
+    fn ysc_key_cache_caps_dynamic_entries() {
+        let mut cache = YscKeyCache::default();
+        for i in 0..4100 {
+            let k = format!("k{i}");
+            assert_eq!(cache.intern(&k), YscValue::str(&k));
+        }
+        assert_eq!(cache.dynamic.len(), 4096);
     }
 }
