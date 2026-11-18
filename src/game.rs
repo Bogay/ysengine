@@ -382,7 +382,8 @@ impl Game {
         for (name, text) in texts.iter().filter(|(n, _)| changed(n)) {
             let (body, one) = join_sources(1, std::slice::from_ref(&(name.clone(), text.clone())));
             if let Err(e) = self.ys.eval(&format!("!ys-0\n{body}=>: nil\n")) {
-                let f = one.fix(&e.0);
+                let normalized = e.0.replace("ys-eval:", "ys:");
+                let f = one.fix(&normalized);
                 return if f.starts_with(&format!("{name}:")) {
                     f
                 } else {

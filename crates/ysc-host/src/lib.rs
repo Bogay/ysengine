@@ -214,31 +214,6 @@ pub fn format_error(
     out
 }
 
-/// A ysc error as text: the message, then each call site it passed, as
-/// "in update, calling add+ (L12)". The front end's line map knows only the
-/// line a document starts on, so a site names the line of the `defn` of the
-/// function it is in (`defs`, from [`defn_lines`] of the program that
-/// defined it).
-pub fn describe(e: &ysc::Error, defs: &HashMap<String, usize>) -> String {
-    let mut out = e.message.clone();
-    for l in &e.at {
-        out.push_str("\n  ");
-        match (l.func.as_str(), l.callee.as_str()) {
-            ("", "") => out.push_str("at top level"),
-            ("", c) => out.push_str(&format!("calling {c}")),
-            (f, "") => out.push_str(&format!("in {f}")),
-            (f, c) => out.push_str(&format!("in {f}, calling {c}")),
-        }
-        if let Some(n) = defs.get(&l.func) {
-            out.push_str(&format!(" (L{n})"));
-        }
-    }
-    if e.more > 0 {
-        out.push_str(&format!("\n  ... {} more", e.more));
-    }
-    out
-}
-
 /// Where a top-level definition is: its 1-based line, and whether it is a
 /// function (`defn`, `defn-`, `defmacro`) or a value (`name =:`).
 struct Def {
