@@ -227,3 +227,148 @@ fn endless_loops_stop_after_the_time_limit() {
         Value::Int(3_000_000)
     );
 }
+
+#[test]
+fn transient_bulk_edits_keep_immutability() {
+    let mut rt = Runtime::new();
+    // reduce + assoc over many keys, with and without sharing the initial map.
+    let res = rt
+        .load(
+            "(let [base {:seed 1}
+                   built (reduce (fn [m i] (assoc m i (* i 2))) base (range 1000))
+                   shared (reduce (fn [m i] (assoc m i i)) built (range 100 150))]
+               [(count base) (:seed base)
+                (count built) (get built 999)
+                (count shared) (get shared 125) (get built 125)])",
+        )
+        .unwrap();
+    assert_eq!(
+        res,
+        Value::vec(vec![
+            Value::Int(1),
+            Value::Int(1),
+            Value::Int(1001),
+            Value::Int(1998),
+            Value::Int(1001),
+            Value::Int(125),
+            Value::Int(250),
+        ])
+    );
+
+    // loop/recur + assoc with a snapshot kept in an atom mid-loop.
+    let loop_res = rt
+        .load(
+            "(let [snap (atom nil)
+                   final (loop [m {} i 0]
+                           (when (= i 50) (reset! snap m))
+                           (if (< i 200)
+                             (recur (assoc m i (* i 3)) (inc i))
+                             m))]
+               [(count @snap) (get @snap 10) (get @snap 100)
+                (count final) (get final 10) (get final 100)])",
+        )
+        .unwrap();
+    assert_eq!(
+        loop_res,
+        Value::vec(vec![
+            Value::Int(50),
+            Value::Int(30),
+            Value::Nil,
+            Value::Int(200),
+            Value::Int(30),
+            Value::Int(300),
+        ])
+    );
+
+    // mapv (single & multi-coll), into (vec/map/set/list), multi-kv assoc, conj, merge-with, disj.
+    let bulk_res = rt
+        .load(
+            "(let [v1 (mapv inc [1 2 3])
+                   v2 (mapv + [1 2 3] [10 20 30])
+                   s0 #{1 2}
+                   s1 (into s0 [3 4])
+                   l0 '(3 4)
+                   l1 (into l0 [2 1])
+                   m0 {:a 1}
+                   m1 (assoc m0 :b 2 :c 3 :d 4)
+                   m2 (merge-with + {:a 1 :b 2} {:b 3 :c 4})
+                   c1 (conj '(3 4) 2 1)
+                   s2 (disj s1 2 99)]
+               [v1 v2 (count s0) (count s1) l0 l1 m0 (count m1) (:b m2) c1 (count s2)])",
+        )
+        .unwrap();
+    assert_eq!(
+        bulk_res,
+        Value::vec(vec![
+            Value::vec(vec![Value::Int(2), Value::Int(3), Value::Int(4)]),
+            Value::vec(vec![Value::Int(11), Value::Int(22), Value::Int(33)]),
+            Value::Int(2),
+            Value::Int(4),
+            Value::list(vec![Value::Int(3), Value::Int(4)]),
+            Value::list(vec![
+                Value::Int(1),
+                Value::Int(2),
+                Value::Int(3),
+                Value::Int(4)
+            ]),
+            Value::map({
+                let mut m = ysc::value::Map::default();
+                m.insert(Value::kw("a"), Value::Int(1));
+                m
+            }),
+            Value::Int(4),
+            Value::Int(5),
+            Value::list(vec![
+                Value::Int(1),
+                Value::Int(2),
+                Value::Int(3),
+                Value::Int(4)
+            ]),
+            Value::Int(3),
+        ])
+    );
+}
+
+#[test]
+fn move_liveness_handles_loops_branches_closures_and_try() {
+    let mut rt = Runtime::new();
+    let res = rt
+        .load(
+            "[(let [outer {:x 10}]
+                (loop [i 0 sum 0]
+                  (if (< i 3)
+                    (recur (inc i) (+ sum (:x outer)))
+                    sum)))
+              (let [x {:a 1}]
+                (if false
+                  (assoc x :b 2)
+                  (:a x)))
+              (let [x {:a 5}
+                    f (fn [] (:a x))]
+                [(assoc x :b 6) (f)])
+              (let [x {:a 7}]
+                (try
+                  (let [y (assoc x :b 8)]
+                    (throw (ex-info \"boom\" {:y y})))
+                  (catch Exception e
+                    (:a x))))]",
+        )
+        .unwrap();
+    assert_eq!(
+        res,
+        Value::vec(vec![
+            Value::Int(30),
+            Value::Int(1),
+            Value::vec(vec![
+                Value::map({
+                    let mut m = ysc::value::Map::default();
+                    m.insert(Value::kw("a"), Value::Int(5));
+                    m.insert(Value::kw("b"), Value::Int(6));
+                    m
+                }),
+                Value::Int(5),
+            ]),
+            Value::Int(7),
+        ])
+    );
+}
