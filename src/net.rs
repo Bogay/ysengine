@@ -250,8 +250,14 @@ pub struct DesyncCheck {
 
 impl DesyncCheck {
     /// Whether to hash after running up to network tick `next` (exclusive).
+    #[allow(dead_code)]
     pub fn due(next: u64) -> bool {
-        next > 0 && next % HASH_EVERY == 0
+        Self::due_every(next, HASH_EVERY)
+    }
+
+    /// Whether to hash at `next` when hashing every `every` ticks.
+    pub fn due_every(next: u64, every: u64) -> bool {
+        every > 0 && next > 0 && next.is_multiple_of(every)
     }
 
     /// The hashed tick to forget when `tick` is hashed.
@@ -1634,6 +1640,24 @@ mod tests {
         }
         assert_eq!(c.mine.len() as u64, HASHES_KEPT);
         assert_eq!(c.theirs(1, HASH_EVERY, 6), None, "too old to compare");
+
+        // Per-tick cadence (`every = 1` on ysc) keeps the 600-tick retention window.
+        assert!(!DesyncCheck::due_every(0, 1));
+        assert!(DesyncCheck::due_every(1, 1) && DesyncCheck::due_every(2, 1));
+        assert!(!DesyncCheck::due_every(60, 0));
+        assert_eq!(DesyncCheck::forget(650), Some(50));
+
+        let mut c = DesyncCheck::default();
+        for t in 1..=650 {
+            assert_eq!(c.mine(t, t as i64 * 10), None);
+        }
+        assert_eq!(c.mine.len() as u64, HASH_EVERY * HASHES_KEPT);
+        assert_eq!(c.theirs(1, 50, 999), None, "tick 50 forgotten at tick 650");
+        assert_eq!(
+            c.theirs(1, 51, 999),
+            Some(Desync { tick: 51, player: 1, mine: 510, theirs: 999 }),
+            "tick 51 still retained within 600-tick window"
+        );
     }
 
     #[test]

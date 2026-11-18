@@ -998,6 +998,10 @@ impl Game {
         }
     }
 
+    pub fn runtime(&self) -> crate::ys::Runtime {
+        self.ys.runtime()
+    }
+
     /// "libys <path>" or "ysc <version>", for the start-up line.
     pub fn runtime_name(&self) -> String {
         match self.ys.runtime() {

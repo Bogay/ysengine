@@ -1196,7 +1196,8 @@ export class Game {
     const t = n.lock.next;
     // While the log replays, only the ticks the others still remember.
     const recent = t + net.HASH_EVERY * net.HASHES_KEPT >= n.catchUp;
-    if (net.DesyncCheck.due(t) && !n.desync && !this.error && recent) {
+    const every = this.ys.kind === 'ysc' ? 1 : net.HASH_EVERY;
+    if (net.DesyncCheck.dueEvery(t, every) && !n.desync && !this.error && recent) {
       const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
       if (typeof r.data === 'number') {
         if (!n.reconnect) n.client.send({ type: 'hash', tick: t, hash: r.data });

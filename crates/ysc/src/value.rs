@@ -203,6 +203,13 @@ impl PartialEq for Value {
 }
 impl Eq for Value {}
 
+pub(crate) fn entry_hash(k: &Value, v: &Value) -> u64 {
+    let mut hh = FxHasher::default();
+    k.hash(&mut hh);
+    v.hash(&mut hh);
+    hh.finish()
+}
+
 impl Hash for Value {
     fn hash<H: Hasher>(&self, h: &mut H) {
         use Value::*;
@@ -242,16 +249,8 @@ impl Hash for Value {
                 }
             }
             Map(m) => {
-                // Order-independent, like Clojure's.
-                let mut acc = 0u64;
-                for (k, v) in m.iter() {
-                    let mut hh = FxHasher::default();
-                    k.hash(&mut hh);
-                    v.hash(&mut hh);
-                    acc = acc.wrapping_add(hh.finish());
-                }
                 h.write_u8(9);
-                h.write_u64(acc)
+                h.write_u64(m.structural_hash())
             }
             Set(s) => {
                 let mut acc = 0u64;
