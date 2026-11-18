@@ -49,6 +49,26 @@ export class Ysc {
     return this.run((i) => i.eval(src));
   }
 
+  /** Compile and run a single named YS file in this instance. */
+  evalFile(file, source) {
+    return this.run((i) => i.eval_file(file, source));
+  }
+
+  /** Inspect top-level definitions, macros, and `init` shape in a YS file. */
+  inspectDefs(source) {
+    return this.run((i) => i.inspect_defs(source));
+  }
+
+  /** Find bound globals referencing any var in `names`. */
+  findVarReferences(names) {
+    return this.run((i) => i.find_var_references(JSON.stringify(names)));
+  }
+
+  /** Unbind the named vars in `main`. */
+  unbindVars(names) {
+    return this.run((i) => i.unbind_vars(JSON.stringify(names)));
+  }
+
   /** Call a function defined in the runtime with JSON arguments. */
   call(name, ...args) {
     return this.run((i) => i.call(name, JSON.stringify(args)));

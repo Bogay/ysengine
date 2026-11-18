@@ -21,7 +21,7 @@ use crate::scenes::{self, Scenes};
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use ysc_host::ysc::value::{to_json as ysc_to_json, Value as YscValue};
@@ -118,6 +118,9 @@ pub struct Game {
     /// Where each game file sits in the source of the last load that
     /// compiled, to name the file and line of an error during a tick.
     source_map: SourceMap,
+    /// Per-file definitions and `init` shape from the last successful load (ysc only).
+    file_defs: HashMap<String, ysc_host::FileDefs>,
+    init_shape: Option<ysc_host::InitShape>,
     pub config: Config,
     /// What config() returned, as it returned it.
     pub raw_config: Value,
@@ -266,6 +269,8 @@ impl Game {
             shaders: Value::Null,
             error: None,
             source_map: SourceMap(Vec::new()),
+            file_defs: HashMap::new(),
+            init_shape: None,
             tick: 0,
             seed,
             saves,
@@ -335,32 +340,50 @@ impl Game {
                 self.error = None;
                 self.good_stamp = self.stamp.clone();
                 self.source_map = map;
-                let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
-                match cfg {
-                    Ok(v) => {
-                        self.config = Config::from_json(&v);
-                        self.config_rate = self.config.tick_rate;
-                        if let Some(r) = self.rate_override {
-                            self.config.tick_rate = r;
+                if self.is_ysc() {
+                    let mut defs = HashMap::new();
+                    let mut init_shape = None;
+                    for (name, text) in &texts {
+                        if let Ok(info) = ysc_host::inspect_defs(text) {
+                            if info.init_shape.is_some() {
+                                init_shape = info.init_shape.clone();
+                            }
+                            defs.insert(name.clone(), info);
                         }
-                        match crate::version::check_engine(v.get("engine")) {
-                            Ok(None) => {}
-                            Ok(Some(warning)) => eprintln!("warning: {warning}"),
-                            Err(e) => self.error = Some(format!("config(): {e}")),
-                        }
-                        self.raw_config = if v.is_object() { v } else { json!({}) };
                     }
-                    Err(e) => self.error = Some(format!("config(): {e}")),
+                    self.file_defs = defs;
+                    self.init_shape = init_shape;
                 }
-                match self.ys.eval("!ys-0\n=>: deref(engine-shaders)\n") {
-                    Ok(v) => self.shaders = v,
-                    Err(e) => self.error = Some(format!("defshader: {e}")),
-                }
-                self.load_font_metrics();
+                self.refresh_config_and_shaders();
             }
             Err(e) => self.error = Some(self.place_error(&e.0, &map, &texts)),
         }
         Ok(())
+    }
+
+    fn refresh_config_and_shaders(&mut self) {
+        let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
+        match cfg {
+            Ok(v) => {
+                self.config = Config::from_json(&v);
+                self.config_rate = self.config.tick_rate;
+                if let Some(r) = self.rate_override {
+                    self.config.tick_rate = r;
+                }
+                match crate::version::check_engine(v.get("engine")) {
+                    Ok(None) => {}
+                    Ok(Some(warning)) => eprintln!("warning: {warning}"),
+                    Err(e) => self.error = Some(format!("config(): {e}")),
+                }
+                self.raw_config = if v.is_object() { v } else { json!({}) };
+            }
+            Err(e) => self.error = Some(format!("config(): {e}")),
+        }
+        match self.ys.eval("!ys-0\n=>: deref(engine-shaders)\n") {
+            Ok(v) => self.shaders = v,
+            Err(e) => self.error = Some(format!("defshader: {e}")),
+        }
+        self.load_font_metrics();
     }
 
     /// Name the file a load error is in. Most errors carry a line number in
@@ -828,12 +851,172 @@ impl Game {
         self.stamp != self.good_stamp
     }
 
+    /// Attempt incremental per-file hot reload on `ysc` while keeping game state.
+    /// Returns `Some(changed)` if handled incrementally (including compile/runtime
+    /// errors in a single file), or `None` if an incompatible change requires a
+    /// full restart.
+    fn try_incremental_reload(
+        &mut self,
+        new_files: &[PathBuf],
+        new_stamp: &[(PathBuf, Option<SystemTime>)],
+    ) -> Option<bool> {
+        if self.stamp.len() != new_stamp.len()
+            || !self
+                .stamp
+                .iter()
+                .zip(new_stamp.iter())
+                .all(|((a, _), (b, _))| a == b)
+            || self.file_defs.is_empty()
+        {
+            return None;
+        }
+        let mut changed = Vec::new();
+        for (i, p) in new_files.iter().enumerate() {
+            if new_stamp[i] != self.stamp[i] {
+                let name = p
+                    .strip_prefix(&self.dir)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let text = match std::fs::read_to_string(p) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.error = Some(format!("reading {}: {e}", p.display()));
+                        self.stamp = new_stamp.to_vec();
+                        return Some(true);
+                    }
+                };
+                changed.push((name, text));
+            }
+        }
+        if changed.is_empty() {
+            return Some(false);
+        }
+
+        // First pass: inspect all changed files for syntax errors, init-shape changes,
+        // or macro changes before mutating the runtime.
+        let mut inspected = Vec::with_capacity(changed.len());
+        for (name, text) in &changed {
+            let info = match ysc_host::inspect_defs(text) {
+                Ok(info) => info,
+                Err(_) => {
+                    let err = match ysc_host::compile_spanned(text, name) {
+                        Err(e) => e,
+                        Ok(_) => "compile error".to_string(),
+                    };
+                    self.error = Some(err);
+                    self.stamp = new_stamp.to_vec();
+                    return Some(true);
+                }
+            };
+            if let Some(ref new_shape) = info.init_shape
+                && self.init_shape.as_ref() != Some(new_shape)
+            {
+                eprintln!("[reload] full restart: init shape changed in {name}");
+                return None;
+            }
+            if info.init_shape.is_none()
+                && self
+                    .file_defs
+                    .get(name)
+                    .is_some_and(|old_defs| old_defs.init_shape.is_some())
+            {
+                eprintln!("[reload] full restart: init removed in {name}");
+                return None;
+            }
+            if self.file_defs.get(name).map(|d| &d.macros) != Some(&info.macros) {
+                eprintln!("[reload] full restart: macro changed in {name}");
+                return None;
+            }
+            inspected.push((name.clone(), text.clone(), info));
+        }
+
+        // Second pass: check removed definitions against live references, evaluate each
+        // changed file in place, and unbind unreferenced removed definitions.
+        for (name, text, info) in inspected {
+            let removed: Vec<String> = self
+                .file_defs
+                .get(&name)
+                .map(|old| {
+                    old.defs
+                        .iter()
+                        .filter(|d| {
+                            !info.defs.contains(*d)
+                                && !self
+                                    .file_defs
+                                    .iter()
+                                    .any(|(other, od)| other != &name && od.defs.contains(*d))
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let ysc = self.ys.as_ysc()?;
+            if !removed.is_empty() {
+                let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
+                let refs = ysc.find_var_references(&removed_refs);
+                if let Some((caller, target)) = refs.first() {
+                    eprintln!("[reload] full restart: removed {target} still referenced by {caller}");
+                    return None;
+                }
+            }
+            if let Err(e) = ysc.eval_file(&name, &text) {
+                self.error = Some(e.0);
+                self.stamp = new_stamp.to_vec();
+                return Some(true);
+            }
+            if !removed.is_empty() {
+                let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
+                ysc.unbind_vars(&removed_refs);
+            }
+            if let Some(shape) = info.init_shape.clone() {
+                self.init_shape = Some(shape);
+            }
+            self.file_defs.insert(name, info);
+        }
+
+        self.error = None;
+        self.refresh_config_and_shaders();
+        self.stamp = new_stamp.to_vec();
+        self.good_stamp = self.stamp.clone();
+        if self.error.is_none()
+            && let Err(e) = self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
+        {
+            self.error = Some(e.0);
+        }
+        Some(true)
+    }
+
     /// Hot reload: if main.ys, a `src/*.ys` or a plugin's file changed (or one was
     /// added or removed), recompile and keep the current state. Returns true
     /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
-        if stamp(&sources(&self.dir)) == self.stamp {
+        let new_files = sources(&self.dir);
+        let new_stamp = stamp(&new_files);
+        if new_stamp == self.stamp {
             return false;
+        }
+        if self.is_ysc() && self.has_state && !self.load_failed() {
+            if let Some(changed) = self.try_incremental_reload(&new_files, &new_stamp) {
+                return changed;
+            }
+            // Incompatible change (init shape, macro, removed referenced def, or file list change):
+            // reset runtime and perform a full restart.
+            self.ys = match Ys::open_runtime(self.ys.runtime()) {
+                Ok(y) => y,
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    return true;
+                }
+            };
+            self.ysc_keys = YscKeyCache::default();
+            self.has_state = false;
+            self.kept.clear();
+            self.last_kept = None;
+            self.state_cache = None;
+            self.file_defs.clear();
+            self.init_shape = None;
         }
         let had_state = self.has_state;
         if let Err(e) = self.load_source() {
@@ -1410,19 +1593,19 @@ mod tests {
         assert_eq!(game.state()["n"], 42);
 
         // A syntax error in a src file names it, with its own line number.
-        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n").unwrap();
+        write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\n# uses the file before it\ndefn multi-more(): multi-base( + 2\n", 1);
         assert!(game.poll_reload());
         let e = game.error.clone().unwrap_or_default();
         assert!(e.starts_with("src/b-more.ys: ") || e.starts_with("src/b-more.ys:3:"), "{e}");
         // Fixed: the state is kept and the new code runs.
-        std::fs::write(dir.join("src/b-more.ys"), "!ys-0\ndefn multi-more(): multi-base() + 3\n").unwrap();
+        write_and_bump_mtime(&dir.join("src/b-more.ys"), "!ys-0\ndefn multi-more(): multi-base() + 3\n", 2);
         assert!(game.poll_reload());
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(game.state()["n"], 42);
         game.update(&json!({"dt": 0.0}));
         assert_eq!(game.state()["n"], 43);
         // A new file is noticed too.
-        std::fs::write(dir.join("src/c-new.ys"), "!ys-0\ndefn multi-new(): 1\n").unwrap();
+        write_and_bump_mtime(&dir.join("src/c-new.ys"), "!ys-0\ndefn multi-new(): 1\n", 3);
         assert!(game.poll_reload());
         assert!(!game.poll_reload());
         let _ = std::fs::remove_dir_all(&dir);
@@ -2308,6 +2491,194 @@ bx-walk =: \(_ != "#")
             game.update(inp);
         }
         assert_eq!(*game.state(), end);
+    }
+
+    fn write_and_bump_mtime(path: &Path, content: &str, secs_ahead: u64) {
+        std::fs::write(path, content).unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        let _ = f.set_modified(SystemTime::now() + Duration::from_secs(secs_ahead));
+    }
+
+    #[test]
+    fn ysc_incremental_reload_keeps_state_and_skips_unchanged_files() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-reload-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("src")).unwrap();
+            std::fs::write(
+                dir.join("src/a-base.ys"),
+                "!ys-0\ndefonce a-evals: atom(0)\na-bump =: swap!(a-evals inc)\n",
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("src/b-more.ys"),
+                "!ys-0\ndefn b-val(): 10\n",
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {n: 0, count: 0}\ndefn update(s in): merge(s {\"n\" b-val() \"count\" (s.count + 1)})\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.eval("!ys-0\n=>: deref(a-evals)\n").unwrap(), json!(1));
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["n"], 10);
+            assert_eq!(game.state()["count"], 1);
+
+            // Edit only src/b-more.ys: state is kept, new b-val() runs, and src/a-base.ys is NOT re-evaluated.
+            write_and_bump_mtime(
+                &dir.join("src/b-more.ys"),
+                "!ys-0\ndefn b-val(): 20\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["count"], 1);
+            assert_eq!(game.eval("!ys-0\n=>: deref(a-evals)\n").unwrap(), json!(1));
+
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 2);
+            assert_eq!(game.state()["n"], 20);
+            assert_eq!(game.state()["count"], 2);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_removed_referenced_fn() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-ref-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("src")).unwrap();
+            std::fs::write(
+                dir.join("src/b-more.ys"),
+                "!ys-0\ndefn helper(): 10\n",
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" helper())\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["n"], 10);
+
+            // Remove helper() while main.ys still references it -> full restart (tick resets to 0, state resets to init).
+            write_and_bump_mtime(
+                &dir.join("src/b-more.ys"),
+                "!ys-0\ndefn other(): 99\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert_eq!(game.tick, 0);
+            assert_eq!(game.state()["n"], 0);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_init_shape_change() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-init-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {x: 1}\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 2);
+            assert_eq!(game.state()["x"], 3);
+
+            // Add a new key `y` to init map -> init shape changed -> full restart (tick == 0, new init state).
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {x: 1, y: 2}\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 0);
+            assert_eq!(game.state(), &json!({"x": 1, "y": 2}));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_init_removed() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {x: 1}\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["x"], 2);
+
+            // Remove init from main.ys -> full restart (error since init is no longer defined).
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert_eq!(game.tick, 0);
+            assert!(game.error.is_some());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_macro_change() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-macro-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefmacro bump [x]: list(symbol(\"add\") x 1)\ndefn init(env):: {x: 0}\ndefn update(s in): assoc(s \"x\" bump(s.x))\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["x"], 1);
+
+            // Change defmacro -> macro changed -> full restart (tick == 0, state reset to init).
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefmacro bump [x]: list(symbol(\"add\") x 10)\ndefn init(env):: {x: 0}\ndefn update(s in): assoc(s \"x\" bump(s.x))\ndefn view(s): vector()\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 0);
+            assert_eq!(game.state()["x"], 0);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 }
 

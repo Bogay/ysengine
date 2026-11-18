@@ -401,13 +401,109 @@ export class Game {
   /** (Re)load main.ys. Keeps the state when there is one: hot reload. */
   load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
 
+  async tryIncrementalReload(files) {
+    if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return null;
+    if (files.length !== this.loadedFiles.size) return null;
+    for (const f of files) {
+      if (!this.loadedFiles.has(f.name)) return null;
+    }
+    const changed = files.filter((f) => this.loadedFiles.get(f.name) !== f.text);
+    if (!changed.length) return { ok: true, changed: false };
+
+    const inspected = [];
+    for (const f of changed) {
+      const r = await this.ys.inspectDefs(f.text);
+      if (r.error) {
+        return { ok: false, error: r.error };
+      }
+      const info = r.data;
+      const prevDefs = this.fileDefs.get(f.name);
+      if (info.initShape != null && JSON.stringify(this.initShape) !== JSON.stringify(info.initShape)) {
+        this.log(`[reload] full restart: init shape changed in ${f.name}`);
+        return null;
+      }
+      if (info.initShape == null && prevDefs?.initShape != null) {
+        this.log(`[reload] full restart: init removed in ${f.name}`);
+        return null;
+      }
+      const oldMacros = prevDefs?.macros ?? {};
+      if (JSON.stringify(oldMacros) !== JSON.stringify(info.macros ?? {})) {
+        this.log(`[reload] full restart: macro changed in ${f.name}`);
+        return null;
+      }
+      inspected.push({ file: f, info });
+    }
+
+    for (const { file, info } of inspected) {
+      const oldDefs = this.fileDefs.get(file.name)?.defs ?? [];
+      const newSet = new Set(info.defs ?? []);
+      const removed = oldDefs.filter((d) => {
+        if (newSet.has(d)) return false;
+        for (const [otherName, otherInfo] of this.fileDefs) {
+          if (otherName !== file.name && (otherInfo.defs ?? []).includes(d)) return false;
+        }
+        return true;
+      });
+      if (removed.length) {
+        const refs = await this.ys.findVarReferences(removed);
+        if (!refs.error && refs.data?.length) {
+          const [caller, target] = refs.data[0];
+          this.log(`[reload] full restart: removed ${target} still referenced by ${caller}`);
+          return null;
+        }
+      }
+      const ev = await this.ys.evalFile(file.name, file.text);
+      if (ev.error) {
+        return { ok: false, error: ev.error };
+      }
+      if (removed.length) {
+        await this.ys.unbindVars(removed);
+      }
+      if (info.initShape != null) this.initShape = info.initShape;
+      this.fileDefs.set(file.name, info);
+      this.loadedFiles.set(file.name, file.text);
+    }
+    return { ok: true, changed: true };
+  }
+
   async loadNow(text, { keepState = true } = {}) {
     this.sourceText = text;
     const files = [...(this.sources ?? []), { name: 'main.ys', text }];
+    const t0 = performance.now();
+
+    if (keepState && this.hasState && !this.loadFailed && this.ys?.kind === 'ysc' && this.loadedFiles) {
+      const inc = await this.tryIncrementalReload(files);
+      if (inc) {
+        this.stats.loadMs = performance.now() - t0;
+        if (!inc.ok) {
+          this.error = inc.error;
+          this.loadFailed = true;
+          this.render();
+          return false;
+        }
+        this.error = this.sceneError ?? null;
+        this.loadFailed = false;
+        this.reported = new Set();
+        return await this.finishLoad({ keepState: true });
+      }
+      // Incompatible change: reset the ysc instance and do a full restart.
+      const FreshYsc = this.ys.constructor;
+      const nextYs = new FreshYsc(this.ys.wasmUrl);
+      nextYs.onLog = this.ys.onLog;
+      nextYs.onStderr = this.ys.onStderr;
+      this.ys.stop('restarting');
+      this.ys = nextYs;
+      this.hasState = false;
+      this.kept = [];
+      this.loadedFiles = null;
+      this.fileDefs = null;
+      this.initShape = null;
+      keepState = false;
+    }
+
     // The prelude loads first, as its own program, through the compiled
     // Clojure cache (web/codecache.js); then the plugins line, the game's
     // files and the driver. The editor's own code is cached too.
-    const t0 = performance.now();
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
     const pre = pluginsLine(files);
@@ -427,6 +523,22 @@ export class Game {
     this.loadFailed = false;
     this.sourceMap = map;   // names the file of an error during a tick
     this.reported = new Set();   // draw problems: report again after an edit
+    if (this.ys?.kind === 'ysc' && this.ys?.inspectDefs) {
+      this.loadedFiles = new Map(files.map((f) => [f.name, f.text]));
+      this.fileDefs = new Map();
+      this.initShape = null;
+      for (const f of files) {
+        const info = await this.ys.inspectDefs(f.text);
+        if (!info.error && info.data) {
+          if (info.data.initShape != null) this.initShape = info.data.initShape;
+          this.fileDefs.set(f.name, info.data);
+        }
+      }
+    }
+    return await this.finishLoad({ keepState });
+  }
+
+  async finishLoad({ keepState }) {
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     const need = cfg.error ? null : checkEngine(cfg.data?.engine);
     if (cfg.error) this.error = `config(): ${cfg.error}`;

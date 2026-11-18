@@ -328,6 +328,18 @@ impl Runtime {
         eval::unbound_names()
     }
 
+    /// Bound globals in `main` (outside `names`) that reference any var in `names`.
+    pub fn find_var_references(&self, names: &[&str]) -> Vec<(String, String)> {
+        let _g = enter(&self.env);
+        eval::find_var_references(names)
+    }
+
+    /// Unbind the named vars in `main`.
+    pub fn unbind_vars(&mut self, names: &[&str]) {
+        let _g = enter(&self.env);
+        eval::unbind_vars(names);
+    }
+
     /// Define (or redefine) a global, as `(def name v)` would.
     pub fn define(&mut self, name: &str, v: Value) {
         let _g = enter(&self.env);
@@ -396,5 +408,41 @@ mod tests {
             rt.load("(f (f 1))").unwrap();
         }
         assert_eq!(rt.env.positions.borrow().len(), n);
+    }
+
+    #[test]
+    fn find_var_references_and_unbind_vars() {
+        let mut rt = Runtime::new();
+        rt.load(
+            "(defn target [x] (+ x 1))
+             (defn direct [x] (target x))
+             (defn higher-order [xs] (map target xs))
+             (def closure-holder (fn [x] (target x)))
+             (defn unrelated [x] (* x 2))",
+        )
+        .unwrap();
+
+        let refs = rt.find_var_references(&["target"]);
+        assert_eq!(
+            refs,
+            vec![
+                ("closure-holder".to_string(), "target".to_string()),
+                ("direct".to_string(), "target".to_string()),
+                ("higher-order".to_string(), "target".to_string()),
+            ]
+        );
+
+        // Redefining callers without `target` clears their references.
+        rt.load(
+            "(defn direct [x] (+ x 2))
+             (defn higher-order [xs] (map inc xs))
+             (def closure-holder (fn [x] x))",
+        )
+        .unwrap();
+        assert!(rt.find_var_references(&["target"]).is_empty());
+
+        assert!(rt.get("target").is_some());
+        rt.unbind_vars(&["target"]);
+        assert!(rt.get("target").is_none());
     }
 }

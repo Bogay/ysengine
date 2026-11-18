@@ -46,6 +46,58 @@ impl YsInstance {
         answer(self.inner.eval(src))
     }
 
+    /// Compile and run a single named YS file.
+    pub fn eval_file(&mut self, file: &str, src: &str) -> String {
+        answer(self.inner.eval_file(file, src))
+    }
+
+    /// Inspect top-level definitions, macros, and `init` shape in a YS file.
+    pub fn inspect_defs(&self, src: &str) -> String {
+        answer(ysc_host::inspect_defs(src).map(|info| {
+            let defs: Vec<String> = info.defs.into_iter().collect();
+            let init_shape = info.init_shape.map(|s| match s {
+                ysc_host::InitShape::MapKeys(keys) => {
+                    json!({ "keys": keys.into_iter().collect::<Vec<_>>() })
+                }
+                ysc_host::InitShape::Body(b) => json!({ "body": b }),
+            });
+            json!({
+                "defs": defs,
+                "macros": info.macros,
+                "initShape": init_shape,
+            })
+        }))
+    }
+
+    /// Find bound globals referencing any var in `names_json`.
+    pub fn find_var_references(&self, names_json: &str) -> String {
+        answer(match serde_json::from_str::<Vec<String>>(names_json) {
+            Ok(names) => {
+                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                let found: Vec<[String; 2]> = self
+                    .inner
+                    .find_var_references(&refs)
+                    .into_iter()
+                    .map(|(caller, target)| [caller, target])
+                    .collect();
+                Ok(json!(found))
+            }
+            Err(e) => Err(format!("bad names: {e}")),
+        })
+    }
+
+    /// Unbind the named vars in `main`.
+    pub fn unbind_vars(&mut self, names_json: &str) -> String {
+        answer(match serde_json::from_str::<Vec<String>>(names_json) {
+            Ok(names) => {
+                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                self.inner.unbind_vars(&refs);
+                Ok(Value::Null)
+            }
+            Err(e) => Err(format!("bad names: {e}")),
+        })
+    }
+
     /// Call a global function; `args` is a JSON array.
     pub fn call(&mut self, name: &str, args: &str) -> String {
         answer(match serde_json::from_str::<Vec<Value>>(args) {

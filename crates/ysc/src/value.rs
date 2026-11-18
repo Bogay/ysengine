@@ -25,12 +25,12 @@ impl Hasher for FxHasher {
         self.0
     }
     fn write(&mut self, bytes: &[u8]) {
-        let mut chunks = bytes.chunks_exact(8);
-        for c in &mut chunks {
-            self.write_u64(u64::from_le_bytes(c.try_into().unwrap()));
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for &c in chunks {
+            self.write_u64(u64::from_le_bytes(c));
         }
         let mut last = 0u64;
-        for (i, b) in chunks.remainder().iter().enumerate() {
+        for (i, b) in rem.iter().enumerate() {
             last |= (*b as u64) << (8 * i);
         }
         self.write_u64(last ^ bytes.len() as u64);
