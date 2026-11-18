@@ -127,3 +127,29 @@ fn rejects_what_glojure_rejects() {
         assert_eq!(compiled(src), want, "{src}");
     }
 }
+
+#[test]
+fn compile_blocks_mapped_preserves_code_and_records_spans() {
+    let src = "!ys-0\ndefn step(x):\n  x + 1\n=>: step(2)\n";
+    let plain = compile_blocks(src).unwrap();
+    let mapped = ys_front::compile_blocks_mapped(src).unwrap();
+    assert_eq!(mapped.len(), plain.len());
+    assert_eq!(mapped[0].code, plain[0].code);
+    assert_eq!(mapped[0].line, plain[0].line);
+    // `x + 1` is on 0-based line 2, column 2.
+    assert!(
+        mapped[0].spans.iter().any(|(_, sp)| sp.start.line == 2 && sp.start.column == 2),
+        "{:?}",
+        mapped[0].spans
+    );
+}
+
+#[test]
+fn later_stage_errors_carry_marks() {
+    let e = compile("!ys-0\nfoo: bar(\n").unwrap_err();
+    assert_eq!(e.stage, Stage::Build);
+    assert!(e.mark.is_some(), "{e:?}");
+    let e = compile("!ys-0\nh::pick =: 1\n").unwrap_err();
+    assert_eq!(e.stage, Stage::Print);
+    assert_eq!(e.mark.map(|m| m.line), Some(1), "{e:?}");
+}

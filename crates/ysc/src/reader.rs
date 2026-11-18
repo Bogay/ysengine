@@ -374,18 +374,27 @@ pub fn read_all(src: &str) -> R<Vec<Value>> {
     Ok(read_all_with_positions(src, 0)?.0)
 }
 
-/// Every form, and where each list in them was read (file is the caller's
-/// file number, kept in the positions).
-pub fn read_all_with_positions(src: &str, file: u32) -> R<(Vec<Value>, Positions)> {
+/// `(list_items_ptr, clj_byte_offset)` pairs recorded while reading Clojure text.
+pub type ListOffsets = Vec<(usize, usize)>;
+
+/// Every form and the sorted `(list_ptr, byte_offset)` pairs for every `(` / `#(`.
+pub fn read_all_with_offsets(src: &str) -> R<(Vec<Value>, ListOffsets)> {
     let mut r = Reader::new(src);
     let mut out = Vec::new();
     while let Some(v) = r.read()? {
         out.push(v);
     }
-    // Byte offsets to lines and columns in one pass over the text (YS's
-    // Clojure can be one very long line).
     let mut lists = std::mem::take(&mut r.lists);
     lists.sort_by_key(|(_, at)| *at);
+    Ok((out, lists))
+}
+
+/// Every form, and where each list in them was read (file is the caller's
+/// file number, kept in the positions).
+pub fn read_all_with_positions(src: &str, file: u32) -> R<(Vec<Value>, Positions)> {
+    let (out, lists) = read_all_with_offsets(src)?;
+    // Byte offsets to lines and columns in one pass over the text (YS's
+    // Clojure can be one very long line).
     let mut pos = Positions::with_capacity(lists.len());
     let bytes = src.as_bytes();
     let (mut i, mut line, mut col) = (0usize, 1u32, 1u32);

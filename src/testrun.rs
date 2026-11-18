@@ -68,14 +68,24 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
             Err(e) => {
                 // Runtime errors carry a stack of generated-source positions
                 // that do not help here; keep the message itself.
-                let msg = e.0.split("\n\nGLJ Stack").next().unwrap_or(&e.0);
-                let msg = fix_lines(msg.trim_end(), offset);
-                let msg = msg.trim_start_matches("main.ys: ");
+                let msg = e.0.split("\n\nGLJ Stack").next().unwrap_or(&e.0).trim_end();
+                let normalized = msg.replace("ys-eval:", "ys:");
+                let test_map = crate::game::SourceMap(vec![(
+                    name.clone(),
+                    offset,
+                    body.lines().count() as i64 + 1,
+                    0,
+                )]);
+                let msg = if normalized.starts_with("ys:") || normalized.contains(" (ys:") {
+                    test_map.fix(&normalized)
+                } else {
+                    fix_lines(msg, offset).trim_start_matches("main.ys: ").to_string()
+                };
                 if msg.starts_with("Cannot encode") {
                     // The last value was a definition or a function, not check(...).
                     vec![format!("{msg} (does the file end with =>: check(...)?)")]
                 } else {
-                    vec![msg.to_string()]
+                    vec![msg]
                 }
             }
         },
@@ -183,7 +193,7 @@ mod tests {
         assert_eq!(a.failures, vec!["one -- got 1, want 2".to_string()]);
         let b = run_file(&tmp, &tmp.join("tests/b.ys")).unwrap();
         assert_eq!(b.failures.len(), 1);
-        assert!(b.failures[0].contains("L4"), "{:?}", b.failures);
+        assert!(b.failures[0].contains("L4") || b.failures[0].contains(":4:"), "{:?}", b.failures);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

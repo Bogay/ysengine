@@ -2167,26 +2167,76 @@ function joinSources(first, files) {
   return { body, map };
 }
 
-// Turn each call site's "(L<n>)" in a ysc error into "(file L<m>)", and drop
-// those outside the game's files (prelude, driver): SourceMap::fix_sites.
+function mapSourceLine(n, map) {
+  const f = (map ?? []).find((m) => n >= m.start && n < m.start + m.len);
+  return f ? { name: f.name, line: n - f.start + 1 + f.header } : null;
+}
+
+function fixSpanned(msg, map) {
+  let hadYs = false;
+  let snippetWidth = null;
+  const out = String(msg).split('\n').map((line) => {
+    if (line.startsWith('  ') && line.includes(' (ys:')) {
+      snippetWidth = null;
+      return line.replace(/ \(ys:(\d+)(?::(\d+))?\)/g, (_, d, c) => {
+        const m = mapSourceLine(Number(d), map);
+        if (!m) return '';
+        return c ? ` (${m.name}:${m.line}:${c})` : ` (${m.name}:${m.line})`;
+      });
+    }
+    const snip = line.match(/^  (\d+) \| (.*)$/);
+    if (snip) {
+      const m = mapSourceLine(Number(snip[1]), map);
+      if (m) {
+        const mStr = String(m.line);
+        snippetWidth = [snip[1].length, mStr.length];
+        return `  ${mStr} | ${snip[2]}`;
+      }
+    } else if (snippetWidth) {
+      const [oldW, newW] = snippetWidth;
+      snippetWidth = null;
+      const prefix = `  ${' '.repeat(oldW)} | `;
+      if (line.startsWith(prefix)) {
+        return `  ${' '.repeat(newW)} | ${line.slice(prefix.length)}`;
+      }
+    } else {
+      snippetWidth = null;
+    }
+    const hdr = line.match(/^ys:(\d+)(.*)$/);
+    if (hdr) {
+      const m = mapSourceLine(Number(hdr[1]), map);
+      if (m) {
+        hadYs = true;
+        return `${m.name}:${m.line}${hdr[2]}`;
+      }
+    }
+    return line;
+  });
+  return { text: out.join('\n'), hadYs };
+}
+
+// Turn each call site's "(L<n>)" or "(ys:<n>:<col>)" in a ysc error into
+// "(file L<m>)" or "(file:<m>:<col>)", and drop those outside the game's files
+// (prelude, driver): SourceMap::fix_sites.
 export function fixSites(msg, map) {
-  return String(msg).replace(/ \(L(\d+)\)/g, (_, d) => {
-    const n = Number(d);
-    const f = (map ?? []).find((m) => n >= m.start && n < m.start + m.len);
-    return f ? ` (${f.name} L${n - f.start + 1 + f.header})` : '';
+  const { text } = fixSpanned(msg, map);
+  return text.replace(/ \(L(\d+)\)/g, (_, d) => {
+    const m = mapSourceLine(Number(d), map);
+    return m ? ` (${m.name} L${m.line})` : '';
   });
 }
 
-// Turn "L<n>" positions in YAML errors into the line numbers of the game
-// file they fall in, named after the first one (SourceMap::fix in game.rs).
+// Turn "L<n>" or "ys:<n>:<col>" positions in errors into the line numbers of
+// the game file they fall in, named after the first one (SourceMap::fix in game.rs).
 function fixLines(msg, map) {
+  const { text, hadYs } = fixSpanned(msg, map);
+  if (hadYs) return text;
   let file = null;
-  const out = msg.replace(/L(\d+)/g, (_, d) => {
-    const n = Number(d);
-    const f = map.find((m) => n >= m.start && n < m.start + m.len);
-    if (!f) return `L${d}`;
-    file ??= f.name;
-    return `L${n - f.start + 1 + f.header}`;
+  const out = text.replace(/L(\d+)/g, (_, d) => {
+    const m = mapSourceLine(Number(d), map);
+    if (!m) return `L${d}`;
+    file ??= m.name;
+    return `L${m.line}`;
   });
   return `${file ?? 'main.ys'}: ${out}`;
 }

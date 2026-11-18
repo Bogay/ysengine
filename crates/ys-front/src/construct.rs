@@ -98,6 +98,7 @@ fn validate_operator_pair(lhs: &V, rhs: &V) -> R<()> {
 }
 
 fn construct_call(key: V, val: V) -> V {
+    let span = key.span().or_else(|| val.span());
     let (key, val) = match yes_pair(&key) {
         Some((k, op)) => (V::L(vec![form::operator(&op).unwrap_or(op), k]), val),
         None => (key, val),
@@ -110,10 +111,11 @@ fn construct_call(key: V, val: V) -> V {
     }
     let mut flat = flatten(key);
     flat.extend(flatten(val));
-    lst(expand_splats(flat))
+    lst(expand_splats(flat)).with_span(span)
 }
 
 fn construct_tag_call(node: V, tag: &str) -> V {
+    let span = node.span();
     let tag = tag.strip_prefix(':').unwrap_or(tag);
     let mut tags: Vec<&str> = tag.split(':').collect();
     while tags.len() > 1 && tags.last() == Some(&"") {
@@ -122,11 +124,11 @@ fn construct_tag_call(node: V, tag: &str) -> V {
     let mut node = node;
     for t in tags {
         node = if let Some(t) = t.strip_suffix('*') {
-            lst(vec![sym("apply"), sym(t), node])
+            lst(vec![sym("apply"), sym(t), node]).with_span(span)
         } else if let V::L(items) = &node {
-            lst(vec![sym(t), items.first().cloned().unwrap_or_default()])
+            lst(vec![sym(t), items.first().cloned().unwrap_or_default()]).with_span(span)
         } else {
-            lst(vec![sym(t), node])
+            lst(vec![sym(t), node]).with_span(span)
         };
     }
     node
@@ -136,12 +138,13 @@ fn binding_rhs(rhs: &V, ctx: &Ctx) -> R<V> {
     if rhs.xmap().is_none() {
         return Ok(rhs.clone());
     }
+    let span = rhs.span();
     let tag = rhs.tag().map(String::from);
     let mut forms = construct_xmap(rhs, ctx)?;
     if let Some(t) = tag {
         forms = vec![construct_tag_call(V::L(forms), &t)];
     }
-    Ok(lst(forms.first().and_then(|f| f.lst()).cloned().unwrap_or_default()))
+    Ok(lst(forms.first().and_then(|f| f.lst()).cloned().unwrap_or_default()).with_span(span))
 }
 
 fn assignment_result(target: &Target, value: V, operator: Option<&V>, condition: Option<&V>) -> (V, V) {
@@ -214,6 +217,7 @@ struct Ctx {
 }
 
 fn apply_let_bindings(lets: &[(V, V)], rest: &[(V, V)], ctx: &Ctx) -> R<Vec<(V, V)>> {
+    let span = lets.first().and_then(|(l, r)| l.span().or_else(|| r.span()));
     let mut bindings = Vec::new();
     for (lhs, rhs) in lets {
         match assign_of(lhs) {
@@ -227,7 +231,7 @@ fn apply_let_bindings(lets: &[(V, V)], rest: &[(V, V)], ctx: &Ctx) -> R<Vec<(V, 
     let flat: Vec<V> = rest.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect();
     let mut body = vec![vect(bindings)];
     body.extend(construct_xmap(&K::XMap(flat).v(), ctx)?);
-    Ok(vec![(sym("let"), V::L(body))])
+    Ok(vec![(sym("let").with_span(span), V::L(body))])
 }
 
 fn construct_side(side: &V, ctx: &Ctx) -> R<V> {
@@ -237,7 +241,7 @@ fn construct_side(side: &V, ctx: &Ctx) -> R<V> {
     }
 }
 
-fn construct_top_assignment(a: &form::Assign, rhs: &V, ctx: &Ctx) -> R<V> {
+fn construct_top_assignment(a: &form::Assign, rhs: &V, span: Option<crate::Span>, ctx: &Ctx) -> R<V> {
     let bindings = assignment_bindings(a, rhs, ctx)?;
     let mut roots: Vec<V> = Vec::new();
     for t in &a.targets {
@@ -251,7 +255,7 @@ fn construct_top_assignment(a: &form::Assign, rhs: &V, ctx: &Ctx) -> R<V> {
     }
     let mut f = vec![sym("let"), vect(bindings)];
     f.extend(roots.into_iter().map(|r| lst(vec![sym("def"), r.clone(), r])));
-    construct_node(&lst(f), ctx)
+    construct_node(&lst(f).with_span(span), ctx)
 }
 
 fn construct_xmap(node: &V, ctx: &Ctx) -> R<Vec<V>> {
@@ -270,7 +274,8 @@ fn construct_xmap(node: &V, ctx: &Ctx) -> R<Vec<V>> {
         validate_operator_pair(&lhs, &rhs)?;
         if let Some(a) = assign_of(&lhs) {
             let a = a.clone();
-            new.push(construct_top_assignment(&a, &rhs, ctx)?);
+            let span = lhs.span().or_else(|| rhs.span());
+            new.push(construct_top_assignment(&a, &rhs, span, ctx)?);
             continue;
         }
         let mut lhs = lhs;
@@ -485,6 +490,7 @@ fn construct_node(node: &V, ctx: &Ctx) -> R<V> {
         V::L(_) => return Err(crate::transform::VECTOR_NOT_MAP.into()),
         V::N(n) => n,
     };
+    let span = n.span;
     let mut plain = (**n).clone();
     let anchor = plain.anchor.take();
     let tag = plain.tag.take();
@@ -518,22 +524,23 @@ fn construct_node(node: &V, ctx: &Ctx) -> R<V> {
         K::Ali(a) => lst(vec![sym("_**"), form::qts(a.clone())]),
         K::Splat(x) => K::Splat(construct_node(x, &ctx)?).v(),
         _ => V::N(Rc::new(plain)),
-    };
+    }
+    .with_span(span);
     let built = match anchor {
         Some(a) => {
             let inner = match built {
                 V::L(v) => v.into_iter().next().unwrap_or_default(),
                 b => b,
             };
-            lst(vec![sym("_&"), qts_or_str(&a), inner])
+            lst(vec![sym("_&"), qts_or_str(&a), inner]).with_span(span)
         }
         None => built,
     };
     let built = match tag {
-        Some(t) => construct_tag_call(built, &t),
+        Some(t) => construct_tag_call(built.with_span(span), &t),
         None => built,
     };
-    Ok(interop_call(built))
+    Ok(interop_call(built).with_span(span))
 }
 
 fn interop_call(node: V) -> V {

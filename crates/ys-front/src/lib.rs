@@ -32,7 +32,7 @@ mod transform;
 pub mod yaml;
 
 pub use ast::{Kind, Node};
-pub use compile::{Block, compile, compile_blocks};
+pub use compile::{Block, MappedBlock, compile, compile_blocks, compile_blocks_mapped};
 pub use compose::{CKind, CNode, Composed, Cond, Ctx, Mode, compose};
 pub use events::{Event, EventKind, Style, documents, parse};
 pub use resolve::resolve;

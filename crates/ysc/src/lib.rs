@@ -70,6 +70,15 @@ pub struct Error {
     pub more: usize,
 }
 
+/// Maps a Clojure byte offset to a source `(file, line, col)` (1-based).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpanEntry {
+    pub clj_offset: u32,
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
+}
+
 impl Error {
     fn plain(message: impl Into<String>) -> Error {
         Error {
@@ -170,6 +179,29 @@ impl Runtime {
         self.load_inner(name, clj, Some(lines))
     }
 
+    /// [`Runtime::load`], mapping Clojure byte offsets to YS `(file, line, col)` via `spans`.
+    pub fn load_spanned(&mut self, name: &str, clj: &str, spans: &[SpanEntry]) -> Result<Value, Error> {
+        let _g = enter(&self.env);
+        if spans.is_empty() {
+            let file = self.file_id(name);
+            let (forms, positions) = reader::read_all_with_positions(clj, file)
+                .map_err(|e| Error::plain(format!("{name}:{e}")))?;
+            return self.eval_forms(&forms, positions);
+        }
+        let (forms, lists) =
+            reader::read_all_with_offsets(clj).map_err(|e| Error::plain(format!("{name}:{e}")))?;
+        let mut positions = reader::Positions::with_capacity(lists.len());
+        for (id, at) in lists {
+            let entry = match spans.binary_search_by_key(&(at as u32), |s| s.clj_offset) {
+                Ok(i) => &spans[i],
+                Err(i) => &spans[i.saturating_sub(1)],
+            };
+            let fid = self.file_id(&entry.file);
+            positions.insert(id, (fid, entry.line, entry.col));
+        }
+        self.eval_forms(&forms, positions)
+    }
+
     fn load_inner(
         &mut self,
         name: &str,
@@ -187,9 +219,13 @@ impl Runtime {
                 }
             }
         }
+        self.eval_forms(&forms, positions)
+    }
+
+    fn eval_forms(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
         self.compiler.set_positions(positions);
         let mut last = Value::Nil;
-        for f in &forms {
+        for f in forms {
             self.forms += 1;
             match self.compiler.eval_top(f) {
                 Err(e) => {

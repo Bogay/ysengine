@@ -27,6 +27,7 @@ fn flt(v: &Value) -> R<f64> {
     match v {
         Value::Int(i) => Ok(*i as f64),
         Value::Float(f) => Ok(*f),
+        Value::Nil => err("expected a number, got nil"),
         other => err(format!(
             "expected a number, got {} ({})",
             other.type_name(),
@@ -289,7 +290,7 @@ pub fn assoc_mut(m: &mut Value, k: Value, v: Value) -> R<()> {
             }
             Ok(())
         }
-        other => err(format!("can't assoc on a {}", other.type_name())),
+        other => err(format!("expected a map or vector, got {}", other.type_name())),
     }
 }
 
@@ -1498,7 +1499,7 @@ pub fn install() {
                         mm.insert(k.clone(), v.clone());
                     }
                 }
-                _ => return err("merge takes maps"),
+                other => return err(format!("expected a map, got {}", other.type_name())),
             }
         }
         Ok(out)

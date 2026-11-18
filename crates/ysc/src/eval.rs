@@ -133,7 +133,7 @@ pub enum Expr {
     Local(u32),
     MoveLocal(u32),
     Up(u32),
-    Global(Rc<Var>),
+    Global(Rc<Var>, u32),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Do(Vec<Expr>),
     Let(Vec<(u32, Expr)>, Box<Expr>),
@@ -413,8 +413,9 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
             let f = v.value.borrow().clone();
             call(&f, args)
         }
+        Value::Nil => err("can't call nil (expected a function)"),
         other => err(format!(
-            "can't call a {} ({})",
+            "can't call a {} ({}) — expected a function",
             other.type_name(),
             crate::value::pr_str(other)
         )),
@@ -517,7 +518,7 @@ fn nesting(e: &Expr) -> u32 {
         | Expr::Local(_)
         | Expr::MoveLocal(_)
         | Expr::Up(_)
-        | Expr::Global(_)
+        | Expr::Global(_, _)
         | Expr::MakeFn(..) => 0,
         Expr::If(c, t, f) => nesting(c).max(nesting(t)).max(nesting(f)),
         Expr::Do(es) | Expr::VecLit(es) | Expr::SetLit(es) => max(&mut es.iter()),
@@ -712,9 +713,13 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
         Expr::Local(i) => Ok(frame[*i as usize].clone()),
         Expr::MoveLocal(i) => Ok(std::mem::replace(&mut frame[*i as usize], Value::Nil)),
         Expr::Up(i) => Ok(up[*i as usize].clone()),
-        Expr::Global(v) => {
+        Expr::Global(v, pos) => {
             if !v.bound.get() {
-                return err(format!("Unable to resolve symbol: {}", v.name));
+                return Err(Flow::throw(ex_info(
+                    &format!("unknown symbol: {}", v.name),
+                    Value::Nil,
+                ))
+                .at(*pos, &v.name));
             }
             Ok(v.value.borrow().clone())
         }
@@ -776,7 +781,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }
             if !v.bound.get() {
                 return Err(Flow::throw(ex_info(
-                    &format!("Unable to resolve symbol: {}", v.name),
+                    &format!("unknown symbol: {}", v.name),
                     Value::Nil,
                 ))
                 .at(*pos, &v.name));
@@ -1086,10 +1091,10 @@ impl Compiler {
                                 "interop", no_interop,
                             )))));
                         }
-                        return Ok(Expr::Global(resolve_var(canon)));
+                        return Ok(Expr::Global(resolve_var(canon), self.pos_index()));
                     }
                 }
-                Ok(Expr::Global(resolve_var(name)))
+                Ok(Expr::Global(resolve_var(name), self.pos_index()))
             }
             Value::List(lst) if !lst.as_slice().is_empty() => {
                 let saved = self.cur;
@@ -1440,7 +1445,7 @@ pub fn list_of(v: &Value) -> Option<&List> {
 /// `reduce` or `loop`) see `Rc::strong_count == 1` and mutate in place.
 fn mark_moves(e: &mut Expr, used_after: &mut u128, protected_up_to: u32) {
     match e {
-        Expr::Const(_) | Expr::Up(_) | Expr::Global(_) | Expr::MoveLocal(_) => {}
+        Expr::Const(_) | Expr::Up(_) | Expr::Global(_, _) | Expr::MoveLocal(_) => {}
         Expr::Local(i) => {
             let slot = *i;
             if slot < 128 {
