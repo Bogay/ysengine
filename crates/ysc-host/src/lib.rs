@@ -368,9 +368,14 @@ fn extract_init_shape(form: &ysc::value::Value, head: &str) -> InitShape {
                 {
                     let args = &items[1..];
                     if args.len().is_multiple_of(2)
-                        && args.chunks_exact(2).all(|kv| is_static_map_key(&kv[0]))
+                        && args.as_chunks::<2>().0.iter().all(|kv| is_static_map_key(&kv[0]))
                     {
-                        let keys = args.chunks_exact(2).map(|kv| canon_form(&kv[0])).collect();
+                        let keys = args
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|kv| canon_form(&kv[0]))
+                            .collect();
                         return InitShape::MapKeys(keys);
                     }
                 }

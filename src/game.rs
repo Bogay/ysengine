@@ -915,6 +915,15 @@ impl Game {
                 eprintln!("[reload] full restart: init shape changed in {name}");
                 return None;
             }
+            if info.init_shape.is_none()
+                && self
+                    .file_defs
+                    .get(name)
+                    .is_some_and(|old_defs| old_defs.init_shape.is_some())
+            {
+                eprintln!("[reload] full restart: init removed in {name}");
+                return None;
+            }
             if self.file_defs.get(name).map(|d| &d.macros) != Some(&info.macros) {
                 eprintln!("[reload] full restart: macro changed in {name}");
                 return None;
@@ -2605,6 +2614,69 @@ bx-walk =: \(_ != "#")
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.tick, 0);
             assert_eq!(game.state(), &json!({"x": 1, "y": 2}));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_init_removed() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn init(env):: {x: 1}\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["x"], 2);
+
+            // Remove init from main.ys -> full restart (error since init is no longer defined).
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert_eq!(game.tick, 0);
+            assert!(game.error.is_some());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn ysc_reload_falls_back_to_full_restart_on_macro_change() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-inc-macro-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefmacro bump [x]: list(symbol(\"add\") x 1)\ndefn init(env):: {x: 0}\ndefn update(s in): assoc(s \"x\" bump(s.x))\ndefn view(s): vector()\n",
+            )
+            .unwrap();
+
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["x"], 1);
+
+            // Change defmacro -> macro changed -> full restart (tick == 0, state reset to init).
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefmacro bump [x]: list(symbol(\"add\") x 10)\ndefn init(env):: {x: 0}\ndefn update(s in): assoc(s \"x\" bump(s.x))\ndefn view(s): vector()\n",
+                2,
+            );
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 0);
+            assert_eq!(game.state()["x"], 0);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

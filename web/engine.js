@@ -417,11 +417,16 @@ export class Game {
         return { ok: false, error: r.error };
       }
       const info = r.data;
+      const prevDefs = this.fileDefs.get(f.name);
       if (info.initShape != null && JSON.stringify(this.initShape) !== JSON.stringify(info.initShape)) {
         this.log(`[reload] full restart: init shape changed in ${f.name}`);
         return null;
       }
-      const oldMacros = this.fileDefs.get(f.name)?.macros ?? {};
+      if (info.initShape == null && prevDefs?.initShape != null) {
+        this.log(`[reload] full restart: init removed in ${f.name}`);
+        return null;
+      }
+      const oldMacros = prevDefs?.macros ?? {};
       if (JSON.stringify(oldMacros) !== JSON.stringify(info.macros ?? {})) {
         this.log(`[reload] full restart: macro changed in ${f.name}`);
         return null;
