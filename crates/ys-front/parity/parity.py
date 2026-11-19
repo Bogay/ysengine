@@ -5,9 +5,9 @@ Both sides print every document's composed tree and resolved AST in the same
 canonical text (see crates/ys-front/src/canon.rs and oracle.clj here), and
 the texts must be equal, YAML syntax error messages included.
 
-  scripts/ys-front/parity.py                  # every .ys file in the repo
-  scripts/ys-front/parity.py FILE...          # just these
-  scripts/ys-front/parity.py --upstream DIR   # also YAMLScript 0.3.7's test
+  crates/ys-front/parity/parity.py                  # every .ys file in the repo
+  crates/ys-front/parity/parity.py FILE...          # just these
+  crates/ys-front/parity/parity.py --upstream DIR   # also YAMLScript 0.3.7's test
                                               # inputs (core/test/*.yaml) and
                                               # its .ys files, from a checkout
   ... --golden crates/ys-front/tests/upstream.json
@@ -20,7 +20,7 @@ Needs ./lib/libys.so.0.3.7 (scripts/get-libys.sh).
 """
 import argparse, ctypes, re, glob, json, os, subprocess, sys
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

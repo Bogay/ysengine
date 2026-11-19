@@ -32,7 +32,7 @@ scripts/check.sh --full    # also every game and the editor, clippy, browser e2e
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
   again. Never skip, delete or weaken a test to get green.
-- The browser e2e step needs `scripts/get-ys-wasm.sh` first; it is reported as `skip`
+- The browser e2e step needs `scripts/get-libys.sh --wasm` first; it is reported as `skip`
   without it. Run that script when the change touches `web/`.
 - When the change is on a hot path (`src/game.rs`, `src/driver.ys`, `src/draw.rs`,
   `src/prelude/`, `web/engine.js`), also run `scripts/perf.sh` and report any slowdown.

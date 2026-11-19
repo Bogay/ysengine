@@ -1,5 +1,5 @@
 // Loads the engine's own wgpu renderer (web/render, built to web/render/pkg
-// by scripts/build-web-render.sh), so the page draws exactly what the
+// by scripts/build-web.sh render), so the page draws exactly what the
 // desktop engine draws, shaders included. It runs on WebGPU where the
 // browser has it and on WebGL2 otherwise. Without a build, or when neither
 // works, the page keeps its Canvas 2D renderer (no shaders).

@@ -35,6 +35,10 @@ On Linux you need the usual desktop libraries (X11 or Wayland, `libxkbcommon-x11
 Vulkan or GL driver, and the ALSA headers for audio (`libasound2-dev`). To build
 without audio, use `cargo build --no-default-features`.
 
+The repo's development commands are in the [`justfile`](justfile): run `just` to list them
+(`just run pong`, `just check`, `just web`, `just perf`, ...). Each recipe is a one-line call
+to cargo or a script in `scripts/`, so they also work without [just](https://github.com/casey/just).
+
 ## Commands
 
 | Command | What it does |
@@ -106,9 +110,9 @@ and host the game on Cloudflare Pages.
 scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 ```
 
-`scripts/build-web.sh` fetches ys.wasm (`scripts/get-ys-wasm.sh`; a 9 MB download for
+`scripts/build-web.sh` fetches ys.wasm (`scripts/get-libys.sh --wasm`; a 9 MB download for
 players too) and builds the wgpu renderer and the physics to wasm
-(`scripts/build-web-render.sh`, `scripts/build-web-physics.sh`), installing the wasm32
+(`scripts/build-web.sh render`, `scripts/build-web.sh physics`), installing the wasm32
 target and the matching `wasm-bindgen-cli` when they are missing. The first run takes a
 few minutes; later runs only rebuild what changed.
 
@@ -720,7 +724,7 @@ defn view(s):
   time travel restores the world with the state.
 - The [physics](docs/prelude/physics.md) prelude module has the helpers and every option.
   `games/tumble` (2D) and `games/dominoes` (3D) use them.
-- In the browser the same Rust code runs as wasm: build it with `scripts/build-web-physics.sh`.
+- In the browser the same Rust code runs as wasm: build it with `scripts/build-web.sh physics`.
 
 ### Prelude helpers
 
@@ -852,7 +856,7 @@ GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`
 Third-party code keeps its own license:
 
 - `libys` and `ys.wasm` (YAMLScript) are MIT. They are downloaded by `scripts/get-libys.sh` and
-  `scripts/get-ys-wasm.sh`, not committed.
+  `scripts/get-libys.sh --wasm`, not committed.
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is

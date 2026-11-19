@@ -4,8 +4,8 @@
 //! (`core/test/*.yaml` and its `.ys` files) and a few hundred mutants of them,
 //! each with what libys 0.3.7's `yamlscript.compiler/compile` returns for it
 //! (or `ERROR message`). Regenerate it with
-//! `scripts/ys-front/parity.py --compile --upstream DIR --fuzz 400 --seed 3 --golden crates/ys-front/tests/compile.json`.
-//! `scripts/ys-front/parity.py --compile` compares every repo file with libys.
+//! `crates/ys-front/parity/parity.py --compile --upstream DIR --fuzz 400 --seed 3 --golden crates/ys-front/tests/compile.json`.
+//! `crates/ys-front/parity/parity.py --compile` compares every repo file with libys.
 
 use std::path::{Path, PathBuf};
 

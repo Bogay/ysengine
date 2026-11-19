@@ -1,5 +1,5 @@
 // The engine's own YS runtime in the browser: ys-front + ysc compiled to wasm
-// (web/ysc, built by scripts/build-web-ysc.sh into web/ysc/pkg). It stands in
+// (web/ysc, built by scripts/build-web.sh ysc into web/ysc/pkg). It stands in
 // for the ys.wasm worker (web/ys.js) with the same interface: eval(source)
 // and call(name, ...args) resolve to {data} or {error}.
 //
@@ -16,7 +16,7 @@ function loadModule(wasmUrl, onProgress) {
     modules.set(wasmUrl, (async () => {
       const m = await import(new URL('gay_ysc_web.js', PKG).href);
       const res = await fetch(wasmUrl);
-      if (!res.ok) throw new Error(`loading ${wasmUrl}: HTTP ${res.status} (run scripts/build-web-ysc.sh)`);
+      if (!res.ok) throw new Error(`loading ${wasmUrl}: HTTP ${res.status} (run scripts/build-web.sh ysc)`);
       const bytes = await res.arrayBuffer();
       onProgress?.(bytes.byteLength, bytes.byteLength);
       await m.default({ module_or_path: bytes });

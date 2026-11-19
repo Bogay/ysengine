@@ -1,5 +1,5 @@
 //! Print the canonical text of every stage for YS files, one block per file:
-//! `cargo run --example canon -- FILE...` (see scripts/ys-front/parity.py).
+//! `cargo run --example canon -- FILE...` (see crates/ys-front/parity/parity.py).
 
 use ys_front::canon;
 

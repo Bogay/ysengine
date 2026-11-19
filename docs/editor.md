@@ -36,8 +36,8 @@ one worker, the game in a second (see [host](prelude/host.md)). Under
 `serve.py`, Save writes the game's scene files through its `/fs/` endpoints.
 On a static host (`web/build-artifact.sh` puts `edit.html` in the bundle) the
 saves stay in the tab, and **Download saved files** keeps them. Games that use
-physics need `scripts/build-web-physics.sh`, and 3D games and shaders need the
-wgpu renderer (`scripts/build-web-render.sh`), as they do on the other pages.
+physics need `scripts/build-web.sh physics`, and 3D games and shaders need the
+wgpu renderer (`scripts/build-web.sh render`), as they do on the other pages.
 
 ## Using it
 

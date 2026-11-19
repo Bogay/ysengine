@@ -1,5 +1,5 @@
 // node web/input.e2e.mjs: quick clicks and key taps in a real browser.
-// Needs web/ys.wasm.gz (scripts/get-ys-wasm.sh) and Playwright with
+// Needs web/ys.wasm.gz (scripts/get-libys.sh --wasm) and Playwright with
 // Chromium (preinstalled in cloud sessions; run with NODE_PATH=$(npm root -g)).
 // It starts web/serve.py on a free port and checks that:
 //   - the inputs game gets every one of several key taps sent together
@@ -14,7 +14,7 @@
 //     sent together.
 // The editor part takes about a minute while the hosted game opens.
 // `--runtime ysc` runs the pages on the engine's own YS runtime (web/ysc.js;
-// needs web/ysc/pkg from scripts/build-web-ysc.sh) instead of ys.wasm.
+// needs web/ysc/pkg from scripts/build-web.sh ysc) instead of ys.wasm.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';

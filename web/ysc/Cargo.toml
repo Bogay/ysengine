@@ -6,7 +6,7 @@ description = "GAY Engine's YS runtime (ys-front + ysc, through crates/ysc-host)
 license = "MIT"
 publish = false
 
-# Not part of the engine's build: scripts/build-web-ysc.sh builds it for
+# Not part of the engine's build: scripts/build-web.sh ysc builds it for
 # wasm32-unknown-unknown into web/ysc/pkg (web/ysc.js loads it).
 [workspace]
 

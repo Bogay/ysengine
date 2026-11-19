@@ -2,9 +2,9 @@
 """Pictures of the standard terrain layouts (docs/prelude/terrain.md), and
 the grass block of games/maze/assets/tiles.png.
 
-    scripts/terrain-layouts.py docs            # docs/prelude/terrain-*.png
-    scripts/terrain-layouts.py template OUT.png LAYOUT   # an empty-art guide sheet, 16px tiles
-    scripts/terrain-layouts.py maze            # redraw the maze's grass block
+    scripts/assets/terrain-layouts.py docs            # docs/prelude/terrain-*.png
+    scripts/assets/terrain-layouts.py template OUT.png LAYOUT   # an empty-art guide sheet, 16px tiles
+    scripts/assets/terrain-layouts.py maze            # redraw the maze's grass block
 
 Masks use the bits of src/prelude/66-terrain.ys: n 1, ne 2, e 4, se 8, s 16,
 sw 32, w 64, nw 128. Needs Pillow.
@@ -24,7 +24,7 @@ GRASS = (52, 108, 76, 255)
 GRASS_DARK = (44, 92, 66, 255)
 RIM = (98, 168, 106, 255)
 TUFT = (78, 146, 96, 255)
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def blob_masks():
