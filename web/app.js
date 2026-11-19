@@ -200,7 +200,8 @@ src.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); reload(); }
+  // Not while the scene editor covers the page: Ctrl+S there is the editor's save.
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if ($('editor-overlay').hidden) reload(); }
 });
 
 // ---- game input ----
