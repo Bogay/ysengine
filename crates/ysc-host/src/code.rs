@@ -763,12 +763,13 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
 
 // ---- the whole game
 
-/// A game's sources (main.ys, src/*.ys, plugins/*/*.ys, in load order) and
-/// the prelude, analyzed together.
+/// A game's sources (src/*.ys and plugins/*/*.ys, then main.ys: load
+/// order) and the prelude, analyzed together.
 struct Project {
     files: Vec<(String, Rc<FileInfo>)>,
     prelude: Rc<FileInfo>,
-    /// Name -> its definition: the game's (first file wins), else the prelude's.
+    /// Name -> its definition: the game's (the last file loaded wins, as it
+    /// does at run time), else the prelude's.
     globals: HashMap<String, Def>,
     macros: HashSet<String>,
 }
@@ -784,7 +785,7 @@ impl Project {
         let mut game: HashMap<String, Def> = HashMap::new();
         for (_, i) in &files {
             for d in &i.defs {
-                game.entry(d.name.clone()).or_insert_with(|| d.clone());
+                game.insert(d.name.clone(), d.clone());
             }
         }
         globals.extend(game);
@@ -855,11 +856,11 @@ impl Project {
                 } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
                     out.push(p("shadow", format!("{} replaces the prelude's {}", d.name, d.name)));
                 }
-                if let Some(first) = self.globals.get(&d.name)
-                    && first.file != path
-                    && first.file != PRELUDE_FILE
+                if let Some(last) = self.globals.get(&d.name)
+                    && last.file != path
+                    && last.file != PRELUDE_FILE
                 {
-                    out.push(p("duplicate", format!("{} is also defined in {} (line {})", d.name, first.file, first.line)));
+                    out.push(p("duplicate", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
                 }
             }
         }
@@ -1030,8 +1031,9 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
 }
 
 /// The game's source files among paths (relative to the game folder), in
-/// the order the engine loads them: main.ys, then src/*.ys and
-/// plugins/<name>/*.ys together by file name (src/ first on a tie).
+/// the order the engine loads them (src/game.rs `sources`): src/*.ys and
+/// plugins/<name>/*.ys together by file name (src/ first on a tie), then
+/// main.ys.
 pub fn load_order(paths: &[String]) -> Vec<String> {
     let mut main = Vec::new();
     let mut rest: Vec<(String, u8, String)> = Vec::new();
@@ -1048,7 +1050,7 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
         }
     }
     rest.sort();
-    main.into_iter().chain(rest.into_iter().map(|(_, _, p)| p)).collect()
+    rest.into_iter().map(|(_, _, p)| p).chain(main).collect()
 }
 
 #[cfg(test)]
@@ -1138,8 +1140,34 @@ mod tests {
     }
 
     #[test]
-    fn load_order_puts_main_first_then_files_by_name() {
+    fn load_order_puts_files_by_name_then_main() {
         let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(load_order(&ps), ["main.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys"]);
+        assert_eq!(load_order(&ps), ["src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
+    }
+
+    /// A name defined twice resolves to the file that loads last (it
+    /// replaces the other at run time), and the earlier one is flagged.
+    #[test]
+    fn a_later_file_wins_a_duplicate() {
+        let src: Vec<(String, String)> = [("src/10-a.ys", "!ys-0
+defn f(x): x
+"), ("main.ys", "!ys-0
+defn f(x y): x
+defn init(env): f(1 2)
+")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        let sources = load_order(&src.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>())
+            .into_iter()
+            .map(|p| src.iter().find(|(q, _)| *q == p).unwrap().clone())
+            .collect::<Vec<_>>();
+        let r = request(&json!({"op": "def-of", "name": "f"}), &sources, PRE).unwrap();
+        assert_eq!(r["file"], "main.ys");
+        let ps = request(&json!({"op": "lint"}), &sources, PRE).unwrap();
+        let k = kinds(ps["problems"].as_array().unwrap());
+        assert_eq!(k.len(), 1, "{k:?}");
+        assert_eq!((k[0].0.as_str(), k[0].1), ("duplicate", 2));
+        assert!(k[0].2.contains("main.ys"), "{k:?}");
     }
 }
