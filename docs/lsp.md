@@ -1,0 +1,93 @@
+# Editing YS in your own editor (`gay-engine lsp`)
+
+`gay-engine lsp` is a [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
+server for YS games. It gives any editor with an LSP client the same checks as the scene editor's
+[Code tool](editor.md#code):
+
+- **Problems as you type**: syntax errors, unknown names, calls with the wrong number of arguments,
+  unused locals (shown faded), names that replace a clojure.core or prelude name, and duplicate
+  definitions.
+- **Completion**: locals in scope, then the game's definitions, the prelude's and clojure.core's, each
+  with its signature and doc comment.
+- **Signature help** for the call the cursor is in, with the current argument marked.
+- **Hover**: a name's signature, its doc comment and where it is defined.
+- **Go to definition**: across the game's files and into the prelude.
+
+It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
+
+## What it reads
+
+A file's game is the nearest folder above it with a `main.ys`. The server reads the game's YS
+files from disk (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys`, in the order the engine loads them)
+and puts the unsaved text of the files open in your editor over them. Problems are reported for
+the open files. A `.ys` file in no game is checked on its own, as if it were a `main.ys`.
+
+The prelude is built into the engine. To go to a prelude definition the server writes a read-only
+copy of it to the cache folder (`prelude-<hash>/prelude.ys` under `GAY_ENGINE_CACHE`,
+`$XDG_CACHE_HOME/gay-engine` or `~/.cache/gay-engine`, as for the [compiled prelude](performance.md)).
+Hover and go to definition work inside that copy too.
+
+## VS Code
+
+`editors/vscode` is a small extension that starts `gay-engine lsp` for `.ys` files and colours them
+with VS Code's YAML grammar. It is not on the marketplace; install it from the folder:
+
+```bash
+cd editors/vscode
+npm install
+npx @vscode/vsce package          # makes gay-engine-ys-0.1.0.vsix
+code --install-extension gay-engine-ys-0.1.0.vsix
+```
+
+Or open `editors/vscode` in VS Code and press F5 to try it in a development window.
+
+Set `gayEngine.path` when `gay-engine` is not on your `PATH`; the server restarts when it changes. The command *GAY Engine: Restart the
+YS language server* restarts it, for example after rebuilding the engine. If another extension
+also claims `.ys` files (such as the YAMLScript extension), pick the language "YS (GAY Engine)" in
+the status bar.
+
+## Neovim (0.9 or later)
+
+```lua
+vim.filetype.add({ extension = { ys = 'ys' } })
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'ys',
+  callback = function(args)
+    local main = vim.fs.find('main.ys', { upward = true, path = vim.api.nvim_buf_get_name(args.buf) })[1]
+    vim.lsp.start({ name = 'gay-engine', cmd = { 'gay-engine', 'lsp' }, root_dir = main and vim.fs.dirname(main) })
+  end,
+})
+```
+
+## Helix
+
+In `languages.toml`:
+
+```toml
+[language-server.gay-engine]
+command = "gay-engine"
+args = ["lsp"]
+
+[[language]]
+name = "ys"
+scope = "source.ys"
+file-types = ["ys"]
+roots = ["main.ys"]
+comment-token = "#"
+grammar = "yaml"
+language-servers = ["gay-engine"]
+```
+
+## Zed and others
+
+Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
+ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
+
+## Limits
+
+- A syntax error hides the file's other problems until it is fixed, because the file cannot be
+  read further.
+- Names made by a game's own macros (such as `defshader` bodies) are not checked.
+- The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
+  only files whose text changed are analysed again.
+- There is no find references, rename or formatting yet.

@@ -1,0 +1,6 @@
+{
+  "name": "YS",
+  "scopeName": "source.ys",
+  "comment": "YS files are YAML: VS Code's own YAML grammar colours them.",
+  "patterns": [{ "include": "source.yaml" }]
+}
