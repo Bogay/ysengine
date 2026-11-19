@@ -216,13 +216,16 @@ pub const NO_CHUNKS: &str = "!ys-0\n=>: !clj |\n  (do (alter-var-root (var cloju
 #[cfg(test)]
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// An error raised by YS code (compile or runtime), as reported by libys.
-#[derive(Debug, Clone)]
+/// An error raised by YS code (compile or runtime), as either runtime
+/// reports it: the engine's message text, which both runtimes write alike.
+/// On ysc, `ysc_host::Error` has the kind and place behind it.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
 pub struct YsError(pub String);
 
-impl std::fmt::Display for YsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+impl From<ysc_host::Error> for YsError {
+    fn from(e: ysc_host::Error) -> YsError {
+        YsError(e.to_string())
     }
 }
 

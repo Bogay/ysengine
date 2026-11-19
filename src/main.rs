@@ -1562,7 +1562,15 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
-        std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
+        // Editors started at once (tests run in parallel) share the folder: a
+        // file another one is loading is never truncated, only replaced
+        // whole, and an unchanged one is left alone.
+        if std::fs::read(&p).is_ok_and(|old| old == *text) {
+            continue;
+        }
+        let tmp = p.with_file_name(format!(".{}.{}.tmp", p.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+        std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
+        std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))?;
     }
     Ok(dir)
 }

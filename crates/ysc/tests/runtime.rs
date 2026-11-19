@@ -63,6 +63,7 @@ fn load_errors_have_positions() {
         .load_named("bad.clj", "(def a 1)\n\n  (nope 1 2)")
         .unwrap_err();
     assert!(e.message.contains("nope"), "{e}");
+    assert_eq!(e.kind, ysc::ErrorKind::Runtime, "{e}");
     assert_eq!(
         (e.at[0].file.as_str(), e.at[0].line, e.at[0].col),
         ("bad.clj", 3, 3),
@@ -74,6 +75,11 @@ fn load_errors_have_positions() {
     assert_eq!(e.at[0].line, 3, "{e}");
     let e = rt.load_named("bad.clj", "(def a\n  \"open").unwrap_err();
     assert!(e.message.starts_with("bad.clj:2:"), "{e}");
+    assert_eq!(e.kind, ysc::ErrorKind::Compile, "{e}");
+    let e = rt.load("(if)").unwrap_err();
+    assert_eq!(e.kind, ysc::ErrorKind::Compile, "{e}");
+    let e = rt.load("(throw (ex-info \"boom\" {}))").unwrap_err();
+    assert_eq!(e.kind, ysc::ErrorKind::Runtime, "{e}");
 }
 
 #[test]
@@ -154,6 +160,7 @@ fn too_deep_recursion_is_a_catchable_error() {
             for name in ["f", "g"] {
                 let e = rt.call(name, &[Value::Int(1_000_000)]).unwrap_err();
                 assert!(e.message.starts_with("stack overflow"), "{e}");
+                assert_eq!(e.kind, ysc::ErrorKind::StackOverflow, "{e}");
             }
             let caught = rt
                 .load("(try (f 1000000) (catch Exception e :caught))")
@@ -209,6 +216,7 @@ fn endless_loops_stop_after_the_time_limit() {
         };
         let e = ysc::eval::with_time_limit(200.0, || rt.call(name, &args)).unwrap_err();
         assert!(e.message.contains("kept running"), "{name}: {e}");
+        assert_eq!(e.kind, ysc::ErrorKind::Timeout, "{name}: {e}");
         assert!(
             t.elapsed().as_millis() < 2000,
             "{name} took {:?}",

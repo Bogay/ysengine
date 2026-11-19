@@ -1,6 +1,6 @@
 //! The browser's YS runtime: one [`YsInstance`] per game (the editor and
 //! every game it hosts get their own). It answers in the shape web/ys.js's
-//! worker protocol used, `{"ok": value}` or `{"err": message}`, as JSON
+//! worker protocol used, `{"ok": value}` or `{"err": message}` (plus the error's `kind`), as JSON
 //! text, so web/ysc.js can stand in for the ys.wasm worker.
 
 use serde_json::{Value, json};
@@ -24,11 +24,33 @@ pub struct YsInstance {
     inner: ysc_host::Instance,
 }
 
-fn answer(r: Result<Value, String>) -> String {
+/// `{"ok": value}`, or `{"err": message, "kind": kind}` with the error's
+/// kind ("compile", "runtime", "timeout", "stack-overflow", or "host" for
+/// bad arguments from JS).
+fn answer(r: Result<Value, Error>) -> String {
     match r {
         Ok(v) => json!({ "ok": v }).to_string(),
-        Err(e) => json!({ "err": e }).to_string(),
+        Err(Error::Host(e)) => json!({ "err": e, "kind": "host" }).to_string(),
+        Err(Error::Ys(e)) => {
+            let kind = match e.kind() {
+                ysc_host::ErrorKind::Compile => "compile",
+                ysc_host::ErrorKind::Runtime => "runtime",
+                ysc_host::ErrorKind::Timeout => "timeout",
+                ysc_host::ErrorKind::StackOverflow => "stack-overflow",
+            };
+            json!({ "err": e.to_string(), "kind": kind }).to_string()
+        }
     }
+}
+
+/// What a call from JS can fail with.
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    /// JS passed something that isn't the JSON asked for.
+    #[error("{0}")]
+    Host(String),
+    #[error(transparent)]
+    Ys(#[from] ysc_host::Error),
 }
 
 #[wasm_bindgen]
@@ -43,17 +65,17 @@ impl YsInstance {
 
     /// Compile and run YS source.
     pub fn eval(&mut self, src: &str) -> String {
-        answer(self.inner.eval(src))
+        answer(self.inner.eval(src).map_err(Error::from))
     }
 
     /// Compile and run a single named YS file.
     pub fn eval_file(&mut self, file: &str, src: &str) -> String {
-        answer(self.inner.eval_file(file, src))
+        answer(self.inner.eval_file(file, src).map_err(Error::from))
     }
 
     /// Inspect top-level definitions, macros, and `init` shape in a YS file.
     pub fn inspect_defs(&self, src: &str) -> String {
-        answer(ysc_host::inspect_defs(src).map(|info| {
+        answer(ysc_host::inspect_defs(src).map_err(Error::from).map(|info| {
             let defs: Vec<String> = info.defs.into_iter().collect();
             let init_shape = info.init_shape.map(|s| match s {
                 ysc_host::InitShape::MapKeys(keys) => {
@@ -82,7 +104,7 @@ impl YsInstance {
                     .collect();
                 Ok(json!(found))
             }
-            Err(e) => Err(format!("bad names: {e}")),
+            Err(e) => Err(Error::Host(format!("bad names: {e}"))),
         })
     }
 
@@ -94,15 +116,15 @@ impl YsInstance {
                 self.inner.unbind_vars(&refs);
                 Ok(Value::Null)
             }
-            Err(e) => Err(format!("bad names: {e}")),
+            Err(e) => Err(Error::Host(format!("bad names: {e}"))),
         })
     }
 
     /// Call a global function; `args` is a JSON array.
     pub fn call(&mut self, name: &str, args: &str) -> String {
         answer(match serde_json::from_str::<Vec<Value>>(args) {
-            Ok(a) => self.inner.call(name, &a),
-            Err(e) => Err(format!("bad arguments: {e}")),
+            Ok(a) => self.inner.call(name, &a).map_err(Error::from),
+            Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
         })
     }
 
@@ -124,11 +146,12 @@ impl Default for YsInstance {
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
     answer((|| {
-        let req: Value = serde_json::from_str(req).map_err(|e| format!("code: {e}"))?;
-        let files: serde_json::Map<String, Value> = serde_json::from_str(files).map_err(|e| format!("code: {e}"))?;
+        let req: Value = serde_json::from_str(req).map_err(|e| Error::Host(format!("code: {e}")))?;
+        let files: serde_json::Map<String, Value> =
+            serde_json::from_str(files).map_err(|e| Error::Host(format!("code: {e}")))?;
         let disk: Vec<(String, String)> =
             files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
-        ysc_host::code::answer(&req, &disk, prelude)
+        ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())
 }
 

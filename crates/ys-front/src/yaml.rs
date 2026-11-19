@@ -66,6 +66,8 @@ pub struct LoadError {
     pub context_mark: GMark,
 }
 
+impl std::error::Error for LoadError {}
+
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.context {

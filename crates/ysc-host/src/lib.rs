@@ -38,6 +38,55 @@ impl Default for Instance {
 pub const EVAL_LIMIT_MS: f64 = 20_000.0;
 pub const CALL_LIMIT_MS: f64 = 5_000.0;
 
+pub use ysc::ErrorKind;
+
+/// Why YS source didn't compile or run. Its text (`Display`) is the
+/// engine's error message: `file:line:col: message`, the source line with a
+/// caret, and the call stack. The variants keep the structured error behind
+/// it, for callers that act on the kind or place rather than the text.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum Error {
+    /// The front end (ys-front) rejected the YS: YAML that is not well
+    /// formed, or YAML that is not valid YS. Nothing ran.
+    #[error("{text}")]
+    Front {
+        error: ys_front::Error,
+        /// The file the error names ("ys" for a game's main program).
+        file: String,
+        text: String,
+    },
+    /// ysc rejected or stopped the code (see [`ErrorKind`]).
+    #[error("{text}")]
+    Ysc { error: ysc::Error, text: String },
+}
+
+impl Error {
+    /// What kind of error it is; a front-end error is a compile error.
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Error::Front { .. } => ErrorKind::Compile,
+            Error::Ysc { error, .. } => error.kind,
+        }
+    }
+
+    /// Where it is, as 1-based `(file, line, column)` (column 0 when only the
+    /// line is known), if known: the innermost call site of a ysc error.
+    pub fn place(&self) -> Option<(&str, u32, u32)> {
+        match self {
+            Error::Front { error, file, .. } => error.mark.map(|m| (file.as_str(), m.line + 1, m.column + 1)),
+            Error::Ysc { error, .. } => error.at.first().filter(|l| l.line > 0).map(|l| (l.file.as_str(), l.line, l.col)),
+        }
+    }
+
+    /// The message alone, without place, source line or call stack.
+    pub fn message(&self) -> &str {
+        match self {
+            Error::Front { error, .. } => &error.message,
+            Error::Ysc { error, .. } => &error.message,
+        }
+    }
+}
+
 impl Instance {
     pub fn new() -> Instance {
         Instance {
@@ -50,13 +99,13 @@ impl Instance {
     }
 
     /// Compile a YS program and run it; its value as JSON.
-    pub fn eval(&mut self, src: &str) -> Result<Json, String> {
+    pub fn eval(&mut self, src: &str) -> Result<Json, Error> {
         self.eval_within(src, EVAL_LIMIT_MS)
     }
 
     /// `eval` with a time limit of `ms` (the desktop runs ticks as evals:
     /// they get `CALL_LIMIT_MS`, as `call` does in the browser).
-    pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, String> {
+    pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, Error> {
         let defs = defn_lines(src);
         let has_fns = defs.values().any(|d| d.function) || self.game_src.is_none();
         let file_key = if has_fns { "ys" } else { "ys-eval" };
@@ -70,27 +119,27 @@ impl Instance {
         let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
         match r {
             Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(self.format_ysc_error(&e)),
+            Err(e) => Err(self.ysc_error(e)),
         }
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
-    pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, String> {
+    pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, Error> {
         match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args)) {
             Ok(v) => Ok(v),
-            Err(e) => Err(self.format_ysc_error(&e)),
+            Err(e) => Err(self.ysc_error(e)),
         }
     }
 
     /// Call a global function with JSON arguments, without compiling any YS.
-    pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, String> {
+    pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, Error> {
         let args: Vec<_> = args.iter().map(from_json).collect();
         self.call_values(name, &args).map(|v| to_json(&v))
     }
 
     /// Compile and run a single named YS file in the existing runtime, keeping
     /// its source for per-file error snippets.
-    pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, String> {
+    pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, Error> {
         let (clj, spans) = compile_spanned(src, file)?;
         self.file_srcs.insert(file.to_string(), src.to_string());
         let r = ysc::eval::with_time_limit(EVAL_LIMIT_MS, || {
@@ -98,7 +147,7 @@ impl Instance {
         });
         match r {
             Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(self.format_ysc_error(&e)),
+            Err(e) => Err(self.ysc_error(e)),
         }
     }
 
@@ -122,8 +171,8 @@ impl Instance {
         self.rt.global_retained_bytes(name)
     }
 
-    fn format_ysc_error(&self, e: &ysc::Error) -> String {
-        if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
+    fn ysc_error(&self, e: ysc::Error) -> Error {
+        let text = if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
             let src = match loc.file.as_str() {
                 "ys" => self.game_src.as_deref(),
                 "ys-eval" => self.tick_src.as_deref(),
@@ -132,7 +181,8 @@ impl Instance {
             format_error(&loc.file, loc.line, loc.col, &e.message, src, &e.at, e.more)
         } else {
             format_error("", 0, 0, &e.message, None, &e.at, e.more)
-        }
+        };
+        Error::Ysc { error: e, text }
     }
 }
 
@@ -145,14 +195,17 @@ pub fn version() -> String {
 /// YS to Clojure, one line of Clojure per line of each document's code, with
 /// the line map ysc wants: each Clojure line points at the YS line its
 /// document starts on.
-pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), String> {
-    let blocks = ys_front::compile_blocks(src).map_err(|e| match e.mark {
-        // "L<line>.C<column>", as the engine's errors name places (the
-        // editor's Code tool goes to it; the engines map it to the file).
-        // go-yaml's messages already name the place.
-        Some(_) if e.message.contains(" at L") => e.message,
-        Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
-        None => e.message,
+pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
+    let blocks = ys_front::compile_blocks(src).map_err(|e| {
+        let text = match e.mark {
+            // "L<line>.C<column>", as the engine's errors name places (the
+            // editor's Code tool goes to it; the engines map it to the file).
+            // go-yaml's messages already name the place.
+            Some(_) if e.message.contains(" at L") => e.message.clone(),
+            Some(m) => format!("{} at L{}.C{}", e.message, m.line + 1, m.column + 1),
+            None => e.message.clone(),
+        };
+        Error::Front { error: e, file: "ys".to_string(), text }
     })?;
     let mut clj = String::new();
     let mut lines = Vec::new();
@@ -168,13 +221,13 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), String> {
 
 /// YS to Clojure with a byte-offset span table mapping Clojure `(` offsets
 /// to 1-based `(file, line, col)` in `src`.
-pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEntry>), String> {
+pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<ysc::SpanEntry>), Error> {
     let blocks = ys_front::compile_blocks_mapped(src).map_err(|e| {
-        if let Some(m) = e.mark {
-            format_error(file, m.line + 1, m.column + 1, &e.message, Some(src), &[], 0)
-        } else {
-            e.message
-        }
+        let text = match e.mark {
+            Some(m) => format_error(file, m.line + 1, m.column + 1, &e.message, Some(src), &[], 0),
+            None => e.message.clone(),
+        };
+        Error::Front { error: e, file: file.to_string(), text }
     })?;
     let mut clj = String::new();
     let mut spans = Vec::new();
@@ -423,9 +476,15 @@ fn inspect_form(form: &ysc::value::Value, out: &mut FileDefs) {
 }
 
 /// Inspect top-level definitions, macros, and `init` shape in a single YS file.
-pub fn inspect_defs(src: &str) -> Result<FileDefs, String> {
+pub fn inspect_defs(src: &str) -> Result<FileDefs, Error> {
     let (clj, _) = compile_spanned(src, "inspect")?;
-    let forms = ysc::reader::read_all(&clj).map_err(|e| format!("inspect: {e}"))?;
+    let forms = ysc::reader::read_all(&clj).map_err(|e| {
+        let text = format!("inspect: {e}");
+        Error::Ysc {
+            error: ysc::Error { kind: ErrorKind::Compile, message: text.clone(), at: Vec::new(), more: 0 },
+            text,
+        }
+    })?;
     let mut out = FileDefs::default();
     for f in &forms {
         inspect_form(f, &mut out);
@@ -448,7 +507,7 @@ mod tests {
         );
         assert_eq!(ys.eval("!ys-0\n=>: add(1 2)\n").unwrap(), json!(3));
         assert_eq!(ys.call("add", &[json!(1), json!(2.5)]).unwrap(), json!(3.5));
-        assert!(ys.call("nope", &[]).unwrap_err().contains("nope"));
+        assert!(ys.call("nope", &[]).unwrap_err().to_string().contains("nope"));
         let v = ys
             .eval("!ys-0\n=>: !clj |\n  (ys.v0.json/load \"{\\\"a\\\": [1, 2.5, null]}\")\n")
             .unwrap();
@@ -459,16 +518,16 @@ mod tests {
     fn errors_name_the_function_and_its_line() {
         let mut ys = Instance::new();
         let src = "!ys-0\ndefn init(env): hash-map()\n\ndefn step(x):\n  x + nil\n=>: step(1)\n";
-        let e = ys.eval(src).unwrap_err();
+        let e = ys.eval(src).unwrap_err().to_string();
         assert!(e.starts_with("ys:5:3:"), "{e}");
         assert!(e.contains("5 |   x + nil"), "{e}");
         assert!(e.contains("  |   ^"), "{e}");
         assert!(e.contains("in step, calling add+ (ys:5:3)"), "{e}");
-        let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
+        let e = ys.eval("!ys-0\na: b: c\n").unwrap_err().to_string();
         assert!(e.starts_with("ys-eval:2:5:"), "{e}");
         assert!(e.contains("2 | a: b: c"), "{e}");
         // One position, not go-yaml's plus ours.
-        let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err();
+        let e = ys.eval("!ys-0\ndefn init(env): {\"t\" 0}\n").unwrap_err().to_string();
         assert_eq!(e.matches(" at L").count(), 1, "{e}");
     }
 
@@ -480,30 +539,56 @@ mod tests {
         let mut ys = Instance::new();
         let game = "!ys-0\nlimit =: 3\n\ndefn update(s):\n  s + nil\n";
         ys.eval(game).unwrap();
-        let e = ys.eval("!ys-0\n=>: update(1)\n").unwrap_err();
+        let e = ys.eval("!ys-0\n=>: update(1)\n").unwrap_err().to_string();
         assert!(e.starts_with("ys:5:3:"), "{e}");
         assert!(e.contains("5 |   s + nil"), "{e}");
         assert!(e.contains("in update, calling add+ (ys:5:3)"), "{e}");
-        let e = ys.call("update", &[json!(1)]).unwrap_err();
+        let e = ys.call("update", &[json!(1)]).unwrap_err().to_string();
         assert!(e.starts_with("ys:5:3:"), "{e}");
         assert!(e.contains("in update, calling add+ (ys:5:3)"), "{e}");
         // A program that defines only values keeps the game's lines.
         ys.eval("!ys-0\nfonts =:: {}\n").unwrap();
-        let e = ys.call("update", &[json!(1)]).unwrap_err();
+        let e = ys.call("update", &[json!(1)]).unwrap_err().to_string();
         assert!(e.starts_with("ys:5:3:"), "{e}");
         assert!(e.contains("(ys:5:3)"), "{e}");
     }
 
     #[test]
-    fn compile_error_formats_snippet_and_caret() {
+    fn errors_say_their_kind_and_place() {
         let mut ys = Instance::new();
         let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
+        assert!(matches!(e, Error::Front { .. }), "{e:?}");
+        assert_eq!(e.kind(), ErrorKind::Compile);
+        assert_eq!(e.place(), Some(("ys", 2, 5)));
+        let e = ys.eval("!ys-0\ndefn step(x):\n  x + nil\n=>: step(1)\n").unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Runtime);
+        assert_eq!(e.place(), Some(("ys", 3, 3)));
+        assert!(!e.message().contains('\n'), "{e}");
+        let e = ys.eval_within("!ys-0\ndefn spin(n): recur(inc(n))\n=>: spin(0)\n", 100.0).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Timeout, "{e}");
+        // The stack budget wants the desktop main thread's 8 MB.
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn(|| {
+                let mut ys = Instance::new();
+                let e = ys.eval("!ys-0\ndefn down(n): inc(down(n))\n=>: down(1)\n").unwrap_err();
+                assert_eq!(e.kind(), ErrorKind::StackOverflow, "{e}");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn compile_error_formats_snippet_and_caret() {
+        let mut ys = Instance::new();
+        let e = ys.eval("!ys-0\na: b: c\n").unwrap_err().to_string();
         assert!(e.starts_with("ys:2:5:"), "{e}");
         assert!(e.contains("2 | a: b: c"), "{e}");
         assert!(e.contains("  |     ^"), "{e}");
 
         let mut ys2 = Instance::new();
-        let e = ys2.eval("!ys-0\nh::pick =: 1\n").unwrap_err();
+        let e = ys2.eval("!ys-0\nh::pick =: 1\n").unwrap_err().to_string();
         assert!(e.starts_with("ys:2:"), "{e}");
         assert!(e.contains("2 | h::pick =: 1"), "{e}");
     }
@@ -539,7 +624,7 @@ mod tests {
             "!ys-0\ndefn step():\n  1 + nil\n",
         )
         .unwrap();
-        let e = ys.call("step", &[]).unwrap_err();
+        let e = ys.call("step", &[]).unwrap_err().to_string();
         assert!(e.starts_with("b.ys:3:3:"), "{e}");
         assert!(e.contains("3 |   1 + nil"), "{e}");
         assert!(e.contains("  |   ^"), "{e}");

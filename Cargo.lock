@@ -1018,6 +1018,7 @@ dependencies = [
  "serde_yaml_ng",
  "sha2 0.10.9",
  "stacker",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "tungstenite",
@@ -4817,6 +4818,7 @@ name = "ys-front"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4830,6 +4832,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smallvec",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4837,6 +4840,7 @@ name = "ysc-host"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "thiserror 2.0.21",
  "ys-front",
  "ysc",
 ]

@@ -453,7 +453,7 @@ async fn attach_seat(conn: &Connection, seats: &Seats) -> Result<(String, usize)
             bail!("attach is too long");
         }
     }
-    let msg = decode(std::str::from_utf8(&text)?).map_err(anyhow::Error::msg)?;
+    let msg = decode(std::str::from_utf8(&text)?)?;
     let s = |k: &str| msg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let me = msg.get("player").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
     let room = s("room");
@@ -605,7 +605,7 @@ async fn connect(url: &str, v6: bool, hashes: Vec<Sha256Digest>, attach: &Value)
     while let Some(n) = recv.read(&mut buf).await? {
         text.extend_from_slice(&buf[..n]);
     }
-    let answer = decode(std::str::from_utf8(&text)?).map_err(anyhow::Error::msg)?;
+    let answer = decode(std::str::from_utf8(&text)?)?;
     if answer["type"] != "attached" {
         bail!("{}", answer["message"].as_str().unwrap_or("the relay refused the session"));
     }

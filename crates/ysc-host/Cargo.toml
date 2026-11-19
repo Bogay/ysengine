@@ -9,6 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
+thiserror = "2"
 ysc = { path = "../ysc", default-features = false }
 ys-front = { path = "../ys-front" }
 # float_roundtrip: every float parses to the double it was printed from (the

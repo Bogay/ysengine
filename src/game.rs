@@ -913,7 +913,7 @@ impl Game {
                 Ok(info) => info,
                 Err(_) => {
                     let err = match ysc_host::compile_spanned(text, name) {
-                        Err(e) => e,
+                        Err(e) => e.to_string(),
                         Ok(_) => "compile error".to_string(),
                     };
                     self.error = Some(err);
