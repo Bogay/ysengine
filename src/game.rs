@@ -861,14 +861,16 @@ impl Game {
     }
 
     /// Attempt incremental per-file hot reload on `ysc` while keeping game state.
-    /// Returns `Some(changed)` if handled incrementally (including compile/runtime
-    /// errors in a single file), or `None` if an incompatible change requires a
-    /// full restart.
+    /// Returns [`Incremental::Done`] if handled incrementally (including
+    /// compile/runtime errors in a single file), [`Incremental::Reload`] when the
+    /// whole game must be compiled again (a file added or removed, a removed
+    /// definition still in use; the state is kept), or [`Incremental::Restart`]
+    /// when a macro changed: code compiled with the old macro can't be trusted.
     fn try_incremental_reload(
         &mut self,
         new_files: &[PathBuf],
         new_stamp: &[(PathBuf, Option<SystemTime>)],
-    ) -> Option<bool> {
+    ) -> Incremental {
         if self.stamp.len() != new_stamp.len()
             || !self
                 .stamp
@@ -877,7 +879,7 @@ impl Game {
                 .all(|((a, _), (b, _))| a == b)
             || self.file_defs.is_empty()
         {
-            return None;
+            return Incremental::Reload;
         }
         let mut changed = Vec::new();
         for (i, p) in new_files.iter().enumerate() {
@@ -892,19 +894,20 @@ impl Game {
                     Err(e) => {
                         self.error = Some(format!("reading {}: {e}", p.display()));
                         self.stamp = new_stamp.to_vec();
-                        return Some(true);
+                        return Incremental::Done(true);
                     }
                 };
                 changed.push((name, text));
             }
         }
         if changed.is_empty() {
-            return Some(false);
+            return Incremental::Done(false);
         }
 
-        // First pass: inspect all changed files for syntax errors, init-shape changes,
+        // First pass: inspect all changed files for syntax errors, init changes,
         // or macro changes before mutating the runtime.
         let mut inspected = Vec::with_capacity(changed.len());
+        let mut merge_init = false;
         for (name, text) in &changed {
             let info = match ysc_host::inspect_defs(text) {
                 Ok(info) => info,
@@ -915,27 +918,18 @@ impl Game {
                     };
                     self.error = Some(err);
                     self.stamp = new_stamp.to_vec();
-                    return Some(true);
+                    return Incremental::Done(true);
                 }
             };
+            // A changed init keeps the state; its new keys are merged in below.
             if let Some(ref new_shape) = info.init_shape
                 && self.init_shape.as_ref() != Some(new_shape)
             {
-                eprintln!("[reload] full restart: init shape changed in {name}");
-                return None;
-            }
-            if info.init_shape.is_none()
-                && self
-                    .file_defs
-                    .get(name)
-                    .is_some_and(|old_defs| old_defs.init_shape.is_some())
-            {
-                eprintln!("[reload] full restart: init removed in {name}");
-                return None;
+                merge_init = true;
             }
             if self.file_defs.get(name).map(|d| &d.macros) != Some(&info.macros) {
                 eprintln!("[reload] full restart: macro changed in {name}");
-                return None;
+                return Incremental::Restart;
             }
             inspected.push((name.clone(), text.clone(), info));
         }
@@ -961,19 +955,19 @@ impl Game {
                 })
                 .unwrap_or_default();
 
-            let ysc = self.ys.as_ysc()?;
+            let Some(ysc) = self.ys.as_ysc() else { return Incremental::Reload };
             if !removed.is_empty() {
                 let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
                 let refs = ysc.find_var_references(&removed_refs);
                 if let Some((caller, target)) = refs.first() {
-                    eprintln!("[reload] full restart: removed {target} still referenced by {caller}");
-                    return None;
+                    eprintln!("[reload] full reload: removed {target} still referenced by {caller}");
+                    return Incremental::Reload;
                 }
             }
             if let Err(e) = ysc.eval_file(&name, &text) {
                 self.error = Some(e.0);
                 self.stamp = new_stamp.to_vec();
-                return Some(true);
+                return Incremental::Done(true);
             }
             if !removed.is_empty() {
                 let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
@@ -989,12 +983,26 @@ impl Game {
         self.refresh_config_and_shaders();
         self.stamp = new_stamp.to_vec();
         self.good_stamp = self.stamp.clone();
-        if self.error.is_none()
-            && let Err(e) = self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
-        {
+        if self.error.is_none() {
+            self.redraw_after_reload(merge_init);
+        }
+        Incremental::Done(true)
+    }
+
+    /// After a reload that kept the state: render it with the new view(), or,
+    /// when init changed, first add the keys a fresh init(env) has that the
+    /// state lacks (driver.ys `engine-merge-init`), so a new field gets its
+    /// first value without losing the rest of the state.
+    fn redraw_after_reload(&mut self, merge_init: bool) {
+        let r = if merge_init {
+            let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-merge-init(engine-env)\n", self.env());
+            self.run_step(&src, "init")
+        } else {
+            self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
+        };
+        if let Err(e) = r {
             self.error = Some(e.0);
         }
-        Some(true)
     }
 
     /// Hot reload: if main.ys, a `src/*.ys` or a plugin's file changed (or one was
@@ -1006,26 +1014,18 @@ impl Game {
         if new_stamp == self.stamp {
             return false;
         }
+        let old_init = self.init_shape.clone();
         if self.is_ysc() && self.has_state && !self.load_failed() {
-            if let Some(changed) = self.try_incremental_reload(&new_files, &new_stamp) {
-                return changed;
-            }
-            // Incompatible change (init shape, macro, removed referenced def, or file list change):
-            // reset runtime and perform a full restart.
-            self.ys = match Ys::open_runtime(self.ys.runtime()) {
-                Ok(y) => y,
-                Err(e) => {
-                    self.error = Some(e.to_string());
-                    return true;
+            match self.try_incremental_reload(&new_files, &new_stamp) {
+                Incremental::Done(changed) => return changed,
+                // Compile the whole game again below, keeping the state.
+                Incremental::Reload => {}
+                Incremental::Restart => {
+                    if !self.reset_runtime() {
+                        return true;
+                    }
                 }
-            };
-            self.ysc_keys = YscKeyCache::default();
-            self.has_state = false;
-            self.kept.clear();
-            self.last_kept = None;
-            self.state_cache = None;
-            self.file_defs.clear();
-            self.init_shape = None;
+            }
         }
         let had_state = self.has_state;
         if let Err(e) = self.load_source() {
@@ -1034,14 +1034,34 @@ impl Game {
         }
         if self.error.is_none() {
             if had_state {
-                // Re-render the kept state with the new view().
-                if let Err(e) = self.run_step("!ys-0\n=>: engine-redraw()\n", "view") {
-                    self.error = Some(e.0);
-                }
+                // Re-render the kept state with the new view(), adding new
+                // init keys when init changed (ysc only: libys doesn't track it).
+                let merge = self.init_shape.is_some() && self.init_shape != old_init;
+                self.redraw_after_reload(merge);
             } else {
                 self.start();
             }
         }
+        true
+    }
+
+    /// A new runtime for a full restart (a macro changed): the state and the
+    /// kept states go with the old one.
+    fn reset_runtime(&mut self) -> bool {
+        self.ys = match Ys::open_runtime(self.ys.runtime()) {
+            Ok(y) => y,
+            Err(e) => {
+                self.error = Some(e.to_string());
+                return false;
+            }
+        };
+        self.ysc_keys = YscKeyCache::default();
+        self.has_state = false;
+        self.kept.clear();
+        self.last_kept = None;
+        self.state_cache = None;
+        self.file_defs.clear();
+        self.init_shape = None;
         true
     }
 
@@ -1345,6 +1365,16 @@ pub fn plugins_line(names: &[String]) -> String {
 
 fn stamp(files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
     files.iter().map(|p| (p.clone(), mtime(p))).collect()
+}
+
+/// What an incremental hot reload on ysc did (see `try_incremental_reload`).
+enum Incremental {
+    /// Handled in place; true when something changed.
+    Done(bool),
+    /// Compile the whole game again, keeping the state.
+    Reload,
+    /// Start over in a new runtime (a macro changed).
+    Restart,
 }
 
 /// Where each game file sits in the joined source: (name, joined line of
@@ -2667,7 +2697,7 @@ defn view(s): vector()
     }
 
     #[test]
-    fn ysc_reload_falls_back_to_full_restart_on_removed_referenced_fn() {
+    fn ysc_reload_keeps_state_on_removed_referenced_fn() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
             let dir = std::env::temp_dir().join(format!("gay-inc-ref-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -2689,21 +2719,31 @@ defn view(s): vector()
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["n"], 10);
 
-            // Remove helper() while main.ys still references it -> full restart (tick resets to 0, state resets to init).
+            // Remove helper() while main.ys still references it -> the whole game
+            // compiles again and the state is kept.
             write_and_bump_mtime(
                 &dir.join("src/b-more.ys"),
                 "!ys-0\ndefn other(): 99\n",
                 2,
             );
             assert!(game.poll_reload());
-            assert_eq!(game.tick, 0);
-            assert_eq!(game.state()["n"], 0);
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["n"], 10);
+
+            // A new file is a full reload too, and keeps the state.
+            write_and_bump_mtime(&dir.join("src/c-new.ys"), "!ys-0\ndefn helper(): 30\n", 3);
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 1);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.state()["n"], 30);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
 
     #[test]
-    fn ysc_reload_falls_back_to_full_restart_on_init_shape_change() {
+    fn ysc_reload_merges_new_init_keys_into_the_state() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
             let dir = std::env::temp_dir().join(format!("gay-inc-init-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -2721,7 +2761,7 @@ defn view(s): vector()
             assert_eq!(game.tick, 2);
             assert_eq!(game.state()["x"], 3);
 
-            // Add a new key `y` to init map -> init shape changed -> full restart (tick == 0, new init state).
+            // Add a key `y` to init: the state is kept and gets y from init.
             write_and_bump_mtime(
                 &dir.join("main.ys"),
                 "!ys-0\ndefn init(env):: {x: 1, y: 2}\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
@@ -2729,14 +2769,25 @@ defn view(s): vector()
             );
             assert!(game.poll_reload());
             assert!(game.error.is_none(), "{:?}", game.error);
-            assert_eq!(game.tick, 0);
-            assert_eq!(game.state(), &json!({"x": 1, "y": 2}));
+            assert_eq!(game.tick, 2);
+            assert_eq!(game.state(), &json!({"x": 3, "y": 2}));
+
+            // An init that is no literal map is merged the same way.
+            write_and_bump_mtime(
+                &dir.join("main.ys"),
+                "!ys-0\ndefn init(env): assoc({\"x\" 1 \"y\" 2} \"z\" env.seed)\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
+                3,
+            );
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 2);
+            assert_eq!(game.state(), &json!({"x": 3, "y": 2, "z": 1}));
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
 
     #[test]
-    fn ysc_reload_falls_back_to_full_restart_on_init_removed() {
+    fn ysc_reload_keeps_state_when_init_is_removed() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
             let dir = std::env::temp_dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -2753,15 +2804,16 @@ defn view(s): vector()
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 2);
 
-            // Remove init from main.ys -> full restart (error since init is no longer defined).
+            // Remove init from main.ys: the running game keeps its state.
             write_and_bump_mtime(
                 &dir.join("main.ys"),
                 "!ys-0\ndefn update(s in): assoc(s \"x\" (s.x + 1))\ndefn view(s): vector()\n",
                 2,
             );
             assert!(game.poll_reload());
-            assert_eq!(game.tick, 0);
-            assert!(game.error.is_some());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.tick, 1);
+            assert_eq!(game.state()["x"], 2);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
