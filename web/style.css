@@ -9,6 +9,13 @@ button, select { background: var(--panel); color: var(--fg); border: 1px solid v
   border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
 button:hover { border-color: var(--acc); }
 #open-editor { color: inherit; font-size: 13px; white-space: nowrap; }
+/* The scene editor opens in a frame over the page (app.js openEditor): hosts
+   such as the claude.ai artifact frame can't open edit.html as a page of its own. */
+#editor-overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #0b0c10; }
+#editor-overlay[hidden] { display: none; }
+#editor-overlay .editor-bar { display: flex; gap: 12px; align-items: center; padding: 6px var(--gutter-r) 6px var(--gutter-l);
+  border-bottom: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+#editor-overlay iframe { flex: 1; width: 100%; border: 0; display: block; }
 #status { color: var(--dim); margin-left: auto; font-variant-numeric: tabular-nums; }
 #about { margin: 0; padding: 6px var(--gutter-r) 6px var(--gutter-l); color: var(--dim); font-size: 13px; border-bottom: 1px solid var(--line); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; height: calc(100% - 82px); }

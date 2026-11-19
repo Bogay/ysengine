@@ -210,6 +210,49 @@ rendering.then(() => attachInput(canvas, () => game));
 $('reload').onclick = reload;
 $('restart').onclick = () => game?.start();
 $('pause').onclick = () => { if (game) game.paused = !game.paused; };
+
+// ---- scene editor ----
+// edit.html runs in a frame over this page rather than as a page of its own:
+// the claude.ai artifact frame (a sandboxed iframe) can't open its own files
+// in a new tab or window, and leaving the page would lose the REPL. The frame
+// stays (hidden) when closed, so its unsaved scene edits come back with it,
+// until the editor opens on another game. Ctrl/Cmd/middle click still follow
+// the link where the host allows it.
+let editorFrame = null;
+let pausedByEditor = false;
+function openEditor(url) {
+  const overlay = $('editor-overlay');
+  if (editorFrame?.dataset.url !== url) {
+    editorFrame?.remove();
+    editorFrame = document.createElement('iframe');
+    editorFrame.dataset.url = url;
+    editorFrame.title = 'Scene editor';
+    editorFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
+    editorFrame.src = url;
+    editorFrame.onload = focusEditor;
+    overlay.append(editorFrame);
+  }
+  $('editor-title').textContent = `Scene editor: ${new URL(url).hash.slice(1)}`;
+  overlay.hidden = false;
+  if (game && !game.paused) { game.paused = true; pausedByEditor = true; }
+  focusEditor();
+}
+function focusEditor() {
+  editorFrame?.focus();
+  try { editorFrame?.contentWindow?.document.getElementById('screen')?.focus(); } catch {}
+}
+function closeEditor() {
+  $('editor-overlay').hidden = true;
+  if (pausedByEditor && game) game.paused = false;
+  pausedByEditor = false;
+  canvas.focus();
+}
+$('open-editor').addEventListener('click', (e) => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openEditor(e.currentTarget.href);
+});
+$('close-editor').onclick = closeEditor;
 $('game').onchange = (e) => openGame(e.target.value);
 
 ys.ready.then(() => {
