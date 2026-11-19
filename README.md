@@ -55,6 +55,8 @@ without audio, use `cargo build --no-default-features`.
 | `gay-engine licenses [--self \| --web]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
+On ysc, when `init` changed, the keys a fresh `init(env)` returns that the state lacks are added to it,
+so a new field starts with its init value; only a changed macro starts the game over.
 A YS error pauses the game and shows an error overlay until the file is fixed.
 
 ### Dev tools: overlay and time travel

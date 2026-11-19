@@ -568,7 +568,6 @@ impl App {
         self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
-            && self.game.history == 0
             && !self.hosts.used
             && self.game.init_games.is_empty()
             && self.game.picks.is_empty()
@@ -586,6 +585,7 @@ impl App {
                 self.screen = Some((w, h));
             }
             let started = Instant::now();
+            let tick = self.game.tick;
             let fx = self.game.update_input(&self.input, dt);
             if fx.iter().any(|e| e.get("game").is_some()) {
                 let inp = self.local_input(dt);
@@ -595,6 +595,10 @@ impl App {
                 self.input.clear_edges();
             }
             self.dev.timed_tick(started.elapsed(), self.game.ys_time);
+            // The update kept its state for time travel (game.history).
+            if self.game.tick != tick {
+                self.dev_snapshot_updated();
+            }
             self.finish_tick(fx);
         } else {
             let inp = self.local_input(dt);

@@ -401,16 +401,22 @@ export class Game {
   /** (Re)load main.ys. Keeps the state when there is one: hot reload. */
   load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
 
+  // Hot reload of only the changed files on ysc (Game::try_incremental_reload).
+  // Returns { ok, changed, mergeInit } when done in place, { reload: true } when
+  // the whole game must compile again (a file added or removed, a removed
+  // definition still in use; the state is kept), or null when a macro changed
+  // and the game must start over.
   async tryIncrementalReload(files) {
-    if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return null;
-    if (files.length !== this.loadedFiles.size) return null;
+    if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return { reload: true };
+    if (files.length !== this.loadedFiles.size) return { reload: true };
     for (const f of files) {
-      if (!this.loadedFiles.has(f.name)) return null;
+      if (!this.loadedFiles.has(f.name)) return { reload: true };
     }
     const changed = files.filter((f) => this.loadedFiles.get(f.name) !== f.text);
     if (!changed.length) return { ok: true, changed: false };
 
     const inspected = [];
+    let mergeInit = false;
     for (const f of changed) {
       const r = await this.ys.inspectDefs(f.text);
       if (r.error) {
@@ -418,13 +424,9 @@ export class Game {
       }
       const info = r.data;
       const prevDefs = this.fileDefs.get(f.name);
+      // A changed init keeps the state; its new keys are merged in (finishLoad).
       if (info.initShape != null && JSON.stringify(this.initShape) !== JSON.stringify(info.initShape)) {
-        this.log(`[reload] full restart: init shape changed in ${f.name}`);
-        return null;
-      }
-      if (info.initShape == null && prevDefs?.initShape != null) {
-        this.log(`[reload] full restart: init removed in ${f.name}`);
-        return null;
+        mergeInit = true;
       }
       const oldMacros = prevDefs?.macros ?? {};
       if (JSON.stringify(oldMacros) !== JSON.stringify(info.macros ?? {})) {
@@ -448,8 +450,8 @@ export class Game {
         const refs = await this.ys.findVarReferences(removed);
         if (!refs.error && refs.data?.length) {
           const [caller, target] = refs.data[0];
-          this.log(`[reload] full restart: removed ${target} still referenced by ${caller}`);
-          return null;
+          this.log(`[reload] full reload: removed ${target} still referenced by ${caller}`);
+          return { reload: true };
         }
       }
       const ev = await this.ys.evalFile(file.name, file.text);
@@ -463,7 +465,7 @@ export class Game {
       this.fileDefs.set(file.name, info);
       this.loadedFiles.set(file.name, file.text);
     }
-    return { ok: true, changed: true };
+    return { ok: true, changed: true, mergeInit };
   }
 
   async loadNow(text, { keepState = true } = {}) {
@@ -471,9 +473,12 @@ export class Game {
     const files = [...(this.sources ?? []), { name: 'main.ys', text }];
     const t0 = performance.now();
 
+    const oldInit = JSON.stringify(this.initShape ?? null);
     if (keepState && this.hasState && !this.loadFailed && this.ys?.kind === 'ysc' && this.loadedFiles) {
       const inc = await this.tryIncrementalReload(files);
-      if (inc) {
+      if (inc?.reload) {
+        // Compile the whole game again below, keeping the state.
+      } else if (inc) {
         this.stats.loadMs = performance.now() - t0;
         if (!inc.ok) {
           this.error = inc.error;
@@ -484,21 +489,22 @@ export class Game {
         this.error = this.sceneError ?? null;
         this.loadFailed = false;
         this.reported = new Set();
-        return await this.finishLoad({ keepState: true });
+        return await this.finishLoad({ keepState: true, mergeInit: inc.mergeInit });
+      } else {
+        // A macro changed: reset the ysc instance and do a full restart.
+        const FreshYsc = this.ys.constructor;
+        const nextYs = new FreshYsc(this.ys.wasmUrl);
+        nextYs.onLog = this.ys.onLog;
+        nextYs.onStderr = this.ys.onStderr;
+        this.ys.stop('restarting');
+        this.ys = nextYs;
+        this.hasState = false;
+        this.kept = [];
+        this.loadedFiles = null;
+        this.fileDefs = null;
+        this.initShape = null;
+        keepState = false;
       }
-      // Incompatible change: reset the ysc instance and do a full restart.
-      const FreshYsc = this.ys.constructor;
-      const nextYs = new FreshYsc(this.ys.wasmUrl);
-      nextYs.onLog = this.ys.onLog;
-      nextYs.onStderr = this.ys.onStderr;
-      this.ys.stop('restarting');
-      this.ys = nextYs;
-      this.hasState = false;
-      this.kept = [];
-      this.loadedFiles = null;
-      this.fileDefs = null;
-      this.initShape = null;
-      keepState = false;
     }
 
     // The prelude loads first, as its own program, through the compiled
@@ -535,10 +541,21 @@ export class Game {
         }
       }
     }
-    return await this.finishLoad({ keepState });
+    // ysc only: libys keeps no init shape, and its reloads only redraw.
+    const mergeInit = this.initShape != null && JSON.stringify(this.initShape) !== oldInit;
+    return await this.finishLoad({ keepState, mergeInit });
   }
 
-  async finishLoad({ keepState }) {
+  // After a load: start the game, or with a kept state render it with the new
+  // view(); when init changed, first add the keys a fresh init(env) has that
+  // the state lacks (driver.ys engine-merge-init).
+  async keepOrStart(keepState, mergeInit) {
+    if (!(keepState && this.hasState)) return this.startNow();
+    if (mergeInit) return this.step('engine-merge-init', [this.initEnv()], 'init');
+    return this.step('engine-redraw', [], 'view');
+  }
+
+  async finishLoad({ keepState, mergeInit = false }) {
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     const need = cfg.error ? null : checkEngine(cfg.data?.engine);
     if (cfg.error) this.error = `config(): ${cfg.error}`;
@@ -558,7 +575,7 @@ export class Game {
     if (this.headless) {
       // A hosted game: its host's renderer draws it (see web/host.js).
       if (!this.error) await this.loadFonts();
-      if (!this.error) await (keepState && this.hasState ? this.step('engine-redraw', [], 'view') : this.startNow());
+      if (!this.error) await this.keepOrStart(keepState, mergeInit);
       return !this.error;
     }
     if (this.renderer) {
@@ -573,19 +590,15 @@ export class Game {
       this.canvas.width = this.logical().width;
       this.canvas.height = this.logical().height;
     }
-    if (keepState && this.hasState && !this.error) {
-      await this.step('engine-redraw', [], 'view');
-    } else if (!this.error) {
-      await this.startNow();
-    }
+    if (!this.error) await this.keepOrStart(keepState, mergeInit);
     this.render();
     return !this.error;
   }
 
   start(seed) { return this.exclusive(() => this.startNow(seed)); }
 
-  async startNow(seed = this.seed ?? 1) {
-    this.tick = 0;
+  // What init(env) sees.
+  initEnv(seed = this.seed ?? 1) {
     const env = {
       seed: seed % 2147483648, engine: ENGINE_VERSION, width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
@@ -599,6 +612,12 @@ export class Game {
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
     if (this.edit) env.edit = this.edit;
+    return env;
+  }
+
+  async startNow(seed = this.seed ?? 1) {
+    this.tick = 0;
+    const env = this.initEnv(seed);
     this.physics?.reset();
     this.physicsFx = [];
     this.picks = [];
@@ -2287,7 +2306,12 @@ function mapSourceLine(n, map) {
 function fixSpanned(msg, map) {
   let hadYs = false;
   let snippetWidth = null;
+  // A snippet belongs to the header line just before it: only one under a
+  // `ys:` header has a game line (under `prelude:87:3` it stays as it is).
+  let afterYsHeader = false;
   const out = String(msg).split('\n').map((line) => {
+    const followsYs = afterYsHeader;
+    afterYsHeader = false;
     if (line.startsWith('  ') && line.includes(' (ys:')) {
       snippetWidth = null;
       return line.replace(/ \(ys:(\d+)(?::(\d+))?\)/g, (_, d, c) => {
@@ -2296,7 +2320,7 @@ function fixSpanned(msg, map) {
         return c ? ` (${m.name}:${m.line}:${c})` : ` (${m.name}:${m.line})`;
       });
     }
-    const snip = line.match(/^  (\d+) \| (.*)$/);
+    const snip = followsYs ? line.match(/^  (\d+) \| (.*)$/) : null;
     if (snip) {
       const m = mapSourceLine(Number(snip[1]), map);
       if (m) {
@@ -2319,6 +2343,7 @@ function fixSpanned(msg, map) {
       const m = mapSourceLine(Number(hdr[1]), map);
       if (m) {
         hadYs = true;
+        afterYsHeader = true;
         return `${m.name}:${m.line}${hdr[2]}`;
       }
     }

@@ -35,6 +35,17 @@ defn engine-edited(edit input):
   b =: engine-split(update(a.0 input))
   =>: apply(fx b.0 concat(a.1 b.1))
 defn engine-redraw(): engine-step(deref(engine-current))
+# Hot reload after init changed: keep the state, and add the keys a fresh
+# init(env) has that the state lacks, so a new field gets its first value.
+# init's effects are dropped: the game is not starting over.
+defn engine-merge-init(env):
+  s =: deref(engine-current)
+  fresh =: engine-split(init(env)).0
+  engine-step:
+    if (map?(s) && map?(fresh)):
+      then:
+        reduce-kv _ s fresh: fn([m k v] if(contains?(m k) m assoc(m k v)))
+      else: s
 defn engine-get-state(): deref(engine-current)
 # Parts of the state, {name path}: the same names with get-in's answers.
 defn engine-get-paths(paths):

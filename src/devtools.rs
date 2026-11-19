@@ -319,12 +319,24 @@ fn pretty_into(v: &Value, indent: usize, out: &mut Vec<String>, max: usize) {
 impl App {
     /// Snapshot the state after init or an update.
     pub(crate) fn dev_snapshot(&mut self, input: Option<Value>) {
-        let rec_len = self.record.as_mut().and_then(|f| f.stream_position().ok());
         let kept = match input {
             // update() kept the new state as part of its call.
             Some(_) => self.game.last_kept,
             None => self.game.keep(),
         };
+        self.dev_snapshot_kept(kept, input);
+    }
+
+    /// Snapshot an update that already kept its state, without the input as
+    /// JSON (the fast tick: only a replay needs the input again, and a
+    /// replay never takes the fast tick).
+    pub(crate) fn dev_snapshot_updated(&mut self) {
+        let kept = self.game.last_kept;
+        self.dev_snapshot_kept(kept, None);
+    }
+
+    fn dev_snapshot_kept(&mut self, kept: Option<u64>, input: Option<Value>) {
+        let rec_len = self.record.as_mut().and_then(|f| f.stream_position().ok());
         let Some(kept) = kept else { return };
         self.dev.push(Snapshot { kept, tick: self.game.tick, input, rec_len });
         if let Some(oldest) = self.game.oldest_kept() {
