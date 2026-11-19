@@ -1764,21 +1764,21 @@ fn interop_error(sym: &str) -> Option<String> {
     {
         return Some(format!("host interop ({sym}) is not supported"));
     }
-    if sym.contains('/') && !sym.starts_with('/') && sym.len() > 1 {
-        if let Some((ns, _)) = canon.split_once('/')
-            && (!canon.starts_with("clojure.") || ns.starts_with("clojure.lang."))
-            && find_var(canon).is_none()
-            && (ns
-                .rsplit('.')
-                .next()
-                .is_some_and(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()))
-                || ns.starts_with("java.")
-                || ns.starts_with("javax.")
-                || ns.starts_with("clojure.lang."))
-        {
-            return Some(format!("host interop ({sym}) is not supported"));
-        }
+    if sym.contains('/')
+        && !sym.starts_with('/')
+        && sym.len() > 1
+        && let Some((ns, _)) = canon.split_once('/')
+        && (!canon.starts_with("clojure.") || ns.starts_with("clojure.lang."))
+        && find_var(canon).is_none()
+        && (ns
+            .rsplit('.')
+            .next()
+            .is_some_and(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_uppercase()))
+            || ns.starts_with("java.")
+            || ns.starts_with("javax.")
+            || ns.starts_with("clojure.lang."))
+    {
+        return Some(format!("host interop ({sym}) is not supported"));
     }
     None
 }
-
