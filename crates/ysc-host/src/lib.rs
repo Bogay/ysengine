@@ -70,7 +70,8 @@ impl Error {
     }
 
     /// Where it is, as 1-based `(file, line, column)` (column 0 when only the
-    /// line is known), if known: the innermost call site of a ysc error.
+    /// line is known), if known: the innermost call site of a ysc error. The
+    /// column counts characters (not bytes or UTF-16 units), as go-yaml does.
     pub fn place(&self) -> Option<(&str, u32, u32)> {
         match self {
             Error::Front { error, file, .. } => error.mark.map(|m| (file.as_str(), m.line + 1, m.column + 1)),
@@ -559,6 +560,9 @@ mod tests {
         let e = ys.eval("!ys-0\na: b: c\n").unwrap_err();
         assert!(matches!(e, Error::Front { .. }), "{e:?}");
         assert_eq!(e.kind(), ErrorKind::Compile);
+        assert_eq!(e.place(), Some(("ys", 2, 5)));
+        // Columns count characters, so an LSP server converts them itself.
+        let e = Instance::new().eval("!ys-0\né: b: c\n").unwrap_err();
         assert_eq!(e.place(), Some(("ys", 2, 5)));
         let e = ys.eval("!ys-0\ndefn step(x):\n  x + nil\n=>: step(1)\n").unwrap_err();
         assert_eq!(e.kind(), ErrorKind::Runtime);
