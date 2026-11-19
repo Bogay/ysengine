@@ -419,7 +419,7 @@ impl Server {
         let name: String = chars[s..e].iter().collect();
         let place = self.place(&path);
         let decl = p.pointer("/context/includeDeclaration").and_then(Value::as_bool).unwrap_or(true);
-        let a = self.ask(&path, json!({"op": "refs", "name": name, "file": place.rel, "line": line + 1, "decl": decl})).ok()?;
+        let a = self.ask(&path, json!({"op": "refs", "name": name, "file": place.rel, "line": line + 1, "col": s + 1, "decl": decl})).ok()?;
         let mut texts: HashMap<PathBuf, String> = HashMap::new();
         let locs: Vec<Value> = a.get("refs")?.as_array()?.iter().filter_map(|r| {
             let target = self.path_of(&path, &place, r.get("file")?.as_str()?)?;
@@ -856,18 +856,19 @@ mod tests {
         let mut s = Server::new(None);
         let main = path_to_uri(&d.join("main.ys"));
         let other = path_to_uri(&d.join("src/10-a.ys"));
-        // Unsaved text counts: the open main.ys calls helper on another line.
+        // Unsaved text counts: the open main.ys calls helper on another line,
+        // after an emoji (2 UTF-16 units).
         let refs = |id: u32, decl: bool| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/references",
-            "params": {"textDocument": {"uri": main}, "position": {"line": 3, "character": 9}, "context": {"includeDeclaration": decl}}});
+            "params": {"textDocument": {"uri": main}, "position": {"line": 3, "character": 20}, "context": {"includeDeclaration": decl}}});
         let out = send(&mut s, &[
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
-            open(&main, "!ys-0\ndefn init(env):\n  x =: 1\n  =>: helper(x)\n"),
+            open(&main, "!ys-0\ndefn init(env):\n  x =: 1\n  =>: vector(\"😀\" helper(x))\n"),
             refs(2, true),
             refs(3, false),
         ]);
         assert_eq!(result(&out, 1)["capabilities"]["referencesProvider"], true);
         let at = |v: &Value| v.as_array().unwrap().iter().map(|l| (l["uri"].as_str().unwrap().to_string(), l["range"]["start"]["line"].as_u64().unwrap(), l["range"]["start"]["character"].as_u64().unwrap())).collect::<Vec<_>>();
-        assert_eq!(at(&result(&out, 2)), vec![(other.clone(), 1, 5), (other.clone(), 2, 15), (other.clone(), 2, 22), (main.clone(), 3, 6)]);
+        assert_eq!(at(&result(&out, 2)), vec![(other.clone(), 1, 5), (other.clone(), 2, 15), (other.clone(), 2, 22), (main.clone(), 3, 18)]);
         assert_eq!(at(&result(&out, 3)).len(), 3, "without the definition");
     }
 

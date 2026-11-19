@@ -14,7 +14,7 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Go to definition**: across the game's files and into the prelude.
 - **Find references**: every use of what the name under the cursor means: a local only in its
   scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
-  strings, comments and `.key`s don't count.
+  strings, comments and `.key`s don't count (a `.name()` call does).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
 

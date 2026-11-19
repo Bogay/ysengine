@@ -763,8 +763,6 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
 
 // ---- the whole game
 
-/// A game's sources (src/*.ys and plugins/*/*.ys, then main.ys: load
-/// order) and the prelude, analyzed together.
 /// What a name refers to: references are the uses that mean the same.
 #[derive(Clone, Debug, PartialEq)]
 enum Meaning {
@@ -777,8 +775,8 @@ enum Meaning {
 }
 
 /// Where name is written in text as code: not in a string or a comment,
-/// and not a key after `.`, `:` or a namespace's `/`. 1-based line, first
-/// and last column.
+/// and not a key after `.` (but a `.name(` call is), `:` or a namespace's
+/// `/`. 1-based line, first and last column.
 fn occurrences(text: &str, name: &str) -> Vec<(u32, u32, u32)> {
     let word: Vec<char> = name.chars().collect();
     let n = word.len();
@@ -810,7 +808,7 @@ fn occurrences(text: &str, name: &str) -> Vec<(u32, u32, u32)> {
             }
             if i + n <= end
                 && line[i..i + n] == word[..]
-                && before.is_none_or(|b| !name_char(b) && !matches!(b, '.' | ':' | '/'))
+                && before.is_none_or(|b| !name_char(b) && !matches!(b, ':' | '/') && (b != '.' || line.get(i + n) == Some(&'(')))
                 && line.get(i + n).is_none_or(|c| !name_char(*c) && *c != '/')
             {
                 out.push((li as u32 + 1, i as u32 + 1, (i + n) as u32));
@@ -823,6 +821,8 @@ fn occurrences(text: &str, name: &str) -> Vec<(u32, u32, u32)> {
     out
 }
 
+/// A game's sources (src/*.ys and plugins/*/*.ys, then main.ys: load
+/// order) and the prelude, analyzed together.
 struct Project {
     files: Vec<(String, Rc<FileInfo>)>,
     prelude: Rc<FileInfo>,
@@ -933,10 +933,11 @@ impl Project {
         self.files.iter().find(|(p, _)| p == path).map(|(_, i)| i)
     }
 
-    /// What name means on line (1-based) of path: a local there, else a
-    /// definition (the game's over the prelude's), else clojure.core's.
-    fn meaning(&self, path: &str, line: u32, name: &str) -> Meaning {
-        if let Some(l) = self.local_at(path, line, name) {
+    /// What name means on line (1-based) of path, at col (1-based, when
+    /// known): a local there, else a definition (the game's over the
+    /// prelude's), else clojure.core's.
+    fn meaning(&self, path: &str, line: u32, col: Option<u32>, name: &str) -> Meaning {
+        if let Some(l) = self.local_at_col(path, line, col, name) {
             return Meaning::Local(path.to_string(), l.line, l.col);
         }
         if let Some(d) = self.globals.get(name) {
@@ -950,10 +951,17 @@ impl Project {
 
     /// The local named name in scope on line (1-based) of path.
     fn local_at(&self, path: &str, line: u32, name: &str) -> Option<&Local> {
+        self.local_at_col(path, line, None, name)
+    }
+
+    /// local_at, and at col (1-based) when known: on a let's own line only
+    /// the name it binds is that let, so `x =: x + 1` reads the outer x.
+    fn local_at_col(&self, path: &str, line: u32, col: Option<u32>, name: &str) -> Option<&Local> {
         let info = self.info(path)?;
         info.locals
             .iter()
             .filter(|l| l.name == name && l.from <= line && line <= l.to)
+            .filter(|l| !(l.is_let && l.line == line && col.is_some_and(|c| c != l.col)))
             .max_by_key(|l| (l.from, l.line))
     }
 }
@@ -1006,7 +1014,8 @@ pub enum CodeError {
 ///   game's, the prelude's and clojure.core's names that start with prefix
 /// - `def-of` `name` (`file` `line`: a local there first) → `{name kind file
 ///   line col sig doc}`; clojure.core names have no file
-/// - `refs` `name` `file` `line` (`decl` false: without the definition) →
+/// - `refs` `name` `file` `line` (`col`: where on the line; `decl` false:
+///   without the definition) →
 ///   `{"refs" [{file line col end decl}]}`: where the game (and, for a
 ///   prelude definition, the prelude) uses what name means there
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
@@ -1098,7 +1107,8 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             let name = s("name").ok_or(CodeError::NoName)?;
             let file = s("file").unwrap_or("main.ys");
             let line = req.get("line").and_then(Json::as_u64).unwrap_or(0) as u32;
-            let target = p.meaning(file, line, name);
+            let col = req.get("col").and_then(Json::as_u64).map(|c| c as u32);
+            let target = p.meaning(file, line, col, name);
             if target == Meaning::Unknown {
                 return Err(CodeError::NoDefinition(name.to_string()));
             }
@@ -1115,7 +1125,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             for f in files {
                 let Some(text) = text_of(f) else { continue };
                 for (l, c, e) in occurrences(text, name) {
-                    if p.meaning(f, l, name) != target {
+                    if p.meaning(f, l, Some(c), name) != target {
                         continue;
                     }
                     let at_decl = match &target {
@@ -1223,6 +1233,15 @@ mod tests {
         // A prelude definition: in the game and in the prelude itself.
         let clamp = refs(&[("main.ys", "!ys-0\ndefn a(x): clamp(x 0 1)\n")], json!({"name": "clamp", "file": "main.ys", "line": 2}));
         assert_eq!(clamp, vec![("main.ys".into(), 2, 12, false), (PRELUDE_FILE.into(), 2, 6, true)]);
+        // A `.name(` call is a use; on a let's own line, the right side
+        // reads the outer name (given the column).
+        let m = "!ys-0\ndefn twice(x): x * 2\ndefn a(x):\n  x =: x.twice()\n  =>: x\n";
+        let at = |line, col| refs(&[("main.ys", m)], json!({"name": "x", "file": "main.ys", "line": line, "col": col}));
+        assert_eq!(at(3, 8), vec![("main.ys".into(), 3, 8, true), ("main.ys".into(), 4, 8, false)]);
+        assert_eq!(at(4, 8), at(3, 8));
+        assert_eq!(at(4, 3), vec![("main.ys".into(), 4, 3, true), ("main.ys".into(), 5, 7, false)]);
+        let twice = refs(&[("main.ys", m)], json!({"name": "twice", "file": "main.ys", "line": 4}));
+        assert_eq!(twice, vec![("main.ys".into(), 2, 6, true), ("main.ys".into(), 4, 10, false)]);
         let src: Vec<(String, String)> = vec![("main.ys".into(), main.into())];
         assert_eq!(request(&json!({"op": "refs", "name": "nope", "file": "main.ys", "line": 2}), &src, PRE), Err(CodeError::NoDefinition("nope".into())));
     }
@@ -1329,3 +1348,4 @@ defn init(env): f(1 2)
         assert!(k[0].2.contains("main.ys"), "{k:?}");
     }
 }
+

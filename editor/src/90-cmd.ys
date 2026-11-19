@@ -682,7 +682,7 @@ defn ed-cmd-view(s c):
 # crates/ysc-host/src/code.rs): lint (only: [files], defs: true) ->
 # problems (and the definitions);
 # def-of name (file, line: a local there) -> where it is defined; refs
-# name (file, line; decl false) -> where it is used; complete
+# name (file, line, col; decl false) -> where it is used; complete
 # prefix (file, line, limit) -> items. The Code tool's unsaved text counts.
 defn ed-cmd-code(s c op keys):
   m =: merge(select-keys(c keys) hash-map("files" ed-ci-files(get-in(s ["tools" "code"] {}))))
@@ -693,7 +693,7 @@ defn ed-cmd-complete(s c): ed-cmd-code(s c "complete" ["prefix" "file" "line" "l
 defn ed-cmd-def-of(s c):
   if get(c "name"): ed-cmd-code(s c "def-of" ["name" "file" "line"]) ed-cmd-fail(s c "def-of needs name")
 defn ed-cmd-refs(s c):
-  if get(c "name"): ed-cmd-code(s c "refs" ["name" "file" "line" "decl"]) ed-cmd-fail(s c "refs needs name")
+  if get(c "name"): ed-cmd-code(s c "refs" ["name" "file" "line" "col" "decl"]) ed-cmd-fail(s c "refs needs name")
 
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
