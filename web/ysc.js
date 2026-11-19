@@ -26,6 +26,16 @@ function loadModule(wasmUrl, onProgress) {
   return modules.get(wasmUrl);
 }
 
+/** The editor's Code tool: answer a {"fs" "code" ...} request for a game
+ *  whose YS files are `files` ({path: text}) with this prelude
+ *  (crates/ysc-host/src/code.rs). Loads the ysc module if no game did. */
+export async function codeRequest(req, files, prelude, wasmUrl = new URL('gay_ysc_web_bg.wasm', PKG).href) {
+  const m = await loadModule(wasmUrl);
+  const r = JSON.parse(m.code_request(JSON.stringify(req), JSON.stringify(files), prelude));
+  if ('err' in r) throw new Error(r.err);
+  return r.ok;
+}
+
 export class Ysc {
   constructor(wasmUrl = new URL('gay_ysc_web_bg.wasm', PKG).href) {
     this.kind = 'ysc';

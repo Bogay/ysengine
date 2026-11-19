@@ -5,7 +5,8 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game, anim-save, input-save). The engine sends the
+# prefab-from, create-game, anim-save, input-save, lint, def-of,
+# complete). The engine sends the
 # next command only after
 # the reply.
 #
@@ -43,7 +44,8 @@ defn ed-cmd-waited(s in):
     # A save reads the file first (21-disk.ys); it may then not write.
     ((id == "save") && fs-answer(in "save-check") && nil?(get(s "saving-doc"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c s.msg)))
     fs-error(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in id))))
-    fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c get(w "reply" {}))))
+    # take: the answer itself goes in the reply (lint, def-of, complete).
+    fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c merge(get(w "reply" {}) if(get(w "take") fs-answer(in id) {})))))
     else: vector(s [])
 
 # A path: a list (["look" "color"]) or a dotted string ("look.color"). Parts
@@ -676,6 +678,20 @@ defn ed-cmd-view(s c):
       p =: ed-cam-preview(s)
       =>: ed-cmd-ok(p c hash-map("view" get(p "cam")))
 
+# The game's code, checked or searched without running it (55-code-intel.ys,
+# crates/ysc-host/src/code.rs): lint (only: [files], defs: true) ->
+# problems (and the definitions);
+# def-of name (file, line: a local there) -> where it is defined; complete
+# prefix (file, line, limit) -> items. The Code tool's unsaved text counts.
+defn ed-cmd-code(s c op keys):
+  m =: merge(select-keys(c keys) hash-map("files" ed-ci-files(get-in(s ["tools" "code"] {}))))
+  =>: vector(assoc(s "cmd-wait" hash-map("fs" "cmd-code" "cmd" c "take" true)) vector(ed-ci-req("cmd-code" op m)))
+
+defn ed-cmd-lint(s c): ed-cmd-code(s c "lint" ["only" "defs"])
+defn ed-cmd-complete(s c): ed-cmd-code(s c "complete" ["prefix" "file" "line" "limit"])
+defn ed-cmd-def-of(s c):
+  if get(c "name"): ed-cmd-code(s c "def-of" ["name" "file" "line"]) ed-cmd-fail(s c "def-of needs name")
+
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
 ED-CMDS =::
@@ -721,6 +737,9 @@ ED-CMDS =::
   save:: vector(ed-cmd-save "scene")
   scene-set:: vector(ed-cmd-scene-set "scene")
   preview-camera:: vector(ed-cmd-view "scene")
+  lint:: vector(ed-cmd-lint nil)
+  def-of:: vector(ed-cmd-def-of nil)
+  complete:: vector(ed-cmd-complete nil)
 
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
 # like ED-CMDS: {name [f need]}. A command that waits for several answers

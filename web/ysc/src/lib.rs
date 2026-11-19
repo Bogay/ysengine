@@ -118,6 +118,20 @@ impl Default for YsInstance {
     }
 }
 
+/// The editor's Code tool: answer an `{"fs" "code" ...}` request (JSON)
+/// for a game whose files are `files` (JSON {path: text}), with the
+/// engine's prelude (crates/ysc-host/src/code.rs).
+#[wasm_bindgen]
+pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
+    answer((|| {
+        let req: Value = serde_json::from_str(req).map_err(|e| format!("code: {e}"))?;
+        let files: serde_json::Map<String, Value> = serde_json::from_str(files).map_err(|e| format!("code: {e}"))?;
+        let disk: Vec<(String, String)> =
+            files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
+        ysc_host::code::answer(&req, &disk, prelude)
+    })())
+}
+
 /// `ysc <version>`.
 #[wasm_bindgen]
 pub fn version() -> String {

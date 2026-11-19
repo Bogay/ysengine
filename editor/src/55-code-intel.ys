@@ -1,0 +1,424 @@
+!ys-0
+
+# Code tooling in the Code tool (54-code.ys): problems as you type, a
+# completion popup, the signature of the call at the cursor, and going to
+# a definition. The engine works them out from the game's YS without
+# running it, with the same front end that loads it: an fs "code" request
+# (docs/prelude/fs.md, crates/ysc-host/src/code.rs), on the desktop and in
+# the browser alike. The unsaved text of the shown file goes with each.
+#
+# - Problems: unknown names, calls with a wrong number of arguments,
+#   locals never used, definitions that replace clojure.core's or the
+#   prelude's, syntax errors. Underlined in the text, listed in the panel.
+# - Completions pop up after two letters of a name (ctrl+space: at once):
+#   up / down choose, enter or tab takes one, escape closes.
+# - The strip under the code shows the signature and doc of the call the
+#   cursor is in, or the problem on its line.
+# - ctrl+click a name, or mod+b on it, goes to its definition: in this
+#   file, another one, or the prelude (prelude.ys, read only). alt+left goes
+#   back.
+#
+# State (in s.tools.code): lint ({"key" [file text saved] of the last
+# answer, "asked" the key being worked out, "problems"}), comp (the popup:
+# {"items" "i" "a" (where the name starts) "cur" "asked"}), hint ({"key"
+# "sig" "doc"}), back ([[file line] ...]) and prelude-text.
+
+ED-CI-PRELUDE =: "prelude.ys"
+ED-CI-ROWS =: 8
+ED-CI-ROW-H =: 22
+ED-CI-STRIP =: 24
+
+defn ed-ci-req(id op m): merge(hash-map("fs" "code" "id" id "op" op) m)
+
+# The shown file's unsaved text, for requests.
+defn ed-ci-files(st):
+  if (ed-code-dirty?(st) && (get(st "file") != ED-CI-PRELUDE)):
+    then: hash-map(get(st "file") get(st "text"))
+    else: hash-map()
+
+defn ed-ci-prelude?(st): (get(st "file") == ED-CI-PRELUDE)
+
+defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&-]/ str(c)))
+
+# Where the name that ends at index cur starts.
+defn ed-ci-word-start(t cur):
+  from =: max(0 (cur - 80))
+  =>: cur - count(take-while(ed-ci-name-char? reverse(subs(t from cur))))
+
+# [a b] of the name around index cur.
+defn ed-ci-word-at(t cur):
+  n =: count(t)
+  =>: vector(ed-ci-word-start(t cur) (cur + count(take-while(ed-ci-name-char? subs(t cur min(n (cur + 80)))))))
+
+# The line (from 1) index i is on, and where that line starts.
+defn ed-ci-line-of(t i):
+  before =: subs(t 0 i)
+  =>: vector(inc(count(re-seq(/\n/ before))) inc(or(clojure::string/last-index-of(before "\n") -1)))
+
+# The innermost call that is open before the cursor on its line: `clamp(x `
+# gives clamp.
+defn ed-ci-call-head(before):
+  strip =: \(clojure::string/replace(_ /\([^()]*\)/ ""))
+  flat =: first(drop-while(\(re-find(/\([^()]*\)/ _)) take(40 iterate(strip before)))) || ""
+  m =: re-find(/([A-Za-z0-9_?!*+<>'$%&-]+)\([^(]*$/ flat)
+  =>: when(m second(m))
+
+defn ed-ci-text-id(st): ed-code-text-id(st)
+
+defn ed-ci-cursor(ui st):
+  t =: get(st "text" "")
+  mem =: ui-impl-fields-mem(ui ed-ci-text-id(st))
+  =>: clamp(get(mem "cur" 0) 0 count(t))
+
+defn ed-ci-ctrl?(in):
+  k =: merge(get(in "keys") get(in "pressed"))
+  boolean: get(k "ctrl") || get(k "meta") || get(k "super")
+
+defn ed-ci-key?(in k): boolean(get-in(in ["pressed" k]) || get-in(in ["repeated" k]))
+
+# ---- keys the popup takes
+
+ED-CI-KEYS =:: [up, down, enter, tab, escape]
+
+# While the popup is up, the text area doesn't get the keys it takes.
+defn ed-ci-ui-input(s in):
+  st =: get-in(s ["tools" "code"] {})
+  if ((get(s "tool") == "code") && seq(ed-ci-fit(get-in(st ["comp" "all"] []) get-in(st ["comp" "prefix"] "")))):
+    then:
+      t =: clojure::string/replace(str(get(in "text" "")) /[\r\n\t]/ "")
+      merge: in {"pressed" apply(dissoc get(in "pressed" {}) ED-CI-KEYS) "repeated" apply(dissoc get(in "repeated" {}) ED-CI-KEYS) "text" t}
+    else: in
+
+# ---- answers
+
+defn ed-ci-answers(st in):
+  st =:
+    if fs-answer(in "code-lint"):
+      then:
+        a =: fs-answer(in "code-lint")
+        lint =: get(st "lint" {})
+        p =: if(contains?(a "error") vector(hash-map("file" get(st "file") "line" 1 "col" 1 "end" 1 "severity" "error" "kind" "tool" "msg" get(a "error"))) get(a "problems" []))
+        assoc: st "lint" merge(lint hash-map("key" get(lint "asked") "asked" nil "problems" p))
+      else: st
+  st =:
+    if fs-answer(in "code-comp"):
+      then:
+        c =: get(st "comp")
+        items =: get(fs-answer(in "code-comp") "items" [])
+        if c: assoc(st "comp" merge(c {"all" items "asked" nil})) st
+      else: st
+  st =:
+    if fs-answer(in "code-hint"):
+      then:
+        a =: fs-answer(in "code-hint")
+        assoc-in: st ["hint" "got"] if(contains?(a "error") nil a)
+      else: st
+  if fs-answer(in "code-prelude"):
+    then:
+      t =: get(fs-answer(in "code-prelude") "text")
+      cond:
+        fs-error(in "code-prelude"): merge(st {"opening" nil "msg" fs-error(in "code-prelude")})
+        (get(st "opening") == ED-CI-PRELUDE): ed-ci-show-prelude(assoc(st "prelude-text" t))
+        else: assoc(st "prelude-text" t)
+    else: st
+
+# Show prelude.ys (asked for, or kept from before).
+defn ed-ci-show-prelude(st):
+  t =: get(st "prelude-text" "")
+  st =: merge(st {"file" ED-CI-PRELUDE "opening" nil "text" t "saved" t "msg" "prelude.ys - the engine's prelude, read only (alt+left goes back)"})
+  ga =: get(st "goto-after")
+  if (ga && (get(ga "file") == ED-CI-PRELUDE)):
+    then: assoc(ed-code-go(dissoc(st "goto-after") ga) "focus-code" true)
+    else: dissoc(st "goto-after")
+
+# Open prelude.ys: from memory, or ask for it. Returns [st fx].
+defn ed-ci-open-prelude(st):
+  if get(st "prelude-text"):
+    then: vector(ed-ci-show-prelude(dissoc(st "comp")) [])
+    else: vector(merge(st {"opening" ED-CI-PRELUDE "msg" "opening prelude.ys"}) vector(ed-ci-req("code-prelude" "prelude" {})))
+
+# ---- problems
+
+defn ed-ci-lint-key(st): vector(get(st "file") get(st "text") get(st "saved"))
+
+# Ask for the problems when the text changed since the last answer (one
+# request at a time).
+defn ed-ci-lint-ask(st):
+  lint =: get(st "lint" {})
+  k =: ed-ci-lint-key(st)
+  cond:
+    (not(get(st "file")) || ed-ci-prelude?(st) || get(st "opening")): vector(st [])
+    get(lint "asked"): vector(st [])
+    (k == get(lint "key")): vector(st [])
+    else: vector(assoc(st "lint" assoc(lint "asked" k)) vector(ed-ci-req("code-lint" "lint" {"files" ed-ci-files(st)})))
+
+defn ed-ci-problems(st): get-in(st ["lint" "problems"]) || []
+
+defn ed-ci-file-problems(st):
+  f =: get(st "file")
+  =>: filterv(\(get(_ "file") == f) ed-ci-problems(st))
+
+defn ed-ci-color(p): if((get(p "severity") == "error") "#ff6b6b" "#f5c26b")
+
+# A row of the problem list: "12:5 unknown name foo" here, "src/a.ys:3 ..."
+# for another file.
+defn ed-ci-problem-label(st i p):
+  at =: if((get(p "file") == get(st "file")) str(get(p "line") ":" get(p "col")) str(get(p "file") ":" get(p "line")))
+  =>: str(at "  " get(p "msg") if(pos?(i) str("  (" (i + 1) ")") ""))
+
+# This file's problems first, then the others'.
+defn ed-ci-panel-problems(st):
+  f =: get(st "file")
+  ps =: ed-ci-problems(st)
+  =>: vec(concat(filter(\(get(_ "file") == f) ps) remove(\(get(_ "file") == f) ps)))
+
+defn ed-ci-problem-labels(st):
+  ps =: ed-ci-panel-problems(st)
+  # A label repeats only for the same problem twice: number the repeats.
+  counted =: reductions(fn([acc p] update-in(acc vector(ed-ci-problem-label(st 0 p)) fnil(inc 0))) {} ps)
+  =>: mapv(fn([p seen] ed-ci-problem-label(st get(seen ed-ci-problem-label(st 0 p) 0) p)) ps counted)
+
+# The problem list in the panel. Returns ui.
+defn ed-ci-problem-list(ui st b y h):
+  ps =: ed-ci-panel-problems(st)
+  n =: count(ps)
+  mine =: count(ed-ci-file-problems(st))
+  title =:
+    cond:
+      ed-ci-prelude?(st): "Problems - (prelude.ys is read only)"
+      zero?(n): "Problems - none"
+      (mine == n): str("Problems - " n)
+      else: str("Problems - " mine " here, " (n - mine) " in other files")
+  ui =: ui-label(ui title b.0 y {"color" if(zero?(n) "#7a8197" "#f5c26b") "size" 13})
+  if (pos?(n) && not(ed-ci-prelude?(st))):
+    then: ui-list(ui "code-problems" vector(b.0 (y + 20) b.2 (h - 20)) ed-ci-problem-labels(st) [] {"row" 22})
+    else: ui
+
+# A pick in the problem list: go there. Returns [st fx].
+defn ed-ci-problem-edits(st ui):
+  pick =: when(ui-changed?(ui "code-problems") first(ui-value(ui "code-problems" [])))
+  labels =: ed-ci-problem-labels(st)
+  i =: when(pick first(keep-indexed(\(when((_2 == pick) _1)) labels)))
+  p =: when(i nth(ed-ci-panel-problems(st) i))
+  cond:
+    nil?(p): vector(st [])
+    (get(p "file") == get(st "file")): vector(assoc(ed-code-go(st hash-map("line" get(p "line") "col" get(p "col") "len" max(1 ((get(p "end") - get(p "col")) + 1)))) "focus-code" true) [])
+    else: ed-ci-goto-file(st get(p "file") get(p "line"))
+
+# Open path (or prelude.ys) at line. Returns [st fx].
+defn ed-ci-goto-file(st path line & [at]):
+  st =: assoc(st "goto-after" merge(hash-map("file" path "line" line) at))
+  cond:
+    (path == ED-CI-PRELUDE): if(ed-code-dirty?(st) ed-code-open(st path) ed-ci-open-prelude(st))
+    else: ed-code-open(st path)
+
+# Underlines under this file's problems in the shown rows of the area at r.
+defn ed-ci-markers(ui st r):
+  ps =: ed-ci-file-problems(st)
+  if empty?(ps):
+    then: ui
+    else:
+      id =: ed-ci-text-id(st)
+      g =: ui-impl-fields-area-geom(ui r CODE-OPTS)
+      mem =: ui-impl-fields-mem(ui id)
+      top =: get(mem "top" 0)
+      sx =: get(mem "sx" 0)
+      lines =: ui-impl-fields-lines(get(st "text" ""))
+      shown =: filter(\(((top + 1) <= get(_ "line")) && (get(_ "line") <= (top + g.rows)) && (get(_ "line") <= count(lines))) ps)
+      =>: reduce(partial(ed-ci-mark g lines top sx) ui shown)
+
+defn ed-ci-mark(g lines top sx u p):
+  in =: g.inner
+  line =: nth(lines (get(p "line") - 1))
+  xs =: ui-impl-fields-xs(line g.to)
+  c0 =: clamp((get(p "col") - 1) 0 count(line))
+  c1 =: clamp(get(p "end" get(p "col")) c0 count(line))
+  x0 =: clamp((nth(xs c0) - sx) 0 in.2)
+  x1 =: clamp(max(((nth(xs c0) - sx) + 6) (nth(xs c1) - sx)) 0 in.2)
+  y =: (in.1 + (((get(p "line") - 1) - top) * g.lh)) + (g.lh - 2)
+  col =: ed-ci-color(p)
+  u =: ui-draw(u hash-map("rect" vector((in.0 + x0) y max(2 (x1 - x0)) 2) "color" col))
+  ui-draw: u hash-map("rect" vector((in.0 - g.gutter) (y - (g.lh - 4)) 3 (g.lh - 4)) "color" col)
+
+# ---- completions
+
+# The items that still fit the name being typed.
+defn ed-ci-fit(items prefix):
+  vec: filter(\(clojure::string/starts-with?(get(_ "name") prefix) && (get(_ "name") != prefix)) items)
+
+defn ed-ci-comp-ask(st prefix cur):
+  t =: get(st "text" "")
+  ln =: first(ed-ci-line-of(t cur))
+  =>: ed-ci-req("code-comp" "complete" {"prefix" prefix "file" get(st "file") "line" ln "files" ed-ci-files(st) "limit" 60})
+
+# Put the chosen name in place of what was typed of it.
+defn ed-ci-accept(st item):
+  c =: get(st "comp")
+  t =: get(st "text" "")
+  a =: get(c "a")
+  cur =: get(c "cur")
+  name =: get(item "name")
+  t2 =: str(subs(t 0 a) name subs(t cur))
+  p =: a + count(name)
+  =>: ed-code-go(dissoc(assoc(st "text" t2) "comp") hash-map("a" p "b" p "keep" true))
+
+# The popup, each update after the text area. Returns [st fx].
+defn ed-ci-comp-edits(st ui in):
+  id =: ed-ci-text-id(st)
+  t =: get(st "text" "")
+  cur =: ed-ci-cursor(ui st)
+  a =: ed-ci-word-start(t cur)
+  prefix =: subs(t a cur)
+  c =: get(st "comp")
+  typed =: typed-text(in)
+  named =: not(empty?(typed)) && every?(ed-ci-name-char? typed)
+  asked =: ed-ci-ctrl?(in) && get-in(in ["pressed" "space"])
+  changed =: ui-changed?(ui id)
+  items =: ed-ci-fit(get(c "all" []) prefix)
+  i =: clamp(get(c "i" 0) 0 max(0 (count(items) - 1)))
+  open =: fn([st] vector(assoc(st "comp" merge(get(st "comp" {}) {"a" a "cur" cur "prefix" prefix "asked" prefix "i" 0})) vector(ed-ci-comp-ask(st prefix cur))))
+  cond:
+    (not(ui-focused?(ui id)) || ed-ci-prelude?(st) || not(get(st "file"))): vector(dissoc(st "comp") [])
+    c:
+      cond:
+        ed-ci-key?(in "escape"): vector(dissoc(st "comp") [])
+        (seq(items) && (ed-ci-key?(in "enter") || ed-ci-key?(in "tab"))): vector(ed-ci-accept(assoc(st "comp" assoc(c "cur" cur "a" a)) nth(items i)) [])
+        ed-ci-key?(in "down"): vector(assoc-in(st ["comp" "i"] mod((i + 1) max(1 count(items)))) [])
+        ed-ci-key?(in "up"): vector(assoc-in(st ["comp" "i"] mod((i - 1) max(1 count(items)))) [])
+        ((cur != get(c "cur")) && not(changed)): vector(dissoc(st "comp") [])
+        (empty?(prefix) && not(asked)): vector(dissoc(st "comp") [])
+        (changed || asked): open(st)
+        (nil?(get(c "asked")) && empty?(items)): vector(dissoc(st "comp") [])
+        else: vector(assoc(st "comp" assoc(c "i" i)) [])
+    (asked || (named && changed && (count(prefix) >= 2))): open(st)
+    else: vector(st [])
+
+# The popup under the cursor, over everything.
+defn ed-ci-popup(ui st r):
+  c =: get(st "comp")
+  items =: when(c ed-ci-fit(get(c "all" []) get(c "prefix" "")))
+  if seq(items):
+    then:
+      id =: ed-ci-text-id(st)
+      g =: ui-impl-fields-area-geom(ui r CODE-OPTS)
+      mem =: ui-impl-fields-mem(ui id)
+      t =: get(st "text" "")
+      lc =: ed-ci-line-of(t get(c "a"))
+      line =: nth(ui-impl-fields-lines(t) (lc.0 - 1) "")
+      xs =: ui-impl-fields-xs(line g.to)
+      x =: (g.inner.0 + nth(xs clamp((get(c "a") - lc.1) 0 count(line)))) - get(mem "sx" 0)
+      y =: g.inner.1 + ((((lc.0 - 1) - get(mem "top" 0)) + 1) * g.lh)
+      n =: min(ED-CI-ROWS count(items))
+      i =: clamp(get(c "i" 0) 0 (count(items) - 1))
+      first-row =: clamp((i - (ED-CI-ROWS - 1)) 0 max(0 (count(items) - n)))
+      w =: 460
+      h =: n * ED-CI-ROW-H
+      x =: clamp(x r.0 max(r.0 ((r.0 + r.2) - w)))
+      y =: if(((y + h) > (r.1 + r.3)) ((y - h) - g.lh) y)
+      box =: vector(x y w h)
+      ui =: ui-block(ui "code-comp" box)
+      ui =: ui-overlay(ui hash-map("rect" box "color" "#1d2130") ui-impl-outline(box "#3d4766"))
+      =>: reduce(partial(ed-ci-popup-row items first-row i x y w) ui range(n))
+    else: ui
+
+defn ed-ci-popup-row(items first-row i x y w u k):
+  it =: nth(items (first-row + k))
+  ry =: y + (k * ED-CI-ROW-H)
+  on =: (first-row + k) == i
+  u =: if(on ui-overlay(u hash-map("rect" vector(x ry w ED-CI-ROW-H) "color" "#2f3a5c")) u)
+  sig =: ed-clip(str(get(it "sig")) 46)
+  kind =: get(it "kind")
+  u =: ui-overlay(u hash-map("text" get(it "name") "x" (x + 8) "y" (ry + 3) "font" "mono" "size" 13 "color" if(on "#ffffff" "#d7dbea")))
+  ui-overlay: u hash-map("text" if((sig == get(it "name")) kind str(kind "  " sig)) "x" ((x + w) - 8) "y" (ry + 4) "font" "outfit" "size" 12 "color" "#7a8197" "align" "right")
+
+# ---- the strip under the code: the call's signature, or the problem here
+
+defn ed-ci-hint-name(st cur):
+  t =: get(st "text" "")
+  lc =: ed-ci-line-of(t cur)
+  head =: ed-ci-call-head(subs(t lc.1 cur))
+  w =: ed-ci-word-at(t cur)
+  =>: head || when((w.1 > w.0) subs(t w.0 w.1))
+
+# Ask about the name the cursor is at, when that changed. Returns [st fx].
+defn ed-ci-hint-ask(st ui):
+  cur =: ed-ci-cursor(ui st)
+  name =: when((get(st "file") && not(get(st "opening"))) ed-ci-hint-name(st cur))
+  ln =: first(ed-ci-line-of(get(st "text" "") cur))
+  k =: vector(get(st "file") name)
+  cond:
+    (k == get-in(st ["hint" "key"])): vector(st [])
+    nil?(name): vector(assoc(st "hint" {"key" k}) [])
+    else: vector(assoc(st "hint" {"key" k}) vector(ed-ci-req("code-hint" "def-of" {"name" name "file" get(st "file") "line" ln "files" ed-ci-files(st)})))
+
+defn ed-ci-strip(ui st r cur):
+  t =: get(st "text" "")
+  ln =: first(ed-ci-line-of(t cur))
+  here =: first(filter(\(get(_ "line") == ln) ed-ci-file-problems(st)))
+  got =: get-in(st ["hint" "got"])
+  doc =: when(got first(clojure::string/split-lines(str(get(got "doc") ""))))
+  text =:
+    cond:
+      here: str(if((get(here "severity") == "error") "error - " "warning - ") get(here "msg"))
+      got: str(get(got "sig") if(blank?(doc) "" str("  -  " doc)) if((get(got "kind") == "core") "  (clojure.core)" ""))
+      else: "ctrl+space completes, ctrl+click or mod+b goes to a definition, alt+left back"
+  color =: if(here ed-ci-color(here) if(got "#c9cfe0" "#59607a"))
+  ui =: ui-draw(ui hash-map("rect" r "color" "#161922"))
+  ui-label: ui ed-clip(text int(((r.2 - 16) / 7.4))) (r.0 + 8) (r.1 + 5) {"font" "mono" "size" 12 "color" color}
+
+# ---- go to a definition, and back
+
+# Ask where the name at the cursor is defined. Returns [st fx].
+defn ed-ci-def-ask(st ui):
+  cur =: ed-ci-cursor(ui st)
+  t =: get(st "text" "")
+  w =: ed-ci-word-at(t cur)
+  name =: when((w.1 > w.0) subs(t w.0 w.1))
+  if name:
+    then: vector(assoc(st "def-from" vector(get(st "file") first(ed-ci-line-of(t cur)))) vector(ed-ci-req("code-def" "def-of" {"name" name "file" get(st "file") "line" first(ed-ci-line-of(t cur)) "files" ed-ci-files(st)})))
+    else: vector(st [])
+
+defn ed-ci-def-go(st in):
+  a =: fs-answer(in "code-def")
+  from =: get(st "def-from")
+  st =: dissoc(st "def-from")
+  cond:
+    nil?(a): vector(st [])
+    contains?(a "error"): vector(assoc(st "msg" get(a "error")) [])
+    (get(a "kind") == "core"): vector(assoc(st "msg" str(get(a "name") " is clojure.core's - no source here")) [])
+    (get(a "file") == get(st "file")): vector(assoc(ed-code-go(ed-ci-push-back(st from) hash-map("line" get(a "line") "col" get(a "col") "len" count(get(a "name")))) "focus-code" true) [])
+    else: ed-ci-goto-file(ed-ci-push-back(st from) get(a "file") get(a "line") hash-map("col" get(a "col") "len" count(get(a "name"))))
+
+defn ed-ci-push-back(st from):
+  if from: assoc(st "back" vec(take-last(30 conj(get(st "back" []) from)))) st
+
+defn ed-ci-back(st):
+  b =: get(st "back" [])
+  if empty?(b):
+    then: vector(assoc(st "msg" "nowhere to go back to") [])
+    else:
+      to =: peek(b)
+      st =: assoc(st "back" pop(b))
+      if (first(to) == get(st "file")):
+        then: vector(assoc(ed-code-go(st hash-map("line" second(to))) "focus-code" true) [])
+        else: ed-ci-goto-file(st first(to) second(to))
+
+# Everything above, each update the Code tool is on, after the text area.
+# Returns [st fx].
+defn ed-ci-edits(st ui in):
+  st =: ed-ci-answers(st in)
+  d =: ed-ci-def-go(st in)
+  st =: d.0
+  id =: ed-ci-text-id(st)
+  m =: get(in "mouse" {})
+  focused =: ui-focused?(ui id)
+  click =: focused && get(m "pressed") && ed-ci-ctrl?(in)
+  b =: ui-impl-lists-combo-on?(in "mod+b") && focused
+  back =: get-in(in ["keys" "alt"]) && ed-ci-key?(in "left") && focused
+  g =: if((click || b) ed-ci-def-ask(st ui) vector(st []))
+  k =: if(back ed-ci-back(g.0) vector(g.0 []))
+  p =: ed-ci-problem-edits(k.0 ui)
+  c =: ed-ci-comp-edits(p.0 ui in)
+  l =: ed-ci-lint-ask(c.0)
+  h =: ed-ci-hint-ask(l.0 ui)
+  =>: vector(h.0 vec(concat(d.1 g.1 k.1 p.1 c.1 l.1 h.1)))

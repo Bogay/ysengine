@@ -9,6 +9,10 @@
 //!   image reads a PNG's size: `{"data" {"size" [w h]}}`
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
+//! - `code` `op` lint|complete|def-of|prelude (`files` {path text}: unsaved
+//!   edits) → what crates/ysc-host/src/code.rs answers: the game's YS
+//!   checked, completed and searched without running it (the editor's Code
+//!   tool)
 //! - `watch` `paths` [p ...] → `{"ok" true}`; from then on, when a file in
 //!   those paths (a file, or the files directly in a folder) is added,
 //!   changed or removed by something else, an input brings
@@ -255,6 +259,9 @@ impl Files {
             Some(Value::String(s)) => s.as_str(),
             Some(other) => return Err(format!("path must be a string, got {other}")),
         };
+        if op == "code" {
+            return self.code(r);
+        }
         let at = self.resolve(path)?;
         let shown = if path.is_empty() { "." } else { path };
         let io = |what: &str, e: std::io::Error| match e.kind() {
@@ -361,6 +368,38 @@ impl Files {
     }
 }
 
+impl Files {
+    /// A `code` request (the editor's Code tool): the game's YS files here,
+    /// with the request's `files` ({path text}: unsaved edits) over them,
+    /// analyzed with the prelude (crates/ysc-host/src/code.rs).
+    fn code(&self, r: &Value) -> Result<Value, String> {
+        let mut paths = Vec::new();
+        if self.root.join("main.ys").is_file() {
+            paths.push("main.ys".to_string());
+        }
+        let names = |dir: &Path| -> Vec<String> {
+            let mut v: Vec<String> = std::fs::read_dir(dir)
+                .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            v.sort();
+            v
+        };
+        paths.extend(names(&self.root.join("src")).into_iter().map(|n| format!("src/{n}")));
+        for p in names(&self.root.join("plugins")) {
+            paths.extend(names(&self.root.join("plugins").join(&p)).into_iter().map(|n| format!("plugins/{p}/{n}")));
+        }
+        let disk: Vec<(String, String)> = paths
+            .into_iter()
+            .filter(|p| p.ends_with(".ys"))
+            .filter_map(|p| {
+                let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
+                Some((p, t))
+            })
+            .collect();
+        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE))
+    }
+}
+
 /// The paths a successful request changed: a write's, a rename's two, a
 /// delete's.
 /// The paths a write, rename or delete request changes.
@@ -426,6 +465,44 @@ mod tests {
 
     fn ask(f: &mut Files, reqs: Value) -> Value {
         f.answer(reqs.as_array().unwrap())
+    }
+
+    #[test]
+    fn code_reads_the_games_ys_files_with_unsaved_text_over_them() {
+        let d = tmp("code");
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
+        std::fs::write(d.join("src/10-a.ys"), "!ys-0\ndefn helper(x): x\n").unwrap();
+        std::fs::write(d.join("src/notes.txt"), "not code").unwrap();
+        let mut f = Files::new(&d, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "code", "id": "clean", "op": "lint"},
+            {"fs": "code", "id": "edited", "op": "lint", "files": {"main.ys": "!ys-0\ndefn init(env): helper(1 2)\n"}},
+            {"fs": "code", "id": "def", "op": "def-of", "name": "helper"},
+        ]));
+        assert_eq!(a["clean"]["problems"], json!([]));
+        assert_eq!(a["edited"]["problems"][0]["kind"], "arity", "{a}");
+        assert_eq!((a["def"]["file"].as_str(), a["def"]["line"].as_u64()), (Some("src/10-a.ys"), Some(2)));
+    }
+
+    /// The analysis knows every name the prelude, the games and the editor
+    /// use: none of them has an unknown name, a wrong arity or a syntax
+    /// error (the problems a false alarm would show up as).
+    #[test]
+    fn code_finds_no_errors_in_the_prelude_games_or_editor() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pre = ysc_host::code::request(&json!({"op": "lint", "only": ["prelude.ys"]}), &[], crate::game::PRELUDE).unwrap();
+        let errors = |a: &Value| -> Vec<String> {
+            a["problems"].as_array().unwrap().iter().filter(|p| p["severity"] == "error").map(|p| p.to_string()).collect()
+        };
+        assert_eq!(errors(&pre), Vec::<String>::new());
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").is_file()).collect();
+        dirs.push(root.join("editor"));
+        for d in dirs {
+            let f = Files::new(&d, Access::Read);
+            let a = crate::ysc_backend::on_big_stack(|| f.code(&json!({"fs": "code", "op": "lint"}))).unwrap();
+            assert_eq!(errors(&a), Vec::<String>::new(), "{}", d.display());
+        }
     }
 
     #[test]

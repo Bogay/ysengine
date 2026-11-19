@@ -13,7 +13,8 @@
 # listed (the src/ listing was asked for), err (the game's error), msg,
 # find ({"open" "q" "i" "from"}: the find bar, ctrl+f), goto ({"n" "a" "b"}
 # or {"n" "line"}: select that range or line, once per n) and goto-after
-# ({"file" "line"}: go there once the file opens).
+# ({"file" "line"}: go there once the file opens). Problems, completions,
+# hints and going to definitions are in 55-code-intel.ys.
 
 CODE-OPTS =:: {font: mono, size: 14, line-numbers: true}
 
@@ -36,6 +37,7 @@ defn ed-code-open(st path):
   cond:
     (path == get(st "file")): vector(st [])
     ed-code-dirty?(st): vector(assoc(st "msg" str("save " get(st "file") " first (ctrl+s)")) [])
+    (path == ED-CI-PRELUDE): ed-ci-open-prelude(st)
     else: vector(merge(st {"opening" path "msg" str("opening " path)}) vector(fs-read("code-open" path "text")))
 
 # The src/ listing (a game without src/ answers with an error: only main.ys).
@@ -54,7 +56,7 @@ defn ed-code-on-open(st in):
       st =: merge(st {"file" get(st "opening") "opening" nil "text" t "saved" t "msg" nil})
       ga =: get(st "goto-after")
       if (ga && (get(ga "file") == get(st "file"))):
-        then: assoc(ed-code-go(dissoc(st "goto-after") {"line" get(ga "line")}) "focus-code" true)
+        then: assoc(ed-code-go(dissoc(st "goto-after") dissoc(ga "file")) "focus-code" true)
         else: dissoc(st "goto-after")
     else: st
 
@@ -95,11 +97,12 @@ defn ed-code-edits(s ui in lay):
   sv =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
   reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
   f =: ed-code-find-edits(sv.0 ui in (s.mode == "play"))
-  g =: ed-code-error-edits(f.0 ui)
+  g0 =: ed-code-error-edits(f.0 ui)
+  g =: ed-ci-edits(g0.0 ui in)
   st =: dissoc(g.0 "focus-code")
   focus =: if(get(g.0 "focus-code") ed-code-text-id(st) f.1)
   s =: if(focus assoc(s "ed-focus" focus) s)
-  =>: vector(ed-tool-set(s st) vec(concat(ask l.1 o.1 sv.1 reload g.1)))
+  =>: vector(ed-tool-set(s st) vec(concat(ask l.1 o.1 sv.1 reload g0.1 g.1)))
 
 # The right panel (files, Save, the game's error) and the text area in the
 # code part of the layout.
@@ -117,7 +120,9 @@ defn ed-code-panel(ui s r):
   note =: get(st "msg") || if(get(st "file") str("editing " get(st "file")) "loading the files...")
   ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "#7a8197" "size" 13})
   err =: get(st "err")
-  ui =: if(err ed-code-error(ui err b (y + 80)) ui)
+  ph =: if(err 150 max(120 min(260 ((b.1 + b.3) - (y + 84)))))
+  ui =: ed-ci-problem-list(ui st b (y + 84) ph)
+  ui =: if(err ed-code-error(ui err b (y + 100 + ph)) ui)
   =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "#7a8197"}) ed-code-area(ui st lay.code))
 
 # The game's error, with a button that goes to its file and line when the
@@ -137,13 +142,19 @@ defn ed-code-area-rect(st r):
     then: vector(r.0 (r.1 + FIND-H) r.2 (r.3 - FIND-H))
     else: r
 
+# The text area, with the strip of 55-code-intel.ys under it.
 defn ed-code-area(ui st r):
   if get(st "file"):
     then:
       ui =: if(get-in(st ["find" "open"]) ed-code-find-bar(ui st r) ui)
-      ar =: ed-code-area-rect(st r)
+      r0 =: ed-code-area-rect(st r)
+      ar =: vector(r0.0 r0.1 r0.2 (r0.3 - ED-CI-STRIP))
       ui =: ed-code-apply-goto(ui st ar)
-      ui-text-area: ui ed-code-text-id(st) ar get(st "text" "") CODE-OPTS
+      opts =: if(ed-ci-prelude?(st) assoc(CODE-OPTS "read-only" true) CODE-OPTS)
+      ui =: ui-text-area(ui ed-code-text-id(st) ar get(st "text" "") opts)
+      ui =: ed-ci-markers(ui st ar)
+      ui =: ed-ci-strip(ui st vector(ar.0 (ar.1 + ar.3) ar.2 ED-CI-STRIP) ed-ci-cursor(ui st))
+      ed-ci-popup: ui st ar
     else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "#7a8197"})
 
 # ---- find (ctrl+f) and going to a line
@@ -229,15 +240,24 @@ defn ed-code-apply-goto(ui st r):
     then:
       ui =: assoc-in(ui ["mem" "code-goto"] hash-map("n" get(g "n")))
       ab =: ed-code-goto-range(get(st "text" "") g)
-      =>: if(ab ed-code-select(ui id r get(st "text" "") ab) ui)
+      cond:
+        nil?(ab): ui
+        # Just the cursor (a completion put in): the view stays.
+        get(g "keep"): ui-impl-fields-keep(ui id merge(ui-impl-fields-mem(ui id) hash-map("cur" ab.1 "anc" ab.0)))
+        else: ed-code-select(ui id r get(st "text" "") ab)
     else: ui
 
-# [a b] for a goto: its range, or line n (from 1) as a whole.
+# [a b] for a goto: its range, line n (from 1) as a whole, or "len"
+# characters from column "col" (from 1) of that line.
 defn ed-code-goto-range(text g):
   lines =: ui-impl-fields-lines(text)
   starts =: ui-impl-fields-starts(lines)
   ln =: get(g "line")
   cond:
+    (ln && get(g "col")):
+      i =: clamp((ln - 1) 0 (count(lines) - 1))
+      a =: nth(starts i) + clamp((get(g "col") - 1) 0 count(nth(lines i)))
+      =>: vector(a min((a + get(g "len" 0)) (nth(starts i) + count(nth(lines i)))))
     ln:
       i =: clamp((ln - 1) 0 (count(lines) - 1))
       =>: vector(nth(starts i) (nth(starts i) + count(nth(lines i))))
@@ -289,6 +309,8 @@ defn ed-code-on-disk(s in):
   st =: get-in(s ["tools" "code"] {})
   f =: get(st "file")
   st =: if(some(\(clojure::string/starts-with?(_ "src/")) changed) dissoc(st "listed") st)
+  # Another file may define or drop names: the problems are asked again.
+  st =: if(seq(changed) assoc(st "lint" dissoc(get(st "lint" {}) "key")) st)
   cond:
     not(f && some(\(_ == f) changed)): vector(assoc-in(s ["tools" "code"] st) [])
     ed-code-dirty?(st): vector(assoc-in(s ["tools" "code"] assoc(st "msg" str(f " changed on disk - Save writes yours over it"))) [])

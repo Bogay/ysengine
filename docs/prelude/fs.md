@@ -47,6 +47,7 @@ are inside the **root**:
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
+| `{"fs" "code" "id" i "op" o ...}` | the game's YS checked without running it (see below) |
 
 A write, rename or delete under `assets/` makes the engine load sprites and
 atlases again (the editor's slicer saves an atlas and the game shows it).
@@ -56,6 +57,23 @@ in one update; they run in order, and a later one with the same id wins.
 Writes make missing parent folders, and go to a temp file that is then renamed
 over the target, so a crash never leaves half a file. `rename` refuses to
 replace an existing file.
+
+## Checking code
+
+`{"fs" "code" ...}` is what the scene editor's Code tool (and `gay-engine edit
+--cmd` `lint`, `def-of` and `complete`) asks: the engine reads the folder's
+`main.ys`, `src/*.ys` and `plugins/<name>/*.ys`, puts `"files"` ({path text},
+unsaved edits) over them, and works out with the YS front end and the prelude,
+without running anything:
+
+| `"op"` | Answer |
+|---|---|
+| `"lint"` (`"only"` [paths]) | `{"problems" [{"file" "line" "col" "end" "severity" "kind" "msg"} ...]}` |
+| `"complete"` `"prefix"` (`"file"` `"line"`, `"limit"`) | `{"items" [{"name" "kind" "sig" "doc"} ...]}` |
+| `"def-of"` `"name"` (`"file"` `"line"`) | `{"name" "kind" "file" "line" "col" "sig" "doc"}` |
+| `"prelude"` | `{"text" s}`, the prelude `"prelude.ys"` lines refer to |
+
+The desktop and the browser give the same answers (crates/ysc-host/src/code.rs).
 
 ## Watching files
 

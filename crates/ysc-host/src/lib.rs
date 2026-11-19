@@ -5,6 +5,8 @@
 //! (web/ysc) both go through [`Instance`], so they compile, run and report
 //! errors alike.
 
+pub mod code;
+
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
 pub use ysc;

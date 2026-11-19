@@ -567,6 +567,15 @@ pub fn unbind_vars(names: &[&str]) {
     }
 }
 
+/// The bound names in clojure.core (with ys::std and the other core
+/// namespaces), sorted.
+pub fn core_names() -> Vec<String> {
+    let mut v: Vec<String> =
+        env().core.borrow().values().filter(|v| v.bound.get()).map(|v| v.name.to_string()).collect();
+    v.sort();
+    v
+}
+
 /// A bound var by name, as `resolve` finds it at run time.
 pub fn find_var(name: &str) -> Option<Rc<Var>> {
     let name = &*dealias(name);

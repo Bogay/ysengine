@@ -1,0 +1,93 @@
+!ys-0
+# Code tooling in the Code tool (src/55-code-intel.ys): the requests it
+# makes, and what it does with the engine's answers.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+src =:: {fs: {code-src: {entries: []}}}
+
+text =: "!ys-0\ndefn update(s in):\n  n =: clamp(s.n 0)\n  =>: s\n"
+
+defn code-fx(fx id): filter(\((get(_ "fs") == "code") && (get(_ "id") == id)) fx)
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+code =: assoc(s2 "tool" "code")
+c1 =: test-update(test-step(code {}) src)
+c2 =: test-update(c1.0 {"fs" {"code-open" {"text" text}}})
+lint-asks =: code-fx(c2.1 "code-lint")
+problem =:: {file: main.ys, line: 3, col: 8, end: 12, severity: error, kind: arity, msg: "clamp takes 3 arguments, not 2"}
+other =:: {file: src/a.ys, line: 7, col: 1, end: 1, severity: warning, kind: unused, msg: x is never used}
+c3 =: test-update(c2.0 {"fs" {"code-lint" {"problems" [problem other]}}})
+st3 =: get-in(c3.0 ["tools" "code"])
+# The same text is not asked about again; an edit is.
+again =: code-fx(test-effects(c3.0 {}) "code-lint")
+edited =: assoc-in(c3.0 ["tools" "code" "text"] str(text "# more\n"))
+edit-asks =: code-fx(test-effects(edited {}) "code-lint")
+
+# Completions: the popup's state and its keys.
+comp =::
+  a: 32
+  cur: 35
+  prefix: cla
+  i: 0
+  all:
+  - {name: clamp, kind: defn, sig: clamp(x lo hi)}
+  - {name: class, kind: core, sig: class}
+t2 =: "!ys-0\ndefn update(s in):\n  n =: cla(s.n 0)\n  =>: s\n"
+taken =: ed-ci-accept(merge(st3 {"text" t2 "comp" comp}) first(get(comp "all")))
+popped =: assoc-in(c3.0 ["tools" "code" "comp"] comp)
+held =: ed-ci-ui-input(popped {"pressed" {"enter" true "a" true} "text" "\r"})
+free =: ed-ci-ui-input(c3.0 {"pressed" {"enter" true}})
+
+# Going to a definition.
+here =: ed-ci-def-go(assoc(st3 "def-from" ["main.ys" 3]) {"fs" {"code-def" {"name" "n" "kind" "local" "file" "main.ys" "line" 3 "col" 3}}})
+core =: ed-ci-def-go(st3 {"fs" {"code-def" {"name" "map" "kind" "core"}}})
+pre =: ed-ci-def-go(assoc(st3 "def-from" ["main.ys" 3]) {"fs" {"code-def" {"name" "clamp" "kind" "defn" "file" "prelude.ys" "line" 16}}})
+pre-text =: "defn clamp(x lo hi): x\n"
+open-call =: "  n =: clamp(s.n "
+closed-call =: "  n =: clamp(abs(x) "
+no-call =: "  n =: 3"
+typing =: "  n =: cla"
+shown =: ed-ci-answers(pre.0 {"fs" {"code-prelude" {"text" pre-text}}})
+back =: ed-ci-back(shown)
+
+# --cmd lint / def-of: the request, then the reply with its answer.
+lint-cmd =: test-update(c3.0 {"cmd" {"cmd" "lint" "only" ["main.ys"]}})
+lint-req =: first(code-fx(lint-cmd.1 "cmd-code"))
+lint-reply =: first(keep(\(get(_ "cmd-reply")) test-effects(lint-cmd.0 {"fs" {"cmd-code" {"problems" [problem]}}})))
+no-name =: first(keep(\(get(_ "cmd-reply")) test-effects(c3.0 {"cmd" {"cmd" "def-of"}})))
+
+=>: check(
+  expect("asks for the problems once a file is open" count(lint-asks) 1)
+  expect("as a code lint request" get(first(lint-asks) "op") "lint")
+  expect("keeps them" ed-ci-problems(st3) [problem other])
+  expect("this file's for the markers" ed-ci-file-problems(st3) [problem])
+  expect("the list names the others' files" ed-ci-problem-labels(st3) ["3:8  clamp takes 3 arguments, not 2" "src/a.ys:7  x is never used"])
+  expect("no second ask for the same text" again [])
+  expect("an edit asks again, with the unsaved text" get(first(edit-asks) "files") {"main.ys" str(text "# more\n")})
+  expect("the call the cursor is in" ed-ci-call-head(open-call) "clamp")
+  expect("closed calls don't count" ed-ci-call-head(closed-call) "clamp")
+  expect("no call" ed-ci-call-head(no-call) nil)
+  expect("a name ends at the cursor" subs(typing ed-ci-word-start(typing 10)) "cla")
+  expect("taking a completion puts the name in" get(taken "text") text)
+  expect("with the cursor after it, the view kept" select-keys(get(taken "goto") ["a" "b" "keep"]) {"a" 37 "b" 37 "keep" true})
+  expect("and closes the popup" get(taken "comp") nil)
+  expect("the popup keeps enter from the text" get-in(held ["pressed"]) {"a" true})
+  expect("and the typed newline" get(held "text") "")
+  expect("without it, enter goes to the text" get-in(free ["pressed" "enter"]) true)
+  expect("a local in this file is selected there" get-in(here.0 ["goto" "line"]) 3)
+  expect("with the way back" get(here.0 "back") [["main.ys" 3]])
+  expect("clojure.core has no source here" get(core.0 "msg") "map is clojure.core's - no source here")
+  expect("the prelude is asked for" map(\(get(_ "op")) pre.1) ["prelude"])
+  expect("and shown read only" [get(shown "file") get(shown "text") ed-code-dirty?(shown)] ["prelude.ys" pre-text false])
+  expect("at the definition" get-in(shown ["goto" "line"]) 16)
+  expect("alt+left goes back to main.ys" map(\(get(_ "path")) back.1) ["main.ys"])
+  expect("lint for an agent" select-keys(lint-req ["op" "only"]) {"op" "lint" "only" ["main.ys"]})
+  expect("replies with the problems" select-keys(lint-reply ["ok" "cmd" "problems"]) {"ok" true "cmd" "lint" "problems" [problem]})
+  expect("def-of needs a name" select-keys(no-name ["ok" "error"]) {"ok" false "error" "def-of needs name"})
+  )
