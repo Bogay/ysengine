@@ -98,7 +98,9 @@ async function ysVersion(ys) {
  */
 export async function evalCached(ys, label, src, shippedUrl = null) {
   // ysc (web/ysc.js) compiles the prelude in well under a second: no cache.
-  if (ys.kind === 'ysc') return ys.eval(src);
+  // The prelude loads under its own name, so an error inside a prelude
+  // function names the prelude's line, not a line of the game.
+  if (ys.kind === 'ysc') return label === 'prelude' && ys.evalFile ? ys.evalFile('prelude', src) : ys.eval(src);
   // Without a known YS version a key can't tell compilers apart.
   const version = await ysVersion(ys);
   if (version === 'unknown') return ys.eval(src);

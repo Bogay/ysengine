@@ -100,8 +100,10 @@ pub fn eval(ys: &Ys, label: &str, src: &str, dir: Option<&Path>) -> Result<(), Y
     // Without a known YS version a key can't tell compilers apart, so a
     // cached file could be stale: load the plain way.
     // ysc compiles the prelude in about 50 ms: nothing to cache.
+    // The prelude loads under its own name, so an error inside a prelude
+    // function names the prelude's line, not a line of the game.
     if ys.runtime() == crate::ys::Runtime::Ysc {
-        return ys.eval(src).map(drop);
+        return if label == "prelude" { ys.eval_named(label, src) } else { ys.eval(src) }.map(drop);
     }
     let version = ys.version();
     if disabled() || version.starts_with("unknown") {

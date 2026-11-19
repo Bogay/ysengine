@@ -2306,7 +2306,12 @@ function mapSourceLine(n, map) {
 function fixSpanned(msg, map) {
   let hadYs = false;
   let snippetWidth = null;
+  // A snippet belongs to the header line just before it: only one under a
+  // `ys:` header has a game line (under `prelude:87:3` it stays as it is).
+  let afterYsHeader = false;
   const out = String(msg).split('\n').map((line) => {
+    const followsYs = afterYsHeader;
+    afterYsHeader = false;
     if (line.startsWith('  ') && line.includes(' (ys:')) {
       snippetWidth = null;
       return line.replace(/ \(ys:(\d+)(?::(\d+))?\)/g, (_, d, c) => {
@@ -2315,7 +2320,7 @@ function fixSpanned(msg, map) {
         return c ? ` (${m.name}:${m.line}:${c})` : ` (${m.name}:${m.line})`;
       });
     }
-    const snip = line.match(/^  (\d+) \| (.*)$/);
+    const snip = followsYs ? line.match(/^  (\d+) \| (.*)$/) : null;
     if (snip) {
       const m = mapSourceLine(Number(snip[1]), map);
       if (m) {
@@ -2338,6 +2343,7 @@ function fixSpanned(msg, map) {
       const m = mapSourceLine(Number(hdr[1]), map);
       if (m) {
         hadYs = true;
+        afterYsHeader = true;
         return `${m.name}:${m.line}${hdr[2]}`;
       }
     }

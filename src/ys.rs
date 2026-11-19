@@ -134,6 +134,16 @@ impl Ys {
         }
     }
 
+    /// `eval` of a whole program under its own file name, so ysc's error
+    /// places name it (the prelude: "prelude:86:3", not a line of the
+    /// game's own source). libys has no such names: a plain `eval`.
+    pub fn eval_named(&self, name: &str, source: &str) -> Result<Value, YsError> {
+        match &self.backend {
+            Backend::Libys(l) => l.eval(source),
+            Backend::Ysc(y) => y.eval_file(name, source),
+        }
+    }
+
     /// `eval` for a game step (init, a tick, a redraw). On ysc it stops
     /// sooner than a load: an endless loop in update ends after 5 s.
     pub fn eval_step(&self, source: &str) -> Result<Value, YsError> {

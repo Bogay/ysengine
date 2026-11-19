@@ -1428,8 +1428,13 @@ impl SourceMap {
         let mut out_lines: Vec<String> = Vec::new();
         let mut had_ys = false;
         let mut snippet_width: Option<(usize, usize)> = None;
+        // A snippet belongs to the header line just before it: only one under
+        // a `ys:` header has a game line (under `prelude:87:3` it is the
+        // prelude's own line, and stays as it is).
+        let mut after_ys_header = false;
 
         for line in msg.split('\n') {
+            let follows_ys = std::mem::take(&mut after_ys_header);
             // Check for stack frame: `  ... (ys:<n>:<col>)` or `  ... (ys:<n>)`
             if line.starts_with("  ") && line.contains(" (ys:") {
                 let mut fixed_line = String::new();
@@ -1475,7 +1480,8 @@ impl SourceMap {
             // Check for snippet line: `  <n> | ...`
             if let Some(after_ws) = line.strip_prefix("  ") {
                 let digits: String = after_ws.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if !digits.is_empty()
+                if follows_ys
+                    && !digits.is_empty()
                     && let Some(rest_after_bar) = after_ws[digits.len()..].strip_prefix(" | ")
                     && let Ok(n) = digits.parse::<i64>()
                     && let Some((_, m)) = self.map_line(n)
@@ -1503,6 +1509,7 @@ impl SourceMap {
                     && let Some((name, m)) = self.map_line(n)
                 {
                     had_ys = true;
+                    after_ys_header = true;
                     out_lines.push(format!("{name}:{m}{}", &rest_after_ys[digits.len()..]));
                     continue;
                 }
@@ -2692,6 +2699,33 @@ defn view(s): vector()
             assert_eq!(game.tick, 2);
             assert_eq!(game.state()["n"], 20);
             assert_eq!(game.state()["count"], 2);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// An error inside a prelude function names the prelude's own line, even
+    /// when the game is longer than that line (it used to be read as a line
+    /// of the game, with a snippet of the game's text).
+    #[test]
+    fn ysc_prelude_errors_name_the_prelude() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-prelude-err-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let filler: String = (0..400).map(|i| format!("# filler {i}\n")).collect();
+            std::fs::write(
+                dir.join("main.ys"),
+                format!("!ys-0\n{filler}defn init(env):: {{x: 1}}\ndefn update(s in):\n  lerp(\"a\" 1 0.5)\ndefn view(s): vector()\n"),
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            let e = game.error.clone().unwrap_or_default();
+            assert!(e.starts_with("update(): prelude:"), "{e}");
+            assert!(!e.contains("filler"), "{e}");
+            assert!(e.contains("(b - a)"), "{e}");
+            assert!(e.contains("in update, calling lerp (main.ys:404:3)"), "{e}");
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
