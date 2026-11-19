@@ -33,20 +33,20 @@ impl Ysc {
     /// Compile a YS program and run it; its value as JSON.
     pub fn eval(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval(src)).map_err(YsError)
+        on_big_stack(|| rt.eval(src)).map_err(YsError::from)
     }
 
     /// `eval` for a game step (init, a tick, a redraw): it stops after
     /// `ysc_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError)
+        on_big_stack(|| rt.eval_within(src, ysc_host::CALL_LIMIT_MS)).map_err(YsError::from)
     }
 
     /// Compile and run a single named YS file in the existing runtime.
     pub fn eval_file(&self, file: &str, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval_file(file, src)).map_err(YsError)
+        on_big_stack(|| rt.eval_file(file, src)).map_err(YsError::from)
     }
 
     /// Find bound globals in `main` (outside `names`) that reference any var in `names`.
@@ -66,7 +66,7 @@ impl Ysc {
     /// Call a global function with JSON arguments, without compiling.
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.call(name, args)).map_err(YsError)
+        on_big_stack(|| rt.call(name, args)).map_err(YsError::from)
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
@@ -76,7 +76,7 @@ impl Ysc {
         args: &[ysc_host::ysc::value::Value],
     ) -> Result<ysc_host::ysc::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.call_values(name, args)).map_err(YsError)
+        on_big_stack(|| rt.call_values(name, args)).map_err(YsError::from)
     }
 
     /// Approximate heap bytes retained by a global var (or its dereferenced atom).

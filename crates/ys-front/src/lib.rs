@@ -67,12 +67,23 @@ pub enum Stage {
 
 /// A front-end error. `message` is upstream's message for the same input
 /// (for YAML syntax errors, go-yaml's `LoadError` text); `mark` points at the node or
-/// token, where known.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// token, where known. `stage` says what kind of error it is: [`Stage::Yaml`]
+/// for YAML that is not well formed, the later stages for YS that is well
+/// formed YAML but not valid YS.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}{}", place(*.mark))]
 pub struct Error {
     pub stage: Stage,
     pub message: String,
     pub mark: Option<Mark>,
+}
+
+/// `" (line L, column C)"`, 1-based, or nothing.
+fn place(mark: Option<Mark>) -> String {
+    match mark {
+        Some(m) => format!(" (line {}, column {})", m.line + 1, m.column + 1),
+        None => String::new(),
+    }
 }
 
 impl Error {
@@ -87,18 +98,13 @@ impl Error {
     pub(crate) fn resolve(message: String, span: Option<Span>) -> Error {
         Error { stage: Stage::Resolve, message, mark: span.map(|s| s.start) }
     }
-}
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.mark {
-            Some(m) => write!(f, "{} (line {}, column {})", self.message, m.line + 1, m.column + 1),
-            None => write!(f, "{}", self.message),
-        }
+    /// Whether the source is not well formed YAML (rather than YAML that is
+    /// not valid YS).
+    pub fn is_yaml(&self) -> bool {
+        self.stage == Stage::Yaml
     }
 }
-
-impl std::error::Error for Error {}
 
 /// One document of a YS stream, through every stage of this crate.
 #[derive(Clone, Debug, PartialEq)]

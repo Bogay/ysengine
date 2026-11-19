@@ -58,6 +58,50 @@ impl Account {
     }
 }
 
+/// Why a key or key list could not be read, or a key could not sign.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum KeyError {
+    #[error("a key looks like hs256:<secret> or ed25519:<public key>")]
+    Shape,
+    #[error("an hs256 secret must be at least 32 characters (gay-engine token keygen --hs256 makes one)")]
+    ShortSecret,
+    #[error("{0} is not base64url")]
+    NotBase64(&'static str),
+    #[error("{0} must be 32 bytes")]
+    Not32Bytes(&'static str),
+    #[error("not a valid ed25519 public key")]
+    BadPublicKey,
+    #[error("unknown key kind {0:?} (use hs256, ed25519 or ed25519-secret)")]
+    UnknownKind(String),
+    #[error("no keys given")]
+    NoKeys,
+    #[error("an ed25519 public key cannot sign; use the ed25519-secret key")]
+    CannotSign,
+}
+
+/// Why a login token was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TokenError {
+    #[error("the login token is not a JWT")]
+    NotJwt,
+    #[error("the login token's signature is not from a key this relay trusts ({alg})")]
+    UntrustedSignature { alg: String },
+    #[error("the login token has no expiry (exp)")]
+    NoExpiry,
+    #[error("the login token has expired; sign in again")]
+    Expired,
+    #[error("the login token is not valid yet (nbf); check the clock")]
+    NotYetValid,
+    #[error("the login token is not from {0:?} (iss)")]
+    WrongIssuer(String),
+    #[error("the login token is not for {0:?} (aud)")]
+    WrongAudience(String),
+    #[error("the login token names no account (sub)")]
+    NoAccount,
+    #[error("the login token's account id (sub) is too long or has control characters")]
+    BadAccount,
+}
+
 /// One key, from its text form (see the top of this file).
 #[derive(Clone)]
 pub enum Key {
@@ -78,21 +122,21 @@ impl std::fmt::Debug for Key {
 }
 
 impl Key {
-    pub fn parse(text: &str) -> Result<Key, String> {
+    pub fn parse(text: &str) -> Result<Key, KeyError> {
         let text = text.trim();
-        let (kind, body) = text.split_once(':').ok_or("a key looks like hs256:<secret> or ed25519:<public key>")?;
-        let bytes32 = |what: &str| -> Result<[u8; 32], String> {
-            let b = B64.decode(body.trim_end_matches('=')).map_err(|_| format!("{what} is not base64url"))?;
-            b.try_into().map_err(|_| format!("{what} must be 32 bytes"))
+        let (kind, body) = text.split_once(':').ok_or(KeyError::Shape)?;
+        let bytes32 = |what: &'static str| -> Result<[u8; 32], KeyError> {
+            let b = B64.decode(body.trim_end_matches('=')).map_err(|_| KeyError::NotBase64(what))?;
+            b.try_into().map_err(|_| KeyError::Not32Bytes(what))
         };
         match kind.to_ascii_lowercase().as_str() {
             "hs256" if body.len() >= 32 => Ok(Key::Hs256(body.as_bytes().to_vec())),
-            "hs256" => Err("an hs256 secret must be at least 32 characters (gay-engine token keygen --hs256 makes one)".into()),
+            "hs256" => Err(KeyError::ShortSecret),
             "ed25519" => VerifyingKey::from_bytes(&bytes32("an ed25519 public key")?)
                 .map(Key::Ed25519)
-                .map_err(|_| "not a valid ed25519 public key".into()),
+                .map_err(|_| KeyError::BadPublicKey),
             "ed25519-secret" => Ok(Key::Ed25519Secret(SigningKey::from_bytes(&bytes32("an ed25519 secret key")?))),
-            other => Err(format!("unknown key kind {other:?} (use hs256, ed25519 or ed25519-secret)")),
+            other => Err(KeyError::UnknownKind(other.to_string())),
         }
     }
 
@@ -118,15 +162,16 @@ impl Key {
     }
 
     #[allow(dead_code)]
-    fn sign(&self, data: &[u8]) -> Result<Vec<u8>, String> {
+    fn sign(&self, data: &[u8]) -> Result<Vec<u8>, KeyError> {
         match self {
             Key::Hs256(s) => {
-                let mut mac = Hmac::<Sha256>::new_from_slice(s).map_err(|e| e.to_string())?;
+                // HMAC takes a key of any length.
+                let mut mac = Hmac::<Sha256>::new_from_slice(s).expect("HMAC takes any key length");
                 mac.update(data);
                 Ok(mac.finalize().into_bytes().to_vec())
             }
             Key::Ed25519Secret(k) => Ok(k.sign(data).to_bytes().to_vec()),
-            Key::Ed25519(_) => Err("an ed25519 public key cannot sign; use the ed25519-secret key".into()),
+            Key::Ed25519(_) => Err(KeyError::CannotSign),
         }
     }
 
@@ -153,11 +198,11 @@ impl Key {
 }
 
 /// Every key in a key list (commas or whitespace between them).
-pub fn parse_keys(text: &str) -> Result<Vec<Key>, String> {
+pub fn parse_keys(text: &str) -> Result<Vec<Key>, KeyError> {
     let keys: Vec<Key> =
         text.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).map(Key::parse).collect::<Result<_, _>>()?;
     if keys.is_empty() {
-        return Err("no keys given".into());
+        return Err(KeyError::NoKeys);
     }
     Ok(keys)
 }
@@ -174,27 +219,27 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    pub fn new(keys: &str, issuer: Option<String>, audience: Option<String>) -> Result<Verifier, String> {
+    pub fn new(keys: &str, issuer: Option<String>, audience: Option<String>) -> Result<Verifier, KeyError> {
         let nonempty = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
         Ok(Verifier { keys: parse_keys(keys)?, issuer: nonempty(issuer), audience: nonempty(audience) })
     }
 
     /// Check a login token at `now` (seconds since 1970): its signature,
     /// expiry, issuer and audience. Returns the player's account, or why not.
-    pub fn verify(&self, token: &str, now: u64) -> Result<Account, String> {
+    pub fn verify(&self, token: &str, now: u64) -> Result<Account, TokenError> {
         let claims = self.claims(token)?;
         let num = |k: &str| claims.get(k).and_then(Value::as_f64);
         let text = |k: &str| claims.get(k).and_then(Value::as_str);
-        let exp = num("exp").ok_or("the login token has no expiry (exp)")?;
+        let exp = num("exp").ok_or(TokenError::NoExpiry)?;
         if exp + LEEWAY as f64 <= now as f64 {
-            return Err("the login token has expired; sign in again".into());
+            return Err(TokenError::Expired);
         }
         if num("nbf").is_some_and(|nbf| nbf > (now + LEEWAY) as f64) {
-            return Err("the login token is not valid yet (nbf); check the clock".into());
+            return Err(TokenError::NotYetValid);
         }
         if let Some(iss) = &self.issuer
             && text("iss") != Some(iss.as_str()) {
-            return Err(format!("the login token is not from {iss:?} (iss)"));
+            return Err(TokenError::WrongIssuer(iss.clone()));
         }
         if let Some(aud) = &self.audience {
             let ok = match claims.get("aud") {
@@ -203,12 +248,12 @@ impl Verifier {
                 _ => false,
             };
             if !ok {
-                return Err(format!("the login token is not for {aud:?} (aud)"));
+                return Err(TokenError::WrongAudience(aud.clone()));
             }
         }
-        let id = text("sub").map(str::trim).filter(|s| !s.is_empty()).ok_or("the login token names no account (sub)")?;
+        let id = text("sub").map(str::trim).filter(|s| !s.is_empty()).ok_or(TokenError::NoAccount)?;
         if id.chars().count() > MAX_ID || id.chars().any(char::is_control) {
-            return Err("the login token's account id (sub) is too long or has control characters".into());
+            return Err(TokenError::BadAccount);
         }
         let name = text("name").or(text("preferred_username")).map(clean_name).filter(|n| !n.is_empty());
         Ok(Account { id: id.into(), name: name.unwrap_or_else(|| clean_name(id)) })
@@ -216,25 +261,24 @@ impl Verifier {
 
     /// The claims of a token signed by one of our keys (not yet checked
     /// for expiry and the rest).
-    fn claims(&self, token: &str) -> Result<Value, String> {
-        let bad = || "the login token is not a JWT".to_string();
+    fn claims(&self, token: &str) -> Result<Value, TokenError> {
         let mut parts = token.trim().split('.');
         let (Some(h), Some(c), Some(s), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-            return Err(bad());
+            return Err(TokenError::NotJwt);
         };
-        let json_of = |part: &str| -> Result<Value, String> {
-            serde_json::from_slice(&B64.decode(part).map_err(|_| bad())?).map_err(|_| bad())
+        let json_of = |part: &str| -> Result<Value, TokenError> {
+            serde_json::from_slice(&B64.decode(part).map_err(|_| TokenError::NotJwt)?).map_err(|_| TokenError::NotJwt)
         };
         let header = json_of(h)?;
         let alg = header.get("alg").and_then(Value::as_str).unwrap_or("");
-        let sig = B64.decode(s).map_err(|_| bad())?;
+        let sig = B64.decode(s).map_err(|_| TokenError::NotJwt)?;
         let signed = &token.trim().as_bytes()[..h.len() + 1 + c.len()];
         if !self.keys.iter().any(|k| k.checks(alg, signed, &sig)) {
-            return Err(format!("the login token's signature is not from a key this relay trusts ({alg})"));
+            return Err(TokenError::UntrustedSignature { alg: alg.to_string() });
         }
         let claims = json_of(c)?;
         if !claims.is_object() {
-            return Err(bad());
+            return Err(TokenError::NotJwt);
         }
         Ok(claims)
     }
@@ -268,7 +312,7 @@ pub fn claims(account: &Account, now: u64, ttl: u64, issuer: Option<&str>, audie
 
 /// Sign `claims` into a login token (a JWT).
 #[allow(dead_code)]
-pub fn issue(key: &Key, claims: &Value) -> Result<String, String> {
+pub fn issue(key: &Key, claims: &Value) -> Result<String, KeyError> {
     let header = json!({"alg": key.alg(), "typ": "JWT"});
     let body = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims.to_string()));
     let sig = key.sign(body.as_bytes())?;
@@ -293,14 +337,14 @@ mod tests {
     #[test]
     fn keys_parse_and_never_print() {
         assert!(matches!(Key::parse(SECRET), Ok(Key::Hs256(_))));
-        assert!(Key::parse("hs256:short").unwrap_err().contains("32"));
-        assert!(Key::parse("rsa:abc").unwrap_err().contains("unknown"));
+        assert!(Key::parse("hs256:short").unwrap_err() == KeyError::ShortSecret);
+        assert!(Key::parse("rsa:abc").unwrap_err().to_string().contains("unknown"));
         assert!(Key::parse("nothing").is_err());
         let secret = ed_secret(7);
         let public = Key::parse(&secret.public_text()).unwrap();
         assert!(matches!(public, Key::Ed25519(_)));
         assert_eq!(public.public_text(), secret.public_text());
-        assert!(Key::parse("ed25519:AAAA").unwrap_err().contains("32 bytes"));
+        assert!(Key::parse("ed25519:AAAA").unwrap_err().to_string().contains("32 bytes"));
         assert_eq!(format!("{secret:?}"), "Key::Ed25519Secret(..)");
         assert_eq!(parse_keys(&format!("{SECRET}, {}\n", secret.public_text())).unwrap().len(), 2);
         assert!(parse_keys(" , ").is_err());
@@ -330,11 +374,11 @@ mod tests {
         let v = Verifier::new(&key.public_text(), None, None).unwrap();
         let t = issue(&key, &claims(&ann(), NOW, 600, None, None)).unwrap();
         assert!(v.verify(&t, NOW + 600 + LEEWAY - 1).is_ok(), "a little clock skew is fine");
-        assert!(v.verify(&t, NOW + 600 + LEEWAY).unwrap_err().contains("expired"));
+        assert!(v.verify(&t, NOW + 600 + LEEWAY).unwrap_err() == TokenError::Expired);
         let forever = issue(&key, &json!({"sub": "a"})).unwrap();
-        assert!(v.verify(&forever, NOW).unwrap_err().contains("exp"));
+        assert!(v.verify(&forever, NOW).unwrap_err() == TokenError::NoExpiry);
         let later = issue(&key, &json!({"sub": "a", "exp": NOW + 9999, "nbf": NOW + 3600})).unwrap();
-        assert!(v.verify(&later, NOW).unwrap_err().contains("not valid yet"));
+        assert!(v.verify(&later, NOW).unwrap_err() == TokenError::NotYetValid);
     }
 
     #[test]
@@ -344,13 +388,13 @@ mod tests {
         let c = claims(&ann(), NOW, 600, None, None);
         // Someone else's key.
         let theirs = issue(&ed_secret(4), &c).unwrap();
-        assert!(v.verify(&theirs, NOW).unwrap_err().contains("signature"));
+        assert!(v.verify(&theirs, NOW).unwrap_err().to_string().contains("signature"));
         // Our signature on other claims.
         let good = issue(&ours, &c).unwrap();
         let forged = issue(&ours, &claims(&Account { id: "test:root".into(), name: "root".into() }, NOW, 600, None, None)).unwrap();
         let parts: Vec<&str> = good.split('.').collect();
         let swapped = format!("{}.{}.{}", parts[0], forged.split('.').nth(1).unwrap(), parts[2]);
-        assert!(v.verify(&swapped, NOW).unwrap_err().contains("signature"));
+        assert!(v.verify(&swapped, NOW).unwrap_err().to_string().contains("signature"));
         // alg none, and an HS256 token "signed" with the public key's text.
         let none = format!("{}.{}.", B64.encode(r#"{"alg":"none"}"#), parts[1]);
         assert!(v.verify(&none, NOW).is_err());
@@ -371,11 +415,11 @@ mod tests {
         let list = issue(&key, &json!({"sub": "a", "exp": NOW + 60, "iss": "gay-login", "aud": ["x", "relay.example"]})).unwrap();
         assert!(v.verify(&list, NOW).is_ok());
         let wrong_aud = issue(&key, &claims(&ann(), NOW, 60, Some("gay-login"), Some("other.example"))).unwrap();
-        assert!(v.verify(&wrong_aud, NOW).unwrap_err().contains("aud"));
+        assert!(v.verify(&wrong_aud, NOW).unwrap_err().to_string().contains("aud"));
         let no_aud = issue(&key, &claims(&ann(), NOW, 60, Some("gay-login"), None)).unwrap();
-        assert!(v.verify(&no_aud, NOW).unwrap_err().contains("aud"));
+        assert!(v.verify(&no_aud, NOW).unwrap_err().to_string().contains("aud"));
         let wrong_iss = issue(&key, &claims(&ann(), NOW, 60, Some("evil"), Some("relay.example"))).unwrap();
-        assert!(v.verify(&wrong_iss, NOW).unwrap_err().contains("iss"));
+        assert!(v.verify(&wrong_iss, NOW).unwrap_err().to_string().contains("iss"));
         // A relay that sets neither takes any issuer and audience.
         let open = Verifier::new(SECRET, Some(" ".into()), None).unwrap();
         assert!(open.verify(&wrong_iss, NOW).is_ok());

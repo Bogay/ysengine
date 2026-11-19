@@ -137,7 +137,7 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 
 /// Parse a message (YAML, so JSON works too); see `relay::decode`.
 pub fn decode(text: &str) -> Result<Value> {
-    relay::decode(text).map_err(anyhow::Error::msg)
+    Ok(relay::decode(text)?)
 }
 
 /// The room named by a relay URL's path: `ws://host:7878/pong-1` is `pong-1`
@@ -1198,7 +1198,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     let accounts = match keys {
-        Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience).map_err(anyhow::Error::msg)?),
+        Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience)?),
         None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
         None => None,
     };
@@ -1278,7 +1278,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
             let secret = if hs256 { format!("hs256:{b64}") } else { format!("ed25519-secret:{b64}") };
-            let public = auth::Key::parse(&secret).map_err(anyhow::Error::msg)?.public_text();
+            let public = auth::Key::parse(&secret)?.public_text();
             println!("# Signs login tokens (gay-engine token new --key, or a login service). Keep it secret.");
             println!("{secret}");
             if hs256 {
@@ -1289,7 +1289,7 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
         "new" => {
-            let keys = auth::parse_keys(&key()?).map_err(anyhow::Error::msg)?;
+            let keys = auth::parse_keys(&key()?)?;
             let id = opt.get("id").context("give the account id with --id (unique per player, such as test:ann)")?;
             let name = opt.get("name").cloned().unwrap_or_else(|| id.clone());
             let hours: f64 = opt.get("hours").map_or(Ok(24.0), |h| h.parse())?;
@@ -1301,13 +1301,12 @@ pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
                 opt.get("issuer").map(String::as_str),
                 opt.get("audience").map(String::as_str),
             );
-            println!("{}", auth::issue(&keys[0], &claims).map_err(anyhow::Error::msg)?);
+            println!("{}", auth::issue(&keys[0], &claims)?);
         }
         "check" => {
             let token = positional.first().context(TOKEN_USAGE)?;
-            let v = auth::Verifier::new(&key()?, opt.get("issuer").cloned(), opt.get("audience").cloned())
-                .map_err(anyhow::Error::msg)?;
-            let a = v.verify(token, now_secs()).map_err(anyhow::Error::msg)?;
+            let v = auth::Verifier::new(&key()?, opt.get("issuer").cloned(), opt.get("audience").cloned())?;
+            let a = v.verify(token, now_secs())?;
             println!("ok: account {:?}, name {:?}", a.id, a.name);
         }
         other => bail!("unknown token command {other}\n{TOKEN_USAGE}"),

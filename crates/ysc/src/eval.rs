@@ -725,6 +725,8 @@ fn call_bound_mut(
 /// browser's native stack (about 1 MB in Chromium) is what bounds it: a
 /// simple non-tail recursion gets about 1,500 calls deep.
 pub const STACK_BUDGET: u32 = 7500;
+/// How the error past [`STACK_BUDGET`] starts (`Error::kind` tells it by this).
+pub const STACK_OVERFLOW: &str = "stack overflow: ";
 /// The budget each call takes beyond its body's nesting (the frames of
 /// `call`, `call_closure` and a native like `map` or `reduce` in between).
 const CALL_COST: u32 = 2;
@@ -860,7 +862,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     let depth = DEPTH.with(|d| d.get());
     if depth + ar.cost > STACK_BUDGET {
         return err(format!(
-            "stack overflow: calls nested too deeply (in {})",
+            "{STACK_OVERFLOW}calls nested too deeply (in {})",
             c.proto.name
         ));
     }
@@ -904,7 +906,7 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     let depth = DEPTH.with(|d| d.get());
     if depth + ar.cost > STACK_BUDGET {
         return err(format!(
-            "stack overflow: calls nested too deeply (in {})",
+            "{STACK_OVERFLOW}calls nested too deeply (in {})",
             c.proto.name
         ));
     }

@@ -25,6 +25,7 @@ web = ["dep:wasm-bindgen", "json-order"]
 json-order = ["serde_json/preserve_order"]
 
 [dependencies]
+thiserror = "2"
 indexmap = "2"
 imbl = "5"
 # float_roundtrip: every float parses to the double it was printed from (the

@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [dependencies]
+thiserror = "2"
 # The relay's rules and wire format come from ../../src/relay.rs, and
 # login token checks from ../../src/auth.rs.
 base64 = "0.22"

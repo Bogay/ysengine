@@ -60,10 +60,29 @@ pub struct Location {
     pub callee: String,
 }
 
-/// A load or call error: the message and the call sites it passed on the
-/// way out, innermost first.
-#[derive(Clone, Debug)]
+/// What kind of error a load or call ended with, for callers that act on it
+/// (an editor that only shows compile errors as problems, a host that tells
+/// an endless loop from a crash) without reading the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ErrorKind {
+    /// The code could not be read or compiled (a syntax error, an unknown
+    /// symbol, a malformed special form, host interop); nothing of the form
+    /// ran.
+    Compile,
+    /// The code ran and threw (including `throw` and a failed call).
+    Runtime,
+    /// The code ran past its time limit (`eval::with_time_limit`).
+    Timeout,
+    /// Calls nested deeper than `eval::STACK_BUDGET`.
+    StackOverflow,
+}
+
+/// A load or call error: its kind, the message and the call sites it passed
+/// on the way out, innermost first.
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("{}", self.render())]
 pub struct Error {
+    pub kind: ErrorKind,
     pub message: String,
     pub at: Vec<Location>,
     /// Call sites left out of `at` (deep recursion).
@@ -80,41 +99,41 @@ pub struct SpanEntry {
 }
 
 impl Error {
-    fn plain(message: impl Into<String>) -> Error {
+    fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
         Error {
+            kind,
             message: message.into(),
             at: Vec::new(),
             more: 0,
         }
     }
-}
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)?;
+    /// The message, then one `at file:line:col (in f, calling g)` line per
+    /// call site.
+    fn render(&self) -> String {
+        use fmt::Write;
+        let mut f = self.message.clone();
         for l in &self.at {
-            write!(f, "\n  at {}", l.file)?;
+            let _ = write!(f, "\n  at {}", l.file);
             if l.line > 0 {
-                write!(f, ":{}", l.line)?;
+                let _ = write!(f, ":{}", l.line);
                 if l.col > 0 {
-                    write!(f, ":{}", l.col)?;
+                    let _ = write!(f, ":{}", l.col);
                 }
             }
-            match (l.func.is_empty(), l.callee.is_empty()) {
-                (false, false) => write!(f, " (in {}, calling {})", l.func, l.callee)?,
-                (false, true) => write!(f, " (in {})", l.func)?,
-                (true, false) => write!(f, " (calling {})", l.callee)?,
-                (true, true) => {}
-            }
+            let _ = match (l.func.is_empty(), l.callee.is_empty()) {
+                (false, false) => write!(f, " (in {}, calling {})", l.func, l.callee),
+                (false, true) => write!(f, " (in {})", l.func),
+                (true, false) => write!(f, " (calling {})", l.callee),
+                (true, true) => Ok(()),
+            };
         }
         if self.more > 0 {
-            write!(f, "\n  ... and {} more", self.more)?;
+            let _ = write!(f, "\n  ... and {} more", self.more);
         }
-        Ok(())
+        f
     }
 }
-
-impl std::error::Error for Error {}
 
 /// Maps the lines of a Clojure text to the lines of the files it was made
 /// from: entry `i` is (file, line) for Clojure line `i + 1`. A front end
@@ -185,11 +204,11 @@ impl Runtime {
         if spans.is_empty() {
             let file = self.file_id(name);
             let (forms, positions) = reader::read_all_with_positions(clj, file)
-                .map_err(|e| Error::plain(format!("{name}:{e}")))?;
+                .map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
             return self.eval_forms(&forms, positions);
         }
         let (forms, lists) =
-            reader::read_all_with_offsets(clj).map_err(|e| Error::plain(format!("{name}:{e}")))?;
+            reader::read_all_with_offsets(clj).map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
         let mut positions = reader::Positions::with_capacity(lists.len());
         for (id, at) in lists {
             let entry = match spans.binary_search_by_key(&(at as u32), |s| s.clj_offset) {
@@ -211,7 +230,7 @@ impl Runtime {
         let _g = enter(&self.env);
         let file = self.file_id(name);
         let (forms, mut positions) = reader::read_all_with_positions(clj, file)
-            .map_err(|e| Error::plain(format!("{name}:{e}")))?;
+            .map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
         if let Some(map) = lines {
             for p in positions.values_mut() {
                 if let Some((f, l)) = map.get(p.1 as usize - 1) {
@@ -235,6 +254,7 @@ impl Runtime {
                     };
                     self.compiler.set_positions(Default::default());
                     return Err(Error {
+                        kind: ErrorKind::Compile,
                         message: e,
                         at,
                         more: 0,
@@ -287,7 +307,7 @@ impl Runtime {
 
     fn error(&self, e: Flow) -> Error {
         match e {
-            Flow::Recur => Error::plain("recur outside a loop"),
+            Flow::Recur => Error::new(ErrorKind::Runtime, "recur outside a loop"),
             Flow::Throw(t) => {
                 let Thrown {
                     value,
@@ -309,7 +329,15 @@ impl Runtime {
                         }),
                     }
                 }
+                let kind = if eval::stopped() {
+                    ErrorKind::Timeout
+                } else if message.starts_with(eval::STACK_OVERFLOW) {
+                    ErrorKind::StackOverflow
+                } else {
+                    ErrorKind::Runtime
+                };
                 Error {
+                    kind,
                     message,
                     at,
                     more: dropped,
@@ -321,7 +349,7 @@ impl Runtime {
     /// Call a global function by name.
     pub fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, Error> {
         let _g = enter(&self.env);
-        let v = find_var(name).ok_or_else(|| Error::plain(format!("no function {name}")))?;
+        let v = find_var(name).ok_or_else(|| Error::new(ErrorKind::Runtime, format!("no function {name}")))?;
         let f = v.value.borrow().clone();
         call(&f, args).map_err(|e| self.error(e))
     }

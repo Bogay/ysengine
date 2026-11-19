@@ -35,12 +35,21 @@ pub fn encode(v: &Value) -> String {
     serde_yaml_ng::to_string(v).unwrap_or_else(|_| v.to_string())
 }
 
+/// Why a message could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum DecodeError {
+    #[error("bad YAML message: {0}")]
+    Yaml(#[from] serde_yaml_ng::Error),
+    #[error("a message must be a map")]
+    NotAMap,
+}
+
 /// Parse a message (YAML, so JSON works too). Whole-number floats become
 /// integers (see `canon`).
-pub fn decode(text: &str) -> Result<Value, String> {
-    let v: Value = serde_yaml_ng::from_str(text).map_err(|e| format!("bad YAML message: {e}"))?;
+pub fn decode(text: &str) -> Result<Value, DecodeError> {
+    let v: Value = serde_yaml_ng::from_str(text)?;
     if !v.is_object() {
-        return Err("a message must be a map".into());
+        return Err(DecodeError::NotAMap);
     }
     Ok(canon(v))
 }
@@ -62,8 +71,8 @@ pub fn canon(v: Value) -> Value {
 }
 
 /// An `error` message, sent just before the relay closes a connection.
-pub fn error(message: impl Into<String>) -> Value {
-    json!({"type": "error", "message": message.into()})
+pub fn error(message: impl std::fmt::Display) -> Value {
+    json!({"type": "error", "message": message.to_string()})
 }
 
 /// The lobby's path: a socket at `<relay>/_rooms` lists the open rooms
