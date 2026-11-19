@@ -2958,6 +2958,9 @@ mod bench {
         let mut g_json = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
         assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
         assert!(g_json.error.is_none(), "{:?}", g_json.error);
+        // `run` keeps states for time travel, and so takes this path with a history.
+        g_ysc.history = 10;
+        g_json.history = 10;
 
         let dt = 1.0 / 60.0;
         let mut inp = Input::default();
@@ -2975,6 +2978,11 @@ mod bench {
             assert_eq!(fx_ysc, fx_json);
             assert_eq!(g_ysc.view, g_json.view);
             assert_eq!(g_ysc.state(), g_json.state());
+            assert!(g_ysc.last_kept.is_some());
         }
+        // Time travel works from a state the fast path kept.
+        let kept = g_ysc.kept.front().copied().unwrap();
+        g_ysc.restore(kept, 1);
+        assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
     }
 }
