@@ -362,6 +362,29 @@ plays it keeps its state, as under `gay-engine run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
 
+The tool also checks the code as you type, without running it. The engine
+reads the game's `main.ys`, `src/*.ys` and plugins (with your unsaved text)
+through the same YS front end that loads them, and knows the names the
+prelude and clojure.core define:
+
+- **Problems** are underlined in the text and listed in the panel (this file's
+  first; pick one to go there): unknown names, a call to one of the game's or
+  the prelude's functions with a number of arguments it doesn't take, a local
+  (`x =: ...`) nothing uses, a definition that replaces clojure.core's (`list`)
+  or the prelude's, a name two files define, and syntax errors.
+- **Completions** pop up after two letters of a name, or at once with
+  ctrl+space: the locals there, then the game's, the prelude's and
+  clojure.core's names, each with its signature. Up / down choose, enter or
+  tab takes one, escape closes the list.
+- The strip under the code shows the **signature** and first doc line of the
+  call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
+  problem on the cursor's line.
+- **Go to definition**: ctrl+click a name, or put the cursor on it and press
+  mod+b. A local or a name in another file of the game opens there; a
+  prelude function opens `prelude.ys`, the engine's prelude, read only.
+  alt+left goes back. As with picking a file, going to another one asks you
+  to save first.
+
 In the browser this works under `serve.py`. On a static host the saves stay
 in the tab, and the game keeps running the code it was served.
 The browser's YS runtime (ys.wasm) never gives memory back, so after about
@@ -465,6 +488,9 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
+| `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
+| `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
+| `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
@@ -590,6 +616,7 @@ name order before `main.ys`:
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
+| `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
 | `5x-<tool>.ys` | One file per tool. |
 

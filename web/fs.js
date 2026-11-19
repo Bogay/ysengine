@@ -156,10 +156,35 @@ export class Folder {
       case 'mkdir':
         await io('mkdir', () => this.mkdir(parts));
         return { ok: true };
+      case 'code': {
+        // The editor's Code tool (src/files.rs `code`): the engine that owns
+        // this folder sets codeIntel (web/engine.js).
+        if (!this.codeIntel) throw new Error('code: no code analysis here');
+        return this.codeIntel(r, await gameSources(this));
+      }
       default:
-        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir, watch)`);
+        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir, watch, code)`);
     }
   }
+}
+
+/** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
+ *  plugins/<name>/*.ys (src/files.rs `code` reads the same). */
+export async function gameSources(folder) {
+  const out = {};
+  const names = async (parts) => {
+    try { return await folder.list(parts); } catch { return []; }
+  };
+  const read = async (path) => {
+    try { out[path] = await folder.read(parsePath(path)); } catch { /* gone meanwhile */ }
+  };
+  if ((await names([])).some((e) => e.name === 'main.ys' && !e.dir)) await read('main.ys');
+  for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(`src/${e.name}`);
+  for (const p of await names(['plugins'])) {
+    if (!p.dir) continue;
+    for (const e of await names(['plugins', p.name])) if (!e.dir && e.name.endsWith('.ys')) await read(`plugins/${p.name}/${e.name}`);
+  }
+  return out;
 }
 
 /** The paths a successful request changed (src/files.rs written_paths). */

@@ -287,11 +287,14 @@ defn ed-arrows?(s ui in):
 # Then the ui doesn't see them: up and down would move its focus, left and
 # right flip a toggle.
 defn ed-ui-input(s in):
-  if ed-arrows?(s get(s "ui") in):
-    then:
-      ks =: keys(ED-ARROWS)
-      =>: merge(in {"pressed" apply(dissoc get(in "pressed" {}) ks) "repeated" apply(dissoc get(in "repeated" {}) ks)})
-    else: in
+  in =:
+    if ed-arrows?(s get(s "ui") in):
+      then:
+        ks =: keys(ED-ARROWS)
+        =>: merge(in {"pressed" apply(dissoc get(in "pressed" {}) ks) "repeated" apply(dissoc get(in "repeated" {}) ks)})
+      else: in
+  # The Code tool's completion popup keeps its keys (55-code-intel.ys).
+  ed-ci-ui-input: s in
 
 defn ed-select-commands(s ui in keys):
   kind =: ui-impl-focus-kind(ui)

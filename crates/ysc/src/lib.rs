@@ -332,6 +332,21 @@ impl Runtime {
         find_var(name).map(|v| v.value.borrow().clone())
     }
 
+    /// Run `f` with this runtime's names in scope, for code that works on
+    /// forms outside a load: the editor's code analysis (ysc-host's
+    /// `code` module) expands the built-in macros and looks names up here.
+    pub fn with_env<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _g = enter(&self.env);
+        f()
+    }
+
+    /// The names clojure.core (and ys::std) define here, sorted: the
+    /// natives and the macros a game defines nothing for.
+    pub fn core_names(&self) -> Vec<String> {
+        let _g = enter(&self.env);
+        eval::core_names()
+    }
+
     /// Names code referred to that are not defined.
     pub fn unbound(&self) -> Vec<String> {
         let _g = enter(&self.env);

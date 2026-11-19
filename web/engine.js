@@ -10,6 +10,7 @@ import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { codeRequest } from './ysc.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
 
@@ -961,6 +962,10 @@ export class Game {
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
+    // fs "code" requests (the editor's Code tool) are worked out by ysc,
+    // with this page's prelude.
+    this.folder.codeIntel ??= (r, files) =>
+      codeRequest(r, files, this.prelude ?? '', this.ys?.kind === 'ysc' ? this.ys.wasmUrl : undefined);
     return this.folder;
   }
 
