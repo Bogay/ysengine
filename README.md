@@ -110,11 +110,11 @@ and host the game on Cloudflare Pages.
 scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 ```
 
-`scripts/build-web.sh` fetches ys.wasm (`scripts/get-libys.sh --wasm`; a 9 MB download for
-players too) and builds the wgpu renderer and the physics to wasm
-(`scripts/build-web.sh render`, `scripts/build-web.sh physics`), installing the wasm32
-target and the matching `wasm-bindgen-cli` when they are missing. The first run takes a
-few minutes; later runs only rebuild what changed.
+`scripts/build-web.sh` (`just web`) builds ysc, the wgpu renderer and the physics to wasm
+(name some, as in `scripts/build-web.sh render physics`, to build only those), installing
+the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. With `--libys`
+it also fetches ys.wasm (`scripts/get-libys.sh --wasm`, 9 MB) for `?runtime=libys`. The
+first run takes a few minutes; later runs only rebuild what changed.
 
 An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
 
