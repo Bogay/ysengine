@@ -13,11 +13,15 @@ See README.md for the game API.
 
 ## Build and test
 
+The `justfile` is the front door: `just` lists every recipe (build, check, run, shot, web, serve, artifact,
+perf, parity, soak, libys, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
+work without just too.
+
 ```bash
-cargo build --release
-cargo test        # the *_on_libys tests skip without ./lib/libys
-scripts/check.sh  # everything before a push: build, Rust, web unit and game tests (--full for all)
-scripts/soak.py   # about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
+cargo build --release   # just build
+cargo test              # just test; the *_on_libys tests skip without ./lib/libys
+scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
+scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 ```
 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
@@ -52,13 +56,12 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 ## Browser REPL (web/)
 
-`scripts/build-web.sh` builds everything below in one go, installing the wasm32 target and
-`wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that).
-`scripts/build-web-ysc.sh` builds ysc into `web/ysc/pkg`, the pages' YS runtime. `scripts/get-ys-wasm.sh`
-(or `build-web.sh --libys`) fetches `web/ys.wasm.gz` (gitignored) for `?runtime=libys`. `scripts/build-web-render.sh` builds the
-wgpu renderer into `web/render/pkg` (needs the wasm32 target and a matching `wasm-bindgen-cli`); without
-it the page uses Canvas 2D. `scripts/build-web-physics.sh` builds `web/physics/pkg` the same way; games that
-use physics need it in the browser. Headless Chromium has WebGL2; for WebGPU launch it with
+`scripts/build-web.sh` (`just web`) builds the browser's wasm packages, installing the wasm32 target and
+`wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
+to build only those: `ysc` (`web/ysc/pkg`, the pages' YS runtime), `render` (`web/render/pkg`, the wgpu
+renderer; without it the page uses Canvas 2D) and `physics` (`web/physics/pkg`; games that use physics
+need it in the browser). `scripts/get-libys.sh --wasm` (or `build-web.sh --libys`) fetches `web/ys.wasm.gz`
+(gitignored) for `?runtime=libys`. Headless Chromium has WebGL2; for WebGPU launch it with
 `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan`. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
 Chromium, for example by waiting for `window.game.hasState` and reading `#status` and `#out`.

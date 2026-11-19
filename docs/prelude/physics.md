@@ -221,7 +221,7 @@ like kinematic bodies do; `push` adds a shove for the ones it runs into while mo
 The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
 
 ```bash
-scripts/build-web-physics.sh     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
+scripts/build-web.sh physics     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
 ```
 
 `gay-engine bundle --web` and `web/build-artifact.sh` include it when it is

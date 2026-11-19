@@ -5,9 +5,9 @@ the running game from a REPL.
 
 ```bash
 scripts/build-web.sh          # all three below, installing the wasm tools when missing
-scripts/build-web-ysc.sh      # the engine's own YS runtime (web/ysc), which runs the pages
-scripts/build-web-render.sh   # optional: the wgpu renderer, for shaders (see Rendering)
-scripts/build-web-physics.sh  # needed by games that use physics (tumble, dominoes)
+scripts/build-web.sh ysc      # the engine's own YS runtime (web/ysc), which runs the pages
+scripts/build-web.sh render   # optional: the wgpu renderer, for shaders (see Rendering)
+scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
@@ -119,7 +119,7 @@ fetches them and draws again.
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/render/Cargo.lock
-scripts/build-web-render.sh                                 # writes web/render/pkg/ (3.5 MB, 1.1 MB gzipped)
+scripts/build-web.sh render                                 # writes web/render/pkg/ (3.5 MB, 1.1 MB gzipped)
 ```
 
 Without the build, or in a browser with neither WebGPU nor WebGL2, the page falls

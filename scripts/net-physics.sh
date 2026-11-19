@@ -8,8 +8,8 @@
 #   scripts/net-physics.sh --ticks 600     # quicker
 #   GAMES="tumble" PEERS="db" scripts/net-physics.sh --seed 7
 #
-# Needs a release build, web/ys.wasm.gz (scripts/get-ys-wasm.sh),
-# web/physics/pkg (scripts/build-web-physics.sh), Playwright with Chromium,
+# Needs a release build, web/ys.wasm.gz (scripts/get-libys.sh --wasm),
+# web/physics/pkg (scripts/build-web.sh physics), Playwright with Chromium,
 # Xvfb and xdotool. Extra arguments go to every match.
 set -uo pipefail
 cd "$(dirname "$0")/.."

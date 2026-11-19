@@ -85,7 +85,7 @@ w 64, nw 128`; the layouts below use that numbering.
 ## Standard layouts
 
 A layout says where each mask's tile sits in a block of the sheet. Put the
-block anywhere and point `at` at its top left. `scripts/terrain-layouts.py
+block anywhere and point `at` at its top left. `scripts/assets/terrain-layouts.py
 template OUT.png LAYOUT` writes a 16 px guide sheet for a layout to paint
 over. In the pictures, the grey numbers are the column and row inside the
 block, and the letters are the mask.
@@ -146,7 +146,7 @@ defn view(s):
   [the editor](../editor.md#terrains).
 - `games/maze` uses a blob grass terrain: see `games/maze/tilesets/ground.yaml`
   and the block under row 0 of `games/maze/assets/tiles.png`
-  (`scripts/terrain-layouts.py maze` draws it).
+  (`scripts/assets/terrain-layouts.py maze` draws it).
 - Tools that import maps from other editors (LDtk auto-layers, Tiled or Godot
   terrains) can write a tileset's `tiles` by mask, since every mask has a
   name.

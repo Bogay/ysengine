@@ -6,7 +6,7 @@ description = "GAY Engine's wgpu renderer (src/gpu.rs, src/draw.rs) built for th
 license = "MIT"
 publish = false
 
-# Not part of the engine's build: scripts/build-web-render.sh builds it for
+# Not part of the engine's build: scripts/build-web.sh render builds it for
 # wasm32-unknown-unknown.
 [workspace]
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Synthesize the sample games' sound effects (short mono WAV files).
 
-    python3 scripts/gen-sounds.py      # writes games/{pong,snake,delve}/assets/*.wav
+    python3 scripts/assets/gen-sounds.py      # writes games/{pong,snake,delve}/assets/*.wav
 
 Needs only the standard library. The sounds are simple tones and noise with
 an envelope, so they can be regenerated or tweaked here instead of edited.
@@ -9,7 +9,7 @@ an envelope, so they can be regenerated or tweaked here instead of edited.
 import math, os, random, struct, wave
 
 RATE = 22050
-ROOT = os.path.join(os.path.dirname(__file__), '..', 'games')
+ROOT = os.path.join(os.path.dirname(__file__), '..', '..', 'games')
 
 
 def tone(freqs, dur, wave_='sine', decay=8.0, vol=0.5, noise=0.0, seed=1):

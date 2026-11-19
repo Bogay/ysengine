@@ -87,7 +87,7 @@ fi
 # and the Clojure text it compiles to (about 25 seconds).
 if [ -d crates/ys-front ]; then
   if [ -f lib/libys.so.0.3.7 ] && command -v python3 >/dev/null; then
-    ys_front_parity() { python3 scripts/ys-front/parity.py && python3 scripts/ys-front/parity.py --compile; }
+    ys_front_parity() { python3 crates/ys-front/parity/parity.py && python3 crates/ys-front/parity/parity.py --compile; }
     step ys-front-parity ys_front_parity
   else
     skip ys-front-parity "needs lib/libys.so.0.3.7 and python3"
@@ -193,7 +193,7 @@ if [ $full = 1 ]; then
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
     if [ ! -d web/physics/pkg ]; then
-      skip net-physics "no web/physics/pkg (scripts/build-web-physics.sh)"
+      skip net-physics "no web/physics/pkg (scripts/build-web.sh physics)"
     elif ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
       skip net-physics "no Xvfb or xdotool"
     else

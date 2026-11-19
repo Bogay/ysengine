@@ -19,8 +19,8 @@
 // lockstep shares whatever was pressed, and the check is that every machine
 // computed the same game from it.
 //
-// Needs: target/release/gay-engine, web/ys.wasm.gz (scripts/get-ys-wasm.sh),
-// web/physics/pkg (scripts/build-web-physics.sh), Playwright with Chromium
+// Needs: target/release/gay-engine, web/ys.wasm.gz (scripts/get-libys.sh --wasm),
+// web/physics/pkg (scripts/build-web.sh physics), Playwright with Chromium
 // (NODE_PATH=$(npm root -g)), and for desktop peers Xvfb and xdotool.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -73,8 +73,8 @@ const lines = (stream, f) => {
 };
 
 const bin = `${root}target/release/gay-engine`;
-for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/ys.wasm.gz`, 'scripts/get-ys-wasm.sh'],
-  [`${root}web/physics/pkg`, 'scripts/build-web-physics.sh']]) {
+for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm'],
+  [`${root}web/physics/pkg`, 'scripts/build-web.sh physics']]) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
 }
 

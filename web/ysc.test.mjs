@@ -1,5 +1,5 @@
 // node web/ysc.test.mjs: the browser's ysc (web/ysc/pkg) computes what the
-// desktop's does. Skipped when web/ysc/pkg is not built (scripts/build-web-ysc.sh).
+// desktop's does. Skipped when web/ysc/pkg is not built (scripts/build-web.sh ysc).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 

@@ -172,7 +172,7 @@ export function batchColors(cmd, n, what) {
   });
 }
 
-// Physics (src/physics compiled to wasm by scripts/build-web-physics.sh),
+// Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
 async function newPhysicsWorld() {
@@ -181,7 +181,7 @@ async function newPhysicsWorld() {
     return new (await physicsModule).World();
   } catch (e) {
     physicsModule = null;
-    throw new Error('web/physics is not built (scripts/build-web-physics.sh)');
+    throw new Error('web/physics is not built (scripts/build-web.sh physics)');
   }
 }
 

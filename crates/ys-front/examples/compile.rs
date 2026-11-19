@@ -1,5 +1,5 @@
 //! Compile YS files to Clojure text, one block per file, or `ERROR message`:
-//! `cargo run --example compile -- FILE...` (see scripts/ys-front/parity.py).
+//! `cargo run --example compile -- FILE...` (see crates/ys-front/parity/parity.py).
 
 fn main() {
     for path in std::env::args().skip(1) {

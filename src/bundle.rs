@@ -183,7 +183,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     check_packages(name, &uses, render_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
 
     let libys = ships_libys(o.wasm.is_some());
-    // ysc (scripts/build-web-ysc.sh) runs the game, unless this export is
+    // ysc (scripts/build-web.sh ysc) runs the game, unless this export is
     // for libys; check it first too.
     let ysc_pkg = find_ysc_pkg();
     if !libys && ysc_pkg.is_none() {
@@ -193,7 +193,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         let wasm = match &o.wasm {
             Some(p) => p.clone(),
             None => find_wasm().context(
-                "could not find web/ys.wasm.gz. Run scripts/get-ys-wasm.sh, or pass --wasm FILE \
+                "could not find web/ys.wasm.gz. Run scripts/get-libys.sh --wasm, or pass --wasm FILE \
                  (ys.wasm, gzipped or not)",
             )?,
         };
@@ -202,7 +202,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         // the worker gunzips it when it starts with the gzip header.
         sink.file("ys-gz.wasm", &bytes, false)?;
     }
-    // The wgpu renderer (scripts/build-web-render.sh), when it is built;
+    // The wgpu renderer (scripts/build-web.sh render), when it is built;
     // without it the page draws with Canvas 2D and no shaders.
     match render_pkg {
         Some(pkg) => {
@@ -213,7 +213,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         }
         None => eprintln!("note: web/render/pkg is not built (scripts/build-web.sh), so the export draws with Canvas 2D"),
     }
-    // The physics (scripts/build-web-physics.sh), when it is built; games
+    // The physics (scripts/build-web.sh physics), when it is built; games
     // that use physics need it.
     match physics_pkg {
         Some(pkg) => {

@@ -12,7 +12,7 @@
 //! [`read`] runs the stages up to the YS AST; [`compile`] and
 //! [`compile_blocks`] run them all and return what upstream's
 //! `yamlscript.compiler/compile` returns. `canon` prints the early stages in
-//! one text form that `scripts/ys-front/parity.py` also gets from upstream
+//! one text form that `crates/ys-front/parity/parity.py` also gets from upstream
 //! through libys, so the two can be compared; `--compile` compares the
 //! Clojure text.
 

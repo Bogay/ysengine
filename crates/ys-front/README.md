@@ -19,7 +19,7 @@ source ─parse─▶ events ─documents─▶ one group per document
 | `compose` | `yamlscript/composer.clj` and the mode handling in `compiler.clj` |
 | `resolve` | `yamlscript/resolver.clj` |
 | `ast` | the resolved node maps (`{:xmap ...}`, `{:expr ...}`, ...) |
-| `canon` | a text form of each stage up to the AST, the same one `scripts/ys-front/oracle.clj` prints |
+| `canon` | a text form of each stage up to the AST, the same one `crates/ys-front/parity/oracle.clj` prints |
 | `reader` | `yamlscript/ysreader.clj` and the token regexes of `yamlscript/re.clj` |
 | `build` | `yamlscript/builder.clj` |
 | `transform` | `yamlscript/transformer.clj` and `transformers.clj` |
@@ -114,14 +114,14 @@ this crate, add `NOTICE` to the third-party notices there.
 
 ## Parity with upstream
 
-`scripts/ys-front/parity.py` gets the same text from libys (via ctypes and
+`crates/ys-front/parity/parity.py` gets the same text from libys (via ctypes and
 `oracle.clj`) and compares it with this crate's text for each input. It needs
 `./lib/libys.so.0.3.7`.
 
 ```bash
-scripts/ys-front/parity.py                                  # stages, every .ys file in the repo
-scripts/ys-front/parity.py --compile                        # Clojure text, every .ys file in the repo
-scripts/ys-front/parity.py --upstream ~/yamlscript --fuzz 3000
+crates/ys-front/parity/parity.py                                  # stages, every .ys file in the repo
+crates/ys-front/parity/parity.py --compile                        # Clojure text, every .ys file in the repo
+crates/ys-front/parity/parity.py --upstream ~/yamlscript --fuzz 3000
 ```
 
 `--upstream` adds the YS inputs from YAMLScript 0.3.7's `core/test/*.yaml` and

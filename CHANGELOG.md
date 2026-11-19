@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- A `justfile` lists the repo's development commands (`just` to see them). `scripts/build-web-render.sh`,
+  `-physics.sh` and `-ysc.sh` are now `scripts/build-web.sh render|physics|ysc`, and
+  `scripts/get-ys-wasm.sh` is `scripts/get-libys.sh --wasm`.
 - **Breaking: ysc is the default runtime.** Games run on ysc, the engine's own YS runtime,
   on the desktop and in the browser; no libys or ys.wasm is needed, and desktop bundles
   and web exports no longer ship them. What can differ from libys: maps of more than 8

@@ -1,0 +1,90 @@
+# GAY Engine commands. `just` lists them; every recipe also works without just,
+# by running the command it shows (scripts/ or cargo).
+
+bin := "./target/release/gay-engine"
+
+[private]
+default:
+    @just --list --unsorted
+
+# --- everyday -----------------------------------------------------------------
+
+# Build the engine (release)
+build:
+    cargo build --release
+
+# Run the Rust tests (the *_on_libys ones skip without ./lib/libys)
+test *args:
+    cargo test {{args}}
+
+# Everything before a push: build, Rust, web unit and changed games' tests (--full for all)
+check *args:
+    scripts/check.sh {{args}}
+
+# Play a game in a window: just run pong
+run game *args: build
+    {{bin}} run games/{{game}} {{args}}
+
+# Render a game headlessly to out/<game>.png: just shot pong --ticks 30
+shot game *args: build
+    {{bin}} shot games/{{game}} --out out/{{game}}.png {{args}}
+
+# Run a game's tests (games/<game>/tests), or the editor's: just game-test editor
+game-test dir *args: build
+    {{bin}} test {{ if path_exists(dir) == "true" { dir } else { "games/" + dir } }} {{args}}
+
+# Open the scene editor on a game: just edit maze
+edit game *args: build
+    {{bin}} edit games/{{game}} {{args}}
+
+# --- browser --------------------------------------------------------------------
+
+# Build the browser's wasm packages: just web [render|physics|ysc] [--libys] [--no-install]
+web *args:
+    scripts/build-web.sh {{args}}
+
+# Build the wasm packages and serve the REPL on http://localhost:8000/web/
+serve: web
+    python3 web/serve.py
+
+# Bundle the browser REPL into out/artifact/ for static hosting
+artifact:
+    web/build-artifact.sh
+
+# --- slower checks ----------------------------------------------------------------
+
+# Time every game against the perf baseline (--update rewrites it; docs/performance.md)
+perf *args:
+    scripts/perf.sh {{args}}
+
+# Physics games online in every desktop/browser peer pairing, checked for desyncs
+net-physics *args:
+    scripts/net-physics.sh {{args}}
+
+# About an hour: games and the relay keep running and their memory stays flat
+soak *args:
+    scripts/soak.py {{args}}
+
+# --- libys (kept one more release) -----------------------------------------------
+
+# Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s
+libys *args:
+    scripts/get-libys.sh {{args}}
+
+# ysc against libys on every game and test file, tick by tick
+parity *args:
+    scripts/parity.sh {{args}}
+
+# The YS front end (crates/ys-front) against libys on every .ys file
+front-parity *args:
+    python3 crates/ys-front/parity/parity.py {{args}}
+
+# --- assets ---------------------------------------------------------------------------
+
+# Regenerate the sample games' sound effects
+sounds:
+    python3 scripts/assets/gen-sounds.py
+
+# Draw the terrain layout pictures: just terrain docs|maze|template OUT.png LAYOUT
+terrain *args="docs":
+    python3 scripts/assets/terrain-layouts.py {{args}}
