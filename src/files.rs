@@ -373,24 +373,8 @@ impl Files {
     /// with the request's `files` ({path text}: unsaved edits) over them,
     /// analyzed with the prelude (crates/ysc-host/src/code.rs).
     fn code(&self, r: &Value) -> Result<Value, String> {
-        let mut paths = Vec::new();
-        if self.root.join("main.ys").is_file() {
-            paths.push("main.ys".to_string());
-        }
-        let names = |dir: &Path| -> Vec<String> {
-            let mut v: Vec<String> = std::fs::read_dir(dir)
-                .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
-                .unwrap_or_default();
-            v.sort();
-            v
-        };
-        paths.extend(names(&self.root.join("src")).into_iter().map(|n| format!("src/{n}")));
-        for p in names(&self.root.join("plugins")) {
-            paths.extend(names(&self.root.join("plugins").join(&p)).into_iter().map(|n| format!("plugins/{p}/{n}")));
-        }
-        let disk: Vec<(String, String)> = paths
+        let disk: Vec<(String, String)> = code_paths(&self.root)
             .into_iter()
-            .filter(|p| p.ends_with(".ys"))
             .filter_map(|p| {
                 let t = self.resolve(&p).ok().and_then(|at| std::fs::read_to_string(at).ok())?;
                 Some((p, t))
@@ -398,6 +382,29 @@ impl Files {
             .collect();
         crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
+}
+
+/// The game's YS files under root, relative to it: main.ys, src/*.ys and
+/// plugins/<name>/*.ys (the files `code` requests read; `gay-engine lsp`
+/// reads the same).
+pub fn code_paths(root: &Path) -> Vec<String> {
+    let mut paths = Vec::new();
+    if root.join("main.ys").is_file() {
+        paths.push("main.ys".to_string());
+    }
+    let names = |dir: &Path| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    };
+    paths.extend(names(&root.join("src")).into_iter().map(|n| format!("src/{n}")));
+    for p in names(&root.join("plugins")) {
+        paths.extend(names(&root.join("plugins").join(&p)).into_iter().map(|n| format!("plugins/{p}/{n}")));
+    }
+    paths.retain(|p| p.ends_with(".ys"));
+    paths
 }
 
 /// The paths a successful request changed: a write's, a rename's two, a

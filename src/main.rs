@@ -19,6 +19,7 @@ mod auth;
 mod bench;
 mod bundle;
 mod licenses;
+mod lsp;
 mod clipboard;
 mod codecache;
 mod crash;
@@ -1504,6 +1505,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("doc") {
         return doc::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("lsp") {
+        return lsp::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("licenses") {
         return licenses::run(cli_args().skip(2));

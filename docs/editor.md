@@ -391,6 +391,9 @@ The browser's YS runtime (ys.wasm) never gives memory back, so after about
 five reloads it runs out; the game then starts again from the scene in a
 new runtime (it loses its play state, and that reload takes longer).
 
+The same checks, completions and go to definition work in your own editor
+through `gay-engine lsp`; see [docs/lsp.md](lsp.md).
+
 ## Input
 
 Pick **input** in the Tool menu to edit the game's input actions file,

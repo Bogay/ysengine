@@ -1,0 +1,59 @@
+{
+  "name": "gay-engine-ys",
+  "displayName": "GAY Engine YS",
+  "description": "YS (YAMLScript) for GAY Engine games: problems as you type, completion, signature help, hover and go to definition from `gay-engine lsp`.",
+  "version": "0.1.0",
+  "publisher": "gay-engine",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ys",
+        "aliases": [
+          "YS (GAY Engine)",
+          "ys"
+        ],
+        "extensions": [
+          ".ys"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ys",
+        "scopeName": "source.ys",
+        "path": "./syntaxes/ys.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "GAY Engine",
+      "properties": {
+        "gayEngine.path": {
+          "type": "string",
+          "default": "gay-engine",
+          "description": "The gay-engine binary that runs `gay-engine lsp` (a path, or a name on PATH)."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "gayEngine.restart",
+        "title": "GAY Engine: Restart the YS language server"
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}
