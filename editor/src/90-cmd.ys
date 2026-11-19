@@ -5,7 +5,7 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game, anim-save, input-save, lint, def-of,
+# prefab-from, create-game, anim-save, input-save, lint, def-of, refs,
 # complete). The engine sends the
 # next command only after
 # the reply.
@@ -681,7 +681,8 @@ defn ed-cmd-view(s c):
 # The game's code, checked or searched without running it (55-code-intel.ys,
 # crates/ysc-host/src/code.rs): lint (only: [files], defs: true) ->
 # problems (and the definitions);
-# def-of name (file, line: a local there) -> where it is defined; complete
+# def-of name (file, line: a local there) -> where it is defined; refs
+# name (file, line; decl false) -> where it is used; complete
 # prefix (file, line, limit) -> items. The Code tool's unsaved text counts.
 defn ed-cmd-code(s c op keys):
   m =: merge(select-keys(c keys) hash-map("files" ed-ci-files(get-in(s ["tools" "code"] {}))))
@@ -691,6 +692,8 @@ defn ed-cmd-lint(s c): ed-cmd-code(s c "lint" ["only" "defs"])
 defn ed-cmd-complete(s c): ed-cmd-code(s c "complete" ["prefix" "file" "line" "limit"])
 defn ed-cmd-def-of(s c):
   if get(c "name"): ed-cmd-code(s c "def-of" ["name" "file" "line"]) ed-cmd-fail(s c "def-of needs name")
+defn ed-cmd-refs(s c):
+  if get(c "name"): ed-cmd-code(s c "refs" ["name" "file" "line" "decl"]) ed-cmd-fail(s c "refs needs name")
 
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
@@ -739,6 +742,7 @@ ED-CMDS =::
   preview-camera:: vector(ed-cmd-view "scene")
   lint:: vector(ed-cmd-lint nil)
   def-of:: vector(ed-cmd-def-of nil)
+  refs:: vector(ed-cmd-refs nil)
   complete:: vector(ed-cmd-complete nil)
 
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
