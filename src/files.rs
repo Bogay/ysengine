@@ -396,7 +396,7 @@ impl Files {
                 Some((p, t))
             })
             .collect();
-        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE))
+        crate::ysc_backend::on_big_stack(|| ysc_host::code::answer(r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
 }
 

@@ -909,6 +909,18 @@ fn internal(name: &str) -> bool {
 
 // ---- requests
 
+/// Why a code request has no answer.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CodeError {
+    /// `def-of` found no local, game, prelude or core name by that name.
+    #[error("no definition of {0}")]
+    NoDefinition(String),
+    #[error("def-of needs a name")]
+    NoName,
+    #[error("code: unknown op {0:?} (lint, complete, def-of, prelude)")]
+    UnknownOp(String),
+}
+
 /// Answer one `{"fs" "code" "op" ...}` request. `sources` are the game's
 /// files in load order (with the editor's unsaved text already in), and
 /// `prelude` the engine's prelude. The ops:
@@ -922,7 +934,7 @@ fn internal(name: &str) -> bool {
 /// - `def-of` `name` (`file` `line`: a local there first) → `{name kind file
 ///   line col sig doc}`; clojure.core names have no file
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
-pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, String> {
+pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
     let op = req.get("op").and_then(Json::as_str).unwrap_or("lint");
     let s = |k: &str| req.get(k).and_then(Json::as_str);
     match op {
@@ -991,7 +1003,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
         }
         "def-of" => {
             let p = Project::new(sources, prelude);
-            let name = s("name").ok_or("def-of needs a name")?;
+            let name = s("name").ok_or(CodeError::NoName)?;
             if let (Some(file), Some(line)) = (s("file"), req.get("line").and_then(Json::as_u64))
                 && let Some(l) = p.local_at(file, line as u32, name)
             {
@@ -1003,9 +1015,9 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             if is_core(name) {
                 return Ok(json!({"name": name, "kind": "core", "sig": name, "doc": "clojure.core (no source here)"}));
             }
-            Err(format!("no definition of {name}"))
+            Err(CodeError::NoDefinition(name.to_string()))
         }
-        other => Err(format!("code: unknown op {other:?} (lint, complete, def-of, prelude)")),
+        other => Err(CodeError::UnknownOp(other.to_string())),
     }
 }
 
@@ -1013,7 +1025,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
 /// (paths relative to the game folder, any order; files that are not game
 /// sources are left out), and the request's `files` ({path text}, the
 /// editor's unsaved edits) go over them.
-pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Json, String> {
+pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
     let mut texts: HashMap<String, String> = disk.iter().cloned().collect();
     if let Some(g) = req.get("files").and_then(Json::as_object) {
         for (p, t) in g {
@@ -1136,7 +1148,7 @@ mod tests {
         assert_eq!((r["file"].as_str(), r["line"].as_u64()), (Some(PRELUDE_FILE), Some(2)));
         assert_eq!(r["sig"], "clamp(x lo hi)");
         assert_eq!(r["doc"], "Keep x between lo and hi.");
-        assert!(request(&json!({"op": "def-of", "name": "nothing"}), &src, PRE).is_err());
+        assert_eq!(request(&json!({"op": "def-of", "name": "nothing"}), &src, PRE).unwrap_err(), CodeError::NoDefinition("nothing".into()));
     }
 
     #[test]

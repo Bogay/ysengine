@@ -146,11 +146,12 @@ impl Default for YsInstance {
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
     answer((|| {
-        let req: Value = serde_json::from_str(req).map_err(|e| format!("code: {e}"))?;
-        let files: serde_json::Map<String, Value> = serde_json::from_str(files).map_err(|e| format!("code: {e}"))?;
+        let req: Value = serde_json::from_str(req).map_err(|e| Error::Host(format!("code: {e}")))?;
+        let files: serde_json::Map<String, Value> =
+            serde_json::from_str(files).map_err(|e| Error::Host(format!("code: {e}")))?;
         let disk: Vec<(String, String)> =
             files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
-        ysc_host::code::answer(&req, &disk, prelude)
+        ysc_host::code::answer(&req, &disk, prelude).map_err(|e| Error::Host(e.to_string()))
     })())
 }
 
