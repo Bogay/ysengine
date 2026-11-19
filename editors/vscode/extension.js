@@ -4,15 +4,31 @@ const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 
 let client;
 
-function activate(context) {
+// A client for the binary gayEngine.path names now.
+function makeClient() {
   const command = vscode.workspace.getConfiguration('gayEngine').get('path') || 'gay-engine';
   const server = { command, args: ['lsp'], transport: TransportKind.stdio };
-  client = new LanguageClient('gayEngine', 'GAY Engine', server, {
+  return new LanguageClient('gayEngine', 'GAY Engine', server, {
     documentSelector: [{ scheme: 'file', language: 'ys' }],
   });
+}
+
+// Stop the running server and start one from the current settings, so a
+// changed gayEngine.path takes effect.
+async function restart() {
+  if (client) await client.stop().catch(() => {});
+  client = makeClient();
+  await client.start();
+}
+
+function activate(context) {
   context.subscriptions.push(
-    vscode.commands.registerCommand('gayEngine.restart', () => client.restart()),
+    vscode.commands.registerCommand('gayEngine.restart', restart),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('gayEngine.path')) restart();
+    }),
   );
+  client = makeClient();
   return client.start();
 }
 

@@ -444,23 +444,23 @@ impl Server {
             return None;
         }
         let doc = d.get("doc").and_then(Value::as_str).unwrap_or("");
-        let sigs: Vec<(Value, usize, bool)> = sig.split(" | ").map(|label| {
+        let sigs: Vec<(Value, usize, Option<usize>)> = sig.split(" | ").map(|label| {
             let params = params_of(label);
-            let variadic = params.iter().any(|(_, _, n)| n == "&");
+            // Where `&` is: arguments from there on fill the rest parameter after it.
+            let amp = params.iter().position(|(_, _, n)| n == "&");
             let shown: Vec<Value> = params.iter().map(|(s, e, _)| json!({"label": [s, e]})).collect();
             let mut si = json!({"label": label, "parameters": shown});
             if !doc.is_empty() {
                 si["documentation"] = json!({"kind": "markdown", "value": doc});
             }
-            (si, params.len(), variadic)
+            (si, params.len(), amp)
         }).collect();
         // The first one that takes this many arguments.
-        let pick = sigs.iter().position(|(_, n, v)| active < *n || *v).unwrap_or(sigs.len() - 1);
-        let (_, n, variadic) = &sigs[pick];
-        let mut param = active;
-        if *variadic && active + 1 >= *n {
-            param = n - 1; // past & : the rest parameter
-        }
+        let pick = sigs.iter().position(|(_, n, amp)| active < *n || amp.is_some()).unwrap_or(sigs.len() - 1);
+        let param = match sigs[pick].2 {
+            Some(amp) if active >= amp => (amp + 1).min(sigs[pick].1 - 1), // the rest parameter
+            _ => active,
+        };
         Some(json!({
             "signatures": sigs.iter().map(|(s, _, _)| s.clone()).collect::<Vec<_>>(),
             "activeSignature": pick,
@@ -800,6 +800,24 @@ mod tests {
         assert_eq!(out[0]["params"]["diagnostics"], json!([]));
         assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "id": 10, "method": "shutdown"}), &mut out), None);
         assert_eq!(s.handle(&json!({"jsonrpc": "2.0", "method": "exit"}), &mut out), Some(0));
+    }
+
+    #[test]
+    fn signature_help_marks_the_rest_parameter() {
+        let d = tmp("rest");
+        let uri = path_to_uri(&d.join("scratch.ys"));
+        let text = "!ys-0\ndefn f(a & more): a\n=>: f(1 2 3)\n";
+        let mut s = Server::new(None);
+        // After `f(`, `f(1 `, `f(1 2 `: a, then `more` (not the `&`) twice.
+        let out = send(&mut s, &[
+            open(&uri, text),
+            at(1, "textDocument/signatureHelp", &uri, 2, 6),
+            at(2, "textDocument/signatureHelp", &uri, 2, 8),
+            at(3, "textDocument/signatureHelp", &uri, 2, 10),
+        ]);
+        assert_eq!(result(&out, 1)["signatures"][0]["label"], "f(a & more)");
+        let active: Vec<Value> = (1..=3).map(|i| result(&out, i)["activeParameter"].clone()).collect();
+        assert_eq!(active, vec![json!(0), json!(2), json!(2)]);
     }
 
     #[test]

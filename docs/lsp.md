@@ -41,7 +41,7 @@ code --install-extension gay-engine-ys-0.1.0.vsix
 
 Or open `editors/vscode` in VS Code and press F5 to try it in a development window.
 
-Set `gayEngine.path` when `gay-engine` is not on your `PATH`. The command *GAY Engine: Restart the
+Set `gayEngine.path` when `gay-engine` is not on your `PATH`; the server restarts when it changes. The command *GAY Engine: Restart the
 YS language server* restarts it, for example after rebuilding the engine. If another extension
 also claims `.ys` files (such as the YAMLScript extension), pick the language "YS (GAY Engine)" in
 the status bar.
