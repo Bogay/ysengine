@@ -181,6 +181,7 @@ impl Server {
                     "completionProvider": {"triggerCharacters": []},
                     "signatureHelpProvider": {"triggerCharacters": ["(", " "], "retriggerCharacters": [")"]},
                     "definitionProvider": true,
+                    "referencesProvider": true,
                     "hoverProvider": true,
                 },
                 "serverInfo": {"name": "gay-engine", "version": crate::version::VERSION},
@@ -191,6 +192,7 @@ impl Server {
             }
             "textDocument/completion" => self.completion(p).unwrap_or(Value::Null),
             "textDocument/definition" => self.definition(p).unwrap_or(Value::Null),
+            "textDocument/references" => self.references(p).unwrap_or(Value::Null),
             "textDocument/hover" => self.hover(p).unwrap_or(Value::Null),
             "textDocument/signatureHelp" => self.signature_help(p).unwrap_or(Value::Null),
             other => return Err((-32601, format!("unknown method {other}"))),
@@ -408,6 +410,32 @@ impl Server {
             "uri": path_to_uri(&target),
             "range": {"start": {"line": line, "character": to_lsp(l, col)}, "end": {"line": line, "character": to_lsp(l, col + name_len)}},
         }))
+    }
+
+    fn references(&self, p: &Value) -> Option<Value> {
+        let (path, text, line, col) = self.at(p)?;
+        let chars: Vec<char> = line_of(&text, line).chars().collect();
+        let (s, e) = word_around(&chars, col)?;
+        let name: String = chars[s..e].iter().collect();
+        let place = self.place(&path);
+        let decl = p.pointer("/context/includeDeclaration").and_then(Value::as_bool).unwrap_or(true);
+        let a = self.ask(&path, json!({"op": "refs", "name": name, "file": place.rel, "line": line + 1, "col": s + 1, "decl": decl})).ok()?;
+        let mut texts: HashMap<PathBuf, String> = HashMap::new();
+        let locs: Vec<Value> = a.get("refs")?.as_array()?.iter().filter_map(|r| {
+            let target = self.path_of(&path, &place, r.get("file")?.as_str()?)?;
+            if !texts.contains_key(&target) {
+                texts.insert(target.clone(), self.text_of(&target)?);
+            }
+            let l = r.get("line")?.as_u64()?.saturating_sub(1) as usize;
+            let c = r.get("col")?.as_u64()?.saturating_sub(1) as usize;
+            let e = r.get("end")?.as_u64()? as usize;
+            let lt = line_of(&texts[&target], l);
+            Some(json!({
+                "uri": path_to_uri(&target),
+                "range": {"start": {"line": l, "character": to_lsp(lt, c)}, "end": {"line": l, "character": to_lsp(lt, e)}},
+            }))
+        }).collect();
+        Some(Value::Array(locs))
     }
 
     fn hover(&self, p: &Value) -> Option<Value> {
@@ -818,6 +846,30 @@ mod tests {
         assert_eq!(result(&out, 1)["signatures"][0]["label"], "f(a & more)");
         let active: Vec<Value> = (1..=3).map(|i| result(&out, i)["activeParameter"].clone()).collect();
         assert_eq!(active, vec![json!(0), json!(2), json!(2)]);
+    }
+
+    #[test]
+    fn finds_references_across_files() {
+        let d = tmp("refs");
+        std::fs::write(d.join("main.ys"), "!ys-0\ndefn init(env): helper(1)\n").unwrap();
+        std::fs::write(d.join("src/10-a.ys"), "!ys-0\ndefn helper(x): x * 2\ndefn twice(x): helper(helper(x))\n").unwrap();
+        let mut s = Server::new(None);
+        let main = path_to_uri(&d.join("main.ys"));
+        let other = path_to_uri(&d.join("src/10-a.ys"));
+        // Unsaved text counts: the open main.ys calls helper on another line,
+        // after an emoji (2 UTF-16 units).
+        let refs = |id: u32, decl: bool| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/references",
+            "params": {"textDocument": {"uri": main}, "position": {"line": 3, "character": 20}, "context": {"includeDeclaration": decl}}});
+        let out = send(&mut s, &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            open(&main, "!ys-0\ndefn init(env):\n  x =: 1\n  =>: vector(\"😀\" helper(x))\n"),
+            refs(2, true),
+            refs(3, false),
+        ]);
+        assert_eq!(result(&out, 1)["capabilities"]["referencesProvider"], true);
+        let at = |v: &Value| v.as_array().unwrap().iter().map(|l| (l["uri"].as_str().unwrap().to_string(), l["range"]["start"]["line"].as_u64().unwrap(), l["range"]["start"]["character"].as_u64().unwrap())).collect::<Vec<_>>();
+        assert_eq!(at(&result(&out, 2)), vec![(other.clone(), 1, 5), (other.clone(), 2, 15), (other.clone(), 2, 22), (main.clone(), 3, 18)]);
+        assert_eq!(at(&result(&out, 3)).len(), 3, "without the definition");
     }
 
     #[test]

@@ -12,6 +12,9 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Signature help** for the call the cursor is in, with the current argument marked.
 - **Hover**: a name's signature, its doc comment and where it is defined.
 - **Go to definition**: across the game's files and into the prelude.
+- **Find references**: every use of what the name under the cursor means: a local only in its
+  scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
+  strings, comments and `.key`s don't count (a `.name()` call does).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
 
@@ -25,7 +28,7 @@ the open files. A `.ys` file in no game is checked on its own, as if it were a `
 The prelude is built into the engine. To go to a prelude definition the server writes a read-only
 copy of it to the cache folder (`prelude-<hash>/prelude.ys` under `GAY_ENGINE_CACHE`,
 `$XDG_CACHE_HOME/gay-engine` or `~/.cache/gay-engine`, as for the [compiled prelude](performance.md)).
-Hover and go to definition work inside that copy too.
+Hover, go to definition and find references work inside that copy too.
 
 ## VS Code
 
@@ -90,4 +93,5 @@ ending in `.ys`, with the game folder (the one with `main.ys`) as the root.
 - Names made by a game's own macros (such as `defshader` bodies) are not checked.
 - The first request analyses the prelude (about a quarter of a second); later ones reuse it, and
   only files whose text changed are analysed again.
-- There is no find references, rename or formatting yet.
+- Find references matches names as written, so a name a macro builds can be missed.
+- There is no rename or formatting yet.
