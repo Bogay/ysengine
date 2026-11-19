@@ -373,7 +373,8 @@ defn ed-ci-def-ask(st ui):
   cur =: ed-ci-cursor(ui st)
   t =: get(st "text" "")
   w =: ed-ci-word-at(t cur)
-  name =: when((w.1 > w.0) subs(t w.0 w.1))
+  # A number is not a name: nothing to go to.
+  name =: when(((w.1 > w.0) && not(re-find(/^[0-9]/ subs(t w.0 w.1)))) subs(t w.0 w.1))
   if name:
     then: vector(assoc(st "def-from" vector(get(st "file") first(ed-ci-line-of(t cur)))) vector(ed-ci-req("code-def" "def-of" {"name" name "file" get(st "file") "line" first(ed-ci-line-of(t cur)) "files" ed-ci-files(st)})))
     else: vector(st [])
