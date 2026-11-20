@@ -101,9 +101,9 @@ a cloud container; libys spends about 1.9 s compiling the prelude.
 `cargo run --release --example bench -- FILE...` times it.
 
 The crate builds natively and for `wasm32-unknown-unknown`, and needs only the
-`regex` crate. It has its own workspace, so the engine's build does not include
-it yet. `scripts/check.sh` runs its tests and, with libys, the parity check on
-the repo's files.
+`regex` crate. It is a member of the root Cargo workspace (with ysc and
+ysc-host), so it shares the engine's Cargo.lock and target/. `scripts/check.sh`
+runs its tests and, with libys, the parity check on the repo's files.
 
 ## License
 

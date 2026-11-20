@@ -114,7 +114,8 @@ tick. `scripts/check.sh --full` runs all of this.
 ```bash
 scripts/parity.sh                    # everything: about 5 minutes in a cloud container
 scripts/parity.sh --games pong,maze --ticks 1000
-cargo test --release --manifest-path crates/ysc/Cargo.toml
-crates/ysc/target/release/ysc run out/parity/prelude.clj out/parity/pong.game.clj \
+cargo test --release -p ysc --features cli
+cargo build --release -p ysc --features cli   # the ysc binary (off by default, see Cargo.toml)
+target/release/ysc run out/parity/prelude.clj out/parity/pong.game.clj \
   --env out/parity/pong.env.json --inputs out/parity/pong.inputs.jsonl --bench
 ```

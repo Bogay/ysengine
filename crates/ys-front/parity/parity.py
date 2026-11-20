@@ -115,9 +115,8 @@ def mutants(cases, n, seed):
 
 
 def rust_canon(paths, example="canon"):
-    manifest = os.path.join(ROOT, "crates", "ys-front", "Cargo.toml")
-    subprocess.run(["cargo", "build", "-q", "--release", "--example", example, "--manifest-path", manifest], check=True)
-    exe = os.path.join(ROOT, "crates", "ys-front", "target", "release", "examples", example)
+    subprocess.run(["cargo", "build", "-q", "--release", "-p", "ys-front", "--example", example], cwd=ROOT, check=True)
+    exe = os.path.join(ROOT, "target", "release", "examples", example)
     out, results = "", {}
     for i in range(0, len(paths), 200):
         out += subprocess.run([exe] + paths[i:i + 200], capture_output=True, text=True, check=True).stdout

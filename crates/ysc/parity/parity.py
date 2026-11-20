@@ -22,7 +22,7 @@ import argparse, ctypes, glob, hashlib, json, os, re, subprocess, sys, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 ENGINE = os.path.join(ROOT, "target/release/gay-engine")
-YSC = os.path.join(ROOT, "crates/ysc/target/release/ysc")
+YSC = os.path.join(ROOT, "target/release/ysc")
 HERE = os.path.abspath(__file__)
 
 
