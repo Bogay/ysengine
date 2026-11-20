@@ -8,5 +8,6 @@ cd "$(dirname "$0")/.."
 # eval::STACK_BUDGET allows needs a few MB of it. Without it, deep recursion
 # overflows into memory below the stack and crashes the tab.
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=16777216"
-cargo build --release --quiet --lib --target wasm32-unknown-unknown --no-default-features --features web
-wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/ysc.wasm
+cargo build --release --quiet -p ysc --lib --target wasm32-unknown-unknown --features web
+# ysc is in the root workspace, so it builds into the root's target/.
+wasm-bindgen --target web --out-dir web/pkg ../../target/wasm32-unknown-unknown/release/ysc.wasm

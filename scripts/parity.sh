@@ -37,7 +37,7 @@ if ! ls lib/libys.* >/dev/null 2>&1 && [ -z "${YS_LIBYS:-}" ]; then
 fi
 
 cargo build --release --quiet
-cargo build --release --quiet --manifest-path crates/ysc/Cargo.toml
+cargo build --release --quiet -p ysc --features cli
 python3 crates/ysc/parity/parity.py "${args[@]}"
 
 if [ $browser = 1 ]; then

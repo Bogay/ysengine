@@ -70,12 +70,16 @@ if [ $have_libys = 0 ]; then
 fi
 step rust-tests cargo test --release
 
-# Crates with their own workspace (crates/*), such as the YS front end.
+# The other crates in the workspace (crates/*), such as the YS front end.
+# ysc runs with its `cli` feature, as its tests always have; one package per
+# cargo call, so no crate's features leak into another's build.
 crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
-    echo "== $m"
-    cargo test --release --manifest-path "$m" || rc=1
+    local name; name=$(basename "$(dirname "$m")")
+    local feats=(); [ "$name" = ysc ] && feats=(--features cli)
+    echo "== $name"
+    cargo test --release -p "$name" "${feats[@]}" || rc=1
   done
   return $rc
 }
@@ -100,7 +104,7 @@ fi
 
 # --- ysc, the Rust YS runtime (crates/ysc; crate-tests above runs its tests) ---
 if [ $full = 1 ]; then
-  step ysc-clippy cargo clippy --release --quiet --manifest-path crates/ysc/Cargo.toml -- -D warnings
+  step ysc-clippy cargo clippy --release --quiet -p ysc --features cli -- -D warnings
 fi
 
 # --- Web unit tests ------------------------------------------------------------

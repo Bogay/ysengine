@@ -7,9 +7,7 @@ description = "GAY Engine's YS front end: YAML to the YS AST (a Rust port of YAM
 license = "MIT AND Apache-2.0"
 publish = false
 
-# Not part of the engine's build yet: the ysc runtime (crates/ysc) and the
-# engine take it up in later PRs. Builds natively and for wasm32.
-[workspace]
+# A member of the root workspace. Builds natively and for wasm32.
 
 [dependencies]
 thiserror = "2"

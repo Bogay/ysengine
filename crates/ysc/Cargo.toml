@@ -5,8 +5,6 @@ edition = "2024"
 description = "GAY Engine's runtime for YS: compiler and evaluator for the Clojure YS compiles to (desktop and wasm)"
 publish = false
 
-[workspace]
-
 [lib]
 crate-type = ["rlib", "cdylib"]
 
@@ -16,7 +14,10 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
+# None by default: ysc is in the engine's workspace, and `cli` turns on
+# json-order, which Cargo would unify onto the engine's serde_json in
+# workspace-wide commands. Build the `ysc` binary with `--features cli`.
+default = []
 cli = ["dep:mimalloc", "json-order"]
 web = ["dep:wasm-bindgen", "json-order"]
 # JSON objects keep their key order (as JavaScript's do). The engine leaves
@@ -37,7 +38,3 @@ smallvec = "1"
 libm = "0.2"
 mimalloc = { version = "0.1", default-features = false, optional = true }
 wasm-bindgen = { version = "=0.2.130", optional = true }
-
-[profile.release]
-opt-level = 3
-debug = false
