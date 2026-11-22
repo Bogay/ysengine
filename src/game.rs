@@ -1066,6 +1066,9 @@ impl Game {
             let rows = self.profile_take();
             self.profile_kept = rows;
         }
+        // So do the debugger's breakpoints.
+        let debug = self.debug_state();
+        let breakpoints = (debug["on"] == true).then(|| debug["breakpoints"].clone());
         self.ys = match Ys::open_runtime(self.ys.runtime()) {
             Ok(y) => y,
             Err(e) => {
@@ -1086,6 +1089,9 @@ impl Game {
             && let Some(y) = self.ys.as_ysc()
         {
             y.profile(true);
+        }
+        if let Some(bps) = breakpoints {
+            self.debug(&json!({"breakpoints": bps}));
         }
         true
     }
@@ -3085,6 +3091,8 @@ defn view(s): vector()
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 1);
+            // A breakpoint on a line that never stops, to see it kept.
+            game.debug(&json!({"breakpoints": [{"file": "main.ys", "line": 1}]}));
 
             // Change defmacro -> macro changed -> full restart (tick == 0, state reset to init).
             write_and_bump_mtime(
@@ -3096,6 +3104,10 @@ defn view(s): vector()
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.tick, 0);
             assert_eq!(game.state()["x"], 0);
+            // The debugger stays on with its breakpoints.
+            let debug = game.debug_state();
+            assert_eq!(debug["on"], true);
+            assert_eq!(debug["breakpoints"], json!([{"file": "main.ys", "line": 1}]));
             // --profile stays on in the new runtime and keeps the old one's calls.
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.state()["x"], 10);
