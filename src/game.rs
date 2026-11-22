@@ -556,7 +556,7 @@ impl Game {
 
     /// Run one update from a live [`Input`] without constructing `serde_json::Value` on ysc.
     pub fn update_input(&mut self, input: &Input, dt: f64) -> Vec<Value> {
-        if self.error.is_some() {
+        if self.error.is_some() || self.debug_paused() {
             return Vec::new();
         }
         if self.ys.as_ysc().is_some() {
@@ -569,7 +569,7 @@ impl Game {
 
     /// Run one update. Returns the effects the game asked for.
     pub fn update(&mut self, input: &Value) -> Vec<Value> {
-        if self.error.is_some() {
+        if self.error.is_some() || self.debug_paused() {
             return Vec::new();
         }
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
@@ -1343,6 +1343,61 @@ impl Game {
             }
             None => false,
         }
+    }
+
+    /// Turn ysc's debugger on, change it, or turn it off, and answer its
+    /// state (ysc_host::Instance::debug; breakpoints name the game's files).
+    /// On libys: `{"on": false, "problem": ...}`.
+    pub fn debug(&mut self, cfg: &Value) -> Value {
+        let Some(y) = self.ys.as_ysc() else {
+            return json!({"on": false, "paused": false, "problem": "the debugger needs the ysc runtime"});
+        };
+        let mut cfg = cfg.clone();
+        if let Value::Object(m) = &mut cfg {
+            m.insert("places".into(), self.debug_places());
+        }
+        y.debug(&cfg)
+    }
+
+    /// Where the game's files and the prelude's modules are in the
+    /// runtime's programs, for the debugger.
+    fn debug_places(&self) -> Value {
+        let mut out: Vec<Value> =
+            self.source_map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header])).collect();
+        let mut start = 2;
+        for (file, src, _) in crate::doc::PRELUDE_DOCS {
+            let len = src.lines().count();
+            out.push(json!(["prelude", format!("prelude/{file}"), start, len, 0]));
+            start += len;
+        }
+        Value::Array(out)
+    }
+
+    /// Is the game paused in the debugger (updates do nothing until a step
+    /// or continue resumes it)?
+    pub fn debug_paused(&self) -> bool {
+        self.ys.as_ysc().is_some_and(|y| y.debug_paused())
+    }
+
+    pub fn debug_state(&self) -> Value {
+        match self.ys.as_ysc() {
+            Some(y) => y.debug_state(),
+            None => json!({"on": false, "paused": false}),
+        }
+    }
+
+    /// Step through the recording ("into", "over", "out", "back",
+    /// "continue"; "pause" when running stops at the next tick).
+    pub fn debug_step(&mut self, how: &str) -> Value {
+        match self.ys.as_ysc() {
+            Some(y) => y.debug_step(how),
+            None => json!({"on": false, "paused": false}),
+        }
+    }
+
+    /// A local at the current stop, down `path`.
+    pub fn debug_value(&self, name: &str, path: &Value) -> Option<Value> {
+        self.ys.as_ysc()?.debug_value(name, path)
     }
 
     /// What the profiler counted since it was turned on or last taken (see

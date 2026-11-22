@@ -74,6 +74,38 @@ defn host-config(in id): get(host-status(in id) "config" {})
 # The state a host-state request asked for (in the input right after it).
 defn host-state-of(in id): get(host-status(in id) "state")
 
+# ---- debugger and profiler (ysc only; docs/prelude/host.md) ----
+
+# Turn its debugger on or change it. opts: "on" (false turns it off),
+# "breakpoints" [{"file" "main.ys" "line" 12} ...], "break-next" true (stop
+# at the start of its next tick), "step" "into"|"over"|"out"|"back"|
+# "continue"|"pause", "value" {"name" local "path" [key ...]} (ask for a
+# local's whole value: host-debug-value-of has it in the next input).
+defn host-debug(id opts={}):
+  merge: opts hash-map("game" "debug" "id" id)
+
+defn host-debug-step(id how): host-debug(id {"step" how})
+
+# The debugger's state, while it is on: {"on" true "paused" bool
+# "breakpoints" [...] "stop" {"file" "line" "kind" "locals" [{"name"
+# "value"}] "stack" [{"name" "file" "line"}] "index" "count" ...}} with
+# "stop" only while paused; nil while it is off.
+defn host-debug-of(in id): get(host-status(in id) "debug")
+
+defn host-debug-paused?(in id): boolean(get(host-debug-of(in id) "paused"))
+
+defn host-debug-value-of(in id): get(host-status(in id) "debug-value")
+
+# Turn its profiler on (counting from zero) or off.
+defn host-profile(id on=true): hash-map("game" "profile" "id" id "on" on)
+
+# Ask for what the profiler counted since it was turned on or last taken;
+# host-profile-of has the rows ({"name" "file" "line" "calls" "total-ms"
+# "self-ms"}, most self time first) in the next input.
+defn host-profile-take(id): hash-map("game" "profile" "id" id "take" true)
+
+defn host-profile-of(in id): get(host-status(in id) "profile")
+
 # The draw command that shows it in rect [x y w h]. opts: "camera"
 # {"x" "y" "zoom"} (pan in its pixels, zoom around the rect's centre),
 # "camera3d" (a camera3d command for its 3D, in place of its own), "input"

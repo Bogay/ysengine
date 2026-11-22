@@ -141,6 +141,48 @@ game can't host games itself.
   draw gizmos over the game's things. Both assume the viewport is not inside a
   moved group.
 
+## Debugger and profiler (ysc)
+
+On ysc (the default runtime) a host can debug and profile the game it hosts.
+The scene editor's Code tool is built on these; any game can use them.
+
+- `host-debug(id opts)` turns its debugger on or changes it. opts:
+  `"breakpoints"` `[{"file" "main.ys" "line" 12} ...]` (lines of the hosted
+  game's own files), `"break-next" true` (stop at the start of its next
+  tick), `"step"` (see below), `"value" {"name" "s" "path" ["player" "x"]}`
+  (ask for a local's whole value) and `"on" false` to turn it off.
+- When a tick reaches a line with a breakpoint, the game **pauses** after
+  that tick: its updates do nothing until you step on. The debugger recorded
+  what the tick did from that line on, and you step through the recording:
+  `host-debug-step(id how)` with `"into"` (the next line, into calls),
+  `"over"` (the next line here, or where this function returns to), `"out"`
+  (the next line after this function returns), `"back"` (the line before,
+  stepping over calls) or `"continue"` (the next breakpoint in the
+  recording). Past the end of the recording the game plays on; a step (not a
+  continue) stops again at the start of the next tick. `"pause"` while it
+  plays stops at the start of its next tick.
+- A line stops when its first call runs (and again when a loop comes back to
+  it); a line without a call (`x: 1`) never stops. Lines of the prelude and
+  the engine's driver are recorded but stepping skips them.
+- `host-debug-of(in id)` is its state while the debugger is on: `{"on" true
+  "paused" bool "breakpoints" [...] "stop" {...}}`. `stop` (while paused)
+  has the `file`, `line` and function (`func`) of the line, its `kind`
+  (`"line"`, or `"return"` with the `value` returned), `hit` (a breakpoint
+  is on it), the `locals` in scope (`[{"name" "value"}]`, values printed and
+  cut to 160 characters), the call `stack` (`[{"name" "file" "line"}]`,
+  innermost first), and `index`/`count` in the recording. `host-debug-paused?`
+  says whether it is paused, and `host-debug-value-of(in id)` has the answer
+  to a `"value"` request (`{"name" "path" "value"}`).
+- `host-profile(id)` turns its profiler on (`host-profile(id false)` off) and
+  `host-profile-take(id)` asks for what it counted since: the next input's
+  `host-profile-of(in id)` is a list of `{"name" "file" "line" "calls"
+  "total-ms" "self-ms"}`, most self time first (see
+  [docs/performance.md](../performance.md#which-functions-take-the-time-profile)).
+
+Both are off until asked for and cost nothing then. While the debugger is on
+the hosted game runs a few times slower (it tracks every call). On libys they
+answer with a `problem` and do nothing.
+
 ## Determinism
 
 Hosted games advance inside your updates, so `run --record` and `replay`

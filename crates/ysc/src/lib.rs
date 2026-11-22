@@ -19,6 +19,7 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod core;
+pub mod debug;
 pub mod eval;
 pub mod macros;
 pub mod map;
@@ -443,6 +444,40 @@ impl Runtime {
         match self.env.profile.borrow_mut().as_mut() {
             Some(p) => p.take(&positions, &files),
             None => Vec::new(),
+        }
+    }
+
+    /// Turn the debugger on with what to watch for, or off (None). See
+    /// [`debug`]. Turning it on again keeps no recording.
+    pub fn debug(&mut self, watch: Option<debug::Watch>) {
+        *self.env.debug.borrow_mut() = watch.map(debug::Debugger::new);
+        eval::rehook();
+    }
+
+    /// Change what the debugger watches for (nothing when it is off).
+    pub fn debug_watch(&mut self, watch: debug::Watch) {
+        if let Some(d) = self.env.debug.borrow_mut().as_mut() {
+            d.set_watch(watch);
+        }
+    }
+
+    /// What the debugger watches for, if it is on (`break_next` goes back to
+    /// false once a recording starts).
+    pub fn debug_watching(&self) -> Option<debug::Watch> {
+        self.env.debug.borrow().as_ref().map(|d| d.watch().clone())
+    }
+
+    /// The recording the last call made, if a stop started one.
+    pub fn debug_take(&mut self) -> Option<debug::Recording> {
+        self.env.debug.borrow_mut().as_mut().and_then(|d| d.take())
+    }
+
+    /// Where a runtime position is (the debugger's stops and frames).
+    pub fn place(&self, pos: u32) -> Location {
+        let positions = self.env.positions.borrow();
+        match positions.get(pos as usize).filter(|_| pos > 0) {
+            Some(p) => self.location(p, ""),
+            None => Location { file: String::new(), line: 0, col: 0, func: String::new(), callee: String::new() },
         }
     }
 

@@ -1049,7 +1049,7 @@ export class Game {
   }
 
   async update(dt) {
-    if (this.error || !this.hasState) return;
+    if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
     const input = this.takeInput(dt);
     const places = await this.hostBefore(input);
     this.answerPicks(input);
@@ -1091,11 +1091,48 @@ export class Game {
   /** One update of a hosted game, on the input its host routed to it
    *  (web/host.js; Game.update takes the page's input instead). */
   async hostedUpdate(input) {
-    if (this.error || !this.hasState) return;
+    if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
     const report = this.physics?.tick(input.dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
+  }
+
+  /** ysc's debugger (crates/ysc-host/src/debug.rs): turn it on, change it
+   *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
+   *  "over", "out", "back", "continue", "pause") and ask for a value
+   *  ({name, path}); answers {state, value}. Game::debug in src/game.rs. */
+  async debugRequest({ step, value, ...cfg } = {}) {
+    if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
+    const places = (this.sourceMap ?? []).map((m) => ['ys', m.name, m.start, m.len, m.header]);
+    let st = await this.ys.debugState();
+    if (Object.keys(cfg).length || !st.data?.on) st = await this.ys.debug({ ...cfg, places });
+    if (step) st = await this.ys.debugStep(step);
+    const out = { state: st.data ?? { on: false, paused: false, problem: st.error } };
+    if (value) {
+      const v = await this.ys.debugValue(value.name ?? '', value.path ?? []);
+      out.value = { name: value.name ?? '', path: value.path ?? [], value: v.data ?? null };
+    }
+    return out;
+  }
+
+  /** ysc's profiler: {on} turns it on or off, {take} answers the rows
+   *  (places in the runtime's files, as ysc-host gives them). */
+  async profileRequest({ on, take } = {}) {
+    if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime' };
+    let rows;
+    if (take) rows = (await this.ys.profileTake()).data ?? [];
+    if (typeof on === 'boolean') await this.ys.profile(on);
+    return { rows: rows?.map((r) => this.profilePlace(r)) };
+  }
+
+  /** A profile row with its place in the game's files (src/profiler.rs). */
+  profilePlace(r) {
+    if (r.file === 'ys') {
+      const m = mapSourceLine(r.line, this.sourceMap);
+      return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
+    }
+    return r.file === 'prelude' ? r : { ...r, file: 'engine', line: 0 };
   }
 
   /** The renderer's shaders: this game's and its hosted games' (scoped). */

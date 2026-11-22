@@ -2,7 +2,7 @@
 //! the engine shows it, with places in the game's files and the prelude's
 //! modules, and the table `run --profile` and `shot --profile` print.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
 /// One function's numbers (times in ms).
@@ -17,6 +17,16 @@ pub struct Row {
     pub calls: u64,
     pub total_ms: f64,
     pub self_ms: f64,
+}
+
+impl Row {
+    /// `{"name", "file", "line", "calls", "total-ms", "self-ms"}`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "name": self.name, "file": self.file, "line": self.line, "calls": self.calls,
+            "total-ms": self.total_ms, "self-ms": self.self_ms,
+        })
+    }
 }
 
 /// Rows from ysc-host's JSON rows, each runtime place (`file`, `line`)
@@ -115,7 +125,6 @@ pub fn table(rows: &[Row], ticks: u64, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn rows_map_places_and_merge() {

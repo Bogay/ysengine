@@ -84,6 +84,39 @@ export class Ysc {
     return this.run((i) => i.call(name, JSON.stringify(args)));
   }
 
+  /** The profiler (ysc_host::Instance::profile): on/off, and the rows
+   *  counted since it was turned on or last taken. */
+  profile(on) {
+    return this.run((i) => { i.profile(on); return '{"ok":null}'; });
+  }
+
+  profileTake() {
+    return this.run((i) => `{"ok":${i.profile_take()}}`);
+  }
+
+  /** The debugger (crates/ysc-host/src/debug.rs): each answers its state. */
+  debug(cfg) {
+    return this.run((i) => `{"ok":${i.debug(JSON.stringify(cfg))}}`);
+  }
+
+  debugStep(how) {
+    return this.run((i) => `{"ok":${i.debug_step(how)}}`);
+  }
+
+  debugState() {
+    return this.run((i) => `{"ok":${i.debug_state()}}`);
+  }
+
+  debugValue(name, path = []) {
+    return this.run((i) => `{"ok":${i.debug_value(name, JSON.stringify(path))}}`);
+  }
+
+  /** Paused in the debugger (after the calls queued so far): updates wait
+   *  for a step or continue. */
+  debugPaused() {
+    return !this.dead && !!this.inst?.debug_paused();
+  }
+
   /** End the instance: every call after this answers with an error. */
   stop(why = 'ys runtime closed') {
     this.dead ??= why;
