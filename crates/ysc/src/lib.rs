@@ -305,6 +305,39 @@ impl Runtime {
         var.value.borrow().retained_bytes(&mut seen)
     }
 
+    /// For a global holding a map (or an atom of one) keyed by integers,
+    /// the approximate heap bytes each entry holds that no entry with a
+    /// greater key shares, greatest key first. Dropping the entries with
+    /// the smallest keys frees about the sum of theirs: this is how time
+    /// travel trims its oldest kept states in one walk.
+    pub fn global_entries_retained_bytes(&self, name: &str) -> Vec<(i64, usize)> {
+        let globals = self.env.globals.borrow();
+        let Some(var) = globals.get(name) else {
+            return Vec::new();
+        };
+        let mut v = var.value.borrow().clone();
+        if let Value::Atom(a) = &v {
+            let inner = a.borrow().clone();
+            v = inner;
+        }
+        let Value::Map(m) = &v else {
+            return Vec::new();
+        };
+        let mut entries: Vec<(i64, &Value)> = m
+            .iter()
+            .filter_map(|(k, val)| match k {
+                Value::Int(i) => Some((*i, val)),
+                _ => None,
+            })
+            .collect();
+        entries.sort_by_key(|e| std::cmp::Reverse(e.0));
+        let mut seen = std::collections::HashSet::new();
+        entries
+            .into_iter()
+            .map(|(k, val)| (k, val.retained_bytes(&mut seen)))
+            .collect()
+    }
+
     fn error(&self, e: Flow) -> Error {
         match e {
             Flow::Recur => Error::new(ErrorKind::Runtime, "recur outside a loop"),

@@ -46,6 +46,11 @@ impl Hasher for FxHasher {
     }
 }
 
+/// Bytes of one imbl vector chunk: 64 values plus its header, behind an Rc.
+pub(crate) const VECTOR_CHUNK_BYTES: usize = 64 * std::mem::size_of::<Value>() + 32;
+/// Bytes of one imbl vector tree node: 64 children and their sizes.
+pub(crate) const VECTOR_NODE_BYTES: usize = 64 * 24 + 64 * 8 + 32;
+
 /// A seq: a shared vector seen from `start`. `rest` is O(1).
 #[derive(Clone)]
 pub struct List {
@@ -152,6 +157,12 @@ impl Value {
     }
 
     /// Approximate heap bytes retained by this value, deduplicating shared `Rc`s via `seen`.
+    ///
+    /// Shared parts count once, so the sum over many versions of a state
+    /// (time travel's kept states) is close to what they hold together. The
+    /// imbl containers are counted by their real chunk sizes, which are much
+    /// bigger than their items (`tests/retained.rs` checks the estimate
+    /// against the allocator).
     pub fn retained_bytes(&self, seen: &mut std::collections::HashSet<usize>) -> usize {
         match self {
             Value::Nil | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Recur => 0,
@@ -172,9 +183,26 @@ impl Value {
                 }
             }
             Value::Vec(v) => {
-                let mut total = v.len() * (std::mem::size_of::<Value>() + 4);
-                for item in v.iter() {
-                    total += item.retained_bytes(seen);
+                // imbl keeps a vector's items in shared chunks of
+                // VECTOR_CHUNK items, allocated whole even for [x y]. Two
+                // versions of a vector share their unchanged chunks, so each
+                // chunk counts once (by its address).
+                // A changed version of a long vector also copies the tree
+                // nodes on the path to its new chunk (about two).
+                let mut total = 0;
+                let (mut leaves, mut new) = (0, false);
+                for leaf in v.leaves() {
+                    leaves += 1;
+                    if seen.insert(leaf.as_ptr() as usize) {
+                        new = true;
+                        total += VECTOR_CHUNK_BYTES;
+                        for item in leaf {
+                            total += item.retained_bytes(seen);
+                        }
+                    }
+                }
+                if new && leaves > 1 {
+                    total += 2 * VECTOR_NODE_BYTES;
                 }
                 total
             }

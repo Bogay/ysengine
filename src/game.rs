@@ -1231,10 +1231,11 @@ impl Game {
     }
 
     /// Approximate heap bytes retained by kept states inside ysc (0 on libys).
+    #[cfg(test)]
     pub fn kept_bytes(&self) -> usize {
-        self.ys
-            .as_ysc()
-            .map_or(0, |y| y.global_retained_bytes("engine-kept"))
+        self.ys.as_ysc().map_or(0, |y| {
+            y.global_entries_retained_bytes("engine-kept").iter().map(|(_, b)| b).sum()
+        })
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -1243,24 +1244,38 @@ impl Game {
     }
 
     /// Drop oldest kept states until `kept_bytes() <= history_bytes` (keeping at least 1).
+    ///
+    /// One walk over the kept states: the bytes of each that no newer one
+    /// shares are what dropping it (with the ones before it) frees. Then one
+    /// call forgets them all. (Measuring again after each drop cost a full
+    /// walk, ~20 ms for the editor, per dropped state.)
     pub fn trim_history_to_bytes(&mut self) {
         if self.history_bytes == 0 || self.kept.len() <= 1 {
             return;
         }
-        let mut trimmed = false;
-        while self.kept.len() > 1 && self.kept_bytes() > self.history_bytes {
-            let Some(&old) = self.kept.front() else { break };
-            let src = format!("!ys-0\n=>: engine-forget([{old}])\n");
-            if let Err(e) = self.ys.eval(&src) {
-                eprintln!("forgetting kept state: {e}");
-                break;
-            }
-            self.kept.pop_front();
-            trimmed = true;
+        let Some(y) = self.ys.as_ysc() else { return };
+        let own: HashMap<u64, usize> = y
+            .global_entries_retained_bytes("engine-kept")
+            .into_iter()
+            .filter_map(|(id, b)| Some((u64::try_from(id).ok()?, b)))
+            .collect();
+        let mut total: usize = own.values().sum();
+        let mut drop = 0;
+        while self.kept.len() - drop > 1 && total > self.history_bytes {
+            total = total.saturating_sub(own.get(&self.kept[drop]).copied().unwrap_or(0));
+            drop += 1;
         }
-        if trimmed
-            && let Some(&oldest) = self.kept.front()
-        {
+        if drop == 0 {
+            return;
+        }
+        let gone: Vec<String> = self.kept.iter().take(drop).map(|k| k.to_string()).collect();
+        let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
+        if let Err(e) = self.ys.eval(&src) {
+            eprintln!("forgetting kept states: {e}");
+            return;
+        }
+        self.kept.drain(..drop);
+        if let Some(&oldest) = self.kept.front() {
             self.physics_history.trim(oldest);
         }
     }
@@ -2496,13 +2511,15 @@ defn view(s): vector()
                 assert!(game.error.is_none(), "{:?}", game.error);
             }
             let sixty_bytes = game.kept_bytes();
-            // Structural sharing: 61 kept 5000-entity states must cost far less than 61x a single state.
+            // Structural sharing: each update changed 25 of 5000 entities, so
+            // 61 kept states cost little more than one (shared vector chunks
+            // and maps count once).
             assert!(
-                sixty_bytes < one_bytes * 15,
+                sixty_bytes > one_bytes && sixty_bytes < one_bytes * 3,
                 "expected structural sharing at 5000 entities: one={one_bytes} B, 61={sixty_bytes} B"
             );
             // Capping by history_bytes drops older kept states while keeping at least 1.
-            game.history_bytes = one_bytes + (one_bytes / 2);
+            game.history_bytes = one_bytes + (sixty_bytes - one_bytes) / 2;
             game.trim_history_to_bytes();
             assert!(game.kept.len() < 61, "expected trim, kept={}", game.kept.len());
             assert!(!game.kept.is_empty());

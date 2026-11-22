@@ -172,6 +172,12 @@ impl Instance {
         self.rt.global_retained_bytes(name)
     }
 
+    /// Per-entry heap bytes of an int-keyed map global, greatest key first
+    /// (see `ysc::Runtime::global_entries_retained_bytes`).
+    pub fn global_entries_retained_bytes(&self, name: &str) -> Vec<(i64, usize)> {
+        self.rt.global_entries_retained_bytes(name)
+    }
+
     fn ysc_error(&self, e: ysc::Error) -> Error {
         let text = if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
             let src = match loc.file.as_str() {

@@ -17,6 +17,10 @@ use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
 use std::cell::Cell;
 
+/// Bytes of an imbl HAMT node: 32 slots, each a key with its insertion
+/// number and hash, or a child (for `retained_bytes`).
+const HAMT_NODE_BYTES: usize = 32 * (std::mem::size_of::<Value>() + 24) + 32;
+
 /// The most entries a map keeps as a plain vector.
 pub const SMALL: usize = 8;
 
@@ -236,9 +240,25 @@ impl Map {
                 total
             }
             Repr::Big(b) => {
-                let mut total = std::mem::size_of::<Big>() + b.order.len() * 64;
-                for (k, val) in b.order.values() {
-                    total += k.retained_bytes(seen) + val.retained_bytes(seen);
+                // Both indexes are persistent trees whose nodes versions of
+                // the map share. An entry counts once, by its address in its
+                // node: an assoc copies the nodes on its path, and the entries
+                // in them are new. Ordered entries sit in B-tree nodes about
+                // half full; hash entries in HAMT nodes allocated whole (32
+                // slots), which hold a couple of entries each in practice.
+                let per_hash_entry = HAMT_NODE_BYTES / 2;
+                let mut total = std::mem::size_of::<Big>();
+                for (k, i) in b.index.iter() {
+                    if seen.insert(i as *const u64 as usize) {
+                        total += per_hash_entry;
+                        total += k.retained_bytes(seen);
+                    }
+                }
+                for pair in b.order.values() {
+                    if seen.insert(pair as *const (Value, Value) as usize) {
+                        total += 2 * (8 + std::mem::size_of::<(Value, Value)>());
+                        total += pair.0.retained_bytes(seen) + pair.1.retained_bytes(seen);
+                    }
                 }
                 total
             }
