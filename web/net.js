@@ -112,7 +112,7 @@ export function hasEdge(p) {
 }
 
 /** The desync check (src/net.rs DesyncCheck): every HASH_EVERY network
- *  ticks each machine hashes its state and sends the hash; the first
+ *  ticks (every tick on ysc, sent in batches) each machine hashes its state and sends the hash; the first
  *  mismatch is kept in `found` ({tick, player, mine, theirs}). */
 export const HASH_EVERY = 60;
 export const HASHES_KEPT = 10;
@@ -151,6 +151,49 @@ export class DesyncCheck {
     this.found = { tick, player, mine, theirs };
     return this.found;
   }
+}
+
+/** On ysc every tick is hashed, but the hashes go out HASH_BATCH at a time
+ *  in one `hash` message (src/net.rs HashBatch): the newest as a plain
+ *  `hash`, the ones before it in `earlier`, oldest first, `every` apart. */
+export const HASH_BATCH = 10;
+
+export class HashBatch {
+  constructor() { this.pending = []; this.every = 0; }
+  /** Our hash for `tick`; returns the messages to send now. */
+  push(tick, hash, every, batch) {
+    const out = [];
+    const last = this.pending[this.pending.length - 1];
+    if (last && (last[0] + every !== tick || every !== this.every)) {
+      const m = this.flush();
+      if (m) out.push(m);
+    }
+    this.every = every;
+    this.pending.push([tick, hash]);
+    if (this.pending.length >= Math.max(batch, 1)) out.push(this.flush());
+    return out;
+  }
+  flush() {
+    if (!this.pending.length) return null;
+    const [tick, hash] = this.pending[this.pending.length - 1];
+    const msg = { type: 'hash', tick, hash };
+    if (this.pending.length > 1) {
+      msg.every = this.every;
+      msg.earlier = this.pending.slice(0, -1).map(([, h]) => h);
+    }
+    this.pending = [];
+    return msg;
+  }
+}
+
+/** The [tick, hash] pairs in a `hash` message, oldest first. */
+export function hashesIn(m) {
+  if (!Number.isInteger(m?.tick) || typeof m?.hash !== 'number') return [];
+  const earlier = Array.isArray(m.earlier) ? m.earlier.filter((h) => typeof h === 'number') : [];
+  const every = Number.isInteger(m.every) ? m.every : 0;
+  if (every <= 0 || earlier.length * every > m.tick) return [[m.tick, m.hash]];
+  const n = earlier.length;
+  return [...earlier.map((h, i) => [m.tick - (n - i) * every, h]), [m.tick, m.hash]];
 }
 
 /** What to say about a desync (as src/net.rs's Display for Desync). */
