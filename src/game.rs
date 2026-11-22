@@ -3207,6 +3207,11 @@ mod view_draw {
             let View::Ysc(_) = &game.view else { panic!("{}: not a ysc view", dir.display()) };
             let json = game.view.to_json();
             assert_eq!(drawn(game.view.nodes()), drawn(json.iter()), "{}", dir.display());
+            // And from the bytes the browser's renderer gets (src/packed.rs).
+            let View::Ysc(v) = &game.view else { unreachable!() };
+            let mut bytes = Vec::new();
+            ysc_host::pack::pack(v, &mut bytes);
+            assert_eq!(drawn(crate::packed::commands(&bytes)), drawn(json.iter()), "{} packed", dir.display());
             checked += 1;
         }
         assert!(checked >= 20, "{checked} games");

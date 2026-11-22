@@ -84,6 +84,18 @@ export class Ysc {
     return this.run((i) => i.call(name, JSON.stringify(args)));
   }
 
+  /** `call` for a driver step that answers {view, fx, ...}: the view comes
+   *  as `viewBytes`, packed (src/packed.rs, read with web/packed.js), not in
+   *  `data`, so the wgpu renderer reads it without JSON in between. */
+  callView(name, ...args) {
+    let bytes = null;
+    return this.run((i) => {
+      const text = i.call_view(name, JSON.stringify(args));
+      bytes = i.take_view();
+      return text;
+    }).then((r) => (r.error ? r : { ...r, viewBytes: bytes }));
+  }
+
   /** End the instance: every call after this answers with an error. */
   stop(why = 'ys runtime closed') {
     this.dead ??= why;

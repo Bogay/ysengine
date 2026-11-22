@@ -30,6 +30,8 @@ fn clock() -> f64 {
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: ysc_host::Instance,
+    /// The view of the last `call_view`, packed (src/packed.rs).
+    view: Vec<u8>,
 }
 
 /// `{"ok": value}`, or `{"err": message, "kind": kind}` with the error's
@@ -69,6 +71,7 @@ impl YsInstance {
         ysc::eval::set_profile_clock(fine_clock);
         YsInstance {
             inner: ysc_host::Instance::new(),
+            view: Vec::new(),
         }
     }
 
@@ -135,6 +138,36 @@ impl YsInstance {
             Ok(a) => self.inner.call(name, &a).map_err(Error::from),
             Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
         })
+    }
+
+    /// `call` for a driver step that answers `{view, fx, ...}`: the answer
+    /// leaves out `view`, which `take_view` hands over packed
+    /// (src/packed.rs), so the renderer reads it without JSON in between.
+    pub fn call_view(&mut self, name: &str, args: &str) -> String {
+        self.view.clear();
+        let r = match serde_json::from_str::<Vec<Value>>(args) {
+            Ok(a) => {
+                let a: Vec<_> = a.iter().map(ysc::value::from_json).collect();
+                self.inner.call_values(name, &a).map_err(Error::from)
+            }
+            Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
+        };
+        answer(r.map(|v| {
+            let ysc::value::Value::Map(m) = &v else {
+                ysc_host::pack::pack(&ysc::value::Value::Nil, &mut self.view);
+                return ysc::value::to_json(&v);
+            };
+            let is_view = |k: &ysc::value::Value| matches!(k, ysc::value::Value::Str(s) if &**s == "view");
+            let view = m.iter().find(|(k, _)| is_view(k)).map(|(_, v)| v);
+            ysc_host::pack::pack(view.unwrap_or(&ysc::value::Value::Nil), &mut self.view);
+            let rest: ysc::map::Map = m.iter().filter(|(k, _)| !is_view(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+            ysc::value::to_json(&ysc::value::Value::map(rest))
+        }))
+    }
+
+    /// The view of the last `call_view`, packed.
+    pub fn take_view(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.view)
     }
 
     /// What say/out/println wrote since the last call, one line each.

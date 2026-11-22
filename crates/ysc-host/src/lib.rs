@@ -6,6 +6,7 @@
 //! errors alike.
 
 pub mod code;
+pub mod pack;
 
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
