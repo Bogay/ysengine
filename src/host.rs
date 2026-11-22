@@ -336,7 +336,7 @@ impl Child_ {
         extra.insert("config".into(), g.raw_config.clone());
         // Its tick rate now, which a tick-rate effect may have changed.
         extra.insert("rate".into(), json!(g.config.tick_rate));
-        extra.insert("view".into(), Value::Array(g.view.clone()));
+        extra.insert("view".into(), Value::Array(g.view.to_json()));
         extra.insert("shaders".into(), g.shaders.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
         if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back()) {
@@ -1246,7 +1246,7 @@ mod tests {
     use super::*;
 
     fn place() -> Placement {
-        let m = draw::viewport_transform([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
+        let m = draw::viewport_transform::<&Value>([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
         Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true, camera3d: None }
     }
 

@@ -798,7 +798,9 @@ engine-input =:: {"dt": 0.016, "pressed": {...}}
 
 So a tick costs about the same whatever the size of the state: on libys, about 5 ms with
 Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
-program. A big `view` still costs time, since every draw command crosses as JSON.
+program. A big `view` still costs time: on libys every draw command crosses as JSON.
+On ysc (the default) the renderer reads the commands straight from the runtime's
+values, with no JSON in between.
 The engine reads the state back only when it needs it (`shot --state`).
 `docs/performance.md` has the measurements.
 

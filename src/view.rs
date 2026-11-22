@@ -1,0 +1,382 @@
+//! A game's view as the engine keeps it: the draw commands as the YS runtime
+//! made them. On ysc that is the runtime's own value, read in place by the
+//! renderer through [`Node`]; there is no JSON in between (ysc perf F1).
+//! On libys, and wherever a view comes as JSON, it is JSON.
+
+use crate::node::Node;
+use serde_json::Value;
+use std::borrow::Cow;
+use ysc_host::ysc::value::{print, to_json as ysc_to_json, Value as YscValue};
+
+/// The commands of a view.
+#[derive(Clone, Debug)]
+pub enum View {
+    Json(Vec<Value>),
+    /// A ysc value: a list of commands, or one command (as `view` may return).
+    Ysc(YscValue),
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View::Json(Vec::new())
+    }
+}
+
+impl From<Vec<Value>> for View {
+    fn from(v: Vec<Value>) -> View {
+        View::Json(v)
+    }
+}
+
+impl PartialEq for View {
+    fn eq(&self, other: &View) -> bool {
+        self.to_json() == other.to_json()
+    }
+}
+
+impl View {
+    /// The commands, as `ViewNode`s, in order.
+    pub fn nodes(&self) -> ViewNodes<'_> {
+        match self {
+            View::Json(v) => ViewNodes::Json(v.iter()),
+            View::Ysc(v) => match YscNode(v).items() {
+                Some(it) => ViewNodes::Ysc(it),
+                // As JSON: null is no commands, anything else is one.
+                None if YscNode(v).is_null() => ViewNodes::Json([].iter()),
+                None => ViewNodes::One(Some(YscNode(v))),
+            },
+        }
+    }
+
+    /// The commands as JSON (for the few places that keep or send them).
+    pub fn to_json(&self) -> Vec<Value> {
+        match self {
+            View::Json(v) => v.clone(),
+            View::Ysc(_) => self.nodes().map(Node::to_json).collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.nodes().count()
+    }
+}
+
+/// What [`View::nodes`] iterates.
+#[derive(Clone)]
+pub enum ViewNodes<'a> {
+    Json(std::slice::Iter<'a, Value>),
+    Ysc(YscItems<'a>),
+    One(Option<YscNode<'a>>),
+}
+
+impl<'a> Iterator for ViewNodes<'a> {
+    type Item = ViewNode<'a>;
+    fn next(&mut self) -> Option<ViewNode<'a>> {
+        match self {
+            ViewNodes::Json(it) => it.next().map(ViewNode::Json),
+            ViewNodes::Ysc(it) => it.next().map(ViewNode::Ysc),
+            ViewNodes::One(n) => n.take().map(ViewNode::Ysc),
+        }
+    }
+}
+
+/// One value of a [`View`], JSON or ysc.
+#[derive(Clone, Copy, Debug)]
+pub enum ViewNode<'a> {
+    Json(&'a Value),
+    Ysc(YscNode<'a>),
+}
+
+/// The items or entries of a [`ViewNode`].
+pub enum Either<A, B> {
+    A(A),
+    B(B),
+}
+
+impl<T, A: Iterator<Item = T>, B: Iterator<Item = T>> Iterator for Either<A, B> {
+    type Item = T;
+    fn next(&mut self) -> Option<T> {
+        match self {
+            Either::A(a) => a.next(),
+            Either::B(b) => b.next(),
+        }
+    }
+}
+
+type JsonItems<'a> = std::iter::Map<std::slice::Iter<'a, Value>, fn(&'a Value) -> ViewNode<'a>>;
+type YscViewItems<'a> = std::iter::Map<YscItems<'a>, fn(YscNode<'a>) -> ViewNode<'a>>;
+type JsonEntries<'a> =
+    std::iter::Map<<&'a Value as Node<'a>>::Entries, fn((Cow<'a, str>, &'a Value)) -> (Cow<'a, str>, ViewNode<'a>)>;
+type YscViewEntries<'a> =
+    std::iter::Map<YscEntries<'a>, fn((Cow<'a, str>, YscNode<'a>)) -> (Cow<'a, str>, ViewNode<'a>)>;
+
+impl<'a> Node<'a> for ViewNode<'a> {
+    type Items = Either<JsonItems<'a>, YscViewItems<'a>>;
+    type Entries = Either<JsonEntries<'a>, YscViewEntries<'a>>;
+
+    fn get(self, k: &str) -> Option<Self> {
+        match self {
+            ViewNode::Json(v) => v.get(k).map(ViewNode::Json),
+            ViewNode::Ysc(v) => v.get(k).map(ViewNode::Ysc),
+        }
+    }
+    fn as_str(self) -> Option<&'a str> {
+        match self {
+            ViewNode::Json(v) => Node::as_str(v),
+            ViewNode::Ysc(v) => v.as_str(),
+        }
+    }
+    fn as_f64(self) -> Option<f64> {
+        match self {
+            ViewNode::Json(v) => Node::as_f64(v),
+            ViewNode::Ysc(v) => v.as_f64(),
+        }
+    }
+    fn as_u64(self) -> Option<u64> {
+        match self {
+            ViewNode::Json(v) => Node::as_u64(v),
+            ViewNode::Ysc(v) => v.as_u64(),
+        }
+    }
+    fn as_bool(self) -> Option<bool> {
+        match self {
+            ViewNode::Json(v) => Node::as_bool(v),
+            ViewNode::Ysc(v) => v.as_bool(),
+        }
+    }
+    fn is_null(self) -> bool {
+        match self {
+            ViewNode::Json(v) => Node::is_null(v),
+            ViewNode::Ysc(v) => v.is_null(),
+        }
+    }
+    fn items(self) -> Option<Self::Items> {
+        match self {
+            ViewNode::Json(v) => Node::items(v).map(|it| Either::A(it.map(ViewNode::Json as fn(_) -> _))),
+            ViewNode::Ysc(v) => v.items().map(|it| Either::B(it.map(ViewNode::Ysc as fn(_) -> _))),
+        }
+    }
+    fn len(self) -> Option<usize> {
+        match self {
+            ViewNode::Json(v) => Node::len(v),
+            ViewNode::Ysc(v) => v.len(),
+        }
+    }
+    fn entries(self) -> Option<Self::Entries> {
+        match self {
+            ViewNode::Json(v) => {
+                Node::entries(v).map(|it| Either::A(it.map((|(k, v)| (k, ViewNode::Json(v))) as fn(_) -> _)))
+            }
+            ViewNode::Ysc(v) => v.entries().map(|it| Either::B(it.map((|(k, v)| (k, ViewNode::Ysc(v))) as fn(_) -> _))),
+        }
+    }
+    fn to_json(self) -> Value {
+        match self {
+            ViewNode::Json(v) => v.clone(),
+            ViewNode::Ysc(v) => v.to_json(),
+        }
+    }
+    fn at(self, i: usize) -> Option<Self> {
+        match self {
+            ViewNode::Json(v) => Node::at(v, i).map(ViewNode::Json),
+            ViewNode::Ysc(v) => v.at(i).map(ViewNode::Ysc),
+        }
+    }
+}
+
+/// A ysc value read as the JSON `ysc::value::to_json` would make of it:
+/// strings, keywords and symbols are strings; vectors, lists and sets are
+/// lists; non-finite floats, functions, atoms and unrealized seqs are null.
+#[derive(Clone, Copy, Debug)]
+pub struct YscNode<'a>(pub &'a YscValue);
+
+/// A map key as a JSON object key.
+fn key_str(k: &YscValue) -> Cow<'_, str> {
+    match k {
+        YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) => Cow::Borrowed(s),
+        other => {
+            let mut s = String::new();
+            print(other, false, &mut s);
+            Cow::Owned(s)
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum YscItems<'a> {
+    /// A vector and the index of its next item.
+    Vec(&'a ysc_host::ysc::imbl::Vector<YscValue>, usize),
+    Slice(std::slice::Iter<'a, YscValue>),
+    Set(ysc_host::ysc::value::SetIter<'a>),
+}
+
+impl<'a> Iterator for YscItems<'a> {
+    type Item = YscNode<'a>;
+    fn next(&mut self) -> Option<YscNode<'a>> {
+        match self {
+            YscItems::Vec(v, i) => {
+                *i += 1;
+                v.get(*i - 1)
+            }
+            YscItems::Slice(it) => it.next(),
+            YscItems::Set(it) => it.next(),
+        }
+        .map(YscNode)
+    }
+}
+
+pub type YscEntries<'a> = std::iter::Map<
+    ysc_host::ysc::map::Iter<'a>,
+    fn((&'a YscValue, &'a YscValue)) -> (Cow<'a, str>, YscNode<'a>),
+>;
+
+impl<'a> Node<'a> for YscNode<'a> {
+    type Items = YscItems<'a>;
+    type Entries = YscEntries<'a>;
+
+    fn get(self, k: &str) -> Option<Self> {
+        let YscValue::Map(m) = self.0 else { return None };
+        // Commands are small maps: a scan by name beats building a key.
+        let hit = m
+            .iter()
+            .find(|(key, _)| matches!(key, YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) if &**s == k));
+        // Other keys (numbers, say) are printed as JSON keys.
+        hit.or_else(|| {
+            m.iter()
+                .find(|(key, _)| !matches!(key, YscValue::Str(_) | YscValue::Kw(_) | YscValue::Sym(_)) && key_str(key) == k)
+        })
+        .map(|(_, v)| YscNode(v))
+    }
+    fn as_str(self) -> Option<&'a str> {
+        match self.0 {
+            YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) => Some(s),
+            _ => None,
+        }
+    }
+    fn as_f64(self) -> Option<f64> {
+        match *self.0 {
+            YscValue::Int(i) => Some(i as f64),
+            YscValue::Float(f) if f.is_finite() => Some(f),
+            _ => None,
+        }
+    }
+    fn as_u64(self) -> Option<u64> {
+        match *self.0 {
+            YscValue::Int(i) => u64::try_from(i).ok(),
+            _ => None,
+        }
+    }
+    fn as_bool(self) -> Option<bool> {
+        match *self.0 {
+            YscValue::Bool(b) => Some(b),
+            _ => None,
+        }
+    }
+    fn is_null(self) -> bool {
+        match self.0 {
+            YscValue::Nil => true,
+            YscValue::Float(f) => !f.is_finite(),
+            YscValue::Bool(_)
+            | YscValue::Int(_)
+            | YscValue::Str(_)
+            | YscValue::Kw(_)
+            | YscValue::Sym(_)
+            | YscValue::Vec(_)
+            | YscValue::List(_)
+            | YscValue::Set(_)
+            | YscValue::Map(_) => false,
+            _ => true,
+        }
+    }
+    fn items(self) -> Option<YscItems<'a>> {
+        match self.0 {
+            YscValue::Vec(v) => Some(YscItems::Vec(v, 0)),
+            YscValue::List(l) => Some(YscItems::Slice(l.as_slice().iter())),
+            YscValue::Set(s) => Some(YscItems::Set(s.iter())),
+            _ => None,
+        }
+    }
+    fn len(self) -> Option<usize> {
+        match self.0 {
+            YscValue::Vec(v) => Some(v.len()),
+            YscValue::List(l) => Some(l.as_slice().len()),
+            YscValue::Set(s) => Some(s.len()),
+            _ => None,
+        }
+    }
+    fn entries(self) -> Option<YscEntries<'a>> {
+        match self.0 {
+            YscValue::Map(m) => Some(m.iter().map((|(k, v)| (key_str(k), YscNode(v))) as fn(_) -> _)),
+            _ => None,
+        }
+    }
+    fn to_json(self) -> Value {
+        ysc_to_json(self.0)
+    }
+    fn at(self, i: usize) -> Option<Self> {
+        match self.0 {
+            YscValue::Vec(v) => v.get(i),
+            YscValue::List(l) => l.as_slice().get(i),
+            YscValue::Set(s) => s.get_index(i),
+            _ => None,
+        }
+        .map(YscNode)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Every Node method on a ysc value answers as on its JSON.
+    fn same<'a>(y: YscNode<'a>, j: &'a Value) {
+        assert_eq!(y.to_json(), *j);
+        assert_eq!(y.as_str(), Node::as_str(j), "{j}");
+        assert_eq!(y.as_f64(), Node::as_f64(j), "{j}");
+        assert_eq!(y.as_u64(), Node::as_u64(j), "{j}");
+        assert_eq!(y.as_bool(), Node::as_bool(j), "{j}");
+        assert_eq!(y.is_null(), Node::is_null(j), "{j}");
+        assert_eq!(y.len(), Node::len(j), "{j}");
+        assert_eq!(y.is_map(), j.is_object(), "{j}");
+        if let (Some(a), Some(b)) = (y.items(), Node::items(j)) {
+            let (a, b): (Vec<_>, Vec<_>) = (a.collect(), b.collect());
+            assert_eq!(a.len(), b.len());
+            for (i, (x, z)) in a.into_iter().zip(b).enumerate() {
+                same(x, z);
+                same(y.at(i).unwrap(), Node::at(j, i).unwrap());
+            }
+        }
+        if let Some(m) = j.as_object() {
+            for (k, v) in m {
+                same(y.get(k).unwrap(), v);
+            }
+            assert!(y.get("no such key").is_none());
+            let mut keys: Vec<String> = y.entries().unwrap().map(|(k, _)| k.into_owned()).collect();
+            keys.sort();
+            assert_eq!(keys, m.keys().cloned().collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn ysc_nodes_read_as_their_json() {
+        let ys = crate::ysc_backend::Ysc::new();
+        let src = "!ys-0\n=>: !clj |\n  [{\"rect\" [1 2.5 3 4] \"color\" :red \"fill\" false} \
+                   {:text \"hi\" :size 2 'x -1} (list 1 2 nil) #{7} -5 \
+                   {\"a\" 1 \"b\" 2 \"c\" 3 \"d\" 4 \"e\" 5 \"f\" 6 \"g\" 7 \"h\" 8 \"i\" 9 \"j\" 10} \
+                   {1 \"one\"} (atom 1) [] {}]\n";
+        let v = ys.eval_value(src).unwrap();
+        let j = ysc_to_json(&v);
+        same(YscNode(&v), &j);
+        let view = View::Ysc(v.clone());
+        assert_eq!(view.to_json(), j.as_array().unwrap().clone());
+        assert_eq!(view.len(), 10);
+        for f in [f64::NAN, f64::INFINITY, 1.5] {
+            let v = YscValue::Float(f);
+            same(YscNode(&v), &ysc_to_json(&v));
+        }
+        assert_eq!(View::Ysc(YscValue::Nil).len(), 0);
+        assert_eq!(View::Ysc(YscValue::Int(1)).to_json(), vec![json!(1)]);
+    }
+}

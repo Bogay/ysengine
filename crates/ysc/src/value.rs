@@ -14,6 +14,8 @@ use crate::eval::Function;
 
 pub use crate::map::Map;
 pub type Set = IndexSet<Value, BuildFx>;
+/// What iterating a [`Set`] gives.
+pub type SetIter<'a> = indexmap::set::Iter<'a, Value>;
 pub type BuildFx = std::hash::BuildHasherDefault<FxHasher>;
 
 /// A small fast deterministic hasher (FxHash): the same on every platform,

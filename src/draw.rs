@@ -1,4 +1,6 @@
-//! Turn view() draw commands (JSON) into textured triangle batches.
+//! Turn view() draw commands into textured triangle batches. Commands are
+//! read through `Node` (src/node.rs): JSON, or on the desktop ysc's own
+//! values (src/view.rs), so a ysc view is drawn without becoming JSON.
 //!
 //! Commands (one map each; coordinates in logical pixels, origin top-left):
 //!   {rect: [x y w h], color, fill: true, line: 2, rot: 0}
@@ -37,6 +39,7 @@
 //! Any command may carry `id: "name"`. Drawing ignores it; picking
 //! (`pick_view`) uses it: the `pick` effect asks which ids are under a point.
 
+use crate::node::{fixed, nums, Node};
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -91,15 +94,14 @@ pub fn font_atlas() -> Vec<u8> {
 }
 
 /// Parse a color (sRGB, as written by the game) into linear RGBA for the GPU.
-pub fn parse_color(v: &Value) -> Option<[f32; 4]> {
+pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
     parse_srgb(v).map(|[r, g, b, a]| [lin(r), lin(g), lin(b), a])
 }
 
-fn parse_srgb(v: &Value) -> Option<[f32; 4]> {
-    match v {
-        Value::String(s) => {
-            let named = match s.as_str() {
+fn parse_srgb<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
+    if let Some(s) = v.as_str() {
+            let named = match s {
                 "white" => Some([1.0, 1.0, 1.0, 1.0]),
                 "black" => Some([0.0, 0.0, 0.0, 1.0]),
                 "red" => Some([0.9, 0.2, 0.2, 1.0]),
@@ -131,45 +133,38 @@ fn parse_srgb(v: &Value) -> Option<[f32; 4]> {
                 ]),
                 _ => None,
             }
-        }
-        Value::Array(a) if a.len() >= 3 => {
-            let f = |i: usize| a.get(i).and_then(Value::as_f64).map(|x| x as f32);
-            Some([f(0)?, f(1)?, f(2)?, f(3).unwrap_or(1.0)])
-        }
-        _ => None,
+    } else if v.len()? >= 3 {
+        let mut it = v.items()?.map(|x| x.as_f64().map(|x| x as f32));
+        Some([it.next()??, it.next()??, it.next()??, it.next().flatten().unwrap_or(1.0)])
+    } else {
+        None
     }
-}
-
-fn nums(v: Option<&Value>) -> Vec<f32> {
-    v.and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_f64).map(|x| x as f32).collect())
-        .unwrap_or_default()
 }
 
 /// The flat number list of a batch command (`rects`, `circles`): `per`
 /// numbers for each item, all of them numbers.
-fn batch_nums(v: &Value, per: usize, what: &str) -> Result<Vec<f32>, String> {
-    let Value::Array(a) = v else { return Err(format!("{what} needs a flat list of numbers")) };
-    if a.len() % per != 0 {
-        return Err(format!("{what} needs {per} numbers per item, got {} numbers", a.len()));
+fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>, String> {
+    let (Some(n), Some(a)) = (v.len(), v.items()) else { return Err(format!("{what} needs a flat list of numbers")) };
+    if n % per != 0 {
+        return Err(format!("{what} needs {per} numbers per item, got {n} numbers"));
     }
-    a.iter().map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {x} is not a number"))).collect()
+    a.map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))).collect()
 }
 
 /// A batch command's `colors`: one color per item, or None to use `color`.
-fn batch_colors(cmd: &Value, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
+fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
     let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
-    let Value::Array(cs) = cs else { return Err(format!("{what}: colors needs a list")) };
+    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err(format!("{what}: colors needs a list")) };
     let per = if what == "rects" { 4 } else { 3 };
-    let n = cmd.get(what).and_then(Value::as_array).map_or(0, |a| a.len() / per);
-    if cs.len() != n {
-        return Err(format!("{what}: {n} items but {} colors", cs.len()));
+    let n = cmd.get(what).and_then(N::len).map_or(0, |len| len / per);
+    if len != n {
+        return Err(format!("{what}: {n} items but {len} colors"));
     }
-    cs.iter().map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {c}"))).collect::<Result<_, _>>().map(Some)
+    cs.map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json()))).collect::<Result<_, _>>().map(Some)
 }
 
-fn num(cmd: &Value, k: &str, d: f32) -> f32 {
-    cmd.get(k).and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d)
+fn num<'a, N: Node<'a>>(cmd: N, k: &str, d: f32) -> f32 {
+    cmd.get(k).and_then(N::as_f64).map(|x| x as f32).unwrap_or(d)
 }
 
 /// A named part of a sprite sheet, from `assets/<sheet>.atlas.json`.
@@ -403,19 +398,16 @@ fn apply(m: [f32; 6], [x, y]: [f32; 2]) -> [f32; 2] {
 }
 
 /// The transform of a `group` command: p -> (x, y) + origin + R*S*(p - origin).
-fn group_transform(cmd: &Value) -> [f32; 6] {
+fn group_transform<'a, N: Node<'a>>(cmd: N) -> [f32; 6] {
     let (sx, sy) = match cmd.get("scale") {
-        Some(Value::Array(_)) => match nums(cmd.get("scale"))[..] {
-            [sx, sy] => (sx, sy),
+        Some(v) if v.is_list() => match fixed(Some(v)) {
+            Some([sx, sy]) => (sx, sy),
             _ => (1.0, 1.0),
         },
         Some(v) => v.as_f64().map(|k| (k as f32, k as f32)).unwrap_or((1.0, 1.0)),
         None => (1.0, 1.0),
     };
-    let (ox, oy) = match nums(cmd.get("origin"))[..] {
-        [ox, oy] => (ox, oy),
-        _ => (0.0, 0.0),
-    };
+    let [ox, oy] = fixed(cmd.get("origin")).unwrap_or([0.0, 0.0]);
     let (s, c) = num(cmd, "rot", 0.0).sin_cos();
     let (a, b, cc, d) = (c * sx, s * sx, -s * sy, c * sy);
     let (tx, ty) = (num(cmd, "x", 0.0) + ox, num(cmd, "y", 0.0) + oy);
@@ -677,9 +669,9 @@ impl<'a> Builder<'a> {
     /// or nil / a negative number / "" for an empty cell. `[col row flip]`
     /// and `{region: name, flip: n}` mirror the cell: bit 1 in X, bit 2 in Y
     /// (LDtk's `f` bits).
-    fn tilemap(&mut self, cmd: &Value, grid: &Value, color: [f32; 4]) -> Result<(), String> {
-        let Value::Array(rows) = grid else { return Err("tilemap needs a list of rows".into()) };
-        let Some(name) = cmd.get("sheet").and_then(Value::as_str) else {
+    fn tilemap<'v, N: Node<'v>>(&mut self, cmd: N, grid: N, color: [f32; 4]) -> Result<(), String> {
+        let (Some(nrows), Some(rows)) = (grid.len(), grid.items()) else { return Err("tilemap needs a list of rows".into()) };
+        let Some(name) = cmd.get("sheet").and_then(N::as_str) else {
             return Err("tilemap needs a sheet".into());
         };
         let sheet = self.sc(name);
@@ -687,8 +679,8 @@ impl<'a> Builder<'a> {
             return Err(format!("no sprite assets/{name}.png"));
         };
         let pair = |k: &str| match cmd.get(k) {
-            Some(Value::Array(_)) => match nums(cmd.get(k))[..] {
-                [w, h] => Ok(Some([w, h])),
+            Some(v) if v.is_list() => match fixed(Some(v)) {
+                Some([w, h]) => Ok(Some([w, h])),
                 _ => Err(format!("tilemap {k} needs a number or [w h]")),
             },
             Some(v) => v.as_f64().map(|n| Some([n as f32; 2])).ok_or(format!("tilemap {k} needs a number or [w h]")),
@@ -699,27 +691,33 @@ impl<'a> Builder<'a> {
         let cols = tile.map(|[tw, _]| (sw / tw).floor().max(1.0) as i64);
         let (x0, y0) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
         // Its id covers the whole grid, empty cells too.
-        let cols_drawn = rows.iter().filter_map(Value::as_array).map(Vec::len).max().unwrap_or(0);
-        self.measured([x0, y0, cols_drawn as f32 * cw, rows.len() as f32 * ch]);
+        let cols_drawn = grid.items().into_iter().flatten().filter_map(N::len).max().unwrap_or(0);
+        self.measured([x0, y0, cols_drawn as f32 * cw, nrows as f32 * ch]);
         let mut problem = Ok(());
-        for (r, row) in rows.iter().enumerate() {
-            let Value::Array(row) = row else {
+        for (r, row) in rows.enumerate() {
+            let Some(row) = row.items() else {
                 problem = problem.and(Err(format!("tilemap row {r} is not a list")));
                 continue;
             };
-            for (c, cell) in row.iter().enumerate() {
+            for (c, cell) in row.enumerate() {
                 let mut flip = 0;
-                let src = match cell {
-                    Value::Null => None,
-                    Value::String(s) if s.is_empty() => None,
-                    Value::String(s) => match self.textures.region(&sheet, s) {
-                        Ok(reg) => Some(reg.rect),
-                        Err(e) => {
-                            problem = problem.and(Err(format!("tilemap {name}: {e}")));
-                            None
+                let cr_len = cell.len();
+                let src = if cell.is_null() {
+                    None
+                } else if let Some(s) = cell.as_str() {
+                    if s.is_empty() {
+                        None
+                    } else {
+                        match self.textures.region(&sheet, s) {
+                            Ok(reg) => Some(reg.rect),
+                            Err(e) => {
+                                problem = problem.and(Err(format!("tilemap {name}: {e}")));
+                                None
+                            }
                         }
-                    },
-                    Value::Number(n) => match (n.as_f64().map(|f| f as i64), tile, cols) {
+                    }
+                } else if let Some(n) = cell.as_f64() {
+                    match (Some(n as i64), tile, cols) {
                         (Some(i), _, _) if i < 0 => None,
                         (Some(i), Some([tw, th]), Some(cols)) => {
                             Some([(i % cols) as f32 * tw, (i / cols) as f32 * th, tw, th])
@@ -728,10 +726,12 @@ impl<'a> Builder<'a> {
                             problem = problem.and(Err("tilemap: index cells need tile: [w h]".into()));
                             None
                         }
-                    },
-                    Value::Array(cr) if cr.len() == 2 || cr.len() == 3 => match (cr[0].as_f64(), cr[1].as_f64(), tile) {
-                        (Some(c), Some(r), Some([tw, th])) if cr.len() == 2 || cr[2].is_u64() => {
-                            flip = cr.get(2).and_then(Value::as_u64).unwrap_or(0);
+                    }
+                } else if cr_len == Some(2) || cr_len == Some(3) {
+                    let cr = |i: usize| cell.at(i);
+                    match (cr(0).and_then(N::as_f64), cr(1).and_then(N::as_f64), tile) {
+                        (Some(c), Some(r), Some([tw, th])) if cr_len == Some(2) || cr(2).and_then(N::as_u64).is_some() => {
+                            flip = cr(2).and_then(N::as_u64).unwrap_or(0);
                             Some([c.floor() as f32 * tw, r.floor() as f32 * th, tw, th])
                         }
                         (Some(_), Some(_), None) => {
@@ -739,14 +739,15 @@ impl<'a> Builder<'a> {
                             None
                         }
                         _ => {
-                            problem = problem.and(Err(format!("tilemap: bad cell {cell}")));
+                            problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
                             None
                         }
-                    },
-                    Value::Object(m) => match (m.get("region").and_then(Value::as_str), m.get("flip").map(Value::as_u64)) {
+                    }
+                } else if cell.is_map() {
+                    match (cell.get("region").and_then(N::as_str), cell.get("flip").map(N::as_u64)) {
                         (Some(""), _) => None,
                         (Some(s), None | Some(Some(_))) => {
-                            flip = m.get("flip").and_then(Value::as_u64).unwrap_or(0);
+                            flip = cell.get("flip").and_then(N::as_u64).unwrap_or(0);
                             match self.textures.region(&sheet, s) {
                                 Ok(reg) => Some(reg.rect),
                                 Err(e) => {
@@ -756,14 +757,13 @@ impl<'a> Builder<'a> {
                             }
                         }
                         _ => {
-                            problem = problem.and(Err(format!("tilemap: bad cell {cell}")));
+                            problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
                             None
                         }
-                    },
-                    other => {
-                        problem = problem.and(Err(format!("tilemap: bad cell {other}")));
-                        None
                     }
+                } else {
+                    problem = problem.and(Err(format!("tilemap: bad cell {}", cell.to_json())));
+                    None
                 };
                 let Some([rx, ry, rw, rh]) = src else { continue };
                 let (x, y) = (x0 + c as f32 * cw, y0 + r as f32 * ch);
@@ -786,9 +786,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Returns an error message for a malformed command (skipped, not fatal).
-    pub fn command(&mut self, cmd: &Value) -> Result<(), String> {
-        let id = match (&self.ids, cmd.get("id")) {
-            (Some(_), Some(Value::String(id))) if !self.no_ids => id.clone(),
+    pub fn command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        let id = match (&self.ids, cmd.get("id").and_then(N::as_str)) {
+            (Some(_), Some(id)) if !self.no_ids => id.to_string(),
             _ => return self.draw_command(cmd),
         };
         if cmd.get("mesh").is_some() {
@@ -811,12 +811,12 @@ impl<'a> Builder<'a> {
         r
     }
 
-    fn draw_command(&mut self, cmd: &Value) -> Result<(), String> {
+    fn draw_command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         if let Some(v) = cmd.get("viewport") {
             return self.viewport(v, cmd);
         }
         if let Some(g) = cmd.get("group") {
-            let Value::Array(children) = g else { return Err("group needs a list of commands".into()) };
+            let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
             let own = self.group_clip(cmd)?;
             let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
             self.xf = compose(outer, group_transform(cmd));
@@ -833,7 +833,7 @@ impl<'a> Builder<'a> {
             (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
             return problem;
         }
-        if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(*k).is_some()) {
+        if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(k).is_some()) {
             return self.command3d(cmd);
         }
         if let Some(post) = cmd.get("post") {
@@ -853,7 +853,7 @@ impl<'a> Builder<'a> {
         }
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         let mut problem = Ok(());
-        if let Some(name) = cmd.get("shader").and_then(Value::as_str) {
+        if let Some(name) = cmd.get("shader").and_then(N::as_str) {
             problem = self.use_shader(name, cmd);
         }
         let r = self.shape(cmd);
@@ -864,9 +864,9 @@ impl<'a> Builder<'a> {
     /// The boxes (x0 y0 x1 y1, logical pixels) of a `group` with `clip`: the
     /// screen box of its rect, and that box within any enclosing clip. None
     /// without one.
-    fn group_clip(&self, cmd: &Value) -> Result<Option<([f32; 4], [f32; 4])>, String> {
+    fn group_clip<'v, N: Node<'v>>(&self, cmd: N) -> Result<Option<([f32; 4], [f32; 4])>, String> {
         let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
-        let [x, y, w, h] = nums(Some(c))[..] else { return Err("group clip needs [x y w h]".into()) };
+        let Some([x, y, w, h]) = fixed(Some(c)) else { return Err("group clip needs [x y w h]".into()) };
         let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for [px, py] in pts {
@@ -907,20 +907,20 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn command3d(&mut self, cmd: &Value) -> Result<(), String> {
+    fn command3d<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         use crate::mesh;
         if cmd.get("camera3d").is_some() {
             let camera = mesh::Camera::parse(cmd)?;
             self.scene3d().0.camera = camera;
         } else if let Some(dir) = cmd.get("light3d") {
             let d = mesh::Light::default();
-            let lin3 = |v: Option<&Value>, d: [f32; 3]| match v {
+            let lin3 = |v: Option<N>, d: [f32; 3]| match v {
                 None => Ok(d),
-                Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {v}")),
+                Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {}", v.to_json())),
             };
-            let dir = match nums(Some(dir))[..] {
-                [x, y, z] if x != 0.0 || y != 0.0 || z != 0.0 => mesh::normalize([x, y, z]),
-                _ if dir.is_null() || dir == &Value::Bool(true) => d.dir,
+            let dir = match fixed(Some(dir)) {
+                Some([x, y, z]) if x != 0.0 || y != 0.0 || z != 0.0 => mesh::normalize([x, y, z]),
+                _ if dir.is_null() || dir.as_bool() == Some(true) => d.dir,
                 _ => return Err("light3d needs a direction [x y z]".into()),
             };
             let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)? };
@@ -929,14 +929,14 @@ impl<'a> Builder<'a> {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
             let model = mesh::model_matrix(cmd)?;
             let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
-            let unlit = cmd.get("unlit").and_then(Value::as_bool).unwrap_or(false);
+            let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
             let id = self.textures.mesh(&self.sc(name))?;
             let (scene, pass) = self.scene3d();
             scene.draws.push(Draw3d { mesh: id, model, tint, unlit });
             let layer = scene.order;
-            if let (Some(ids), Some(Value::String(name)), false) = (&mut self.ids, cmd.get("id"), self.no_ids) {
+            if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
-                let shape = IdShape { id: name.clone(), hull: Vec::new() };
+                let shape = IdShape { id: name.to_string(), hull: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
         }
@@ -965,9 +965,9 @@ impl<'a> Builder<'a> {
     /// (its 3D projected into the fitted canvas, not the whole rect), the
     /// game's background behind it, its assets and shaders from its
     /// own folder, and its ids left out of the editor's picks.
-    fn viewport(&mut self, v: &Value, cmd: &Value) -> Result<(), String> {
+    fn viewport<'v, N: Node<'v>>(&mut self, v: N, cmd: N) -> Result<(), String> {
         let Some(id) = v.as_str() else { return Err("viewport needs a game id".into()) };
-        let [x, y, w, h] = nums(cmd.get("rect"))[..] else { return Err("viewport needs rect: [x y w h]".into()) };
+        let Some([x, y, w, h]) = fixed(cmd.get("rect")) else { return Err("viewport needs rect: [x y w h]".into()) };
         if !self.scope.is_empty() {
             return Err("a hosted game can't draw a viewport".into());
         }
@@ -1015,23 +1015,28 @@ impl<'a> Builder<'a> {
     }
 
     /// Select shader `name` for the next shape, with params from `cmd`.
-    fn use_shader(&mut self, name: &str, cmd: &Value) -> Result<(), String> {
+    fn use_shader<'v, N: Node<'v>>(&mut self, name: &str, cmd: N) -> Result<(), String> {
         let mut problem = Ok(());
         match self.textures.shader(&self.sc(name)) {
             Some((id, names)) => {
                 self.shader = id;
-                let given = cmd.get("params").and_then(Value::as_object);
+                let given = cmd.get("params").filter(|g| g.is_map());
                 let mut missing = Vec::new();
                 for (i, n) in names.iter().enumerate().take(MAX_PARAMS) {
-                    match given.and_then(|g| g.get(n)).and_then(Value::as_f64) {
+                    match given.and_then(|g| g.get(n)).and_then(N::as_f64) {
                         Some(x) => self.params[i] = x as f32,
                         None => missing.push(n.as_str()),
                     }
                 }
                 // Free names in a shader become parameters, so a typo shows
                 // up here as a missing or unknown parameter.
-                let unknown: Vec<&str> =
-                    given.into_iter().flatten().map(|(k, _)| k.as_str()).filter(|k| !names.iter().any(|n| n == k)).collect();
+                let unknown: Vec<String> = given
+                    .and_then(N::entries)
+                    .into_iter()
+                    .flatten()
+                    .map(|(k, _)| k.into_owned())
+                    .filter(|k| !names.iter().any(|n| n == k))
+                    .collect();
                 if !missing.is_empty() {
                     problem = Err(format!("shader {name}: missing params {} (using 0)", missing.join(", ")));
                 } else if !unknown.is_empty() {
@@ -1065,18 +1070,16 @@ impl<'a> Builder<'a> {
         self.polygon(&pts, fill, lw, color);
     }
 
-    fn shape(&mut self, cmd: &Value) -> Result<(), String> {
+    fn shape<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
-        let fill = cmd.get("fill").and_then(Value::as_bool).unwrap_or(true);
+        let fill = cmd.get("fill").and_then(N::as_bool).unwrap_or(true);
         let lw = num(cmd, "line", 2.0);
         let rot = num(cmd, "rot", 0.0);
         if let Some(r) = cmd.get("rect") {
-            let r = nums(Some(r));
-            let [x, y, w, h] = r[..] else { return Err("rect needs [x y w h]".into()) };
+            let Some([x, y, w, h]) = fixed(Some(r)) else { return Err("rect needs [x y w h]".into()) };
             self.rect_shape([x, y, w, h], rot, fill, lw, color);
         } else if let Some(c) = cmd.get("circle") {
-            let c = nums(Some(c));
-            let [x, y, r] = c[..] else { return Err("circle needs [x y r]".into()) };
+            let Some([x, y, r]) = fixed(Some(c)) else { return Err("circle needs [x y r]".into()) };
             self.circle_shape([x, y, r], fill, lw, color);
         } else if let Some(r) = cmd.get("rects") {
             // Many rects in one command: [x y w h x y w h ...], each in its
@@ -1094,25 +1097,18 @@ impl<'a> Builder<'a> {
                 self.circle_shape([q[0], q[1], q[2]], fill, lw, c);
             }
         } else if let Some(l) = cmd.get("line") {
-            let l = nums(Some(l));
-            let [x1, y1, x2, y2] = l[..] else { return Err("line needs [x1 y1 x2 y2]".into()) };
+            let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
             self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
-        } else if let Some(Value::Array(p)) = cmd.get("poly") {
-            let pts: Vec<[f32; 2]> = p
-                .iter()
-                .filter_map(|q| match nums(Some(q))[..] {
-                    [x, y] => Some([x, y]),
-                    _ => None,
-                })
-                .collect();
+        } else if let Some(p) = cmd.get("poly").and_then(N::items) {
+            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).collect();
             self.polygon(&pts, fill, lw, color);
         } else if let Some(t) = cmd.get("text") {
-            let s = match t {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
+            let s = match t.as_str() {
+                Some(s) => s.to_string(),
+                None => t.to_json().to_string(),
             };
-            let align = cmd.get("align").and_then(Value::as_str);
-            if let Some(font) = cmd.get("font").and_then(Value::as_str) {
+            let align = cmd.get("align").and_then(N::as_str);
+            if let Some(font) = cmd.get("font").and_then(N::as_str) {
                 let size = num(cmd, "size", 16.0);
                 return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color);
             }
@@ -1129,18 +1125,18 @@ impl<'a> Builder<'a> {
             self.text(&s, x, num(cmd, "y", 0.0), size, color);
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
-        } else if let Some(name) = cmd.get("sprite").and_then(Value::as_str) {
+        } else if let Some(name) = cmd.get("sprite").and_then(N::as_str) {
             let sheet = self.sc(name);
             let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
                 return Err(format!("no sprite assets/{name}.png"));
             };
-            let region = match cmd.get("region").and_then(Value::as_str) {
+            let region = match cmd.get("region").and_then(N::as_str) {
                 Some(r) => Some(self.textures.region(&sheet, r).map_err(|e| format!("sprite {name}: {e}"))?),
                 None => None,
             };
             let [rx, ry, rw, rh] = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
             let (mut w, mut h) = (num(cmd, "w", rw), num(cmd, "h", rh));
-            let flip = |k: &str| cmd.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let flip = |k: &str| cmd.get(k).and_then(N::as_bool).unwrap_or(false);
             let (fx, fy) = (flip("flip-x"), flip("flip-y"));
             let (mut x, mut y) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
             // fit: the image keeps its shape inside the w x h box, centred
@@ -1152,8 +1148,8 @@ impl<'a> Builder<'a> {
                 (w, h) = (rw * k, rh * k);
             }
             let pivot = match cmd.get("pivot").filter(|p| !p.is_null() && !fit) {
-                Some(p) => match nums(Some(p))[..] {
-                    [px, py] => Some([px, py]),
+                Some(p) => match fixed(Some(p)) {
+                    Some([px, py]) => Some([px, py]),
                     _ => return Err("sprite pivot needs [px py]".into()),
                 },
                 None => region.and_then(|r| r.pivot).filter(|_| !fit),
@@ -1179,7 +1175,7 @@ impl<'a> Builder<'a> {
             }
             self.quad(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color);
         } else {
-            return Err(format!("unknown draw command: {cmd}"));
+            return Err(format!("unknown draw command: {}", cmd.to_json()));
         }
         Ok(())
     }
@@ -1305,7 +1301,13 @@ pub fn answer_picks(shapes: &[IdShape], picks: &[Value]) -> Value {
 /// physical pixels per logical pixel (TTF glyphs are cached per size).
 /// A view with `viewport` commands uses `pick_view_with`.
 #[allow(dead_code)] // the engine itself always goes through pick_view_with
-pub fn pick_view(textures: &mut dyn Textures, view: &[Value], scale: f32, logical: (u32, u32), picks: &[Value]) -> Value {
+pub fn pick_view<'v, N: Node<'v>>(
+    textures: &mut dyn Textures,
+    view: impl IntoIterator<Item = N> + Clone,
+    scale: f32,
+    logical: (u32, u32),
+    picks: &[Value],
+) -> Value {
     pick_view_with(textures, view, scale, logical, picks, &Hosted::new())
 }
 
@@ -1337,11 +1339,12 @@ pub fn unscope(name: &str) -> Option<(&str, &str)> {
 
 /// A viewport command's `camera3d`: a whole camera3d command, or just its
 /// position [x y z] (None: the hosted game's own camera).
-pub fn viewport_camera3d(cmd: &Value) -> Result<Option<Value>, String> {
+pub fn viewport_camera3d<'v, N: Node<'v>>(cmd: N) -> Result<Option<Value>, String> {
     match cmd.get("camera3d") {
-        Some(c @ Value::Object(_)) if c.get("camera3d").is_some() => Ok(Some(c.clone())),
-        Some(c @ Value::Array(_)) => Ok(Some(serde_json::json!({"camera3d": c}))),
-        None | Some(Value::Null) => Ok(None),
+        Some(c) if c.is_map() && c.get("camera3d").is_some() => Ok(Some(c.to_json())),
+        Some(c) if c.is_list() => Ok(Some(serde_json::json!({"camera3d": c.to_json()}))),
+        None => Ok(None),
+        Some(c) if c.is_null() => Ok(None),
         Some(_) => Err("viewport camera3d needs a camera3d command or [x y z]".into()),
     }
 }
@@ -1365,7 +1368,7 @@ fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
 /// camera `{x y zoom}` on top: the game point (x, y) pixels from the
 /// canvas's centre sits at the rect's centre, `zoom` times as big. The
 /// prelude's `host-to-game` / `host-from-game` (88-host.ys) do the same.
-pub fn viewport_transform(rect: [f32; 4], size: (u32, u32), scale: &str, camera: Option<&Value>) -> [f32; 6] {
+pub fn viewport_transform<'v, N: Node<'v>>(rect: [f32; 4], size: (u32, u32), scale: &str, camera: Option<N>) -> [f32; 6] {
     let [x, y, w, h] = rect;
     let (gw, gh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let fit = (w / gw).min(h / gh);
@@ -1374,7 +1377,7 @@ pub fn viewport_transform(rect: [f32; 4], size: (u32, u32), scale: &str, camera:
         "integer" | "pixel" | "pixel-perfect" if fit >= 1.0 => (fit.floor(), fit.floor()),
         _ => (fit, fit),
     };
-    let cam = |k: &str, d: f32| camera.and_then(|c| c.get(k)).and_then(Value::as_f64).map_or(d, |v| v as f32);
+    let cam = |k: &str, d: f32| camera.and_then(|c| c.get(k)).and_then(N::as_f64).map_or(d, |v| v as f32);
     let zoom = Some(cam("zoom", 1.0)).filter(|z| *z > 0.0).unwrap_or(1.0);
     let (px, py) = (cam("x", 0.0), cam("y", 0.0));
     // canvas point p -> rect centre + zoom * s * (p - canvas centre - pan)
@@ -1425,21 +1428,21 @@ impl Placement {
 
 /// The `viewport` commands of a view (inside groups too), in draw order,
 /// for the hosted games in `hosted`.
-pub fn viewports(view: &[Value], hosted: &Hosted) -> Vec<Placement> {
-    fn walk(cmds: &[Value], xf: [f32; 6], hosted: &Hosted, out: &mut Vec<Placement>) {
+pub fn viewports<'v, N: Node<'v>>(view: impl IntoIterator<Item = N>, hosted: &Hosted) -> Vec<Placement> {
+    fn walk<'v, N: Node<'v>>(cmds: impl IntoIterator<Item = N>, xf: [f32; 6], hosted: &Hosted, out: &mut Vec<Placement>) {
         for c in cmds {
-            if let Some(Value::Array(children)) = c.get("group") {
+            if let Some(children) = c.get("group").and_then(N::items) {
                 walk(children, compose(xf, group_transform(c)), hosted, out);
-            } else if let Some(id) = c.get("viewport").and_then(Value::as_str) {
+            } else if let Some(id) = c.get("viewport").and_then(N::as_str) {
                 let Some(game) = hosted.get(id) else { continue };
-                let [x, y, w, h] = nums(c.get("rect"))[..] else { continue };
+                let Some([x, y, w, h]) = fixed(c.get("rect")) else { continue };
                 let m = viewport_transform([x, y, w, h], game.size, &game.scale, c.get("camera"));
                 out.push(Placement {
                     id: id.to_string(),
                     rect: [x, y, w, h],
                     outer: xf,
                     game: compose(xf, m),
-                    input: c.get("input").and_then(Value::as_bool).unwrap_or(false),
+                    input: c.get("input").and_then(N::as_bool).unwrap_or(false),
                     camera3d: viewport_camera3d(c).ok().flatten(),
                 });
             }
@@ -1454,9 +1457,9 @@ pub fn viewports(view: &[Value], hosted: &Hosted) -> Vec<Placement> {
 /// `"viewport" id` picks among that game's own ids, at a point of this
 /// canvas (outside the rect: nothing). The topmost viewport with the id
 /// is the one picked through.
-pub fn pick_view_with(
+pub fn pick_view_with<'v, N: Node<'v>>(
     textures: &mut dyn Textures,
-    view: &[Value],
+    view: impl IntoIterator<Item = N> + Clone,
     scale: f32,
     logical: (u32, u32),
     picks: &[Value],
@@ -1472,7 +1475,7 @@ pub fn pick_view_with(
         b.scale = scale;
         b.hosted = hosted.clone();
         b.record_ids();
-        for cmd in view {
+        for cmd in view.clone() {
             let _ = b.command(cmd);
         }
         let shapes = b.take_ids(logical);
@@ -2022,7 +2025,7 @@ mod tests {
     #[test]
     fn viewport_fit_and_camera() {
         // 400x200 into 200x200: half size, centred vertically.
-        let m = viewport_transform([0.0, 0.0, 200.0, 200.0], (400, 200), "fit", None);
+        let m = viewport_transform::<&Value>([0.0, 0.0, 200.0, 200.0], (400, 200), "fit", None);
         assert_eq!(apply(m, [0.0, 0.0]), [0.0, 50.0]);
         assert_eq!(apply(m, [400.0, 200.0]), [200.0, 150.0]);
         // Zoom 2 around the rect's centre, panned 100 game pixels right.
@@ -2031,11 +2034,11 @@ mod tests {
         assert_eq!(apply(m, [300.0, 100.0]), [100.0, 100.0]);
         assert_eq!(apply(m, [350.0, 100.0]), [150.0, 100.0]);
         // Integer only scales by whole steps (when it can); stretch fills.
-        let m = viewport_transform([0.0, 0.0, 900.0, 500.0], (400, 200), "integer", None);
+        let m = viewport_transform::<&Value>([0.0, 0.0, 900.0, 500.0], (400, 200), "integer", None);
         assert_eq!((m[0], m[3]), (2.0, 2.0));
-        let m = viewport_transform([0.0, 0.0, 100.0, 100.0], (400, 200), "integer", None);
+        let m = viewport_transform::<&Value>([0.0, 0.0, 100.0, 100.0], (400, 200), "integer", None);
         assert_eq!((m[0], m[3]), (0.25, 0.25));
-        let m = viewport_transform([0.0, 0.0, 100.0, 100.0], (400, 200), "stretch", None);
+        let m = viewport_transform::<&Value>([0.0, 0.0, 100.0, 100.0], (400, 200), "stretch", None);
         assert_eq!((m[0], m[3], m[4], m[5]), (0.25, 0.5, 0.0, 0.0));
         let inv = invert(m).unwrap();
         assert_eq!(apply(inv, [50.0, 50.0]), [200.0, 100.0]);

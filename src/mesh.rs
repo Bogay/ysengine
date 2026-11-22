@@ -10,6 +10,7 @@
 //!   pitch, roll), a single number (yaw about +Y), or a quaternion [x y z w].
 
 use bytemuck::{Pod, Zeroable};
+use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
 #[repr(C)]
@@ -195,22 +196,13 @@ pub fn normal_matrix(m: &Mat4) -> [[f32; 3]; 3] {
     [k(a), k(b), k(c)]
 }
 
-fn nums(v: Option<&Value>) -> Vec<f32> {
-    v.and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_f64).map(|x| x as f32).collect())
-        .unwrap_or_default()
-}
-
-fn vec3(v: Option<&Value>) -> Option<[f32; 3]> {
-    match nums(v)[..] {
-        [x, y, z] => Some([x, y, z]),
-        _ => None,
-    }
+fn vec3<'a, N: Node<'a>>(v: Option<N>) -> Option<[f32; 3]> {
+    fixed(v)
 }
 
 /// The model matrix of a `mesh` command: `matrix` (16 numbers, column
 /// major) if given, else from `pos`, `rot` and `scale`.
-pub fn model_matrix(cmd: &Value) -> Result<Mat4, String> {
+pub fn model_matrix<'a, N: Node<'a>>(cmd: N) -> Result<Mat4, String> {
     if let Some(m) = cmd.get("matrix") {
         return nums(Some(m)).try_into().map_err(|_| "mesh matrix needs 16 numbers (column major)".to_string());
     }
@@ -220,7 +212,7 @@ pub fn model_matrix(cmd: &Value) -> Result<Mat4, String> {
     };
     let rot = match cmd.get("rot") {
         None => IDENTITY,
-        Some(Value::Number(n)) => euler_matrix([0.0, n.as_f64().unwrap_or(0.0) as f32, 0.0]),
+        Some(n) if n.is_number() => euler_matrix([0.0, n.as_f64().unwrap_or(0.0) as f32, 0.0]),
         Some(r) => match nums(Some(r))[..] {
             [x, y, z] => euler_matrix([x, y, z]),
             [x, y, z, w] => quat_matrix([x, y, z, w]),
@@ -229,7 +221,7 @@ pub fn model_matrix(cmd: &Value) -> Result<Mat4, String> {
     };
     let scale = match cmd.get("scale") {
         None => [1.0; 3],
-        Some(Value::Number(n)) => [n.as_f64().unwrap_or(1.0) as f32; 3],
+        Some(n) if n.is_number() => [n.as_f64().unwrap_or(1.0) as f32; 3],
         Some(s) => vec3(Some(s)).ok_or("mesh scale needs a number or [x y z]")?,
     };
     Ok(compose(pos, &rot, scale))
@@ -256,15 +248,15 @@ impl Default for Camera {
 }
 
 impl Camera {
-    pub fn parse(cmd: &Value) -> Result<Camera, String> {
+    pub fn parse<'a, N: Node<'a>>(cmd: N) -> Result<Camera, String> {
         let d = Camera::default();
         let get = |k: &str, d: [f32; 3]| match cmd.get(k) {
             None => Ok(d),
             Some(v) => vec3(Some(v)).ok_or(format!("camera3d {} needs [x y z]", if k == "camera3d" { "position" } else { k })),
         };
-        let num = |k: &str, d: f32| cmd.get(k).and_then(Value::as_f64).map_or(d, |x| x as f32);
+        let num = |k: &str, d: f32| cmd.get(k).and_then(N::as_f64).map_or(d, |x| x as f32);
         let pos = match cmd.get("camera3d") {
-            Some(Value::Array(_)) => get("camera3d", d.pos)?,
+            Some(v) if v.is_list() => get("camera3d", d.pos)?,
             _ => get("pos", d.pos)?,
         };
         let c = Camera {
@@ -274,7 +266,7 @@ impl Camera {
             fov: num("fov", d.fov),
             near: num("near", d.near),
             far: num("far", d.far),
-            ortho: cmd.get("ortho").and_then(Value::as_f64).map(|x| x as f32),
+            ortho: cmd.get("ortho").and_then(N::as_f64).map(|x| x as f32),
         };
         if !(c.near > 0.0 && c.far > c.near) {
             return Err("camera3d needs 0 < near < far".into());

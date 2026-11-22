@@ -37,6 +37,7 @@ mod host;
 mod input;
 mod mesh;
 mod net;
+mod node;
 mod relay;
 mod wt;
 mod physics;
@@ -44,6 +45,7 @@ mod save;
 mod scenes;
 mod testrun;
 mod version;
+mod view;
 mod yaml_out;
 mod ys;
 mod ysc_backend;
@@ -136,8 +138,8 @@ fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), in
         return;
     }
     input["picks"] = match gpu {
-        Some(g) => g.pick(&game.view, logical, &game.picks),
-        None => draw::pick_view_with(&mut draw::NoTextures, &game.view, 1.0, logical, &game.picks, hosts.views()),
+        Some(g) => g.pick(game.view.nodes(), logical, &game.picks),
+        None => draw::pick_view_with(&mut draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
     };
 }
 
@@ -161,7 +163,7 @@ fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<&mut gpu::G
     if input.is_object() && input.get("games").is_none() {
         input["games"] = status;
     }
-    draw::viewports(&game.view, hosts.views())
+    draw::viewports(game.view.nodes(), hosts.views())
 }
 
 /// After it: carry out its `game` effects, then advance the playing games
@@ -1011,14 +1013,14 @@ impl App {
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
-        w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, &self.game.view, logical, scale, ui);
+        w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
             &view,
             size,
             logical,
             self.game.config.background,
-            &self.game.view,
+            self.game.view.nodes(),
             self.player_error.as_deref().or(self.game.error.as_deref()).or(net_problem.as_deref()),
         );
         for p in problems.into_iter().take(3) {
@@ -1117,7 +1119,7 @@ impl App {
         let view = frame.texture.create_view(&Default::default());
         let size = (w.surface_config.width, w.surface_config.height);
         w.gpu.hud.clear();
-        w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[], Some(text));
+        w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[] as &[Value], Some(text));
         w.gpu.queue.present(frame);
     }
 
@@ -1810,7 +1812,7 @@ fn shot(args: Args) -> Result<()> {
             eprintln!("{p}");
         }
         gpu.time = game.time();
-        let img = gpu.render_to_image(size, game.config.background, &game.view, game.error.as_deref())?;
+        let img = gpu.render_to_image(size, game.config.background, game.view.nodes(), game.error.as_deref())?;
         img.save(path)?;
         println!("saved {} (tick {})", path.display(), game.tick);
         Ok(())
