@@ -121,6 +121,10 @@ pub struct Game {
     /// Per-file definitions and `init` shape from the last successful load (ysc only).
     file_defs: HashMap<String, ysc_host::FileDefs>,
     init_shape: Option<ysc_host::InitShape>,
+    /// `--profile` is on (ysc), and the rows a full restart's old runtime
+    /// counted, added to the next `profile_take`.
+    profiling: bool,
+    profile_kept: Vec<crate::profiler::Row>,
     pub config: Config,
     /// What config() returned, as it returned it.
     pub raw_config: Value,
@@ -282,6 +286,8 @@ impl Game {
             source_map: SourceMap(Vec::new()),
             file_defs: HashMap::new(),
             init_shape: None,
+            profiling: false,
+            profile_kept: Vec::new(),
             tick: 0,
             seed,
             saves,
@@ -1051,6 +1057,11 @@ impl Game {
     /// A new runtime for a full restart (a macro changed): the state and the
     /// kept states go with the old one.
     fn reset_runtime(&mut self) -> bool {
+        // The profile goes on in the new runtime, keeping what the old one counted.
+        if self.profiling {
+            let rows = self.profile_take();
+            self.profile_kept = rows;
+        }
         self.ys = match Ys::open_runtime(self.ys.runtime()) {
             Ok(y) => y,
             Err(e) => {
@@ -1067,6 +1078,11 @@ impl Game {
         self.state_cache = None;
         self.file_defs.clear();
         self.init_shape = None;
+        if self.profiling
+            && let Some(y) = self.ys.as_ysc()
+        {
+            y.profile(true);
+        }
         true
     }
 
@@ -1313,6 +1329,39 @@ impl Game {
 
     pub fn runtime(&self) -> crate::ys::Runtime {
         self.ys.runtime()
+    }
+
+    /// Turn ysc's profiler on (from zero) or off. False on libys, which
+    /// has none.
+    pub fn profile(&mut self, on: bool) -> bool {
+        self.profile_kept.clear();
+        match self.ys.as_ysc() {
+            Some(y) => {
+                y.profile(on);
+                self.profiling = on;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What the profiler counted since it was turned on or last taken (see
+    /// `crate::profiler::Row`), with each place in the game's own files or
+    /// the prelude's modules.
+    pub fn profile_take(&mut self) -> Vec<crate::profiler::Row> {
+        let Some(y) = self.ys.as_ysc() else {
+            return Vec::new();
+        };
+        let rows = y.profile_take();
+        let rows = crate::profiler::rows(&rows, |file, line| match file {
+            "ys" => self.source_map.map_line(line as i64).map(|(f, l)| (f.to_string(), l as u32)),
+            "prelude" => crate::profiler::prelude_place(line),
+            _ => None,
+        });
+        if self.profile_kept.is_empty() {
+            return rows;
+        }
+        crate::profiler::merge(std::mem::take(&mut self.profile_kept).into_iter().chain(rows))
     }
 
     /// "libys <path>" or "ysc <version>", for the start-up line.
@@ -2973,6 +3022,7 @@ defn view(s): vector()
 
             let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
+            assert!(game.profile(true));
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 1);
@@ -2987,6 +3037,12 @@ defn view(s): vector()
             assert!(game.error.is_none(), "{:?}", game.error);
             assert_eq!(game.tick, 0);
             assert_eq!(game.state()["x"], 0);
+            // --profile stays on in the new runtime and keeps the old one's calls.
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.state()["x"], 10);
+            let rows = game.profile_take();
+            let update = rows.iter().find(|r| r.name == "update").unwrap();
+            assert_eq!((update.file.as_str(), update.calls), ("main.ys", 2));
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -3091,5 +3147,26 @@ mod bench {
         let kept = g_ysc.kept.front().copied().unwrap();
         g_ysc.restore(kept, 1);
         assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
+    }
+
+    #[test]
+    fn profile_names_game_and_prelude_places() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/pong");
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.profile(true));
+            for _ in 0..3 {
+                game.update(&json!({"dt": 1.0 / 60.0}));
+            }
+            assert!(game.error.is_none(), "{:?}", game.error);
+            let rows = game.profile_take();
+            let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("no {n}: {rows:?}"));
+            let src = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+            let line = src.lines().position(|l| l.starts_with("defn update(")).unwrap() as u32 + 1;
+            assert_eq!((row("update").file.as_str(), row("update").line, row("update").calls), ("main.ys", line, 3));
+            assert!(row("clamp").file.starts_with("prelude/"), "{:?}", row("clamp"));
+            assert_eq!(row("engine-tick").file, "engine");
+            assert!(game.profile_take().is_empty());
+        });
     }
 }

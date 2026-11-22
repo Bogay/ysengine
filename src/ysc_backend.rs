@@ -84,6 +84,16 @@ impl Ysc {
         self.rt.borrow().global_retained_bytes(name)
     }
 
+    /// Turn the profiler on (from zero) or off (ysc_host::Instance::profile).
+    pub fn profile(&self, on: bool) {
+        self.rt.borrow_mut().profile(on);
+    }
+
+    /// The profile rows counted since it was turned on or last taken.
+    pub fn profile_take(&self) -> Value {
+        self.rt.borrow_mut().profile_take()
+    }
+
     /// Approximate heap bytes of one entry of a global map, alone or on top of
     /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
     pub fn global_entry_bytes(

@@ -22,6 +22,7 @@ pub mod core;
 pub mod eval;
 pub mod macros;
 pub mod map;
+pub mod profile;
 pub mod reader;
 pub mod value;
 #[cfg(feature = "web")]
@@ -420,6 +421,29 @@ impl Runtime {
     pub fn define(&mut self, name: &str, v: Value) {
         let _g = enter(&self.env);
         eval::def(name, v);
+    }
+
+    /// Turn the profiler on (counting from zero) or off (forgetting what it
+    /// counted). See [`profile`].
+    pub fn profile(&mut self, on: bool) {
+        *self.env.profile.borrow_mut() = on.then(profile::Profiler::default);
+        eval::rehook();
+    }
+
+    /// Is the profiler on?
+    pub fn profiling(&self) -> bool {
+        self.env.profile.borrow().is_some()
+    }
+
+    /// What the profiler counted since it was turned on or last taken, most
+    /// self time first; it counts on from zero. Empty when it is off.
+    pub fn profile_take(&mut self) -> Vec<profile::ProfileRow> {
+        let positions = self.env.positions.borrow();
+        let files = self.env.files.borrow();
+        match self.env.profile.borrow_mut().as_mut() {
+            Some(p) => p.take(&positions, &files),
+            None => Vec::new(),
+        }
     }
 
     /// What `say`, `out` and `println` wrote since the last call.
