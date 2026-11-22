@@ -325,9 +325,11 @@ class HostedGame {
     if (!g) return;
     const dt = g.config['tick-rate'] ? 1 / g.config['tick-rate'] : 0;
     for (const input of inputs) {
-      if (g.error || !g.hasState) break;
+      if (g.error || !g.hasState || g.ys.debugPaused?.()) break;
       await g.hostedUpdate(fillInput(input, dt, g.tick));
     }
+    // A breakpoint may have paused it (src/host.rs replies with this too).
+    if (this.debug) this.debug = (await g.ys.debugState()).data ?? null;
     this.changed();
   }
 
@@ -338,6 +340,9 @@ class HostedGame {
     if (this.busy) s.busy = true;
     this.news = false;
     if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
+    if (this.debug) s.debug = this.debug;
+    if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
+    if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
     return s;
   }
 
@@ -524,6 +529,22 @@ export class Hosts {
       case 'set-state':
         if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
         break;
+      case 'debug': {
+        if (!g) break;
+        const { game: _g, id: _i, ...req } = e;
+        const r = await g.debugRequest(req);
+        h.debug = r.state?.on ? r.state : null;
+        if (r.state?.problem) this.parent.log(`[host] ${r.state.problem}`);
+        if (r.value) h.debugValue = r.value;
+        break;
+      }
+      case 'profile': {
+        if (!g) break;
+        const r = await g.profileRequest(e);
+        if (r.problem) this.parent.log(`[host] ${r.problem}`);
+        if (r.rows) h.profile = r.rows;
+        break;
+      }
       default:
         this.parent.log(`[host] unknown game effect "${e.game}"`);
     }

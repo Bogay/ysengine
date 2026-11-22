@@ -114,6 +114,9 @@ pub struct FnProto {
     /// Where the fn is written (an index into the runtime's positions; 0
     /// when unknown), for the profiler and the debugger.
     pub pos: u32,
+    /// The names of what it captures, in `Closure::captured` order (the
+    /// debugger shows them with the locals).
+    pub capture_names: Vec<Rc<str>>,
 }
 pub struct Arity {
     pub nfixed: usize,
@@ -191,7 +194,15 @@ pub struct Env {
     pub position_ids: RefCell<HashMap<PosKey, u32>>,
     /// The profiler, while it is on (see `crate::profile`).
     pub profile: RefCell<Option<crate::profile::Profiler>>,
+    /// The debugger, while it is on (see `crate::debug`).
+    pub debug: RefCell<Option<crate::debug::Debugger>>,
+    /// The locals in scope at each call position (name, frame slot),
+    /// innermost last, for the debugger.
+    pub pos_locals: RefCell<HashMap<u32, PosLocals>>,
 }
+
+/// The locals in scope at a call position: (name, frame slot), innermost last.
+pub type PosLocals = Rc<[(Rc<str>, u32)]>;
 
 /// A call position's key in `Env::position_ids`: file, line, column and function.
 pub type PosKey = (u32, u32, u32, Rc<str>);
@@ -199,7 +210,12 @@ pub type PosKey = (u32, u32, u32, Rc<str>);
 impl Env {
     /// Does code in this runtime call the hooks (profiler) on each call?
     pub fn hooked(&self) -> bool {
-        self.profile.borrow().is_some()
+        self.profile.borrow().is_some() || self.debugging()
+    }
+
+    /// Is the debugger on?
+    pub fn debugging(&self) -> bool {
+        self.debug.borrow().is_some()
     }
 
     /// Unbind every var, which frees the functions (closures refer to vars
@@ -231,6 +247,7 @@ pub fn env() -> Rc<Env> {
 pub fn enter(e: &Rc<Env>) -> EnvGuard {
     ENVS.with(|s| s.borrow_mut().push(e.clone()));
     HOOKS.with(|h| h.set(e.hooked()));
+    DEBUG.with(|h| h.set(e.debugging()));
     EnvGuard(())
 }
 
@@ -241,6 +258,7 @@ impl Drop for EnvGuard {
             let mut s = s.borrow_mut();
             s.pop();
             HOOKS.with(|h| h.set(s.last().is_some_and(|e| e.hooked())));
+            DEBUG.with(|h| h.set(s.last().is_some_and(|e| e.debugging())));
         });
     }
 }
@@ -248,13 +266,22 @@ impl Drop for EnvGuard {
 /// Look again at whether the current runtime is hooked (after the
 /// profiler was turned on or off inside it).
 pub fn rehook() {
-    ENVS.with(|s| HOOKS.with(|h| h.set(s.borrow().last().is_some_and(|e| e.hooked()))));
+    ENVS.with(|s| {
+        let s = s.borrow();
+        HOOKS.with(|h| h.set(s.last().is_some_and(|e| e.hooked())));
+        DEBUG.with(|h| h.set(s.last().is_some_and(|e| e.debugging())));
+    });
 }
 
 thread_local! {
     /// The current runtime is hooked (`Env::hooked`): calls tell the
     /// profiler. One flag check per call is all the hooks cost when off.
     static HOOKS: Cell<bool> = const { Cell::new(false) };
+    /// The current runtime's debugger is on: each call expression tells it
+    /// where the code is (`crate::debug`).
+    static DEBUG: Cell<bool> = const { Cell::new(false) };
+    /// The position of the call being made, for the debugger's call stack.
+    static CALL_POS: Cell<u32> = const { Cell::new(0) };
     static PROFILE_CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
 }
 
@@ -282,21 +309,46 @@ impl Drop for HookGuard {
     }
 }
 
+impl HookGuard {
+    /// The call returns `r`: the debugger records what it returned.
+    #[inline]
+    fn ret(&self, r: R<Value>) -> R<Value> {
+        if self.0
+            && let Ok(v) = &r
+        {
+            hook_return(v);
+        }
+        r
+    }
+}
+
 #[inline]
-fn hook_enter(proto: &Rc<FnProto>) -> HookGuard {
+fn hook_enter(proto: &Rc<FnProto>, args: &[Value]) -> HookGuard {
     if !HOOKS.with(|h| h.get()) {
         return HookGuard(false);
     }
-    hook_enter_slow(proto);
+    hook_enter_slow(proto, args);
     HookGuard(true)
 }
 
 #[cold]
 #[inline(never)]
-fn hook_enter_slow(proto: &Rc<FnProto>) {
+fn hook_enter_slow(proto: &Rc<FnProto>, args: &[Value]) {
     let e = env();
     if let Some(p) = e.profile.borrow_mut().as_mut() {
         p.enter(proto, profile_now());
+    }
+    if let Some(d) = e.debug.borrow_mut().as_mut() {
+        d.enter(proto, args, CALL_POS.with(|c| c.get()));
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn hook_return(v: &Value) {
+    let e = env();
+    if let Some(d) = e.debug.borrow_mut().as_mut() {
+        d.returned(v);
     }
 }
 
@@ -306,6 +358,44 @@ fn hook_exit() {
     let e = env();
     if let Some(p) = e.profile.borrow_mut().as_mut() {
         p.exit(profile_now());
+    }
+    if let Some(d) = e.debug.borrow_mut().as_mut() {
+        d.exit();
+    }
+}
+
+/// The call at `pos` is being made (its arguments ran, and may have made
+/// calls of their own), for the debugger's call stack.
+#[inline]
+fn debug_call_pos(debugging: bool, pos: u32) {
+    if debugging {
+        CALL_POS.with(|c| c.set(pos));
+    }
+}
+
+/// A call expression at `pos` is about to run, in a frame with these
+/// locals and captures: the debugger may record a stop here.
+/// Answers whether the debugger is on (for `debug_call_pos`), so a call
+/// expression reads the flag once.
+#[inline]
+fn debug_here(pos: u32, frame: &[Value], up: &[Value]) -> bool {
+    let on = DEBUG.with(|d| d.get());
+    if on {
+        debug_here_slow(pos, frame, up);
+    }
+    on
+}
+
+#[cold]
+#[inline(never)]
+fn debug_here_slow(pos: u32, frame: &[Value], up: &[Value]) {
+    CALL_POS.with(|c| c.set(pos));
+    let e = env();
+    let locals = e.pos_locals.borrow().get(&pos).cloned();
+    let positions = e.positions.borrow();
+    let files = e.files.borrow();
+    if let Some(d) = e.debug.borrow_mut().as_mut() {
+        d.at(pos, &positions, &files, locals.as_deref(), frame, up);
     }
 }
 
@@ -947,7 +1037,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     }
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
-    let _hook = hook_enter(&c.proto);
+    let hook = hook_enter(&c.proto, args);
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
     if ar.rest {
@@ -963,7 +1053,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     loop {
         match eval(&ar.body, &mut frame, &c.captured) {
             Err(Flow::Recur) => spend()?,
-            other => return other,
+            other => return hook.ret(other),
         }
     }
 }
@@ -992,7 +1082,7 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     }
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
-    let _hook = hook_enter(&c.proto);
+    let hook = hook_enter(&c.proto, args);
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     for i in 0..ar.nfixed {
         frame[i] = std::mem::replace(&mut args[i], Value::Nil);
@@ -1015,7 +1105,7 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     loop {
         match eval(&ar.body, &mut frame, &c.captured) {
             Err(Flow::Recur) => spend()?,
-            other => return other,
+            other => return hook.ret(other),
         }
     }
 }
@@ -1090,6 +1180,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }))))
         }
         Expr::CallGlobal(v, args, pos) => {
+            let debugging = debug_here(*pos, frame, up);
             let mut a: smallvec_like::Args = smallvec_like::Args::new();
             for x in args {
                 a.push(eval(x, frame, up)?);
@@ -1102,14 +1193,17 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
                 .at(*pos, &v.name));
             }
             let f = v.value.borrow().clone();
+            debug_call_pos(debugging, *pos);
             call_mut(&f, a.as_mut_slice()).map_err(|e| e.at(*pos, &v.name))
         }
         Expr::Call(f, args, pos) => {
+            let debugging = debug_here(*pos, frame, up);
             let f = eval(f, frame, up)?;
             let mut a = smallvec_like::Args::new();
             for x in args {
                 a.push(eval(x, frame, up)?);
             }
+            debug_call_pos(debugging, *pos);
             call_mut(&f, a.as_mut_slice()).map_err(|e| match &f {
                 Value::Fn(func) => {
                     let name: Rc<str> = Rc::from(func.name());
@@ -1217,6 +1311,9 @@ pub struct Compiler {
     fn_names: Vec<Rc<str>>,
     /// Where the first compile error happened.
     pub err_pos: Option<Pos>,
+    /// The locals list `call_pos` noted last, shared by the next call
+    /// position with the same locals in scope.
+    last_locals: RefCell<Option<PosLocals>>,
 }
 
 pub type CR<T> = Result<T, String>;
@@ -1259,6 +1356,7 @@ impl Compiler {
             cur: (0, 0, 0),
             fn_names: Vec::new(),
             err_pos: None,
+            last_locals: RefCell::new(None),
         }
     }
 
@@ -1572,7 +1670,7 @@ impl Compiler {
             return Ok(Expr::CallGlobal(
                 resolve_var(raw_head),
                 args,
-                self.pos_index(),
+                self.call_pos(),
             ));
         }
         let fe = self.compile(head)?;
@@ -1580,7 +1678,27 @@ impl Compiler {
             .iter()
             .map(|x| self.compile(x))
             .collect::<CR<Vec<_>>>()?;
-        Ok(Expr::Call(Box::new(fe), args, self.pos_index()))
+        Ok(Expr::Call(Box::new(fe), args, self.call_pos()))
+    }
+
+    /// `pos_index` for a call, noting the locals in scope there for the
+    /// debugger (`Env::pos_locals`).
+    fn call_pos(&self) -> u32 {
+        let i = self.pos_index();
+        if i > 0 {
+            let locals = &self.scopes.last().unwrap().locals;
+            let mut last = self.last_locals.borrow_mut();
+            let shared = match &*last {
+                Some(old) if **old == **locals => old.clone(),
+                _ => {
+                    let new: PosLocals = locals.iter().cloned().collect();
+                    *last = Some(new.clone());
+                    new
+                }
+            };
+            env().pos_locals.borrow_mut().insert(i, shared);
+        }
+        i
     }
 
     /// (let* [a 1 b 2] body) with plain symbols (destructuring is expanded
@@ -1684,6 +1802,7 @@ impl Compiler {
             name: Rc::from(name.as_deref().unwrap_or("fn")),
             arities,
             pos,
+            capture_names: sc.captures.iter().map(|(n, _)| n.clone()).collect(),
         });
         Ok(Expr::MakeFn(
             proto,

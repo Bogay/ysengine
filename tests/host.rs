@@ -142,3 +142,86 @@ defn view(s): vector()
     assert!(got["nope"].is_null(), "{state}");
     assert_eq!(got.as_object().unwrap().len(), 3, "{state}");
 }
+
+const DEBUG_CHILD: &str = "!ys-0
+defn init(env): hash-map(\"n\" 0)
+defn update(s in):
+  n =: inc(get(s \"n\"))
+  assoc: s \"n\" n
+defn view(s): vector()
+";
+
+const DEBUG_HOST: &str = "!ys-0
+defn init(env): fx(hash-map(\"debugs\" vector()) host-open(\"g\" \"child\"))
+defn on(p k e): if(get(p k) vector(e) vector())
+BP =: vector(hash-map(\"file\" \"main.ys\" \"line\" 4))
+defn update(s in):
+  p =: get(in \"pressed\" {})
+  s2 =: assoc(s \"debugs\" conj(get(s \"debugs\") host-debug-of(in \"g\")) \"tick\" host-tick(in \"g\") \"value\" or(host-debug-value-of(in \"g\") get(s \"value\")) \"profile\" or(host-profile-of(in \"g\") get(s \"profile\")))
+  effects =:
+    concat:
+      on(p \"b\" host-debug(\"g\" hash-map(\"breakpoints\" BP)))
+      on(p \"b\" host-play(\"g\"))
+      on(p \"s\" host-debug-step(\"g\" \"over\"))
+      on(p \"v\" host-debug(\"g\" hash-map(\"value\" hash-map(\"name\" \"n\"))))
+      on(p \"c\" host-debug(\"g\" hash-map(\"breakpoints\" vector() \"step\" \"continue\")))
+      on(p \"p\" host-profile(\"g\"))
+      on(p \"t\" host-profile-take(\"g\"))
+  apply: fx s2 effects
+defn view(s): vector()
+";
+
+/// The hosted game's debugger and profiler, through host-debug and
+/// host-profile (a game hosting a small counter).
+fn debug_and_profile(rt: &str) {
+    let dir = std::env::temp_dir().join(format!("gay-host-debug-{}-{rt}", std::process::id()));
+    for (path, text) in [("host/main.ys", DEBUG_HOST), ("child/main.ys", DEBUG_CHILD)] {
+        std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+    let none = json!({});
+    let inputs = [press("p"), press("b"), none.clone(), none.clone(), press("v"), press("s"), none.clone(), press("t"),
+        press("c"), none.clone(), none.clone(), none.clone()];
+    let mut rec = json!({"seed": 1}).to_string() + "\n";
+    for i in &inputs {
+        rec += &format!("{i}\n");
+    }
+    std::fs::write(dir.join("in.jsonl"), rec).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+        .current_dir(&dir)
+        .env("GAY_ENGINE_RUNTIME", rt)
+        .args(["shot", "host", "--out", "shot.png", "--input", "in.jsonl", "--state", "state.json"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let debugs = state["debugs"].as_array().unwrap();
+    // Input i's update sees the answers to input i-1's effects.
+    assert!(debugs[1].is_null(), "off at first: {}", debugs[1]);
+    // b: on, and playing; the first tick of the child hits line 4 and pauses.
+    let paused = debugs.iter().position(|d| d["paused"] == true).expect("paused");
+    let stop = &debugs[paused]["stop"];
+    assert_eq!((stop["file"].as_str(), stop["line"].as_u64(), stop["hit"].as_bool()), (Some("main.ys"), Some(4), Some(true)), "{stop}");
+    assert_eq!(stop["stack"][0]["name"], "update");
+    // While paused the child doesn't tick.
+    assert_eq!(debugs[4]["stop"]["line"], 4);
+    // v asked for n's value (none yet on line 4: n is bound by it); s stepped over to line 5.
+    assert_eq!(debugs[6]["stop"]["line"], 5, "{}", debugs[6]);
+    assert_eq!(debugs[6]["stop"]["locals"].as_array().unwrap().iter().find(|l| l["name"] == "n").unwrap()["value"], "1");
+    assert_eq!(state["value"]["name"], "n");
+    // c: continue with no breakpoints: it plays on.
+    let last = debugs.last().unwrap();
+    assert_eq!(last["paused"], false, "{last}");
+    assert!(state["tick"].as_u64().unwrap() > 1, "{}", state["tick"]);
+    // p then t: the profile of the child's updates.
+    let rows = state["profile"].as_array().expect("profile rows");
+    let update = rows.iter().find(|r| r["name"] == "update").expect("update row");
+    assert_eq!((update["file"].as_str(), update["line"].as_u64()), (Some("main.ys"), Some(3)), "{update}");
+}
+
+#[test]
+fn hosted_game_debugger_and_profiler_on_ysc() {
+    debug_and_profile("ysc");
+}
