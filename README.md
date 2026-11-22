@@ -71,7 +71,7 @@ In a `run` or `replay` window:
 - **F1** shows an overlay with FPS, update time, the time spent inside YS, updates per
   second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
-  or 600 turns). While paused, Left/Right step back and forward through them (Shift: 10 at
+  or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
   a time, Home/End: oldest and newest) and Up/Down scroll the state view. F2 again resumes
   from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
   and resuming is a good way to try a fix on the moment that went wrong.
@@ -798,7 +798,9 @@ engine-input =:: {"dt": 0.016, "pressed": {...}}
 
 So a tick costs about the same whatever the size of the state: on libys, about 5 ms with
 Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
-program. A big `view` still costs time, since every draw command crosses as JSON.
+program. A big `view` still costs time: on libys every draw command crosses as JSON.
+On ysc (the default) the renderer reads the commands straight from the runtime's
+values, with no JSON in between.
 The engine reads the state back only when it needs it (`shot --state`).
 `docs/performance.md` has the measurements.
 

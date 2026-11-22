@@ -143,8 +143,18 @@ process, so none of the costs above apply in the same way:
 - **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
-- **The view** still becomes JSON for the engine, which is now most of what is left at
-  the boundary: `boundary/view-1000` is about 1.6 ms against 13 ms on libys.
+- **No JSON for the view.** The renderer (src/draw.rs) reads draw commands through a
+  small `Node` trait (src/node.rs), which ysc's own values implement (src/view.rs), so
+  the view goes from `view` to triangles without becoming JSON on the desktop. Before
+  this, turning the view into JSON and reading it back was about a third of the
+  frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms
+  drawing from JSON, against 0.30-0.41 ms drawing from the values now (5000 rects:
+  1.5-1.9 + 1.2-1.7 ms, against 1.5-1.8 ms; `cargo test --release view_breakdown --
+  --ignored --nocapture` prints these). `boundary/*` now call the driver as the engine
+  does (input as a ysc value, the view kept as one): `boundary/view-1000` went from
+  about 1.4 ms to 0.95 ms. `games_draw_the_same_from_ysc_values_as_from_json` checks
+  that every game draws the same triangles both ways. The browser still gets the view
+  as JSON.
 - **The allocator.** ysc makes and frees many small values per tick, and glibc's malloc
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
@@ -162,9 +172,9 @@ probe; ysc: this change, median of 5 runs):
 | `pong/tick` | 6.4 | 0.07 |
 | `maze/tick` | 6.7 | 0.78 |
 
-What is next is in the compiler design's follow-up (F1-F3): a view handed over without
-JSON, input without serde_json in between, and in-place edits for ticks that rewrite a
-whole entity list.
+The compiler design's follow-ups F2 (input without serde_json in between) and F3
+(in-place edits for ticks that rewrite a whole entity list) are done; F1 (no JSON for
+the view) is done on the desktop, and the browser is next.
 
 ## Which functions take the time: `--profile`
 
@@ -312,6 +322,18 @@ Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
 - `online-b` (`pong`): `181.1 -> 180.5 MB` (`-0.6 MB`, trend `-6.0 MB/h`)
 - `solo` (`tumble`): `175.0 -> 169.6 MB` (`-5.4 MB`, trend `-19.3 MB/h`)
 - `editor` (`maze`): `499.3 -> 513.1 MB` (`+13.8 MB`, trend `+125.4 MB/h`)
+
+The editor's rise was not a leak but time travel filling up: the editor runs
+with the same 600-state history as `run`, and the 64 MB cap on it measured kept
+states 4 to 25 times too small. ysc's vectors and big maps are imbl trees that
+allocate whole chunks (a vector chunk is 64 values, about 4 KB, even for `[x y]`),
+and the estimate counted only the items. It now counts chunks and nodes, each
+shared one once (`crates/ysc/tests/retained.rs` checks it against the allocator
+to within 1.6x). Time travel measures each kept state as what it adds on top of
+the one before it (#202), and that growth estimate is checked against the
+allocator the same way. Driving the editor on `maze` with clicks
+and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
+instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
 The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) remain in place until

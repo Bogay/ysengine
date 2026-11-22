@@ -111,6 +111,11 @@ impl Instance {
     /// `eval` with a time limit of `ms` (the desktop runs ticks as evals:
     /// they get `CALL_LIMIT_MS`, as `call` does in the browser).
     pub fn eval_within(&mut self, src: &str, ms: f64) -> Result<Json, Error> {
+        self.eval_value_within(src, ms).map(|v| to_json(&v))
+    }
+
+    /// `eval_within` giving the ysc value itself, without JSON.
+    pub fn eval_value_within(&mut self, src: &str, ms: f64) -> Result<ysc::value::Value, Error> {
         let defs = defn_lines(src);
         let has_fns = defs.values().any(|d| d.function) || self.game_src.is_none();
         let file_key = if has_fns { "ys" } else { "ys-eval" };
@@ -123,10 +128,7 @@ impl Instance {
         }
         let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
         self.debug_after_call();
-        match r {
-            Ok(v) => Ok(to_json(&v)),
-            Err(e) => Err(self.ysc_error(e)),
-        }
+        r.map_err(|e| self.ysc_error(e))
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.

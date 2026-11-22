@@ -18,6 +18,7 @@ use crate::input::{from_json_interned, from_json_object_interned, Input, YscKeyC
 use crate::physics::{self, Physics};
 use crate::save::{self, Saves};
 use crate::scenes::{self, Scenes};
+use crate::view::View;
 use crate::ys::{Ys, YsError};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
@@ -150,7 +151,7 @@ pub struct Game {
     kept_base: usize,
     next_keep: u64,
     pub last_kept: Option<u64>,
-    pub view: Vec<Value>,
+    pub view: View,
     /// Shaders registered by `defshader`: {name: {wgsl, params}}.
     pub shaders: Value,
     /// A YS error that has paused the game until the source is fixed.
@@ -280,7 +281,7 @@ impl Game {
             kept_base: 0,
             next_keep: 0,
             last_kept: None,
-            view: Vec::new(),
+            view: View::default(),
             shaders: Value::Null,
             error: None,
             source_map: SourceMap(Vec::new()),
@@ -772,11 +773,11 @@ impl Game {
         })?;
         self.state_cache = None;
         self.has_state = true;
-        self.view = match r.get_mut("view").map(Value::take) {
+        self.view = View::Json(match r.get_mut("view").map(Value::take) {
             Some(Value::Array(a)) => a,
             Some(Value::Null) | None => Vec::new(),
             Some(other) => vec![other],
-        };
+        });
         Ok(match r.get_mut("fx").map(Value::take) {
             Some(Value::Array(a)) => a,
             _ => Vec::new(),
@@ -788,16 +789,13 @@ impl Game {
         self.state_cache = None;
         self.has_state = true;
         let YscValue::Map(m) = &r else {
-            self.view = Vec::new();
+            self.view = View::default();
             return Ok(Vec::new());
         };
+        // The renderer reads the view as it is (src/view.rs), no JSON.
         self.view = match m.get(&self.ysc_keys.view) {
-            Some(v) => match ysc_to_json(v) {
-                Value::Array(a) => a,
-                Value::Null => Vec::new(),
-                other => vec![other],
-            },
-            None => Vec::new(),
+            Some(v) => View::Ysc(v.clone()),
+            None => View::default(),
         };
         Ok(match m.get(&self.ysc_keys.fx) {
             Some(v) => match ysc_to_json(v) {
@@ -2413,7 +2411,7 @@ bx-walk =: \(_ != "#")
         assert!(game.error.is_none(), "{:?}", game.error);
         assert!(fx.iter().all(|e| !crate::draw::is_pick(e)), "{fx:?}");
         assert_eq!(game.picks, vec![json!({"pick": [95, 170], "tag": "hover"})]);
-        input["picks"] = crate::draw::pick_view(&mut crate::draw::NoTextures, &game.view, 1.0, (640, 360), &game.picks);
+        input["picks"] = crate::draw::pick_view(&mut crate::draw::NoTextures, game.view.nodes(), 1.0, (640, 360), &game.picks);
         assert_eq!(input["picks"], json!({"hover": ["ball", "panel"]}));
         game.update(&input);
         assert_eq!(game.state()["hover"], "ball");
@@ -3239,5 +3237,93 @@ mod bench {
             assert_eq!(row("engine-tick").file, "engine");
             assert!(game.profile_take().is_empty());
         });
+    }
+}
+
+#[cfg(test)]
+mod view_draw {
+    use super::*;
+    use std::time::Instant;
+    /// What a view draws, with no textures: (texture, shader, clip, vertex
+    /// bytes) per batch, and the problems.
+    fn drawn<'v, N: crate::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> (Vec<(u32, u32, Option<[f32; 4]>, Vec<u8>)>, Vec<String>) {
+        let mut tex = crate::draw::NoTextures;
+        let mut b = crate::draw::Builder::new(&mut tex);
+        b.record_ids();
+        let problems = view.into_iter().filter_map(|c| b.command(c).err()).collect();
+        let batches = b
+            .batches
+            .iter()
+            .map(|x| (x.texture, x.shader, x.clip, bytemuck::cast_slice(&x.verts).to_vec()))
+            .collect();
+        (batches, problems)
+    }
+
+    /// Every game draws the same from its ysc view as from that view's JSON.
+    #[test]
+    fn games_draw_the_same_from_ysc_values_as_from_json() {
+        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut dirs: Vec<_> = std::fs::read_dir("games").unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").exists()).collect();
+        dirs.sort();
+        let mut checked = 0;
+        for dir in dirs {
+            let mut game = Game::open_net(&dir, 1, Saves::default(), Value::Null).unwrap();
+            assert!(game.error.is_none(), "{}: {:?}", dir.display(), game.error);
+            let mut input = Input::default();
+            for tick in 0..20 {
+                input.move_mouse(10.0 * tick as f32, 5.0 * tick as f32);
+                game.update_input(&input, 1.0 / 60.0);
+            }
+            assert!(game.error.is_none(), "{}: {:?}", dir.display(), game.error);
+            let View::Ysc(_) = &game.view else { panic!("{}: not a ysc view", dir.display()) };
+            let json = game.view.to_json();
+            assert_eq!(drawn(game.view.nodes()), drawn(json.iter()), "{}", dir.display());
+            checked += 1;
+        }
+        assert!(checked >= 20, "{checked} games");
+    }
+
+    #[test]
+    #[ignore]
+    fn view_breakdown() {
+        let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ys = Ys::open().unwrap();
+        let ysc = ys.as_ysc().unwrap();
+        let game = "defn update(s i): clojure::core/update(s \"tick\" inc)\ndefn view(s): mapv(fn([e] {\"rect\" [e.x e.y 4 4] \"color\" \"red\"}) s.ents)\n";
+        ys.eval(&format!("!ys-0\n{PRELUDE}{game}{DRIVER}\n=>: nil\n")).unwrap();
+        for n in [1000usize, 5000] {
+            let ents: Vec<Value> = (0..n).map(|i| json!({"x": i as f64 * 1.5, "y": 2.0, "vx": 1.0, "vy": -1.0, "hp": 10, "kind": "slime"})).collect();
+            let quoted = serde_json::to_string(&json!({"tick": 0, "seed": 1, "ents": ents}).to_string()).unwrap();
+            ys.eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n")).unwrap();
+            let mut input = json!({});
+            crate::fill_input(&mut input, 1.0 / 60.0, 0);
+            let inp = ysc_host::ysc::value::from_json(&input);
+            let (mut tc, mut tj, mut td, mut tv) = (0.0, 0.0, 0.0, 0.0);
+            let reps = 200;
+            for _ in 0..reps {
+                let t = Instant::now();
+                let r = ysc.call_values("engine-tick", std::slice::from_ref(&inp)).unwrap();
+                tc += t.elapsed().as_secs_f64();
+                let t = Instant::now();
+                let j = ysc_to_json(&r);
+                tj += t.elapsed().as_secs_f64();
+                let t = Instant::now();
+                let mut tex = crate::draw::NoTextures;
+                let mut b = crate::draw::Builder::new(&mut tex);
+                for c in j["view"].as_array().unwrap() { let _ = b.command(c); }
+                drop(b);
+                drop(j);
+                td += t.elapsed().as_secs_f64();
+                let t = Instant::now();
+                let YscValue::Map(m) = &r else { panic!() };
+                let view = crate::view::View::Ysc(m.get(&YscValue::str("view")).unwrap().clone());
+                let mut b = crate::draw::Builder::new(&mut tex);
+                for c in view.nodes() { let _ = b.command(c); }
+                drop(b);
+                tv += t.elapsed().as_secs_f64();
+            }
+            let k = 1000.0 / reps as f64;
+            eprintln!("n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms", tc * k, tj * k, td * k, tv * k);
+        }
     }
 }

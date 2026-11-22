@@ -18,6 +18,8 @@
 /// (compiled-code keys, the online version gate).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The persistent vector behind `Value::Vec`, for code that names its types.
+pub use imbl;
 pub mod core;
 pub mod debug;
 pub mod eval;

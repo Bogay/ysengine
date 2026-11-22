@@ -582,13 +582,13 @@ impl Gpu {
 
     /// Build geometry for a view and draw it into `target`.
     /// Returns messages for draw commands that could not be drawn.
-    pub fn render(
+    pub fn render<'v, N: crate::node::Node<'v>>(
         &mut self,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
         logical: (u32, u32),
         background: [f32; 4],
-        view: &[serde_json::Value],
+        view: impl IntoIterator<Item = N>,
         overlay: Option<&str>,
     ) -> Vec<String> {
         let mut problems = Vec::new();
@@ -661,7 +661,12 @@ impl Gpu {
 
     /// Answer `pick` effects against `view` drawn at `logical` size: which
     /// ids are under each point (see draw::pick_view). Needs no GPU work.
-    pub fn pick(&mut self, view: &[serde_json::Value], logical: (u32, u32), picks: &[serde_json::Value]) -> serde_json::Value {
+    pub fn pick<'v, N: crate::node::Node<'v>>(
+        &mut self,
+        view: impl IntoIterator<Item = N> + Clone,
+        logical: (u32, u32),
+        picks: &[serde_json::Value],
+    ) -> serde_json::Value {
         let scale = self.last_scale;
         let hosted = self.hosted.clone();
         draw::pick_view_with(self, view, scale, logical, picks, &hosted)
@@ -1022,11 +1027,11 @@ impl Gpu {
     }
 
     /// Render offscreen and return RGBA8 pixels (for screenshots / tests).
-    pub fn render_to_image(
+    pub fn render_to_image<'v, N: crate::node::Node<'v>>(
         &mut self,
         size: (u32, u32),
         background: [f32; 4],
-        view: &[serde_json::Value],
+        view: impl IntoIterator<Item = N>,
         overlay: Option<&str>,
     ) -> Result<image::RgbaImage> {
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
