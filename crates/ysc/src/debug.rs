@@ -14,6 +14,10 @@
 //! line, or the first one again when the code comes back to the start of a
 //! line (the next round of a loop). Lines without a call never stop.
 //!
+//! A local the code has used for the last time may show nil: the compiler
+//! moves a value out of its slot at its last use (parameters show the value
+//! the function was called with instead).
+//!
 //! Off by default. While it is off a call expression pays one thread-local
 //! flag check. On, every call is tracked (for the call stack) and each call
 //! expression looks at its position, so code runs a few times slower.
@@ -268,7 +272,10 @@ impl Debugger {
         }
         for (n, slot) in locals.unwrap_or(&[]) {
             if let Some(v) = frame.get(*slot as usize) {
-                add(n, v);
+                // The compiler moves a local out of the frame at its last
+                // use: a parameter shows what it was called with then.
+                let arg = top.and_then(|t| t.args.get(*slot as usize)).filter(|_| v.is_nil());
+                add(n, arg.unwrap_or(v));
             }
         }
         rec.stops.push(Stop {
