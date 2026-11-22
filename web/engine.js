@@ -529,6 +529,10 @@ export class Game {
     this.error = this.sceneError ?? null;
     this.loadFailed = false;
     this.sourceMap = map;   // names the file of an error during a tick
+    // The debugger's breakpoints follow the files to their new lines.
+    if (this.ys.debugPaused && (await this.ys.debugState()).data?.on) {
+      await this.ys.debug({ places: map.map((m) => ['ys', m.name, m.start, m.len, m.header]) });
+    }
     this.reported = new Set();   // draw problems: report again after an edit
     if (this.ys?.kind === 'ysc' && this.ys?.inspectDefs) {
       this.loadedFiles = new Map(files.map((f) => [f.name, f.text]));

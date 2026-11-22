@@ -357,6 +357,10 @@ impl Game {
                 self.error = None;
                 self.good_stamp = self.stamp.clone();
                 self.source_map = map;
+                // The debugger's breakpoints follow the files to their new lines.
+                if self.debug_state()["on"] == true {
+                    self.debug(&json!({}));
+                }
                 if self.is_ysc() {
                     let mut defs = HashMap::new();
                     let mut init_shape = None;
