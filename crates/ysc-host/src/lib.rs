@@ -172,6 +172,12 @@ impl Instance {
         self.rt.global_retained_bytes(name)
     }
 
+    /// Approximate heap bytes of one entry of a global map, alone or on top of
+    /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
+    pub fn global_entry_bytes(&self, name: &str, key: &ysc::value::Value, prev: Option<&ysc::value::Value>) -> usize {
+        self.rt.global_entry_bytes(name, key, prev)
+    }
+
     fn ysc_error(&self, e: ysc::Error) -> Error {
         let text = if let Some(loc) = e.at.first().filter(|l| l.line > 0) {
             let src = match loc.file.as_str() {
