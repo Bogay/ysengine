@@ -93,6 +93,17 @@ impl Ysc {
     pub fn profile_take(&self) -> Value {
         self.rt.borrow_mut().profile_take()
     }
+
+    /// Approximate heap bytes of one entry of a global map, alone or on top of
+    /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
+    pub fn global_entry_bytes(
+        &self,
+        name: &str,
+        key: &ysc_host::ysc::value::Value,
+        prev: Option<&ysc_host::ysc::value::Value>,
+    ) -> usize {
+        self.rt.borrow().global_entry_bytes(name, key, prev)
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

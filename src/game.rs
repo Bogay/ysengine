@@ -142,6 +142,12 @@ pub struct Game {
     pub history_bytes: usize,
     /// Ids of the kept states, oldest first.
     kept: VecDeque<u64>,
+    /// Per kept state, the bytes it retains on top of the one kept before it
+    /// (structure it shares costs nothing). Measured only with a byte cap on
+    /// ysc; the first entry is not used, `kept_base` stands for it.
+    kept_growth: VecDeque<usize>,
+    /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
+    kept_base: usize,
     next_keep: u64,
     pub last_kept: Option<u64>,
     pub view: Vec<Value>,
@@ -270,6 +276,8 @@ impl Game {
             history: 0,
             history_bytes: 0,
             kept: VecDeque::new(),
+            kept_growth: VecDeque::new(),
+            kept_base: 0,
             next_keep: 0,
             last_kept: None,
             view: Vec::new(),
@@ -647,12 +655,7 @@ impl Game {
                 if let Some(id) = keep {
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
-                    if self.history_bytes > 0
-                        && self.kept.len() > 1
-                        && (self.history_bytes < (1 << 20) || self.tick % 16 == 0)
-                    {
-                        self.trim_history_to_bytes();
-                    }
+                    self.trim_history_to_bytes();
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
                     }
@@ -1069,6 +1072,8 @@ impl Game {
         self.ysc_keys = YscKeyCache::default();
         self.has_state = false;
         self.kept.clear();
+        self.kept_growth.clear();
+        self.kept_base = 0;
         self.last_kept = None;
         self.state_cache = None;
         self.file_defs.clear();
@@ -1179,10 +1184,13 @@ impl Game {
     }
 
     fn kept_now(&mut self, id: u64) {
+        let growth = self.measure_growth(id);
         if self.kept.len() >= self.history.max(1) {
             self.kept.pop_front();
+            self.kept_growth.pop_front();
         }
         self.kept.push_back(id);
+        self.kept_growth.push_back(growth);
         self.next_keep = id + 1;
         self.last_kept = Some(id);
     }
@@ -1191,6 +1199,7 @@ impl Game {
     pub fn forget_after(&mut self, id: u64) {
         let Some(pos) = self.kept.iter().position(|&k| k == id) else { return };
         let gone: Vec<String> = self.kept.drain(pos + 1..).map(|k| k.to_string()).collect();
+        self.kept_growth.truncate(pos + 1);
         self.physics_history.forget_after(id);
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
@@ -1203,6 +1212,8 @@ impl Game {
     /// Forget all time-travel kept states (e.g. after a hosted restart or recall).
     pub fn clear_history(&mut self) {
         let gone: Vec<String> = self.kept.drain(..).map(|k| k.to_string()).collect();
+        self.kept_growth.clear();
+        self.kept_base = 0;
         self.last_kept = None;
         self.physics_history = physics::History::default();
         if !gone.is_empty() {
@@ -1246,11 +1257,43 @@ impl Game {
         }
     }
 
-    /// Approximate heap bytes retained by kept states inside ysc (0 on libys).
+    /// Approximate heap bytes retained by the time-travel history on ysc:
+    /// one whole state plus what each later state adds on top of the one
+    /// kept before it. Kept current tick by tick without walking the
+    /// history; 0 without a byte cap (`history_bytes`) or on libys.
     pub fn kept_bytes(&self) -> usize {
+        if self.kept.is_empty() {
+            return 0;
+        }
+        self.kept_base + self.kept_growth.iter().skip(1).sum::<usize>()
+    }
+
+    /// Bytes retained by everything in `engine-kept`, walked in full with
+    /// shared maps counted once (0 on libys). Slow on big histories: for
+    /// tests and checks of the `kept_bytes` estimate.
+    pub fn kept_bytes_walk(&self) -> usize {
         self.ys
             .as_ysc()
             .map_or(0, |y| y.global_retained_bytes("engine-kept"))
+    }
+
+    /// What the state just kept as `id` adds on top of the newest one kept
+    /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    fn measure_growth(&mut self, id: u64) -> usize {
+        const BASE_EVERY: u64 = 64;
+        if self.history_bytes == 0 {
+            return 0;
+        }
+        let Some(y) = self.ys.as_ysc() else { return 0 };
+        let key = YscValue::Int(id as i64);
+        if self.kept_base == 0 || self.kept.is_empty() || id % BASE_EVERY == 0 {
+            self.kept_base = y.global_entry_bytes("engine-kept", &key, None);
+        }
+        let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
+        match prev {
+            Some(p) => y.global_entry_bytes("engine-kept", &key, Some(&p)),
+            None => 0,
+        }
     }
 
     /// Oldest kept state id currently held for time travel.
@@ -1263,20 +1306,23 @@ impl Game {
         if self.history_bytes == 0 || self.kept.len() <= 1 {
             return;
         }
-        let mut trimmed = false;
-        while self.kept.len() > 1 && self.kept_bytes() > self.history_bytes {
-            let Some(&old) = self.kept.front() else { break };
-            let src = format!("!ys-0\n=>: engine-forget([{old}])\n");
-            if let Err(e) = self.ys.eval(&src) {
-                eprintln!("forgetting kept state: {e}");
-                break;
-            }
-            self.kept.pop_front();
-            trimmed = true;
+        let mut total = self.kept_bytes();
+        let mut gone = Vec::new();
+        while self.kept.len() > 1 && total > self.history_bytes {
+            let Some(old) = self.kept.pop_front() else { break };
+            self.kept_growth.pop_front();
+            // The new oldest state now stands as the whole one (kept_base).
+            total -= self.kept_growth.front().copied().unwrap_or(0);
+            gone.push(old.to_string());
         }
-        if trimmed
-            && let Some(&oldest) = self.kept.front()
-        {
+        if gone.is_empty() {
+            return;
+        }
+        let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
+        if let Err(e) = self.ys.eval(&src) {
+            eprintln!("forgetting kept states: {e}");
+        }
+        if let Some(&oldest) = self.kept.front() {
             self.physics_history.trim(oldest);
         }
     }
@@ -2536,26 +2582,87 @@ defn view(s): vector()
             .unwrap();
             let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
             assert!(game.error.is_none(), "{:?}", game.error);
-            game.history = 120;
+            game.history = 600;
+            game.history_bytes = 1 << 40; // measure, but never trim yet
             game.keep().unwrap();
             let one_bytes = game.kept_bytes();
+            assert!(one_bytes > 5000 * 64, "one state at 5000 entities: {one_bytes} B");
             let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+            let started = std::time::Instant::now();
             for _ in 0..60 {
                 game.update(&input);
                 assert!(game.error.is_none(), "{:?}", game.error);
             }
+            let per_tick = started.elapsed() / 60;
             let sixty_bytes = game.kept_bytes();
-            // Structural sharing: 61 kept 5000-entity states must cost far less than 61x a single state.
+            let started = std::time::Instant::now();
+            let walked = game.kept_bytes_walk();
+            let walk_time = started.elapsed();
+            eprintln!(
+                "5000 entities: one state {one_bytes} B, 61 states {sixty_bytes} B, {per_tick:?}/tick with growth measured; \
+                 full walk {walked} B in {walk_time:?}"
+            );
+            // Structural sharing: each tick changes 25 entities, so 61 kept
+            // states cost far less than 61 whole ones.
             assert!(
                 sixty_bytes < one_bytes * 15,
                 "expected structural sharing at 5000 entities: one={one_bytes} B, 61={sixty_bytes} B"
             );
+            assert!(sixty_bytes > one_bytes, "growth counted: one={one_bytes} B, 61={sixty_bytes} B");
+            // The full walk counts each state's copy of the entity vector, so
+            // it can only be bigger than the estimate.
+            assert!(sixty_bytes <= walked, "estimate {sixty_bytes} B over the full walk {walked} B");
             // Capping by history_bytes drops older kept states while keeping at least 1.
-            game.history_bytes = one_bytes + (one_bytes / 2);
+            game.history_bytes = one_bytes + (sixty_bytes - one_bytes) / 2;
             game.trim_history_to_bytes();
             assert!(game.kept.len() < 61, "expected trim, kept={}", game.kept.len());
             assert!(!game.kept.is_empty());
             assert!(game.kept_bytes() <= game.history_bytes);
+            // Trimming keeps the history in step with what YS still holds.
+            let oldest = game.oldest_kept().unwrap();
+            game.restore(oldest, 0);
+            assert!(game.error.is_none(), "{:?}", game.error);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn kept_history_counts_a_shared_vector_once_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay_shared_vec_history_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            // A big level vector that never changes, and a counter that does.
+            std::fs::write(
+                dir.join("main.ys"),
+                r#"!ys-0
+defn init(env):
+  =>: hash-map("level" vec(range(20000)) "n" 0)
+defn update(s in): assoc(s "n" inc(s.n))
+defn view(s): vector()
+"#,
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.history = 600;
+            game.history_bytes = 64 << 20;
+            game.keep().unwrap();
+            let one_bytes = game.kept_bytes();
+            let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+            for _ in 0..599 {
+                game.update(&input);
+            }
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.kept.len(), 600);
+            // 600 states share the one level vector: about one state's worth,
+            // not 600 (the old full walk counted it per state).
+            let bytes = game.kept_bytes();
+            assert!(bytes < one_bytes * 2, "one={one_bytes} B, 600 states={bytes} B");
+            // A cap below that trims down to the newest state only.
+            game.history_bytes = one_bytes / 2;
+            game.trim_history_to_bytes();
+            assert_eq!(game.kept.len(), 1);
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

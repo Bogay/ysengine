@@ -209,6 +209,46 @@ impl Value {
             Value::Fn(_) | Value::Var(_) | Value::Regex(_) | Value::Lazy(_) => 0,
         }
     }
+    /// True when `self` and `old` hold the same heap node, or are scalars
+    /// with nothing on the heap: keeping both costs nothing extra.
+    pub fn shares_node(&self, old: &Value) -> bool {
+        use Value::*;
+        match (self, old) {
+            (Nil | Bool(_) | Int(_) | Float(_) | Recur, _) => true,
+            (Str(a), Str(b)) | (Kw(a), Kw(b)) | (Sym(a), Sym(b)) => Rc::ptr_eq(a, b),
+            (List(a), List(b)) => Rc::ptr_eq(&a.items, &b.items),
+            (Vec(a), Vec(b)) => a.ptr_eq(b),
+            (Map(a), Map(b)) => Rc::ptr_eq(a, b),
+            (Set(a), Set(b)) => Rc::ptr_eq(a, b),
+            (Atom(a), Atom(b)) => Rc::ptr_eq(a, b),
+            (Fn(_) | Var(_) | Regex(_) | Lazy(_), _) => true,
+            _ => false,
+        }
+    }
+
+    /// Approximate heap bytes that `self` retains on top of `old`, for a new
+    /// version of a value kept next to the previous one (time travel). Nodes
+    /// shared with `old` cost nothing; changed maps and vectors are walked
+    /// in step with their old versions, and only the persistent-tree nodes a
+    /// change copies are counted. Nodes found twice are counted once via `seen`.
+    pub fn retained_bytes_over(&self, old: &Value, seen: &mut std::collections::HashSet<usize>) -> usize {
+        if self.shares_node(old) {
+            return 0;
+        }
+        match (self, old) {
+            (Value::Map(a), Value::Map(b)) => {
+                let ptr = Rc::as_ptr(a) as usize;
+                if seen.insert(ptr) {
+                    std::mem::size_of::<Map>() + 16 + a.retained_bytes_over(b, seen)
+                } else {
+                    0
+                }
+            }
+            (Value::Vec(a), Value::Vec(b)) => vector_bytes_over(a, b, seen),
+            _ => self.retained_bytes(seen),
+        }
+    }
+
     pub fn type_name(&self) -> &'static str {
         match self {
             Value::Nil => "nil",
@@ -642,4 +682,38 @@ impl Value {
             _ => {}
         }
     }
+}
+
+/// Elements per leaf node of an `imbl::Vector` (and per node of `imbl::OrdMap`).
+pub(crate) const IMBL_CHUNK: usize = 64;
+
+/// Bytes a new version of a vector adds on top of `old`: its changed
+/// elements plus one leaf node per run of changes that falls in a new leaf,
+/// as the RRB tree copies whole leaves (and a few branch nodes) on update.
+fn vector_bytes_over(
+    new: &imbl::Vector<Value>,
+    old: &imbl::Vector<Value>,
+    seen: &mut std::collections::HashSet<usize>,
+) -> usize {
+    let mut total = 16;
+    let mut leaves = 0;
+    let mut last_leaf = usize::MAX;
+    let mut olds = old.iter();
+    for (i, item) in new.iter().enumerate() {
+        let bytes = match olds.next() {
+            Some(o) if item.shares_node(o) => continue,
+            Some(o) => item.retained_bytes_over(o, seen),
+            None => item.retained_bytes(seen),
+        };
+        total += bytes;
+        if i / IMBL_CHUNK != last_leaf {
+            last_leaf = i / IMBL_CHUNK;
+            leaves += 1;
+        }
+    }
+    if leaves > 0 {
+        // The leaves themselves, plus the branch path above each one.
+        total += leaves * (IMBL_CHUNK * std::mem::size_of::<Value>() + 64);
+    }
+    total
 }
