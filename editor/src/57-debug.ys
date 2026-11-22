@@ -1,0 +1,336 @@
+!ys-0
+
+# The Code tool's debugger and profiler (ysc; docs/editor.md#debug-and-profile),
+# over the hosted game's host-debug and host-profile (docs/prelude/host.md).
+#
+# Debug: a click in the line numbers puts a breakpoint on that line (or
+# takes it off). When the game, playing, reaches one, it pauses after that
+# tick, and the debugger shows what the tick did from that line on: the
+# line (marked in the text), the call stack and the locals. Over, Into, Out
+# and Back step through it, Continue goes to the next breakpoint (or plays
+# on). Pause stops at the start of the next tick.
+#
+# Profile: Start counts the calls and time of every YS function of the
+# game while it plays; the table adds up what it counted, sorted by self
+# time, total time or calls. A row goes to the function.
+#
+# State, in the Code tool's (s.tools.code): tab (0 files, 1 debug, 2
+# profile), bps ([{"file" "line"}]), dbg (host-debug-of: the debugger's
+# state), dbg-at (the stop the text last went to), dbg-value (the answer to
+# a value request), prof ({"on" bool "t" seconds "rows" {key row}}),
+# prof-sort ("self-ms", "total-ms" or "calls").
+
+DBG-TABS =:: [Files, Debug, Profile]
+
+DBG-STEPS =:: [[dbg-over, Over, over], [dbg-into, Into, into], [dbg-out, Out, out], [dbg-back, Back, back]]
+
+# How often a running profile is asked for its numbers, in seconds.
+PROF-EVERY =: 0.5
+
+PROF-SORTS =:: [self-ms, total-ms, calls]
+
+defn ed-dbg-on?(st): boolean(get-in(st ["dbg" "on"]))
+
+defn ed-dbg-paused?(st): boolean(get-in(st ["dbg" "paused"]))
+
+defn ed-dbg-stop(st): get-in(st ["dbg" "stop"])
+
+defn ed-dbg-game-file?(st f): boolean(some(\(_ == f) get(st "files" [])))
+
+# Breakpoints with one at file:line taken off, or put on.
+defn ed-dbg-toggle(bps file line):
+  b =: hash-map("file" file "line" line)
+  if some(\(_ == b) bps):
+    then: vec(remove(\(_ == b) bps))
+    else: vec(sort-by(\(vector(get(_ "file") get(_ "line"))) conj(vec(bps) b)))
+
+defn ed-dbg-bps-fx(bps): host-debug(GAME hash-map("breakpoints" bps))
+
+# The line the mouse clicked in the text area's line numbers, or nil.
+defn ed-dbg-gutter-line(ui st ar in):
+  m =: get(in "mouse" {})
+  g =: ui-impl-fields-area-geom(ui ar CODE-OPTS)
+  i =: g.inner
+  top =: get(ui-impl-fields-mem(ui ed-code-text-id(st)) "top" 0)
+  n =: count(ui-impl-fields-lines(get(st "text" "")))
+  x =: get(m "x" -1)
+  y =: get(m "y" -1)
+  when (get(m "pressed") && (x >= (i.0 - g.gutter)) && (x < i.0) && (y >= i.1) && (y < (i.1 + i.3))):
+    line =: (top + int(((y - i.1) / g.lh))) + 1
+    when (line <= n): line
+
+# Go to the stop's line once per stop: in this file, or open its file.
+defn ed-dbg-follow(st):
+  stop =: ed-dbg-stop(st)
+  at =: when(stop vector(get(stop "file") get(stop "line") get(stop "index")))
+  cond:
+    (nil?(at) || (at == get(st "dbg-at"))): vector(st [])
+    (get(stop "file") == get(st "file")): vector(assoc(ed-code-go(st {"line" get(stop "line")}) "dbg-at" at) [])
+    not(ed-dbg-game-file?(st get(stop "file"))): vector(assoc(st "dbg-at" at) [])
+    ed-code-dirty?(st): vector(assoc(st "dbg-at" at "msg" str("paused in " get(stop "file") " - save " get(st "file") " to go there")) [])
+    else: ed-code-open(assoc(st "dbg-at" at "goto-after" hash-map("file" get(stop "file") "line" get(stop "line"))) get(stop "file"))
+
+# The profile's rows so far ({key row}), with new rows (host-profile-of)
+# added in.
+defn ed-prof-key(r): str(get(r "name") "@" get(r "file") ":" get(r "line"))
+
+defn ed-prof-sum(old r):
+  if old:
+    then: merge(old hash-map("calls" (get(old "calls") + get(r "calls")) "self-ms" (get(old "self-ms") + get(r "self-ms")) "total-ms" (get(old "total-ms") + get(r "total-ms"))))
+    else: r
+
+defn ed-prof-add(rows new):
+  reduce: \(assoc(_1 ed-prof-key(_2) ed-prof-sum(get(_1 ed-prof-key(_2)) _2))) (rows || {}) new
+
+defn ed-prof-sorted(st):
+  k =: get(st "prof-sort" "self-ms")
+  =>: vec(reverse(sort-by(\(get(_ k 0)) vals(get-in(st ["prof" "rows"] {})))))
+
+# Every update of the Code tool (from ed-code-edits): the answers, the
+# gutter, the buttons. Returns [st fx].
+defn ed-dbg-edits(st ui in lay):
+  d =: host-debug-of(in GAME)
+  v =: host-debug-value-of(in GAME)
+  pr =: host-profile-of(in GAME)
+  st =: assoc(st "dbg" d)
+  st =: if(v assoc(st "dbg-value" v) st)
+  st =: if(pr assoc-in(st ["prof" "rows"] ed-prof-add(get-in(st ["prof" "rows"]) pr)) st)
+  st =: if(ui-changed?(ui "code-tabs") assoc(st "tab" ui-value(ui "code-tabs" 0)) st)
+  # Breakpoints: the line numbers, and Clear.
+  # (The layout has no code part on the update the tool is picked.)
+  code =: get(lay "code")
+  r0 =: when(code ed-code-area-rect(st code))
+  ar =: when(r0 vector(r0.0 r0.1 r0.2 (r0.3 - ED-CI-STRIP)))
+  line =: when((ar && get(st "file") && not(ed-ci-prelude?(st))) ed-dbg-gutter-line(ui st ar in))
+  bps =: get(st "bps" [])
+  bps2 =:
+    cond:
+      line: ed-dbg-toggle(bps get(st "file") line)
+      ui-clicked?(ui "dbg-clear"): vector()
+      else: bps
+  bp-fx =: if((bps2 != bps) vector(ed-dbg-bps-fx(bps2)) [])
+  st =: assoc(st "bps" bps2)
+  # Stepping.
+  step =:
+    cond:
+      ui-clicked?(ui "dbg-go"): if(ed-dbg-paused?(st) "continue" "pause")
+      else: some(\(when(ui-clicked?(ui first(_)) last(_))) DBG-STEPS)
+  step-fx =: if(step vector(host-debug-step(GAME step)) [])
+  off-fx =: if(ui-clicked?(ui "dbg-off") vector(host-debug(GAME {"on" false})) [])
+  st =: if(seq(off-fx) assoc(st "bps" [] "dbg-value" nil) st)
+  # A local's whole value; a frame of the stack goes to its line.
+  local =: when(ui-changed?(ui "dbg-locals") first(ui-value(ui "dbg-locals" [])))
+  val-fx =: if(local vector(host-debug(GAME hash-map("value" hash-map("name" local)))) [])
+  frame =: when(ui-changed?(ui "dbg-stack") first(ui-value(ui "dbg-stack" [])))
+  fr =: when(frame nth(get(ed-dbg-stop(st) "stack" []) frame nil))
+  go =:
+    cond:
+      (fr && (get(fr "file") == get(st "file"))): vector(ed-code-go(st {"line" get(fr "line")}) [])
+      (fr && ed-dbg-game-file?(st get(fr "file"))): ed-code-open(assoc(st "goto-after" hash-map("file" get(fr "file") "line" get(fr "line"))) get(fr "file"))
+      else: vector(st [])
+  fol =: ed-dbg-follow(go.0)
+  p =: ed-prof-edits(fol.0 ui in)
+  =>: vector(p.0 vec(concat(bp-fx step-fx off-fx val-fx go.1 fol.1 p.1)))
+
+# The profiler's buttons, its sort and its timer. Returns [st fx].
+defn ed-prof-edits(st ui in):
+  on =: boolean(get-in(st ["prof" "on"]))
+  start =: ui-clicked?(ui "prof-go") && not(on)
+  stop =: ui-clicked?(ui "prof-go") && on
+  st =: if(ui-changed?(ui "prof-sort") assoc(st "prof-sort" nth(PROF-SORTS ui-value(ui "prof-sort" 0))) st)
+  st =: if(ui-clicked?(ui "prof-reset") assoc-in(st ["prof" "rows"] {}) st)
+  t =: get-in(st ["prof" "t"] 0) + get(in "dt" 0)
+  due =: on && (t >= PROF-EVERY)
+  pick =: when(ui-changed?(ui "prof-rows") first(ui-value(ui "prof-rows" [])))
+  row =: when(pick get(get-in(st ["prof" "rows"]) pick))
+  cond:
+    start: vector(assoc(st "prof" hash-map("on" true "t" 0 "rows" {})) vector(host-profile(GAME)))
+    stop: vector(assoc-in(st ["prof" "on"] false) vector(host-profile-take(GAME) host-profile(GAME false)))
+    due: vector(assoc-in(st ["prof" "t"] 0) vector(host-profile-take(GAME)))
+    (row && (get(row "file") == get(st "file"))): vector(ed-code-go(assoc-in(st ["prof" "t"] t) {"line" get(row "line")}) [])
+    (row && ed-dbg-game-file?(st get(row "file"))): ed-code-open(assoc(assoc-in(st ["prof" "t"] t) "goto-after" hash-map("file" get(row "file") "line" get(row "line"))) get(row "file"))
+    else: vector(assoc-in(st ["prof" "t"] if(on t 0)) [])
+
+# ---- drawing
+
+# Breakpoints (red dots) and the paused line (a yellow band) in the text
+# area's line numbers.
+defn ed-dbg-markers(ui st ar):
+  g =: ui-impl-fields-area-geom(ui ar CODE-OPTS)
+  i =: g.inner
+  top =: get(ui-impl-fields-mem(ui ed-code-text-id(st)) "top" 0)
+  shown? =: \(((top + 1) <= _) && (_ <= (top + g.rows)))
+  y-of =: \(i.1 + (((_ - 1) - top) * g.lh))
+  f =: get(st "file")
+  lines =: map(\(get(_ "line")) filter(\(get(_ "file") == f) get(st "bps" [])))
+  stop =: ed-dbg-stop(st)
+  here =: when((stop && (get(stop "file") == f)) get(stop "line"))
+  ui =: if((here && shown?(here)) ui-draw(ui hash-map("rect" vector((i.0 - g.gutter) y-of(here) (g.gutter + i.2) g.lh) "color" [1 0.85 0.2 0.16])) ui)
+  ui =: reduce(fn([u l] ui-draw(u hash-map("circle" vector(((i.0 - g.gutter) + 6) (y-of(l) + (g.lh / 2)) 4) "color" "#e5484d"))) ui filter(shown? lines))
+  =>: if((here && shown?(here)) ui-draw(ui hash-map("rect" vector((i.0 - g.gutter) y-of(here) 3 g.lh) "color" "#ffd33d")) ui)
+
+defn ed-prof-item(row):
+  label =: format("%7s %7s %6d %s" ed-dbg-fmt(get(row "self-ms")) ed-dbg-fmt(get(row "total-ms")) get(row "calls") get(row "name"))
+  =>: hash-map("id" ed-prof-key(row) "label" ed-clip(label 40))
+
+defn ed-dbg-fmt(x):
+  cond:
+    (x < 0.01): format("%.4f" double(x))
+    (x < 10): format("%.3f" double(x))
+    else: format("%.1f" double(x))
+
+# The Debug tab, in r.
+defn ed-dbg-panel(ui st r):
+  paused =: ed-dbg-paused?(st)
+  stop =: ed-dbg-stop(st)
+  bw =: int(((r.2 - 16) / 5))
+  ui =: ui-button(ui "dbg-go" vector(r.0 r.1 bw 28) if(paused "Continue" "Pause") {"size" 13})
+  ui =:
+    reduce:
+      fn([u [i [id label _]]] ui-button(u id vector((r.0 + ((i + 1) * (bw + 4))) r.1 bw 28) label {"size" 13 "disabled" not(paused)}))
+      ui
+      map-indexed(vector DBG-STEPS)
+  y =: r.1 + 36
+  nb =: count(get(st "bps" []))
+  note =:
+    cond:
+      paused: str("Paused at " get(stop "file") ":" get(stop "line") if((get(stop "kind") == "return") str(" - returns " ed-clip(str(get(stop "value")) 40)) "") " (" (get(stop "index") + 1) " of " get(stop "count") if(get(stop "truncated") "+" "") ")")
+      ed-dbg-on?(st): str("Running - " nb " breakpoint" if((nb == 1) "" "s") ". It pauses after the tick that reaches one.")
+      else: "Click a line number to put a breakpoint there; the game, playing, pauses on it."
+  ui =: ui-label(ui text-wrap(note r.2 {"font" "outfit" "size" 13}) r.0 y {"color" if(paused "#ffd33d" "#7a8197") "size" 13})
+  y =: y + 40
+  ui =: ui-button(ui "dbg-clear" vector(r.0 y 110 26) "Clear all" {"size" 13 "disabled" zero?(nb)})
+  ui =: ui-button(ui "dbg-off" vector((r.0 + 116) y 110 26) "Debugger off" {"size" 13 "disabled" not(ed-dbg-on?(st))})
+  y =: y + 34
+  if paused:
+    then:
+      stack =: get(stop "stack" [])
+      sh =: min(150 (30 + (24 * count(stack))))
+      ui =: ui-label(ui "Call stack" r.0 y {"color" "#7a8197" "size" 12})
+      items =: vec(map-indexed(\(hash-map("id" _1 "label" ed-clip(str(get(_2 "name") "  " get(_2 "file") ":" get(_2 "line")) 48))) stack))
+      ui =: ui-list(ui "dbg-stack" vector(r.0 (y + 18) r.2 sh) items [])
+      y =: (y + 26) + sh
+      locals =: get(stop "locals" [])
+      vh =: if(get(st "dbg-value") 130 0)
+      lh =: max(60 (((r.1 + r.3) - (y + 18)) - vh))
+      ui =: ui-label(ui "Locals (click for the whole value)" r.0 y {"color" "#7a8197" "size" 12})
+      items =: mapv(\(hash-map("id" get(_ "name") "label" ed-clip(str(get(_ "name") " = " get(_ "value")) 60))) locals)
+      ui =: ui-list(ui "dbg-locals" vector(r.0 (y + 18) r.2 lh) items [])
+      ed-dbg-value: ui st vector(r.0 ((y + 22) + lh) r.2 (vh - 4))
+    else: ui
+
+# The whole value of a local asked for (its first 7 lines).
+defn ed-dbg-value(ui st r):
+  v =: get(st "dbg-value")
+  if v:
+    then:
+      t =: text-wrap(str(get(v "name") " = " pr-str(get(v "value"))) r.2 {"font" "mono" "size" 12})
+      lines =: take(7 clojure::string/split-lines(t))
+      ui =: ui-draw(ui hash-map("rect" r "color" "#161922"))
+      ui-label: ui clojure::string/join("\n" lines) (r.0 + 4) (r.1 + 4) {"font" "mono" "size" 12}
+    else: ui
+
+# The Profile tab, in r.
+defn ed-prof-panel(ui st r):
+  on =: boolean(get-in(st ["prof" "on"]))
+  ui =: ui-button(ui "prof-go" vector(r.0 r.1 90 28) if(on "Stop" "Start") {"size" 13})
+  ui =: ui-button(ui "prof-reset" vector((r.0 + 96) r.1 90 28) "Reset" {"size" 13})
+  k =: get(st "prof-sort" "self-ms")
+  ui =: ui-tabs(ui "prof-sort" vector(r.0 (r.1 + 36) r.2 26) ["self" "total" "calls"] first(keep-indexed(\(when((_2 == k) _1)) PROF-SORTS)) {"size" 12})
+  rows =: ed-prof-sorted(st)
+  note =:
+    cond:
+      ed-dbg-paused?(st): "paused in the debugger - Continue to count"
+      on: "counting while the game plays (ms since Start)"
+      empty?(rows): "Start, then play the game."
+      else: "stopped (ms while it counted)"
+  ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "#7a8197" "size" 12})
+  ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "#7a8197"})
+  items =: mapv(ed-prof-item take(200 rows))
+  =>: ui-list(ui "prof-rows" vector(r.0 (r.1 + 106) r.2 max(40 (r.3 - 106))) items [] {"font" "mono" "size" 12})
+
+# ---- commands (90-cmd.ys): debug and profile
+
+# A breakpoint from a command: "main.ys:12" or {"file" "line"}.
+defn ed-cmd-bp(b):
+  if map?(b):
+    then: hash-map("file" str(get(b "file" "main.ys")) "line" get(b "line"))
+    else:
+      m =: re-matches(/(.+):(\d+)/ str(b))
+      when m: hash-map("file" second(m) "line" parse-long(nth(m 2)))
+
+# Reply once the hosted game has answered what the command asked of it
+# (s.cmd-wait {"host" n "cmd" c "reply" m}): n counts the updates since.
+defn ed-cmd-host-wait(s c m fx):
+  vector: assoc(s "cmd-wait" hash-map("host" 0 "cmd" c "reply" m)) fx
+
+defn ed-cmd-host-step(s in):
+  w =: get(s "cmd-wait")
+  n =: get(w "host")
+  c =: get(w "cmd")
+  # Answers that come while it waits (each is in one input only).
+  w =: if(host-debug-value-of(in GAME) assoc(w "value" host-debug-value-of(in GAME)) w)
+  w =: if(host-profile-of(in GAME) assoc(w "rows" host-profile-of(in GAME)) w)
+  s =: if(n assoc(s "cmd-wait" w) s)
+  cond:
+    nil?(n): vector(s [])
+    host-error(in GAME): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c str("the game stopped - " host-error(in GAME)))))
+    ((n < 2) || host-busy?(in GAME)): vector(assoc-in(s ["cmd-wait" "host"] (n + 1)) [])
+    else:
+      st =: get-in(s ["tools" "code"] {})
+      d =: host-debug-of(in GAME)
+      v =: get(w "value")
+      rows =: get(w "rows")
+      lim =: get(c "limit" 30)
+      m =: merge(get(w "reply" {}) hash-map("debug" (d || {"on" false "paused" false}) "tick" host-tick(in GAME)))
+      m =: if(v assoc(m "value" get(v "value")) m)
+      m =: if(rows assoc(m "profile" vec(take(lim rows))) m)
+      st =: if(rows assoc-in(st ["prof" "rows"] ed-prof-add({} rows)) st)
+      s =: assoc-in(s ["tools" "code"] assoc(st "dbg" d))
+      =>: vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c m)))
+
+# x as a list: nil is empty, a list stays, anything else is one item.
+defn ed-cmd-list(x):
+  cond:
+    nil?(x): vector()
+    sequential?(x): x
+    else: vector(x)
+
+# {cmd: debug}: the debugger's state. break: [main.ys:12, ...] puts
+# breakpoints (unbreak takes them off, clear: true takes all off), run: n
+# plays n ticks (it stops at a breakpoint), step: over|into|out|back|continue
+# moves through the paused tick, value: name (path: [...]) gives a local's
+# whole value, off: true turns the debugger off. In that order.
+defn ed-cmd-debug(s c):
+  st =: get-in(s ["tools" "code"] {})
+  bps =: get(st "bps" [])
+  add =: map(ed-cmd-bp ed-cmd-list(get(c "break")))
+  del =: set(keep(ed-cmd-bp ed-cmd-list(get(c "unbreak"))))
+  bps2 =: if(get(c "clear") [] bps)
+  bps2 =: vec(sort-by(\(vector(get(_ "file") get(_ "line"))) distinct(concat(remove(del bps2) add))))
+  bad =: some(\(not(integer?(get(_ "line")))) bps2)
+  how =: get(c "step")
+  cond:
+    bad: ed-cmd-fail(s c "a breakpoint is file:line, as main.ys:12")
+    (how && not(some(\(_ == how) ["over" "into" "out" "back" "continue" "pause"]))): ed-cmd-fail(s c str("step is one of over, into, out, back, continue, pause - not " pr-str(how)))
+    else:
+      fx =:
+        concat:
+          if(((bps2 != bps) || not(ed-dbg-on?(st))) vector(ed-dbg-bps-fx(bps2)) [])
+          if(get(c "run") vector(host-step(GAME get(c "run"))) [])
+          if(how vector(host-debug-step(GAME how)) [])
+          if(get(c "value") vector(host-debug(GAME hash-map("value" hash-map("name" str(get(c "value")) "path" get(c "path" []))))) [])
+          if(get(c "off") vector(host-debug(GAME {"on" false})) [])
+      # The Code tool shows the Debug tab (for a shot).
+      st =: assoc(st "bps" if(get(c "off") [] bps2) "tab" 1)
+      =>: ed-cmd-host-wait(assoc-in(s ["tools" "code"] st) c hash-map("breakpoints" get(st "bps")) vec(fx))
+
+# {cmd: profile, ticks: 120}: play that many ticks with the profiler on and
+# reply its rows (profile: name, file, line, calls, total-ms, self-ms; most
+# self time first; limit: 30).
+defn ed-cmd-profile(s c):
+  n =: get(c "ticks" 60)
+  cond:
+    not(integer?(n) && pos?(n)): ed-cmd-fail(s c "profile needs ticks, a whole number above 0")
+    ed-dbg-paused?(get-in(s ["tools" "code"] {})): ed-cmd-fail(s c "the game is paused in the debugger, so it would not run - step continue or turn the debugger off first")
+    else: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME) host-profile(GAME false)))

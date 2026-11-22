@@ -88,7 +88,17 @@ impl Runner {
             return Ok(self.shot(cmd));
         }
         let mut input = json!({"cmd": cmd});
-        for _ in 0..MAX_UPDATES {
+        let started = Instant::now();
+        let mut updates = 0;
+        while updates < MAX_UPDATES {
+            // A command waiting for the hosted game (debug, profile): its
+            // answer comes from another process, so wait for it rather
+            // than spend the updates.
+            if updates > 0 && self.hosts.any_busy() && started.elapsed() < HOST_WAIT {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            updates += 1;
             let fx = self.step(input);
             self.error()?;
             if let Some(r) = fx.iter().find_map(|e| e.get("cmd-reply")) {

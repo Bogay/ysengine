@@ -98,7 +98,9 @@ defn ed-code-edits(s ui in lay):
   reload =: if(fs-ok?(in "code-save") ed-code-reload(s) [])
   f =: ed-code-find-edits(sv.0 ui in (s.mode == "play"))
   g0 =: ed-code-error-edits(f.0 ui)
-  g =: ed-ci-edits(g0.0 ui in)
+  g1 =: ed-ci-edits(g0.0 ui in)
+  d =: ed-dbg-edits(g1.0 ui in lay)
+  g =: vector(d.0 vec(concat(g1.1 d.1)))
   st =: dissoc(g.0 "focus-code")
   focus =: if(get(g.0 "focus-code") ed-code-text-id(st) f.1)
   s =: if(focus assoc(s "ed-focus" focus) s)
@@ -110,7 +112,19 @@ defn ed-code-panel(ui s r):
   st =: ed-tool-state(s)
   lay =: ed-lay(s)
   ui =: ui-panel(ui "code-panel" r "Code")
-  b =: ui-inset(ui-body(ui "code-panel") 8)
+  b0 =: ui-inset(ui-body(ui "code-panel") 8)
+  tab =: get(st "tab" 0)
+  ui =: ui-tabs(ui "code-tabs" vector(b0.0 b0.1 b0.2 28) DBG-TABS tab {"size" 13})
+  b =: vector(b0.0 (b0.1 + 36) b0.2 (b0.3 - 36))
+  ui =:
+    case tab:
+      1: ed-dbg-panel(ui st b)
+      2: ed-prof-panel(ui st b)
+      else: ed-code-files-panel(ui st b)
+  =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "#7a8197"}) ed-code-area(ui st lay.code))
+
+# The Files tab: the files, Save, the problems and the game's error.
+defn ed-code-files-panel(ui st b):
   files =: get(st "files" [])
   lh =: min(220 (34 + (24 * count(files))))
   ui =: ui-list(ui "code-files" [b.0 b.1 b.2 lh] files if(get(st "file") vector(get(st "file")) []))
@@ -122,8 +136,7 @@ defn ed-code-panel(ui s r):
   err =: get(st "err")
   ph =: if(err 150 max(120 min(260 ((b.1 + b.3) - (y + 84)))))
   ui =: ed-ci-problem-list(ui st b (y + 84) ph)
-  ui =: if(err ed-code-error(ui err b (y + 100 + ph)) ui)
-  =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "#7a8197"}) ed-code-area(ui st lay.code))
+  =>: if(err ed-code-error(ui err b (y + 100 + ph)) ui)
 
 # The game's error, with a button that goes to its file and line when the
 # error names them.
@@ -153,6 +166,7 @@ defn ed-code-area(ui st r):
       opts =: if(ed-ci-prelude?(st) assoc(CODE-OPTS "read-only" true) CODE-OPTS)
       ui =: ui-text-area(ui ed-code-text-id(st) ar get(st "text" "") opts)
       ui =: ed-ci-markers(ui st ar)
+      ui =: ed-dbg-markers(ui st ar)
       ui =: ed-ci-strip(ui st vector(ar.0 (ar.1 + ar.3) ar.2 ED-CI-STRIP) ed-ci-cursor(ui st))
       ed-ci-popup: ui st ar
     else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "#7a8197"})

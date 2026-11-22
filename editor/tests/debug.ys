@@ -1,0 +1,67 @@
+!ys-0
+# The Code tool's Debug and Profile tabs and the debug and profile commands
+# (src/57-debug.ys).
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn of-game(fx): filter(\(get(_ "game")) fx)
+
+paused =::
+  on: true
+  paused: true
+  breakpoints: [{file: main.ys, line: 12}]
+  stop: {file: main.ys, line: 12, func: update, kind: line, index: 0, count: 40, locals: [{name: s, value: '{}'}], stack: []}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+
+# Breakpoints: one click puts it, a second takes it off; they stay sorted.
+bps =: ed-dbg-toggle(ed-dbg-toggle([] "main.ys" 30) "main.ys" 12)
+bps-off =: ed-dbg-toggle(bps "main.ys" 30)
+
+# {cmd: debug}: the effects go to the game, the reply waits for its answer.
+dbg =: test-update(s2 {"cmd" {"cmd" "debug" "break" ["main.ys:12"] "run" 30}})
+w1 =: test-update(dbg.0 {"games" {"game" {"status" "ok" "tick" 30 "debug" paused}}})
+w2 =: test-update(w1.0 {"games" {"game" {"status" "ok" "tick" 30 "debug" paused}}})
+w3 =: test-update(w2.0 {"games" {"game" {"status" "ok" "tick" 30 "debug" paused}}})
+answer =: first(replies(w3.1))
+bad =: first(replies(test-effects(s2 {"cmd" {"cmd" "debug" "break" ["main.ys"]}})))
+bad-step =: first(replies(test-effects(s2 {"cmd" {"cmd" "debug" "step" "sideways"}})))
+
+# {cmd: profile}: on, play, take, off; the rows come back and fill the tab.
+rows =:: [{name: update, file: main.ys, line: 10, calls: 60, total-ms: 3.0, self-ms: 1.0}, {name: move, file: main.ys, line: 30, calls: 60, total-ms: 2.0, self-ms: 2.0}]
+prof =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60}})
+p1 =: test-update(prof.0 {"games" {"game" {"status" "ok" "tick" 60 "profile" rows}}})
+p2 =: test-update(p1.0 {"games" {"game" {"status" "ok" "tick" 60}}})
+p3 =: test-update(p2.0 {"games" {"game" {"status" "ok" "tick" 60}}})
+prof-answer =: first(replies(p3.1))
+st =: get-in(p3.0 ["tools" "code"])
+while-paused =: first(replies(test-effects(w3.0 {"cmd" {"cmd" "profile" "ticks" 60}})))
+summed =: ed-prof-add(ed-prof-add({} rows) rows)
+
+=>: check(
+  expect("breakpoints are sorted" bps [{"file" "main.ys" "line" 12} {"file" "main.ys" "line" 30}])
+  expect("a second click takes one off" bps-off [{"file" "main.ys" "line" 12}])
+  expect("debug sets the breakpoints, then plays" map(\(get(_ "game")) of-game(dbg.1)) ["debug" "step"])
+  expect("with the breakpoint" get(first(of-game(dbg.1)) "breakpoints") [{"file" "main.ys" "line" 12}])
+  expect("no reply before the game answers" concat(replies(dbg.1) replies(w1.1)) [])
+  expect("then the reply has the stop" get-in(answer ["debug" "stop" "line"]) 12)
+  expect("and the breakpoints" get(answer "breakpoints") [{"file" "main.ys" "line" 12}])
+  expect("and the tick" get(answer "tick") 30)
+  expect("the Debug tab shows" get-in(w3.0 ["tools" "code" "tab"]) 1)
+  expect("a breakpoint needs a line" get(bad "ok") false)
+  expect("an unknown step is refused" get(bad-step "ok") false)
+  expect("profile turns it on, plays, takes, turns it off"
+    map(\(vector(get(_ "game") get(_ "on") get(_ "ticks") get(_ "take"))) of-game(prof.1))
+    [["profile" true nil nil] ["step" nil 60 nil] ["profile" nil nil true] ["profile" false nil nil]])
+  expect("its reply has the rows" map(\(get(_ "name")) get(prof-answer "profile")) ["update" "move"])
+  expect("the Profile tab shows them, most self time first" map(\(get(_ "name")) ed-prof-sorted(assoc(st "tab" 2))) ["move" "update"])
+  expect("no profile while paused" get(while-paused "ok") false)
+  expect("rows taken twice add up" map(\(get(_ "calls")) ed-prof-sorted({"prof" {"rows" summed}})) [120 120])
+  )
