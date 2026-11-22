@@ -1141,7 +1141,7 @@ export class Game {
     if (secret && secrets) secrets.keep(me, secret);
     return {
       client, lock: new net.Lockstep(me, start.players ?? 2, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL),
-      gone: null, stalledAt: null, room, check: new net.DesyncCheck(), desync: null, start,
+      gone: null, stalledAt: null, room, check: new net.DesyncCheck(), hashes: new net.HashBatch(), desync: null, start,
       // To come back after a drop: the room, our seat's secret, and our
       // recent inputs (to send again whatever the old connection lost).
       url, title: this.config.title ?? 'GAY Engine', secret, secrets, sent: [],
@@ -1255,8 +1255,10 @@ export class Game {
     for (const m of n.client.drain()) {
       if (m.type === 'input' && m.input) n.lock.receive(m.player, m.tick, m.input);
       else if (m.type === 'hash') {
-        const d = n.check.theirs(m.player, m.tick, m.hash);
-        if (d) await this.desyncFound(d);
+        for (const [t, h] of net.hashesIn(m)) {
+          const d = n.check.theirs(m.player, t, h);
+          if (d) await this.desyncFound(d);
+        }
       } else if (m.type === 'state') await this.theirState(m.player, m.tick, m.state);
       else if (m.type === 'away') {
         this.log(`player ${m.player + 1} dropped out; the relay holds their seat for ${m.seconds} s`);
@@ -1326,8 +1328,8 @@ export class Game {
         if (n.leaving) await this.backToLobby();
       });
     }
-    // Every HASH_EVERY ticks, compare state hashes with the others
-    // (unless that tick took the game back to the lobby).
+    // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
+    // with the others (unless that tick took the game back to the lobby).
     if (this.net !== n) return true;
     const t = n.lock.next;
     // While the log replays, only the ticks the others still remember.
@@ -1336,7 +1338,10 @@ export class Game {
     if (net.DesyncCheck.dueEvery(t, every) && !n.desync && !this.error && recent) {
       const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
       if (typeof r.data === 'number') {
-        if (!n.reconnect) n.client.send({ type: 'hash', tick: t, hash: r.data });
+        // On ysc every tick is hashed, sent HASH_BATCH at a time.
+        for (const msg of n.hashes.push(t, r.data, every, every === 1 ? net.HASH_BATCH : 1)) {
+          if (!n.reconnect) n.client.send(msg);
+        }
         const d = n.check.mine(t, r.data);
         if (d) await this.desyncFound(d);
       } else if (r.error && !n.hashFailed) {
@@ -1362,6 +1367,9 @@ export class Game {
     this.desync = { ...d, me: n.lock.me, mine: mine, theirs: null };
     console.warn(`[net] ${net.desyncText(d)}: hash ${d.mine} here, ${d.theirs} there. ` +
       'This machine\'s state is game.desync.mine; the other player\'s arrives as game.desync.theirs.');
+    // Our hashes still waiting go first, so the others find it too.
+    const waiting = n.hashes.flush();
+    if (waiting && !n.reconnect) n.client.send(waiting);
     const msg = { type: 'state', tick: d.tick, state: mine };
     if (net.encode(msg).length <= net.MAX_STATE_BYTES) n.client.send(msg);
     else console.warn('[net] the state is too big to send to the other players');

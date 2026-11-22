@@ -211,6 +211,8 @@ struct NetPlay {
     stalled: Option<Instant>,
     /// State hashes, ours and the others', compared as they meet.
     check: net::DesyncCheck,
+    /// Our state hashes waiting to go out together.
+    hashes: net::HashBatch,
     /// What to say once the check found a mismatch.
     desync: Option<String>,
     /// The room, when the game came here from the lobby (it goes back
@@ -264,6 +266,7 @@ impl NetPlay {
             gone: None,
             stalled: None,
             check: net::DesyncCheck::default(),
+            hashes: net::HashBatch::default(),
             desync: None,
             room,
             gone_at: None,
@@ -385,6 +388,11 @@ fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
         Err(e) => eprintln!("[net] could not save {file}: {e}"),
     }
     np.desync = Some(format!("{d}; states saved as desync-tick{}-player*.json", d.tick));
+    // Our hashes still waiting go first, so the others find it too.
+    if let Some(msg) = np.hashes.flush()
+        && np.reconnect.is_none() {
+        np.client.send(msg);
+    }
     let msg = json!({"type": "state", "tick": d.tick, "state": state});
     if net::encode(&msg).len() <= net::MAX_STATE_BYTES {
         np.client.send(msg);
@@ -839,10 +847,11 @@ impl App {
                             }
                         }
                         Some("hash") => {
-                            let t = m.get("tick").and_then(Value::as_u64);
-                            if let (Some(p), Some(t), Some(h)) = (player, t, m.get("hash").and_then(Value::as_i64))
-                                && let Some(d) = np.check.theirs(p, t, h) {
-                                desync_found(np, &self.game, d);
+                            for (t, h) in net::hashes_in(&m) {
+                                if let Some(p) = player
+                                    && let Some(d) = np.check.theirs(p, t, h) {
+                                    desync_found(np, &self.game, d);
+                                }
                             }
                         }
                         Some("state") => {
@@ -965,8 +974,8 @@ impl App {
                 self.tick_once(inp);
                 self.quiet = false;
             }
-            // Every HASH_EVERY ticks, compare state hashes with the others
-            // (unless that tick took the game back to the lobby). While the
+            // Every HASH_EVERY ticks (every tick on ysc), compare state hashes
+            // with the others (unless that tick took the game back to the lobby). While the
             // log replays, only the ticks the others still remember.
             let Some(np) = self.net.as_mut() else { return };
             let t = np.lock.next;
@@ -974,8 +983,12 @@ impl App {
             let every = if self.game.runtime() == ys::Runtime::Ysc { 1 } else { net::HASH_EVERY };
             if net::DesyncCheck::due_every(t, every) && np.desync.is_none() && recent
                 && let Some(h) = self.game.state_hash(t, net::DesyncCheck::forget(t)) {
-                if np.reconnect.is_none() {
-                    np.client.send(json!({"type": "hash", "tick": t, "hash": h}));
+                // On ysc every tick is hashed, sent HASH_BATCH at a time.
+                let batch = if every == 1 { net::HASH_BATCH } else { 1 };
+                for msg in np.hashes.push(t, h, every, batch) {
+                    if np.reconnect.is_none() {
+                        np.client.send(msg);
+                    }
                 }
                 if let Some(d) = np.check.mine(t, h) {
                     desync_found(np, &self.game, d);

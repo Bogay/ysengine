@@ -127,8 +127,11 @@ everywhere. The prelude's own helpers already do.
 
 ### Desync check
 
-Once a second (every 60 network ticks) each machine hashes its state and
-sends the hash to the others. If the hashes ever differ, the game has broken
+Each machine hashes its state and sends the hash to the others: on ysc (the
+default) after every network tick, sent ten at a time in one message (so the
+relay carries one hash message for every ten inputs, and a desync is found
+within a sixth of a second, pinned to the tick it happened on); on libys once
+a second (every 60 network ticks). If the hashes ever differ, the game has broken
 one of the rules above, and every machine says so over the game: "out of sync
 with player 2 since tick 600 or earlier". The game keeps running, but the
 machines are no longer playing the same game.
@@ -264,9 +267,11 @@ type: input            # my input for a tick
 tick: 120
 input: {keys: {up: true}, pressed: {}, ...}
 ---
-type: hash             # the hash of my state after network tick 120
-tick: 120              # (every 60 ticks), for the desync check
+type: hash             # the hash of my state after network tick 120,
+tick: 120              #   for the desync check (every 60 ticks on libys)
 hash: 2113240371
+every: 1               # on ysc: every tick is hashed, ten go together, and
+earlier: [...]         #   these are ticks 111 to 119 (oldest first)
 ---
 type: state            # my state at tick 120, sent once if the hashes differ
 tick: 120

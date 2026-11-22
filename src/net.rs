@@ -28,6 +28,8 @@
 //! type: hash           # the hash of my state after network tick 120
 //! tick: 120            # (every HASH_EVERY ticks), for the desync check
 //! hash: 2113240371
+//! every: 1             # on ysc, every tick is hashed and HASH_BATCH
+//! earlier: [...]       # hashes go together: these are ticks 111 to 119
 //! ---
 //! type: state          # my state after tick 120, sent once when the
 //! tick: 120            # hashes disagree, so each side can show the other's
@@ -299,6 +301,76 @@ impl DesyncCheck {
         self.found = Some(Desync { tick, player, mine, theirs });
         self.found.clone()
     }
+}
+
+/// On ysc the state is hashed after every network tick, but the hashes go
+/// out this many at a time, in one `hash` message: a message per tick would
+/// double what the relay carries (the inputs are one per tick already). A
+/// desync is still pinned to its tick, and found at most this many ticks
+/// later (a sixth of a second at 60 ticks/s).
+pub const HASH_BATCH: usize = 10;
+
+/// Our hashes waiting to go out together. The message is a plain `hash` for
+/// the newest tick, so clients from before batches still compare that one;
+/// `earlier` holds the ones before it, oldest first, `every` ticks apart:
+///
+/// ```yaml
+/// type: hash
+/// tick: 120
+/// hash: 2113240371
+/// every: 1
+/// earlier: [-81630917, 1180934411, ...]   # ticks 111 to 119
+/// ```
+#[derive(Default)]
+pub struct HashBatch {
+    pending: Vec<(u64, i64)>,
+    every: u64,
+}
+
+impl HashBatch {
+    /// Our hash for `tick`, hashed every `every` ticks and sent `batch` at a
+    /// time. Returns the messages to send now: the batch once it is full,
+    /// and the one before when `tick` does not follow on from it.
+    pub fn push(&mut self, tick: u64, hash: i64, every: u64, batch: usize) -> Vec<Value> {
+        let mut out = vec![];
+        let follows = self.pending.last().is_none_or(|&(t, _)| t + every == tick && every == self.every);
+        if !follows {
+            out.extend(self.flush());
+        }
+        self.every = every;
+        self.pending.push((tick, hash));
+        if self.pending.len() >= batch.max(1) {
+            out.extend(self.flush());
+        }
+        out
+    }
+
+    /// The message for the hashes still waiting, if any.
+    pub fn flush(&mut self) -> Option<Value> {
+        let (&(tick, hash), earlier) = self.pending.split_last()?;
+        let mut msg = json!({"type": "hash", "tick": tick, "hash": hash});
+        if !earlier.is_empty() {
+            msg["every"] = json!(self.every);
+            msg["earlier"] = json!(earlier.iter().map(|&(_, h)| h).collect::<Vec<_>>());
+        }
+        self.pending.clear();
+        Some(msg)
+    }
+}
+
+/// The (tick, hash) pairs in a `hash` message, oldest first: the newest one
+/// and, from a batch, the `earlier` ones.
+pub fn hashes_in(m: &Value) -> Vec<(u64, i64)> {
+    let (Some(tick), Some(hash)) = (m.get("tick").and_then(Value::as_u64), m.get("hash").and_then(Value::as_i64)) else {
+        return vec![];
+    };
+    let earlier: Vec<i64> = m.get("earlier").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect());
+    let every = m.get("every").and_then(Value::as_u64).unwrap_or(0);
+    if every == 0 || earlier.len() as u64 * every > tick {
+        return vec![(tick, hash)];
+    }
+    let n = earlier.len() as u64;
+    earlier.into_iter().enumerate().map(|(i, h)| (tick - (n - i as u64) * every, h)).chain([(tick, hash)]).collect()
 }
 
 /// Where two states differ, as paths like `ball.x: 1.5 vs 1.5000000000000002`,
@@ -1657,6 +1729,43 @@ mod tests {
             Some(Desync { tick: 51, player: 1, mine: 510, theirs: 999 }),
             "tick 51 still retained within 600-tick window"
         );
+    }
+
+    /// On ysc, hashes go out HASH_BATCH at a time, and every one of them
+    /// arrives with its own tick, so a desync is still pinned to its tick.
+    #[test]
+    fn hashes_go_out_in_batches() {
+        let mut b = HashBatch::default();
+        let mut sent = vec![];
+        for t in 1..=25 {
+            sent.extend(b.push(t, t as i64 * 3, 1, HASH_BATCH));
+        }
+        assert_eq!(sent.len(), 2, "25 ticks are two full batches so far");
+        assert_eq!(sent[0]["tick"], json!(10));
+        assert_eq!(sent[0]["hash"], json!(30), "the newest is a plain hash, for older clients");
+        assert_eq!(sent[0]["earlier"].as_array().unwrap().len(), HASH_BATCH - 1);
+        let got: Vec<(u64, i64)> = sent.iter().flat_map(hashes_in).collect();
+        assert_eq!(got, (1..=20).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
+        // A gap sends what was waiting first, so ticks never shift.
+        let gap = b.push(30, 90, 1, HASH_BATCH);
+        assert_eq!(gap.len(), 1);
+        assert_eq!(hashes_in(&gap[0]), (21..=25).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
+        let last = b.flush().unwrap();
+        assert_eq!(last, json!({"type": "hash", "tick": 30, "hash": 90}), "a lone hash is the old message");
+        assert_eq!(b.flush(), None);
+        // libys: every 60 ticks, one at a time, as before.
+        assert_eq!(b.push(60, 1, HASH_EVERY, 1), vec![json!({"type": "hash", "tick": 60, "hash": 1})]);
+        // Batches from players compare like single hashes.
+        let mut c = DesyncCheck::default();
+        for t in 1..=10 {
+            c.mine(t, t as i64);
+        }
+        let theirs = json!({"type": "hash", "tick": 10, "hash": 10, "every": 1, "earlier": [1, 2, 3, 4, 5, 6, 77, 8, 9]});
+        let found: Vec<Desync> = hashes_in(&theirs).into_iter().filter_map(|(t, h)| c.theirs(1, t, h)).collect();
+        assert_eq!(found, vec![Desync { tick: 7, player: 1, mine: 7, theirs: 77 }]);
+        // Nonsense batches fall back to the newest hash alone.
+        assert_eq!(hashes_in(&json!({"tick": 2, "hash": 5, "every": 1, "earlier": [1, 2, 3]})), vec![(2, 5)]);
+        assert_eq!(hashes_in(&json!({"tick": 2})), vec![]);
     }
 
     #[test]
