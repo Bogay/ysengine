@@ -148,7 +148,7 @@ impl Runner {
             eprintln!("{p}");
         }
         gpu.time = self.game.time();
-        let img = gpu.render_to_image(self.size, self.game.config.background, &self.game.view, self.game.error.as_deref())?;
+        let img = gpu.render_to_image(self.size, self.game.config.background, self.game.view.nodes(), self.game.error.as_deref())?;
         if let Some(dir) = std::path::Path::new(&out).parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         }

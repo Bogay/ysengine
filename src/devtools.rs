@@ -143,7 +143,12 @@ impl Devtools {
     /// Draw commands for the overlay and pause bar, in logical pixels.
     /// `scale` is physical pixels per logical pixel, and `ui` the size of
     /// one font pixel in physical pixels.
-    pub fn hud(&mut self, state: Option<&Value>, tick: u64, view: &[Value], logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
+    pub fn hud<'v, N: crate::node::Node<'v>>(
+        &mut self,
+        state: Option<&Value>,
+        tick: u64,
+        view: impl IntoIterator<Item = N>,
+        logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
         let mut out = Vec::new();
         if !self.overlay && !self.paused {
             return out;
@@ -217,9 +222,9 @@ impl Devtools {
 }
 
 /// Draw commands in a view, counting the ones inside groups.
-pub fn count_commands(view: &[Value]) -> usize {
-    view.iter()
-        .map(|c| match c.get("group").and_then(Value::as_array) {
+pub fn count_commands<'v, N: crate::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> usize {
+    view.into_iter()
+        .map(|c| match c.get("group").and_then(N::items) {
             Some(g) => 1 + count_commands(g),
             None => 1,
         })
