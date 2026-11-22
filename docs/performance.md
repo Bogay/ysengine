@@ -293,7 +293,9 @@ states 4 to 25 times too small. ysc's vectors and big maps are imbl trees that
 allocate whole chunks (a vector chunk is 64 values, about 4 KB, even for `[x y]`),
 and the estimate counted only the items. It now counts chunks and nodes, each
 shared one once (`crates/ysc/tests/retained.rs` checks it against the allocator
-to within 1.6x), and trims in one walk. Driving the editor on `maze` with clicks
+to within 1.6x). Time travel measures each kept state as what it adds on top of
+the one before it (#202), and that growth estimate is checked against the
+allocator the same way. Driving the editor on `maze` with clicks
 and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
 instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
