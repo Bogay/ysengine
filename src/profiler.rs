@@ -23,19 +23,36 @@ pub struct Row {
 /// mapped by `place` (None: the engine's own code). Rows that land on the
 /// same function and place add up; most self time first.
 pub fn rows(json: &Value, place: impl Fn(&str, u32) -> Option<(String, u32)>) -> Vec<Row> {
-    let mut out: Vec<Row> = Vec::new();
-    let mut index: HashMap<(String, String, u32), usize> = HashMap::new();
-    for r in json.as_array().into_iter().flatten() {
-        let name = r["name"].as_str().unwrap_or("?").to_string();
+    merge(json.as_array().into_iter().flatten().map(|r| {
         let line = r["line"].as_u64().unwrap_or(0) as u32;
         let (file, line) = place(r["file"].as_str().unwrap_or(""), line).unwrap_or_else(|| ("engine".into(), 0));
-        let i = *index.entry((name.clone(), file.clone(), line)).or_insert_with(|| {
-            out.push(Row { name, file, line, calls: 0, total_ms: 0.0, self_ms: 0.0 });
-            out.len() - 1
-        });
-        out[i].calls += r["calls"].as_u64().unwrap_or(0);
-        out[i].total_ms += r["total-ms"].as_f64().unwrap_or(0.0);
-        out[i].self_ms += r["self-ms"].as_f64().unwrap_or(0.0);
+        Row {
+            name: r["name"].as_str().unwrap_or("?").to_string(),
+            file,
+            line,
+            calls: r["calls"].as_u64().unwrap_or(0),
+            total_ms: r["total-ms"].as_f64().unwrap_or(0.0),
+            self_ms: r["self-ms"].as_f64().unwrap_or(0.0),
+        }
+    }))
+}
+
+/// Add up the rows of the same function and place; most self time first.
+pub fn merge(rows: impl IntoIterator<Item = Row>) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    let mut index: HashMap<(String, String, u32), usize> = HashMap::new();
+    for r in rows {
+        match index.get(&(r.name.clone(), r.file.clone(), r.line)) {
+            Some(&i) => {
+                out[i].calls += r.calls;
+                out[i].total_ms += r.total_ms;
+                out[i].self_ms += r.self_ms;
+            }
+            None => {
+                index.insert((r.name.clone(), r.file.clone(), r.line), out.len());
+                out.push(r);
+            }
+        }
     }
     out.sort_by(|a, b| b.self_ms.total_cmp(&a.self_ms).then_with(|| a.name.cmp(&b.name)));
     out
@@ -64,9 +81,8 @@ pub fn table(rows: &[Row], ticks: u64, limit: usize) -> String {
     let mut out = String::new();
     let unit = if ticks > 0 { " per tick" } else { "" };
     out.push_str(&format!(
-        "profile: {ticks} ticks, {:.2} ms in YS functions{}\n",
-        all_self / per,
-        if ticks > 0 { " per tick" } else { "" }
+        "profile: {ticks} ticks, {:.2} ms in YS functions{unit}\n",
+        all_self / per
     ));
     out.push_str(&format!(
         "{:>9} {:>9} {:>6} {:>9}  {:<28} {}\n",

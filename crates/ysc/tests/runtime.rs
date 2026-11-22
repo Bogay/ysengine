@@ -494,7 +494,6 @@ fn eval_and_macros_cannot_bypass_sandbox() {
     assert_eq!(rt.load("(resolve 'sh)").unwrap(), Value::Nil);
 }
 
-
 #[test]
 fn profiler_counts_calls_and_time() {
     let mut rt = Runtime::new();

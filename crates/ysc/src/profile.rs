@@ -2,7 +2,7 @@
 //!
 //! Off by default. A runtime turns it on with [`crate::Runtime::profile`];
 //! while it is off, a call pays one thread-local flag check (see
-//! `eval::hooks_on`). It times YS functions (closures: everything `defn`
+//! `eval::hook_enter`). It times YS functions (closures: everything `defn`
 //! and `fn` make, in the game and in the prelude). Time spent in a native
 //! (`map`, `assoc-in`, `+` ...) counts as self time of the YS function that
 //! called it.
