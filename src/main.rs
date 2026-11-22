@@ -38,6 +38,8 @@ mod input;
 mod mesh;
 mod net;
 mod node;
+#[cfg(test)]
+mod packed;
 mod relay;
 mod wt;
 mod physics;

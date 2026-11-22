@@ -330,8 +330,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Every Node method on a ysc value answers as on its JSON.
-    fn same<'a>(y: YscNode<'a>, j: &'a Value) {
+    /// Every Node method on `y` answers as on its JSON.
+    pub fn same<'a, N: Node<'a> + std::fmt::Debug>(y: N, j: &'a Value) {
         assert_eq!(y.to_json(), *j);
         assert_eq!(y.as_str(), Node::as_str(j), "{j}");
         assert_eq!(y.as_f64(), Node::as_f64(j), "{j}");
@@ -363,18 +363,45 @@ mod tests {
     fn ysc_nodes_read_as_their_json() {
         let ys = crate::ysc_backend::Ysc::new();
         let src = "!ys-0\n=>: !clj |\n  [{\"rect\" [1 2.5 3 4] \"color\" :red \"fill\" false} \
-                   {:text \"hi\" :size 2 'x -1} (list 1 2 nil) #{7} -5 \
+                   {:text \"héllo ✓\" :size 2 'x -1} (list 1 2 nil) #{7} -5 \
                    {\"a\" 1 \"b\" 2 \"c\" 3 \"d\" 4 \"e\" 5 \"f\" 6 \"g\" 7 \"h\" 8 \"i\" 9 \"j\" 10} \
                    {1 \"one\"} (atom 1) [] {}]\n";
         let v = ys.eval_value(src).unwrap();
         let j = ysc_to_json(&v);
         same(YscNode(&v), &j);
+        // The browser's packed view (src/packed.rs) reads the same.
+        let mut bytes = Vec::new();
+        ysc_host::pack::pack(&v, &mut bytes);
+        same(crate::packed::Packed::new(&bytes), &j);
+        let cmds: Vec<Value> = crate::packed::commands(&bytes).map(Node::to_json).collect();
+        assert_eq!(cmds, *j.as_array().unwrap());
         let view = View::Ysc(v.clone());
         assert_eq!(view.to_json(), j.as_array().unwrap().clone());
         assert_eq!(view.len(), 10);
-        for f in [f64::NAN, f64::INFINITY, 1.5] {
-            let v = YscValue::Float(f);
+        for v in [YscValue::Float(f64::NAN), YscValue::Float(f64::INFINITY), YscValue::Float(1.5), YscValue::Nil, YscValue::str("x")] {
             same(YscNode(&v), &ysc_to_json(&v));
+            let mut bytes = Vec::new();
+            ysc_host::pack::pack(&v, &mut bytes);
+            same(crate::packed::Packed::new(&bytes), &ysc_to_json(&v));
+            let cmds: Vec<Value> = crate::packed::commands(&bytes).map(Node::to_json).collect();
+            assert_eq!(cmds, View::Ysc(v.clone()).to_json());
+        }
+        // web/packed.test.mjs unpacks the same bytes in JS
+        // (GAY_ENGINE_WRITE_TESTDATA=1 rewrites them).
+        let dir = std::path::Path::new("src/testdata/packed");
+        if std::env::var_os("GAY_ENGINE_WRITE_TESTDATA").is_some() {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("view.bin"), &bytes).unwrap();
+            std::fs::write(dir.join("view.json"), serde_json::to_string_pretty(&j).unwrap() + "\n").unwrap();
+        }
+        assert_eq!(std::fs::read(dir.join("view.bin")).unwrap(), bytes);
+        let want: Value = serde_json::from_slice(&std::fs::read(dir.join("view.json")).unwrap()).unwrap();
+        assert_eq!(want, j);
+        // Cut short, it reads as null rather than panicking.
+        let mut bytes = Vec::new();
+        ysc_host::pack::pack(&v, &mut bytes);
+        for n in 0..bytes.len() {
+            let _ = crate::packed::Packed::new(&bytes[..n]).to_json();
         }
         assert_eq!(View::Ysc(YscValue::Nil).len(), 0);
         assert_eq!(View::Ysc(YscValue::Int(1)).to_json(), vec![json!(1)]);

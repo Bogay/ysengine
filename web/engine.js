@@ -13,6 +13,7 @@ import { MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { codeRequest } from './ysc.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
+import { unpackView } from './packed.js';
 
 // Version numbers, as in src/version.rs (a Rust test keeps them the same):
 // the engine's, and the newest format of scene/prefab files it reads.
@@ -654,7 +655,12 @@ export class Game {
   /** Call a driver function (see src/driver.ys) and take the view and fx. */
   async step(fn, args, what) {
     const t0 = performance.now();
-    const r = await this.ys.call(fn, ...args);
+    // On ysc with the wgpu renderer the view comes packed, and the renderer
+    // reads the bytes as they are. Canvas 2D and hosted games' viewports
+    // read the view in JS, where the browser's own JSON.parse is quicker
+    // than unpacking it (web/packed.js).
+    const packed = this.ys.callView && this.renderer && !this.hosts.used;
+    const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
     await this.applyPhysics();
@@ -674,6 +680,24 @@ export class Game {
     for (const p of this.physics.apply(JSON.stringify(fx))) this.log(p);
   }
 
+  /** The view's draw commands. On ysc the view arrives packed
+   *  (`viewBytes`) and becomes JS values only when something reads it here
+   *  (Canvas 2D, viewports, hosted games); the wgpu renderer reads the bytes. */
+  get view() {
+    this._view ??= unpackView(this.packed);
+    return this._view;
+  }
+
+  set view(v) {
+    this._view = v;
+    this.packed = null;
+  }
+
+  set viewBytes(bytes) {
+    this.packed = bytes;
+    this._view = undefined;
+  }
+
   /** Take the {view, fx} a driver step returned. */
   take(r, what) {
     if (r.error) {
@@ -684,7 +708,11 @@ export class Game {
     }
     const d = r.data || {};
     this.hasState = true;
-    this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
+    if (r.viewBytes) {
+      this.viewBytes = r.viewBytes;
+    } else {
+      this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
+    }
     for (const fx of d.fx || []) {
       if (typeof fx.physics === 'string') this.physicsFx.push(fx);
       // Picks from update are answered in the next input (as on the desktop,
@@ -934,7 +962,9 @@ export class Game {
       const { width, height } = this.logical();
       if (this.hosts.used) this.hosts.syncRenderer(this.renderer);
       try {
-        input.picks = JSON.parse(this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
+        input.picks = JSON.parse(this.packed
+          ? this.renderer.pickPacked(this.packed, width, height, JSON.stringify(picks))
+          : this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
         return;
       } catch (e) {
         this.log(`pick: ${e.message ?? e}`);
@@ -1723,8 +1753,11 @@ export class Game {
     try {
       const { width: lw, height: lh } = this.logical();
       if (this.hosts.used) this.hosts.syncRenderer(renderer);
-      problems = renderer.render(JSON.stringify(this.view), lw, lh, canvas.width, canvas.height,
-        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? this.netProblem() ?? undefined);
+      const args = [lw, lh, canvas.width, canvas.height,
+        JSON.stringify(this.config.background ?? null), this.time(), this.error ?? this.netProblem() ?? undefined];
+      problems = this.packed
+        ? renderer.renderPacked(this.packed, ...args)
+        : renderer.render(JSON.stringify(this.view), ...args);
     } catch (e) {
       problems = [String(e?.message ?? e)];
     }

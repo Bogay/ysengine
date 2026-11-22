@@ -153,8 +153,17 @@ process, so none of the costs above apply in the same way:
   --ignored --nocapture` prints these). `boundary/*` now call the driver as the engine
   does (input as a ysc value, the view kept as one): `boundary/view-1000` went from
   about 1.4 ms to 0.95 ms. `games_draw_the_same_from_ysc_values_as_from_json` checks
-  that every game draws the same triangles both ways. The browser still gets the view
-  as JSON.
+  that every game draws the same triangles both ways.
+- **No JSON for the view in the browser either.** web/ysc and the wgpu renderer
+  (web/render) are two wasm modules, and the view used to cross four times: JSON text
+  out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now
+  `callView` hands it over as packed bytes (src/packed.rs, written by
+  crates/ysc-host/src/pack.rs) that the renderer reads in place through the same
+  `Node` trait. With the swarm probe (1000 entities, a `{rect color}` map each,
+  headless Chromium on WebGL2, median ms) a step went from 3.1-3.3 to 2.0-2.1 and a
+  draw from 1.5-1.6 to 1.4-1.5. Canvas 2D and editors that show hosted games still
+  take JSON, since they read the view in JS, where `JSON.parse` beats unpacking it
+  (web/packed.js does that when something asks for `game.view`).
 - **The allocator.** ysc makes and frees many small values per tick, and glibc's malloc
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
@@ -172,9 +181,9 @@ probe; ysc: this change, median of 5 runs):
 | `pong/tick` | 6.4 | 0.07 |
 | `maze/tick` | 6.7 | 0.78 |
 
-The compiler design's follow-ups F2 (input without serde_json in between) and F3
-(in-place edits for ticks that rewrite a whole entity list) are done; F1 (no JSON for
-the view) is done on the desktop, and the browser is next.
+The compiler design's follow-ups F1 (no JSON for the view), F2 (input without
+serde_json in between) and F3 (in-place edits for ticks that rewrite a whole entity
+list) are done.
 
 ## Which functions take the time: `--profile`
 

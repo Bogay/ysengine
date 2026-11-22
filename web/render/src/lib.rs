@@ -16,6 +16,8 @@ mod fonts;
 mod mesh;
 #[path = "../../../src/node.rs"]
 mod node;
+#[path = "../../../src/packed.rs"]
+mod packed;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
@@ -216,6 +218,16 @@ impl Renderer {
         self.gpu.pick(&view, (width.max(1), height.max(1)), &picks).to_string()
     }
 
+    /// `pick` for a packed view (src/packed.rs), as web/ysc hands it over.
+    #[wasm_bindgen(js_name = pickPacked)]
+    pub fn pick_packed(&mut self, view: &[u8], width: u32, height: u32, picks: &str) -> String {
+        let picks: Vec<Value> = match serde_json::from_str(picks) {
+            Ok(Value::Array(a)) => a,
+            _ => Vec::new(),
+        };
+        self.gpu.pick(packed::commands(view), (width.max(1), height.max(1)), &picks).to_string()
+    }
+
     /// Show hosted game `id` in `viewport` commands (src/host.rs): `json`
     /// is `{"view" [...], "size" [w h], "scale" s, "background" c, "error"
     /// e}`, or null to forget the game. Its assets are asked for by
@@ -273,6 +285,41 @@ impl Renderer {
             Ok(v) => vec![v],
             Err(e) => return Err(JsValue::from_str(&format!("view: {e}"))),
         };
+        self.draw(&view, width, height, target_width, target_height, background, time, overlay)
+    }
+
+    /// `render` for a packed view (src/packed.rs), as web/ysc hands it over:
+    /// the commands are read in place, with no JSON on the way.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = renderPacked)]
+    pub fn render_packed(
+        &mut self,
+        view: &[u8],
+        width: u32,
+        height: u32,
+        target_width: u32,
+        target_height: u32,
+        background: &str,
+        time: f32,
+        overlay: Option<String>,
+    ) -> Result<Vec<String>, JsValue> {
+        self.draw(packed::commands(view), width, height, target_width, target_height, background, time, overlay)
+    }
+}
+
+impl Renderer {
+    #[allow(clippy::too_many_arguments)]
+    fn draw<'v, N: node::Node<'v>>(
+        &mut self,
+        view: impl IntoIterator<Item = N>,
+        width: u32,
+        height: u32,
+        target_width: u32,
+        target_height: u32,
+        background: &str,
+        time: f32,
+        overlay: Option<String>,
+    ) -> Result<Vec<String>, JsValue> {
         let bg = serde_json::from_str::<Value>(background)
             .ok()
             .and_then(|v| draw::parse_color(&v))
@@ -296,7 +343,7 @@ impl Renderer {
             ..Default::default()
         });
         self.gpu.time = time;
-        let mut problems = self.gpu.render(&target, (tw, th), (w, h), bg, &view, overlay.as_deref());
+        let mut problems = self.gpu.render(&target, (tw, th), (w, h), bg, view, overlay.as_deref());
         self.gpu.queue.present(frame);
         // Not problems yet: the page is fetching those files and draws again.
         let files = self.files.0.borrow();
