@@ -105,11 +105,14 @@ struct Live {
     last_stop: Option<usize>,
 }
 
+/// `Watch` with file ids: (file count, breakpoints, user ranges).
+type Resolved = (usize, HashSet<(u32, u32)>, Vec<(u32, u32, u32)>);
+
 #[derive(Default)]
 pub struct Debugger {
     watch: Watch,
     /// `watch` with file ids, for the file count it was worked out for.
-    resolved: Option<(usize, HashSet<(u32, u32)>, Vec<(u32, u32, u32)>)>,
+    resolved: Option<Resolved>,
     stack: Vec<Live>,
     /// The last position seen outside any function.
     top_last: (u32, u32, u32),

@@ -198,8 +198,11 @@ pub struct Env {
     pub debug: RefCell<Option<crate::debug::Debugger>>,
     /// The locals in scope at each call position (name, frame slot),
     /// innermost last, for the debugger.
-    pub pos_locals: RefCell<HashMap<u32, Rc<[(Rc<str>, u32)]>>>,
+    pub pos_locals: RefCell<HashMap<u32, PosLocals>>,
 }
+
+/// The locals in scope at a call position: (name, frame slot), innermost last.
+pub type PosLocals = Rc<[(Rc<str>, u32)]>;
 
 /// A call position's key in `Env::position_ids`: file, line, column and function.
 pub type PosKey = (u32, u32, u32, Rc<str>);
@@ -1310,7 +1313,7 @@ pub struct Compiler {
     pub err_pos: Option<Pos>,
     /// The locals list `call_pos` noted last, shared by the next call
     /// position with the same locals in scope.
-    last_locals: RefCell<Option<Rc<[(Rc<str>, u32)]>>>,
+    last_locals: RefCell<Option<PosLocals>>,
 }
 
 pub type CR<T> = Result<T, String>;
@@ -1688,7 +1691,7 @@ impl Compiler {
             let shared = match &*last {
                 Some(old) if **old == **locals => old.clone(),
                 _ => {
-                    let new: Rc<[(Rc<str>, u32)]> = locals.iter().cloned().collect();
+                    let new: PosLocals = locals.iter().cloned().collect();
                     *last = Some(new.clone());
                     new
                 }

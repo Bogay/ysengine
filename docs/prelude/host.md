@@ -179,7 +179,8 @@ The scene editor's Code tool is built on these; any game can use them.
   "total-ms" "self-ms"}`, most self time first (see
   [docs/performance.md](../performance.md#which-functions-take-the-time-profile)).
 
-Both are off until asked for and cost nothing then. While the debugger is on
+Both are off until asked for, and while off they cost only a flag check per
+call. While the debugger is on
 the hosted game runs a few times slower (it tracks every call). On libys they
 answer with a `problem` and do nothing.
 
