@@ -305,6 +305,29 @@ impl Runtime {
         var.value.borrow().retained_bytes(&mut seen)
     }
 
+    /// Approximate heap bytes of the value under `key` in the map held by a
+    /// global var (or its atom): on its own, or with `prev` given, only what
+    /// it retains on top of the value under `prev` (an earlier version kept
+    /// in the same map). 0 when the var, the map or the key is missing.
+    pub fn global_entry_bytes(&self, name: &str, key: &Value, prev: Option<&Value>) -> usize {
+        let globals = self.env.globals.borrow();
+        let Some(var) = globals.get(name) else {
+            return 0;
+        };
+        let held = var.value.borrow();
+        let map = match &*held {
+            Value::Atom(a) => a.borrow().clone(),
+            v => v.clone(),
+        };
+        let Value::Map(map) = &map else { return 0 };
+        let Some(new) = map.get(key) else { return 0 };
+        let mut seen = std::collections::HashSet::new();
+        match prev.and_then(|p| map.get(p)) {
+            Some(old) => new.retained_bytes_over(old, &mut seen),
+            None => new.retained_bytes(&mut seen),
+        }
+    }
+
     fn error(&self, e: Flow) -> Error {
         match e {
             Flow::Recur => Error::new(ErrorKind::Runtime, "recur outside a loop"),
