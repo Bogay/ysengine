@@ -153,10 +153,13 @@ impl crate::Instance {
     }
 
     /// After a call: keep the recording it made, if any (the game pauses).
+    /// While already paused, a call the engine still makes (a redraw after a
+    /// reload, a state request) keeps the recording being stepped through.
     pub(crate) fn debug_after_call(&mut self) {
         if let Some(s) = self.debug.as_mut()
             && let Some(rec) = self.rt.debug_take()
             && !rec.stops.is_empty()
+            && s.rec.is_none()
         {
             s.rec = Some(rec);
             s.cursor = 0;

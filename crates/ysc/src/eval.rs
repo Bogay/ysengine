@@ -364,19 +364,23 @@ fn hook_exit() {
 /// The call at `pos` is being made (its arguments ran, and may have made
 /// calls of their own), for the debugger's call stack.
 #[inline]
-fn debug_call_pos(pos: u32) {
-    if DEBUG.with(|d| d.get()) {
+fn debug_call_pos(debugging: bool, pos: u32) {
+    if debugging {
         CALL_POS.with(|c| c.set(pos));
     }
 }
 
 /// A call expression at `pos` is about to run, in a frame with these
 /// locals and captures: the debugger may record a stop here.
+/// Answers whether the debugger is on (for `debug_call_pos`), so a call
+/// expression reads the flag once.
 #[inline]
-fn debug_here(pos: u32, frame: &[Value], up: &[Value]) {
-    if DEBUG.with(|d| d.get()) {
+fn debug_here(pos: u32, frame: &[Value], up: &[Value]) -> bool {
+    let on = DEBUG.with(|d| d.get());
+    if on {
         debug_here_slow(pos, frame, up);
     }
+    on
 }
 
 #[cold]
@@ -1173,7 +1177,7 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
             }))))
         }
         Expr::CallGlobal(v, args, pos) => {
-            debug_here(*pos, frame, up);
+            let debugging = debug_here(*pos, frame, up);
             let mut a: smallvec_like::Args = smallvec_like::Args::new();
             for x in args {
                 a.push(eval(x, frame, up)?);
@@ -1186,17 +1190,17 @@ pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
                 .at(*pos, &v.name));
             }
             let f = v.value.borrow().clone();
-            debug_call_pos(*pos);
+            debug_call_pos(debugging, *pos);
             call_mut(&f, a.as_mut_slice()).map_err(|e| e.at(*pos, &v.name))
         }
         Expr::Call(f, args, pos) => {
-            debug_here(*pos, frame, up);
+            let debugging = debug_here(*pos, frame, up);
             let f = eval(f, frame, up)?;
             let mut a = smallvec_like::Args::new();
             for x in args {
                 a.push(eval(x, frame, up)?);
             }
-            debug_call_pos(*pos);
+            debug_call_pos(debugging, *pos);
             call_mut(&f, a.as_mut_slice()).map_err(|e| match &f {
                 Value::Fn(func) => {
                     let name: Rc<str> = Rc::from(func.name());
@@ -1304,6 +1308,9 @@ pub struct Compiler {
     fn_names: Vec<Rc<str>>,
     /// Where the first compile error happened.
     pub err_pos: Option<Pos>,
+    /// The locals list `call_pos` noted last, shared by the next call
+    /// position with the same locals in scope.
+    last_locals: RefCell<Option<Rc<[(Rc<str>, u32)]>>>,
 }
 
 pub type CR<T> = Result<T, String>;
@@ -1346,6 +1353,7 @@ impl Compiler {
             cur: (0, 0, 0),
             fn_names: Vec::new(),
             err_pos: None,
+            last_locals: RefCell::new(None),
         }
     }
 
@@ -1676,13 +1684,16 @@ impl Compiler {
         let i = self.pos_index();
         if i > 0 {
             let locals = &self.scopes.last().unwrap().locals;
-            let e = env();
-            let mut m = e.pos_locals.borrow_mut();
-            let same = m.get(&i).is_some_and(|old| old.len() == locals.len()
-                && old.iter().zip(locals).all(|(a, b)| a.0 == b.0 && a.1 == b.1));
-            if !same {
-                m.insert(i, locals.iter().cloned().collect());
-            }
+            let mut last = self.last_locals.borrow_mut();
+            let shared = match &*last {
+                Some(old) if **old == **locals => old.clone(),
+                _ => {
+                    let new: Rc<[(Rc<str>, u32)]> = locals.iter().cloned().collect();
+                    *last = Some(new.clone());
+                    new
+                }
+            };
+            env().pos_locals.borrow_mut().insert(i, shared);
         }
         i
     }

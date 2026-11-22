@@ -101,6 +101,8 @@ struct Live {
     id: Option<u32>,
     /// The last call position seen in it: (file, line, column).
     last: (u32, u32, u32),
+    /// Its latest stop in the recording (an index into `Recording::stops`).
+    last_stop: Option<usize>,
 }
 
 #[derive(Default)]
@@ -142,8 +144,10 @@ impl Debugger {
             args: args.to_vec(),
             id: None,
             last: (0, 0, 0),
+            last_stop: None,
         };
-        if self.rec.is_some() {
+        // Past the cut-off a recording keeps no more frames either.
+        if self.rec.as_ref().is_some_and(|r| !r.truncated) {
             let parent = self.stack.last().and_then(|l| l.id);
             live.id = Some(self.add_frame(&live, parent));
         }
@@ -158,8 +162,9 @@ impl Debugger {
             return;
         }
         // The return stop sits where the function last was.
-        let pos = rec.stops.iter().rev().find(|s| s.frame == Some(id)).map_or(rec.frames[id as usize].def_pos, |s| s.pos);
-        let user = rec.stops.iter().rev().find(|s| s.frame == Some(id)).is_some_and(|s| s.user);
+        let last = top.last_stop.map(|i| &rec.stops[i]);
+        let pos = last.map_or(rec.frames[id as usize].def_pos, |s| s.pos);
+        let user = last.is_some_and(|s| s.user);
         rec.stops.push(Stop {
             pos,
             frame: Some(id),
@@ -242,6 +247,7 @@ impl Debugger {
                     args: live.args.clone(),
                     id: None,
                     last: live.last,
+                    last_stop: None,
                 };
                 let id = self.add_frame(&snapshot, parent);
                 self.stack[i].id = Some(id);
@@ -287,6 +293,10 @@ impl Debugger {
             hit,
             user,
         });
+        let at = rec.stops.len() - 1;
+        if let Some(t) = self.stack.last_mut() {
+            t.last_stop = Some(at);
+        }
     }
 }
 

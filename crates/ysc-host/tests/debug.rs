@@ -62,3 +62,19 @@ fn places_map_game_files() {
     let st = i.debug_state();
     assert_eq!((st["stop"]["file"].as_str(), st["stop"]["line"].as_u64()), (Some("main.ys"), Some(3)), "{st}");
 }
+
+#[test]
+fn a_call_while_paused_keeps_the_recording() {
+    // The engine still draws (calls view) while a tick is paused: a stop in
+    // that call must not replace the recording being stepped through.
+    let mut i = Instance::new();
+    i.eval(SRC).unwrap();
+    i.debug(&json!({"on": true, "breakpoints": [{"file": "ys", "line": 8}]}));
+    i.call("tick", &[json!(1)]).unwrap();
+    let st = i.debug_step("over");
+    assert_eq!(st["stop"]["line"], 9, "{st}");
+    i.call("tick", &[json!(5)]).unwrap();
+    let st = i.debug_state();
+    assert_eq!(st["stop"]["line"], 9, "{st}");
+    assert_eq!(st["stop"]["locals"][0], json!({"name": "n", "value": "1"}), "{st}");
+}
