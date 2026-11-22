@@ -111,6 +111,28 @@ impl Ysc {
     ) -> usize {
         self.rt.borrow().global_entry_bytes(name, key, prev)
     }
+
+    /// Turn the debugger on, change it or turn it off (ysc_host::Instance::debug).
+    pub fn debug(&self, cfg: &Value) -> Value {
+        self.rt.borrow_mut().debug(cfg)
+    }
+
+    /// Is the game paused in the debugger?
+    pub fn debug_paused(&self) -> bool {
+        self.rt.borrow().debug_paused()
+    }
+
+    pub fn debug_state(&self) -> Value {
+        self.rt.borrow().debug_state()
+    }
+
+    pub fn debug_step(&self, how: &str) -> Value {
+        self.rt.borrow_mut().debug_step(how)
+    }
+
+    pub fn debug_value(&self, name: &str, path: &Value) -> Option<Value> {
+        self.rt.borrow().debug_value(name, path)
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

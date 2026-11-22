@@ -304,6 +304,46 @@ impl Child_ {
                     g.error = Some(e.0);
                 }
             }
+            "debug" => {
+                // Settings first, then a step, then a value (the reply has
+                // the debugger's state: see `reply`).
+                let g = self.game.as_mut().unwrap();
+                let mut cfg = Map::new();
+                for k in ["on", "breakpoints", "break-next"] {
+                    if let Some(v) = req.get(k) {
+                        cfg.insert(k.into(), v.clone());
+                    }
+                }
+                if !cfg.is_empty() || !g.debug_state()["on"].as_bool().unwrap_or(false) {
+                    let st = g.debug(&Value::Object(cfg));
+                    if let Some(p) = st.get("problem") {
+                        extra.insert("problem".into(), p.clone());
+                    }
+                }
+                if let Some(how) = req.get("step").and_then(Value::as_str) {
+                    g.debug_step(how);
+                }
+                if let Some(v) = req.get("value") {
+                    let name = v.get("name").and_then(Value::as_str).unwrap_or("");
+                    let path = v.get("path").cloned().unwrap_or(json!([]));
+                    extra.insert("debug-value".into(), json!({
+                        "name": name, "path": path,
+                        "value": g.debug_value(name, &path),
+                    }));
+                }
+            }
+            "profile" => {
+                let g = self.game.as_mut().unwrap();
+                if req.get("take").and_then(Value::as_bool) == Some(true) {
+                    let rows: Vec<Value> = g.profile_take().iter().map(crate::profiler::Row::to_json).collect();
+                    extra.insert("profile".into(), Value::Array(rows));
+                }
+                if let Some(on) = req.get("on").and_then(Value::as_bool)
+                    && !g.profile(on)
+                {
+                    extra.insert("problem".into(), json!("the profiler needs the ysc runtime"));
+                }
+            }
             other => {
                 extra.insert("problem".into(), json!(format!("unknown request {other:?}")));
             }
@@ -344,6 +384,10 @@ impl Child_ {
         }
         if let Some(e) = &g.error {
             extra.insert("error".into(), json!(e));
+        }
+        let debug = g.debug_state();
+        if debug["on"] == true {
+            extra.insert("debug".into(), debug);
         }
         Value::Object(extra)
     }
@@ -435,6 +479,12 @@ struct Host {
     error: Option<String>,
     /// The answer to a `state` request, for the next input.
     state: Option<Value>,
+    /// The debugger's state as the last reply gave it (while it is on).
+    debug: Option<Value>,
+    /// Answers to a `debug` value request and a `profile` take, for the
+    /// next input.
+    debug_value: Option<Value>,
+    profile: Option<Value>,
     view: Arc<HostedView>,
     shaders: Value,
     /// Unspent time (seconds) toward the next update.
@@ -546,6 +596,9 @@ impl Host {
             config: json!({}),
             error: None,
             state: None,
+            debug: None,
+            debug_value: None,
+            profile: None,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
             acc: 0.0,
@@ -638,6 +691,12 @@ impl Host {
                             if op == "state" {
                                 self.state = Some(v.get("state").cloned().unwrap_or(Value::Null));
                             }
+                            if let Some(d) = v.get("debug-value") {
+                                self.debug_value = Some(d.clone());
+                            }
+                            if let Some(p) = v.get("profile") {
+                                self.profile = Some(p.clone());
+                            }
                         }
                         Err(e) => self.error = Some(format!("hosted game: bad reply: {e}")),
                     }
@@ -682,6 +741,7 @@ impl Host {
             self.config = c.clone();
         }
         self.error = r.get("error").and_then(Value::as_str).map(str::to_string);
+        self.debug = r.get("debug").cloned();
         if let Some(r) = r.get("rate").and_then(Value::as_u64) {
             self.rate = Some(r);
         }
@@ -757,6 +817,15 @@ impl Host {
         }
         if let Some(st) = self.state.take() {
             s["state"] = st;
+        }
+        if let Some(d) = &self.debug {
+            s["debug"] = d.clone();
+        }
+        if let Some(v) = self.debug_value.take() {
+            s["debug-value"] = v;
+        }
+        if let Some(p) = self.profile.take() {
+            s["profile"] = p;
         }
         s
     }
@@ -901,6 +970,15 @@ impl Hosts {
             },
             "set-state" => {
                 h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
+            }
+            "debug" | "profile" => {
+                let mut req = e.clone();
+                if let Value::Object(m) = &mut req {
+                    m.remove("game");
+                    m.remove("id");
+                    m.insert("op".into(), json!(what));
+                }
+                h.send(req);
             }
             "scene-edit" => {
                 let edit = e.get("edit").cloned().unwrap_or(Value::Null);

@@ -530,3 +530,58 @@ fn profiler_counts_calls_and_time() {
     rt.call("top", &[]).unwrap();
     assert!(rt.profile_take().is_empty());
 }
+
+#[test]
+fn debugger_records_from_a_breakpoint() {
+    use ysc::debug::{StopKind, Watch};
+    let mut rt = Runtime::new();
+    let src = "(defn leaf [x]\n  (let [y (* x 2)]\n    (inc y)))\n(defn top [n]\n  (let [a (leaf n)]\n    (+ a\n       (leaf 5))))\n";
+    rt.load_named("game.clj", src).unwrap();
+    // Off: nothing recorded.
+    rt.call("top", &[Value::Int(1)]).unwrap();
+    assert!(rt.debug_take().is_none());
+    rt.debug(Some(Watch { breakpoints: vec![("game.clj".into(), 5)], ..Default::default() }));
+    assert_eq!(rt.call("top", &[Value::Int(1)]).unwrap(), Value::Int(14));
+    let rec = rt.debug_take().expect("a recording");
+    let lines: Vec<(u32, u32, bool)> = rec.stops.iter().map(|s| (rt.place(s.pos).line, s.depth, matches!(s.kind, StopKind::Return(_)))).collect();
+    // top L5 (hit), leaf L2, L3, leaf returns, top L6, L7, leaf L2, L3, returns, top returns.
+    assert_eq!(lines[0], (5, 1, false));
+    assert!(rec.stops[0].hit);
+    assert_eq!(lines[1], (2, 2, false));
+    assert_eq!(lines[2], (3, 2, false));
+    assert_eq!(lines[3].2, true);
+    assert_eq!((lines[4].0, lines[4].1), (6, 1));
+    assert!(matches!(&rec.stops.last().unwrap().kind, StopKind::Return(Value::Int(14))));
+    // Locals: at leaf L3, x and y.
+    let l3 = &rec.stops[2];
+    let names: Vec<&str> = l3.locals.iter().map(|(n, _)| &**n).collect();
+    assert_eq!(names, ["x", "y"]);
+    assert_eq!(l3.locals[1].1, Value::Int(2));
+    // The call stack: leaf called from top at L5.
+    let f = &rec.frames[l3.frame.unwrap() as usize];
+    assert_eq!(&*f.name, "leaf");
+    assert_eq!(rt.place(f.call_pos).line, 5);
+    assert_eq!(&*rec.frames[f.parent.unwrap() as usize].name, "top");
+    // Next call records again; break_next starts at the first stop.
+    rt.debug(Some(Watch { break_next: true, ..Default::default() }));
+    rt.call("top", &[Value::Int(1)]).unwrap();
+    let rec = rt.debug_take().unwrap();
+    assert_eq!(rt.place(rec.stops[0].pos).line, 5);
+    rt.call("top", &[Value::Int(1)]).unwrap();
+    assert!(rt.debug_take().is_none(), "break_next is used up");
+    rt.debug(None);
+    rt.call("top", &[Value::Int(1)]).unwrap();
+    assert!(rt.debug_take().is_none());
+}
+
+#[test]
+fn debugger_stops_each_round_of_a_loop() {
+    use ysc::debug::Watch;
+    let mut rt = Runtime::new();
+    rt.load_named("g.clj", "(defn f [xs]\n  (reduce (fn [a x] (+ a (* x x))) 0 xs))\n").unwrap();
+    rt.debug(Some(Watch { breakpoints: vec![("g.clj".into(), 2)], ..Default::default() }));
+    rt.call("f", &[Value::Vec((1..=3).map(Value::Int).collect())]).unwrap();
+    let rec = rt.debug_take().unwrap();
+    let in_fn = rec.stops.iter().filter(|s| matches!(s.kind, ysc::debug::StopKind::Line) && s.depth == 2).count();
+    assert_eq!(in_fn, 3, "{:?}", rec.stops.iter().map(|s| (s.depth, s.locals.clone())).collect::<Vec<_>>());
+}

@@ -332,6 +332,18 @@ Running `scripts/soak.py --runtime ysc --minutes 8 --editor maze` (8-minute run,
 - `solo` (`tumble`): `175.0 -> 169.6 MB` (`-5.4 MB`, trend `-19.3 MB/h`)
 - `editor` (`maze`): `499.3 -> 513.1 MB` (`+13.8 MB`, trend `+125.4 MB/h`)
 
+The editor's rise was not a leak but time travel filling up: the editor runs
+with the same 600-state history as `run`, and the 64 MB cap on it measured kept
+states 4 to 25 times too small. ysc's vectors and big maps are imbl trees that
+allocate whole chunks (a vector chunk is 64 values, about 4 KB, even for `[x y]`),
+and the estimate counted only the items. It now counts chunks and nodes, each
+shared one once (`crates/ysc/tests/retained.rs` checks it against the allocator
+to within 1.6x). Time travel measures each kept state as what it adds on top of
+the one before it (#202), and that growth estimate is checked against the
+allocator the same way. Driving the editor on `maze` with clicks
+and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
+instead of about 600 MB; idle, or with no history, it stays near 205 MB.
+
 The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) remain in place until
 libys is removed. A full 60-minute desktop soak and a browser ysc wasm soak

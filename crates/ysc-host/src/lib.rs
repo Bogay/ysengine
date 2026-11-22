@@ -6,6 +6,7 @@
 //! errors alike.
 
 pub mod code;
+pub mod debug;
 pub mod pack;
 
 use serde_json::Value as Json;
@@ -25,6 +26,8 @@ pub struct Instance {
     game_src: Option<String>,
     tick_src: Option<String>,
     file_srcs: HashMap<String, String>,
+    /// The debugger's session, while it is on (see [`debug`]).
+    debug: Option<debug::Session>,
 }
 
 impl Default for Instance {
@@ -97,6 +100,7 @@ impl Instance {
             game_src: None,
             tick_src: None,
             file_srcs: HashMap::new(),
+            debug: None,
         }
     }
 
@@ -124,12 +128,15 @@ impl Instance {
             self.tick_src = Some(src.to_string());
         }
         let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
+        self.debug_after_call();
         r.map_err(|e| self.ysc_error(e))
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
     pub fn call_values(&mut self, name: &str, args: &[ysc::value::Value]) -> Result<ysc::value::Value, Error> {
-        match ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args)) {
+        let r = ysc::eval::with_time_limit(CALL_LIMIT_MS, || self.rt.call(name, args));
+        self.debug_after_call();
+        match r {
             Ok(v) => Ok(v),
             Err(e) => Err(self.ysc_error(e)),
         }
@@ -149,6 +156,7 @@ impl Instance {
         let r = ysc::eval::with_time_limit(EVAL_LIMIT_MS, || {
             self.rt.load_spanned(file, &clj, &spans)
         });
+        self.debug_after_call();
         match r {
             Ok(v) => Ok(to_json(&v)),
             Err(e) => Err(self.ysc_error(e)),

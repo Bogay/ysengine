@@ -185,6 +185,35 @@ impl YsInstance {
     pub fn profile_take(&mut self) -> String {
         self.inner.profile_take().to_string()
     }
+
+    /// Turn the debugger on, change it or turn it off; answers its state as
+    /// JSON text (ysc_host::Instance::debug).
+    pub fn debug(&mut self, cfg: &str) -> String {
+        match serde_json::from_str::<Value>(cfg) {
+            Ok(c) => self.inner.debug(&c).to_string(),
+            Err(e) => json!({"on": false, "paused": false, "problem": format!("bad debug settings: {e}")}).to_string(),
+        }
+    }
+
+    /// Is the game paused in the debugger?
+    pub fn debug_paused(&self) -> bool {
+        self.inner.debug_paused()
+    }
+
+    pub fn debug_state(&self) -> String {
+        self.inner.debug_state().to_string()
+    }
+
+    pub fn debug_step(&mut self, how: &str) -> String {
+        self.inner.debug_step(how).to_string()
+    }
+
+    /// A local at the current stop down `path` (JSON), as JSON text ("null"
+    /// when there is none).
+    pub fn debug_value(&self, name: &str, path: &str) -> String {
+        let path = serde_json::from_str(path).unwrap_or(Value::Null);
+        self.inner.debug_value(name, &path).unwrap_or(Value::Null).to_string()
+    }
 }
 
 impl Default for YsInstance {

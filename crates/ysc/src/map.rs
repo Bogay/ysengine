@@ -17,6 +17,32 @@ use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
 use std::cell::Cell;
 
+/// Slots per imbl HAMT node.
+const HAMT_SLOTS: usize = 32;
+/// Bytes of an imbl HAMT node: 32 slots, each a key with its insertion
+/// number and hash, or a child (for `retained_bytes`).
+const HAMT_NODE_BYTES: usize = HAMT_SLOTS * (std::mem::size_of::<Value>() + 24) + 32;
+/// Entries per imbl OrdMap (B-tree) node.
+const ORD_CHUNK: usize = 64;
+/// Bytes between the first and last entry slots of one OrdMap node.
+const ORD_NODE_SPAN: usize = ORD_CHUNK * std::mem::size_of::<(u64, (Value, Value))>();
+/// Bytes of one OrdMap node: its entry slots and child pointers (about
+/// 9.8 KB by the allocator).
+const ORD_NODE_BYTES: usize = ORD_NODE_SPAN + (ORD_CHUNK + 1) * 16 + 64;
+/// Bytes a big map spends per entry in its two trees' nodes, which are
+/// about half full (`retained_bytes`).
+const BIG_ENTRY_BYTES: usize = HAMT_NODE_BYTES / 2 + 2 * (8 + std::mem::size_of::<(Value, Value)>());
+
+/// Levels of a tree with `fanout` children per node holding `len` entries.
+fn tree_depth(len: usize, fanout: usize) -> usize {
+    let (mut depth, mut cap) = (1, fanout);
+    while cap < len {
+        depth += 1;
+        cap = cap.saturating_mul(fanout);
+    }
+    depth
+}
+
 /// The most entries a map keeps as a plain vector.
 pub const SMALL: usize = 8;
 
@@ -236,9 +262,26 @@ impl Map {
                 total
             }
             Repr::Big(b) => {
-                let mut total = std::mem::size_of::<Big>() + b.order.len() * 64;
-                for (k, val) in b.order.values() {
-                    total += k.retained_bytes(seen) + val.retained_bytes(seen);
+                // Both indexes are persistent trees whose nodes versions of
+                // the map share. An entry counts once, by its address in its
+                // node: an assoc copies the nodes on its path, and the entries
+                // in them are new. Ordered entries sit in B-tree nodes about
+                // half full; hash entries in HAMT nodes allocated whole (32
+                // slots), which hold a couple of entries each in practice.
+                let per_hash_entry = HAMT_NODE_BYTES / 2;
+                let per_order_entry = BIG_ENTRY_BYTES - per_hash_entry;
+                let mut total = std::mem::size_of::<Big>();
+                for (k, i) in b.index.iter() {
+                    if seen.insert(i as *const u64 as usize) {
+                        total += per_hash_entry;
+                        total += k.retained_bytes(seen);
+                    }
+                }
+                for pair in b.order.values() {
+                    if seen.insert(pair as *const (Value, Value) as usize) {
+                        total += per_order_entry;
+                        total += pair.0.retained_bytes(seen) + pair.1.retained_bytes(seen);
+                    }
                 }
                 total
             }
@@ -251,38 +294,51 @@ impl Map {
     /// nodes on the paths to changed entries, which `OrdMap::diff` finds
     /// without visiting the nodes the two versions share.
     pub fn retained_bytes_over(&self, old: &Map, seen: &mut std::collections::HashSet<usize>) -> usize {
-        use crate::value::IMBL_CHUNK;
         use imbl::ordmap::DiffItem;
         match (&self.repr, &old.repr) {
             (Repr::Big(a), Repr::Big(b)) => {
                 let mut total = std::mem::size_of::<Big>();
-                let (mut changed, mut added) = (0usize, 0usize);
+                // Where the changed entries sit in the new order tree: entries
+                // closer together than one node's slots share a copied node.
+                let mut slots = Vec::new();
+                let (mut removed, mut hashed) = (false, 0usize);
                 for d in b.order.diff(&a.order) {
                     match d {
-                        DiffItem::Update { old: (_, (_, ov)), new: (_, (_, v)) } => {
-                            changed += 1;
-                            total += v.retained_bytes_over(ov, seen);
+                        DiffItem::Update { old: (_, (_, ov)), new: (_, pair) } => {
+                            slots.push(pair as *const (Value, Value) as usize);
+                            total += pair.1.retained_bytes_over(ov, seen);
                         }
-                        DiffItem::Add(_, (k, v)) => {
-                            changed += 1;
-                            added += 1;
-                            total += k.retained_bytes(seen) + v.retained_bytes(seen);
+                        DiffItem::Add(_, pair) => {
+                            slots.push(pair as *const (Value, Value) as usize);
+                            hashed += 1;
+                            total += pair.0.retained_bytes(seen) + pair.1.retained_bytes(seen);
                         }
-                        DiffItem::Remove(..) => changed += 1,
+                        DiffItem::Remove(..) => {
+                            removed = true;
+                            hashed += 1;
+                        }
                     }
                 }
-                // Each change copies at most one leaf of the order tree
-                // (plus its path); there are no more leaves than len / 64.
-                let leaves = changed.min(a.order.len().div_ceil(IMBL_CHUNK) + 1);
-                total += leaves * (IMBL_CHUNK * std::mem::size_of::<(u64, (Value, Value))>() + 64);
-                // Adds and removes also touch the hash index.
-                total += added.min(a.index.len()) * 32 * std::mem::size_of::<(Value, u64)>();
+                slots.sort_unstable();
+                let mut nodes = slots.windows(2).filter(|w| w[1] - w[0] >= ORD_NODE_SPAN).count();
+                if !slots.is_empty() || removed {
+                    nodes += 1;
+                }
+                if nodes > 0 {
+                    // Each copied leaf, plus the branches on the path to the root.
+                    total += (nodes + tree_depth(a.order.len(), ORD_CHUNK) - 1) * ORD_NODE_BYTES;
+                }
+                if hashed > 0 {
+                    // Adds and removes copy the hash index's path too.
+                    let more = (hashed - 1).min(a.index.len() / HAMT_SLOTS);
+                    total += (tree_depth(a.index.len(), HAMT_SLOTS) + more) * HAMT_NODE_BYTES;
+                }
                 total
             }
             _ => {
                 let mut total = match &self.repr {
                     Repr::Small(v) => v.capacity() * std::mem::size_of::<(Value, Value)>(),
-                    Repr::Big(b) => std::mem::size_of::<Big>() + b.order.len() * 64,
+                    Repr::Big(b) => std::mem::size_of::<Big>() + b.order.len() * BIG_ENTRY_BYTES,
                 };
                 for (k, v) in self.iter() {
                     total += match old.get(k) {

@@ -48,6 +48,15 @@ impl Hasher for FxHasher {
     }
 }
 
+/// Items per leaf (chunk) of an imbl vector.
+pub(crate) const VECTOR_CHUNK: usize = 64;
+/// Bytes of one imbl vector chunk: 64 values plus its header, behind an Rc
+/// (4128 by the allocator).
+pub(crate) const VECTOR_CHUNK_BYTES: usize = VECTOR_CHUNK * std::mem::size_of::<Value>() + 32;
+/// Bytes of one imbl vector branch node: 64 children (about 1.6 KB by the
+/// allocator).
+pub(crate) const VECTOR_NODE_BYTES: usize = VECTOR_CHUNK * 24 + 72;
+
 /// A seq: a shared vector seen from `start`. `rest` is O(1).
 #[derive(Clone)]
 pub struct List {
@@ -154,6 +163,12 @@ impl Value {
     }
 
     /// Approximate heap bytes retained by this value, deduplicating shared `Rc`s via `seen`.
+    ///
+    /// Shared parts count once, so the sum over many versions of a state
+    /// (time travel's kept states) is close to what they hold together. The
+    /// imbl containers are counted by their real chunk sizes, which are much
+    /// bigger than their items (`tests/retained.rs` checks the estimate
+    /// against the allocator).
     pub fn retained_bytes(&self, seen: &mut std::collections::HashSet<usize>) -> usize {
         match self {
             Value::Nil | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Recur => 0,
@@ -174,9 +189,26 @@ impl Value {
                 }
             }
             Value::Vec(v) => {
-                let mut total = v.len() * (std::mem::size_of::<Value>() + 4);
-                for item in v.iter() {
-                    total += item.retained_bytes(seen);
+                // imbl keeps a vector's items in shared chunks of
+                // VECTOR_CHUNK items, allocated whole even for [x y]. Two
+                // versions of a vector share their unchanged chunks, so each
+                // chunk counts once (by its address).
+                // A changed version of a long vector also copies the tree
+                // nodes on the path to its new chunk (about two).
+                let mut total = 0;
+                let (mut leaves, mut new) = (0, false);
+                for leaf in v.leaves() {
+                    leaves += 1;
+                    if seen.insert(leaf.as_ptr() as usize) {
+                        new = true;
+                        total += VECTOR_CHUNK_BYTES;
+                        for item in leaf {
+                            total += item.retained_bytes(seen);
+                        }
+                    }
+                }
+                if new && leaves > 1 {
+                    total += 2 * VECTOR_NODE_BYTES;
                 }
                 total
             }
@@ -686,36 +718,46 @@ impl Value {
     }
 }
 
-/// Elements per leaf node of an `imbl::Vector` (and per node of `imbl::OrdMap`).
-pub(crate) const IMBL_CHUNK: usize = 64;
-
-/// Bytes a new version of a vector adds on top of `old`: its changed
-/// elements plus one leaf node per run of changes that falls in a new leaf,
-/// as the RRB tree copies whole leaves (and a few branch nodes) on update.
+/// Bytes a new version of a vector adds on top of `old`: the leaves (chunks)
+/// it does not share with `old`, the values in them that are new, and the
+/// branch nodes an update copies on the way to them. Leaves are told apart
+/// by address, like [`Value::retained_bytes`] does.
 fn vector_bytes_over(
     new: &imbl::Vector<Value>,
     old: &imbl::Vector<Value>,
     seen: &mut std::collections::HashSet<usize>,
 ) -> usize {
-    let mut total = 16;
-    let mut leaves = 0;
-    let mut last_leaf = usize::MAX;
-    let mut olds = old.iter();
-    for (i, item) in new.iter().enumerate() {
-        let bytes = match olds.next() {
-            Some(o) if item.shares_node(o) => continue,
-            Some(o) => item.retained_bytes_over(o, seen),
-            None => item.retained_bytes(seen),
-        };
-        total += bytes;
-        if i / IMBL_CHUNK != last_leaf {
-            last_leaf = i / IMBL_CHUNK;
-            leaves += 1;
+    let old_leaves: std::collections::HashSet<usize> = old.leaves().map(|l| l.as_ptr() as usize).collect();
+    let (mut total, mut copied, mut at) = (0, 0, 0);
+    for leaf in new.leaves() {
+        let ptr = leaf.as_ptr() as usize;
+        if !old_leaves.contains(&ptr) && seen.insert(ptr) {
+            copied += 1;
+            total += VECTOR_CHUNK_BYTES;
+            for (j, item) in leaf.iter().enumerate() {
+                total += match old.get(at + j) {
+                    Some(o) => item.retained_bytes_over(o, seen),
+                    None => item.retained_bytes(seen),
+                };
+            }
         }
+        at += leaf.len();
     }
-    if leaves > 0 {
-        // The leaves themselves, plus the branch path above each one.
-        total += leaves * (IMBL_CHUNK * std::mem::size_of::<Value>() + 64);
+    if copied > 0 {
+        // The path from the root to the first copied leaf, then about one
+        // more bottom branch per further leaf (as many as there are).
+        let n = new.len();
+        let mut levels = 0;
+        if n > 4 * VECTOR_CHUNK {
+            levels = 1;
+            while VECTOR_CHUNK.pow(levels + 1) < n {
+                levels += 1;
+            }
+        }
+        if levels > 0 {
+            let more = (copied - 1).min(n / (VECTOR_CHUNK * VECTOR_CHUNK));
+            total += (levels as usize + more) * VECTOR_NODE_BYTES;
+        }
     }
     total
 }
