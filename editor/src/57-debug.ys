@@ -325,6 +325,7 @@ defn ed-cmd-debug(s c):
 # self time first; limit: 30).
 defn ed-cmd-profile(s c):
   n =: get(c "ticks" 60)
-  if (integer?(n) && pos?(n)):
-    then: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME) host-profile(GAME false)))
-    else: ed-cmd-fail(s c "profile needs ticks, a whole number above 0")
+  cond:
+    not(integer?(n) && pos?(n)): ed-cmd-fail(s c "profile needs ticks, a whole number above 0")
+    ed-dbg-paused?(get-in(s ["tools" "code"] {})): ed-cmd-fail(s c "the game is paused in the debugger, so it would not run - step continue or turn the debugger off first")
+    else: ed-cmd-host-wait(assoc-in(s ["tools" "code" "tab"] 2) c hash-map("ticks" n) vector(host-profile(GAME) host-step(GAME n) host-profile-take(GAME) host-profile(GAME false)))
