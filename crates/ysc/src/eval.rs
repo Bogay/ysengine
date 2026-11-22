@@ -111,6 +111,9 @@ impl Function {
 pub struct FnProto {
     pub name: Rc<str>,
     pub arities: Vec<Arity>,
+    /// Where the fn is written (an index into the runtime's positions; 0
+    /// when unknown), for the profiler and the debugger.
+    pub pos: u32,
 }
 pub struct Arity {
     pub nfixed: usize,
@@ -186,12 +189,19 @@ pub struct Env {
     /// again (the engine's small per-call programs) reuses its entries
     /// instead of adding new ones on every load.
     pub position_ids: RefCell<HashMap<PosKey, u32>>,
+    /// The profiler, while it is on (see `crate::profile`).
+    pub profile: RefCell<Option<crate::profile::Profiler>>,
 }
 
 /// A call position's key in `Env::position_ids`: file, line, column and function.
 pub type PosKey = (u32, u32, u32, Rc<str>);
 
 impl Env {
+    /// Does code in this runtime call the hooks (profiler) on each call?
+    pub fn hooked(&self) -> bool {
+        self.profile.borrow().is_some()
+    }
+
     /// Unbind every var, which frees the functions (closures refer to vars
     /// and vars to closures, so a dropped runtime would otherwise leak).
     pub fn clear(&self) {
@@ -220,13 +230,82 @@ pub fn env() -> Rc<Env> {
 /// Makes `e` the current runtime until the guard drops.
 pub fn enter(e: &Rc<Env>) -> EnvGuard {
     ENVS.with(|s| s.borrow_mut().push(e.clone()));
+    HOOKS.with(|h| h.set(e.hooked()));
     EnvGuard(())
 }
 
 pub struct EnvGuard(());
 impl Drop for EnvGuard {
     fn drop(&mut self) {
-        ENVS.with(|s| s.borrow_mut().pop());
+        ENVS.with(|s| {
+            let mut s = s.borrow_mut();
+            s.pop();
+            HOOKS.with(|h| h.set(s.last().is_some_and(|e| e.hooked())));
+        });
+    }
+}
+
+/// Look again at whether the current runtime is hooked (after the
+/// profiler was turned on or off inside it).
+pub fn rehook() {
+    ENVS.with(|s| HOOKS.with(|h| h.set(s.borrow().last().is_some_and(|e| e.hooked()))));
+}
+
+thread_local! {
+    /// The current runtime is hooked (`Env::hooked`): calls tell the
+    /// profiler. One flag check per call is all the hooks cost when off.
+    static HOOKS: Cell<bool> = const { Cell::new(false) };
+    static PROFILE_CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
+}
+
+/// The clock the profiler reads, in ms, finer than the time limit's
+/// (`set_clock`) where that matters: the browser's `performance.now`.
+/// Without one the profiler uses the time limit's clock.
+pub fn set_profile_clock(clock: fn() -> f64) {
+    PROFILE_CLOCK.with(|c| c.set(Some(clock)));
+}
+
+fn profile_now() -> f64 {
+    PROFILE_CLOCK
+        .with(|c| c.get())
+        .or_else(|| CLOCK.with(|c| c.get()))
+        .map_or(0.0, |clock| clock())
+}
+
+/// Tells the hooks a closure call ended, however it ended.
+struct HookGuard(bool);
+impl Drop for HookGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            hook_exit();
+        }
+    }
+}
+
+#[inline]
+fn hook_enter(proto: &Rc<FnProto>) -> HookGuard {
+    if !HOOKS.with(|h| h.get()) {
+        return HookGuard(false);
+    }
+    hook_enter_slow(proto);
+    HookGuard(true)
+}
+
+#[cold]
+#[inline(never)]
+fn hook_enter_slow(proto: &Rc<FnProto>) {
+    let e = env();
+    if let Some(p) = e.profile.borrow_mut().as_mut() {
+        p.enter(proto, profile_now());
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn hook_exit() {
+    let e = env();
+    if let Some(p) = e.profile.borrow_mut().as_mut() {
+        p.exit(profile_now());
     }
 }
 
@@ -868,6 +947,7 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     }
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
+    let _hook = hook_enter(&c.proto);
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
     if ar.rest {
@@ -912,6 +992,7 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     }
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
+    let _hook = hook_enter(&c.proto);
     let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
     for i in 0..ar.nfixed {
         frame[i] = std::mem::replace(&mut args[i], Value::Nil);
@@ -1540,6 +1621,8 @@ impl Compiler {
             Value::Sym(n) => (Some(n.to_string()), &f[2..]),
             _ => (None, &f[1..]),
         };
+        // Where the fn is, in the function around it.
+        let pos = self.pos_index();
         self.scopes.push(FnScope {
             locals: vec![],
             nslots: 0,
@@ -1600,6 +1683,7 @@ impl Compiler {
         let proto = Rc::new(FnProto {
             name: Rc::from(name.as_deref().unwrap_or("fn")),
             arities,
+            pos,
         });
         Ok(Expr::MakeFn(
             proto,

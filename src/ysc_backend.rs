@@ -83,6 +83,16 @@ impl Ysc {
     pub fn global_retained_bytes(&self, name: &str) -> usize {
         self.rt.borrow().global_retained_bytes(name)
     }
+
+    /// Turn the profiler on (from zero) or off (ysc_host::Instance::profile).
+    pub fn profile(&self, on: bool) {
+        self.rt.borrow_mut().profile(on);
+    }
+
+    /// The profile rows counted since it was turned on or last taken.
+    pub fn profile_take(&self) -> Value {
+        self.rt.borrow_mut().profile_take()
+    }
 }
 
 /// Run `f` on a stack of [`STACK`] bytes.

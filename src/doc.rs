@@ -28,7 +28,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// (file name, source, guide) for each prelude module, in file-name order.
-const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
+pub(crate) const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
 
 const USAGE: &str = "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
   Writes an HTML reference for the prelude and the given games (default: out/doc).

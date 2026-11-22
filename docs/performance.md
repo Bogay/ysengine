@@ -166,6 +166,32 @@ What is next is in the compiler design's follow-up (F1-F3): a view handed over w
 JSON, input without serde_json in between, and in-place edits for ticks that rewrite a
 whole entity list.
 
+## Which functions take the time: `--profile`
+
+On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`
+and `fn`, in the game and in the prelude) and print a table when the run ends: self time,
+total time and calls per tick, most self time first, with the file and line each function
+is defined at.
+
+```text
+$ gay-engine shot games/pong --out out/pong.png --ticks 120 --profile
+profile: 120 ticks, 0.06 ms in YS functions per tick
+  self ms  total ms  self%     calls  function                     defined at
+   0.0147    0.0147  23.6%        20  center-line/fn               main.ys:190
+   0.0082    0.0183  13.2%         1  move-paddles                 main.ys:105
+   0.0065    0.0065  10.3%         2  net-input                    prelude/85-net.ys:55
+   ...
+```
+
+- **Self time** is the time in the function itself, including the built-ins it calls
+  (`map`, `assoc-in`, `+` ... are not timed on their own). **Total time** adds the YS
+  functions it calls; a recursive function counts its outermost calls only.
+- An anonymous `fn` is named after the function it is written in (`center-line/fn`).
+  `engine` is the engine's own YS (the driver).
+- Off (the default), the profiler costs one flag check per call. On, it reads the clock
+  twice per call, which makes small functions look a little slower than they are.
+- libys has no profiler: `--profile` with `--runtime libys` is an error.
+
 ## Regression check
 
 ```bash

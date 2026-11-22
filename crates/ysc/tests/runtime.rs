@@ -494,3 +494,40 @@ fn eval_and_macros_cannot_bypass_sandbox() {
     assert_eq!(rt.load("(resolve 'sh)").unwrap(), Value::Nil);
 }
 
+
+#[test]
+fn profiler_counts_calls_and_time() {
+    let mut rt = Runtime::new();
+    rt.load_named(
+        "game.clj",
+        "(defn leaf [x] (* x 2))\n(defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n(defn top [] (mapv (fn [x] (leaf x)) (range 10)) (fib 10))\n",
+    )
+    .unwrap();
+    // Off: nothing counted.
+    rt.call("top", &[]).unwrap();
+    assert!(rt.profile_take().is_empty());
+    rt.profile(true);
+    rt.call("top", &[]).unwrap();
+    rt.call("top", &[]).unwrap();
+    let rows = rt.profile_take();
+    let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("no {n} in {rows:?}"));
+    assert_eq!(row("top").calls, 2);
+    assert_eq!(row("leaf").calls, 20);
+    assert_eq!(row("top/fn").calls, 20);
+    // fib(10) makes 177 calls.
+    assert_eq!(row("fib").calls, 2 * 177);
+    assert_eq!((row("fib").file.as_str(), row("fib").line), ("game.clj", 2));
+    assert_eq!(row("top/fn").line, 3);
+    // Recursion counts once in total; self never exceeds total.
+    for r in &rows {
+        assert!(r.self_ms <= r.total_ms + 1e-9, "{r:?}");
+    }
+    assert!(row("fib").total_ms <= row("top").total_ms + 1e-9);
+    // Taking starts again from zero; off forgets.
+    assert!(rt.profile_take().is_empty());
+    rt.call("top", &[]).unwrap();
+    assert_eq!(rt.profile_take().iter().find(|r| r.name == "top").unwrap().calls, 1);
+    rt.profile(false);
+    rt.call("top", &[]).unwrap();
+    assert!(rt.profile_take().is_empty());
+}

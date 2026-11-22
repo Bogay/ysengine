@@ -10,6 +10,14 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_namespace = Date, js_name = now)]
     fn date_now() -> f64;
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn performance_now() -> f64;
+}
+
+/// The profiler's clock: Date.now counts whole milliseconds, too coarse
+/// for timing one function call.
+fn fine_clock() -> f64 {
+    performance_now()
 }
 
 /// The clock of the runtime's time limit (ysc_host::EVAL_LIMIT_MS and
@@ -58,6 +66,7 @@ impl YsInstance {
     #[wasm_bindgen(constructor)]
     pub fn new() -> YsInstance {
         ysc::eval::set_clock(clock);
+        ysc::eval::set_profile_clock(fine_clock);
         YsInstance {
             inner: ysc_host::Instance::new(),
         }
@@ -131,6 +140,17 @@ impl YsInstance {
     /// What say/out/println wrote since the last call, one line each.
     pub fn take_log(&mut self) -> Vec<String> {
         self.inner.take_log()
+    }
+
+    /// Turn the profiler on (from zero) or off.
+    pub fn profile(&mut self, on: bool) {
+        self.inner.profile(on);
+    }
+
+    /// The profile rows counted since it was turned on or last taken, as
+    /// JSON text (see ysc_host::Instance::profile_take).
+    pub fn profile_take(&mut self) -> String {
+        self.inner.profile_take().to_string()
     }
 }
 

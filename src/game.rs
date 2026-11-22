@@ -1269,6 +1269,33 @@ impl Game {
         self.ys.runtime()
     }
 
+    /// Turn ysc's profiler on (from zero) or off. False on libys, which
+    /// has none.
+    pub fn profile(&mut self, on: bool) -> bool {
+        match self.ys.as_ysc() {
+            Some(y) => {
+                y.profile(on);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What the profiler counted since it was turned on or last taken (see
+    /// `crate::profiler::Row`), with each place in the game's own files or
+    /// the prelude's modules.
+    pub fn profile_take(&mut self) -> Vec<crate::profiler::Row> {
+        let Some(y) = self.ys.as_ysc() else {
+            return Vec::new();
+        };
+        let rows = y.profile_take();
+        crate::profiler::rows(&rows, |file, line| match file {
+            "ys" => self.source_map.map_line(line as i64).map(|(f, l)| (f.to_string(), l as u32)),
+            "prelude" => crate::profiler::prelude_place(line),
+            _ => None,
+        })
+    }
+
     /// "libys <path>" or "ysc <version>", for the start-up line.
     pub fn runtime_name(&self) -> String {
         match self.ys.runtime() {
@@ -2984,5 +3011,26 @@ mod bench {
         let kept = g_ysc.kept.front().copied().unwrap();
         g_ysc.restore(kept, 1);
         assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
+    }
+
+    #[test]
+    fn profile_names_game_and_prelude_places() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/pong");
+            let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+            assert!(game.profile(true));
+            for _ in 0..3 {
+                game.update(&json!({"dt": 1.0 / 60.0}));
+            }
+            assert!(game.error.is_none(), "{:?}", game.error);
+            let rows = game.profile_take();
+            let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("no {n}: {rows:?}"));
+            let src = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+            let line = src.lines().position(|l| l.starts_with("defn update(")).unwrap() as u32 + 1;
+            assert_eq!((row("update").file.as_str(), row("update").line, row("update").calls), ("main.ys", line, 3));
+            assert!(row("clamp").file.starts_with("prelude/"), "{:?}", row("clamp"));
+            assert_eq!(row("engine-tick").file, "engine");
+            assert!(game.profile_take().is_empty());
+        });
     }
 }

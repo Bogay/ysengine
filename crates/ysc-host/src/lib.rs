@@ -167,6 +167,43 @@ impl Instance {
         self.rt.take_log()
     }
 
+    /// Turn the profiler on (from zero) or off. See [`ysc::profile`].
+    pub fn profile(&mut self, on: bool) {
+        self.rt.profile(on);
+    }
+
+    /// What the profiler counted since it was turned on or last taken, most
+    /// self time first, as JSON rows: `{"name", "file", "line", "calls",
+    /// "total-ms", "self-ms"}`. Empty when it is off.
+    ///
+    /// A named function's line is the line of its `defn` (the compiled
+    /// form's own position is the first line of its body).
+    pub fn profile_take(&mut self) -> Json {
+        let mut lines: HashMap<String, HashMap<String, Def>> = HashMap::new();
+        Json::Array(
+            self.rt
+                .profile_take()
+                .into_iter()
+                .map(|r| {
+                    let src = match r.file.as_str() {
+                        "ys" => self.game_src.as_deref(),
+                        "ys-eval" => self.tick_src.as_deref(),
+                        other => self.file_srcs.get(other).map(String::as_str),
+                    };
+                    let defs = lines.entry(r.file.clone()).or_insert_with(|| src.map(defn_lines).unwrap_or_default());
+                    let line = match defs.get(&r.name) {
+                        Some(d) if d.function => d.line as u32,
+                        _ => r.line,
+                    };
+                    serde_json::json!({
+                        "name": r.name, "file": r.file, "line": line, "calls": r.calls,
+                        "total-ms": r.total_ms, "self-ms": r.self_ms,
+                    })
+                })
+                .collect(),
+        )
+    }
+
     /// Approximate heap bytes retained by a global var (or its dereferenced atom).
     pub fn global_retained_bytes(&self, name: &str) -> usize {
         self.rt.global_retained_bytes(name)

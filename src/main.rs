@@ -1,12 +1,12 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
+//!   gay-engine run  <game-dir> [--profile] [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
+//!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR]
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
@@ -40,6 +40,7 @@ mod net;
 mod relay;
 mod wt;
 mod physics;
+mod profiler;
 mod save;
 mod scenes;
 mod testrun;
@@ -1353,6 +1354,9 @@ struct Args {
     /// `edit --cmd CMDS`: run editor commands without a window
     /// (src/editcmd.rs); "-" reads them from stdin.
     cmds: Option<String>,
+    /// `run --profile` / `shot --profile`: count calls and time per YS
+    /// function (ysc) and print the table at the end (src/profiler.rs).
+    profile: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -1360,14 +1364,18 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR]\n  gay-engine test <game-dir> [NAME]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
+            continue;
+        }
+        if flag == "--profile" && matches!(a.cmd.as_str(), "run" | "shot") {
+            a.profile = true;
             continue;
         }
         let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
@@ -1522,7 +1530,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false };
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
                 eprintln!("crash log: {}", p.display());
@@ -1640,6 +1648,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
     }
+    if args.profile && !game.profile(true) {
+        bail!("--profile needs the ysc runtime (not --runtime libys)");
+    }
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -1739,6 +1750,10 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     app.game.history_bytes = devtools::HISTORY_BYTES;
     app.dev_snapshot(None);
     event_loop.run_app(&mut app)?;
+    if args.profile {
+        let rows = app.game.profile_take();
+        eprint!("{}", profiler::table(&rows, app.game.tick, PROFILE_ROWS));
+    }
     match app.fatal.take() {
         // A panic was logged by the hook; an error (no window or GPU) is
         // logged here.
@@ -1793,6 +1808,9 @@ fn shot(args: Args) -> Result<()> {
     let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
     if let Some(r) = &recording {
         r.check_scenes(&game);
+    }
+    if args.profile && !game.profile(true) {
+        bail!("--profile needs the ysc runtime (not --runtime libys)");
     }
     let mut audio = Audio::silent();
     let instance = gpu::instance();
@@ -1851,11 +1869,18 @@ fn shot(args: Args) -> Result<()> {
     if game.tick > 0 {
         println!("{} updates in {:.2?} ({:.1} ms/update)", game.tick, el, el.as_secs_f64() * 1000.0 / game.tick as f64);
     }
+    if args.profile {
+        let rows = game.profile_take();
+        eprint!("{}", profiler::table(&rows, game.tick, PROFILE_ROWS));
+    }
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
     save(&mut gpu, &game, &mut hosts, size, &out)
 }
+
+/// How many functions `--profile` lists.
+const PROFILE_ROWS: usize = 30;
 
 #[cfg(test)]
 mod cli_tests {
