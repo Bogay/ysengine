@@ -194,7 +194,7 @@ defn ed-dbg-panel(ui st r):
   nb =: count(get(st "bps" []))
   note =:
     cond:
-      paused: str("Paused at " get(stop "file") ":" get(stop "line") if((get(stop "kind") == "return") str(" - returns " get(stop "value")) "") " (" (get(stop "index") + 1) " of " get(stop "count") if(get(stop "truncated") "+" "") ")")
+      paused: str("Paused at " get(stop "file") ":" get(stop "line") if((get(stop "kind") == "return") str(" - returns " ed-clip(str(get(stop "value")) 40)) "") " (" (get(stop "index") + 1) " of " get(stop "count") if(get(stop "truncated") "+" "") ")")
       ed-dbg-on?(st): str("Running - " nb " breakpoint" if((nb == 1) "" "s") ". It pauses after the tick that reaches one.")
       else: "Click a line number to put a breakpoint there; the game, playing, pauses on it."
   ui =: ui-label(ui text-wrap(note r.2 {"font" "outfit" "size" 13}) r.0 y {"color" if(paused "#ffd33d" "#7a8197") "size" 13})
@@ -238,7 +238,12 @@ defn ed-prof-panel(ui st r):
   k =: get(st "prof-sort" "self-ms")
   ui =: ui-tabs(ui "prof-sort" vector(r.0 (r.1 + 36) r.2 26) ["self" "total" "calls"] first(keep-indexed(\(when((_2 == k) _1)) PROF-SORTS)) {"size" 12})
   rows =: ed-prof-sorted(st)
-  note =: if(on "counting while the game plays (ms since Start)" if(empty?(rows) "Start, then play the game." "stopped (ms while it counted)"))
+  note =:
+    cond:
+      ed-dbg-paused?(st): "paused in the debugger - Continue to count"
+      on: "counting while the game plays (ms since Start)"
+      empty?(rows): "Start, then play the game."
+      else: "stopped (ms while it counted)"
   ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "#7a8197" "size" 12})
   ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "#7a8197"})
   items =: mapv(ed-prof-item take(200 rows))

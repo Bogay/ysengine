@@ -40,7 +40,7 @@ defn ed-toolbar-play(ui s x y):
   ui =: ui-button(ui "play-back" [(x + 160) y 28 28] "<" {"disabled" (cur <= lo)})
   ui =: ui-button(ui "play-fwd" [(x + 192) y 28 28] ">")
   ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
-  =>: ui-label(ui "play-tick" [(x + 496) (y + 4) 180 20] str("tick " cur " (" lo ".." hi ")"))
+  =>: ui-label(ui str("tick " cur " (" lo ".." hi ")") (x + 496) (y + 6))
 
 defn ed-toolbar(ui s r):
   x =: r.0 + 8
