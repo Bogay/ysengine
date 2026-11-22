@@ -305,37 +305,27 @@ impl Runtime {
         var.value.borrow().retained_bytes(&mut seen)
     }
 
-    /// For a global holding a map (or an atom of one) keyed by integers,
-    /// the approximate heap bytes each entry holds that no entry with a
-    /// greater key shares, greatest key first. Dropping the entries with
-    /// the smallest keys frees about the sum of theirs: this is how time
-    /// travel trims its oldest kept states in one walk.
-    pub fn global_entries_retained_bytes(&self, name: &str) -> Vec<(i64, usize)> {
+    /// Approximate heap bytes of the value under `key` in the map held by a
+    /// global var (or its atom): on its own, or with `prev` given, only what
+    /// it retains on top of the value under `prev` (an earlier version kept
+    /// in the same map). 0 when the var, the map or the key is missing.
+    pub fn global_entry_bytes(&self, name: &str, key: &Value, prev: Option<&Value>) -> usize {
         let globals = self.env.globals.borrow();
         let Some(var) = globals.get(name) else {
-            return Vec::new();
+            return 0;
         };
-        let mut v = var.value.borrow().clone();
-        if let Value::Atom(a) = &v {
-            let inner = a.borrow().clone();
-            v = inner;
-        }
-        let Value::Map(m) = &v else {
-            return Vec::new();
+        let held = var.value.borrow();
+        let map = match &*held {
+            Value::Atom(a) => a.borrow().clone(),
+            v => v.clone(),
         };
-        let mut entries: Vec<(i64, &Value)> = m
-            .iter()
-            .filter_map(|(k, val)| match k {
-                Value::Int(i) => Some((*i, val)),
-                _ => None,
-            })
-            .collect();
-        entries.sort_by_key(|e| std::cmp::Reverse(e.0));
+        let Value::Map(map) = &map else { return 0 };
+        let Some(new) = map.get(key) else { return 0 };
         let mut seen = std::collections::HashSet::new();
-        entries
-            .into_iter()
-            .map(|(k, val)| (k, val.retained_bytes(&mut seen)))
-            .collect()
+        match prev.and_then(|p| map.get(p)) {
+            Some(old) => new.retained_bytes_over(old, &mut seen),
+            None => new.retained_bytes(&mut seen),
+        }
     }
 
     fn error(&self, e: Flow) -> Error {

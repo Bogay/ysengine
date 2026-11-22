@@ -23,8 +23,12 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
+/// The tests share the allocator's count, so they take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn retained_bytes_is_close_to_the_allocator() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let cases = [
         ("small maps", "(vec (for [i (range 2000)] {:x (* i 1.5) :y 2.0 :id i}))"),
         ("big map", "(into {} (for [i (range 2000)] [(str \"e\" i) i]))"),
@@ -63,4 +67,58 @@ fn retained_bytes_is_close_to_the_allocator() {
         }
     }
     assert!(bad.is_empty(), "estimate off by more than 1.6x: {bad:#?}");
+}
+
+/// Time travel measures each kept state as what it adds on top of the one
+/// kept before it (`global_entry_bytes` with `prev`), plus one whole state.
+/// The sum must match what the allocator holds for all the versions too.
+#[test]
+fn growth_over_earlier_versions_is_close_to_the_allocator() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let cases = [
+        (
+            "vector of entities",
+            "(vec (for [i (range 2000)] {:x (* i 1.5) :y 2.0 :id i}))",
+            "(fn [v i] (reduce (fn [v j] (let [k (mod (+ (* i 25) j) 2000)] (assoc v k (assoc (get v k) :x (+ i 0.5))))) v (range 25)))",
+        ),
+        (
+            "big map of entities",
+            "(into {} (for [i (range 2000)] [(str \"e\" i) {:x i :y 2.0}]))",
+            "(fn [m i] (reduce (fn [m j] (let [k (str \"e\" (mod (+ (* i 25) j) 2000))] (assoc m k (assoc (get m k) :x (+ i 0.5))))) m (range 25)))",
+        ),
+        (
+            "big map growing",
+            "(into {} (for [i (range 1000)] [(str \"e\" i) {:x i}]))",
+            "(fn [m i] (assoc m (str \"n\" i) {:x i}))",
+        ),
+        (
+            "long vector",
+            "(vec (range 5000))",
+            "(fn [v i] (assoc v (mod (* i 37) 5000) (+ i 0.5)))",
+        ),
+    ];
+    let mut rt = ysc::Runtime::new();
+    let mut bad = Vec::new();
+    for (c, (name, start, step)) in cases.iter().enumerate() {
+        rt.load(&format!(
+            "(defn versions{c} [] (into {{}} (map-indexed vector (reductions {step} {start} (range 200)))))"
+        ))
+        .unwrap();
+        let before = LIVE.load(Relaxed);
+        let v = rt.call(&format!("versions{c}"), &[]).unwrap();
+        let real = LIVE.load(Relaxed) - before;
+        let var = format!("versions{c}-kept");
+        rt.define(&var, v);
+        let key = |i: i64| ysc::value::Value::Int(i);
+        let mut est = rt.global_entry_bytes(&var, &key(0), None);
+        for i in 1..=200 {
+            est += rt.global_entry_bytes(&var, &key(i), Some(&key(i - 1)));
+        }
+        let ratio = real as f64 / est.max(1) as f64;
+        eprintln!("{name:24} real {real:9} estimate {est:9} ratio {ratio:.2}");
+        if !(0.6..=1.6).contains(&ratio) {
+            bad.push(format!("{name}: real {real}, estimate {est}"));
+        }
+    }
+    assert!(bad.is_empty(), "growth estimate off by more than 1.6x: {bad:#?}");
 }

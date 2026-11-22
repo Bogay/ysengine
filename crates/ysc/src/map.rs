@@ -17,9 +17,31 @@ use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
 use std::cell::Cell;
 
+/// Slots per imbl HAMT node.
+const HAMT_SLOTS: usize = 32;
 /// Bytes of an imbl HAMT node: 32 slots, each a key with its insertion
 /// number and hash, or a child (for `retained_bytes`).
-const HAMT_NODE_BYTES: usize = 32 * (std::mem::size_of::<Value>() + 24) + 32;
+const HAMT_NODE_BYTES: usize = HAMT_SLOTS * (std::mem::size_of::<Value>() + 24) + 32;
+/// Entries per imbl OrdMap (B-tree) node.
+const ORD_CHUNK: usize = 64;
+/// Bytes between the first and last entry slots of one OrdMap node.
+const ORD_NODE_SPAN: usize = ORD_CHUNK * std::mem::size_of::<(u64, (Value, Value))>();
+/// Bytes of one OrdMap node: its entry slots and child pointers (about
+/// 9.8 KB by the allocator).
+const ORD_NODE_BYTES: usize = ORD_NODE_SPAN + (ORD_CHUNK + 1) * 16 + 64;
+/// Bytes a big map spends per entry in its two trees' nodes, which are
+/// about half full (`retained_bytes`).
+const BIG_ENTRY_BYTES: usize = HAMT_NODE_BYTES / 2 + 2 * (8 + std::mem::size_of::<(Value, Value)>());
+
+/// Levels of a tree with `fanout` children per node holding `len` entries.
+fn tree_depth(len: usize, fanout: usize) -> usize {
+    let (mut depth, mut cap) = (1, fanout);
+    while cap < len {
+        depth += 1;
+        cap = cap.saturating_mul(fanout);
+    }
+    depth
+}
 
 /// The most entries a map keeps as a plain vector.
 pub const SMALL: usize = 8;
@@ -247,6 +269,7 @@ impl Map {
                 // half full; hash entries in HAMT nodes allocated whole (32
                 // slots), which hold a couple of entries each in practice.
                 let per_hash_entry = HAMT_NODE_BYTES / 2;
+                let per_order_entry = BIG_ENTRY_BYTES - per_hash_entry;
                 let mut total = std::mem::size_of::<Big>();
                 for (k, i) in b.index.iter() {
                     if seen.insert(i as *const u64 as usize) {
@@ -256,9 +279,72 @@ impl Map {
                 }
                 for pair in b.order.values() {
                     if seen.insert(pair as *const (Value, Value) as usize) {
-                        total += 2 * (8 + std::mem::size_of::<(Value, Value)>());
+                        total += per_order_entry;
                         total += pair.0.retained_bytes(seen) + pair.1.retained_bytes(seen);
                     }
+                }
+                total
+            }
+        }
+    }
+
+    /// Approximate heap bytes this map retains on top of `old`, an earlier
+    /// version of it; see [`Value::retained_bytes_over`]. A small map copies
+    /// its whole vector of pairs on change. A big map copies only the tree
+    /// nodes on the paths to changed entries, which `OrdMap::diff` finds
+    /// without visiting the nodes the two versions share.
+    pub fn retained_bytes_over(&self, old: &Map, seen: &mut std::collections::HashSet<usize>) -> usize {
+        use imbl::ordmap::DiffItem;
+        match (&self.repr, &old.repr) {
+            (Repr::Big(a), Repr::Big(b)) => {
+                let mut total = std::mem::size_of::<Big>();
+                // Where the changed entries sit in the new order tree: entries
+                // closer together than one node's slots share a copied node.
+                let mut slots = Vec::new();
+                let (mut removed, mut hashed) = (false, 0usize);
+                for d in b.order.diff(&a.order) {
+                    match d {
+                        DiffItem::Update { old: (_, (_, ov)), new: (_, pair) } => {
+                            slots.push(pair as *const (Value, Value) as usize);
+                            total += pair.1.retained_bytes_over(ov, seen);
+                        }
+                        DiffItem::Add(_, pair) => {
+                            slots.push(pair as *const (Value, Value) as usize);
+                            hashed += 1;
+                            total += pair.0.retained_bytes(seen) + pair.1.retained_bytes(seen);
+                        }
+                        DiffItem::Remove(..) => {
+                            removed = true;
+                            hashed += 1;
+                        }
+                    }
+                }
+                slots.sort_unstable();
+                let mut nodes = slots.windows(2).filter(|w| w[1] - w[0] >= ORD_NODE_SPAN).count();
+                if !slots.is_empty() || removed {
+                    nodes += 1;
+                }
+                if nodes > 0 {
+                    // Each copied leaf, plus the branches on the path to the root.
+                    total += (nodes + tree_depth(a.order.len(), ORD_CHUNK) - 1) * ORD_NODE_BYTES;
+                }
+                if hashed > 0 {
+                    // Adds and removes copy the hash index's path too.
+                    let more = (hashed - 1).min(a.index.len() / HAMT_SLOTS);
+                    total += (tree_depth(a.index.len(), HAMT_SLOTS) + more) * HAMT_NODE_BYTES;
+                }
+                total
+            }
+            _ => {
+                let mut total = match &self.repr {
+                    Repr::Small(v) => v.capacity() * std::mem::size_of::<(Value, Value)>(),
+                    Repr::Big(b) => std::mem::size_of::<Big>() + b.order.len() * BIG_ENTRY_BYTES,
+                };
+                for (k, v) in self.iter() {
+                    total += match old.get(k) {
+                        Some(o) => v.retained_bytes_over(o, seen),
+                        None => k.retained_bytes(seen) + v.retained_bytes(seen),
+                    };
                 }
                 total
             }
@@ -474,5 +560,44 @@ mod tests {
         let mut outer_diff = outer;
         outer_diff.insert(Value::kw("nested"), Value::Map(Rc::new(inner_diff)));
         assert_ne!(hash_val(&Value::Map(Rc::new(outer_diff))), h1);
+    }
+
+    #[test]
+    fn bytes_over_an_earlier_version_count_only_what_changed() {
+        use std::collections::HashSet;
+        let entity = |i: i64| {
+            let mut e = Map::new();
+            e.insert(Value::kw("x"), int(i));
+            Value::Map(std::rc::Rc::new(e))
+        };
+        // A big map of 5000 entities and a vector of the same.
+        let mut big = Map::new();
+        for i in 0..5000 {
+            big.insert(int(i), entity(i));
+        }
+        let vec: imbl::Vector<Value> = (0..5000).map(entity).collect();
+        let old = Value::map(big.clone());
+        let old_vec = Value::Vec(vec.clone());
+        let whole = old.retained_bytes(&mut HashSet::new());
+
+        // Unchanged (shared) versions cost nothing.
+        assert_eq!(old.clone().retained_bytes_over(&old, &mut HashSet::new()), 0);
+        assert_eq!(old_vec.clone().retained_bytes_over(&old_vec, &mut HashSet::new()), 0);
+
+        // One changed entity costs a node or two, not the whole map.
+        let mut big2 = big.clone();
+        big2.insert(int(17), entity(-1));
+        let one = Value::map(big2).retained_bytes_over(&old, &mut HashSet::new());
+        assert!(one > 0 && one < whole / 50, "one change {one} B of {whole} B");
+        let mut vec2 = vec.clone();
+        vec2.set(17, entity(-1));
+        let one_vec = Value::Vec(vec2).retained_bytes_over(&old_vec, &mut HashSet::new());
+        assert!(one_vec > 0 && one_vec < whole / 50, "one change {one_vec} B of {whole} B");
+
+        // An added entity costs about as much as a changed one.
+        let mut big3 = big.clone();
+        big3.insert(int(9999), entity(9999));
+        let added = Value::map(big3).retained_bytes_over(&old, &mut HashSet::new());
+        assert!(added > 0 && added < whole / 20, "one add {added} B of {whole} B");
     }
 }

@@ -46,10 +46,14 @@ impl Hasher for FxHasher {
     }
 }
 
-/// Bytes of one imbl vector chunk: 64 values plus its header, behind an Rc.
-pub(crate) const VECTOR_CHUNK_BYTES: usize = 64 * std::mem::size_of::<Value>() + 32;
-/// Bytes of one imbl vector tree node: 64 children and their sizes.
-pub(crate) const VECTOR_NODE_BYTES: usize = 64 * 24 + 64 * 8 + 32;
+/// Items per leaf (chunk) of an imbl vector.
+pub(crate) const VECTOR_CHUNK: usize = 64;
+/// Bytes of one imbl vector chunk: 64 values plus its header, behind an Rc
+/// (4128 by the allocator).
+pub(crate) const VECTOR_CHUNK_BYTES: usize = VECTOR_CHUNK * std::mem::size_of::<Value>() + 32;
+/// Bytes of one imbl vector branch node: 64 children (about 1.6 KB by the
+/// allocator).
+pub(crate) const VECTOR_NODE_BYTES: usize = VECTOR_CHUNK * 24 + 72;
 
 /// A seq: a shared vector seen from `start`. `rest` is O(1).
 #[derive(Clone)]
@@ -237,6 +241,46 @@ impl Value {
             Value::Fn(_) | Value::Var(_) | Value::Regex(_) | Value::Lazy(_) => 0,
         }
     }
+    /// True when `self` and `old` hold the same heap node, or are scalars
+    /// with nothing on the heap: keeping both costs nothing extra.
+    pub fn shares_node(&self, old: &Value) -> bool {
+        use Value::*;
+        match (self, old) {
+            (Nil | Bool(_) | Int(_) | Float(_) | Recur, _) => true,
+            (Str(a), Str(b)) | (Kw(a), Kw(b)) | (Sym(a), Sym(b)) => Rc::ptr_eq(a, b),
+            (List(a), List(b)) => Rc::ptr_eq(&a.items, &b.items),
+            (Vec(a), Vec(b)) => a.ptr_eq(b),
+            (Map(a), Map(b)) => Rc::ptr_eq(a, b),
+            (Set(a), Set(b)) => Rc::ptr_eq(a, b),
+            (Atom(a), Atom(b)) => Rc::ptr_eq(a, b),
+            (Fn(_) | Var(_) | Regex(_) | Lazy(_), _) => true,
+            _ => false,
+        }
+    }
+
+    /// Approximate heap bytes that `self` retains on top of `old`, for a new
+    /// version of a value kept next to the previous one (time travel). Nodes
+    /// shared with `old` cost nothing; changed maps and vectors are walked
+    /// in step with their old versions, and only the persistent-tree nodes a
+    /// change copies are counted. Nodes found twice are counted once via `seen`.
+    pub fn retained_bytes_over(&self, old: &Value, seen: &mut std::collections::HashSet<usize>) -> usize {
+        if self.shares_node(old) {
+            return 0;
+        }
+        match (self, old) {
+            (Value::Map(a), Value::Map(b)) => {
+                let ptr = Rc::as_ptr(a) as usize;
+                if seen.insert(ptr) {
+                    std::mem::size_of::<Map>() + 16 + a.retained_bytes_over(b, seen)
+                } else {
+                    0
+                }
+            }
+            (Value::Vec(a), Value::Vec(b)) => vector_bytes_over(a, b, seen),
+            _ => self.retained_bytes(seen),
+        }
+    }
+
     pub fn type_name(&self) -> &'static str {
         match self {
             Value::Nil => "nil",
@@ -670,4 +714,48 @@ impl Value {
             _ => {}
         }
     }
+}
+
+/// Bytes a new version of a vector adds on top of `old`: the leaves (chunks)
+/// it does not share with `old`, the values in them that are new, and the
+/// branch nodes an update copies on the way to them. Leaves are told apart
+/// by address, like [`Value::retained_bytes`] does.
+fn vector_bytes_over(
+    new: &imbl::Vector<Value>,
+    old: &imbl::Vector<Value>,
+    seen: &mut std::collections::HashSet<usize>,
+) -> usize {
+    let old_leaves: std::collections::HashSet<usize> = old.leaves().map(|l| l.as_ptr() as usize).collect();
+    let (mut total, mut copied, mut at) = (0, 0, 0);
+    for leaf in new.leaves() {
+        let ptr = leaf.as_ptr() as usize;
+        if !old_leaves.contains(&ptr) && seen.insert(ptr) {
+            copied += 1;
+            total += VECTOR_CHUNK_BYTES;
+            for (j, item) in leaf.iter().enumerate() {
+                total += match old.get(at + j) {
+                    Some(o) => item.retained_bytes_over(o, seen),
+                    None => item.retained_bytes(seen),
+                };
+            }
+        }
+        at += leaf.len();
+    }
+    if copied > 0 {
+        // The path from the root to the first copied leaf, then about one
+        // more bottom branch per further leaf (as many as there are).
+        let n = new.len();
+        let mut levels = 0;
+        if n > 4 * VECTOR_CHUNK {
+            levels = 1;
+            while VECTOR_CHUNK.pow(levels + 1) < n {
+                levels += 1;
+            }
+        }
+        if levels > 0 {
+            let more = (copied - 1).min(n / (VECTOR_CHUNK * VECTOR_CHUNK));
+            total += (levels as usize + more) * VECTOR_NODE_BYTES;
+        }
+    }
+    total
 }

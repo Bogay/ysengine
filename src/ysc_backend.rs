@@ -79,9 +79,20 @@ impl Ysc {
         on_big_stack(|| rt.call_values(name, args)).map_err(YsError::from)
     }
 
-    /// Per-entry heap bytes of an int-keyed map global, greatest key first.
-    pub fn global_entries_retained_bytes(&self, name: &str) -> Vec<(i64, usize)> {
-        self.rt.borrow().global_entries_retained_bytes(name)
+    /// Approximate heap bytes retained by a global var (or its dereferenced atom).
+    pub fn global_retained_bytes(&self, name: &str) -> usize {
+        self.rt.borrow().global_retained_bytes(name)
+    }
+
+    /// Approximate heap bytes of one entry of a global map, alone or on top of
+    /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
+    pub fn global_entry_bytes(
+        &self,
+        name: &str,
+        key: &ysc_host::ysc::value::Value,
+        prev: Option<&ysc_host::ysc::value::Value>,
+    ) -> usize {
+        self.rt.borrow().global_entry_bytes(name, key, prev)
     }
 }
 

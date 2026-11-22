@@ -172,10 +172,10 @@ impl Instance {
         self.rt.global_retained_bytes(name)
     }
 
-    /// Per-entry heap bytes of an int-keyed map global, greatest key first
-    /// (see `ysc::Runtime::global_entries_retained_bytes`).
-    pub fn global_entries_retained_bytes(&self, name: &str) -> Vec<(i64, usize)> {
-        self.rt.global_entries_retained_bytes(name)
+    /// Approximate heap bytes of one entry of a global map, alone or on top of
+    /// an earlier entry (see `ysc::Runtime::global_entry_bytes`).
+    pub fn global_entry_bytes(&self, name: &str, key: &ysc::value::Value, prev: Option<&ysc::value::Value>) -> usize {
+        self.rt.global_entry_bytes(name, key, prev)
     }
 
     fn ysc_error(&self, e: ysc::Error) -> Error {
