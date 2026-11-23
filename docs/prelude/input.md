@@ -193,10 +193,23 @@ merge s::
   y:: s.y + (mv.1 * SPEED * in.dt)
 ```
 
-## Mouse wheel and typing
+## Mouse wheel, motion and typing
 
 - `mouse-wheel(in)` is how far the wheel turned since the last update, in lines,
   positive toward you. It is 0 when the input has no mouse.
+- `mouse-delta(in)` is how far the mouse moved since the last update, `[dx dy]`
+  in canvas pixels (`[0 0]` in an input from before it existed).
+- `mouse-locked?(in)` is true while the pointer is locked: `input-cursor("lock")`
+  hides it and holds it in the window, the position stays put and `mouse-delta`
+  keeps coming at the window's edge, for mouse look. Any other cursor lets it go.
+  In the browser the lock takes hold only after a click, and Escape lets it go
+  until the next click on the canvas, so read `mouse-locked?` rather than
+  remembering that you asked:
+
+```yaml
+yaw =: if(mouse-locked?(in) (s.yaw - (mouse-delta(in).0 * 0.006)) s.yaw)
+look =: when(in.pressed.mouse-right input-cursor(if(mouse-locked?(in) "default" "lock")))
+```
 - `typed-text(in)` is the text typed since the last update, or `""`.
 - `type-into(s in)` edits a string the way a text box does: backspace (pressed,
   or held down so it repeats) removes the last character, then the typed text is
@@ -217,8 +230,8 @@ For editors and other tools. The effects go back with the state, as in
   Ctrl+V, so don't let a text box type the `v` too: `type-into` doesn't, since
   Ctrl+V types no text.
 - `input-cursor(name)` is the effect that sets the mouse cursor: `default pointer
-  text move grab grabbing crosshair ew-resize ns-resize not-allowed`, or `none` to
-  hide it over the game. It stays until the next one, so emit it when the shape
+  text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` to
+  hide it over the game, or `lock` (see `mouse-locked?`). It stays until the next one, so emit it when the shape
   should change, not every update.
 - `input-cursor-image(name hot)` is the effect that makes `assets/<name>.png` the
   mouse cursor; `hot` is the pixel `[x y]` that points, from the image's top left

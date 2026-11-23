@@ -594,9 +594,16 @@ impl App {
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
+        // A replay doesn't hold the viewer's mouse: its input comes from the file.
+        let fx: Vec<Value> = if self.replay.is_some() {
+            fx.into_iter().map(|e| if e.get("cursor").and_then(Value::as_str) == Some("lock") { json!({"cursor": "none"}) } else { e }).collect()
+        } else {
+            fx
+        };
         if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
             std::process::exit(0);
         }
+        self.input.set_locked(self.cursors.locked());
         // Replays only show what the lobby did.
         if self.replay.is_none() {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
@@ -1193,7 +1200,18 @@ impl App {
             WindowEvent::Focused(false) => {
                 self.input.release_all();
                 self.mods = Default::default();
+                if let Some(w) = &self.win {
+                    self.cursors.focus(&w.window, false);
+                }
+                self.input.set_locked(self.cursors.locked());
             }
+            WindowEvent::Focused(true) => {
+                if let Some(w) = &self.win {
+                    self.cursors.focus(&w.window, true);
+                }
+                self.input.set_locked(self.cursors.locked());
+            }
+            WindowEvent::CursorLeft { .. } => self.input.mouse_left(),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.
@@ -1302,6 +1320,22 @@ impl ApplicationHandler for App {
         }
         if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.on_window_event(el, event))) {
             self.crash(el, p);
+        }
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+        // A locked pointer's motion (raw, so it goes on at the window's edge),
+        // in canvas pixels.
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event
+            && self.input.locked
+            && !self.dev.paused
+            && let Some(w) = &self.win {
+            let logical = self.logical();
+            let size = (w.surface_config.width, w.surface_config.height);
+            let [_, _, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+            if vw > 0.0 && vh > 0.0 {
+                self.input.move_locked(delta.0 as f32 * logical.0 as f32 / vw, delta.1 as f32 * logical.1 as f32 / vh);
+            }
         }
     }
 
@@ -1874,7 +1908,8 @@ pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
         let mouse = m.entry("mouse").or_insert(json!({}));
         if let Value::Object(mm) = mouse {
             for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
-                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0))]
+                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0)),
+                ("dx", json!(0)), ("dy", json!(0)), ("locked", json!(false))]
             {
                 mm.entry(k).or_insert(v);
             }

@@ -273,6 +273,16 @@ export class Game {
     this.latched = false;     // the next input has events that were held back
     this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
+    this.mouseDx = 0; this.mouseDy = 0;  // motion since the last update, in canvas pixels
+    // `{"cursor" "lock"}`: the game wants the pointer locked (until another
+    // cursor effect); `locked` is whether the browser granted it.
+    this.wantLock = false; this.locked = false;
+    if (!headless && typeof document !== 'undefined') {
+      document.addEventListener('pointerlockchange', () => {
+        const on = document.pointerLockElement === this.canvas;
+        if (on !== this.locked) { this.locked = on; this.moved = true; }
+      });
+    }
     this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
     this.touches = new Map(); // small touch id -> {x, y, pressed, released} (input.touches)
     this.touchIds = new Map(); // pointerId -> small touch id
@@ -794,12 +804,38 @@ export class Game {
       const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
-    if ('cursor' in fx) {
+    if ('cursor' in fx) this.setCursor(fx);
+    if ('rumble' in fx) this.rumble(fx);
+  }
+
+  /** The `cursor` effect: a CSS cursor, or `lock`, which hides the pointer
+   *  and locks it to the canvas. Browsers lock it only right after a click
+   *  or key press, so when it can't lock now the next click on the canvas
+   *  locks it; Escape lets it go (the browser's own rule) until the next click. */
+  setCursor(fx) {
+    if (fx.cursor === 'lock') {
+      this.wantLock = true;
+      this.canvas.style.cursor = 'none';
+      this.requestLock();
+      return;
+    }
+    if (this.wantLock) {
+      this.wantLock = false;
+      if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    }
+    {
       const css = cursorCss(fx.cursor, (name) => new URL(`assets/${name}.png`, this.gameUrl).href);
       if (css) this.canvas.style.cursor = css;
-      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
+      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, lock, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
     }
-    if ('rumble' in fx) this.rumble(fx);
+  }
+
+  requestLock() {
+    if (!this.wantLock || this.locked || !this.canvas.requestPointerLock) return;
+    try {
+      // A promise in current browsers; a refusal without a click is expected.
+      this.canvas.requestPointerLock()?.catch?.(() => {});
+    } catch { /* older browsers throw instead */ }
   }
 
   /** The `rumble` effect: the Gamepad API's dual-rumble on one pad (by its
@@ -972,7 +1008,7 @@ export class Game {
         x: this.mouse.x, y: this.mouse.y,
         down: !!this.held['mouse-left'], pressed: !!this.pressed['mouse-left'],
         released: !!this.released['mouse-left'], wheel: this.wheelY, 'wheel-x': this.wheelX,
-        clicks: this.clicks,
+        clicks: this.clicks, dx: this.mouseDx, dy: this.mouseDy, locked: this.locked,
       },
       text: this.typed, pads,
       touches: [...this.touches.entries()].sort((a, b) => a[0] - b[0])
@@ -982,7 +1018,7 @@ export class Game {
     if (this.pasted) input.paste = this.pasted;
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
     this.pasted = ''; this.clicks = 0; this.moved = false;
-    this.wheelX = 0; this.wheelY = 0;
+    this.wheelX = 0; this.wheelY = 0; this.mouseDx = 0; this.mouseDy = 0;
     for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
     for (const [id, t] of this.touches) {
       if (t.released) this.touches.delete(id);
@@ -1642,13 +1678,20 @@ export class Game {
   mouseMove(e, down) {
     const r = this.canvas.getBoundingClientRect();
     const { width: lw, height: lh } = this.logical();
-    const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
-    if (x !== this.mouse.x || y !== this.mouse.y) this.moved = true;
-    this.mouse.x = x;
-    this.mouse.y = y;
+    // Motion in canvas pixels; while locked the position stays where it was.
+    const dx = (e.movementX ?? 0) * lw / r.width, dy = (e.movementY ?? 0) * lh / r.height;
+    if (dx || dy) { this.mouseDx += dx; this.mouseDy += dy; this.moved = true; }
+    if (!this.locked) {
+      const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
+      if (x !== this.mouse.x || y !== this.mouse.y) this.moved = true;
+      this.mouse.x = x;
+      this.mouse.y = y;
+    }
+    const { x, y } = this.mouse;
     const b = MOUSE_BUTTONS[e.button];
     if (down === undefined || !b) return;
     if (down) {
+      if (this.wantLock && !this.locked) this.requestLock();
       // Double clicks count by the time between the real presses.
       const l = this.lastClick, t = performance.now();
       const again = l && l.b === b && t - l.t <= CLICK_TIME && Math.abs(x - l.x) <= CLICK_SLOP && Math.abs(y - l.y) <= CLICK_SLOP;

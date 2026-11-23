@@ -1185,7 +1185,7 @@ fn gather(old: Value, new: Value) -> Value {
                 m.insert(k.into(), json!(true));
             }
         }
-        for k in ["wheel", "wheel-x"] {
+        for k in ["wheel", "wheel-x", "dx", "dy"] {
             let a = om.get(k).and_then(Value::as_f64).unwrap_or(0.0);
             if a != 0.0 {
                 let b = m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -1248,6 +1248,14 @@ fn routed(input: &Value, place: Option<&Placement>) -> Value {
                 mouse[k] = v.clone();
             }
         }
+        // The motion in its own canvas pixels (a hosted game can't lock the pointer).
+        let d = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let (dx, dy) = (d("dx"), d("dy"));
+        if dx != 0.0 || dy != 0.0 {
+            let [px, py] = p.to_game([at[0] - dx, at[1] - dy]);
+            mouse["dx"] = json!(gx - px);
+            mouse["dy"] = json!(gy - py);
+        }
     } else {
         // Mouse buttons are keys too ("mouse-left"); outside, they are up.
         for k in ["keys", "pressed", "released", "repeated"] {
@@ -1301,7 +1309,7 @@ fn without_edges(input: &Value) -> Value {
                 m.insert(k.into(), json!(false));
             }
         }
-        for k in ["wheel", "wheel-x", "clicks"] {
+        for k in ["wheel", "wheel-x", "clicks", "dx", "dy"] {
             if m.contains_key(k) {
                 m.insert(k.into(), json!(0));
             }
