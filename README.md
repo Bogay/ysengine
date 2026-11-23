@@ -12,8 +12,19 @@ update(state input)  -> state   or   fx(state effect...)
 view(state)          -> [draw commands]
 ```
 
-YS runs on ysc, the engine's own YS runtime (built in; see [The ysc runtime](#the-ysc-runtime)).
-The state stays inside the YS runtime between ticks.
+Games run on ysc, the engine's own YS runtime, built into the engine on the desktop and
+compiled to wasm for the browser (see [How the engine runs YS](#how-the-engine-runs-ys)).
+The state stays inside the runtime between ticks.
+
+The same game runs in a desktop window, headless (for screenshots and tests), in a
+browser tab and in the [scene editor](docs/editor.md). GAY Engine is at version 0.1:
+[docs/stability.md](docs/stability.md) says what stays stable before 1.0, and
+[CHANGELOG.md](CHANGELOG.md) lists every change a game author could notice. It is
+developed and tested on Linux x86_64; see [Known limits](#known-limits).
+
+**New here?** [docs/getting-started.md](docs/getting-started.md) builds a small game
+from an empty folder in about ten minutes. When something doesn't start, see
+[docs/troubleshooting.md](docs/troubleshooting.md).
 
 ```
 ┌──────────── Rust engine ─────────────┐   JSON    ┌──── main.ys ─────┐
@@ -31,9 +42,16 @@ cargo run --release -- run games/delve
 cargo run --release -- run games/pong
 ```
 
-On Linux you need the usual desktop libraries (X11 or Wayland, `libxkbcommon-x11`), a
-Vulkan or GL driver, and the ALSA headers for audio (`libasound2-dev`). To build
-without audio, use `cargo build --no-default-features`.
+You need a recent stable Rust (1.88 or later). On Linux you also need the
+usual desktop libraries (X11 or Wayland, `libxkbcommon-x11`), a Vulkan or GL driver, and two
+development packages: the ALSA headers for audio and libudev for gamepads. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install -y libasound2-dev libudev-dev
+```
+
+To build without them, use `cargo build --release --no-default-features` (no sound, no
+gamepads); `--no-default-features --features audio` keeps sound.
 
 The repo's development commands are in the [`justfile`](justfile): run `just` to list them
 (`just run pong`, `just check`, `just web`, `just perf`, ...). Each recipe is a one-line call
@@ -44,7 +62,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time-profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. |
@@ -52,7 +70,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
-| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time-profile). |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
@@ -105,11 +123,18 @@ See [docs/multiplayer.md](docs/multiplayer.md), and
 [docs/cloudflare.md](docs/cloudflare.md) to run the relay on Cloudflare Workers
 and host the game on Cloudflare Pages.
 
-### In a browser (proof of concept)
+### In a browser
 
 ```bash
-scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
+scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/#pong
 ```
+
+The browser engine runs the same games, on ysc built to wasm, in any current browser: it
+draws with the engine's own wgpu renderer on WebGPU or WebGL2 (Canvas 2D when neither is
+there, without shaders), plays sound with WebAudio, saves to `localStorage` and plays
+online with desktop players. Three pages: `web/index.html` (an editor with hot reload and
+a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
+ships) and `web/edit.html` (the [scene editor](docs/editor.md)).
 
 `scripts/build-web.sh` (`just web`) builds ysc, the wgpu renderer and the physics to wasm
 (name some, as in `scripts/build-web.sh render physics`, to build only those), installing
@@ -117,7 +142,8 @@ the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. Wit
 it also fetches ys.wasm (`scripts/get-libys.sh --wasm`, 9 MB) for `?runtime=libys`. The
 first run takes a few minutes; later runs only rebuild what changed.
 
-An editor with hot reload, a REPL into the running game and a canvas. See `web/README.md`.
+Open the pages through `serve.py` or another web server, not as `file://`. See
+[web/README.md](web/README.md) for the REPL and how the pages work.
 
 ### Sharing a game
 
@@ -162,7 +188,12 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   do and are logged the same way.
 - **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
   error instead (they would close the editor or a host too); quit with `{"quit" true}`.
-- **An endless loop in `update`** freezes the window: there is no watchdog yet.
+- **An endless loop** stops the game after 5 s (20 s for a load or a hot reload) with
+  "stopped after 5 s: this kept running (an endless loop?)", instead of freezing the window
+  or the browser tab. Very deep recursion stops with a "stack overflow" error.
+
+[docs/troubleshooting.md](docs/troubleshooting.md) covers problems before the game runs:
+building, no window, no GPU, no sound, and the browser.
 
 ## Sample games
 
@@ -782,47 +813,40 @@ recording carries the slots it started with. Scene file edits arrive as
 input (`input.scene-edit`), so they replay too. Physics keeps it as well: the world only changes
 through effects and `input.dt`, so replaying the inputs rebuilds it.
 
-## How it talks to libys
+## How the engine runs YS
 
-`libys` exposes one function: `load_ys_to_json(source) -> json`. Definitions
-persist between calls in the same process. So the engine compiles
-`prelude + main.ys + driver` once (and again on hot reload). The state never
-leaves YS: `src/driver.ys` keeps it in an atom, `engine-current`. Each tick the
-engine sends only the input, and gets back the view and the effects:
+The engine has its own YS runtime, ysc: `crates/ys-front` compiles YS to Clojure (a Rust
+port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it, in the engine's process on
+the desktop and, built to wasm, on the page in the browser. The engine loads
+`prelude + main.ys + driver` once (and again on hot reload). The state never leaves the
+runtime: `src/driver.ys` keeps it in an atom, `engine-current`. Each tick the engine calls
+the driver's `engine-tick` with the input and gets back the view and the effects, so a
+tick costs about the same whatever the size of the state.
 
-```yaml
-!ys-0
-engine-input =:: {"dt": 0.016, "pressed": {...}}
-=>: engine-tick(engine-input)        # update, keep the new state, return {view, fx}
-```
+The renderer reads draw commands straight from the runtime's values, with no JSON in
+between (in the browser, as packed bytes; see src/packed.rs). The engine reads the state
+back only when it needs it (`shot --state`, the F1 overlay). Every game gets its own
+instance, so a game an editor hosts can't see the editor's names. A pong tick takes about
+0.07 ms and the prelude loads in about 50 ms; [docs/performance.md](docs/performance.md)
+has the measurements. Runtime errors name the function they happened in and the line of
+its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order at every
+size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
+[crates/ysc/README.md](crates/ysc/README.md).
 
-So a tick costs about the same whatever the size of the state: on libys, about 5 ms with
-Linux x86_64 and libys 0.3.7, most of it the fixed cost of compiling that small
-program. A big `view` still costs time: on libys every draw command crosses as JSON.
-On ysc (the default) the renderer reads the commands straight from the runtime's
-values, with no JSON in between (in the browser, as packed bytes; see src/packed.rs).
-The engine reads the state back only when it needs it (`shot --state`).
-`docs/performance.md` has the measurements.
+### libys, for one more release
 
-### The ysc runtime
-
-The engine has its own YS runtime, built in: `crates/ys-front` compiles YS to Clojure (a
-Rust port of YAMLScript 0.3.7's compiler) and `crates/ysc` runs it, on the desktop and,
-built to wasm, in the browser. Every game gets its own instance, so a game an editor
-hosts can't see the editor's names. A pong tick takes about 0.07 ms, against 6 ms on
-libys, and the prelude loads in about 50 ms instead of 3 s. How it differs from libys
-(maps keep insertion order at every size, about 1,000 calls of recursion, no host
-interop, a tick stops after 5 s) is in `crates/ysc/README.md`. Runtime errors name the
-function they happened in and the line of its `defn`.
-
-libys, the stock YAMLScript library, stays for one more release behind `--runtime libys`
-(or `GAY_ENGINE_RUNTIME=libys`; in the browser, `?runtime=libys`):
+libys, the stock YAMLScript shared library, is still there behind `--runtime libys`
+(or `GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys` with ys.wasm), for games
+that depend on something ysc does differently. It is removed in the release after 0.1.
 
 ```bash
 scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
 cargo run --release -- run games/pong --runtime libys
 ```
 
+On libys each tick compiles and evaluates a small YS program through `load_ys_to_json`,
+about 5 ms of fixed cost, and every draw command crosses as JSON. Online rooms only seat
+players on the same runtime.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
@@ -837,6 +861,8 @@ cargo run --release -- run games/pong --runtime libys
 - A function body can't end with a bare expression line. Write `=>: expr` or
   use the `name: args` call form.
 - Multi-line `if` branches need `then:` / `else:`.
+- In a short function `\(...)`, the argument is `_` (or `_1`, `_2`), not Clojure's `%`:
+  `mapv(\(drop-coin(_ dt)) s.coins)`. A `%` there is the remainder operator.
 - Don't use `update` (Clojure's) inside a game: the game's `update` shadows it.
   Use `assoc`, `assoc-in` or `update-in`.
 - Use `clojure::math/sin`, `clojure::math/sqrt`, `clojure::math/PI` and so on (or YS's own
@@ -845,11 +871,63 @@ cargo run --release -- run games/pong --runtime libys
   [docs/performance.md](docs/performance.md)). Inside `defshader`, `Math/sin` is fine.
   Keys that come from JSON or data mode are strings, and `s.x` works on them.
 
+## Known limits
+
+- **Platforms.** Developed and tested on Linux x86_64 (X11 and Wayland). winit and wgpu
+  also support macOS and Windows, so the engine should build there, but nobody checks it
+  yet and there are no prebuilt binaries. `bundle` makes a desktop bundle for the platform
+  you run it on. The browser build needs only WebAssembly and WebGL2 or WebGPU, so it
+  should work in any current browser; it is tested in Chromium.
+- **How many things move at once.** Each tick runs your `update` and `view` in the YS
+  runtime. In a cloud container (no GPU), 1000 moving entities take about 2.5 ms per tick
+  and 5000 about 14 ms, against 16.7 ms for a frame at 60 ticks per second; drawing
+  them with batch commands (`rects`, `circles`) instead of a map per shape keeps the view
+  cheap. A few thousand simple entities at 60 ticks per second is a comfortable budget;
+  past that, use a lower `tick-rate` or physics bodies, which run in Rust.
+- **Recursion** stops at about 1,000 calls deep with a catchable "stack overflow"
+  error. Loop with `reduce`, `loop`/`recur` or `iterate` instead.
+- **A tick that runs past 5 s** stops the game (see [When something goes
+  wrong](#when-something-goes-wrong)). There is no limit yet on how much memory game code
+  can use: a runaway list can use up the machine's memory.
+- **No interop.** Games can't call Java, Go or the operating system (files go through
+  the `fs` effect, in the game's own folder).
+- **Online play** is lockstep through a relay: it fits turn-based and moderately fast
+  games. There is no rollback, no authoritative server, and no public relay; run your own
+  (`gay-engine serve`, or [on Cloudflare](docs/cloudflare.md)).
+- **Text.** The bitmap font is ASCII. TTF fonts draw any script, but `text-width` only
+  measures Latin text exactly, so wrapping and centring CJK text is off.
+
+## Documentation
+
+| Guide | What it covers |
+|---|---|
+| [docs/getting-started.md](docs/getting-started.md) | A first game from an empty folder: drawing, input, state, sound, tests, sharing |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
+| [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
+| [docs/prelude/](docs/prelude/core.md) | The prelude's helpers, one page per module (`gay-engine doc` makes them browsable) |
+| [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
+| [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
+| [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
+| [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
+| [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md) | Editor plugins, the LDtk importer |
+| [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
+| [docs/stability.md](docs/stability.md) | What each version promises, file formats |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
+
 ## Roadmap
 
-- A full browser build. `web/` has a proof of concept: the YAMLScript WASI build runs
-  in a Web Worker, with an editor, hot reload, a REPL and the engine's wgpu renderer
-  on WebGPU or WebGL2 (see `web/README.md`). ys.wasm is still a 9 MB download.
+Planned next (from the readiness review; each is its own change):
+
+- A memory limit for game code, stopping a runaway game the way the endless-loop check does.
+- Bundled games keep their saves in the player's data folder instead of next to the game.
+- Limits in the relay (message size, connections, rooms, message rate).
+- Volume groups (master, music, sound) for options menus.
+- Exact text measuring for CJK and other non-Latin scripts.
+- In the editor: an LDtk import panel and animation clip previews.
+
+Later: removing libys (after 0.1), macOS and Windows builds and bundles, localization,
+and rollback netcode for fast online games ([#161](https://github.com/Bogay/ysengine/issues/161)).
+Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysengine/issues).
 
 ## License
 

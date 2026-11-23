@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **New docs:** [docs/getting-started.md](docs/getting-started.md) builds a small game from
+  an empty folder, [docs/troubleshooting.md](docs/troubleshooting.md) covers build, window,
+  GPU, sound and browser problems, and [CONTRIBUTING.md](CONTRIBUTING.md) covers working on
+  the engine. The README now describes ysc as the runtime and has a Known limits section.
 - **Editor terrain setup:** the Assets tool's **Terrains** button sets up a tileset's
   terrains on a sprite sheet: click the edges and corners of each tile (its peering
   bits) to give it a mask, drag to paint more, or fill a terrain from a standard layout
