@@ -2050,7 +2050,7 @@ export class Game {
     ctx.font = `${size}px "${fontFamily(name)}"`;
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
-    const adv = (c) => (m.adv[c] ?? m.missing) * size;
+    const adv = (c) => fontAdvance(m, c) * size;
     const lines = s.split('\n').map((l) => [...l]);
     const width = Math.max(...lines.map((l) => l.reduce((w, c) => w + adv(c), 0)));
     if (align === 'center') x -= width / 2;
@@ -2178,7 +2178,7 @@ export class Game {
         const f = this.fonts.get(String(cmd.font));
         if (!f) return [];
         const size = cmd.size ?? 16;
-        width = Math.max(...lines.map((l) => [...l].reduce((w, c) => w + (f.adv[c] ?? f.missing) * size, 0)));
+        width = Math.max(...lines.map((l) => [...l].reduce((w, c) => w + fontAdvance(f, c) * size, 0)));
         height = lines.length * f.line * size;
       } else {
         const g = 8 * (cmd.size ?? 2);
@@ -2324,7 +2324,7 @@ export function answerPicks(shapes, picks) {
 // text-width measures the same characters with the same widths as natively.
 const MAX_METRIC_CHARS = 1024;   // as in src/fonts.rs
 
-function fontMetrics(bytes) {
+export function fontMetrics(bytes) {
   const v = new DataView(bytes);
   const tables = {};
   for (let i = 0, n = v.getUint16(4); i < n; i++) {
@@ -2342,12 +2342,60 @@ function fontMetrics(bytes) {
   // past the list repeat the last one.
   const nh = hh != null ? v.getUint16(hh + 34) : 0;
   const advance = (g) => (tables.hmtx != null && nh ? v.getUint16(tables.hmtx + 4 * Math.min(g, nh - 1)) : upem / 2) / upem;
-  let chars = [...cmap(v, tables.cmap)].filter(([c]) => !(c < 32 || (c >= 127 && c < 160)));
-  if (chars.length > MAX_METRIC_CHARS) chars = chars.filter(([c]) => c < 256);
+  const chars = [...cmap(v, tables.cmap)].filter(([c]) => !(c < 32 || (c >= 127 && c < 160)));
   chars.sort((a, b) => a[0] - b[0]);
+  const big = chars.length > MAX_METRIC_CHARS;
   const adv = {};
-  for (const [c, g] of chars) adv[String.fromCodePoint(c)] = advance(g);
-  return { ascent: asc / upem, descent: desc / upem, line: (asc - desc + gap) / upem, missing: advance(0), adv };
+  const runs = [];
+  for (const [c, g] of chars) {
+    const a = round6(advance(g));
+    if (!big || c < 256) adv[String.fromCodePoint(c)] = a;
+    else {
+      const r = runs[runs.length - 1];
+      if (r && r[1] + 1 === c && r[2] === a) r[1] = c;
+      else runs.push([c, c, a]);
+    }
+  }
+  const out = { ascent: asc / upem, descent: desc / upem, line: (asc - desc + gap) / upem, missing: advance(0), adv };
+  if (big) {
+    // As blocks() in src/fonts.rs: entry k is the first run that ends at or
+    // after code point k * 256.
+    const n = runs.length ? (runs[runs.length - 1][1] >> 8) + 1 : 0;
+    out.blocks = [];
+    for (let k = 0, i = 0; k < n; k++) {
+      while (runs[i][1] < k * 256) i++;
+      out.blocks.push(i);
+    }
+    out.runs = runs;
+  }
+  return out;
+}
+
+// Rounded like src/fonts.rs, so neighbouring characters with the same
+// advance join one run the same way.
+const round6 = (x) => Math.round(Math.fround(x) * 1e6) / 1e6;
+
+/** The advance per em of character c (a one-character string) in font
+ *  metrics m: from adv, else from the runs of a big font (binary search
+ *  in the runs its block can hold), else the missing glyph's. The prelude's text-impl-adv does the same. */
+export function fontAdvance(m, c) {
+  const a = m.adv[c];
+  if (a !== undefined) return a;
+  const { runs, blocks } = m;
+  const n = c.codePointAt(0);
+  const k = n >> 8;
+  if (runs && k < blocks.length) {
+    // Only runs blocks[k] up to blocks[k + 1] can hold n.
+    let [lo, hi] = [blocks[k], Math.min(k + 1 < blocks.length ? blocks[k + 1] : runs.length, runs.length - 1)];
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const r = runs[mid];
+      if (n < r[0]) hi = mid - 1;
+      else if (n > r[1]) lo = mid + 1;
+      else return r[2];
+    }
+  }
+  return m.missing;
 }
 
 // Code point -> glyph id from the font's Unicode cmap (format 4 or 12).

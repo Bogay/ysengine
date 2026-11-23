@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Chinese, Japanese and Korean text measures right:** `text-width` (and so `text-wrap`,
+  `text-height` and the UI kit's centring and fitting) used to measure only ASCII and
+  Latin-1 in fonts with more than 1024 characters and everything else as the missing
+  glyph. Now every character a font has measures its own advance, on desktop and in the
+  browser (the font metrics list big fonts' advances as ranges). The browser's Canvas 2D
+  text also places those characters at the right advance now.
+- `text-wrap` breaks Chinese and Japanese text, which has no spaces, between characters,
+  but never before closing punctuation or small kana (`。` `」` `っ`) or after an opening
+  bracket (`「` `（`). Korean still breaks at spaces.
 - **Relay limits** (`gay-engine serve` and the Cloudflare Worker): messages are at most
   1 MiB and about 1200 a second (4 MiB a second) per connection; `serve` holds at most
   1000 rooms, 1024 connections and 32 from one IP address (`--max-rooms`,
