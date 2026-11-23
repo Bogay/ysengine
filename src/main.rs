@@ -1160,6 +1160,11 @@ impl App {
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            // Alt+Tab and friends: the key ups go to the other window.
+            WindowEvent::Focused(false) => {
+                self.input.release_all();
+                self.mods = Default::default();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.

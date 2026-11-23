@@ -113,6 +113,12 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('pointermove', touch('move'));
   canvas.addEventListener('pointerup', touch('end'));
   canvas.addEventListener('pointercancel', touch('end'));
+  // Focus loss (another element, another window or tab): the key and button
+  // ups go elsewhere, so let go of everything now instead of leaving keys held.
+  const letGo = () => game()?.releaseAll();
+  canvas.addEventListener('blur', letGo);
+  window.addEventListener('blur', letGo);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
   // Ctrl+V / Cmd+V: keyDown lets the key through, so the browser pastes here.
   canvas.addEventListener('paste', (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); });
 }
@@ -1629,6 +1635,19 @@ export class Game {
       t.released = true;
       this.touchIds.delete(e.pointerId);
     }
+  }
+  /** Focus left the canvas (Input::release_all in src/input.rs): every
+   *  held key and button is released and every touch ends, in order after
+   *  the events still held back, and a press the game has not seen yet
+   *  still gets its update first (see edge). */
+  releaseAll() {
+    const quick = Object.keys(this.held).find((k) => this.pressed[k]);
+    this.edge(() => {
+      for (const k of Object.keys(this.held)) this.released[k] = true;
+      this.held = {};
+      for (const t of this.touches.values()) t.released = true;
+      this.touchIds.clear();
+    }, quick);
   }
   /** Wheel, in lines with +y down (as on the desktop). */
   wheel(e) {

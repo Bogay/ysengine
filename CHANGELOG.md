@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
+  (browser: another element, window or tab) loses focus, every held key and mouse button
+  is released and touches end, so games see them in `released` instead of keeping them
+  held until pressed again (Alt+Tab while walking, a drag let go outside the window).
 - **Editor terrain setup:** the Assets tool's **Terrains** button sets up a tileset's
   terrains on a sprite sheet: click the edges and corners of each tile (its peering
   bits) to give it a mask, drag to paint more, or fill a terrain from a standard layout
