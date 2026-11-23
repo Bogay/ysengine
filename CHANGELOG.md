@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sound voices, loops and fades:** a `sound` with an `"id"` (or `"loop" true`) is a voice
+  that keeps playing: the same id again changes its volume, pitch and pan live, and
+  `{"sound-stop" "car" "fade" 0.3}` (`stop-sound`) stops it; a restart stops them all.
+  `"fade"` fades a voice in, and on `music` crossfades from the old track
+  (`play-music("boss" 1 1.5)`, `stop-music(2)`). `play-sound(["step1" "step2"])` plays one
+  of several, picked by `fx` with the state's seed so replays match, and
+  `play-sound-at(s name pos)` pans and fades a sound by the scene camera. Desktop and browser.
 - **Geometry helpers:** a new `geom` prelude module for lines and polygons: where two
   segments cross, the nearest point on a segment, rays against segments, rects, circles
   and polygons (lasers, line of sight), point in any polygon, area, centroid, bounds,

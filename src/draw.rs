@@ -1873,7 +1873,9 @@ pub fn pick_hosted(textures: &mut dyn Textures, game: &HostedView, id: &str, sca
 
 /// Is this effect a `pick` (answered by the engine in the next input)?
 pub fn is_pick(e: &Value) -> bool {
-    e.get("pick").is_some()
+    // A sound's "pick" list is fx's to choose from (00-core.ys); one that
+    // got past it is a sound, not a picking request.
+    e.get("pick").is_some() && e.get("sound").is_none()
 }
 
 fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
