@@ -180,12 +180,13 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **A YS error** pauses the game with the error on screen, and fixing the code (or the
   scene file) and saving picks it up again. In a desktop bundle, which players run, the
   screen speaks to the player instead ("THE GAME STOPPED", Esc quits) and the error goes
-  to `crash.log` next to the binary. The web player page shows a crash screen with
+  to `crash.log` next to its saves in the player's data folder (the path is on the
+  screen). The web player page shows a crash screen with
   **Save crash log**.
 - **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash
   screen, and `crash.log` (message, place, backtrace, engine and OS) goes next to a
-  bundle's binary, else in the game's folder (for `edit`, the folder being edited), or
-  the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
+  bundle's saves in the player's data folder, else in the game's folder (for `edit`, the
+  folder being edited), or the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
   to try it. Errors before the game runs, like no display or no usable GPU, say what to
   do and are logged the same way.
 - **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
