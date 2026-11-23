@@ -22,6 +22,8 @@ H =: 240
 HUD =: 20
 SPEED =: 80       # px/s
 BOX =: 10         # the player's box (px)
+REACH =: 4        # how far past its box the player touches things (px):
+                  # buttons sit on wall cells, 3 px past the floor
 START =: "World_Level_0"
 
 defn config()::
@@ -63,9 +65,12 @@ defn colour(e):
   c =: get(ITEM-COLORS get-in(e ["props" "type"]))
   if c: assoc(e "look" {"rect" [10 10] "color" c "pivot" [0.5 0.5]}) e
 
-# Enter level name with the player at pos (level px).
+# Enter level name with the player at pos (level px). Only World_Level_0
+# has a Player entity, so the player walks in from the level it leaves.
 defn enter(s name pos):
+  me =: get(get(s "entities" {}) "player")
   s =: assoc(spawn(s name) "level" name)
+  s =: if(me assoc-in(s ["entities" "player"] me) s)
   s =: assoc-in(s ["entities" "player" "pos"] pos)
   f =: assoc(scene-file(s name) "camera" {"follow" "player" "limits" "tilemap" "snap" true})
   =>: scene-camera-init(s f W H)
@@ -124,10 +129,10 @@ defn move(s in):
 defn overlap?(a b):
   =>: (a.0 < (b.0 + b.2)) && (b.0 < (a.0 + a.2)) && (a.1 < (b.1 + b.3)) && (b.1 < (a.1 + a.3))
 
-# What the player touches: items, buttons and doors (2 px around its box).
+# What the player touches: items, buttons and doors (REACH px around its box).
 defn touch(s):
   b =: player-box(s)
-  near =: vector((b.x - 2) (b.y - 2) (BOX + 4) (BOX + 4))
+  near =: vector((b.x - REACH) (b.y - REACH) (BOX + (2 * REACH)) (BOX + (2 * REACH)))
   hit =: filter(\(overlap?(near rect-of(_))) vals(dissoc(s.entities "player")))
   =>: reduce(touch-one s sort-by(\(get(_ "id")) hit))
 
@@ -168,7 +173,7 @@ defn try-door(s e):
   cond:
     (key && some(\(_ == key) s.items)): assoc(gone(s id) "msg" str("The " key " opens the door."))
     key: assoc(s "msg" str("Locked. It needs " key "."))
-    button-door?(s id): assoc(s "msg" "This door has no handle. A button somewhere?")
+    button-door?(s id): assoc(s "msg" "No handle. A button opens it.")
     else: gone(s id)
 
 # Off the level's edge: into the neighbour level there, if there is one.
@@ -201,8 +206,16 @@ defn level-has?(s name wp):
 defn view(s):
   cons: scene-camera-view(s W H scene-draw(s)) hud(s)
 
+# The bar on top says what happened; the bottom line shows the items taken
+# (a square each, in its colour) and the level.
 defn hud(s):
+  concat:
+    hud-text(s)
+    map-indexed(\(hash-map("rect" [(52 + (_1 * 9)) (H - 12) 7 7] "color" get(ITEM-COLORS _2 "#ffd23f"))) s.items)
+
+defn hud-text(s):
   vector:
     hash-map("rect" [0 0 W HUD] "color" "#0b0c12d0")
-    hash-map("text" str(s.level " - " s.msg) "x" 6 "y" 6 "size" 1 "color" if(s.won "#ffd23f" "#e8ebf5"))
-    hash-map("text" str("items " if(empty?(s.items) "-" clojure::string/join(" " s.items))) "x" 6 "y" (H - 12) "size" 1 "color" "#9aa3bd")
+    hash-map("text" s.msg "x" 6 "y" 6 "size" 1 "color" if(s.won "#ffd23f" "#e8ebf5"))
+    hash-map("text" "items" "x" 6 "y" (H - 12) "size" 1 "color" "#9aa3bd")
+    hash-map("text" s.level "x" (W - 6) "y" (H - 12) "size" 1 "align" "right" "color" "#6b7280")

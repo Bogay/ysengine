@@ -11,9 +11,11 @@ locked =: test-run(at(s0 [136 168]) repeat(20 left))
 opened =: test-run(assoc(at(s0 [136 168]) "items" ["KeyA"]) repeat(20 left))
 # The key, on the floor.
 got =: test-run(at(s0 [296 56]) [{}])
-# The door with no handle, then its button.
-handle =: test-run(at(s0 [304 134]) [{"keys" {"up" true}}])
-pressed =: test-run(at(s0 [184 40]) [{}])
+# The door with no handle, then its button: it sits on a wall cell, so
+# walk up into the wall under it.
+up =: hash-map("keys" {"up" true})
+handle =: test-run(at(s0 [304 134]) [up])
+pressed =: test-run(at(s0 [184 60]) repeat(10 up))
 # Off the left edge of World_Level_0, into World_Level_1 (its west
 # neighbour), at the same world point.
 west =: edge(at(s0 [-1 120]))
@@ -33,9 +35,10 @@ live =: test-edit(got {"scenes" {"World_Level_0" moved}})
   expect("a locked door stops you" [round(pos(locked).0) locked.msg] [133 "Locked. It needs KeyA."])
   expect("its key opens it" [scene-entity(opened "Door-a1e0c8") (pos(opened).0 < 120)] [nil true])
   expect("items are picked up" [got.items scene-entity(got "Item-c3c403") got.msg] [["KeyA"] nil "Got KeyA."])
-  expect("some doors need their button" handle.msg "This door has no handle. A button somewhere?")
+  expect("some doors need their button" handle.msg "No handle. A button opens it.")
   expect("the button opens them" [scene-entity(pressed "Door-8d4360") pressed.msg] [nil "Click. Something opened."])
   expect("off the edge into the neighbour level" [west.level pos(west)] ["World_Level_1" [255 120]])
+  expect("and the player comes along" [get(scene-entity(west "player") "prefab") get(scene-entity(west "player") "id")] ["hero" "player"])
   expect("taken things stay gone" contains?(edge(at(enter(got "World_Level_1" [10 10]) [300 120])).gone "Item-c3c403") true)
   expect("a live edit moves the door" get(scene-entity(live "Door-8ac5dd") "pos") [176 136])
   expect("and keeps what was taken" [scene-entity(live "Item-c3c403") live.items] [nil ["KeyA"]])
