@@ -56,6 +56,9 @@ pub struct Config {
     /// moves (once a frame at most) or a mouse button is let go. (`resize`
     /// is accepted too; a resize always wakes a resizable game.)
     pub wake_mouse: bool,
+    /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
+    /// mipmaps) unless a command says `filter: nearest`.
+    pub linear: bool,
 }
 
 impl Config {
@@ -82,6 +85,17 @@ impl Config {
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
+            linear: match v.get("filter") {
+                None | Some(Value::Null) => false,
+                Some(f) => match f.as_str() {
+                    Some("nearest") => false,
+                    Some("linear") => true,
+                    _ => {
+                        eprintln!("config: unknown filter {f} (use nearest or linear)");
+                        false
+                    }
+                },
+            },
         }
     }
 }
@@ -2299,6 +2313,15 @@ mod tests {
                 assert!(!code.contains("Math/"), "{name}:{}: use clojure::math/ instead of Math/", n + 1);
             }
         }
+    }
+
+    #[test]
+    fn config_filter() {
+        let linear = |v: Value| Config::from_json(&v).linear;
+        assert!(!linear(Value::Null), "nearest by default");
+        assert!(!linear(json!({"filter": "nearest"})));
+        assert!(linear(json!({"filter": "linear"})));
+        assert!(!linear(json!({"filter": "bilinear"})), "unknown: nearest, with a message");
     }
 
     /// Helpers whose results go into the state must give the same bits on

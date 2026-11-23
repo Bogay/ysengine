@@ -239,7 +239,7 @@ numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 ## Drawing
 
 - `tilemap-view(grid opts)`: a `tilemap` draw command for the grid. `opts` holds
-  the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`) plus
+  the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`, `filter`) plus
   `"tiles"`, a map from tile values to sheet indices or region names. Tiles not
   in that map are not drawn. Without `"tiles"`, the grid's values are used as
   they are.
