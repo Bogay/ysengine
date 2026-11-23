@@ -1020,6 +1020,7 @@ impl App {
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
+        w.gpu.linear = self.game.config.linear;
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
@@ -1975,6 +1976,7 @@ impl Headless {
             eprintln!("{p}");
         }
         self.gpu.time = self.game.time();
+        self.gpu.linear = self.game.config.linear;
         let game = &self.game;
         self.gpu.render_to_image(self.size, game.config.background, game.view.nodes(), game.error.as_deref())
     }

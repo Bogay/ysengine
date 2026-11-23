@@ -353,6 +353,7 @@ class HostedGame {
       view: this.game?.view ?? [], size: [c.width ?? 800, c.height ?? 600],
       scale: typeof c.scale === 'string' ? c.scale : 'fit',
       background: c.background ?? [0.2478, 0.2478, 0.3133, 1], error: this.note,
+      filter: c.filter === 'linear' ? 'linear' : 'nearest',
     };
   }
 
