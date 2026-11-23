@@ -79,7 +79,9 @@ in a frame are not on screen and can't be focused.
   have to. `opts`: `"selected"` (the first highlight, 0) and `"align"`
   (`"left"` or `"center"`).
 - **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"`,
-  `"font"`, `"size"` and `"align"` (then `x` is the anchor, as in the text command).
+  `"font"`, `"size"`, `"align"` (then `x` is the anchor, as in the text command),
+  `"outline"` (`[width color]`) and `"shadow"` (`[dx dy color]`, over the theme's
+  `label-shadow`; `nil` turns it off), as in the text command.
 - **ui-draw** adds your own draw commands between widgets, for panels or icons.
 
 Every widget's `opts` may also set `"disabled"` (drawn dim, ignores input and is
@@ -127,8 +129,10 @@ To change keys, pass `"binds"` to `ui-new`:
 ## Theme
 
 `ui-theme` holds the colors (`text dim bg hover press accent focus field`) and the
-text settings `font` (nil for the 8px bitmap font) and `size`. Pass changes to
-`ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff"}})`.
+text settings `font` (nil for the 8px bitmap font) and `size`. `label-shadow`
+(`[dx dy color]`, nil by default) puts a drop shadow under every `ui-label`, for
+labels drawn over a busy game. Pass changes to
+`ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff" "label-shadow" [2 2 "#000000a0"]}})`.
 Labels are centered with `text-width` / `text-height` from the [text](text.md)
 module, so TTF fonts line up too.
 

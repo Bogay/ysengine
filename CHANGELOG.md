@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
+  and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
+  browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the
+  text drawn 9 times. `text-width` is unchanged. `ui-label` takes `"outline"` and
+  `"shadow"`, and the UI theme's `label-shadow` shadows every label. `games/typeset`'s
+  title shows both.
 - **Parallax and image layers:** tilemap layers and looks in scene files take
   `parallax: p` (or `[px py]`), and `layers:` may hold image layers,
   `{image: sky, parallax: 0.2, repeat: x}`. `scene-camera-view` scrolls each at its own

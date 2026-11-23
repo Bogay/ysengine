@@ -15,9 +15,12 @@
 # "panel-sprite": a sprite command (usually an atlas region with a "slice")
 # drawn over the widget's rect instead of its fill color; "hover", "press"
 # and "off" name the regions for those states (see ui-impl-skin).
+# "label-shadow" ([dx dy color], nil for none) puts a drop shadow under
+# every ui-label.
 ui-theme =::
   font: null
   size: 2
+  label-shadow: null
   text: '#e8eaf0'
   dim: '#7a8197'
   bg: '#2a2f45'
@@ -418,11 +421,16 @@ defn ui-impl-menu-row(r rh items sel w opts u i):
   ui-impl-draw: u ui-impl-text-in(u nth(items i) row opts ui-impl-color(u if(w.off "dim" if(on "accent" "text"))) get(opts "align" "left"))
 
 # Text at x, y (top left, or the anchor of opts "align"). opts: "color",
-# "font", "size", "align".
+# "font", "size", "align", "outline" ([width color]) and "shadow" ([dx dy
+# color], over the theme's "label-shadow"; nil turns it off).
 defn ui-label:
   (ui text x y): ui-label(ui text x y {})
   (ui text x y opts):
-    ui-impl-draw: ui ui-impl-text(ui text x y opts get(opts "color" ui-impl-color(ui "text")) get(opts "align" "left"))
+    t =: ui-impl-text(ui text x y opts get(opts "color" ui-impl-color(ui "text")) get(opts "align" "left"))
+    sh =: get(opts "shadow" ui-impl-color(ui "label-shadow"))
+    ol =: get(opts "outline")
+    t =: if(sh assoc(t "shadow" sh) t)
+    ui-impl-draw: ui if(ol assoc(t "outline" ol) t)
 
 # Add your own draw commands to the ui, in order with the widgets.
 defn ui-draw(ui & cmds):

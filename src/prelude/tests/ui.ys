@@ -55,6 +55,7 @@ ui-t-tf3 =: ui-t-frame(ui-new({"focus" "name"}) {"pressed" {"backspace" true}} u
 
 # Menu: three rows of 20px at y 0..60.
 defn ui-t-mn(u): ui-menu(u "m" [0 0 100 60] ["Play" "Options" "Quit"])
+ui-t-shady =: ui-new({"theme" {"label-shadow" [1 2 "black"]}})
 ui-t-m0 =: ui-t-frame(ui-new({"focus" "m"}) {} ui-t-mn)
 ui-t-m1 =: ui-t-frame(ui-t-m0 ui-t-key("up") ui-t-mn)
 ui-t-m2 =: ui-t-frame(ui-t-m1 ui-t-key("down") ui-t-mn)
@@ -149,6 +150,11 @@ ui-t-sk3 =: ui-t-frame(ui-new({"theme" ui-t-skin}) {} fn([u] ui-button(u "go" ui
   expect("menu selected opt" ui-value(ui-t-frame(ui-new() {} fn([u] ui-menu(u "m" [0 0 10 10] ["a" "b"] {"selected" 1}))) "m") 1)
   expect("label" ui-view(ui-label(ui-new() "Hi" 5 6 {"size" 1})) [{"text" "Hi" "x" 5 "y" 6 "size" 1 "color" "#e8eaf0" "align" "left"}])
   expect("font from theme" get(first(ui-view(ui-label(ui-new({"theme" {"font" "outfit"}}) "Hi" 0 0))) "font") "outfit")
+  expect("label shadow from theme" get(first(ui-view(ui-label(ui-t-shady "Hi" 0 0))) "shadow") [1 2 "black"])
+  expect("label shadow from opts" get(first(ui-view(ui-label(ui-t-shady "Hi" 0 0 {"shadow" [3 3]}))) "shadow") [3 3])
+  expect("label shadow off" contains?(first(ui-view(ui-label(ui-t-shady "Hi" 0 0 {"shadow" nil}))) "shadow") false)
+  expect("label outline" get(first(ui-view(ui-label(ui-new() "Hi" 0 0 {"outline" [2 "black"]}))) "outline") [2 "black"])
+  expect("no shadow by default" contains?(first(ui-view(ui-label(ui-new() "Hi" 0 0))) "shadow") false)
   expect("ui-draw" ui-view(ui-draw(ui-new() {"rect" [0 0 1 1]})) [{"rect" [0 0 1 1]}])
   expect("end drops the input" contains?(ui-t-click "in") false)
   expect("overlay after the widgets" get(last(ui-view(ui-t-p0)) "rect") [0 0 100 40])

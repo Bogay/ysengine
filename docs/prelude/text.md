@@ -9,7 +9,8 @@ as the `text` draw command, so a draw command map works too:
 where `size` is a multiple of 8px (default 2). With `"font"`, `size` is the
 font size in pixels (default 16).
 
-- `text-width(text opts?)`: width in pixels of the widest line.
+- `text-width(text opts?)`: width in pixels of the widest line. A text command's
+  `outline` and `shadow` don't change it: they draw around the text, not wider.
 - `text-line-height(opts?)`: distance from one line's top to the next.
   That is `10 * size` for the bitmap font and the font's line height for a TTF font.
 - `text-height(text opts?)`: height of the whole block. A trailing newline

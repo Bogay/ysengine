@@ -159,6 +159,49 @@ pub fn rasterize(font: &FontArc, c: char, em_px: f32) -> Option<Raster> {
     Some(Raster { w, h, offset: [b.min.x, b.min.y], rgba })
 }
 
+/// The largest outline `dilate` draws, in pixels.
+pub const MAX_OUTLINE_PX: f32 = 32.0;
+
+/// A glyph grown by `radius` pixels in every direction, for text outlines:
+/// each pixel takes the strongest coverage within a disk around it, the
+/// disk's edge softened over one pixel so the outline stays anti-aliased.
+/// The bitmap grows by the radius on each side and its offset moves to match.
+pub fn dilate(r: &Raster, radius: f32) -> Raster {
+    let radius = radius.clamp(0.0, MAX_OUTLINE_PX);
+    if radius <= 0.0 {
+        return Raster { w: r.w, h: r.h, offset: r.offset, rgba: r.rgba.clone() };
+    }
+    let pad = radius.ceil() as i32 + 1;
+    let (w, h) = (r.w as i32 + 2 * pad, r.h as i32 + 2 * pad);
+    // Kernel: (dx, dy, weight) for every offset the softened disk touches.
+    let kernel: Vec<(i32, i32, f32)> = (-pad..=pad)
+        .flat_map(|dy| (-pad..=pad).map(move |dx| (dx, dy)))
+        .filter_map(|(dx, dy)| {
+            let k = (radius + 1.0 - ((dx * dx + dy * dy) as f32).sqrt()).clamp(0.0, 1.0);
+            (k > 0.0).then_some((dx, dy, k))
+        })
+        .collect();
+    let mut cov = vec![0f32; (w * h) as usize];
+    for sy in 0..r.h as i32 {
+        for sx in 0..r.w as i32 {
+            let a = r.rgba[((sy * r.w as i32 + sx) * 4 + 3) as usize] as f32 / 255.0;
+            if a == 0.0 {
+                continue;
+            }
+            let (cx, cy) = (sx + pad, sy + pad);
+            for &(dx, dy, k) in &kernel {
+                let i = ((cy + dy) * w + cx + dx) as usize;
+                cov[i] = cov[i].max(a * k);
+            }
+        }
+    }
+    let mut rgba = vec![255u8; (w * h * 4) as usize];
+    for (px, c) in rgba.chunks_mut(4).zip(&cov) {
+        px[3] = (c * 255.0).round() as u8;
+    }
+    Raster { w: w as u32, h: h as u32, offset: [r.offset[0] - pad as f32, r.offset[1] - pad as f32], rgba }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +220,31 @@ mod tests {
         assert!(m["line"].as_f64().unwrap() >= m["ascent"].as_f64().unwrap());
         // An 'i' is narrower than an 'm' in a proportional font.
         assert!(m["adv"]["i"].as_f64() < m["adv"]["m"].as_f64());
+    }
+
+    #[test]
+    fn dilate_grows_the_glyph() {
+        let r = rasterize(&outfit(), 'o', 24.0).unwrap();
+        let d = dilate(&r, 2.0);
+        assert_eq!((d.w, d.h), (r.w + 6, r.h + 6));
+        assert_eq!(d.offset, [r.offset[0] - 3.0, r.offset[1] - 3.0]);
+        let a = |r: &Raster, x: u32, y: u32| r.rgba[((y * r.w + x) * 4 + 3) as usize];
+        let sum = |r: &Raster| r.rgba.chunks(4).map(|p| p[3] as u32).sum::<u32>();
+        assert!(sum(&d) > sum(&r));
+        // Every pixel at least as strong as the glyph's own, two pixels out
+        // solid where the glyph was solid, and the padding edge empty.
+        for y in 0..r.h {
+            for x in 0..r.w {
+                assert!(a(&d, x + 3, y + 3) >= a(&r, x, y));
+                if a(&r, x, y) == 255 && x >= 2 {
+                    assert_eq!(a(&d, x + 1, y + 3), 255);
+                }
+            }
+        }
+        assert!((0..d.w).all(|x| a(&d, x, 0) == 0 && a(&d, x, d.h - 1) == 0));
+        // The ring of the 'o' fills its hole a little: the centre is no emptier.
+        assert!(a(&d, d.w / 2, d.h / 2) >= a(&r, r.w / 2, r.h / 2));
+        assert_eq!(dilate(&r, 0.0).rgba, r.rgba);
     }
 
     /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).

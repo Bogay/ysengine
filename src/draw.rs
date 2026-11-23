@@ -244,8 +244,10 @@ pub trait Textures {
     fn font(&mut self, _name: &str) -> Option<(f32, f32)> {
         None
     }
-    /// A glyph of a font rasterized at an em size of `em_px` physical pixels.
-    fn glyph(&mut self, _font: &str, _c: char, _em_px: f32) -> Option<Glyph> {
+    /// A glyph of a font rasterized at an em size of `em_px` physical pixels,
+    /// grown by `outline_px` physical pixels on every side when that's above
+    /// zero (an outline's shape; the advance is the plain glyph's).
+    fn glyph(&mut self, _font: &str, _c: char, _em_px: f32, _outline_px: f32) -> Option<Glyph> {
         None
     }
     /// Looks up (pipeline index, parameter names) for a shader name.
@@ -693,7 +695,10 @@ impl<'a> Builder<'a> {
     /// Text in a TTF font. `size` is the em size in logical pixels; `y` is the
     /// top of the first line, and lines are the font's line height apart.
     /// Like the bitmap font, the block is aligned by its widest line.
-    fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4]) -> Result<(), String> {
+    /// With `fx`, the whole text's shadow is drawn first, then its outline,
+    /// then the text, so no glyph's outline covers its neighbour.
+    #[allow(clippy::too_many_arguments)]
+    fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4], fx: TextFx) -> Result<(), String> {
         let scoped = self.sc(font);
         let Some((ascent, line_h)) = self.textures.font(&scoped) else {
             return Err(format!("no font assets/{font}.ttf"));
@@ -705,13 +710,20 @@ impl<'a> Builder<'a> {
         let (scale, rs) = (self.scale.max(0.01), self.scale.max(0.01) * zoom);
         // Quarter-pixel steps keep the glyph cache small when sizes animate.
         let em_px = ((size * rs * 4.0).round() / 4.0).max(1.0);
-        let mut lines: Vec<(&str, Vec<Glyph>, f32)> = Vec::new();
+        // Each line as (char, pen x, plain glyph image), and its width.
+        let mut lines: Vec<(Vec<PlacedChar>, f32)> = Vec::new();
         for l in s.split('\n') {
-            let glyphs: Vec<Glyph> = l.chars().filter_map(|c| self.textures.glyph(&scoped, c, em_px)).collect();
-            let w = glyphs.iter().map(|g| g.advance * size).sum();
-            lines.push((l, glyphs, w));
+            let mut pen = 0.0;
+            let mut chars = Vec::new();
+            for c in l.chars() {
+                if let Some(g) = self.textures.glyph(&scoped, c, em_px, 0.0) {
+                    chars.push((c, pen, g.image));
+                    pen += g.advance * size;
+                }
+            }
+            lines.push((chars, pen));
         }
-        let width = lines.iter().map(|l| l.2).fold(0.0, f32::max);
+        let width = lines.iter().map(|l| l.1).fold(0.0, f32::max);
         let x = match align {
             Some("center") => x - width / 2.0,
             Some("right") => x - width,
@@ -722,12 +734,24 @@ impl<'a> Builder<'a> {
         // rotates, skews or mirrors the text.
         let snap = xf[1] == 0.0 && xf[2] == 0.0 && xf[0] > 0.0 && xf[3] > 0.0;
         let snap_axis = |v: f32, a: f32, e: f32| if snap { (((a * v + e) * scale).round() / scale - e) / a } else { v };
-        for (row, (_, glyphs, _)) in lines.into_iter().enumerate() {
-            let base = snap_axis(y + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
-            let mut pen = x;
-            for g in glyphs {
-                if let Some(im) = &g.image {
-                    let gx = snap_axis(pen, xf[0], xf[4]) + im.offset[0] / rs;
+        // Passes: (offset, outline in physical pixels, colour). A shadow
+        // has the outline's shape when there is one.
+        let grow = fx.outline.map_or(0.0, |(w, _)| (w * rs).clamp(0.0, crate::fonts::MAX_OUTLINE_PX));
+        let mut passes = Vec::with_capacity(3);
+        if let Some((d, c)) = fx.shadow {
+            passes.push((d, grow, c));
+        }
+        if let Some((_, c)) = fx.outline.filter(|_| grow > 0.0) {
+            passes.push(([0.0, 0.0], grow, c));
+        }
+        passes.push(([0.0, 0.0], 0.0, color));
+        for ([dx, dy], outline, c) in passes {
+            for (row, (chars, _)) in lines.iter().enumerate() {
+                let base = snap_axis(y + dy + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
+                for &(ch, pen, plain) in chars {
+                    let im = if outline > 0.0 { self.textures.glyph(&scoped, ch, em_px, outline).and_then(|g| g.image) } else { plain };
+                    let Some(im) = im else { continue };
+                    let gx = snap_axis(x + dx + pen, xf[0], xf[4]) + im.offset[0] / rs;
                     let gy = base + im.offset[1] / rs;
                     let (w, h) = (im.size[0] / rs, im.size[1] / rs);
                     let [u0, v0, u1, v1] = im.uv;
@@ -735,10 +759,9 @@ impl<'a> Builder<'a> {
                         im.texture,
                         [[gx, gy], [gx + w, gy], [gx + w, gy + h], [gx, gy + h]],
                         [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                        color,
+                        c,
                     );
                 }
-                pen += g.advance * size;
             }
         }
         Ok(())
@@ -1237,9 +1260,10 @@ impl<'a> Builder<'a> {
                 None => t.to_json().to_string(),
             };
             let align = cmd.get("align").and_then(N::as_str);
+            let fx = text_fx(cmd)?;
             if let Some(font) = cmd.get("font").and_then(N::as_str) {
                 let size = num(cmd, "size", 16.0);
-                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color);
+                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color, fx);
             }
             let size = num(cmd, "size", 2.0);
             let width = s.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * 8.0 * size;
@@ -1249,9 +1273,23 @@ impl<'a> Builder<'a> {
                 Some("right") => x -= width,
                 _ => {}
             }
+            let y = num(cmd, "y", 0.0);
             let rows = s.split('\n').count() as f32;
-            self.measured([x, num(cmd, "y", 0.0), width, 8.0 * size * (1.0 + 1.25 * (rows - 1.0))]);
-            self.text(&s, x, num(cmd, "y", 0.0), size, color);
+            self.measured([x, y, width, 8.0 * size * (1.0 + 1.25 * (rows - 1.0))]);
+            // The bitmap font has no outline shape of its own, so outlines
+            // and shadows are copies of the text, offset around it.
+            let ring = fx.outline.map(|(w, _)| bitmap_ring(w, size)).unwrap_or_default();
+            if let Some(([dx, dy], c)) = fx.shadow {
+                for [ox, oy] in ring.iter().copied().chain([[0.0, 0.0]]) {
+                    self.text(&s, x + dx + ox, y + dy + oy, size, c);
+                }
+            }
+            if let Some((_, c)) = fx.outline {
+                for &[ox, oy] in &ring {
+                    self.text(&s, x + ox, y + oy, size, c);
+                }
+            }
+            self.text(&s, x, y, size, color);
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
         } else if let Some(name) = cmd.get("sprite").and_then(N::as_str) {
@@ -1356,6 +1394,56 @@ impl<'a> Builder<'a> {
         }
         Ok(())
     }
+}
+
+/// A text command's `outline: [width color]` and `shadow: [dx dy color]`,
+/// in logical pixels.
+#[derive(Clone, Copy, Default)]
+pub struct TextFx {
+    pub outline: Option<(f32, [f32; 4])>,
+    pub shadow: Option<([f32; 2], [f32; 4])>,
+}
+
+/// An effect's numbers and colour.
+type FxPart = (Vec<f32>, [f32; 4]);
+
+/// A character of laid-out TTF text: the char, its pen x and its plain glyph.
+type PlacedChar = (char, f32, Option<GlyphImage>);
+
+fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {
+    let black = [0.0, 0.0, 0.0, 1.0];
+    let part = |key: &str, n: usize, what: &str| -> Result<Option<FxPart>, String> {
+        let Some(v) = cmd.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+        let bad = || format!("text {key} needs {what}");
+        let Some(items) = v.items() else { return Err(bad()) };
+        let items: Vec<N> = items.collect();
+        if items.len() < n || items.len() > n + 1 {
+            return Err(bad());
+        }
+        let nums: Vec<f32> = items[..n].iter().map(|i| i.as_f64().map(|f| f as f32).filter(|f| f.is_finite())).collect::<Option<_>>().ok_or_else(bad)?;
+        let color = match items.get(n) {
+            Some(c) => parse_color(*c).ok_or_else(bad)?,
+            None => black,
+        };
+        Ok(Some((nums, color)))
+    };
+    Ok(TextFx {
+        outline: part("outline", 1, "[width color]")?.filter(|(n, _)| n[0] > 0.0).map(|(n, c)| (n[0], c)),
+        shadow: part("shadow", 2, "[dx dy color]")?.map(|(n, c)| ([n[0], n[1]], c)),
+    })
+}
+
+/// Offsets for a bitmap-font outline `w` logical pixels wide at font scale
+/// `size` (one font pixel is `size` logical pixels): a square ring of copies
+/// at most one font pixel apart, up to 4 copies out per side.
+fn bitmap_ring(w: f32, size: f32) -> Vec<[f32; 2]> {
+    let n = (w / size.max(0.01)).ceil().clamp(1.0, 4.0) as i32;
+    let step = w / n as f32;
+    (-n..=n)
+        .flat_map(|j| (-n..=n).map(move |i| (i, j)))
+        .filter(|&(i, j)| (i, j) != (0, 0))
+        .map(|(i, j)| [i as f32 * step, j as f32 * step])
+        .collect()
 }
 
 /// The most pieces one sliced or repeated sprite may draw.
@@ -2513,9 +2601,9 @@ mod tests {
         fn font(&mut self, name: &str) -> Option<(f32, f32)> {
             (name == "f").then_some((0.75, 1.5))
         }
-        fn glyph(&mut self, font: &str, c: char, em_px: f32) -> Option<Glyph> {
+        fn glyph(&mut self, font: &str, c: char, em_px: f32, o: f32) -> Option<Glyph> {
             self.0 = em_px;
-            let image = (c != ' ').then_some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [0.0, -6.0], size: [4.0, 6.0] });
+            let image = (c != ' ').then_some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [-o, -6.0 - o], size: [4.0 + 2.0 * o, 6.0 + 2.0 * o] });
             (font == "f").then_some(Glyph { advance: 0.5, image })
         }
     }
@@ -2555,6 +2643,48 @@ mod tests {
         assert!((d(0, 1) - 4.0).abs() < 1e-3 && (d(1, 2) - 6.0).abs() < 1e-3, "{} {}", d(0, 1), d(1, 2));
         let mut b = Builder::new(&mut t);
         assert!(b.command(&json!({"text": "a", "font": "nope"})).unwrap_err().contains("assets/nope.ttf"));
+    }
+
+    #[test]
+    fn text_outline_and_shadow() {
+        let mut t = FakeFont(0.0);
+        // TTF: shadow, then outline, then the text, each a pass over the
+        // whole string. The outline glyph is grown by 1.5 px each side.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "ab", "font": "f", "size": 20, "x": 0, "y": 0,
+                          "outline": [1.5, "red"], "shadow": [2, 3, "#00000080"]}))
+            .unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 3 * 2 * 6);
+        // Shadow of the outlined "a": baseline 15 + 3, grown, x moved by 2.
+        assert_eq!((v[0].pos, v[2].pos), ([2.0 - 1.5, 18.0 - 7.5], [2.0 + 5.5, 18.0 + 1.5]));
+        assert!((v[0].color[3] - 128.0 / 255.0).abs() < 1e-3);
+        // Outline: at the text, grown.
+        assert_eq!(v[12].pos, [-1.5, 15.0 - 7.5]);
+        assert_eq!(v[12].color, parse_color(&json!("red")).unwrap());
+        // The text itself last, as without outline, in its own colour.
+        assert_eq!((v[24].pos, v[30].pos), ([0.0, 9.0], [10.0, 9.0]));
+        assert_eq!(v[24].color, [1.0; 4]);
+        // At 2x the outline is grown in physical pixels: 3 px, so 1.5 logical.
+        let mut b = Builder::new(&mut t);
+        b.scale = 2.0;
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "outline": [1.5]})).unwrap();
+        assert_eq!(b.batches[0].verts[0].pos, [-1.5, 12.0 - 1.5]);
+        // Bitmap font: a ring of 8 copies 1 px out, the shadow under it as
+        // the ring plus the centre, then the text: 9 + 8 + 1 copies.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "A", "size": 1, "x": 10, "y": 10, "outline": [1, "black"], "shadow": [2, 2]})).unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 18 * 6);
+        assert_eq!(v[17 * 6].pos, [10.0, 10.0]);
+        assert_eq!(v[8 * 6].pos, [12.0, 12.0]);
+        // Bad shapes are errors; outline 0 is no outline.
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"text": "a", "outline": "red"})).unwrap_err().contains("[width color]"));
+        assert!(b.command(&json!({"text": "a", "shadow": [1, "red"]})).unwrap_err().contains("[dx dy color]"));
+        assert!(b.command(&json!({"text": "a", "outline": [1, "nope"]})).is_err());
+        b.command(&json!({"text": "a", "outline": [0, "red"]})).unwrap();
+        assert_eq!(b.batches[0].verts.len(), 6);
     }
 
     struct OneShader;
