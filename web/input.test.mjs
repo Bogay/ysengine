@@ -147,5 +147,29 @@ const names = (m) => Object.keys(m).sort().join(' ');
   check('then none', [ts(g.takeInput(0)), g.hasEdge()], [[], false]);
 }
 
+{
+  // Focus loss lets go of held keys, buttons and touches.
+  const g = newGame();
+  g.keyDown(key('Alt')); g.keyDown(key('ArrowRight')); down(g);
+  g.touch({ clientX: 5, clientY: 6, pointerId: 3 }, 'start');
+  g.takeInput(0);
+  g.releaseAll();
+  const i = g.takeInput(0);
+  check('focus loss: nothing held', [names(i.keys), i.mouse.down], ['', false]);
+  check('focus loss: released', names(i.released), 'alt mouse-left right');
+  check('focus loss: touch ended', i.touches.map((t) => t.released), [true]);
+  check('focus loss: then nothing', [g.hasEdge(), names(g.takeInput(0).released), g.takeInput(0).touches.length], [false, '', 0]);
+}
+{
+  // A press the game has not seen yet still gets its update first.
+  const g = newGame();
+  g.keyDown(key('a'));
+  g.releaseAll();
+  const seen = [0, 1, 2].map(() => {
+    const i = g.takeInput(0);
+    return [names(i.keys), names(i.pressed), names(i.released)];
+  });
+  check('focus loss after a quick press', seen, [['a', 'a', ''], ['', '', 'a'], ['', '', '']]);
+}
 console.log(`${cases - failed}/${cases} input checks passed`);
 process.exit(failed ? 1 : 0);

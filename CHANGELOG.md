@@ -14,6 +14,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
   in `config` sets another limit, in MB. In the browser every game on a page shares the
   page's limit.
+- **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
+  (browser: another element, window or tab) loses focus, every held key and mouse button
+  is released and touches end, so games see them in `released` instead of keeping them
+  held until pressed again (Alt+Tab while walking or dragging). In the browser a mouse
+  button let go outside the canvas is released too.
+- **Crash logs move out of the bundle too:** a desktop bundle writes `crash.log` next to
+  its saves in the player's data folder (`~/.local/share/<game>/crash.log` on Linux)
+  instead of next to its binary, so a read-only install still gets a log.
+- **Desktop bundles save to the player's data folder** (`$XDG_DATA_HOME/<game>/saves/`, else
+  `~/.local/share/<game>/saves/` on Linux; `~/Library/Application Support` on macOS,
+  `%APPDATA%` on Windows) instead of `game/saves/` inside the bundle, and print the path
+  when they start. Slots an older bundle wrote to `game/saves/` are copied over once.
+  `run` on a game folder still uses `<game>/saves/`.
+- `gay-engine shot` exits with an error when the game fails (to load, or during the
+  ticks). It still writes the picture, with the error drawn on it.
 - **New docs:** [docs/getting-started.md](docs/getting-started.md) builds a small game from
   an empty folder, [docs/troubleshooting.md](docs/troubleshooting.md) covers build, window,
   GPU, sound and browser problems, and [CONTRIBUTING.md](CONTRIBUTING.md) covers working on

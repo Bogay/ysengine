@@ -1162,6 +1162,11 @@ impl App {
             }
             WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            // Alt+Tab and friends: the key ups go to the other window.
+            WindowEvent::Focused(false) => {
+                self.input.release_all();
+                self.mods = Default::default();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.
@@ -1626,6 +1631,34 @@ fn edit_root(args: &Args) -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Where `run` keeps a game's save slots: `<game>/saves/` while developing,
+/// and the player's data folder for a bundled game (see save::user_dir), so
+/// saves survive an update and a read-only install folder. Slots an older
+/// bundle left in `game/saves/` are copied over the first time.
+fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
+    let local = game.join("saves");
+    if !(bundled || bundle::is_bundled_game(game)) {
+        return local;
+    }
+    let Some(dir) = bundle_data_dir().map(|d| d.join("saves")) else {
+        eprintln!("saves: no user data folder (HOME is not set); saving in {}", local.display());
+        return local;
+    };
+    match save::adopt(&local, &dir) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("saves: copied {n} slot(s) from {}", local.display()),
+        Err(e) => eprintln!("saves: could not copy the old slots: {e:#}"),
+    }
+    eprintln!("saves: {}", dir.display());
+    dir
+}
+
+/// This bundle's folder in the player's data folder (`<data>/<name>`, which
+/// holds `saves/` and `crash.log`), or None when there is no data folder.
+fn bundle_data_dir() -> Option<PathBuf> {
+    save::user_dir(&bundle::bundled_name()?)?.parent().map(Path::to_path_buf)
+}
+
 /// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
 fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
@@ -1636,11 +1669,15 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     } else {
         None
     };
-    // crash.log goes next to a bundle's binary, in the folder being edited,
-    // or in the game's folder (src/crash.rs).
-    let log_dir = match (&edit_root, bundled) {
+    // crash.log goes next to a bundle's saves in the player's data folder
+    // (else next to its binary), in the folder being edited, or in the
+    // game's folder (src/crash.rs).
+    let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
+    let log_dir = match (&edit_root, is_bundle) {
         (Some(root), _) => root.clone(),
-        (None, true) => args.dir.parent().map(Path::to_path_buf).unwrap_or_else(|| args.dir.clone()),
+        (None, true) => bundle_data_dir()
+            .or_else(|| args.dir.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| args.dir.clone()),
         (None, false) => args.dir.clone(),
     };
     crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);
@@ -1656,7 +1693,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Online games start from the slots of nobody's disk, so every
         // machine's init sees the same env.
         _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
-        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, Value::Null, None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
     let mut game = match &edit_root {
@@ -1898,7 +1935,12 @@ fn shot(args: Args) -> Result<()> {
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
-    save(&mut gpu, &game, &mut hosts, size, &out)
+    save(&mut gpu, &game, &mut hosts, size, &out)?;
+    // The picture shows the error; the exit code tells scripts it failed.
+    if game.error.is_some() {
+        bail!("the game stopped with the error above (tick {})", game.tick);
+    }
+    Ok(())
 }
 
 /// How many functions `--profile` lists.

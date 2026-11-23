@@ -80,8 +80,10 @@ pub type NativeFn = fn(&[Value]) -> R<Value>;
 pub type NativeFnMut = fn(&mut [Value]) -> R<Value>;
 
 pub enum Function {
-    Native(&'static str, NativeFn),
-    NativeMut(&'static str, NativeFnMut),
+    /// A native and the fewest arguments it takes (fewer is an error, not
+    /// an index panic: see `core::min_args`).
+    Native(&'static str, NativeFn, u8),
+    NativeMut(&'static str, NativeFnMut, u8),
     Closure(Closure),
     /// partial, comp, complement and friends.
     Bound(Value, Vec<Value>, BoundKind),
@@ -101,7 +103,7 @@ pub struct Closure {
 impl Function {
     pub fn name(&self) -> String {
         match self {
-            Function::Native(n, _) | Function::NativeMut(n, _) => n.to_string(),
+            Function::Native(n, ..) | Function::NativeMut(n, ..) => n.to_string(),
             Function::Closure(c) => c.proto.name.to_string(),
             Function::Bound(..) => "fn".into(),
         }
@@ -772,11 +774,16 @@ pub fn def(name: &str, v: Value) {
 }
 
 pub fn def_native(name: &'static str, f: NativeFn) {
-    def(name, Value::Fn(Rc::new(Function::Native(name, f))));
+    def(name, Value::Fn(Rc::new(Function::Native(name, f, crate::core::min_args(name)))));
 }
 
 pub fn def_native_mut(name: &'static str, f: NativeFnMut) {
-    def(name, Value::Fn(Rc::new(Function::NativeMut(name, f))));
+    def(name, Value::Fn(Rc::new(Function::NativeMut(name, f, crate::core::min_args(name)))));
+}
+
+#[cold]
+fn too_few_args<T>(name: &str, n: usize) -> R<T> {
+    err(format!("wrong number of args ({n}) passed to {name}"))
 }
 
 fn gensym(base: &str) -> Value {
@@ -791,8 +798,16 @@ fn gensym(base: &str) -> Value {
 pub fn call(f: &Value, args: &[Value]) -> R<Value> {
     match f {
         Value::Fn(func) => match &**func {
-            Function::Native(_, nf) => nf(args),
-            Function::NativeMut(_, nf) => {
+            Function::Native(name, nf, min) => {
+                if args.len() < *min as usize {
+                    return too_few_args(name, args.len());
+                }
+                nf(args)
+            }
+            Function::NativeMut(name, nf, min) => {
+                if args.len() < *min as usize {
+                    return too_few_args(name, args.len());
+                }
                 let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
                 nf(&mut owned)
             }
@@ -832,8 +847,18 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
 pub fn call_mut(f: &Value, args: &mut [Value]) -> R<Value> {
     match f {
         Value::Fn(func) => match &**func {
-            Function::Native(_, nf) => nf(args),
-            Function::NativeMut(_, nf) => nf(args),
+            Function::Native(name, nf, min) => {
+                if args.len() < *min as usize {
+                    return too_few_args(name, args.len());
+                }
+                nf(args)
+            }
+            Function::NativeMut(name, nf, min) => {
+                if args.len() < *min as usize {
+                    return too_few_args(name, args.len());
+                }
+                nf(args)
+            }
             Function::Closure(c) => call_closure_mut(c, func, args),
             Function::Bound(inner, bound, kind) => call_bound_mut(inner, bound, *kind, args),
         },
