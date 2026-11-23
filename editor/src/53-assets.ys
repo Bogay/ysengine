@@ -6,12 +6,13 @@
 # Files: thumbnails of the images (and each atlas region), the meshes, fonts
 # and sounds in assets/. Drag one into the view to add an entity that shows
 # it (a sprite, an atlas region, a mesh, or text in the font).
+# Clips: the frame clips in animations/ (53-assets-clips.ys).
 # Prefabs: one thumbnail per prefab; drag one into the view to add it. Click
 # one to edit it below: rotation, scale, colour, tags. The game shows the
 # change at once; Save writes prefabs/<name>.yaml. "New from selected" makes
 # a prefab from the selected entity, which then uses it.
 #
-# The tool keeps in s.tools.assets: "tab" (0 files, 1 prefabs), "files" (the
+# The tool keeps in s.tools.assets: "tab" (0 files, 1 prefabs, 2 clips), "files" (the
 # listing of assets/), "atlases" ({sheet regions}), "sel" (selected file
 # items), "prefab" and "draft" (the prefab being edited), "tags-draft",
 # "saving" ([name data] being written).
@@ -170,9 +171,13 @@ defn ed-assets-panel(ui s r):
 
 defn ed-assets-browse-panel(ui s st b):
   tab =: get(st "tab" 0)
-  ui =: ui-tabs(ui "as-tabs" vector(b.0 b.1 b.2 28) ["Files" "Prefabs"] tab)
+  ui =: ui-tabs(ui "as-tabs" vector(b.0 b.1 b.2 28) ["Files" "Prefabs" "Clips"] tab)
   body =: vector(b.0 (b.1 + 34) b.2 (b.3 - 34))
-  ui =: if((tab == 0) ed-assets-files-panel(ui s st body) ed-assets-prefabs-panel(ui s st body))
+  ui =:
+    cond:
+      (tab == 0): ed-assets-files-panel(ui s st body)
+      (tab == 1): ed-assets-prefabs-panel(ui s st body)
+      else: ed-fc-panel(ui s st body)
   lay =: ed-lay(s)
   =>: ui-drop-zone(ui "as-drop" lay.view {"accept" ed-assets-droppable?})
 
@@ -180,6 +185,7 @@ defn ed-assets-droppable?(d):
   items =: get(d "items" [])
   cond:
     (get(d "from") == "as-prefabs"): true
+    (get(d "from") == "as-clips"): true
     (get(d "from") == "as-grid"): boolean(some(\(not(clojure::string/starts-with?(str(_) "sound:"))) items))
     else: false
 
@@ -201,14 +207,15 @@ defn ed-assets-files-panel(ui s st r):
     cond:
       nil?(item): "Drag a picture into the view to add it."
       (get(item "kind") == "sound"): str("assets/" get(item "file") "\nA sound, for the game's code to play.")
-      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it in, Slice the sheet or set up Terrains.")
+      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it in; ctrl+click more, then Clip.")
       (get(item "kind") == "image"): str("assets/" get(item "file") "\nDrag it in, Slice it or set up Terrains.")
       else: str("assets/" get(item "file") "\nDrag it into the view to add it.")
   ui =: ed-assets-dim(ui info r.0 y)
   sliceable =: boolean(item && some(\(_ == get(item "kind")) ["image" "region"]))
-  ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 80 26) "Slice" {"disabled" not(sliceable)})
-  ui =: ui-button(ui "as-terrain" vector((r.0 + 88) (y + 34) 88 26) "Terrains" {"disabled" not(sliceable)})
-  =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 80) (y + 34) 80 26) "Refresh")
+  ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 64 26) "Slice" {"disabled" not(sliceable)})
+  ui =: ui-button(ui "as-terrain" vector((r.0 + 70) (y + 34) 80 26) "Terrains" {"disabled" not(sliceable)})
+  ui =: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" nil?(ed-fc-from-sel(st))})
+  =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 74) (y + 34) 74 26) "Refresh")
 
 defn ed-assets-prefabs-panel(ui s st r):
   names =: get(s "prefab-names" [])
@@ -276,6 +283,9 @@ defn ed-assets-edits(s ui in lay):
   s =: ed-tool-set(s st)
   s =: ed-assets-pick-prefab(s ui)
   s =: ed-assets-field-edits(s ui)
+  s =: if(ui-clicked?(ui "as-clip") ed-fc-new(s) s)
+  fc =: if((get(ed-tool-state(s) "tab" 0) == 2) ed-fc-edits(s ui in) vector(s []))
+  s =: fc.0
   d =: ed-assets-drop(s ui lay)
   n =: ed-assets-new-clicked(d.0 ui in)
   sv =: ed-assets-save(n.0 ui)
@@ -286,7 +296,7 @@ defn ed-assets-edits(s ui in lay):
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) d.1 n.1 sv.1 sl.1 tr.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) fc.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
 
 # Slicing (53-assets-slice.ys): Slice opens the selected sheet; then its
 # panel's widgets. Returns [s effects].
@@ -404,8 +414,9 @@ defn ed-assets-drop(s ui lay):
       at =: \(vector(ed-snap(grid (g.0 + (16 * _))) ed-snap(grid (g.1 + (16 * _)))))
       prefabs =: get(s "prefabs" {})
       ents =:
-        if (get(d "from") == "as-prefabs"):
-          then: map(\(ed-sized(prefabs hash-map("id" _ "prefab" _ "pos" [0 0]))) get(d "items"))
+        cond:
+          (get(d "from") == "as-prefabs"): map(\(ed-sized(prefabs hash-map("id" _ "prefab" _ "pos" [0 0]))) get(d "items"))
+          (get(d "from") == "as-clips"): keep(partial(ed-fc-entity s st) get(d "items"))
           else: keep(\(ed-assets-entity(_ [0 0])) keep(partial(ed-assets-item st) get(d "items")))
       placed =: map-indexed(\(if(ed-pos2?(get(_2 "pos")) assoc(_2 "pos" at(_1)) _2)) ents)
       res =: reduce(fn([acc e] ed-add(s.scene acc.0 e)) vector(ed-doc(s) nil) placed)

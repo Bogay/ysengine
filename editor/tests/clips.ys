@@ -1,0 +1,73 @@
+!ys-0
+# The Assets tool's Clips tab (src/53-assets-clips.ys): frame clips read
+# from animations/ (timeline clips stay the Timeline panel's), the preview,
+# edits, a clip from picked regions, Save, dropping one in the view, and the
+# frame-clip command.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+assets =:: {fs: {as-list: {entries: [{name: hero.atlas.json, dir: false, size: 10}, {name: hero.png, dir: false, size: 10}]}}}
+atlas =:: {fs: {as-atlas/hero: {data: {regions: {run-1: [0, 0, 16, 16], run-2: [16, 0, 16, 16], idle: [32, 0, 16, 16]}}}}}
+clips =:: {fs: {tl-list: {entries: [{name: run.yaml, dir: false, size: 10}, {name: bob.yaml, dir: false, size: 10}]}}}
+run =:: {frames: [run-1, run-2], fps: 10}
+bob =:: {length: 1, tracks: [], events: []}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn writes(fx): filter(\(get(_ "fs") == "write") fx)
+defn fcst(s): get-in(s ["tools" "assets"])
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-step(s1 clips) {"fs" {"tl:run" {"data" run} "tl:bob" {"data" bob}}})
+t0 =: test-step(test-step(assoc(s2 "tool" "assets") {}) assets)
+t1 =: test-step(t0 atlas)
+st =: fcst(t1)
+# Play: the tick rate goes to 60 while the preview plays.
+playing =: assoc-in(t1 ["tools" "assets"] merge(st {"tab" 2 "clip" "run" "fc-playing" true}))
+ticked =: test-update(playing {})
+moved =: test-step(playing {"dt" 0.15})
+# A clip from picked regions, in the order they were picked.
+picked =: assoc-in(t1 ["tools" "assets" "sel"] ["region:hero:run-2" "region:hero:run-1"])
+made =: ed-fc-new(picked)
+saving =: ed-fc-save(made "run2")
+saved =: test-step(saving.0 {"fs" {"fc-save" {"ok" true}}})
+# Edits: a draft the game gets; Revert takes it back.
+edited =: ed-fc-put(t1 "run" assoc(run "fps" 4))
+gone =: test-step(test-step(made {"fs" {"tl-list" {"entries" [{"name" "bob.yaml" "dir" false "size" 10}]}}}) {"fs" {"tl:bob" {"data" bob}}})
+cmd =: test-update(t1 {"cmd" {"cmd" "frame-clip" "clip" "run" "t" 0.15 "set" {"loop" false}}})
+cmd-new =: test-update(t1 {"cmd" {"cmd" "frame-clip" "clip" "dash" "set" {"frames" ["run-2" "nope"]}}})
+cmd-save =: test-update(t1 {"cmd" {"cmd" "frame-clip" "clip" "run" "save" true}})
+cmd-saved =: test-update(cmd-save.0 {"fs" {"fc-save" {"ok" true}}})
+once =: hash-map("frames" ["a" "b" "c"] "fps" 10 "loop" false)
+
+=>: check(
+  expect("frame clips go to the Clips tab" ed-fc-names(s2) ["run"])
+  expect("timeline clips stay the Timeline panel's" ed-tl-names(s2) ["bob"])
+  expect("its sheet is found by its regions" ed-fc-sheet(st run) "hero")
+  expect("a clip's own sheet wins" ed-fc-sheet(st assoc(run "sheet" "other")) "other")
+  expect("the frame at a time" ed-fc-at(run 0.15) [1 "run-2"])
+  expect("problems - a missing region" ed-fc-problems(st assoc(run "frames" ["run-1" "jump"])) ["hero has no region jump"])
+  expect("problems - anim-check's" ed-fc-problems(st assoc(run "fps" 0)) ["fps must be a number above 0"])
+  expect("a thumbnail shows the first frame" ed-fc-item(t1 st "run") {"id" "run" "label" "run" "image" host-asset(GAME "hero") "region" "run-1"})
+  expect("Play ticks" boolean(some(\(_ == {"tick-rate" 60}) ticked.1)) true)
+  expect("and moves the preview on" get(fcst(moved) "fc-t") 0.15)
+  expect("a clip that doesn't loop stops at its end" select-keys(ed-fc-advance({"fc-t" 0.25 "fc-playing" true} once 0.1) ["fc-t" "fc-playing"]) {"fc-t" 0.30000000000000004 "fc-playing" false})
+  expect("fps to durations and back" [ed-fc-timing(run true) ed-fc-timing(ed-fc-timing(run true) false)] [{"frames" ["run-1" "run-2"] "durations" [0.1 0.1]} {"frames" ["run-1" "run-2"] "fps" 10.0}])
+  expect("typed lists" [ed-fc-split(" a, b ,, c") ed-fc-nums("0.1, 2, x")] [["a" "b" "c"] [0.1 2.0 "x"]])
+  expect("Clip makes a clip of the picked regions" ed-fc-draft(made "run2") {"sheet" "hero" "frames" ["run-2" "run-1"] "fps" 10 "loop" true})
+  expect("and shows it in the Clips tab" select-keys(fcst(made) ["tab" "clip"]) {"tab" 2 "clip" "run2"})
+  expect("only regions of one sheet make a clip" ed-fc-from-sel(merge(st {"sel" ["image:hero"]})) nil)
+  expect("an unsaved clip asks before closing" ed-unsaved(made) ["animations/run2.yaml"])
+  expect("the game gets the drafts" get(ed-tl-drafts(edited) "run") {"frames" ["run-1" "run-2"] "fps" 4})
+  expect("Revert" ed-fc-dirty?(ed-fc-revert(edited "run") "run") false)
+  expect("Save writes animations/<name>.yaml" mapv(\(select-keys(_ ["path" "yaml"])) writes(saving.1)) [{"path" "animations/run2.yaml" "yaml" {"sheet" "hero" "frames" ["run-2" "run-1"] "fps" 10 "loop" true}}])
+  expect("then it is saved" [ed-fc-dirty?(saved "run2") get(saved "msg")] [false "saved animations/run2.yaml"])
+  expect("a file gone - a clip with changes stays" ed-fc-names(gone) ["run2"])
+  expect("a dropped clip plays on an entity" ed-fc-entity(t1 st "run") {"id" "run" "pos" [0 0] "look" {"sprite" "hero" "anim" "run" "pivot" [0.5 0.5]}})
+  expect("frame-clip shows and edits" select-keys(first(replies(cmd.1)) ["ok" "data" "index" "frame" "clip-dirty"]) {"ok" true "data" {"frames" ["run-1" "run-2"] "fps" 10 "loop" false} "index" 1 "frame" "run-2" "clip-dirty" true})
+  expect("in the Clips tab" [get(cmd.0 "tool") select-keys(fcst(cmd.0) ["tab" "clip" "fc-t"])] ["assets" {"tab" 2 "clip" "run" "fc-t" 0.15}])
+  expect("a new clip and its problems" get(first(replies(cmd-new.1)) "problems") ["hero has no region nope"])
+  expect("save replies once written" [replies(cmd-save.1) get(first(replies(cmd-saved.1)) "path")] [[] "animations/run.yaml"])
+  expect("not a timeline clip" get(first(replies(test-update(t1 {"cmd" {"cmd" "frame-clip" "clip" "bob"}}).1)) "error") "bob is a timeline clip - use the anim-* commands")
+  expect("an unknown clip" get(first(replies(test-update(t1 {"cmd" {"cmd" "frame-clip" "clip" "nope"}}).1)) "error") "no frame clip \"nope\" (clips run); give set with frames to make one")
+  expect("a typo in durations doesn't stop the toggle" [ed-fc-timing({"frames" ["a" "b"] "durations" [0.2 "x"]} false) ed-fc-timing({"frames" ["a" "b"] "durations" [0 0]} false) ed-fc-timing({"frames" ["a" "b"] "fps" 0} true)] [{"frames" ["a" "b"] "fps" 5.0} {"frames" ["a" "b"] "fps" 10.0} {"frames" ["a" "b"] "durations" [0.1 0.1]}])
+  )

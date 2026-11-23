@@ -1,8 +1,15 @@
 # Tests for 75-text.ys, with made-up metrics for a font named test-font.
 
 text-test-fonts-before =: engine-fonts
-engine-fonts =:: {"test-font": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, "b": 0.75, " ": 0.25}}}
+engine-fonts =:: {"test-font": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, "b": 0.75, " ": 0.25}}, "test-cjk": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 0.6, "adv": {"a": 0.5, " ": 0.25}, "runs": [[12289, 12290, 0.5], [12353, 12438, 0.9], [19968, 19968, 1], [19969, 19969, 0.8], [19970, 21679, 1]]}}
 text-test-tf =:: {"font": "test-font", "size": 10}
+# test-cjk is like tests/fonts/cjk-test.ttf as src/fonts.rs lists it: runs
+# 0 and 1 in blocks 48 and 49, run 2 up to block 78, runs 3 and 4 after it.
+engine-fonts =: assoc-in(engine-fonts vector("test-cjk" "blocks") vec(concat(repeat(49 0) repeat(30 2) repeat(6 4))))
+text-test-cjk =:: {"font": "test-cjk", "size": 10}
+# Sums that round differently added word by word than character by character.
+text-test-fit =: "ab a ba ab b aab ba a"
+text-test-fit-opts =:: {"font": "test-font", "size": 9.3}
 
 text-test-results =: check(
   expect("bitmap width, default size 2" text-width("abc") 48)
@@ -12,6 +19,21 @@ text-test-results =: check(
   near("ttf width" text-width("ab a" text-test-tf) 20)
   near("ttf default size 16" text-width("a" {"font" "test-font"}) 8)
   near("ttf missing glyph" text-width("z" text-test-tf) 10)
+  near("big font, a run" text-width("一二" text-test-cjk) 20)
+  near("big font, a one-character run" text-width("丁" text-test-cjk) 8)
+  near("big font, first and last of the runs" text-width("、咯" text-test-cjk) 15)
+  near("big font, kana and adv together" text-width("aあ" text-test-cjk) 14)
+  near("big font, a character in no run is missing" text-width("Ω中" text-test-cjk) 16)
+  near("big font, between runs is missing" text-width("〃" text-test-cjk) 6)
+  expect("cjk wraps between characters" text-wrap("一二三丁五" 30 text-test-cjk) "一二三\n丁五")
+  expect("no line starts with 。" text-wrap("一二三。" 30 text-test-cjk) "一二\n三。")
+  expect("no line ends with 「" text-wrap("一二「三」" 35 text-test-cjk) "一二\n「三」")
+  expect("latin words stay whole next to cjk" text-wrap("一 aaaa 二" 25 text-test-cjk) "一\naaaa\n二")
+  expect("a space between cjk pieces counts" text-wrap("一 二" 25 text-test-cjk) "一 二")
+  expect("a cjk character after a word may break" text-wrap("aa一" 15 text-test-cjk) "aa\n一")
+  expect("a line wrapped at its own width stays whole" text-wrap(text-test-fit text-width(text-test-fit text-test-fit-opts) text-test-fit-opts) text-test-fit)
+  expect("halfwidth hangul breaks at spaces only" text-wrap("ﾡﾢﾣ ﾤ" 1 {"size" 1}) "ﾡﾢﾣ\nﾤ")
+  expect("hangul breaks at spaces only" text-wrap("한국어 문장" 1 {"size" 1}) "한국어\n문장")
   expect("a draw command works as opts" text-width("ab" {"text" "ab" "size" 1 "color" "red"}) 16)
   expect("bitmap line height" text-line-height({"size" 2}) 20)
   near("ttf line height" text-line-height(text-test-tf) 12.5)

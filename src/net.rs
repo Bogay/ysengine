@@ -1204,6 +1204,72 @@ impl Drop for Room {
 
 type Rooms = Arc<Mutex<HashMap<String, Room>>>;
 
+/// How much one relay takes on at once (`serve --max-rooms`,
+/// `--max-connections`, `--max-per-ip`; 0 for no limit). The defaults are
+/// `relay::MAX_ROOMS`, `MAX_CONNECTIONS` and `MAX_PER_IP`. Message size and
+/// rate limits are fixed (`relay::check_message`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limits {
+    pub rooms: usize,
+    pub connections: usize,
+    pub per_ip: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { rooms: relay::MAX_ROOMS, connections: relay::MAX_CONNECTIONS, per_ip: relay::MAX_PER_IP }
+    }
+}
+
+/// The open connections, in all and by IP address. A `Slot` holds one
+/// place and gives it back when it is dropped.
+#[derive(Default)]
+struct Open {
+    all: usize,
+    by_ip: HashMap<std::net::IpAddr, usize>,
+}
+
+struct Slot {
+    open: Arc<Mutex<Open>>,
+    ip: std::net::IpAddr,
+}
+
+impl Slot {
+    /// Take a place for a connection from `ip`, or say why there is none.
+    fn take(open: &Arc<Mutex<Open>>, ip: std::net::IpAddr, limits: &Limits) -> Result<Slot, &'static str> {
+        let mut o = open.lock().unwrap();
+        if limits.connections > 0 && o.all >= limits.connections {
+            return Err("503 Service Unavailable\r\nConnection: close\r\n\r\nthe relay has too many connections; try again later");
+        }
+        let mine = o.by_ip.get(&ip).copied().unwrap_or(0);
+        if limits.per_ip > 0 && mine >= limits.per_ip {
+            return Err("429 Too Many Requests\r\nConnection: close\r\n\r\nthe relay has too many connections from your address");
+        }
+        o.all += 1;
+        *o.by_ip.entry(ip).or_default() += 1;
+        Ok(Slot { open: open.clone(), ip })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut o = self.open.lock().unwrap();
+        o.all -= 1;
+        if let Some(n) = o.by_ip.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                o.by_ip.remove(&self.ip);
+            }
+        }
+    }
+}
+
+/// How long a new connection has for its WebSocket handshake.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long sending to a player may block before the relay gives up on
+/// them (a client that stopped reading would otherwise pile up its outbox).
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// What every connection shares: the rooms, who may come in, and how long
 /// a dropped player's seat is held.
 #[derive(Clone)]
@@ -1214,11 +1280,14 @@ struct Relay {
     conns: Arc<std::sync::atomic::AtomicU64>,
     /// The WebTransport side, when the relay offers it (see src/wt.rs).
     wt: Option<WtRelay>,
+    limits: Limits,
+    open: Arc<Mutex<Open>>,
 }
 
 const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
     [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
-    [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS]";
+    [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS] \
+    [--max-rooms N] [--max-connections N] [--max-per-ip N]";
 
 /// A key list given on the command line: the text itself, or a file that
 /// holds it.
@@ -1241,6 +1310,8 @@ pub fn read_keys(arg: &str) -> Result<String> {
 /// It also offers WebTransport on UDP (the same port number by default),
 /// with a self-signed certificate unless `--cert` and `--key` give one;
 /// see src/wt.rs. `--stats S` prints what it holds every S seconds.
+/// `--max-rooms`, `--max-connections` and `--max-per-ip` cap what it takes
+/// on at once (see `Limits`; 0 for no limit).
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
@@ -1250,6 +1321,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let (mut wt_port, mut cert, mut key, mut no_wt) = (None, None, None, false);
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
     let mut stats = None;
+    let mut limits = Limits::default();
     let mut it = args;
     while let Some(a) = it.next() {
         let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
@@ -1266,6 +1338,9 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             "--no-wt" => no_wt = true,
             "--rejoin-timeout" => grace = val()?.parse()?,
             "--stats" => stats = Some(Duration::from_secs_f64(val()?.parse()?)),
+            "--max-rooms" => limits.rooms = val()?.parse()?,
+            "--max-connections" => limits.connections = val()?.parse()?,
+            "--max-per-ip" => limits.per_ip = val()?.parse()?,
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
     }
@@ -1310,7 +1385,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
     };
-    serve_with(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats)
+    serve_limited(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits)
 }
 
 const TOKEN_USAGE: &str = "usage:
@@ -1395,7 +1470,19 @@ pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
 /// `serve_on` with a rejoin timeout, offering WebTransport too, and
 /// printing a `stats` line every `stats` (see `stats_line`).
 pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>, stats: Option<Duration>) -> Result<()> {
-    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt };
+    serve_limited(listener, gate, grace, wt, stats, Limits::default())
+}
+
+/// `serve_with` with `limits` on what the relay takes on at once.
+pub fn serve_limited(
+    listener: TcpListener,
+    gate: Gate,
+    grace: Duration,
+    wt: Option<WtRelay>,
+    stats: Option<Duration>,
+    limits: Limits,
+) -> Result<()> {
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default() };
     if let Some(every) = stats {
         let relay = relay.clone();
         std::thread::spawn(move || loop {
@@ -1418,12 +1505,25 @@ pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option
         });
     }
     for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
+        let Ok(mut stream) = stream else { continue };
+        let Ok(peer) = stream.peer_addr() else { continue };
+        // Over a limit: answer with a plain HTTP error on this thread (it
+        // fits the socket's buffer) and hang up, before any thread starts.
+        let slot = match Slot::take(&relay.open, peer.ip(), &relay.limits) {
+            Ok(s) => s,
+            Err(why) => {
+                use std::io::Write;
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+                let _ = write!(stream, "HTTP/1.1 {why}\n");
+                continue;
+            }
+        };
         let relay = relay.clone();
         std::thread::spawn(move || {
             if let Err(e) = connection(stream, relay) {
                 eprintln!("[relay] {e:#}");
             }
+            drop(slot);
         });
     }
     Ok(())
@@ -1473,16 +1573,37 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     let rooms = relay.rooms.clone();
     stream.set_nodelay(true)?;
     let peer = stream.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-    let mut ws = tungstenite::accept(stream).context("WebSocket handshake")?;
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    stream.set_write_timeout(Some(SEND_TIMEOUT))?;
+    let config = tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(relay::MAX_MESSAGE_BYTES))
+        .max_frame_size(Some(relay::MAX_MESSAGE_BYTES));
+    let mut ws = match tungstenite::accept_with_config(stream, Some(config)) {
+        Ok(ws) => ws,
+        // A port scan, or a client that never finished: nothing to report.
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Io(e)))
+            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::UnexpectedEof) =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(anyhow::anyhow!("WebSocket handshake with {peer}: {e}")),
+    };
+    let mut rate = relay::Rate::default();
     // The hello comes first, so a blocking read is fine here. A lobby
     // (a `list` instead) may ask again and again, then goes quiet or away.
     ws.get_mut().set_read_timeout(Some(Duration::from_secs(30)))?;
     let hello = loop {
         let msg = match ws.read() {
-            Ok(Message::Text(t)) => decode(&t)?,
+            Ok(Message::Text(t)) => {
+                if let Err(refusal) = relay::check_message(&mut rate, now_ms(), t.len()) {
+                    return send_text(&mut ws, &refusal);
+                }
+                decode(&t)?
+            }
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => continue,
             Err(e) if would_block(&e) || gone(&e) => return Ok(()),
+            Err(e) if too_big(&e) => return send_text(&mut ws, &relay::error(format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES))),
             Err(e) => return Err(e.into()),
         };
         if msg.get("type").and_then(Value::as_str) != Some("list") {
@@ -1510,6 +1631,11 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     // room is locked, so no live input can slip in between.
     let (me, rejoined) = {
         let mut rooms = rooms.lock().unwrap();
+        if relay.limits.rooms > 0 && rooms.len() >= relay.limits.rooms && !rooms.contains_key(&room_name) {
+            drop(rooms);
+            eprintln!("[relay] {peer}: refused room {room_name}: already {} rooms", relay.limits.rooms);
+            return send_text(&mut ws, &relay::too_many_rooms(relay.limits.rooms));
+        }
         let room = rooms
             .entry(room_name.clone())
             .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![] });
@@ -1558,7 +1684,7 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
-    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn);
+    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate);
 
     // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
     // and drop the room once nobody is left or coming back. A connection
@@ -1610,6 +1736,7 @@ fn relay_loop(
     room: &str,
     me: usize,
     conn: u64,
+    rate: &mut relay::Rate,
 ) -> Result<()> {
     let mut last_heard = Instant::now();
     let mut last_ping = Instant::now();
@@ -1635,6 +1762,11 @@ fn relay_loop(
         match ws.read() {
             Ok(Message::Text(t)) => {
                 last_heard = Instant::now();
+                if let Err(refusal) = relay::check_message(rate, now_ms(), t.len()) {
+                    eprintln!("[relay] room {room}: player {}: {}", me + 1, refusal["message"].as_str().unwrap_or(""));
+                    let _ = send_text(ws, &refusal);
+                    return Ok(());
+                }
                 let Some(fwd) = relay::forward(&t, me) else { continue };
                 let mut rooms = rooms.lock().unwrap();
                 if let Some(r) = rooms.get_mut(room) {
@@ -1658,9 +1790,20 @@ fn relay_loop(
                 }
             }
             Err(e) if gone(&e) => return Ok(()),
+            Err(e) if too_big(&e) => {
+                let why = format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES);
+                eprintln!("[relay] room {room}: player {}: {why}", me + 1);
+                let _ = send_text(ws, &relay::error(why));
+                return Ok(());
+            }
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// A message over `relay::MAX_MESSAGE_BYTES` (tungstenite stops reading it).
+fn too_big(e: &tungstenite::Error) -> bool {
+    matches!(e, tungstenite::Error::Capacity(_))
 }
 
 /// The player went away without saying goodbye (closed the window, lost
@@ -2128,6 +2271,80 @@ mod tests {
         settle(&mut browser, "the new list", |s| s["rooms"].as_array().is_some_and(|r| r.iter().any(|r| r["room"] == json!(format!("moved-{tag}")))));
         let names: Vec<Value> = browser.snapshot()["rooms"].as_array().unwrap().iter().map(|r| r["room"].clone()).collect();
         assert_eq!(names, vec![json!(locked), json!(format!("moved-{tag}"))]);
+    }
+
+    /// A raw WebSocket to a relay, for sending what a well-behaved client
+    /// never would. Returns the first `error` message's text, or "closed".
+    fn raw_until_error(url: &str, send: impl FnOnce(&mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>)) -> String {
+        let (mut ws, _) = tungstenite::connect(url).unwrap();
+        send(&mut ws);
+        let _ = ws.flush();
+        loop {
+            match ws.read() {
+                Ok(Message::Text(t)) => {
+                    let m = decode(&t).unwrap();
+                    if m["type"] == "error" {
+                        return m["message"].as_str().unwrap_or("").to_string();
+                    }
+                }
+                Ok(Message::Close(_)) | Err(_) => return "closed".into(),
+                Ok(_) => {}
+            }
+        }
+    }
+
+    /// The relay's limits: rooms, connections per address, message size
+    /// and rate. A normal game is under all of them.
+    #[test]
+    fn the_relay_has_limits() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let limits = Limits { rooms: 2, connections: 0, per_ip: 4 };
+        std::thread::spawn(move || serve_limited(listener, Gate::default(), Duration::from_secs(5), None, None, limits));
+        std::thread::sleep(Duration::from_millis(100));
+        let url = |room: &str| format!("{base}/{room}");
+        let sit = |room: &str| {
+            let c = Client::connect(&url(room)).unwrap();
+            c.send(hello(room, "Test", 2, 3, &url(room)));
+            expect(&c, "welcome");
+            c
+        };
+
+        // Two rooms fit; a third is refused, but joining one that exists works.
+        let a = sit("one");
+        let b = sit("two");
+        let c = Client::connect(&url("three")).unwrap();
+        c.send(hello("three", "Test", 2, 3, &url("three")));
+        assert!(expect(&c, "error")["message"].as_str().unwrap().contains("2 rooms"));
+        drop(c);
+        let a2 = sit("one");
+        expect(&a2, "start");
+
+        // Four connections from one address (a, b, a2 and this one); the
+        // fifth is turned away before its handshake.
+        let d = Client::connect(&url("two")).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let refused = Client::connect(&url("two")).err().expect("a fifth connection from one address is refused");
+        assert!(format!("{refused:#}").contains("429"), "{refused:#}");
+        drop((d, b));
+        std::thread::sleep(Duration::from_millis(200));
+
+        // A message over the size limit, and a flood of small ones, each
+        // close the connection with an error saying why.
+        let big = raw_until_error(&url("big"), |ws| {
+            let _ = ws.send(Message::text("x".repeat(relay::MAX_MESSAGE_BYTES + 1)));
+        });
+        assert!(big.contains("too big"), "{big}");
+        let flood = raw_until_error(&url("flood"), |ws| {
+            ws.send(Message::text(encode(&hello("flood", "Test", 2, 3, &url("flood"))))).unwrap();
+            for t in 0..(relay::MESSAGE_BURST as u64 + 1000) {
+                if ws.send(Message::text(format!("{{type: input, tick: {t}, input: {{}}}}"))).is_err() {
+                    break;
+                }
+            }
+        });
+        assert!(flood.contains("too many messages"), "{flood}");
+        drop((a, a2));
     }
 
     #[test]

@@ -17,6 +17,10 @@ font size in pixels (default 16).
 - `text-wrap(text max-w opts?)`: breaks text at spaces into lines no wider than
   `max-w` pixels and joins them with newlines. Existing line breaks stay, runs
   of spaces become one, and a word wider than `max-w` gets a line of its own.
+  Chinese and Japanese text, which has no spaces, also breaks between
+  characters (Han, kana, bopomofo, CJK punctuation and fullwidth forms), but
+  never before closing punctuation or small kana (`。`, `」`, `っ`, ...) or
+  after an opening bracket or quote (`「`, `（`, ...). Korean breaks at spaces.
 
 ```yaml
 defn view(s):
@@ -34,9 +38,9 @@ defn view(s):
 
 Naming a font the game doesn't have is an error, so a typo shows up.
 TTF widths come from the font's advances without kerning, which is also how
-the engine lays the text out. Fonts with up to 1024 characters measure every
-character; bigger ones (CJK, say) measure ASCII and Latin-1 exactly and
-everything else as the font's missing-glyph width. The browser reads the
+the engine lays the text out. Every character the font has measures its own
+advance, in big fonts (CJK, say) too; a character the font lacks measures as
+its missing glyph, which is also what the engine draws. The browser reads the
 same tables from the font file, so widths match native runs exactly.
 
 The engine sets `engine-fonts` (per-em metrics of every font) after

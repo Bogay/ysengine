@@ -14,6 +14,28 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
   in `config` sets another limit, in MB. In the browser every game on a page shares the
   page's limit.
+- **Editor frame clips:** the Assets tool has a **Clips** tab for the frame clips in
+  `animations/`: a preview that plays (or steps frame by frame), editing frames, fps or
+  durations and loop with the game showing the change, Save and Revert, and drag a clip
+  into the view for an entity that plays it. **Clip** makes one from the regions picked in
+  Files. Agents get `{cmd: frame-clip, clip, t, set, save}`.
+- **Chinese, Japanese and Korean text measures right:** `text-width` (and so `text-wrap`,
+  `text-height` and the UI kit's centring and fitting) used to measure only ASCII and
+  Latin-1 in fonts with more than 1024 characters and everything else as the missing
+  glyph. Now every character a font has measures its own advance, on desktop and in the
+  browser (the font metrics list big fonts' advances as ranges). The browser's Canvas 2D
+  text also places those characters at the right advance now.
+- `text-wrap` breaks Chinese and Japanese text, which has no spaces, between characters,
+  but never before closing punctuation or small kana (`。` `」` `っ`) or after an opening
+  bracket (`「` `（`). Korean still breaks at spaces.
+- **Relay limits** (`gay-engine serve` and the Cloudflare Worker): messages are at most
+  1 MiB and about 1200 a second (4 MiB a second) per connection; `serve` holds at most
+  1000 rooms, 1024 connections and 32 from one IP address (`--max-rooms`,
+  `--max-connections`, `--max-per-ip`, 0 for no limit), times out WebSocket handshakes
+  after 10 s and drops a player it can't send to for 10 s. The Worker caps a room at 64
+  sockets and its lobby at 32 per address and 400 listed rooms. Room names and game
+  titles are at most 200 bytes online. No normal game comes near these; see
+  [Hosting a relay](docs/multiplayer.md#hosting-a-relay). The default host is unchanged.
 - **Editor LDtk panel:** pick **ldtk-import** in the Tool menu to see what an import of an
   LDtk project would write (new, changed and hand-edited files, warnings), import it, and
   **Watch** it: each save in LDtk imports again and the open scene updates (see
