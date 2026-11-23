@@ -18,6 +18,14 @@ defn play-music(name volume=1):
 defn stop-music():
   =>: hash-map("music" nil)
 
+# Set the player's volume levels, each from 0 to 1: "master" scales
+# everything, "music" the music and "sound" every sound. They apply to every
+# later sound and change the music at once; a level left out keeps its value.
+# Give key-value pairs or a map (a saved settings map, say):
+#   set-volume("music" 0.5)   set-volume({"master" 0.8 "music" 0.5 "sound" 1})
+defn set-volume(& levels):
+  =>: hash-map("volume" if(map?(first(levels)) first(levels) apply(hash-map levels)))
+
 # A pan for a screen x: -1 at the left edge, 0 in the middle, 1 at the right.
 defn sound-pan(x width):
   clamp: (((x / width) * 2) - 1) -1 1

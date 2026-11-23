@@ -1,6 +1,7 @@
 // The "sound" and "music" effects in the browser, with WebAudio. Same
 // behaviour as src/audio.rs: assets/<name>.(wav|ogg|mp3), volume, pitch and
-// pan for sounds; a looping music track that a nil track stops.
+// pan for sounds; a looping music track that a nil track stops; the
+// "volume" effect's master, music and sound levels.
 //
 // Browsers only start audio after a user gesture, so the AudioContext is
 // created and resumed from unlock(), which the engine calls on key and mouse
@@ -12,6 +13,30 @@ let ctx = null; // one AudioContext for every game on the page
 
 const num = (v, def, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
 
+const GROUPS = ['master', 'music', 'sound'];
+
+/** Is this a `volume` effect (and not a sound or music with a volume)? */
+export const isVolumeEffect = (fx) => 'volume' in fx && !('sound' in fx) && !('music' in fx);
+
+/**
+ * The levels after a `volume` effect's map (src/audio.rs Levels::with): the
+ * groups it names change, clamped to 0..1, the rest stay. Returns
+ * { levels, note }, with a note for anything it could not use.
+ */
+export function withLevels(levels, m) {
+  if (m == null || typeof m !== 'object' || Array.isArray(m)) {
+    return { levels, note: `volume wants a map of levels, like {"music" 0.5}: ${JSON.stringify(m)}` };
+  }
+  const out = { ...levels };
+  const bad = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (!GROUPS.includes(k)) bad.push(`"${k}" (use master, music or sound)`);
+    else if (!Number.isFinite(v)) bad.push(`"${k}" wants a number from 0 to 1, not ${JSON.stringify(v)}`);
+    else out[k] = Math.min(1, Math.max(0, v));
+  }
+  return { levels: out, note: bad.length ? `volume: ${bad.join('; ')}` : null };
+}
+
 export class GameAudio {
   constructor({ gameUrl, log }) {
     Object.assign(this, { gameUrl, log });
@@ -19,6 +44,18 @@ export class GameAudio {
     this.track = null;        // { name, volume, source?, gain? }
     this.muted = false;
     this.closed = false;
+    this.levels = { master: 1, music: 1, sound: 1 }; // the volume effect's
+    this.warned = new Set(); // volume notes already logged
+  }
+
+  musicGain(volume) { return volume * this.levels.music * this.levels.master; }
+
+  /** The `volume` effect: change the levels; the music follows at once. */
+  volume(fx) {
+    const { levels, note } = withLevels(this.levels, fx.volume);
+    if (note && !this.warned.has(note)) { this.warned.add(note); this.log(note); }
+    this.levels = levels;
+    if (this.track?.gain) this.track.gain.gain.value = this.musicGain(this.track.volume);
   }
 
   /** Call from a user gesture (key or mouse press). */
@@ -68,7 +105,7 @@ export class GameAudio {
     src.buffer = buf;
     src.playbackRate.value = num(fx.pitch, 1, 0.05, 8);
     const gain = ctx.createGain();
-    gain.gain.value = num(fx.volume, 1, 0, 4);
+    gain.gain.value = num(fx.volume, 1, 0, 4) * this.levels.sound * this.levels.master;
     const pan = num(fx.pan, 0, -1, 1);
     let node = src.connect(gain);
     if (pan !== 0 && ctx.createStereoPanner) {
@@ -88,7 +125,7 @@ export class GameAudio {
     const volume = num(fx.volume, 1, 0, 4);
     if (fx.music != null && this.track?.name === fx.music) {
       this.track.volume = volume;
-      if (this.track.gain) this.track.gain.gain.value = volume;
+      if (this.track.gain) this.track.gain.gain.value = this.musicGain(volume);
       return;
     }
     this.stopMusic();
@@ -109,7 +146,7 @@ export class GameAudio {
     m.source.buffer = buf;
     m.source.loop = true;
     m.gain = ctx.createGain();
-    m.gain.gain.value = m.volume;
+    m.gain.gain.value = this.musicGain(m.volume);
     m.source.connect(m.gain).connect(ctx.destination);
     m.source.start();
   }

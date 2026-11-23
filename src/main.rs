@@ -94,6 +94,8 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio, clip:
             audio.sound(e);
         } else if e.get("music").is_some() {
             audio.music(e);
+        } else if audio::is_volume_effect(e) {
+            audio.volume(e);
         } else if let Some(m) = e.get("log") {
             println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {

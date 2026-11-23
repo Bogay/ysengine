@@ -5,6 +5,8 @@
 # Move with the arrow keys or WASD; walk into a monster to attack it.
 # Space waits a turn. Collect gold ($), drink potions (!), and take the
 # stairs (>) down. Reach the bottom of level 3 to win. R restarts.
+# M turns the music on and off; V steps the volume down (and back to full).
+# Both are saved, and init sets them again with the volume effect.
 #
 # config() sets tick-rate to 0, so the engine calls update only on
 # key presses: one key press is one turn.
@@ -70,9 +72,17 @@ defn config()::
 
 #----------------------------------------------------------------------- setup
 
+# The player's sound settings: levels for the volume effect.
+SETTINGS =:: {"master": 1, "music": 1}
+
 defn init(env):
+  settings =: load-save(env SETTINGS "settings")
+  fx: new-game(env.seed settings) set-volume(settings)
+
+defn new-game(seed settings):
   s =::
-    seed:: env.seed
+    seed:: seed
+    settings:: settings
     hp: 12
     max-hp: 12
     gold: 0
@@ -111,13 +121,25 @@ defn load-level(s n):
 
 defn update(s in):
   s =: assoc(s "sfx" [])
+  before =: s.settings
+  s =: settings-keys(s in)
   s =:
     cond:
       s.mode == "play": play-turn(s in)
-      in.pressed.r: init(s)
+      in.pressed.r: new-game(s.seed s.settings)
       else: s
+  # Changed settings: set the levels and save them.
+  vol =: if((s.settings == before) [] [set-volume(s.settings) save-effect(s.settings "settings")])
   # The music effect is sent every turn; the engine only starts it once.
-  apply fx: dissoc(s "sfx") play-music("ambient" 0.5) s.sfx.map(\(play-sound(_)))
+  apply fx: dissoc(s "sfx") play-music("ambient" 0.5) concat(s.sfx.map(\(play-sound(_))) vol)
+
+# M: music on or off. V: master volume 100%, 75%, 50%, 25%, 0%, then 100% again.
+defn settings-keys(s in):
+  st =: s.settings
+  cond:
+    in.pressed.m: assoc-in(s ["settings" "music"] if((st.music > 0) 0 1))
+    in.pressed.v: assoc-in(s ["settings" "master"] if((st.master <= 0) 1 (st.master - 0.25)))
+    else: s
 
 defn play-turn(s in):
   p =: in.pressed
@@ -297,10 +319,15 @@ defn hud(s):
       hash-map("text" "$(s.hp)/$(s.max-hp)" "x" 64 "y" (top + 14) "size" 2 "color" "#ffffff")
       hash-map("text" "GOLD $(s.gold)" "x" 290 "y" (top + 14) "size" 2 "color" "#ffd75e")
       hash-map("text" "DEPTH $(s.level + 1)" "x" 470 "y" (top + 14) "size" 2 "color" "#9fb4ff")
+      hash-map("text" sound-line(s.settings) "x" ((COLS * T) - 16) "y" (top + 124) "size" 1 "align" "right" "color" "#7d859c")
     map-indexed _ s.log:
       fn(i line):
         shade =: if((i == (count(s.log) - 1)) "#e8ecf4" "#7d859c")
         =>: hash-map("text" line "x" 16 "y" (top + 50 + (i * 22)) "size" 2 "color" shade)
+
+defn sound-line(st):
+  vol =: int(clojure::math/round(double(st.master * 100)))
+  =>: str("M music " if((st.music > 0) "on" "off") "   V volume " vol "%")
 
 defn banner(s):
   if s.mode == "play":

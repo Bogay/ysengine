@@ -14,6 +14,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
   in `config` sets another limit, in MB. In the browser every game on a page shares the
   page's limit.
+- **Editor LDtk panel:** pick **ldtk-import** in the Tool menu to see what an import of an
+  LDtk project would write (new, changed and hand-edited files, warnings), import it, and
+  **Watch** it: each save in LDtk imports again and the open scene updates (see
+  [docs/ldtk.md](docs/ldtk.md#the-editor-panel)). Editor plugins can define
+  `ed-<name>-update(s in)` to run on every update whichever tool is picked.
+- **Volume settings:** the `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` effect sets
+  the player's levels (0 to 1, each 1 at start; a level left out keeps its value). They
+  scale every later sound and change the music at once, on the desktop and in the browser,
+  so an options menu no longer has to multiply every `play-sound`. The prelude's
+  `set-volume` builds it from key-value pairs or a saved settings map, and `init` may
+  return it (the desktop now honours `volume` from init, as the browser did). Delve has
+  M (music on/off) and V (volume) keys, saved in its `settings` slot.
 - **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
   (browser: another element, window or tab) loses focus, every held key and mouse button
   is released and touches end, so games see them in `released` instead of keeping them
