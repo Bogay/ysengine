@@ -1,0 +1,9 @@
+# Generated from ldtk/world.ldtk by ldtk-import. Edit the level in LDtk and import
+# again; changes made here are replaced by the next import.
+ldtk: {source: ldtk/world.ldtk}
+sheet: TopDown_by_deepnight
+sheets:
+  TopDown_by_deepnight: {ldtk: TopDown_by_deepnight, tile: 16}
+tile: 16
+tiles:
+  walls: {solid: true}

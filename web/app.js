@@ -81,6 +81,7 @@ const ABOUT = {
   outliner: 'UI lists: drag shapes between folders, drag a colour onto the canvas, right click for a menu, Ctrl+Z/Ctrl+Y undo and redo.',
   studio: 'Hosted games: Tumble, Sprites and Picking, each in its own worker. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
+  'ldtk-demo': 'Levels made in LDtk and imported as scenes: arrows/WASD walk, doors need a key or a button, walk off an edge into the next room. Find the gold.',
   dominoes: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.',
 };
 
@@ -96,7 +97,7 @@ addEventListener('resize', fit);
 document.addEventListener('fullscreenchange', fit);
 
 // Games with scenes/ open in the scene editor; the rest show tumble there.
-const SCENE_GAMES = ['tumble', 'cubes', 'maze'];
+const SCENE_GAMES = ['tumble', 'cubes', 'maze', 'ldtk-demo'];
 
 async function openGame(name) {
   if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }

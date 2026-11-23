@@ -229,6 +229,10 @@ building, no window, no GPU, no sound, and the browser.
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
   paint it with `gay-engine edit games/maze` (the Tiles tool). Its grass is a terrain of
   `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
+- **`games/ldtk-demo`**: a top-down world of three rooms made in [LDtk](https://ldtk.io) (its
+  "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
+  `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,
+  and walking off a room's edge into its LDtk neighbour. See [docs/ldtk.md](docs/ldtk.md).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
@@ -963,4 +967,6 @@ fonts. A second list covers a web export: the `web/render` and `web/physics` was
 - `gay-engine bundle` puts `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` in every bundle,
   desktop or web.
 
-A game's own assets (fonts, images, sounds) are the game author's to credit.
+A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
+credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's
+sample level and tileset (MIT, `games/ldtk-demo/assets/LDtk-LICENSE.txt`).

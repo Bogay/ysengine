@@ -1,0 +1,23 @@
+# ldtk-import settings for ldtk/world.ldtk (docs/ldtk.md). Import again after
+# changing this file or the project:
+#   gay-engine edit games/ldtk-demo --cmd '{cmd: ldtk-import, file: ldtk/world.ldtk}'
+# or with the editor's ldtk-import tool (Import, or Watch).
+
+scenes: '{level}'
+tileset: ldtk-world
+points: world
+
+# Entities by LDtk identifier. The player has a fixed id so the game can find
+# it; items and buttons use prefabs; doors and secret walls keep the
+# importer's placeholder rect (their size and LDtk colour).
+entities:
+  Player: {prefab: hero, id: player}
+  Item: {prefab: item}
+  Button: {prefab: button}
+  Door: {}
+  SecretWall: {}
+
+# The IntGrid walls are solid for tilemap-move and path finding.
+intgrid:
+  Collisions:
+    walls: {solid: true}
