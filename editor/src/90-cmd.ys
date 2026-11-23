@@ -5,7 +5,7 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game, anim-save, input-save, terrain-setup, lint, def-of, refs,
+# prefab-from, create-game, anim-save, input-save, lang-add, terrain-setup, lint, def-of, refs,
 # complete). The engine sends the
 # next command only after
 # the reply.
@@ -764,6 +764,21 @@ defn ed-cmd-def-of(s c):
 defn ed-cmd-refs(s c):
   if get(c "name"): ed-cmd-code(s c "refs" ["name" "file" "line" "col" "decl"]) ed-cmd-fail(s c "refs needs name")
 
+# The string tables (53-assets-text.ys): the default language, every
+# language and the keys each lacks.
+defn ed-cmd-lang-get(s c):
+  l =: ed-lang-loaded(s)
+  ed-cmd-ok: s c hash-map("default" get(l "fallback") "locales" vec(sort(keys(get(l "tables" {})))) "missing" lang-impl-missing(l))
+
+# Add a translation: {cmd: lang-add, locale, key, text} adds the line to
+# lang/<locale>.yaml, as the Text tab's Add does.
+defn ed-cmd-lang-add(s c):
+  code =: get(c "locale")
+  cond:
+    not(contains?(ed-lang-disk(s) code)): ed-cmd-fail(s c str("no lang/" code ".yaml (languages " ed-cmd-names(sort(keys(ed-lang-disk(s)))) ")"))
+    (empty?(str(get(c "key" ""))) || empty?(str(get(c "text" "")))): ed-cmd-fail(s c "lang-add needs key and text")
+    else: ed-cmd-wait(ed-lang-add(s code str(get(c "key")) str(get(c "text"))) c "lang-save" hash-map("path" ed-lang-path(code)))
+
 # name -> [handler needs]: needs is nil, "scene" (a scene is open) or
 # "entity" (and "id" names one of its entities).
 ED-CMDS =::
@@ -800,6 +815,8 @@ ED-CMDS =::
   anim-rename:: vector(ed-cmd-anim-rename nil)
   anim-scrub:: vector(ed-cmd-anim-scrub nil)
   path:: vector(ed-cmd-tile-path "scene")
+  lang-get:: vector(ed-cmd-lang-get nil)
+  lang-add:: vector(ed-cmd-lang-add nil)
   input-get:: vector(ed-cmd-input-get nil)
   bind:: vector(ed-cmd-bind nil)
   unbind:: vector(ed-cmd-unbind nil)

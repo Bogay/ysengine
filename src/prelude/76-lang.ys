@@ -53,13 +53,7 @@ defn set-locale(code):
 # translator's to-do list: {"ja" ["menu.quit"] ...}, only languages that
 # lack some.
 defn lang-missing():
-  tables =: get(engine-lang "tables" {})
-  base =: get(tables get(engine-lang "fallback") {})
-  reduce _ {} locales():
-    fn(acc code):
-      t =: get(tables code)
-      gone =: vec(sort(remove(\(contains?(t _)) keys(base))))
-      if empty?(gone): acc assoc(acc code gone)
+  lang-impl-missing: engine-lang
 
 #---------------------------------------------------------------- internals
 
@@ -120,6 +114,17 @@ defn lang-impl-match(have want):
 defn lang-impl-pick(have want fallback):
   wanted =: first(keep(\(lang-impl-match(have _)) want))
   =>: or(wanted and(some?(fallback) lang-impl-match(have fallback)) lang-impl-match(have "en") first(have))
+
+# lang-missing for a value like engine-lang (the editor's Text tab loads the
+# files itself with lang-impl-load).
+defn lang-impl-missing(lang):
+  tables =: get(lang "tables" {})
+  base =: get(tables get(lang "fallback") {})
+  reduce _ {} sort(keys(tables)):
+    fn(acc code):
+      t =: get(tables code)
+      gone =: vec(sort(remove(\(contains?(t _)) keys(base))))
+      if empty?(gone): acc assoc(acc code gone)
 
 # What the engine sets engine-lang to, from {"files" {code data} "want"
 # [code ...] "fallback" code-or-nil}.

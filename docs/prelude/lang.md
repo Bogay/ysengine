@@ -84,7 +84,9 @@ language (`pt` for `pt-BR`), then any table of that language (`pt-PT` for
 - `set-locale(code)`: the effect that switches the language (picked as above);
   `set-locale(nil)` goes back to the system's.
 - `lang-missing()`: the keys each language lacks that the default has,
-  `{"de" ["menu.quit"]}`: a translator's to-do list.
+  `{"de" ["menu.quit"]}`: a translator's to-do list. The editor's Assets tool
+  shows the same list in its **Text** tab and adds translations from there
+  ([editor](../editor.md)).
 
 ## Plural forms
 
