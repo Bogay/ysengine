@@ -47,6 +47,7 @@ export class Ysc {
     this.ready = Promise.resolve().then(() => loadModule(wasmUrl, (g, t) => this.onProgress?.(g, t)))
       .then((m) => {
         this.inst = new m.YsInstance();
+        this.mod = m;
         this.version = m.version();
         return { type: 'ready' };
       });
@@ -127,6 +128,16 @@ export class Ysc {
    *  for a step or continue. */
   debugPaused() {
     return !this.dead && !!this.inst?.debug_paused();
+  }
+
+  /** Set the memory limit for game code, in MB (none: the default, 1024):
+   *  past it a call stops with an error instead of the tab running out of
+   *  memory. Every runtime on the page shares the one wasm memory, so the
+   *  limit is the page's (see crates/ysc/src/mem.rs). */
+  setMemoryLimit(mb) {
+    return this.ready.then(() => {
+      this.mod.set_memory_limit(Number.isInteger(mb) && mb > 0 ? Math.min(mb, 4096) : 0);
+    });
   }
 
   /** End the instance: every call after this answers with an error. */

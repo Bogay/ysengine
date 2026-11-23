@@ -27,6 +27,29 @@ fn clock() -> f64 {
     date_now()
 }
 
+/// Counts the wasm memory in use, for the memory limit (`ysc::mem`): a
+/// runaway allocation stops the game instead of crashing the tab.
+#[global_allocator]
+static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+
+/// The memory limit for game code on this page, in MB, as on the desktop:
+/// every runtime of the page (the editor and its hosted games) shares the
+/// one wasm memory, so the limit is the page's.
+const MEMORY_LIMIT_MB: usize = ysc_host::MEMORY_LIMIT_MB;
+
+/// Set the page's memory limit in MB (0: the default).
+#[wasm_bindgen]
+pub fn set_memory_limit(mb: u32) {
+    let mb = if mb == 0 { MEMORY_LIMIT_MB } else { mb as usize };
+    ysc::mem::set_limit(Some(mb << 20));
+}
+
+/// Bytes of the page's wasm memory the runtimes hold now.
+#[wasm_bindgen]
+pub fn memory_used() -> f64 {
+    ysc::mem::live() as f64
+}
+
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: ysc_host::Instance,
@@ -35,8 +58,8 @@ pub struct YsInstance {
 }
 
 /// `{"ok": value}`, or `{"err": message, "kind": kind}` with the error's
-/// kind ("compile", "runtime", "timeout", "stack-overflow", or "host" for
-/// bad arguments from JS).
+/// kind ("compile", "runtime", "timeout", "stack-overflow", "out-of-memory",
+/// or "host" for bad arguments from JS).
 fn answer(r: Result<Value, Error>) -> String {
     match r {
         Ok(v) => json!({ "ok": v }).to_string(),
@@ -47,6 +70,7 @@ fn answer(r: Result<Value, Error>) -> String {
                 ysc_host::ErrorKind::Runtime => "runtime",
                 ysc_host::ErrorKind::Timeout => "timeout",
                 ysc_host::ErrorKind::StackOverflow => "stack-overflow",
+                ysc_host::ErrorKind::OutOfMemory => "out-of-memory",
             };
             json!({ "err": e.to_string(), "kind": kind }).to_string()
         }
@@ -69,6 +93,9 @@ impl YsInstance {
     pub fn new() -> YsInstance {
         ysc::eval::set_clock(clock);
         ysc::eval::set_profile_clock(fine_clock);
+        if ysc::mem::limit().is_none() {
+            set_memory_limit(0);
+        }
         YsInstance {
             inner: ysc_host::Instance::new(),
             view: Vec::new(),

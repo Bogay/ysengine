@@ -162,7 +162,10 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   do and are logged the same way.
 - **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
   error instead (they would close the editor or a host too); quit with `{"quit" true}`.
-- **An endless loop in `update`** freezes the window: there is no watchdog yet.
+- **Runaway code stops with an error** instead of freezing or taking the machine down: a
+  tick that runs past 5 s (an endless loop), calls nested about 1,000 deep, or a game whose
+  memory goes past its limit (1024 MB by default, `memory-limit` in `config` to change
+  it). In the browser the page and the games it hosts share one limit, the page game's.
 
 ## Sample games
 
@@ -258,6 +261,7 @@ defn config()::
   zoom: 1            # the window starts at width x height times this
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
+  memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
 ```
 
 `engine` makes a game fail with a clear error on an engine older than it needs

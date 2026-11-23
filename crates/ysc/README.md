@@ -93,6 +93,14 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   desktop, run ysc on a thread with at least 8 MB of stack (the main
   thread has that); `web/build.sh` links the wasm with a 16 MB shadow stack.
   Use `loop`/`recur` for long iterations.
+- **Limits**: code run under `eval::with_time_limit` stops with an error
+  `try` can't catch when it runs past the time (an endless loop; kind
+  `Timeout`) or when the program's memory goes past `mem::set_limit`'s
+  limit (a runaway allocation; kind `OutOfMemory`). The memory is what the
+  program's global allocator, `mem::Counting`, has handed out and not taken
+  back; a program without it has no memory limit. The step after the count
+  crosses the limit stops, and `range`, `repeat` and string `mul+` check
+  before they build a large result in one go. libys has neither limit.
 - **Not supported**: host interop (`System/...`, `.method`, `new`, `import`,
   `Class.` are compile errors), protocols, records, types, multimethods,
   futures, agents, refs, dynamic `binding`, ratios and big numbers, and I/O.

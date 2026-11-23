@@ -1085,8 +1085,11 @@ pub fn install() {
         let mut acc = a[0].clone();
         for y in &a[1..] {
             acc = match (&acc, y) {
-                (Value::Str(s), Value::Int(n)) => Value::str(&s.repeat(*n as usize)),
-                (Value::Int(n), Value::Str(s)) => Value::str(&s.repeat(*n as usize)),
+                (Value::Str(s), Value::Int(n)) | (Value::Int(n), Value::Str(s)) => {
+                    let n = (*n).max(0) as usize;
+                    crate::eval::reserve(n, s.len())?;
+                    Value::str(&s.repeat(n))
+                }
                 (Value::Nil, _) => return err("Can't mul+ to a nil value"),
                 _ => arith(Op::Mul, &to_num(&acc)?, &to_num(y)?)?,
             };
@@ -1978,6 +1981,13 @@ pub fn install() {
         };
         let mut out = Vec::new();
         if let (Value::Int(s), Value::Int(e), Value::Int(st)) = (&s, &e, &st) {
+            let (s128, e128, st128) = (*s as i128, *e as i128, *st as i128);
+            let n = match st128 {
+                0 if s128 != e128 => i128::MAX,
+                0 => 0,
+                _ => ((e128 - s128 + st128 - st128.signum()) / st128).max(0),
+            };
+            crate::eval::reserve(n.min(usize::MAX as i128) as usize, std::mem::size_of::<Value>())?;
             let mut i = *s;
             while (*st > 0 && i < *e) || (*st < 0 && i > *e) {
                 out.push(Value::Int(i));
@@ -1985,6 +1995,9 @@ pub fn install() {
             }
         } else {
             let (s, e, st) = (flt(&s)?, flt(&e)?, flt(&st)?);
+            let n = ((e - s) / st).ceil();
+            let n = if n.is_nan() || st == 0.0 && s != e { f64::INFINITY } else { n.max(0.0) };
+            crate::eval::reserve(n.min(usize::MAX as f64) as usize, std::mem::size_of::<Value>())?;
             let mut i = 0.0;
             loop {
                 let x = s + i * st;
@@ -2000,7 +2013,9 @@ pub fn install() {
     native!("repeat", |a| Ok(if a.len() == 1 {
         lazy(Lazy::Repeat(a[0].clone()))
     } else {
-        seq_out(vec![a[1].clone(); int(&a[0])?.max(0) as usize])
+        let n = int(&a[0])?.max(0) as usize;
+        crate::eval::reserve(n, std::mem::size_of::<Value>())?;
+        seq_out(vec![a[1].clone(); n])
     }));
     native!("iterate", |a| Ok(lazy(Lazy::Iterate(
         a[0].clone(),

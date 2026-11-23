@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
+  an error, as an endless loop does, instead of the operating system killing the engine
+  (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
+  in `config` sets another limit, in MB. In the browser every game on a page shares the
+  page's limit.
 - **Editor terrain setup:** the Assets tool's **Terrains** button sets up a tileset's
   terrains on a sprite sheet: click the edges and corners of each tile (its peering
   bits) to give it a mask, drag to paint more, or fill a terrain from a standard layout

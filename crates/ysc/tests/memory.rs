@@ -1,0 +1,74 @@
+//! The memory limit (`ysc::mem`): code under `with_time_limit` stops with an
+//! `OutOfMemory` error when the program's memory goes past the limit. Its
+//! own test binary, since the count and the limit are the process's.
+
+use ysc::{ErrorKind, Runtime, value::Value};
+
+#[global_allocator]
+static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+
+const MB: usize = 1 << 20;
+
+#[test]
+fn runaway_allocations_stop_at_the_limit() {
+    // The evaluator recurses on the native stack (as in tests/runtime.rs).
+    std::thread::Builder::new()
+        .stack_size(64 * MB)
+        .spawn(runaway)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn runaway() {
+    let mut rt = Runtime::new();
+    rt.load(
+        "(defn grow [] (loop [v []] (recur (conj v [1 2 3]))))
+         (defn grow-lazy [] (count (vec (take 400000000 (iterate inc 0)))))
+         (defn grow-caught [] (try (grow) (catch Exception e :caught)))
+         (defn big-range [] (count (range 400000000)))
+         (defn endless-range [] (count (range 0 10 0)))
+         (defn big-repeat [] (count (repeat 400000000 :x)))
+         (defn big-string [] (count (mul+ \"abcdefgh\" 400000000)))
+         (defn small [] (count (range 1000)))",
+    )
+    .unwrap();
+    let base = ysc::mem::live();
+    assert!(base > 0, "the counting allocator is installed");
+    ysc::mem::set_limit(Some(base + 64 * MB));
+    for name in [
+        "grow",
+        "grow-lazy",
+        "grow-caught",
+        "big-range",
+        "endless-range",
+        "big-repeat",
+        "big-string",
+    ] {
+        let t = std::time::Instant::now();
+        let e = ysc::eval::with_time_limit(60_000.0, || rt.call(name, &[])).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::OutOfMemory, "{name}: {e}");
+        assert!(e.message.contains("memory went over its limit"), "{name}: {e}");
+        assert!(t.elapsed().as_secs() < 20, "{name} took {:?}", t.elapsed());
+        // What it built is freed on the way out.
+        assert!(
+            ysc::mem::live() < base + 16 * MB,
+            "{name}: {} MB still allocated",
+            (ysc::mem::live() - base) / MB
+        );
+    }
+    // The next call runs as before.
+    let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("small", &[]));
+    assert_eq!(ok.unwrap(), Value::Int(1000));
+    // Over the limit, any call under a limit stops at once...
+    let held: Vec<u8> = vec![1; 80 * MB];
+    let e = ysc::eval::with_time_limit(60_000.0, || rt.call("small", &[])).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::OutOfMemory, "{e}");
+    // ...but code outside one (the engine's own) isn't stopped.
+    assert_eq!(rt.call("small", &[]).unwrap(), Value::Int(1000));
+    drop(held);
+    // No limit: nothing stops.
+    ysc::mem::set_limit(None);
+    let ok = ysc::eval::with_time_limit(60_000.0, || rt.load("(count (vec (range 3000000)))"));
+    assert_eq!(ok.unwrap(), Value::Int(3_000_000));
+}

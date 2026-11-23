@@ -53,8 +53,10 @@ mod yaml_out;
 mod ys;
 mod ysc_backend;
 
+/// Counts the heap in use, for the memory limit of game code (`ysc::mem`,
+/// `game::memory_limit`).
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc::mem::Counting(mimalloc::MiMalloc);
 
 use anyhow::{bail, Context, Result};
 use audio::Audio;
@@ -1507,6 +1509,9 @@ fn cli_args() -> std::vec::IntoIter<String> {
 
 fn main() -> Result<()> {
     take_runtime_flag()?;
+    // Game code stops past this (a game's config can change it); the tests
+    // run many games in one process, so they leave it off.
+    game::set_memory_limit(None);
     // A bundle made for libys says so in its `runtime` file.
     if std::env::var_os("GAY_ENGINE_RUNTIME").is_none()
         && bundle::bundled_runtime() == Some(ys::Runtime::Libys)

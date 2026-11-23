@@ -25,6 +25,7 @@ pub mod debug;
 pub mod eval;
 pub mod macros;
 pub mod map;
+pub mod mem;
 pub mod profile;
 pub mod reader;
 pub mod value;
@@ -79,6 +80,9 @@ pub enum ErrorKind {
     Timeout,
     /// Calls nested deeper than `eval::STACK_BUDGET`.
     StackOverflow,
+    /// The program's memory went past its limit while the code ran
+    /// (`mem::set_limit`).
+    OutOfMemory,
 }
 
 /// A load or call error: its kind, the message and the call sites it passed
@@ -374,8 +378,11 @@ impl Runtime {
                         }),
                     }
                 }
-                let kind = if eval::stopped() {
-                    ErrorKind::Timeout
+                let kind = if let Some(why) = eval::stop_reason() {
+                    match why {
+                        eval::Stop::Time => ErrorKind::Timeout,
+                        eval::Stop::Memory => ErrorKind::OutOfMemory,
+                    }
                 } else if message.starts_with(eval::STACK_OVERFLOW) {
                     ErrorKind::StackOverflow
                 } else {

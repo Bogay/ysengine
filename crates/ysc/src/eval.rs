@@ -944,17 +944,28 @@ fn nesting(e: &Expr) -> u32 {
     }
 }
 
-// ---------------------------------------------------------------- time limit
+// ---------------------------------------------------------------- time and memory limits
 
 /// Steps (calls, loop rounds, lazy items) between looks at the clock.
 const FUEL: u32 = 1 << 16;
+
+/// Why the running call was stopped (see [`stop_reason`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// It ran past its time limit (an endless loop?).
+    Time,
+    /// The program's memory went past `mem`'s limit while it ran.
+    Memory,
+}
 
 thread_local! {
     static FUEL_LEFT: Cell<u32> = const { Cell::new(FUEL) };
     static CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
     /// When the running call must end (clock ms), and its limit in ms.
     static DEADLINE: Cell<(f64, f64)> = const { Cell::new((f64::INFINITY, 0.0)) };
-    static STOPPED: Cell<bool> = const { Cell::new(false) };
+    static STOPPED: Cell<Option<Stop>> = const { Cell::new(None) };
+    /// Code is running under `with_time_limit`, so the memory limit holds.
+    static LIMITED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The clock the time limit reads, in ms. Natively the runtime uses its
@@ -965,27 +976,30 @@ pub fn set_clock(clock: fn() -> f64) {
 
 /// Run `f` with a time limit: code still running after `ms` stops with an
 /// error that `try` can't catch, so an endless loop can't freeze the engine
-/// or the browser tab. Without a clock there is no limit.
+/// or the browser tab. Without a clock there is no time limit. Code run
+/// here also stops, the same way, when the program's memory goes past the
+/// limit `mem::set_limit` set (see [`crate::mem`]).
 pub fn with_time_limit<T>(ms: f64, f: impl FnOnce() -> T) -> T {
-    let Some(clock) = CLOCK.with(|c| c.get()) else {
-        return f();
-    };
     let outer = DEADLINE.with(|d| d.get());
-    let mine = (clock() + ms).min(outer.0);
-    DEADLINE.with(|d| d.set((mine, if mine < outer.0 { ms } else { outer.1 })));
-    let was = STOPPED.with(|s| s.replace(false));
-    struct Restore((f64, f64), bool);
+    if let Some(clock) = CLOCK.with(|c| c.get()) {
+        let mine = (clock() + ms).min(outer.0);
+        DEADLINE.with(|d| d.set((mine, if mine < outer.0 { ms } else { outer.1 })));
+    }
+    let was = STOPPED.with(|s| s.replace(None));
+    let was_limited = LIMITED.with(|l| l.replace(true));
+    struct Restore((f64, f64), Option<Stop>, bool);
     impl Drop for Restore {
         fn drop(&mut self) {
             DEADLINE.with(|d| d.set(self.0));
             STOPPED.with(|s| s.set(self.1));
+            LIMITED.with(|l| l.set(self.2));
         }
     }
-    let _restore = Restore(outer, was);
+    let _restore = Restore(outer, was, was_limited);
     f()
 }
 
-/// Count one step; every `FUEL` steps, look at the clock.
+/// Count one step; every `FUEL` steps, look at the clock (and the memory).
 #[inline]
 pub fn spend() -> R<()> {
     let left = FUEL_LEFT.with(|f| f.get());
@@ -997,25 +1011,68 @@ pub fn spend() -> R<()> {
     out_of_time()
 }
 
-#[cold]
-fn out_of_time() -> R<()> {
-    let (deadline, ms) = DEADLINE.with(|d| d.get());
-    let late = STOPPED.with(|s| s.get())
-        || CLOCK
-            .with(|c| c.get())
-            .is_some_and(|clock| clock() > deadline);
-    if !late {
-        return Ok(());
-    }
-    STOPPED.with(|s| s.set(true));
-    err(format!(
-        "stopped after {:.0} s: this kept running (an endless loop?)",
-        ms / 1000.0
-    ))
+/// Make the next step look at the clock and the memory (the allocator calls
+/// it when the memory goes over the limit). Doesn't allocate.
+#[inline]
+pub(crate) fn look_now() {
+    let _ = FUEL_LEFT.try_with(|f| f.set(0));
 }
 
-/// Whether the running call ran out of time (`try` lets that through).
+#[cold]
+fn out_of_time() -> R<()> {
+    if let Some(why) = STOPPED.with(|s| s.get()) {
+        return stop(why);
+    }
+    if LIMITED.with(|l| l.get()) && crate::mem::over() {
+        return stop(Stop::Memory);
+    }
+    let deadline = DEADLINE.with(|d| d.get()).0;
+    if CLOCK
+        .with(|c| c.get())
+        .is_some_and(|clock| clock() > deadline)
+    {
+        return stop(Stop::Time);
+    }
+    Ok(())
+}
+
+/// Stop the running call: this error, and every step after it, until the
+/// `with_time_limit` it runs in returns.
+#[cold]
+fn stop(why: Stop) -> R<()> {
+    STOPPED.with(|s| s.set(Some(why)));
+    // Every step from here on comes back here, so the error is quick.
+    look_now();
+    match why {
+        Stop::Time => err(format!(
+            "stopped after {:.0} s: this kept running (an endless loop?)",
+            DEADLINE.with(|d| d.get()).1 / 1000.0
+        )),
+        Stop::Memory => err(format!(
+            "stopped: the game's memory went over its limit of {} MB (a runaway allocation?)",
+            crate::mem::limit().map_or(0, crate::mem::mb)
+        )),
+    }
+}
+
+/// Before building a collection of `n` items of `each` bytes in one go: an
+/// error (as for a runaway allocation) when that would go over the memory
+/// limit, so a native like `range` doesn't allocate it all before the next
+/// step looks.
+pub fn reserve(n: usize, each: usize) -> R<()> {
+    if LIMITED.with(|l| l.get()) && crate::mem::would_exceed(n.saturating_mul(each)) {
+        return stop(Stop::Memory);
+    }
+    Ok(())
+}
+
+/// Whether the running call was stopped (`try` lets that through).
 pub fn stopped() -> bool {
+    STOPPED.with(|s| s.get()).is_some()
+}
+
+/// Why the running call was stopped, if it was.
+pub fn stop_reason() -> Option<Stop> {
     STOPPED.with(|s| s.get())
 }
 

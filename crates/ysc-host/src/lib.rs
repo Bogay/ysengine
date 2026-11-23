@@ -42,6 +42,13 @@ impl Default for Instance {
 pub const EVAL_LIMIT_MS: f64 = 20_000.0;
 pub const CALL_LIMIT_MS: f64 = 5_000.0;
 
+/// The default memory limit for game code, in MB (a game's `config` can set
+/// its own as `memory-limit`): past it a load or call stops with an
+/// `OutOfMemory` error instead of the operating system killing the process
+/// (or the browser the tab). See `ysc::mem`. The engine sets it; without a
+/// counting allocator (`ysc::mem::Counting`) there is none.
+pub const MEMORY_LIMIT_MB: usize = 1024;
+
 pub use ysc::ErrorKind;
 
 /// Why YS source didn't compile or run. Its text (`Display`) is the
