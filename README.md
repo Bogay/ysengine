@@ -808,6 +808,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [det](docs/prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
+- [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
+- [curve](docs/prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)

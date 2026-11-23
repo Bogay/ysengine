@@ -2338,7 +2338,7 @@ mod tests {
         let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
         let helpers = [
             "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
-            "quat-slerp", "quat-impl-slerp",
+            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at",
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
         let mut seen = Vec::new();
@@ -2352,7 +2352,7 @@ mod tests {
             for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
                 // A top-level line starts (or ends) a definition.
                 if !line.starts_with(' ') && !line.is_empty() {
-                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ']).next().unwrap_or("").to_string());
+                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ', ':']).next().unwrap_or("").to_string());
                     if current.as_deref().is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-")) {
                         seen.push(current.clone().unwrap());
                     } else {
