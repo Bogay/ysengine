@@ -231,8 +231,8 @@ For editors and other tools. The effects go back with the state, as in
   Ctrl+V types no text.
 - `input-cursor(name)` is the effect that sets the mouse cursor: `default pointer
   text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` to
-  hide it over the game, or `lock` (see `mouse-locked?`). It stays until the next one, so emit it when the shape
-  should change, not every update.
+  hide it over the game, or `lock` (see `mouse-locked?`). It stays until the
+  next one, so emit it when the shape should change, not every update.
 - `input-cursor-image(name hot)` is the effect that makes `assets/<name>.png` the
   mouse cursor; `hot` is the pixel `[x y]` that points, from the image's top left
   (`[0 0]` when left out). Keep cursor images small (32 x 32 is common; browsers
