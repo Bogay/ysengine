@@ -71,7 +71,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
-| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
+| `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
@@ -157,7 +157,8 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 
 - **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
-  double-click plays it. It is for the platform you bundle on. With `--runtime libys` (or
+  double-click plays it. Its saves go to the player's data folder (see
+  [save](docs/prelude/save.md#where-saves-go)), not the bundle. It is for the platform you bundle on. With `--runtime libys` (or
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ysc's wasm
   build (`web/ysc/pkg`), the prelude and driver this binary was built with, and the game,
@@ -475,7 +476,8 @@ show its own "leave site?" prompt instead.
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
 
-Save slots go to `<game>/saves/<slot>.json` under `run`, and to `localStorage` in
+Save slots go to `<game>/saves/<slot>.json` under `run`, to the player's data folder
+(`~/.local/share/<game>/saves/` on Linux) in a desktop bundle, and to `localStorage` in
 the browser. `run --record` stores the slots the game started with in the
 recording, and `replay` and `shot` start from those and never write, so replays
 stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
@@ -920,7 +922,6 @@ players on the same runtime.
 Planned next (from the readiness review; each is its own change):
 
 - A memory limit for game code, stopping a runaway game the way the endless-loop check does.
-- Bundled games keep their saves in the player's data folder instead of next to the game.
 - Limits in the relay (message size, connections, rooms, message rate).
 - Volume groups (master, music, sound) for options menus.
 - Exact text measuring for CJK and other non-Latin scripts.

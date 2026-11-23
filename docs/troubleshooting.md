@@ -202,10 +202,11 @@ big maps (say, drawing many scene entities) can draw in another order. Sort expl
 where the order matters. The other differences are in
 [crates/ysc/README.md](../crates/ysc/README.md).
 
-**`shot` printed an error but exited with status 0**
+**`shot` exited with an error but still wrote a picture**
 
-`shot` still saves a picture (with the error on it) and exits 0 when the game failed.
-Check its output for the error, or use `gay-engine test` for checks in scripts.
+When the game fails (to load, or during the ticks), `shot` prints the error, saves the
+picture with the error drawn on it, and exits non-zero, so scripts and checks see the
+failure. Look at the picture or the printed error to see what went wrong.
 
 **The engine itself crashed**
 

@@ -50,6 +50,28 @@ pub fn bundled_game() -> Option<PathBuf> {
     dir.join("main.ys").is_file().then_some(dir)
 }
 
+/// The name a desktop bundle's game keeps its saves under: its `name` file
+/// (the game folder's name when it was bundled), else the bundle folder's
+/// name for bundles made before the file existed.
+pub fn bundled_name() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    if let Ok(n) = fs::read_to_string(dir.join("name"))
+        && !n.trim().is_empty() {
+        return Some(n.trim().to_string());
+    }
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    dir.file_name().and_then(|n| n.to_str()).map(str::to_string)
+}
+
+/// Whether `dir` is the game of the bundle this binary is in (started with
+/// no arguments, or as `run game` from the bundle's folder).
+pub fn is_bundled_game(dir: &Path) -> bool {
+    let Some(game) = bundled_game() else { return false };
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon(dir) == canon(&game)
+}
+
 /// The runtime a desktop bundle was made for: its `runtime` file, written
 /// when the bundle ships libys. None means the default (ysc).
 pub fn bundled_runtime() -> Option<crate::ys::Runtime> {
@@ -156,10 +178,20 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         ),
         None => String::new(),
     };
+    // Bundles keep saves under this name in the player's data folder.
+    sink.file("name", format!("{name}\n").as_bytes(), false)?;
+    let saves = if cfg!(windows) {
+        format!("%APPDATA%\\{name}\\saves")
+    } else if cfg!(target_os = "macos") {
+        format!("~/Library/Application Support/{name}/saves")
+    } else {
+        format!("~/.local/share/{name}/saves, or $XDG_DATA_HOME/{name}/saves")
+    };
     let readme = format!(
         "{name}, made with GAY Engine\n\n\
          Start {exe_name} (double-click it, or run ./{exe_name} from this folder).\n\
-         With no arguments it runs the game in game/. Saves go to game/saves/.\n\n\
+         With no arguments it runs the game in game/. Saves go to your user data\n\
+         folder ({saves}); the game prints the exact path when it starts.\n\n\
          {runtime}\
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
