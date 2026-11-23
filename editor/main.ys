@@ -358,7 +358,9 @@ defn update(s in):
   # A command from an agent or script (90-cmd.ys), and the reply to one.
   w =: ed-tl-input(ed-tl-record(v.0 h0) ui lay vin)
   x =: ed-cmd(w.0 in)
-  s =: ed-sels-fix(x.0)
+  # Plugins that keep working whichever tool is on (25-tools.ys).
+  pu =: ed-plugin-updates(x.0 in)
+  s =: ed-sels-fix(pu.0)
   # A button that opens a text field (New, Rename) gives it the focus.
   ui =: if(get(s "ed-focus") ui-focus(ui get(s "ed-focus")) ui)
   s =: dissoc(s "ed-focus")
@@ -373,7 +375,7 @@ defn update(s in):
   s =: live.0
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
-  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
   # Ask the game for its camera once these effects have restarted it
   # (41-camera.ys).
   g =: ed-gcam-poll(s in out)

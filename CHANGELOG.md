@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor LDtk panel:** pick **ldtk-import** in the Tool menu to see what an import of an
+  LDtk project would write (new, changed and hand-edited files, warnings), import it, and
+  **Watch** it: each save in LDtk imports again and the open scene updates (see
+  [docs/ldtk.md](docs/ldtk.md#the-editor-panel)). Editor plugins can define
+  `ed-<name>-update(s in)` to run on every update whichever tool is picked.
 - **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
   (browser: another element, window or tab) loses focus, every held key and mouse button
   is released and touches end, so games see them in `released` instead of keeping them
