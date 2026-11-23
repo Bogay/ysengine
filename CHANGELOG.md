@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
+  its corners at their pixel size while the edges and middle stretch (or repeat with
+  `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image
+  across its box and scroll it. Atlas regions may carry a `slice`. The ui theme gains
+  `panel-sprite` and `button-sprite`. Desktop, WebGPU/WebGL2 and Canvas 2D draw the same
+  pieces. New sample `games/skyline`.
 - **Sound voices, loops and fades:** a `sound` with an `"id"` (or `"loop" true`) is a voice
   that keeps playing: the same id again changes its volume, pitch and pan live, and
   `{"sound-stop" "car" "fade" 0.3}` (`stop-sound`) stops it; a restart stops them all.

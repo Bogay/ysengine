@@ -11,7 +11,9 @@
 //!   {text: "hi", font: "name", size: 24, ...}          (assets/name.ttf, size in px)
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
 //!    region: "run-1", flip-x, flip-y, pivot: [px py],  (assets/name.atlas.json)
-//!    fit: true}     keep the image's shape inside w x h, centred in that box
+//!    fit: true,     keep the image's shape inside w x h, centred in that box
+//!    slice: [l t r b], slice-mode: stretch|tile,   nine-slice (sprite_pieces)
+//!    repeat: true|x|y, offset: [u v]}   tile the image across w x h
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
 //!    size: [w h], x, y, color}     cells: sheet index, region name,
 //!                                   [col row] in sheet tiles, or nil;
@@ -177,16 +179,19 @@ pub struct Region {
     pub rect: [f32; 4],
     /// The point (0..1 of the region's size) that lands on the command's x y.
     pub pivot: Option<[f32; 2]>,
+    /// Nine-slice borders left top right bottom in pixels, used when a
+    /// sprite command draws the region without its own `slice`.
+    pub slice: Option<[f32; 4]>,
 }
 
-/// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py]}}}`.
+/// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py], "slice": [l t r b]}}}`.
 pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
     let regions = v.get("regions").and_then(Value::as_object).ok_or("needs a \"regions\" map")?;
     let mut out = HashMap::new();
     for (name, r) in regions {
-        let (rect, pivot) = match r {
-            Value::Object(m) => (m.get("rect"), m.get("pivot")),
-            _ => (Some(r), None),
+        let (rect, pivot, slice) = match r {
+            Value::Object(m) => (m.get("rect"), m.get("pivot"), m.get("slice").filter(|v| !v.is_null())),
+            _ => (Some(r), None, None),
         };
         let [x, y, w, h] = nums(rect)[..] else { return Err(format!("region {name:?} needs [x y w h]")) };
         let pivot = match pivot {
@@ -196,7 +201,14 @@ pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
                 _ => return Err(format!("region {name:?}: pivot needs [px py]")),
             },
         };
-        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot });
+        let slice = match slice {
+            None => None,
+            Some(v) => match nums(Some(v))[..] {
+                [l, t, r, b] => Some([l, t, r, b]),
+                _ => return Err(format!("region {name:?}: slice needs [left top right bottom]")),
+            },
+        };
+        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot, slice });
     }
     Ok(out)
 }
@@ -1283,20 +1295,167 @@ impl<'a> Builder<'a> {
                 // No pivot: x y is the top-left corner and rot turns around the centre.
                 None => rotated([x, y, w, h], rot),
             };
-            let (mut u0, mut v0) = (rx / tw, ry / th);
-            let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
-            if fx {
-                (u0, u1) = (u1, u0);
+            let slice = match cmd.get("slice").filter(|v| !v.is_null()) {
+                Some(v) => match fixed(Some(v)) {
+                    Some(b) => Some(b),
+                    None => return Err("sprite slice needs [left top right bottom]".into()),
+                },
+                None => region.and_then(|r| r.slice),
+            };
+            let repeat = match cmd.get("repeat") {
+                None => [false, false],
+                Some(v) if v.is_null() => [false, false],
+                Some(v) => match (v.as_bool(), v.as_str()) {
+                    (Some(b), _) => [b, b],
+                    (_, Some("x")) => [true, false],
+                    (_, Some("y")) => [false, true],
+                    _ => return Err("sprite repeat needs true, false, \"x\" or \"y\"".into()),
+                },
+            };
+            if slice.is_none() && repeat == [false, false] {
+                let (mut u0, mut v0) = (rx / tw, ry / th);
+                let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
+                if fx {
+                    (u0, u1) = (u1, u0);
+                }
+                if fy {
+                    (v0, v1) = (v1, v0);
+                }
+                self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
+                return Ok(());
             }
-            if fy {
-                (v0, v1) = (v1, v0);
+            let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
+                Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
+                None => [0.0, 0.0],
+            };
+            let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
+                None | Some(Some("stretch")) => false,
+                Some(Some("tile")) => true,
+                Some(m) => return Err(format!("sprite slice-mode {}: use stretch or tile", m.map_or("(not a string)".into(), |m| format!("{m:?}")))),
+            };
+            let pieces = sprite_pieces([rx, ry, rw, rh], [w, h], slice, tile, repeat, offset).map_err(|e| format!("sprite {name}: {e}"))?;
+            // Each piece is a part of the w x h box in the art's own
+            // orientation; flips mirror where it lands (as the uvs do above).
+            let at = |s: f32, t: f32| {
+                let [a, b, _, d] = pts;
+                [a[0] + s * (b[0] - a[0]) + t * (d[0] - a[0]), a[1] + s * (b[1] - a[1]) + t * (d[1] - a[1])]
+            };
+            for ([dx, dy, dw, dh], [sx, sy, sw, sh]) in pieces {
+                let (mut s0, mut s1, mut u0, mut u1) = (dx / w, (dx + dw) / w, sx / tw, (sx + sw) / tw);
+                let (mut t0, mut t1, mut v0, mut v1) = (dy / h, (dy + dh) / h, sy / th, (sy + sh) / th);
+                if fx {
+                    (s0, s1, u0, u1) = (1.0 - s1, 1.0 - s0, u1, u0);
+                }
+                if fy {
+                    (t0, t1, v0, v1) = (1.0 - t1, 1.0 - t0, v1, v0);
+                }
+                self.quad_filtered(tex, [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
             }
-            self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
         } else {
             return Err(format!("unknown draw command: {}", cmd.to_json()));
         }
         Ok(())
     }
+}
+
+/// The most pieces one sliced or repeated sprite may draw.
+pub const MAX_SPRITE_PIECES: usize = 16384;
+
+/// One axis of a sliced or repeated sprite: (box start, box length, sheet
+/// start, sheet length) runs.
+type Runs = Vec<[f32; 4]>;
+
+/// Runs that repeat `len` sheet pixels from `src` at their own size across
+/// `span` box units starting at `start`; `off` is the sheet pixel the span
+/// starts on (so a growing offset scrolls the image backwards).
+fn tile_runs(out: &mut Runs, start: f32, span: f32, src: f32, len: f32, off: f32) -> Result<(), String> {
+    if span <= 0.0 {
+        return Ok(());
+    }
+    if len <= 0.0 || !len.is_finite() || !off.is_finite() {
+        out.push([start, span, src, len.max(0.0)]);
+        return Ok(());
+    }
+    if span / len > MAX_SPRITE_PIECES as f32 {
+        return Err(format!("{} repeats of a {len} px image is too many (at most {MAX_SPRITE_PIECES})", (span / len).ceil()));
+    }
+    let mut pos = -off.rem_euclid(len);
+    while pos < span {
+        let (a, b) = (pos.max(0.0), (pos + len).min(span));
+        if b > a {
+            out.push([start + a, b - a, src + (a - pos), b - a]);
+        }
+        pos += len;
+    }
+    Ok(())
+}
+
+/// One axis: `box_len` units drawn from `len` sheet pixels at `src`, with
+/// borders `lead` and `trail` (sheet pixels kept at their size; scaled down
+/// together when the box is smaller than both) and a middle that stretches
+/// or tiles, or the whole image repeated with `repeat`.
+fn axis_runs(box_len: f32, src: f32, len: f32, border: Option<[f32; 2]>, tile: bool, repeat: bool, off: f32) -> Result<Runs, String> {
+    let mut out = Vec::new();
+    let Some([lead, trail]) = border else {
+        if repeat {
+            tile_runs(&mut out, 0.0, box_len, src, len, off)?;
+        } else {
+            out.push([0.0, box_len, src, len]);
+        }
+        return Ok(out);
+    };
+    if lead < 0.0 || trail < 0.0 || lead + trail > len {
+        return Err(format!("slice borders {lead} + {trail} don't fit in {len} px"));
+    }
+    let k = if lead + trail > box_len { box_len / (lead + trail) } else { 1.0 };
+    let (dl, dt) = (lead * k, trail * k);
+    let mid = (box_len - dl - dt).max(0.0);
+    if dl > 0.0 {
+        out.push([0.0, dl, src, lead]);
+    }
+    if mid > 0.0 {
+        let (ms, ml) = (src + lead, len - lead - trail);
+        if tile {
+            tile_runs(&mut out, dl, mid, ms, ml, 0.0)?;
+        } else {
+            out.push([dl, mid, ms, ml]);
+        }
+    }
+    if dt > 0.0 {
+        out.push([box_len - dt, dt, src + len - trail, trail]);
+    }
+    Ok(out)
+}
+
+/// A piece of a sliced or repeated sprite: (box [x y w h], sheet [x y w h]).
+pub type SpritePiece = ([f32; 4], [f32; 4]);
+
+/// The pieces a sprite with `slice` or `repeat` draws: (box [x y w h], sheet
+/// [x y w h]) pairs, the box in the art's own orientation (before flips) with
+/// its top left at 0 0. `src` is the region in the sheet and `size` the box.
+/// Nine-slice keeps the corners at their pixel size, stretches (or with
+/// `tile` repeats) the edges and middle; repeat tiles the whole region from
+/// `offset`. The web's Canvas 2D renderer has the same function
+/// (`spritePieces` in web/engine.js).
+pub fn sprite_pieces(
+    src: [f32; 4],
+    size: [f32; 2],
+    slice: Option<[f32; 4]>,
+    tile: bool,
+    repeat: [bool; 2],
+    offset: [f32; 2],
+) -> Result<Vec<SpritePiece>, String> {
+    let [sx, sy, sw, sh] = src;
+    let [w, h] = size;
+    if !(w > 0.0 && h > 0.0) {
+        return Ok(Vec::new());
+    }
+    let xs = axis_runs(w, sx, sw, slice.map(|s| [s[0], s[2]]), tile, repeat[0], offset[0])?;
+    let ys = axis_runs(h, sy, sh, slice.map(|s| [s[1], s[3]]), tile, repeat[1], offset[1])?;
+    if xs.len() * ys.len() > MAX_SPRITE_PIECES {
+        return Err(format!("{} pieces is too many (at most {MAX_SPRITE_PIECES})", xs.len() * ys.len()));
+    }
+    Ok(ys.iter().flat_map(|y| xs.iter().map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))).collect())
 }
 
 /// The convex hull of `pts`, counter-clockwise in screen coordinates (y
@@ -1939,9 +2098,74 @@ mod tests {
         fn region(&mut self, _: &str, region: &str) -> Result<Region, String> {
             let atlas = parse_atlas(&json!({"regions": {
                 "idle": [0, 0, 16, 32],
-                "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]}}}))?;
+                "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]},
+                "panel": {"rect": [32, 0, 30, 30], "slice": [10, 10, 10, 10]}}}))?;
             atlas.get(region).copied().ok_or_else(|| format!("no region {region:?}"))
         }
+    }
+
+    fn quads_of(cmd: Value) -> Vec<([[f32; 2]; 4], [[f32; 2]; 4])> {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&cmd).unwrap();
+        b.batches[0].verts.chunks(6).map(|q| ([0, 1, 2, 5].map(|i| q[i].pos), [0, 1, 2, 5].map(|i| q[i].uv))).collect()
+    }
+
+    #[test]
+    fn nine_slice_pieces() {
+        // A 30 px region with 10 px borders in a 100 x 50 box: 3 x 3 pieces,
+        // corners kept at 10 px, the middle stretched.
+        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.len(), 9);
+        assert_eq!(p[0], ([0.0, 0.0, 10.0, 10.0], [32.0, 0.0, 10.0, 10.0]));
+        assert_eq!(p[4], ([10.0, 10.0, 80.0, 30.0], [42.0, 10.0, 10.0, 10.0]));
+        assert_eq!(p[8], ([90.0, 40.0, 10.0, 10.0], [52.0, 20.0, 10.0, 10.0]));
+        // Tiled: the 80 px middle is 8 copies of 10 px, the 30 px one 3.
+        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), true, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.len(), (1 + 8 + 1) * (1 + 3 + 1));
+        // A box smaller than both borders scales the borders down together.
+        let p = sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 30.0], Some([10.0, 0.0, 10.0, 0.0]), false, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.iter().map(|q| q.0[2]).collect::<Vec<_>>(), [5.0, 5.0]);
+        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 10.0], Some([20.0, 0.0, 20.0, 0.0]), false, [false; 2], [0.0; 2]).is_err());
+        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [0.0, 10.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn repeat_pieces() {
+        // 16 px wide image over 40 px, scrolled by 4: 12 + 16 + 12.
+        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [40.0, 8.0], None, false, [true, false], [4.0, 0.0]).unwrap();
+        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 12.0, 4.0, 12.0), (12.0, 16.0, 0.0, 16.0), (28.0, 12.0, 0.0, 12.0)]);
+        // Negative offsets wrap the same way; y stretches when only x repeats.
+        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [16.0, 20.0], None, false, [true, false], [-4.0, 0.0]).unwrap();
+        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.0[3], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 4.0, 20.0, 12.0, 4.0), (4.0, 12.0, 20.0, 0.0, 12.0)]);
+        assert!(sprite_pieces([0.0, 0.0, 1.0, 1.0], [1e6, 1.0], None, false, [true, true], [0.0; 2]).is_err());
+    }
+
+    #[test]
+    fn sliced_sprite_commands() {
+        // The atlas's slice applies; a region drawn at its own size looks the same.
+        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50}));
+        assert_eq!(q.len(), 9);
+        assert_eq!(q[4].0, [[10.0, 10.0], [90.0, 10.0], [90.0, 40.0], [10.0, 40.0]]);
+        assert_eq!(q[4].1, [[42.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 20.0 / 32.0], [42.0 / 64.0, 20.0 / 32.0]]);
+        // flip-x mirrors the layout: the art's left column lands on the right.
+        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50, "flip-x": true}));
+        assert_eq!(q[0].0[0], [90.0, 0.0]);
+        assert_eq!(q[0].1[0], [42.0 / 64.0, 0.0]);
+        // The command's slice wins over the atlas's; repeat tiles the image.
+        assert_eq!(quads_of(json!({"sprite": "hero", "region": "panel", "w": 100, "h": 50, "slice": [0, 0, 0, 0]})).len(), 1);
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": true})).len(), 4);
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": "y"})).len(), 2);
+        // Plain sprites are one quad, as before.
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64})).len(), 1);
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"sprite": "hero", "repeat": "z"})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 2]})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": "wrap"})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": 1})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [40, 1, 40, 1]})).is_err());
+        assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "slice": [1]}}})).is_err());
     }
 
     fn quad_of(cmd: Value) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {

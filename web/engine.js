@@ -144,6 +144,74 @@ export function fitSprite(cmd, sw, sh) {
   return [x, y, w, h];
 }
 
+const MAX_SPRITE_PIECES = 16384;
+
+/** One axis of a sliced or repeated sprite, as axis_runs in src/draw.rs:
+ *  [box start, box length, sheet start, sheet length] runs. */
+function tileRuns(out, start, span, src, len, off) {
+  if (span <= 0) return;
+  if (!(len > 0) || !Number.isFinite(len) || !Number.isFinite(off)) { out.push([start, span, src, Math.max(len, 0)]); return; }
+  if (span / len > MAX_SPRITE_PIECES) throw new Error(`${Math.ceil(span / len)} repeats of a ${len} px image is too many (at most ${MAX_SPRITE_PIECES})`);
+  let pos = -(((off % len) + len) % len);
+  for (; pos < span; pos += len) {
+    const [a, b] = [Math.max(pos, 0), Math.min(pos + len, span)];
+    if (b > a) out.push([start + a, b - a, src + (a - pos), b - a]);
+  }
+}
+
+function axisRuns(boxLen, src, len, border, tile, repeat, off) {
+  const out = [];
+  if (!border) {
+    if (repeat) tileRuns(out, 0, boxLen, src, len, off);
+    else out.push([0, boxLen, src, len]);
+    return out;
+  }
+  const [lead, trail] = border;
+  if (lead < 0 || trail < 0 || lead + trail > len) throw new Error(`slice borders ${lead} + ${trail} don't fit in ${len} px`);
+  const k = lead + trail > boxLen ? boxLen / (lead + trail) : 1;
+  const [dl, dt] = [lead * k, trail * k];
+  const mid = Math.max(boxLen - dl - dt, 0);
+  if (dl > 0) out.push([0, dl, src, lead]);
+  if (mid > 0) {
+    if (tile) tileRuns(out, dl, mid, src + lead, len - lead - trail, 0);
+    else out.push([dl, mid, src + lead, len - lead - trail]);
+  }
+  if (dt > 0) out.push([boxLen - dt, dt, src + len - trail, trail]);
+  return out;
+}
+
+/** The pieces a sprite with `slice` or `repeat` draws, as sprite_pieces in
+ *  src/draw.rs: [[x y w h] in the w x h box (before flips), [x y w h] in the
+ *  sheet] pairs. Throws for borders that don't fit or too many pieces. */
+export function spritePieces(src, [w, h], slice, tile, repeat, offset) {
+  const [sx, sy, sw, sh] = src;
+  if (!(w > 0 && h > 0)) return [];
+  const xs = axisRuns(w, sx, sw, slice && [slice[0], slice[2]], tile, repeat[0], offset[0]);
+  const ys = axisRuns(h, sy, sh, slice && [slice[1], slice[3]], tile, repeat[1], offset[1]);
+  if (xs.length * ys.length > MAX_SPRITE_PIECES) throw new Error(`${xs.length * ys.length} pieces is too many (at most ${MAX_SPRITE_PIECES})`);
+  return ys.flatMap((y) => xs.map((x) => [[x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]]));
+}
+
+/** A sprite command's slice, repeat axes, tiling and offset, or null for a
+ *  plain sprite. Throws for bad values, like src/draw.rs. */
+export function spriteLayout(cmd, region) {
+  const slice = cmd.slice ?? region?.slice ?? null;
+  if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error('sprite slice needs [left top right bottom]');
+  const r = cmd.repeat;
+  let repeat;
+  if (r == null || r === false) repeat = [false, false];
+  else if (r === true) repeat = [true, true];
+  else if (r === 'x') repeat = [true, false];
+  else if (r === 'y') repeat = [false, true];
+  else throw new Error('sprite repeat needs true, false, "x" or "y"');
+  if (!slice && !repeat[0] && !repeat[1]) return null;
+  const offset = cmd.offset ?? [0, 0];
+  if (!(Array.isArray(offset) && offset.length === 2)) throw new Error('sprite offset needs [u v]');
+  const mode = cmd['slice-mode'] ?? 'stretch';
+  if (mode !== 'stretch' && mode !== 'tile') throw new Error(`sprite slice-mode "${mode}": use stretch or tile`);
+  return { slice, repeat, tile: mode === 'tile', offset };
+}
+
 export function cssColor(v, fallback = 'white') {
   let c = null;
   if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
@@ -1758,7 +1826,9 @@ export class Game {
           for (const [k, r] of Object.entries(a.regions)) {
             const rect = Array.isArray(r) ? r : r.rect;
             if (!Array.isArray(rect) || rect.length !== 4) throw new Error(`region ${k} needs [x y w h]`);
-            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null });
+            const slice = Array.isArray(r) ? null : r.slice ?? null;
+            if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error(`region ${k}: slice needs [left top right bottom]`);
+            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null, slice });
           }
           return m;
         })
@@ -1979,7 +2049,13 @@ export class Game {
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
         this.smoothing(cmd);
-        ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        const layout = spriteLayout(cmd, region);
+        if (!layout) ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        else {
+          for (const [[dx, dy, dw, dh], [px0, py0, pw, ph]] of spritePieces(region.rect, [w, h], layout.slice, layout.tile, layout.repeat, layout.offset)) {
+            if (pw > 0 && ph > 0) ctx.drawImage(img, px0, py0, pw, ph, -w / 2 + dx, -h / 2 + dy, dw, dh);
+          }
+        }
       }
     }
   }
