@@ -36,6 +36,7 @@ check('repeat x', same(spriteLayout({ sprite: 'a', repeat: 'x' }, null).repeat, 
 check('bad repeat', throws(() => spriteLayout({ sprite: 'a', repeat: 'z' }, null)));
 check('bad slice', throws(() => spriteLayout({ sprite: 'a', slice: [1, 2] }, null)));
 check('bad slice-mode', throws(() => spriteLayout({ sprite: 'a', slice: [1, 1, 1, 1], 'slice-mode': 'wrap' }, null)));
+check('slice-mode not a string', throws(() => spriteLayout({ sprite: 'a', slice: [1, 1, 1, 1], 'slice-mode': 1 }, null)));
 
 console.log(`${cases - failed}/${cases} sprite layout cases pass`);
 process.exit(failed ? 1 : 0);

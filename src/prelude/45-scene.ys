@@ -310,7 +310,7 @@ defn scene-impl-drawn-layers(file):
 
 # An image layer, {image: sky, parallax: 0.2, repeat: x}, as a sprite
 # command: at its x y (default 0 0), its w h or the image's size, with
-# its region, color, offset and flips. A layer that repeats along an axis
+# its region, color, offset, filter and flips. A layer that repeats along an axis
 # is endless along it: the command's "endless" lets scene-camera-view
 # stretch it across the view; until then it covers the scene's size (or
 # is one image without one). Its id is its "name", else the image's name.
@@ -320,7 +320,7 @@ defn scene-impl-image-draw(layer size):
   axes =: vector(boolean(((r == true) || (r == "x"))) boolean(((r == true) || (r == "y"))))
   at =: vector(get(layer "x" 0) get(layer "y" 0))
   off =: get(layer "offset" [0 0])
-  base =: merge(select-keys(layer ["x" "y" "w" "h" "region" "color" "flip-x" "flip-y" "repeat" "offset"]) hash-map("sprite" img "id" get(layer "name" img)))
+  base =: merge(select-keys(layer ["x" "y" "w" "h" "region" "color" "flip-x" "flip-y" "repeat" "offset" "filter"]) hash-map("sprite" img "id" get(layer "name" img)))
   base =: if(contains?(layer "parallax") assoc(base "parallax" get(layer "parallax")) base)
   if (nth(axes 0) || nth(axes 1)):
     then:
@@ -346,7 +346,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
       size =: get(layer "size" get(layer "tile"))
-      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles"])
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter"])
       cmd =: scene-impl-parallax-of(layer assoc(tilemap-view(grid opts) "id" get(layer "tilemap")))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
@@ -365,7 +365,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color" "parallax"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
 
 # cmd with the layer's or look's "parallax", when it has one.
@@ -543,10 +543,11 @@ defn scene-impl-cmd(look pos rot scale id):
     some?(get(look "rect")): scene-impl-rect(base x y r sx sy)
     some?(get(look "circle")): assoc(base "circle" vector(x y (get(look "circle") * sx)))
     some?(get(look "poly")): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
+    some?(get(look "polyline")): assoc(base "polyline" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "polyline"))))
     some?(get(look "line")): scene-impl-line(base x y r sx sy)
     some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
     some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
-    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, line, sprite, text or mesh") {}))
+    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text or mesh") {}))
 
 defn scene-impl-rect(base x y r sx sy):
   w =: nth(get(base "rect") 0) * sx

@@ -171,6 +171,13 @@ still selects and moves things):
 - **Clip** (under Files) makes a frame clip of the regions picked
   (ctrl-click them in the order they should play), at 10 fps, and opens it
   in the Clips tab, unsaved.
+- **Text**: the string tables in `lang/` (see [lang](prelude/lang.md)). It
+  names the default language (config's `default-locale`) and how many
+  strings it has, and lists every other language with how many of those it
+  lacks. Click a language for its missing keys, then a key to see the
+  default's text; type the translation and **Add** (or enter) adds the line
+  `"key": "text"` at the end of `lang/<code>.yaml`, so the file's own layout
+  and comments stay. The game in the view shows it at once.
 
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
@@ -586,6 +593,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
 | `{cmd: frame-clip, clip: run, t: 0.2}` | show a frame clip in the Assets tool's Clips tab, its preview at `t` (so a `shot` after shows it). `set: {fps: 12, loop: false}` changes keys (`null` removes one; `frames` makes a new clip), `save: true` writes `animations/<clip>.yaml` (replies once written). Replies the clip as edited (`data`), the frame at `t` (`index`, `frame`), its `sheet`, `problems` and `clip-dirty` |
+| `{cmd: lang-get}` | the string tables: the `default` language, every language (`locales`) and the keys each lacks (`missing`, `{de: [menu.quit]}`) |
+| `{cmd: lang-add, locale: de, key: menu.quit, text: Beenden}` | add a translation, as the Text tab's Add does: the line goes at the end of `lang/<locale>.yaml` (replies once written, with `path`) |
 | `{cmd: input-get}` | `input.yaml` as edited (`input`), every action games get (`actions`: `keys`, `labels`, `from` (`file` or `default`), `repeat`), `deadzone`, `exists`, `conflicts` |
 | `{cmd: bind, action: jump, key: space}` | add a key to an action (`keys: [...]` adds several; `replace: true` makes them its only keys; `repeat: 0.15` sets its repeat too). A new name makes the action; a default one is written to the file. An unknown key name is refused |
 | `{cmd: unbind, action: jump, key: z}` | take a key off an action; without `action`, off every action |

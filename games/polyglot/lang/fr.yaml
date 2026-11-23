@@ -1,0 +1,13 @@
+lang:
+  name: Français
+title: Polyglotte
+player: voyageuse
+greeting: Bonjour, {name} !
+coins:
+  # French uses the singular for 0 and 1.
+  zero: '{n} pièce'
+  one: '{n} pièce'
+  other: '{n} pièces'
+add-coin: Ajouter une pièce
+pick: 'Langue :'
+missing: 'Textes non traduits : {list}'
