@@ -96,12 +96,13 @@ fn user_dir_from(name: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<Pa
 
 /// `name` as one safe folder name: anything but letters, digits, `-`, `_`,
 /// `.` and space becomes `_`, and leading dots go, so it can't climb out.
+/// Trailing dots go too, since Windows drops them from folder names.
 fn folder_name(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' })
         .collect();
-    let s = s.trim().trim_start_matches('.').to_string();
+    let s = s.trim().trim_matches('.').trim().to_string();
     if s.is_empty() { "game".to_string() } else { s }
 }
 
@@ -215,6 +216,7 @@ mod tests {
         assert_eq!(folder_name("../../etc"), "_.._etc");
         assert_eq!(folder_name("a/b\\c:d"), "a_b_c_d");
         assert_eq!(folder_name(".."), "game");
+        assert_eq!(folder_name("game. "), "game");
         assert_eq!(folder_name(""), "game");
     }
 

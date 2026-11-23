@@ -9,7 +9,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-<<<<<<< HEAD
 - **Desktop bundles save to the player's data folder** (`$XDG_DATA_HOME/<game>/saves/`, else
   `~/.local/share/<game>/saves/` on Linux; `~/Library/Application Support` on macOS,
   `%APPDATA%` on Windows) instead of `game/saves/` inside the bundle, and print the path
@@ -17,13 +16,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `run` on a game folder still uses `<game>/saves/`.
 - `gay-engine shot` exits with an error when the game fails (to load, or during the
   ticks). It still writes the picture, with the error drawn on it.
-
-=======
 - **New docs:** [docs/getting-started.md](docs/getting-started.md) builds a small game from
   an empty folder, [docs/troubleshooting.md](docs/troubleshooting.md) covers build, window,
   GPU, sound and browser problems, and [CONTRIBUTING.md](CONTRIBUTING.md) covers working on
   the engine. The README now describes ysc as the runtime and has a Known limits section.
->>>>>>> 400e849a7c7b476965b036a57f39a49423627075
 - **Editor terrain setup:** the Assets tool's **Terrains** button sets up a tileset's
   terrains on a sprite sheet: click the edges and corners of each tile (its peering
   bits) to give it a mask, drag to paint more, or fill a terrain from a standard layout
