@@ -1,0 +1,92 @@
+# Contributing
+
+Thanks for working on GAY Engine. This page is for changes to the engine, the prelude, the
+editor, the browser build or the sample games. To make a game with the engine, start
+with [docs/getting-started.md](docs/getting-started.md) instead.
+
+## Setting up
+
+```bash
+sudo apt-get install -y libasound2-dev libudev-dev   # Debian/Ubuntu; see docs/troubleshooting.md for others
+cargo build --release
+scripts/get-libys.sh            # optional: libys, for the libys tests and the parity checks
+scripts/build-web.sh            # optional: the browser's wasm packages (a few minutes the first time)
+```
+
+The [`justfile`](justfile) lists the development commands (`just` prints them). Each recipe
+is one call to cargo or a script in `scripts/`, so everything works without
+[just](https://github.com/casey/just) too.
+
+Where things are:
+
+| Path | What |
+|---|---|
+| `src/` | The desktop engine (window, input, renderer, audio, effects, relay, CLI) |
+| `src/prelude/*.ys` | The prelude every game gets, in name order; `src/driver.ys` runs the game |
+| `crates/ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
+| `crates/ysc` | The YS runtime games run on, native and wasm |
+| `crates/ysc-host` | The engine-facing side of ysc (values, packing the view) |
+| `editor/` | The scene editor, itself a GAY Engine game |
+| `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
+| `relay/cloudflare` | The relay as a Cloudflare Worker |
+| `games/` | Sample games, which double as tests |
+| `docs/` | Guides; `docs/prelude/` has one page per prelude module |
+
+## Before you push
+
+```bash
+scripts/check.sh            # build, Rust tests, web unit tests, tests of the games you changed
+scripts/check.sh --full     # also every game and the editor, clippy, the browser e2e test and parity
+```
+
+`check.sh` prints one line per step and exits non-zero if any failed; logs go to
+`out/check/`. Steps that need something missing (libys, node, Playwright) say `skip`. The
+full run takes about 12 minutes in a cloud container; run it before a merge.
+
+Then look at the change working, not only the tests: `gay-engine shot` for pixels without a
+display, a window under `xvfb-run` on a machine without one, or the browser through
+`python3 web/serve.py`. Agents working in this repo use the `/verify` skill
+(`.claude/skills/verify/SKILL.md`), which does both steps.
+
+## Tests
+
+- `cargo test` runs the Rust tests and every game's `tests/*.ys`. The `*_on_libys` tests
+  skip without `./lib/libys`.
+- `gay-engine test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
+  `gay-engine test editor` runs the editor's.
+- Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
+  rewrites them when a change is intended. Look at the diff before committing it.
+- `scripts/perf.sh` checks for slowdowns against `perf/baseline-ysc.json`; see
+  [docs/performance.md](docs/performance.md#regression-check).
+- `scripts/parity.sh` runs the games on ysc and libys and compares them, while libys is
+  still here.
+
+## Changelog, versions and formats
+
+- Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for every change a
+  game author could notice: new API, changed behaviour, new commands, fixes they would
+  see. Mark breaking changes **Breaking**, with what to change.
+- [docs/stability.md](docs/stability.md) says what is public and what each version
+  promises. Before 1.0, a game made for `0.1.x` must keep working on every later `0.1.x`;
+  breaking changes wait for `0.2.0`.
+- Changing a file format (scenes, prefabs, recordings, saves) follows
+  [Making a format change](docs/stability.md#making-a-format-change-for-engine-developers).
+
+## Docs
+
+- A new prelude function gets a `#` comment above its definition (`gay-engine doc` turns
+  them into the HTML reference; see [docs/doc-comments.md](docs/doc-comments.md)) and a
+  line in its module's page in `docs/prelude/`.
+- New commands, effects, draw commands or input fields go in the README's tables.
+- Keep [docs/getting-started.md](docs/getting-started.md) working: when a change touches
+  something it uses, run its steps again (each step's code is a whole `main.ys` or a
+  piece of one).
+
+## Pull requests
+
+- One topic per pull request, with a title like the history's: `Area: what changed (#issue)`,
+  for example `Editor: terrain setup in the Assets tool`.
+- Say how you checked it: the `check.sh` result and what you looked at (a shot, a window, the
+  browser).
+- By contributing you agree that your work is released under the project's
+  [MIT License](LICENSE).

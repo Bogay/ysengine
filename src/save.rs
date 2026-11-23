@@ -4,9 +4,11 @@
 //! `env.data` (every `data/<name>.json`, `{name: data}`). A game writes a slot
 //! by returning the effect `{"save": data, "slot": "main"}` from `update`.
 //!
-//! `run` keeps slots in `<game>/saves/<slot>.json`. `replay` and `shot` start
-//! from the slots stored in the recording (or `--saves DIR`) and never write,
-//! so they stay deterministic.
+//! `run` keeps slots in `<game>/saves/<slot>.json`. A bundled game keeps them
+//! in the player's data folder instead ([`user_dir`]), since a bundle is often
+//! unpacked somewhere read-only or shared. `replay` and `shot` start from the
+//! slots stored in the recording (or `--saves DIR`) and never write, so they
+//! stay deterministic.
 
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
@@ -72,6 +74,57 @@ impl Saves {
     }
 }
 
+/// Where a bundled game named `name` keeps its slots: `<data>/<name>/saves`,
+/// where `<data>` is `$XDG_DATA_HOME` (else `~/.local/share`) on Linux,
+/// `~/Library/Application Support` on macOS and `%APPDATA%` on Windows. None
+/// when that folder isn't known (no `HOME`); the caller then keeps slots in
+/// the game folder.
+pub fn user_dir(name: &str) -> Option<PathBuf> {
+    user_dir_from(name, |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
+}
+
+fn user_dir_from(name: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        env("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
+    };
+    Some(base?.join(folder_name(name)).join("saves"))
+}
+
+/// `name` as one safe folder name: anything but letters, digits, `-`, `_`,
+/// `.` and space becomes `_`, and leading dots go, so it can't climb out.
+/// Trailing dots go too, since Windows drops them from folder names.
+fn folder_name(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' })
+        .collect();
+    let s = s.trim().trim_matches('.').trim().to_string();
+    if s.is_empty() { "game".to_string() } else { s }
+}
+
+/// Copy the slots in `old` (a bundle's `game/saves/`, where bundles made
+/// before 0.2 kept them) to `new` once, when `new` has none yet. The old
+/// files stay, so going back to an older engine still finds them.
+pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
+    if !json_files(new).is_empty() {
+        return Ok(0);
+    }
+    let files = json_files(old);
+    if files.is_empty() {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(new).with_context(|| format!("creating {}", new.display()))?;
+    for (_, p) in &files {
+        let to = new.join(p.file_name().unwrap_or_default());
+        std::fs::copy(p, &to).with_context(|| format!("copying {} to {}", p.display(), to.display()))?;
+    }
+    Ok(files.len())
+}
+
 /// Every `data/<name>.json` in the game folder, as `{name: data}`.
 pub fn read_data(game_dir: &Path) -> Result<Map<String, Value>> {
     read_json_dir(&game_dir.join("data"))
@@ -135,6 +188,58 @@ fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn user_dir_follows_the_os_data_folder() {
+        let env = |k: &str| match k {
+            "XDG_DATA_HOME" => Some(PathBuf::from("/x/data")),
+            "HOME" => Some(PathBuf::from("/home/p")),
+            "APPDATA" => Some(PathBuf::from("C:/Users/p/AppData/Roaming")),
+            _ => None,
+        };
+        let home_only = |k: &str| (k == "HOME").then(|| PathBuf::from("/home/p"));
+        let want = |base: &str| Some(Path::new(base).join("pong").join("saves"));
+        if cfg!(windows) {
+            assert_eq!(user_dir_from("pong", env), want("C:/Users/p/AppData/Roaming"));
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(user_dir_from("pong", env), want("/home/p/Library/Application Support"));
+        } else {
+            assert_eq!(user_dir_from("pong", env), want("/x/data"));
+            assert_eq!(user_dir_from("pong", home_only), want("/home/p/.local/share"));
+        }
+        assert_eq!(user_dir_from("pong", |_| None), None);
+    }
+
+    #[test]
+    fn game_names_become_one_safe_folder() {
+        assert_eq!(folder_name("My Game"), "My Game");
+        assert_eq!(folder_name("../../etc"), "_.._etc");
+        assert_eq!(folder_name("a/b\\c:d"), "a_b_c_d");
+        assert_eq!(folder_name(".."), "game");
+        assert_eq!(folder_name("game. "), "game");
+        assert_eq!(folder_name(""), "game");
+    }
+
+    #[test]
+    fn old_bundle_saves_are_adopted_once() {
+        let root = std::env::temp_dir().join(format!("gay-save-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, new) = (root.join("game/saves"), root.join("data/saves"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("main.json"), "{\"level\": 3}").unwrap();
+        assert_eq!(adopt(&old, &new).unwrap(), 1);
+        assert_eq!(Saves::read_dir(&new).unwrap()["main"], json!({"level": 3}));
+        assert!(old.join("main.json").exists(), "the old slot stays");
+        // Once the new folder has slots, the old ones are left alone.
+        std::fs::write(old.join("main.json"), "{\"level\": 1}").unwrap();
+        assert_eq!(adopt(&old, &new).unwrap(), 0);
+        assert_eq!(Saves::read_dir(&new).unwrap()["main"], json!({"level": 3}));
+        // Nothing to adopt: no folder is made.
+        let none = root.join("none/saves");
+        assert_eq!(adopt(&root.join("missing"), &none).unwrap(), 0);
+        assert!(!none.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn slots_round_trip_on_disk() {

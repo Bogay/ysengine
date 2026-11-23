@@ -1,7 +1,8 @@
-# Browser REPL (proof of concept)
+# The browser engine and REPL
 
 Run GAY Engine games in a browser tab, edit `main.ys` with hot reload, and poke at
-the running game from a REPL.
+the running game from a REPL. The same engine plays exported games (`gay-engine bundle
+--web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
 scripts/build-web.sh          # all three below, installing the wasm tools when missing
@@ -47,31 +48,29 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
 
 ## How it works
 
-There is no ahead-of-time step. The browser runs the real YAMLScript compiler and
-runtime, so hot reload and the REPL behave as they do natively.
+There is no ahead-of-time step. The page runs the engine's own YS compiler and runtime
+(ys-front and ysc, `web/ysc`, built to wasm), so hot reload and the REPL behave as they do
+natively.
 
 ```
-page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web Worker
-  wgpu renderer (wasm)                                       ys.wasm (WASI)
-  update loop, input       ◄── one JSON line per reply ───   long-running eval loop
+page (app.js, engine.js)
+  ysc.js ── ysc wasm: compile YS, keep the state, run init / update / view
+  update loop, input, audio, net
+  wgpu renderer (wasm) ◄── the view, as packed bytes
 ```
 
-- `ys.wasm` is the official WASI release of the `ys` CLI. There is no WASI `libys`,
-  so `ys-worker.js` starts the CLI with a small YS program (`-e`) that reads one
-  request per stdin line, evaluates it and prints one JSON reply. Definitions
-  persist between requests, the same as the `load_ys_to_json` calls in `src/ys.rs`.
-- `wasi.js` is a minimal WASI host with no filesystem. The Go runtime inside
-  ys.wasm reads stdin synchronously, so the host has to block until the page
-  sends the next request. With WebAssembly JSPI it suspends the wasm stack on a
-  Promise (`WebAssembly.Suspending`), which works on any page. Without JSPI it
-  blocks the worker with `Atomics.wait` on a `SharedArrayBuffer`, which needs a
-  cross-origin isolated page.
-- ys.wasm is 51 MB, 9 MB gzipped. The worker downloads, gunzips and compiles it as
-  one stream (`DecompressionStream` into `WebAssembly.compileStreaming`), so compiling
-  starts with the first bytes and the plain 51 MB never sit in memory as one buffer.
-  `serve.py` sends the file with `Content-Encoding: gzip`, so the browser gunzips it;
-  static hosts send the gzip bytes and the worker gunzips them (it checks the first
-  two bytes). The status line shows the download as it goes.
+- `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
+  each game it hosts) is its own instance, with its own names. `eval(source)` compiles
+  and evaluates YS, and `call(name, ...args)` calls a function directly, which is what
+  the per-tick calls (`engine-start`, `engine-tick`, from `src/driver.ys`) use. The state
+  stays in the runtime between ticks, so only the input goes in and only the view and
+  effects come out. `game.getState()` fetches the state.
+- `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins
+  `src/prelude/*.ys` into it) + `main.ys` + `src/driver.ys` into the runtime, then drives
+  `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
+  freezing the tab.
+- The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
+  place; Canvas 2D and editors that read the view in JS get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
@@ -84,28 +83,31 @@ page (app.js, engine.js)  ── stdin (JSPI or SAB) ──────►  Web 
   Backspaces) land in as many updates instead of one. `node web/input.test.mjs`
   checks this; `NODE_PATH=$(npm root -g) node web/input.e2e.mjs` checks it in
   Chromium with Playwright, on the inputs game and the editor (about a minute).
-- `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins `src/prelude/*.ys` into it) + `main.ys` +
-  `src/driver.ys` into the runtime, then drives `init`, `update` and `view`.
-- A request is either YS source (compiled, then evaluated) or
-  `{"call": name, "args": [...]}`, which calls a function directly. Compiling
-  even `=>: 1` costs about 15 ms in ys.wasm, so the per-tick calls use the direct
-  path (`engine-start`, `engine-tick`, from `src/driver.ys`). The state stays in
-  the runtime between ticks, so only the input goes in and only the view and
-  effects come out (see `docs/performance.md`). `game.getState()` fetches it.
 
-## Numbers (headless Chromium, software rendering, Linux x86_64)
+### On libys (`?runtime=libys`)
 
-| | browser (ys.wasm) | native (libys) |
-|---|---|---|
-| Load `main.ys` the first time | 3–4.5 s | |
-| Hot reload | 1.5–2 s | |
-| Pong tick | ~3–5 ms (60 ticks/s) | ~5 ms |
-| Delve turn | ~35 ms | ~15 ms |
-| Any eval that compiles YS | ≥ 15 ms | |
+Until libys is removed, `?runtime=libys` runs the page on ys.wasm, the official WASI
+build of the YAMLScript CLI, in a Web Worker (`ys.js`, `ys-worker.js`, `wasi.js`):
 
-`ys.wasm` is 51 MB (14 MB as the release `.tar.xz`), so download size is the main cost.
-Shrinking it further would mean rewriting the official binary (for example with
-binaryen's `wasm-opt`), which this repo doesn't do yet.
+- There is no WASI `libys`, so `ys-worker.js` starts the CLI with a small YS program
+  (`-e`) that reads one request per stdin line, evaluates it and prints one JSON reply.
+  Definitions persist between requests, the same as the `load_ys_to_json` calls in
+  `src/ys.rs`.
+- `wasi.js` is a minimal WASI host with no filesystem. The Go runtime inside ys.wasm
+  reads stdin synchronously, so the host has to block until the page sends the next
+  request: with WebAssembly JSPI it suspends the wasm stack on a Promise, which works on
+  any page; without JSPI it blocks the worker with `Atomics.wait` on a
+  `SharedArrayBuffer`, which needs a cross-origin isolated page (COOP/COEP).
+- ys.wasm is 51 MB, 9 MB gzipped; the worker downloads, gunzips and compiles it as one
+  stream. Compiling even `=>: 1` costs about 15 ms there, and a pong tick 3 to 5 ms.
+
+## Numbers
+
+On ysc the prelude loads in under half a second, a hot reload is about as fast, and most
+games' ticks take a fraction of a millisecond. With the swarm probe (1000 moving
+entities, headless Chromium on WebGL2 in a cloud container) a step takes about 2 ms and a
+draw about 1.5 ms. [docs/performance.md](../docs/performance.md) has the details and the
+libys numbers.
 
 ## Rendering
 
@@ -154,14 +156,13 @@ stops with an error.
 ## Hosted games
 
 `host.js` is the browser's `src/host.rs`. A game's `game` effects open other
-games (see `docs/prelude/host.md`), each in a second Web Worker with its own
-ys.wasm (about 50 MB more memory per game, and a few seconds to start). Each
-one runs as a headless `Game` (`headless: true`: no canvas, no saves to
+games (see `docs/prelude/host.md`), each in its own ysc instance (on libys, in a
+second Web Worker with its own ys.wasm). Each one runs as a headless `Game` (`headless: true`: no canvas, no saves to
 `localStorage`, no title or fullscreen). Hosted games advance inside the
 hosting game's updates, as on the desktop, and never stall them: each game's
 requests run in a promise chain of its own that the host doesn't wait for, so
-a game that is loading or stuck in a loop only stops itself (closing it
-terminates its worker; restarting it starts a new one). Their views reach the wgpu renderer
+a game that is loading or stuck in a loop only stops itself (closing it ends it;
+restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
 name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the

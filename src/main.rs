@@ -1626,6 +1626,28 @@ fn edit_root(args: &Args) -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Where `run` keeps a game's save slots: `<game>/saves/` while developing,
+/// and the player's data folder for a bundled game (see save::user_dir), so
+/// saves survive an update and a read-only install folder. Slots an older
+/// bundle left in `game/saves/` are copied over the first time.
+fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
+    let local = game.join("saves");
+    if !(bundled || bundle::is_bundled_game(game)) {
+        return local;
+    }
+    let Some(dir) = bundle::bundled_name().and_then(|n| save::user_dir(&n)) else {
+        eprintln!("saves: no user data folder (HOME is not set); saving in {}", local.display());
+        return local;
+    };
+    match save::adopt(&local, &dir) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("saves: copied {n} slot(s) from {}", local.display()),
+        Err(e) => eprintln!("saves: could not copy the old slots: {e:#}"),
+    }
+    eprintln!("saves: {}", dir.display());
+    dir
+}
+
 /// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
 fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
@@ -1656,7 +1678,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Online games start from the slots of nobody's disk, so every
         // machine's init sees the same env.
         _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
-        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&args.dir.join("saves"))?, Value::Null, None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
     let mut game = match &edit_root {
@@ -1898,7 +1920,12 @@ fn shot(args: Args) -> Result<()> {
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
     }
-    save(&mut gpu, &game, &mut hosts, size, &out)
+    save(&mut gpu, &game, &mut hosts, size, &out)?;
+    // The picture shows the error; the exit code tells scripts it failed.
+    if game.error.is_some() {
+        bail!("the game stopped with the error above (tick {})", game.tick);
+    }
+    Ok(())
 }
 
 /// How many functions `--profile` lists.
