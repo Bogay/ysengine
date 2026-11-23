@@ -80,7 +80,7 @@ defn ed-rename(scene doc id new):
       =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
 
 # The keys that give a look its shape.
-ED-SHAPES =:: [rect, circle, poly, line, sprite, text, mesh]
+ED-SHAPES =:: [rect, circle, poly, polyline, line, sprite, text, mesh]
 
 # The entity with its prefab merged under it, as the scene module does
 # (maps key by key, anything else replaced; a null drops the prefab's key),

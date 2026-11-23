@@ -254,6 +254,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
+- **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
+  and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
@@ -513,7 +515,8 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
 | `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` (rects, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
-| `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
+| `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
+| `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`; cells can be flipped (see below) |
@@ -530,6 +533,16 @@ A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The
 [juice](docs/prelude/juice.md) prelude module builds these for you
 (`camera-view`, `juice-view`).
+
+`poly` fills any polygon whose edges don't cross: it is cut into triangles by ear
+clipping (a convex one gets the fan from its first point it always had). A polygon
+that crosses itself still fills, though not by the even-odd or nonzero rule.
+`polyline` is for paths, ropes, graphs and outlines with clean corners: a
+`line` per segment leaves gaps or overlaps at the joints. A translucent polyline
+can still darken where a sharp corner's segments overlap on its inside. In the
+browser the wgpu renderer draws both as on the desktop; Canvas 2D fills `poly`
+itself and draws a one-color `polyline` with its own stroke (same joints, caps
+and miter limit), and a `colors` one piece by piece, where faint seams can show.
 
 `clip: [x y w h]` on a group draws its commands only inside that rect, given in
 the group's parent coordinates (the same space as its `x`, `y`), so a scroll view

@@ -117,8 +117,9 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   size. Start the world (`phys-world`) before the spawn effects.
 - **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the
   look around it. A look is one map (or a list of them) with one of:
-  `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]` and
-  `line: [x1 y1 x2 y2]` (relative to `pos`), `sprite: name` (`pos` is where
+  `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,
+  `polyline: [[x y] ...]` and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
+  are not scaled), `sprite: name` (`pos` is where
   its pivot lands, the top left without one; scaled through `w`/`h`, or a
   `group` without them), `text: "..."` (`size` times the scale), or
   `mesh: name` (3D: `pos`, `rot` and `scale` go to the mesh as they are). The
