@@ -300,6 +300,7 @@ defn config()::
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
+  icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
@@ -436,6 +437,8 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   triggers `lt rt` from 0 to 1. Buttons of every pad are also key names with a `pad-`
   prefix (`pad-a`, `pad-start`, `pad-lstick-up`), so action bindings can use them;
   `input-stick` and `input-trigger` read the analog values.
+  The `rumble` effect shakes a pad (gilrs force feedback on the desktop, the
+  Gamepad API's `vibrationActuator` in the browser); pads that can't rumble ignore it.
   On Linux the `gamepad` feature needs libudev (`libudev-dev` to build); build with
   `--no-default-features --features audio` to leave it out.
 
@@ -483,7 +486,8 @@ show its own "leave site?" prompt instead.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
-| `{"cursor" "pointer"}` | the mouse cursor's shape: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed` |
+| `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
+| `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
@@ -500,6 +504,10 @@ Sound is output only, so it never affects record/replay. `replay`, `shot` and
 there is no audio device. The [sound](docs/prelude/sound.md) prelude module has
 helpers: `play-sound`, `play-music`, `stop-music`, `sound-pan`, `sound-falloff`
 and `roll-pitch`.
+
+Rumble, the cursor and the window icon are output only too. `shot` and hosted games
+print `[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2` instead of rumbling, and so does
+`run` without gamepad support (built without `gamepad`, or no udev).
 
 ### `view(state)`
 
@@ -910,6 +918,10 @@ players on the same runtime.
 - **Online play** is lockstep through a relay: it fits turn-based and moderately fast
   games. There is no rollback, no authoritative server, and no public relay; run your own
   (`gay-engine serve`, or [on Cloudflare](docs/cloudflare.md)).
+- **Window icon.** `config` `icon` sets the icon of the running window (X11 and Windows;
+  Wayland and macOS take the icon from the desktop file or app bundle, so it doesn't show
+  there) and the browser page's favicon. The desktop bundle's binary keeps the generic icon
+  in file managers.
 - **Text.** The bitmap font is ASCII. TTF fonts draw any script, but `text-width` only
   measures Latin text exactly, so wrapping and centring CJK text is off.
 

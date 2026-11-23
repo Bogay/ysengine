@@ -56,6 +56,8 @@ pub struct Config {
     /// moves (once a frame at most) or a mouse button is let go. (`resize`
     /// is accepted too; a resize always wakes a resizable game.)
     pub wake_mouse: bool,
+    /// `icon: name`: the window icon, assets/<name>.png (the browser's favicon).
+    pub icon: Option<String>,
 }
 
 impl Config {
@@ -82,6 +84,7 @@ impl Config {
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
+            icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
         }
     }
 }

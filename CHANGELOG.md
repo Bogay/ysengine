@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Gamepad rumble, window icon and cursors:** the `rumble` effect
+  (`{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}`, or `input-rumble`) shakes a pad, with
+  gilrs force feedback on the desktop and `vibrationActuator` in the browser. `icon: name` in
+  `config` makes `assets/<name>.png` the window icon and the browser page's favicon. The
+  `cursor` effect also takes `none` to hide the cursor and `{"image" name "hot" [x y]}` (or
+  `input-cursor-image`) for an `assets/` PNG. All are output only, so replays don't change.
+  `games/juice` and `games/inputs` use them.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`

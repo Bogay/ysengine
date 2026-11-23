@@ -12,6 +12,8 @@ pasted =: test-step(typed {"paste" "ab" "keys" ["ctrl" "v"] "pressed" ["v"]})
 copy-fx =: test-effects(pasted {"keys" ["ctrl" "c"] "pressed" ["c"]})
 dbl =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 40 "y" 50 "pressed" true "clicks" 2}})
 tab-fx =: test-effects(s0 {"pressed" ["tab"]})
+rumble-fx =: test-effects(s0 {"pressed" ["pad-a"] "keys" ["pad-a"]})
+aim-fx =: test-effects(s0 {"mouse" {"x" 10 "y" 10}})
 # Held delete drops a ring now and then every 0.25 s (repeat in input.yaml).
 dropped =: test-run(s0 concat([{"pressed" ["delete"] "keys" ["delete"] "dt" 0.1}] repeat(5 {"keys" ["delete"] "dt" 0.1})))
 # The Controls screen: open it, click the "grow" row, press g, go back.
@@ -37,6 +39,8 @@ emulated =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 576 "y" 220 "pre
   expect("ctrl+c copies the line" filter(fn([e] contains?(e "copy")) copy-fx) [{"copy" "he!ab"}])
   expect("double click, bigger ring" get(last(dbl.rings) "r") 16)
   expect("tab goes turn-based" filter(fn([e] contains?(e "tick-rate")) tab-fx) [{"tick-rate" 0}])
+  expect("pad A rumbles every pad" filter(fn([e] contains?(e "rumble")) rumble-fx) [{"rumble" "all" "strong" 0.8 "weak" 0.3 "secs" 0.3}])
+  expect("away from the dot the cursor is the aim image" filter(fn([e] contains?(e "cursor")) aim-fx) [{"cursor" {"image" "aim" "hot" [12 12]}}])
   expect("wheel up grows the dot" scrolled.r 20)
   truthy("stick moves right" pos? (pushed.x - s0.x))
   expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00")

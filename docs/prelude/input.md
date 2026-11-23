@@ -217,8 +217,19 @@ For editors and other tools. The effects go back with the state, as in
   Ctrl+V, so don't let a text box type the `v` too: `type-into` doesn't, since
   Ctrl+V types no text.
 - `input-cursor(name)` is the effect that sets the mouse cursor: `default pointer
-  text move grab grabbing crosshair ew-resize ns-resize not-allowed`. It stays
-  until the next one, so emit it when the shape should change, not every update.
+  text move grab grabbing crosshair ew-resize ns-resize not-allowed`, or `none` to
+  hide it over the game. It stays until the next one, so emit it when the shape
+  should change, not every update.
+- `input-cursor-image(name hot)` is the effect that makes `assets/<name>.png` the
+  mouse cursor; `hot` is the pixel `[x y]` that points, from the image's top left
+  (`[0 0]` when left out). Keep cursor images small (32 x 32 is common; browsers
+  ignore cursors over 128 x 128). In the browser it is a CSS `cursor: url(...)`.
+- `input-rumble(pad strong weak secs)` is the effect that shakes gamepad `pad`
+  (its `id` in `input.pads`, or `"all"`): `strong` drives the big low-frequency
+  motor and `weak` the small high one, each 0 to 1, for `secs` seconds (at most
+  5). A new rumble replaces the one playing, and 0 secs stops it. Pads that can't
+  rumble ignore it; `shot` prints it. `games/juice` buzzes the pads with its
+  screen shake, and `games/inputs` rumbles on pad A and B.
 - `input-clicks(in)` is 1, 2 or 3 when a mouse button went down in this update as
   a single, double or triple click (presses of the same button within 500 ms and
   4 pixels of each other), and 0 otherwise. A fourth quick click is 3 again.
