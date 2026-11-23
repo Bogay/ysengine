@@ -138,7 +138,9 @@ impl Map {
     }
 
     /// Order-independent structural hash of all `(k, v)` entries, cached
-    /// lazily and updated incrementally on `insert` / `remove` when present.
+    /// lazily. `insert` / `remove` keep a cached hash up to date when that
+    /// costs O(1) and drop it otherwise (see `adjust`), so the desync check
+    /// can hash the whole state every tick for about the cost of what changed.
     pub fn structural_hash(&self) -> u64 {
         if let Some(acc) = self.hash.get() {
             return acc;
@@ -158,18 +160,11 @@ impl Map {
         match &mut self.repr {
             Repr::Small(items) => {
                 if let Some(slot) = items.iter_mut().find(|(x, _)| *x == k) {
-                    if let Some(acc) = cached {
-                        let h_old = entry_hash(&k, &slot.1);
-                        let h_new = entry_hash(&k, &v);
-                        self.hash
-                            .set(Some(acc.wrapping_sub(h_old).wrapping_add(h_new)));
-                    }
+                    self.hash.set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
                     return Some(std::mem::replace(&mut slot.1, v));
                 }
                 if items.len() < SMALL {
-                    if let Some(acc) = cached {
-                        self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
-                    }
+                    self.hash.set(adjust(cached, None, Some((&k, &v))));
                     items.push((k, v));
                     return None;
                 }
@@ -181,9 +176,7 @@ impl Map {
                 for (k, v) in items.drain(..) {
                     big.push(k, v);
                 }
-                if let Some(acc) = cached {
-                    self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
-                }
+                self.hash.set(adjust(cached, None, Some((&k, &v))));
                 big.push(k, v);
                 self.repr = Repr::Big(Box::new(big));
                 None
@@ -191,17 +184,10 @@ impl Map {
             Repr::Big(b) => {
                 if let Some(n) = b.index.get(&k) {
                     let slot = b.order.get_mut(n).expect("map order index");
-                    if let Some(acc) = cached {
-                        let h_old = entry_hash(&k, &slot.1);
-                        let h_new = entry_hash(&k, &v);
-                        self.hash
-                            .set(Some(acc.wrapping_sub(h_old).wrapping_add(h_new)));
-                    }
+                    self.hash.set(adjust(cached, Some((&k, &slot.1)), Some((&k, &v))));
                     return Some(std::mem::replace(&mut slot.1, v));
                 }
-                if let Some(acc) = cached {
-                    self.hash.set(Some(acc.wrapping_add(entry_hash(&k, &v))));
-                }
+                self.hash.set(adjust(cached, None, Some((&k, &v))));
                 b.push(k, v);
                 None
             }
@@ -220,9 +206,7 @@ impl Map {
                 b.order.remove(&n).map(|(_, v)| v)?
             }
         };
-        if let Some(acc) = self.hash.get() {
-            self.hash.set(Some(acc.wrapping_sub(entry_hash(k, &old))));
-        }
+        self.hash.set(adjust(self.hash.get(), Some((k, &old)), None));
         Some(old)
     }
 
@@ -398,6 +382,37 @@ impl Extend<(Value, Value)> for Map {
     }
 }
 
+/// A cached map hash after an entry `old` leaves and `new` comes in, when
+/// both entries hash in O(1): scalars and maps whose hash is cached. A
+/// vector, a set or a map not hashed yet would have to be walked whole, so
+/// the cache is dropped instead and the next `structural_hash` sums the
+/// entries again (each nested map still answers from its own cache). Keeping
+/// it up to date eagerly made every `assoc` into a hashed state walk the
+/// vectors it replaced: `update-in` on every 10th of 5000 entities went
+/// from 2 ms to 45 ms once the desync check had hashed the state.
+fn adjust(cached: Option<u64>, old: Option<(&Value, &Value)>, new: Option<(&Value, &Value)>) -> Option<u64> {
+    let quick = |e: Option<(&Value, &Value)>| match e {
+        None => Some(0),
+        Some((k, v)) => (hashes_quickly(k) && hashes_quickly(v)).then(|| entry_hash(k, v)),
+    };
+    Some(cached?.wrapping_sub(quick(old)?).wrapping_add(quick(new)?))
+}
+
+/// Whether hashing `v` costs O(1) (a string's length aside).
+fn hashes_quickly(v: &Value) -> bool {
+    match v {
+        Value::Nil
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Kw(_)
+        | Value::Sym(_) => true,
+        Value::Map(m) => m.hash.get().is_some(),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,6 +532,42 @@ mod tests {
         assert_eq!(m.structural_hash(), uncached_hash(&m));
 
         assert_eq!(snap.structural_hash(), snap_h);
+    }
+
+    #[test]
+    fn cached_hash_is_dropped_rather_than_walking_big_values() {
+        use std::rc::Rc;
+        let big: Value = Value::Vec((0..1000).map(int).collect());
+        let mut fresh = Map::new();
+        fresh.insert(int(1), int(2));
+        let fresh = Value::Map(Rc::new(fresh));
+
+        let mut m = Map::new();
+        m.insert(int(0), big.clone());
+        m.insert(int(1), int(1));
+        m.structural_hash();
+        // A scalar keeps the cache up to date.
+        m.insert(int(1), int(5));
+        assert_eq!(m.hash.get(), Some(uncached_hash(&m)));
+        // Replacing or adding a vector, or a map not hashed yet, drops it.
+        m.insert(int(0), big.clone());
+        assert_eq!(m.hash.get(), None);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+        m.insert(int(2), fresh.clone());
+        assert_eq!(m.hash.get(), None);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+        // Once that map is hashed (just now, as part of m), it is quick.
+        m.insert(int(3), fresh);
+        assert_eq!(m.hash.get(), Some(uncached_hash(&m)));
+        // Removing a vector drops it too, and the sum comes back right.
+        m.remove(&int(0));
+        assert_eq!(m.hash.get(), None);
+        assert_eq!(m.structural_hash(), uncached_hash(&m));
+        // A map promoted to the big form keeps the same rules.
+        for i in 10..40 {
+            m.insert(int(i), if i % 7 == 0 { big.clone() } else { int(i) });
+            assert_eq!(m.structural_hash(), uncached_hash(&m));
+        }
     }
 
     #[test]
