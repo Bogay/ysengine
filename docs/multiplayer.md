@@ -155,7 +155,11 @@ is ysc's own, the same on the desktop and in the browser (`web/ysc.test.mjs` and
 Rust test pin the same number). The two runtimes hash differently, so players on
 different runtimes can't share a room: the relay turns away a player whose runtime
 differs from the room's (see `runtime` in `hello` below), and the lobby lists only
-rooms on your runtime. The engine's physics world is not hashed
+rooms on your runtime. Hashing every tick on ysc is cheap because each map
+remembers its hash: a tick pays only for the maps it changed or built, plus a walk
+over the vectors in the state (about 0.03 ms for a vector of 5,000 entities that
+did not change). Building every entity anew each tick (a map literal rather than
+`assoc`) makes all of them hash again, about 1 ms for 5,000. The engine's physics world is not hashed
 itself, only what the game keeps from it in the state. The relay forwards `hash` and `state`
 messages like inputs; with a relay from before this check, it is simply off.
 
