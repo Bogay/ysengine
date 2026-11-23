@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Gamepad rumble, window icon and cursors:** the `rumble` effect
+  (`{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}`, or `input-rumble`) shakes a pad, with
+  gilrs force feedback on the desktop and `vibrationActuator` in the browser. `icon: name` in
+  `config` makes `assets/<name>.png` the window icon and the browser page's favicon. The
+  `cursor` effect also takes `none` to hide the cursor and `{"image" name "hot" [x y]}` (or
+  `input-cursor-image`) for an `assets/` PNG. All are output only, so replays don't change.
+  `games/juice` and `games/inputs` use them.
 - **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
   its corners at their pixel size while the edges and middle stretch (or repeat with
   `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image

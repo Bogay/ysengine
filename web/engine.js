@@ -69,6 +69,35 @@ const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back'
 const CLICK_TIME = 500, CLICK_SLOP = 4;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
+
+/** The CSS cursor for a `cursor` effect's value, or null when it is not
+ *  one: a shape, `none`, or {"image" name "hot" [x y]} (an assets/ PNG, its
+ *  URL from `url(name)`). */
+export function cursorCss(c, url) {
+  if (c === 'none' || CURSORS.has(c)) return c;
+  if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.image !== 'string' || c.image === '') return null;
+  let hot = [0, 0];
+  if (c.hot != null) {
+    const ok = Array.isArray(c.hot) && c.hot.length === 2 && c.hot.every((n) => typeof n === 'number' && n >= 0 && n < 65536);
+    if (!ok) return null;
+    hot = c.hot.map(Math.floor);
+  }
+  return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
+}
+
+/** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
+ *  clamped as on the desktop (src/gamepad.rs), or null when it is not one. */
+export function parseRumble(fx) {
+  const pad = fx.rumble;
+  if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;
+  const num = (k, d, hi) => {
+    const v = fx[k];
+    if (v == null) return d;
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(0, v)) : NaN;
+  };
+  const r = { pad, strong: num('strong', 0, 1), weak: num('weak', 0, 1), secs: num('secs', 0.2, 5) };
+  return [r.strong, r.weak, r.secs].some(Number.isNaN) ? null : r;
+}
 // The browser's "standard" gamepad layout, named as in src/gamepad.rs.
 const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
   'up', 'down', 'left', 'right', 'guide'];
@@ -342,7 +371,7 @@ export class Game {
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
-    this.quiet = false;       // replaying the past (catching up): no sounds
+    this.quiet = false;       // replaying the past (catching up): no sounds or rumbles
     this.lobby = null;        // the relay's lobby: see openLobby()
     this.lobbyEnv = null;     // env.lobby for init
     this.lastLobby = null;    // the last input.lobby, for turn-based games
@@ -878,8 +907,29 @@ export class Game {
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
     if ('cursor' in fx) {
-      if (CURSORS.has(fx.cursor)) this.canvas.style.cursor = fx.cursor;
-      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use ${[...CURSORS].join(' ')})`);
+      const css = cursorCss(fx.cursor, (name) => new URL(`assets/${name}.png`, this.gameUrl).href);
+      if (css) this.canvas.style.cursor = css;
+      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
+    }
+    // Like sounds, no rumbles from the past while catching up.
+    if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** The `rumble` effect: the Gamepad API's dual-rumble on one pad (by its
+   *  id, input.pads[i].id) or on "all". Pads without it do nothing. */
+  rumble(fx) {
+    const r = parseRumble(fx);
+    if (!r) { this.log(`rumble wants a pad id or "all", and numbers: ${JSON.stringify(fx)}`); return; }
+    for (const gp of navigator.getGamepads?.() ?? []) {
+      if (!gp || (r.pad !== 'all' && gp.index !== r.pad)) continue;
+      const act = gp.vibrationActuator;
+      if (!act?.playEffect) continue;
+      const on = r.secs > 0 && (r.strong > 0 || r.weak > 0);
+      // A new effect replaces the one playing; reset() stops it.
+      const p = on
+        ? act.playEffect('dual-rumble', { duration: r.secs * 1000, strongMagnitude: r.strong, weakMagnitude: r.weak })
+        : act.reset?.();
+      p?.catch?.(() => {});
     }
   }
 

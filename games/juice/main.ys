@@ -4,6 +4,8 @@
 # A ball bounces around a world bigger than the screen; the camera follows it.
 # Each wall bounce shakes the screen and stops time for a moment.
 # Space: a big hit (flash, longer shake). Z: slow-mo. Q / E: zoom.
+# Gamepads rumble with the shake: a short buzz on a bounce, a long one on a
+# big hit (input-rumble).
 # The HUD moves with tweens (74-tween.ys): the hit counter pops on every
 # bounce, and a big hit drops a banner in, shakes when it lands (a
 # tween-call event) and slides it out again.
@@ -79,9 +81,16 @@ defn update(s in):
   zoom =: clamp((s.cam.zoom + dz) 0.5 2)
   cam =: assoc(camera-follow(s.cam ball.x ball.y 4 in.dt) "zoom" zoom)
   s =: assoc(s "ball" ball "cam" cam)
-  s =: if((bx.2 || by.2) on-bounce(s) s)
+  bounced =: bx.2 || by.2
+  s =: if(bounced on-bounce(s) s)
   s =: if(in.pressed.space hud-banner(juice-flash(juice-shake(s 16 0.6) "#ffffff" 0.3)) s)
-  =>: if(in.pressed.z juice-slowmo(s 0.25 1.5) s)
+  s =: if(in.pressed.z juice-slowmo(s 0.25 1.5) s)
+  rumble =:
+    cond:
+      in.pressed.space: input-rumble("all" 1 0.6 0.5)
+      bounced: input-rumble("all" 0.2 0.5 0.12)
+      else: nil
+  =>: if(rumble fx(s rumble) s)
 
 defn grid():
   lines =: for([i range(0 (WORLD + 1) 100)] vector(vector(i 0 i WORLD) vector(0 i WORLD i)))

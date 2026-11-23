@@ -51,6 +51,7 @@ mod scenes;
 mod testrun;
 mod version;
 mod view;
+mod windowfx;
 mod yaml_out;
 mod ys;
 mod ysc_backend;
@@ -87,9 +88,18 @@ fn input_screen(input: &Value) -> Option<(u32, u32)> {
 //----------------------------------------------------------------- effects
 
 /// Perform effects returned by update. Returns false if the game asked to
-/// quit. Without a clipboard (shot, replays) `copy` does nothing.
-fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio, clip: Option<&mut clipboard::Clipboard>) -> bool {
-    let mut clip = clip;
+/// quit. Without a clipboard (shot, replays) `copy` does nothing; without a
+/// window the cursor stays as it is; without gamepads (shot, a hosted game,
+/// no gamepad support) a rumble is printed.
+fn apply_effects(
+    fx: &[Value],
+    window: Option<&Window>,
+    audio: &mut Audio,
+    clip: Option<&mut clipboard::Clipboard>,
+    pads: Option<&mut gamepad::Gamepads>,
+    cursors: Option<&mut windowfx::Cursors>,
+) -> bool {
+    let (mut clip, mut pads, mut cursors) = (clip, pads, cursors);
     let mut keep = true;
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
@@ -119,13 +129,22 @@ fn apply_effects(fx: &[Value], window: Option<&Window>, audio: &mut Audio, clip:
                 c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
             }
         } else if let Some(c) = e.get("cursor") {
-            match c.as_str().and_then(input::cursor_icon) {
-                Some(icon) => {
-                    if let Some(w) = window {
-                        w.set_cursor(icon);
+            match windowfx::parse_cursor(c) {
+                Ok(c) => {
+                    if let (Some(w), Some(cur)) = (window, cursors.as_deref_mut()) {
+                        cur.set(w, c);
                     }
                 }
-                None => eprintln!("unknown cursor {c} (use default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed)"),
+                Err(m) => eprintln!("{m}"),
+            }
+        } else if let Some(r) = gamepad::Rumble::parse(e) {
+            match r {
+                Ok(r) => {
+                    if !pads.as_deref_mut().is_some_and(|p| p.rumble(&r)) {
+                        println!("{}", r.log_line());
+                    }
+                }
+                Err(m) => eprintln!("{m}"),
             }
         } else if e.get("save").is_some() || e.get("lobby").is_some() || e.get("ask-close").is_some() || host::Hosts::is_effect(e) {
             // Game::update handles saves, App::tick_once the lobby and
@@ -451,6 +470,8 @@ struct App {
     win: Option<Win>,
     input: Input,
     gamepads: gamepad::Gamepads,
+    /// The cursor the game asked for (`cursor` effects).
+    cursors: windowfx::Cursors,
     last: Instant,
     acc: f64,
     last_reload_check: Instant,
@@ -569,16 +590,17 @@ impl App {
 
     fn finish_tick(&mut self, fx: Vec<Value>) {
         let window = self.win.as_ref().map(|w| w.window.as_ref());
-        // A game catching up after rejoining plays no one-shot sounds from
-        // the past; voices (an id, or a loop) still start, stop and change.
-        let fx: Vec<Value> = if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e)).collect() } else { fx };
+        // A game catching up after rejoining plays no one-shot sounds (or
+        // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
+        let fx: Vec<Value> =
+            if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts);
         // A replay leaves the clipboard alone.
         let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
-        if !apply_effects(&fx, window, &mut self.audio, clip) {
+        if !apply_effects(&fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors)) {
             std::process::exit(0);
         }
         // Replays only show what the lobby did.
@@ -764,9 +786,11 @@ impl App {
                 println!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit
                 self.audio.reload();
+                self.cursors.reload();
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
                     w.window.set_title(&self.game.config.title);
+                    w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
                     if self.game.config.fullscreen != self.cfg_fullscreen {
                         set_fullscreen(&w.window, self.game.config.fullscreen);
                     }
@@ -1074,7 +1098,8 @@ impl App {
         let attrs = Window::default_attributes()
             .with_title(&cfg.title)
             .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * cfg.zoom, cfg.height as f64 * cfg.zoom))
-            .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
+            .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
+            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
         self.cfg_fullscreen = cfg.fullscreen;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
@@ -1288,7 +1313,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // An image cursor the last update asked for (it needs the event loop).
+        if let Some(w) = &self.win {
+            self.cursors.flush(el, &w.window);
+        }
         // After its first few frames, the crash screen is drawn when the
         // window asks (resize, expose).
         if let Some(w) = &self.win
@@ -1809,6 +1838,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         None => None,
     };
     let event_loop = EventLoop::new().context(NO_DISPLAY)?;
+    let cursors = windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
     // Replays and recordings wait for every answer, so hosted games advance
@@ -1824,6 +1854,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         win: None,
         input: Input::default(),
         gamepads: gamepad::Gamepads::open(),
+        cursors,
         last: Instant::now(),
         acc: 0.0,
         last_reload_check: Instant::now(),
@@ -1963,7 +1994,7 @@ impl Headless {
         }
         let fx = game.update(&input);
         host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
-        apply_effects(&fx, None, &mut self.audio, None);
+        apply_effects(&fx, None, &mut self.audio, None, None, None);
         true
     }
 

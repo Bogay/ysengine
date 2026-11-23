@@ -18,7 +18,10 @@
 #                                        shown once the screen is touched
 #   Tab                                  turn-based (tick-rate 0) and back; with
 #                                        wake: [mouse-move] the mouse still updates
-# The cursor is a pointer over the dot and a crosshair elsewhere.
+#   Pad A / pad B                        rumble every pad: both motors / the
+#                                        small one (input-rumble)
+# The cursor is a pointer over the dot and elsewhere an image, assets/aim.png
+# (input-cursor-image); assets/icon.png is the window icon (config icon:).
 # The bottom line lists every key name held now: mouse buttons and gamepad
 # buttons show up there too, as mouse-right, pad-a, pad-lstick-left and so on.
 
@@ -42,6 +45,7 @@ defn config()::
   tick-rate: 60
   wake: [mouse-move]
   background: '#14161f'
+  icon: icon
 
 defn init(env)::
   x: 320
@@ -108,19 +112,26 @@ defn update-play(s in act):
   copy =: ctrl && get-in(in ["pressed" "c"])
   tab =: get-in(in ["pressed" "tab"])
   over =: hypot((in.mouse.x - s2.x) (in.mouse.y - s2.y)) <= s2.r
-  cursor =: if(over "pointer" "crosshair")
+  cursor =: if(over "pointer" "aim")
+  rumble =:
+    cond:
+      get-in(in ["pressed" "pad-a"]): input-rumble("all" 0.8 0.3 0.3)
+      get-in(in ["pressed" "pad-b"]): input-rumble("all" 0 0.6 0.15)
+      else: nil
   turns =: if(tab not(s2.turns) s2.turns)
   note =:
     cond:
       copy: str("copied " pr-str(s2.line))
       (input-paste(in) != ""): str("pasted " pr-str(input-paste(in)))
       tab: if(turns "turn-based - updates on input and mouse moves" "real-time again")
+      rumble: str("rumble strong " rumble.strong " weak " rumble.weak)
       else: s2.note
   effects =:
     remove nil?:
       vector:
         when(copy input-copy(s2.line))
-        when((cursor != s2.cursor) input-cursor(cursor))
+        when((cursor != s2.cursor) if((cursor == "aim") input-cursor-image("aim" [12 12]) input-cursor(cursor)))
+        rumble
         when(tab input-tick-rate(if(turns 0 60)))
   apply fx: merge(s2 {"cursor" cursor "turns" turns "note" note}) effects
 
