@@ -1,0 +1,10 @@
+# Left unfinished on purpose: add-coin and pick show in English.
+lang:
+  name: Deutsch
+title: Polyglott
+player: Reisende
+greeting: Hallo, {name}!
+coins:
+  one: '{n} Münze'
+  other: '{n} Münzen'
+missing: 'Unübersetzt: {list}'

@@ -218,6 +218,8 @@ building, no window, no GPU, no sound, and the browser.
   [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
+- **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
+  language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
@@ -303,6 +305,7 @@ defn config()::
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
+  default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
 ```
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -807,6 +810,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
+- [lang](docs/prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
