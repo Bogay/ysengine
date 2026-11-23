@@ -1,0 +1,43 @@
+# LDtk demo tests: run with `gay-engine test games/ldtk-demo`. The levels are
+# the scenes ldtk-import wrote from ldtk/world.ldtk.
+
+defn at(s pos): assoc-in(s ["entities" "player" "pos"] pos)
+defn pos(s): get(scene-entity(s "player") "pos")
+left =: hash-map("keys" {"left" true})
+
+s0 =: test-init(1)
+# Walk left into the door that needs KeyA, without it and with it.
+locked =: test-run(at(s0 [136 168]) repeat(20 left))
+opened =: test-run(assoc(at(s0 [136 168]) "items" ["KeyA"]) repeat(20 left))
+# The key, on the floor.
+got =: test-run(at(s0 [296 56]) [{}])
+# The door with no handle, then its button.
+handle =: test-run(at(s0 [304 134]) [{"keys" {"up" true}}])
+pressed =: test-run(at(s0 [184 40]) [{}])
+# Off the left edge of World_Level_0, into World_Level_1 (its west
+# neighbour), at the same world point.
+west =: edge(at(s0 [-1 120]))
+# The gold in World_Level_1.
+gold =: test-run(at(west [200 200]) [{}])
+
+# A re-import while the game runs (Watch): Door-8ac5dd moved down 16 px.
+file0 =: get(get(engine-env "scenes") "World_Level_0")
+moved =: update-in(file0 ["entities"] \(mapv(fn([e] if((get(e "id") == "Door-8ac5dd") assoc(e "pos" [176 136]) e)) _)))
+live =: test-edit(got {"scenes" {"World_Level_0" moved}})
+
+=>: check(
+  expect("it starts in World_Level_0" s0.level "World_Level_0")
+  expect("on the Player entity" pos(s0) [168 168])
+  expect("walls come from the IntGrid layer" (count(tilemap-find(grid(s0) "walls")) > 100) true)
+  expect("closed doors block" tile-at(grid(s0) 7 10) "door")
+  expect("a locked door stops you" [round(pos(locked).0) locked.msg] [133 "Locked. It needs KeyA."])
+  expect("its key opens it" [scene-entity(opened "Door-a1e0c8") (pos(opened).0 < 120)] [nil true])
+  expect("items are picked up" [got.items scene-entity(got "Item-c3c403") got.msg] [["KeyA"] nil "Got KeyA."])
+  expect("some doors need their button" handle.msg "This door has no handle. A button somewhere?")
+  expect("the button opens them" [scene-entity(pressed "Door-8d4360") pressed.msg] [nil "Click. Something opened."])
+  expect("off the edge into the neighbour level" [west.level pos(west)] ["World_Level_1" [255 120]])
+  expect("taken things stay gone" contains?(edge(at(enter(got "World_Level_1" [10 10]) [300 120])).gone "Item-c3c403") true)
+  expect("a live edit moves the door" get(scene-entity(live "Door-8ac5dd") "pos") [176 136])
+  expect("and keeps what was taken" [scene-entity(live "Item-c3c403") live.items] [nil ["KeyA"]])
+  expect("the gold wins" [gold.won gold.items] [true ["Gold"]])
+  )

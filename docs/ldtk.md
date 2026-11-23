@@ -8,6 +8,24 @@ and each import replaces what the last one wrote. The scenes then work
 everywhere a scene does (`run`, `shot`, `test`, bundles, the browser, the
 editor's tools, path preview).
 
+## The workflow
+
+1. Make the levels in LDtk, with the project saved in the game folder and its
+   tilesets in `assets/` (below).
+2. Run `ldtk-init` once for a starter `ldtk/import.yaml`, and say there which
+   prefab each entity uses and which IntGrid values are solid.
+3. Import from the editor's **ldtk-import** tool, and turn on **Watch**: from
+   then on, saving in LDtk imports again, and the editor (and the game, in
+   Play or `gay-engine run`) reloads the changed levels.
+4. The game knows only scenes: it spawns `scenes/<level>.yaml`, finds
+   entities by id, prefab or tag, reads LDtk's fields from `props`, walls from
+   the IntGrid layer (`scene-tilemaps`, `tilemap-move`, `scene-path`), and
+   moves between levels with the scene's `ldtk.neighbours` and `ldtk.world`.
+5. Commit the generated scenes and tileset with the project, so the game runs
+   without the importer (bundles, the browser, CI).
+
+`games/ldtk-demo` does all of this; see [the demo](#the-demo) below.
+
 ## Setting up
 
 1. Save the project in the game folder, say `ldtk/world.ldtk`.
@@ -97,10 +115,36 @@ intgrid:
 Entities not listed still import, with a placeholder look, and the reply
 warns about them.
 
+## The demo
+
+`games/ldtk-demo` is LDtk's "Typical TopDown" sample (MIT; its licence is in
+`games/ldtk-demo/assets/LDtk-LICENSE.txt`) as a small game: three rooms, keys,
+doors and buttons. Run it with `gay-engine run games/ldtk-demo`, or open it in
+the editor (`gay-engine edit games/ldtk-demo`) and pick **ldtk-import**.
+
+- `ldtk/world.ldtk` is the project as LDtk saved it, with its tileset pointed
+  at `../assets/TopDown_by_deepnight.png`.
+- `ldtk/import.yaml` gives the `Player` the `hero` prefab and the fixed id
+  `player`, gives `Item` and `Button` prefabs, leaves `Door` and `SecretWall`
+  as placeholder rects (their LDtk size and colour), and makes the IntGrid
+  `walls` solid.
+- `scenes/World_Level_0.yaml` to `_2` and `tilesets/ldtk-world.yaml` are what
+  the import wrote, committed as they are.
+- `main.ys` walks the player with `tilemap-move` against the `Collisions`
+  layer, with closed doors marked in a copy of its grid. A door opens when
+  touched unless its `lockedWith` field names an item the player hasn't
+  picked up, or a button's `targets` field (an LDtk entity reference, now an
+  entity id) points at it. Walking off a room's edge finds the neighbour in
+  `ldtk.neighbours` whose `ldtk.world` rectangle holds that point, and enters
+  it there. `tests/demo.ys` checks each of these.
+
+To try the round trip, open the project in LDtk, move a door or paint a wall,
+and save with the editor's Watch on: the scene reloads in the editor, and a
+running `gay-engine run games/ldtk-demo` reloads the level.
+
 ## Not done
 
 - LDtk's auto-rules are not run again: the importer uses the tiles LDtk baked.
 - No export back to LDtk.
 - Level background images, entity tiles (`__tile`) as looks, and custom tile
   data parsed as YAML are not imported yet.
-- A demo game is next.

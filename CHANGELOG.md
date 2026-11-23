@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`games/ldtk-demo`:** LDtk's "Typical TopDown" sample as a small game made only from the
+  imported scenes: walls from the IntGrid layer, doors with keys and buttons from LDtk fields
+  and entity references, and walking between rooms with `ldtk.neighbours`.
+  [docs/ldtk.md](docs/ldtk.md) gains the workflow and a walkthrough of the demo.
 - **Editor LDtk panel:** pick **ldtk-import** in the Tool menu to see what an import of an
   LDtk project would write (new, changed and hand-edited files, warnings), import it, and
   **Watch** it: each save in LDtk imports again and the open scene updates (see
