@@ -194,6 +194,8 @@ pub struct Game {
     /// init's `game` effects (hosted games, src/host.rs), for the engine to
     /// carry out before the next update.
     pub init_games: Vec<Value>,
+    /// init's `volume` effects, put before the first update's effects.
+    init_volume: Vec<Value>,
     /// The folder `fs` effects work in (see src/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
@@ -306,6 +308,7 @@ impl Game {
             rate_override: None,
             config_rate: 60,
             init_games: Vec::new(),
+            init_volume: Vec::new(),
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
@@ -503,14 +506,17 @@ impl Game {
         self.fs_events.clear();
         self.files.clear_watches();
         match self.run_step(&src, "init") {
-            // Only save, physics, fs and game effects are honoured from init
-            // (the web build applies all of them; saves and physics must
-            // match so both keep the same slots and the same world). fs
-            // requests are answered in the first update's input.
+            // Only save, physics, fs, game and volume effects are honoured
+            // from init (the web build applies all of them; saves and
+            // physics must match so both keep the same slots and the same
+            // world). fs requests are answered in the first update's input,
+            // and volume comes out with the first update's effects (a game
+            // sets the player's saved levels in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
                 self.apply_physics(&fx);
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e)).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
@@ -657,6 +663,11 @@ impl Game {
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
                 let pfx = self.apply_physics(&fx);
+                let fx = if self.init_volume.is_empty() {
+                    fx
+                } else {
+                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                };
                 if let Some(id) = keep {
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
