@@ -6,7 +6,8 @@
 //     (four Backspaces delete four letters, not one), and a click sent
 //     inside one update drops a ring, and touch pointer events show up in
 //     input.touches (small ids, canvas pixels) until the fingers lift, and
-//     a key and a button held when focus leaves the canvas let go;
+//     a key and a button held when focus leaves the canvas let go, and so
+//     does a button let go outside the canvas;
 //   - on a phone-sized page with real touch events, the inputs game's
 //     on-screen stick moves the dot and a tap on Drop drops one ring (the
 //     browser's emulated click on the button drops none);
@@ -130,6 +131,13 @@ try {
     check('inputs: focus loss releases them', s.held, '');
     await p.keyboard.up('ArrowRight');
     await p.mouse.up({ button: 'right' });
+    // A drag let go outside the canvas: the mouseup goes to the page.
+    await together(p, [['mousedown', 300, 120]]);
+    s = await until(p, (s) => s.held.includes('mouse-left'));
+    check('inputs: mouse-left held', s.held, 'mouse-left');
+    await p.evaluate(() => document.body.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true })));
+    s = await until(p, (s) => s.held === '');
+    check('inputs: let go outside the canvas', s.held, '');
     await p.close();
   }
 

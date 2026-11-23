@@ -96,6 +96,10 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('mousemove', (e) => game()?.mouseMove(e));
   canvas.addEventListener('mousedown', (e) => { canvas.focus(); game()?.mouseMove(e, true); e.preventDefault(); });
   canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
+  // A drag let go outside the canvas (but on the page): its mouseup goes to
+  // whatever is under the pointer, so catch it on the window too. A button
+  // the game does not hold is ignored (see mouseMove).
+  window.addEventListener('mouseup', (e) => { if (e.target !== canvas) game()?.mouseMove(e, false); });
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   // Touches (input.touches). The browser's own mouse emulation still clicks
