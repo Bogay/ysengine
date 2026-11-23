@@ -1,0 +1,329 @@
+!ys-0
+
+# The Assets tool's Clips tab: frame clips, the files in animations/ with
+# frames (docs/prelude/sprite.md, "Clip files"). Timeline clips (tracks)
+# live in the same folder and belong to the Timeline panel (45-timeline.ys).
+#
+# - A thumbnail per clip (its first frame); drag one into the view to add an
+#   entity that plays it (look {sprite, anim}).
+# - Click one to preview it: a big frame that plays (Play / Pause, step a
+#   frame back or on), and the frame shown. Edit its frames (region names,
+#   comma separated), fps or durations, and loop; the game in the view gets
+#   the edited clip at once. Save writes animations/<name>.yaml, Revert
+#   takes the file's back.
+# - The Files tab's Clip button makes a clip from the selected regions of a
+#   sheet, in the order they were picked.
+#
+# State: s.fc is {"clips" {name clip} as on disk, "drafts" {name clip}
+# edited here, "saving" [name clip]}. The tool (s.tools.assets) keeps "clip"
+# (the one picked), "fc-t" (the preview's time), "fc-playing", and the text
+# being typed in "fc-frames-text" and "fc-dur-text".
+
+ED-FC-BOX =: 112
+ED-FC-DIM =: "#7a8197"
+ED-FC-ERR =: "#ff8a8a"
+
+defn ed-fc(s): get(s "fc") || {}
+defn ed-fc-clips(s): get(ed-fc(s) "clips" {})
+
+# The clip called name as edited here, else as on disk (nil: none).
+defn ed-fc-draft(s name):
+  d =: get-in(ed-fc(s) ["drafts" name])
+  =>: d || get(ed-fc-clips(s) name)
+
+defn ed-fc-names(s):
+  vec: sort(distinct(concat(keys(ed-fc-clips(s)) keys(get(ed-fc(s) "drafts" {})))))
+
+# Changed here and not saved (a clip not on disk yet counts).
+defn ed-fc-dirty?(s name):
+  ds =: get(ed-fc(s) "drafts" {})
+  boolean: contains?(ds name) && (get(ds name) != get(ed-fc-clips(s) name))
+
+defn ed-fc-dirty-names(s): vec(filter(\(ed-fc-dirty?(s _)) ed-fc-names(s)))
+
+# The clips edited here, {name clip}, for the hosted game (ed-shown).
+defn ed-fc-drafts(s):
+  into: hash-map() filter(\(ed-fc-dirty?(s key(_))) get(ed-fc(s) "drafts" {}))
+
+defn ed-fc-clip?(data):
+  map?(data) && contains?(data "frames") && not(contains?(data "tracks"))
+
+# A file of animations/ was read (45-timeline.ys reads them all).
+defn ed-fc-on-read(s name data):
+  if ed-fc-clip?(data):
+    then: assoc-in(s ["fc" "clips" name] data)
+    else: ed-fc-gone(s name)
+
+# The file is gone (or holds no frame clip): forget it, but keep a draft
+# with changes (Save writes it again).
+defn ed-fc-gone(s name):
+  s =: assoc-in(s ["fc" "clips"] dissoc(ed-fc-clips(s) name))
+  if ed-fc-dirty?(s name): s assoc-in(s ["fc" "drafts"] dissoc(get(ed-fc(s) "drafts" {}) name))
+
+# Make clip the draft of name.
+defn ed-fc-put(s name clip):
+  assoc-in: s ["fc" "drafts" name] clip
+
+defn ed-fc-revert(s name):
+  s =: assoc-in(s ["fc" "drafts"] dissoc(get(ed-fc(s) "drafts" {}) name))
+  =>: ed-tool-set(s dissoc(ed-tool-state(s) "fc-frames-text" "fc-dur-text"))
+
+# Save the clip called name. Returns [s fx].
+defn ed-fc-save(s name):
+  clip =: name && ed-fc-draft(s name)
+  if clip:
+    then: vector(merge(assoc-in(s ["fc" "saving"] vector(name clip)) {"msg" "saving..."}) vector(fs-write-yaml("fc-save" ed-tl-path(name) clip)))
+    else: vector(s [])
+
+defn ed-fc-on-save(s in):
+  sv =: get(ed-fc(s) "saving")
+  cond:
+    fs-error(in "fc-save"): merge(assoc-in(s ["fc" "saving"] nil) {"msg" str("not saved - " fs-error(in "fc-save"))})
+    (fs-ok?(in "fc-save") && sv):
+      s =: assoc-in(assoc-in(s ["fc" "saving"] nil) ["fc" "clips" sv.0] sv.1)
+      s =: if((get-in(ed-fc(s) ["drafts" sv.0]) == sv.1) assoc-in(s ["fc" "drafts"] dissoc(get(ed-fc(s) "drafts" {}) sv.0)) s)
+      =>: assoc(s "msg" str("saved " ed-tl-path(sv.0)))
+    else: s
+
+# ---- the sheet and the frame
+
+# The sheet a clip's frames come from: its own "sheet", else the sheet (with
+# an atlas) that has the most of its frames (the first by name of a tie).
+defn ed-fc-sheet(st clip):
+  frames =: filter(string? get(clip "frames" []))
+  regions =: \(get-in(st ["atlases" _ "regions"]) || {})
+  hits =: \(count(filter(partial(contains? regions(_)) frames)))
+  own =: get(clip "sheet")
+  sheets =: sort(keys(get(st "atlases" {})))
+  best =: first(sort-by(\(- hits(_)) filter(\(pos?(hits(_))) sheets)))
+  =>: if(string?(own) own (best || when(empty?(frames) first(sheets))))
+
+# What is wrong with the clip: anim-check's messages, and frames its sheet
+# doesn't have.
+defn ed-fc-problems(st clip):
+  sheet =: ed-fc-sheet(st clip)
+  regions =: get-in(st ["atlases" sheet "regions"])
+  frames =: get(clip "frames")
+  missing =: if((map?(regions) && sequential?(frames)) vec(distinct(remove(\(contains?(regions _)) filter(string? frames)))) [])
+  =>: vec(concat(anim-check(clip) if(seq(missing) vector(str(sheet " has no region " clojure::string/join(", " missing))) []) if(sheet [] vector("no sheet - give the clip a sheet, or slice one with these regions"))))
+
+defn ed-fc-ok?(clip): empty?(anim-check(clip))
+
+# The frame index and region at t (0 and the first for a broken clip).
+defn ed-fc-at(clip t):
+  if ed-fc-ok?(clip):
+    then:
+      i =: anim-index(clip t)
+      =>: vector(i nth(get(clip "frames") i))
+    else: vector(0 first(get(clip "frames" [])))
+
+# The time frame i starts at.
+defn ed-fc-start(clip i):
+  reduce: + 0 take(i anim-durations(clip))
+
+# ---- the tab
+
+defn ed-fc-item(s st name):
+  clip =: ed-fc-draft(s name)
+  sheet =: ed-fc-sheet(st clip)
+  label =: str(name if(ed-fc-dirty?(s name) " *" ""))
+  base =: hash-map("id" name "label" label)
+  f =: first(get(clip "frames" []))
+  if (sheet && string?(f)): merge(base {"image" host-asset(GAME sheet) "region" f}) assoc(base "color" "#444a60")
+
+defn ed-fc-panel(ui s st r):
+  names =: ed-fc-names(s)
+  name =: get(st "clip")
+  grid =: vector(r.0 r.1 r.2 176)
+  ui =:
+    if empty?(names):
+      then: ed-assets-dim(ui "No frame clips yet. Select regions of a\nsheet in Files and press Clip." r.0 (r.1 + 6))
+      else: ui-thumbs(ui "as-clips" grid mapv(partial(ed-fc-item s st) names) if(name vector(name) []) {"drag" true "cell" ED-ASSET-CELL})
+  b =: vector(r.0 (r.1 + 184) r.2 (r.3 - 184))
+  if (name && ed-fc-draft(s name)):
+    then: ed-fc-fields(ui s st name b)
+    else: ed-assets-dim(ui "Click a clip to preview and edit it;\ndrag one into the view to add it." r.0 (b.1 + 4))
+
+defn ed-fc-fields(ui s st name b):
+  clip =: ed-fc-draft(s name)
+  dirty =: ed-fc-dirty?(s name)
+  sheet =: ed-fc-sheet(st clip)
+  x =: b.0
+  ui =: ui-label(ui str(ed-tl-path(name) if(dirty " *" "")) x (b.1 + 2) {"color" "#e8ebf5"})
+  box =: vector(x (b.1 + 24) b.2 ED-FC-BOX)
+  t =: get(st "fc-t" 0)
+  at =: ed-fc-at(clip t)
+  n =: count(get(clip "frames" []))
+  ui =: ui-draw(ui hash-map("rect" box "color" "#101219"))
+  ui =: if((sheet && string?(at.1)) ui-draw(ui hash-map("sprite" host-asset(GAME sheet) "region" at.1 "x" (box.0 + 8) "y" (box.1 + 8) "w" (box.2 - 16) "h" (box.3 - 16) "fit" true)) ui)
+  y =: (box.1 + box.3) + 6
+  ok =: ed-fc-ok?(clip)
+  ui =: ui-button(ui "fc-back" vector(x y 32 28) "<" {"disabled" not(ok)})
+  ui =: ui-button(ui "fc-play" vector((x + 38) y 64 28) if(get(st "fc-playing") "Pause" "Play") {"disabled" not(ok)})
+  ui =: ui-button(ui "fc-fwd" vector((x + 108) y 32 28) ">" {"disabled" not(ok)})
+  ui =: ui-label(ui str((at.0 + 1) "/" n "  " (at.1 || "")) (x + 148) (y + 7) {"color" ED-FC-DIM "size" 13})
+  y =: y + ROWH
+  ui =: ed-field-label(ui "Frames" x y)
+  ui =: ui-text-field(ui "fc-frames" vector((x + 84) y (b.2 - 84) 28) (get(st "fc-frames-text") || ed-fc-list-text(get(clip "frames"))) {"placeholder" "run-1, run-2"})
+  y =: y + ROWH
+  durs? =: contains?(clip "durations")
+  ui =: ui-toggle(ui "fc-durs" vector(x y 110 28) "Durations" durs?)
+  ui =:
+    if durs?:
+      then: ui-text-field(ui "fc-dur" vector((x + 118) y (b.2 - 118) 28) (get(st "fc-dur-text") || ed-fc-list-text(get(clip "durations"))) {"placeholder" "0.1, 0.2"})
+      else:
+        ui =: ui-label(ui "fps" (x + 118) (y + 6) {"color" ED-FC-DIM})
+        ui-number: ui "fc-fps" vector((x + 150) y 90 28) get(clip "fps" 10) {"step" 1 "min" 0.1 "decimals" 1}
+  y =: y + ROWH
+  ui =: ui-toggle(ui "fc-loop" vector(x y 80 28) "Loop" get(clip "loop" true))
+  ui =: ui-label(ui str("sheet" ":" " " (sheet || "-") if(get(clip "sheet") "" " (found)")) (x + 92) (y + 7) {"color" ED-FC-DIM "size" 13})
+  y =: y + ROWH
+  ui =: ui-button(ui "fc-save" vector(x y 90 28) "Save" {"disabled" not(dirty)})
+  ui =: ui-button(ui "fc-revert" vector((x + 98) y 90 28) "Revert" {"disabled" not(dirty)})
+  probs =: ed-fc-problems(st clip)
+  =>: if(seq(probs) ui-label(ui text-wrap(clojure::string/join("\n" probs) b.2 {"font" "outfit" "size" 13}) x (y + 38) {"color" ED-FC-ERR "size" 13}) ui)
+
+defn ed-fc-list-text(xs): if(sequential?(xs) clojure::string/join(", " map(str xs)) "")
+
+# "a, b ,c" -> ["a" "b" "c"]
+defn ed-fc-split(text):
+  vec: remove(blank? map(clojure::string/trim clojure::string/split(str(text) /,/)))
+
+# "0.1, x" -> [0.1 "x"]: numbers where they parse (anim-check names the rest).
+defn ed-fc-nums(text):
+  num =: \(if(re-matches(/[0-9]+(\.[0-9]+)?/ _) parse-double(_) _))
+  =>: mapv(num ed-fc-split(text))
+
+# ---- what the tab's widgets did. Returns [s fx].
+
+defn ed-fc-edits(s ui in):
+  st =: ed-tool-state(s)
+  st =: if(ui-changed?(ui "as-clips") merge(st {"clip" first(ui-value(ui "as-clips" [])) "fc-t" 0 "fc-playing" false "fc-frames-text" nil "fc-dur-text" nil}) st)
+  s =: ed-tool-set(s st)
+  name =: get(st "clip")
+  clip =: name && ed-fc-draft(s name)
+  if clip:
+    then: ed-fc-clip-edits(s ui in name clip)
+    else: vector(s [])
+
+defn ed-fc-clip-edits(s ui in name clip):
+  st =: ed-tool-state(s)
+  t =: get(st "fc-t" 0)
+  at =: ed-fc-at(clip t)
+  n =: count(get(clip "frames" []))
+  step =: \(ed-fc-start(clip mod((at.0 + _ + n) max(n 1))))
+  st =:
+    cond:
+      ui-clicked?(ui "fc-play"):
+        len =: anim-length(clip)
+        # Play from the start once a clip that doesn't loop has ended.
+        again =: not(get(clip "loop" true)) && (t >= len)
+        =>: merge(st {"fc-playing" not(get(st "fc-playing")) "fc-t" if(again 0 t)})
+      ui-clicked?(ui "fc-back"): merge(st {"fc-playing" false "fc-t" step(-1)})
+      ui-clicked?(ui "fc-fwd"): merge(st {"fc-playing" false "fc-t" step(1)})
+      get(st "fc-playing"): ed-fc-advance(st clip get(in "dt" 0))
+      else: st
+  c =: clip
+  c =: if(ui-changed?(ui "fc-frames") assoc(c "frames" ed-fc-split(ui-value(ui "fc-frames" ""))) c)
+  st =: if(ui-changed?(ui "fc-frames") assoc(st "fc-frames-text" ui-value(ui "fc-frames" "")) st)
+  c =: if(ui-changed?(ui "fc-dur") assoc(c "durations" ed-fc-nums(ui-value(ui "fc-dur" ""))) c)
+  st =: if(ui-changed?(ui "fc-dur") assoc(st "fc-dur-text" ui-value(ui "fc-dur" "")) st)
+  c =: if(ui-changed?(ui "fc-fps") assoc(c "fps" ui-value(ui "fc-fps" 10)) c)
+  c =: if(ui-changed?(ui "fc-loop") assoc(c "loop" boolean(ui-value(ui "fc-loop" true))) c)
+  c =: if(ui-changed?(ui "fc-durs") ed-fc-timing(c boolean(ui-value(ui "fc-durs" false))) c)
+  st =: if(ui-changed?(ui "fc-durs") dissoc(st "fc-dur-text") st)
+  s =: ed-tool-set(s st)
+  s =: if((c != clip) ed-fc-put(s name c) s)
+  s =: if(ui-clicked?(ui "fc-revert") ed-fc-revert(s name) s)
+  if ui-clicked?(ui "fc-save"): ed-fc-save(s name) vector(s [])
+
+# Switch between fps and durations, keeping the frames' times (a broken
+# clip, say a duration typed as "x", gets 0.1 s frames or 10 fps).
+defn ed-fc-timing(clip durs):
+  if durs:
+    then:
+      ds =: if(ed-fc-ok?(clip) anim-durations(clip) repeat(count(get(clip "frames" [])) 0.1))
+      =>: assoc(dissoc(clip "fps") "durations" mapv(\(clojure::math/round(double(_ * 1000)) / 1000.0) ds))
+    else:
+      ds =: filter(\(number?(_) && pos?(_)) get(clip "durations" []))
+      fps =: if(seq(ds) (count(ds) / reduce(+ 0 ds)) 10)
+      =>: assoc(dissoc(clip "durations") "fps" (clojure::math/round(double(fps * 10)) / 10.0))
+
+# Move the preview on by dt; a clip that doesn't loop stops at its end.
+defn ed-fc-advance(st clip dt):
+  t =: get(st "fc-t" 0) + dt
+  len =: anim-length(clip)
+  cond:
+    not(ed-fc-ok?(clip)): merge(st {"fc-playing" false})
+    get(clip "loop" true): assoc(st "fc-t" if((len > 0) mod(t len) 0))
+    (t >= len): merge(st {"fc-t" len "fc-playing" false})
+    else: assoc(st "fc-t" t)
+
+# Is the preview playing (it needs the editor to tick)?
+defn ed-fc-playing?(s):
+  st =: get-in(s ["tools" "assets"] {})
+  boolean: (get(s "tool") == "assets") && (get(st "tab" 0) == 2) && get(st "fc-playing") && (s.mode != "play")
+
+# ---- a clip from the selected regions (the Files tab's Clip button)
+
+# The selected regions, when they are all of one sheet: [sheet [region ...]].
+defn ed-fc-from-sel(st):
+  items =: keep(partial(ed-assets-item st) get(st "sel" []))
+  regions =: filter(\(get(_ "kind") == "region") items)
+  sheets =: distinct(map(\(get(_ "stem")) regions))
+  when (seq(regions) && (count(regions) == count(items)) && (count(sheets) == 1)):
+    vector: first(sheets) mapv(\(get(_ "region")) regions)
+
+defn ed-fc-fresh(s base):
+  used =: set(concat(ed-fc-names(s) ed-tl-names(s)))
+  base =: if(re-matches(/[A-Za-z0-9_-]+/ base) base "clip")
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+# Make a clip of the selected regions and show it in the Clips tab.
+defn ed-fc-new(s):
+  st =: ed-tool-state(s)
+  sel =: ed-fc-from-sel(st)
+  if sel:
+    then:
+      base =: clojure::string/replace(first(sel.1) /[-_]?\d+$/ "")
+      name =: ed-fc-fresh(s base)
+      clip =: hash-map("sheet" sel.0 "frames" sel.1 "fps" 10 "loop" true)
+      s =: ed-fc-put(s name clip)
+      =>: ed-tool-set(s merge(st {"tab" 2 "clip" name "fc-t" 0 "fc-playing" false "fc-frames-text" nil "fc-dur-text" nil}))
+    else: s
+
+# The entity a clip dropped in the view makes.
+defn ed-fc-entity(s st name):
+  clip =: ed-fc-draft(s name)
+  sheet =: clip && ed-fc-sheet(st clip)
+  when sheet:
+    =>: hash-map("id" name "pos" [0 0] "look" hash-map("sprite" sheet "anim" name "pivot" [0.5 0.5]))
+
+# ---- the command: {cmd: frame-clip, clip: run, t: 0.2, set: {fps: 12}, save: true}
+
+defn ed-cmd-frame-clip(s c):
+  name =: get(c "clip")
+  set =: get(c "set")
+  have =: name && ed-fc-draft(s name)
+  cond:
+    nil?(name): ed-cmd-fail(s c str("frame-clip needs clip (clips " ed-cmd-names(ed-fc-names(s)) ")"))
+    (some?(set) && not(map?(set))): ed-cmd-fail(s c "set is a map of the clip's keys (frames, fps, durations, loop, sheet; null removes one)")
+    (nil?(have) && ed-tl-draft(s name)): ed-cmd-fail(s c str(name " is a timeline clip - use the anim-* commands"))
+    (nil?(have) && not(map?(set))): ed-cmd-fail(s c str("no frame clip " pr-str(name) " (clips " ed-cmd-names(ed-fc-names(s)) "); give set with frames to make one"))
+    (nil?(have) && not(re-matches(/[A-Za-z0-9_-]+/ str(name)))): ed-cmd-fail(s c "clip names use letters, digits, - and _")
+    else:
+      clip =: reduce(fn([m kv] if(nil?(val(kv)) dissoc(m key(kv)) assoc(m key(kv) val(kv)))) (have || {}) (set || {}))
+      if ed-fc-clip?(clip):
+        then: ed-cmd-fc-show(s c name have clip)
+        else: ed-cmd-fail(s c "a frame clip has frames and no tracks (timeline clips use the anim-* commands)")
+
+defn ed-cmd-fc-show(s c name have clip):
+  s =: if((clip != have) ed-fc-put(s name clip) s)
+  st =: get-in(s ["tools" "assets"] {})
+  t =: get(c "t" if((get(st "clip") == name) get(st "fc-t" 0) 0))
+  s =: assoc-in(assoc(s "tool" "assets") ["tools" "assets"] merge(st {"tab" 2 "clip" name "fc-t" t "fc-playing" false "fc-frames-text" nil "fc-dur-text" nil}))
+  at =: ed-fc-at(clip t)
+  m =: hash-map("clip" name "data" clip "t" t "index" at.0 "frame" at.1 "sheet" ed-fc-sheet(st clip) "problems" ed-fc-problems(st clip) "clip-dirty" ed-fc-dirty?(s name) "path" ed-tl-path(name))
+  if get(c "save"):
+    then: ed-cmd-wait(ed-fc-save(s name) c "fc-save" assoc(m "clip-dirty" false))
+    else: ed-cmd-ok(s c m)

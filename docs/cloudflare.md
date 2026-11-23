@@ -253,6 +253,21 @@ locally.
 
 ## Limits
 
+- **The relay's own limits.** The Worker shares `gay-engine serve`'s message
+  limits (`src/relay.rs`): messages over 1 MiB, or faster than about 1200 a
+  second (or 4 MiB a second) from one socket, get an `error` and are hung up
+  on. Room names and game titles are at most 200 bytes. A room takes at most
+  64 sockets; the lobby takes 32 sockets from one address (1024 in all) and
+  lists at most 400 rooms (its list is one stored value, at most 128 KiB). A
+  room it doesn't list still works by name.
+- **Limits across rooms.** Every room is its own Durable Object, so the Worker
+  can't count one address's rooms or connections across them. To stop one
+  client opening room after room, add a
+  [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/)
+  for the Worker's route in the Cloudflare dashboard (Security, WAF, Rate
+  limiting rules), for example 20 requests per 10 seconds per IP; each
+  connection is one request.
+
 - **WebSocket only.** Workers can't accept WebTransport, so this relay offers
   none, and its players stall on lost packets as WebSockets do. For
   WebTransport (inputs as datagrams), host `gay-engine serve`; see

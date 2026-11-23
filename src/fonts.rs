@@ -9,9 +9,10 @@ use ab_glyph::{point, Font, FontArc, GlyphId, PxScale};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-/// Fonts with this many characters or fewer list every advance for
-/// `text-width`; bigger ones (CJK, say) list ASCII and Latin-1 only, and the
-/// rest measure as the font's missing-glyph advance.
+/// Fonts with this many characters or fewer list every advance in `adv`.
+/// Bigger ones (CJK, say) list ASCII and Latin-1 there and the rest as
+/// `runs`: ranges of consecutive characters with the same advance, which
+/// stay short because ideographs, kana and hangul are mostly one width.
 const MAX_METRIC_CHARS: usize = 1024;
 
 pub fn load(path: &Path) -> Result<FontArc, String> {
@@ -56,23 +57,56 @@ pub fn vmetrics(font: &FontArc) -> (f32, f32) {
 }
 
 /// What the prelude's `text-width` needs, per 1px em:
-/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}`.
+/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}`, and for
+/// fonts with more than `MAX_METRIC_CHARS` characters also
+/// `"runs" [[first last advance] ...]`: code points first..last (inclusive,
+/// sorted, not overlapping `adv`) all measure `advance`, with `"blocks"` to
+/// find them quickly (see `blocks`). A character in neither measures
+/// `missing`, as ab_glyph draws it.
 pub fn metrics(font: &FontArc) -> Value {
     let u = upem(font);
     let mut chars: Vec<char> = font.codepoint_ids().map(|(_, c)| c).filter(|c| !c.is_control()).collect();
-    if chars.len() > MAX_METRIC_CHARS {
-        chars.retain(|&c| (c as u32) < 256);
-    }
     chars.sort();
-    let adv: Map<String, Value> = chars.iter().map(|&c| (c.to_string(), json!(round(advance(font, c))))).collect();
+    chars.dedup();
+    let big = chars.len() > MAX_METRIC_CHARS;
+    let (listed, rest): (Vec<char>, Vec<char>) = chars.into_iter().partition(|&c| !big || (c as u32) < 256);
+    let adv: Map<String, Value> = listed.iter().map(|&c| (c.to_string(), json!(round(advance(font, c))))).collect();
     let (ascent, line) = vmetrics(font);
-    json!({
+    let mut out = json!({
         "ascent": round(ascent),
         "descent": round(font.descent_unscaled() / u),
         "line": round(line),
         "missing": round(font.h_advance_unscaled(GlyphId(0)) / u),
         "adv": adv,
-    })
+    });
+    if big {
+        let runs = runs(rest.iter().map(|&c| (c as u32, round(advance(font, c)))));
+        out["blocks"] = json!(blocks(&runs));
+        out["runs"] = json!(runs);
+    }
+    out
+}
+
+/// An index into runs by 256-character block: entry k is the first run
+/// that ends at or after code point k * 256, so the runs that can hold a
+/// code point in block k are entries k..=k+1 of this list. Lookups then
+/// search a run or two instead of all of them (`text-impl-run-adv`).
+fn blocks(runs: &[(u32, u32, f64)]) -> Vec<usize> {
+    let n = runs.last().map_or(0, |r| r.1 / 256 + 1);
+    (0..n).map(|k| runs.partition_point(|r| r.1 < k * 256)).collect()
+}
+
+/// Sorted (code point, advance) pairs as [first last advance] ranges of
+/// consecutive code points with the same advance.
+fn runs(chars: impl Iterator<Item = (u32, f64)>) -> Vec<(u32, u32, f64)> {
+    let mut out: Vec<(u32, u32, f64)> = Vec::new();
+    for (c, a) in chars {
+        match out.last_mut() {
+            Some(r) if r.1 + 1 == c && r.2 == a => r.1 = c,
+            _ => out.push((c, c, a)),
+        }
+    }
+    out
 }
 
 /// Metrics for every font in `assets/`, keyed by name. Fonts that fail to
@@ -143,6 +177,42 @@ mod tests {
         assert!(m["line"].as_f64().unwrap() >= m["ascent"].as_f64().unwrap());
         // An 'i' is narrower than an 'm' in a proportional font.
         assert!(m["adv"]["i"].as_f64() < m["adv"]["m"].as_f64());
+    }
+
+    /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).
+    #[test]
+    fn big_fonts_measure_every_character() {
+        let f = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf")).unwrap();
+        let m = metrics(&f);
+        let adv = m["adv"].as_object().unwrap();
+        assert_eq!(adv.len(), 3, "only characters below U+0100 in adv: {adv:?}");
+        assert_eq!(m["adv"]["b"], json!(0.75));
+        assert_eq!(m["missing"], json!(0.6));
+        assert_eq!(
+            m["runs"],
+            json!([
+                [0x3001, 0x3002, 0.5],
+                [0x3041, 0x3096, 0.9],
+                [0x4E00, 0x4E00, 1.0],
+                [0x4E01, 0x4E01, 0.8],
+                [0x4E02, 0x54AF, 1.0]
+            ])
+        );
+        // Every character in a run measures what the renderer advances by.
+        for r in m["runs"].as_array().unwrap() {
+            let (a, b) = (r[0].as_u64().unwrap() as u32, r[1].as_u64().unwrap() as u32);
+            for c in [a, b] {
+                let c = char::from_u32(c).unwrap();
+                assert!((advance(&f, c) as f64 - r[2].as_f64().unwrap()).abs() < 1e-6, "{c}");
+            }
+        }
+        // U+3001 is in block 48, U+4E00 in 78; the last block is U+5400..
+        let blocks = m["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 0x54 + 1);
+        let at: Vec<u64> = [0, 48, 49, 78, 79, 84].iter().map(|&k| blocks[k].as_u64().unwrap()).collect();
+        assert_eq!(at, [0, 0, 2, 2, 4, 4]);
+        // Small fonts list everything in adv and have no runs.
+        assert!(metrics(&outfit()).get("runs").is_none());
     }
 
     #[test]

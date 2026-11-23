@@ -3,6 +3,10 @@
 # Metrics of the TTF/OTF fonts in the game's assets/, per 1px em, keyed by
 # font name. The engine sets this after main.ys loads; don't set it yourself.
 #   {"name" {"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}}
+# Fonts with more than 1024 characters (CJK, say) list ASCII and Latin-1 in
+# "adv" and the rest as "runs" [[first last advance] ...]: sorted ranges of
+# code points that share one advance, and "blocks" to find them by
+# 256-character block (src/fonts.rs).
 engine-fonts =:: {}
 
 # The metrics for opts' "font", or nil for the built-in 8px bitmap font.
@@ -21,9 +25,35 @@ defn text-impl-size(opts m):
 defn text-impl-split-lines(text):
   split: str(text) "\n"
 
+# The advance of code point n in a big font's runs, or nil. Only the runs
+# from blocks[k] to blocks[k + 1] can hold n (k = n / 256, src/fonts.rs), so
+# the binary search is over a run or two.
+defn text-impl-run-adv(m n):
+  runs blocks =: vector(get(m "runs") get(m "blocks"))
+  k =: quot(n 256)
+  when (k < count(blocks)):
+    hi0 =: if(((k + 1) < count(blocks)) nth(blocks (k + 1)) (count(runs) - 1))
+    loop [lo nth(blocks k) hi min(hi0 (count(runs) - 1))]:
+      when (lo <= hi):
+        mid =: quot((lo + hi) 2)
+        r =: nth(runs mid)
+        cond:
+          (n < first(r)): recur(lo (mid - 1))
+          (n > second(r)): recur((mid + 1) hi)
+          else: nth(r 2)
+
+# The advance per em of character c in font metrics m. A character the font
+# doesn't have measures as its missing glyph, as the engine draws it.
+defn text-impl-adv(m c):
+  a =: get(m.adv str(c))
+  cond:
+    a: a
+    get(m "runs"): or(text-impl-run-adv(m int(c)) m.missing)
+    else: m.missing
+
 defn text-impl-line-width(line size m):
   if m:
-    then: size * reduce(fn([w c] (w + get(m.adv str(c) m.missing))) 0 line)
+    then: size * reduce(fn([w c] (w + text-impl-adv(m c))) 0 line)
     else: size * 8 * count(line)
 
 # Width in pixels of the widest line, as the engine draws it.
@@ -60,23 +90,84 @@ defn text-height:
       then: n * m.line * size
       else: (size * 8) + ((n - 1) * size * 10)
 
-defn text-impl-wrap-step(max-w opts acc word):
-  joined =: str(peek(acc) " " word)
-  if text-width(joined opts) <= max-w:
-    then: conj(pop(acc) joined)
-    else: conj(acc word)
+# Chinese and Japanese text has no spaces, so a line may also break between
+# two characters when either is CJK (text-impl-cjk?): radicals, CJK
+# punctuation, kana, bopomofo, Han (with extensions and compatibility forms),
+# vertical forms, fullwidth forms and halfwidth katakana. Hangul (halfwidth
+# too) isn't in the list, since Korean
+# breaks at spaces.
 
-defn text-impl-wrap-line(line max-w opts):
-  ws =: words(line)
-  if empty?(ws):
+# Characters that don't start a line (closing punctuation, small kana) and
+# ones that don't end one (opening brackets and quotes).
+text-impl-no-break-before =: set("、。，．：；？！）」』】〕〉》〗〙〛〟’”｝］｠｡､・ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ…‥〜,.!?:;)]}%")
+text-impl-no-break-after =: set("（「『【〔〈《〖〘〚〝‘“｛［｟｢([{")
+
+defn text-impl-cjk?(n):
+  cond:
+    (n < 11904): false
+    (n <= 12591): true
+    (n < 12688): false
+    (n <= 12799): true
+    (n < 13312): false
+    (n <= 19903): true
+    (n < 19968): false
+    (n <= 40959): true
+    (n < 63744): false
+    (n <= 64255): true
+    (n < 65072): false
+    (n <= 65103): true
+    (n < 65280): false
+    (n <= 65439): true
+    (n < 65504): false
+    (n <= 65519): true
+    else: (n >= 131072) && (n <= 262143)
+
+defn text-impl-break?(a b):
+  cjk =: text-impl-cjk?(int(a)) || text-impl-cjk?(int(b))
+  =>: cjk && not(contains?(text-impl-no-break-before b)) && not(contains?(text-impl-no-break-after a))
+
+# A word split where a line may break inside it: "abc" stays whole,
+# "中文字" is three pieces.
+defn text-impl-pieces(word):
+  cs =: vec(word)
+  step =: fn([acc i] if(text-impl-break?(nth(cs (i - 1)) nth(cs i)) conj(acc str(nth(cs i))) conj(pop(acc) str(peek(acc) nth(cs i)))))
+  =>: reduce(step vector(str(first(cs))) range(1 count(cs)))
+
+# [separator piece] for each place a line may break: " " before a word's
+# first piece, "" before the pieces after it.
+defn text-impl-units(ws):
+  mapcat: \(map-indexed(fn([i p] vector(if(zero?(i) " " "") p)) text-impl-pieces(_1))) ws
+
+# acc is [lines sum-of-last-line]. Each step adds only the new piece: ef
+# folds a string's advances onto a running sum, in the same order
+# text-width adds a whole line, so a line wrapped at its own text-width
+# still fits; px turns a sum into pixels.
+defn text-impl-wrap-step(max-w ef px acc u):
+  lines e =: acc
+  sep p =: u
+  joined =: ef(ef(e sep) p)
+  if (px(joined) <= max-w):
+    then: vector(conj(pop(lines) str(peek(lines) sep p)) joined)
+    else: vector(conj(lines p) ef(0 p))
+
+defn text-impl-wrap-line(line max-w ef px):
+  units =: text-impl-units(words(line))
+  if empty?(units):
     then: vector("")
-    else: reduce(partial(text-impl-wrap-step max-w opts) vector(first(ws)) rest(ws))
+    else:
+      p =: second(first(units))
+      first: reduce(partial(text-impl-wrap-step max-w ef px) vector(vector(p) ef(0 p)) rest(units))
 
-# Break text into lines no wider than max-w pixels, at spaces. Existing line
-# breaks stay; a single word wider than max-w gets a line of its own.
+# Break text into lines no wider than max-w pixels, at spaces, and between
+# characters of Chinese and Japanese text. Existing line breaks stay; a
+# single word wider than max-w gets a line of its own.
 #   text: text-wrap(story 300 {"font" "outfit" "size" 18})
 defn text-wrap:
   (text max-w): text-wrap(text max-w {})
   (text max-w opts):
+    m =: text-impl-font(opts)
+    size =: text-impl-size(opts m)
+    ef =: if(m fn([e s] reduce(fn([w c] (w + text-impl-adv(m c))) e s)) fn([e s] (e + count(s))))
+    px =: if(m \(size * _1) \(size * 8 * _1))
     join "\n":
-      mapcat: \(text-impl-wrap-line(_1 max-w opts)) text-impl-split-lines(text)
+      mapcat: \(text-impl-wrap-line(_1 max-w ef px)) text-impl-split-lines(text)

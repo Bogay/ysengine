@@ -124,6 +124,12 @@ timeline clip opens the panel on that clip; **New** makes one.
 - **Save** writes `animations/<name>.yaml`; to make an entity play the clip,
   give it `anim: {clip: <name>}` (Rec does that for you).
 
+Frame clips (sprite regions in turn) have their own place: the Assets
+tool's **Clips** tab previews and plays each one, edits its frames, fps or
+durations and loop, and makes a new one from regions picked in **Files**
+(**Clip**). Drag a clip into the view for an entity that plays it. See
+[editor](editor.md#assets-and-prefabs).
+
 See [editor](editor.md#timeline) for every control.
 
 ## 4. Authoring from an agent or a script
@@ -161,6 +167,10 @@ gay-engine edit games/mygame --cmd '[
 
 The [command table](editor.md#commands-for-agents-and-scripts) lists every
 command and its fields.
+
+Frame clips have one command, `frame-clip`:
+`{cmd: frame-clip, clip: run, set: {frames: [run-1, run-2, run-3], fps: 12}, save: true}`
+makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-scripts)).
 
 ## Not yet
 
