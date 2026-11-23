@@ -284,7 +284,7 @@ export class Game {
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
-    this.quiet = false;       // replaying the past (catching up): no sounds
+    this.quiet = false;       // replaying the past (catching up): no sounds or rumbles
     this.lobby = null;        // the relay's lobby: see openLobby()
     this.lobbyEnv = null;     // env.lobby for init
     this.lastLobby = null;    // the last input.lobby, for turn-based games
@@ -799,7 +799,8 @@ export class Game {
       if (css) this.canvas.style.cursor = css;
       else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
     }
-    if ('rumble' in fx) this.rumble(fx);
+    // Like sounds, no rumbles from the past while catching up.
+    if ('rumble' in fx && !this.quiet) this.rumble(fx);
   }
 
   /** The `rumble` effect: the Gamepad API's dual-rumble on one pad (by its
