@@ -4,7 +4,7 @@
 
 use crate::value::{List, Map, Set, Value, Var};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 pub enum Flow {
@@ -199,6 +199,12 @@ pub struct Env {
     /// The locals in scope at each call position (name, frame slot),
     /// innermost last, for the debugger.
     pub pos_locals: RefCell<HashMap<u32, PosLocals>>,
+    /// The lines with a call expression in each file (by `Pos::file`), as
+    /// the latest load of that file compiled them: the lines the debugger
+    /// can stop on.
+    pub call_lines: RefCell<HashMap<u32, BTreeSet<u32>>>,
+    /// `call_lines` of the load now compiling, while one is.
+    pub call_lines_load: RefCell<Option<HashMap<u32, BTreeSet<u32>>>>,
 }
 
 /// The locals in scope at a call position: (name, frame slot), innermost last.
@@ -1696,7 +1702,13 @@ impl Compiler {
                     new
                 }
             };
-            env().pos_locals.borrow_mut().insert(i, shared);
+            let e = env();
+            e.pos_locals.borrow_mut().insert(i, shared);
+            if let Some(load) = e.call_lines_load.borrow_mut().as_mut()
+                && let Some(p) = e.positions.borrow().get(i as usize).filter(|p| p.line > 0)
+            {
+                load.entry(p.file).or_default().insert(p.line);
+            }
         }
         i
     }

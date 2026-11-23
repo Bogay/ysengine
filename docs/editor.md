@@ -401,7 +401,10 @@ The Code tool's right panel has three tabs: **Files**, **Debug** and
 do nothing. Both are off until used, and cost nothing while off.
 
 **Debug.** Click in the line numbers to put a breakpoint on a line (a red
-dot); click again to take it off. When the playing game reaches one, it
+dot); click again to take it off. A breakpoint on a line without code (a
+comment, a blank line, a `defn` header) stops on the next line with code,
+marked with a small dot; one with no code after it in its file can't stop
+and turns grey. When the playing game reaches one, it
 pauses after that tick, and the debugger shows what the tick did from that
 line on: the line (a yellow band in the text), the **call stack** (pick a
 call to go to its line) and the **locals** of the function there, with the
@@ -531,7 +534,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
-| `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused` and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
+| `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30). The Profile tab shows them |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 

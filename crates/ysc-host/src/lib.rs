@@ -129,6 +129,9 @@ impl Instance {
         }
         let r = ysc::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
         self.debug_after_call();
+        if has_fns {
+            self.debug_reloaded();
+        }
         r.map_err(|e| self.ysc_error(e))
     }
 
@@ -157,6 +160,7 @@ impl Instance {
             self.rt.load_spanned(file, &clj, &spans)
         });
         self.debug_after_call();
+        self.debug_reloaded();
         match r {
             Ok(v) => Ok(to_json(&v)),
             Err(e) => Err(self.ysc_error(e)),

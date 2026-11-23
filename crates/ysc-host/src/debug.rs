@@ -67,9 +67,31 @@ impl Session {
         }
     }
 
-    fn watch(&self, break_next: bool) -> Watch {
+    /// Where a breakpoint on a line of the game's files stops, as a runtime
+    /// (file, line): the line itself when it has a call, else the next line
+    /// in the same file that has one (a comment, a blank line, a `defn` or
+    /// `cond:` header stop on the code after them). None when no line from
+    /// there to the end of the file can stop.
+    fn stops_at(&self, rt: &ysc::Runtime, file: &str, line: u32) -> Option<(String, u32)> {
+        // A line of the file's header (`!ys-0`) goes to its first line.
+        let first = self.places.iter().find(|p| p.name == file && line <= p.header).map(|p| p.header + 1);
+        let (rf, rl) = self.to_runtime(file, first.unwrap_or(line))?;
+        let lines = rt.call_lines(&rf);
+        // Nothing known about the file (not loaded yet): as it is.
+        if lines.is_empty() {
+            return Some((rf, rl));
+        }
+        let end = match self.places.iter().find(|p| p.name == file) {
+            Some(p) => p.start + p.len,
+            None => u32::MAX,
+        };
+        let at = lines.into_iter().find(|&l| l >= rl)?;
+        (at < end).then_some((rf, at))
+    }
+
+    fn watch(&self, rt: &ysc::Runtime, break_next: bool) -> Watch {
         Watch {
-            breakpoints: self.breakpoints.iter().filter_map(|(f, l)| self.to_runtime(f, *l)).collect(),
+            breakpoints: self.breakpoints.iter().filter_map(|(f, l)| self.stops_at(rt, f, *l)).collect(),
             break_next,
             user: self
                 .places
@@ -138,7 +160,7 @@ impl crate::Instance {
             Some(b) => b,
             None => self.rt.debug_watching().is_some_and(|w| w.break_next),
         };
-        let watch = s.watch(break_next);
+        let watch = s.watch(&self.rt, break_next);
         if fresh {
             self.rt.debug(Some(watch));
         } else {
@@ -150,6 +172,15 @@ impl crate::Instance {
     /// Is the game paused in the debugger (a recording to step through)?
     pub fn debug_paused(&self) -> bool {
         self.debug.as_ref().is_some_and(Session::paused)
+    }
+
+    /// After a load: the breakpoints move to the lines that now stop.
+    pub(crate) fn debug_reloaded(&mut self) {
+        if let Some(s) = &self.debug {
+            let break_next = self.rt.debug_watching().is_some_and(|w| w.break_next);
+            let w = s.watch(&self.rt, break_next);
+            self.rt.debug_watch(w);
+        }
     }
 
     /// After a call: keep the recording it made, if any (the game pauses).
@@ -178,7 +209,7 @@ impl crate::Instance {
         let Some(rec) = &s.rec else {
             // Not paused: "pause" stops at the start of the next tick.
             if how != "continue" {
-                let w = s.watch(true);
+                let w = s.watch(&self.rt, true);
                 self.rt.debug_watch(w);
             }
             return self.debug_state();
@@ -201,14 +232,14 @@ impl crate::Instance {
             None => {
                 s.rec = None;
                 s.cursor = 0;
-                let w = s.watch(how != "continue");
+                let w = s.watch(&self.rt, how != "continue");
                 self.rt.debug_watch(w);
             }
         }
         self.debug_state()
     }
 
-    /// `{"on", "paused", "breakpoints": [{"file", "line"}], "stop"}`, where
+    /// `{"on", "paused", "breakpoints": [{"file", "line", "at"}], "stop"}`, where
     /// `stop` (while paused) is `{"index", "count", "truncated", "file",
     /// "line", "col", "func", "kind": "line"|"return", "value" (a return's),
     /// "hit", "locals": [{"name", "value"}], "stack": [{"name", "file",
@@ -217,7 +248,16 @@ impl crate::Instance {
         let Some(s) = &self.debug else {
             return json!({"on": false, "paused": false});
         };
-        let bps: Vec<Json> = s.breakpoints.iter().map(|(f, l)| json!({"file": f, "line": l})).collect();
+        // "at": the line it stops on (see `Session::stops_at`); null when
+        // it can't stop.
+        let bps: Vec<Json> = s
+            .breakpoints
+            .iter()
+            .map(|(f, l)| {
+                let at = s.stops_at(&self.rt, f, *l).map(|(rf, rl)| s.to_game(&rf, rl).1);
+                json!({"file": f, "line": l, "at": at})
+            })
+            .collect();
         let mut out = json!({"on": true, "paused": s.paused(), "breakpoints": bps});
         let Some(rec) = &s.rec else {
             return out;

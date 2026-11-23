@@ -246,6 +246,24 @@ impl Runtime {
     }
 
     fn eval_forms(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
+        // Note the call lines this load compiles (a load inside it, by a
+        // macro, keeps its own), then they replace the files' old ones.
+        let outer = self.env.call_lines_load.replace(Some(std::collections::HashMap::new()));
+        let r = self.eval_forms_inner(forms, positions);
+        let load = self.env.call_lines_load.replace(outer).unwrap_or_default();
+        self.env.call_lines.borrow_mut().extend(load);
+        r
+    }
+
+    /// The lines of `file` (as loaded) that have a call expression: where
+    /// the debugger can stop. Empty for a file never loaded.
+    pub fn call_lines(&self, file: &str) -> Vec<u32> {
+        let files = self.env.files.borrow();
+        let Some(id) = files.iter().position(|f| &**f == file) else { return Vec::new() };
+        self.env.call_lines.borrow().get(&(id as u32)).map_or(Vec::new(), |s| s.iter().copied().collect())
+    }
+
+    fn eval_forms_inner(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
         self.compiler.set_positions(positions);
         let mut last = Value::Nil;
         for f in forms {
