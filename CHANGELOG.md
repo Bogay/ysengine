@@ -18,6 +18,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - `text-wrap` breaks Chinese and Japanese text, which has no spaces, between characters,
   but never before closing punctuation or small kana (`。` `」` `っ`) or after an opening
   bracket (`「` `（`). Korean still breaks at spaces.
+- **Relay limits** (`gay-engine serve` and the Cloudflare Worker): messages are at most
+  1 MiB and about 1200 a second (4 MiB a second) per connection; `serve` holds at most
+  1000 rooms, 1024 connections and 32 from one IP address (`--max-rooms`,
+  `--max-connections`, `--max-per-ip`, 0 for no limit), times out WebSocket handshakes
+  after 10 s and drops a player it can't send to for 10 s. The Worker caps a room at 64
+  sockets and its lobby at 32 per address and 400 listed rooms. Room names and game
+  titles are at most 200 bytes online. No normal game comes near these; see
+  [Hosting a relay](docs/multiplayer.md#hosting-a-relay). The default host is unchanged.
 - **Editor LDtk panel:** pick **ldtk-import** in the Tool menu to see what an import of an
   LDtk project would write (new, changed and hand-edited files, warnings), import it, and
   **Watch** it: each save in LDtk imports again and the open scene updates (see

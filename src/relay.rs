@@ -88,6 +88,104 @@ pub fn room_of_path(path: &str) -> String {
     if path.is_empty() { "lobby".into() } else { path.into() }
 }
 
+//-------------------------------------------------------------------- limits
+
+/// The biggest message the relay takes. The biggest a client sends is a
+/// desync check's `state` (at most `net::MAX_STATE_BYTES`, 512 KiB), so this
+/// leaves room to spare; anything bigger closes the connection.
+pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
+/// Messages a second one connection may send, on average. A game at the
+/// highest tick rate (1000) sends one input a tick plus a hash now and then.
+pub const MESSAGES_PER_SEC: f64 = 1200.0;
+/// Messages a connection may send at once before the average applies.
+pub const MESSAGE_BURST: f64 = 2400.0;
+/// Bytes a second one connection may send, on average (a busy game's
+/// inputs are a few hundred bytes each, so about 0.3 MB a second at 1000 ticks).
+pub const BYTES_PER_SEC: f64 = (4u64 << 20) as f64;
+/// Bytes a connection may send at once: two of the biggest messages.
+pub const BYTE_BURST: f64 = (2 * MAX_MESSAGE_BYTES) as f64;
+/// The longest room name or game title a hello may give, in bytes.
+pub const MAX_NAME_BYTES: usize = 200;
+/// Rooms a relay holds at once (`serve --max-rooms`). A new room past it is
+/// refused; joining a room that exists still works. (The Worker has a
+/// Durable Object per room and caps the rooms its lobby lists instead.)
+#[allow(dead_code)]
+pub const MAX_ROOMS: usize = 1000;
+/// Connections a relay takes at once (`serve --max-connections`).
+pub const MAX_CONNECTIONS: usize = 1024;
+/// Connections a relay takes at once from one IP address (`serve
+/// --max-per-ip`). A LAN party behind one router is still far below it.
+pub const MAX_PER_IP: usize = 32;
+
+/// How fast one connection is sending: two token buckets, one for messages
+/// and one for bytes, that refill at `MESSAGES_PER_SEC` and `BYTES_PER_SEC`
+/// up to `MESSAGE_BURST` and `BYTE_BURST`. A normal game never comes near
+/// either; a client that does is flooding the relay and is hung up on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rate {
+    messages: f64,
+    bytes: f64,
+    /// When the buckets were last filled, in ms (None: not yet).
+    at: Option<u64>,
+}
+
+impl Default for Rate {
+    fn default() -> Self {
+        Rate { messages: MESSAGE_BURST, bytes: BYTE_BURST, at: None }
+    }
+}
+
+impl Rate {
+    /// A message of `len` bytes at `now` (ms): may it go through? A refused
+    /// message takes nothing from the buckets.
+    pub fn allow(&mut self, now: u64, len: usize) -> bool {
+        let secs = self.at.map_or(0.0, |at| now.saturating_sub(at) as f64 / 1000.0);
+        self.at = Some(now);
+        self.messages = (self.messages + secs * MESSAGES_PER_SEC).min(MESSAGE_BURST);
+        self.bytes = (self.bytes + secs * BYTES_PER_SEC).min(BYTE_BURST);
+        if self.messages < 1.0 || self.bytes < len as f64 {
+            return false;
+        }
+        self.messages -= 1.0;
+        self.bytes -= len as f64;
+        true
+    }
+
+    /// The buckets as JSON, for a relay that keeps them with a socket (a
+    /// Durable Object forgets its memory while it hibernates).
+    #[allow(dead_code)]
+    pub fn to_json(&self) -> Value {
+        json!([self.messages, self.bytes, self.at])
+    }
+
+    /// Buckets stored by `to_json` (full ones for anything else).
+    #[allow(dead_code)]
+    pub fn from_json(v: &Value) -> Rate {
+        match (v.get(0).and_then(Value::as_f64), v.get(1).and_then(Value::as_f64)) {
+            (Some(messages), Some(bytes)) => Rate { messages, bytes, at: v.get(2).and_then(Value::as_u64) },
+            _ => Rate::default(),
+        }
+    }
+}
+
+/// Check one incoming message of `len` bytes against the size limit and
+/// the connection's `rate`. `Err` holds the `error` to send before hanging up.
+pub fn check_message(rate: &mut Rate, now: u64, len: usize) -> Result<(), Value> {
+    if len > MAX_MESSAGE_BYTES {
+        return Err(error(format!("message too big ({len} bytes; the relay takes at most {MAX_MESSAGE_BYTES})")));
+    }
+    if !rate.allow(now, len) {
+        return Err(error(format!("too many messages: this relay takes about {MESSAGES_PER_SEC} a second from one player")));
+    }
+    Ok(())
+}
+
+/// The `error` for a new room on a relay that holds `max` rooms already.
+#[allow(dead_code)]
+pub fn too_many_rooms(max: usize) -> Value {
+    error(format!("this relay is full ({max} rooms); try again later"))
+}
+
 //---------------------------------------------------------------------- gate
 
 /// Who may use the relay. Without either, anybody may.
@@ -165,6 +263,9 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
     }
     let account = gate.check(hello, now)?;
     let room = if s("room").is_empty() { "lobby".into() } else { s("room") };
+    if room.len() > MAX_NAME_BYTES || s("game").len() > MAX_NAME_BYTES {
+        return Err(error(format!("room names and game titles can be at most {MAX_NAME_BYTES} bytes long online")));
+    }
     if room == LOBBY_PATH {
         return Err(error(format!("{LOBBY_PATH} is the lobby, not a room; pick another room name")));
     }
@@ -771,6 +872,46 @@ mod tests {
         open.seat("y", &on(Some("ysc 0.1.0")), || 1, secret).unwrap();
         assert_eq!(rooms_message(open.listing("y"), &list("ysc 0.1.0"))["rooms"].as_array().unwrap().len(), 1);
         assert_eq!(rooms_message(open.listing("y"), &list("libys"))["rooms"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn rate_allows_a_burst_then_the_average() {
+        let mut r = Rate::default();
+        for _ in 0..MESSAGE_BURST as usize {
+            assert!(r.allow(1000, 10));
+        }
+        assert!(!r.allow(1000, 10), "past the burst at once");
+        // A second later, another second's worth.
+        for _ in 0..MESSAGES_PER_SEC as usize {
+            assert!(r.allow(2000, 10));
+        }
+        assert!(!r.allow(2000, 10));
+        // Bytes too: two of the biggest messages, then wait.
+        let mut r = Rate::default();
+        assert!(r.allow(0, MAX_MESSAGE_BYTES) && r.allow(0, MAX_MESSAGE_BYTES));
+        assert!(!r.allow(0, MAX_MESSAGE_BYTES));
+        assert!(r.allow(1000, MAX_MESSAGE_BYTES), "{} bytes a second", BYTES_PER_SEC);
+        // A Durable Object keeps the buckets as JSON.
+        assert_eq!(Rate::from_json(&r.to_json()), r);
+        assert_eq!(Rate::from_json(&Value::Null), Rate::default());
+        // 60 ticks a second with a hash each second, for an hour: fine.
+        let mut r = Rate::default();
+        for i in 0..3600 * 61u64 {
+            assert!(r.allow(i * 1000 / 61, 300), "a normal game was cut off at message {i}");
+        }
+    }
+
+    #[test]
+    fn big_messages_and_long_names_are_refused() {
+        let mut r = Rate::default();
+        assert!(check_message(&mut r, 0, MAX_MESSAGE_BYTES).is_ok());
+        let e = check_message(&mut r, 0, MAX_MESSAGE_BYTES + 1).unwrap_err();
+        assert!(e["message"].as_str().unwrap().contains("too big"));
+        let long = "r".repeat(MAX_NAME_BYTES + 1);
+        let h = json!({"type": "hello", "room": long, "version": VERSION});
+        assert!(check_hello(&h, &Gate::default(), 0).unwrap_err()["message"].as_str().unwrap().contains("at most"));
+        let h = json!({"type": "hello", "room": "ok", "game": long, "version": VERSION});
+        assert!(check_hello(&h, &Gate::default(), 0).is_err());
     }
 
     fn secret() -> String {
