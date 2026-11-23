@@ -381,7 +381,7 @@ defn update(s in):
 
 # ---- unsaved work and closing the window
 
-# What isn't saved: the scene, the timeline clips, the tilesets, the Code
+# What isn't saved: the scene, the timeline and frame clips, the tilesets, the Code
 # tool's file, input.yaml, the open prefab, the sheet being sliced (paths).
 defn ed-unsaved(s):
   code =: get-in(s ["tools" "code"] {})
@@ -390,6 +390,7 @@ defn ed-unsaved(s):
     concat:
       if((s.hist && undo-dirty?(s.hist)) vector(ed-scene-path(s s.scene)) [])
       map(ed-tl-path ed-tl-dirty-names(s))
+      map(ed-tl-path ed-fc-dirty-names(s))
       map(ed-ts-path ed-ts-dirty-names(s))
       if(ed-code-dirty?(code) vector(get(code "file")) [])
       if(ed-input-dirty?(s) vector(ED-INPUT-PATH) [])
@@ -433,6 +434,7 @@ defn ed-close-mark-saved(s in):
   s =: if(fs-ok?(in "close-code") assoc-in(s ["tools" "code" "saved"] get(code "text")) s)
   s =: if(fs-ok?(in "close-input") ed-input-saved(s ed-input-doc(s)) s)
   s =: reduce(\(if(fs-ok?(in str("close-tl:" _2)) ed-tl-saved(_1 _2 ed-tl-draft(_1 _2)) _1)) s ed-tl-dirty-names(s))
+  s =: reduce(\(if(fs-ok?(in str("close-fc:" _2)) assoc-in(_1 ["fc" "clips" _2] ed-fc-draft(_1 _2)) _1)) s ed-fc-dirty-names(s))
   s =: reduce(\(if(fs-ok?(in str("close-ts:" _2)) ed-ts-merge(_1 hash-map("disk" assoc(get(ed-ts(_1) "disk" {}) _2 ed-ts-of(_1 _2)) "drafts" dissoc(get(ed-ts(_1) "drafts" {}) _2))) _1)) s ed-ts-dirty-names(s))
   s =: if(fs-ok?(in "close-prefab") assoc-in(s ["prefabs" get(pf "prefab")] get(pf "draft")) s)
   =>: if(fs-ok?(in "close-atlas") ed-slice-saved(s ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"]))) s)
@@ -446,6 +448,7 @@ defn ed-close-save(s):
       concat:
         if((s.hist && undo-dirty?(s.hist)) vector(fs-write("save" ed-scene-path(s s.scene) ed-doc(s))) [])
         map(\(fs-write-yaml(str("close-tl:" _) ed-tl-path(_) ed-tl-draft(s _))) ed-tl-dirty-names(s))
+        map(\(fs-write-yaml(str("close-fc:" _) ed-tl-path(_) ed-fc-draft(s _))) ed-fc-dirty-names(s))
         map(\(fs-write-yaml(str("close-ts:" _) ed-ts-path(_) ed-ts-of(s _))) ed-ts-dirty-names(s))
         if(ed-code-dirty?(code) vector(fs-write("close-code" get(code "file") get(code "text"))) [])
         if(ed-input-dirty?(s) vector(fs-write("close-input" ED-INPUT-PATH ed-input-doc(s))) [])

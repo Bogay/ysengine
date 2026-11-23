@@ -153,6 +153,21 @@ still selects and moves things):
   `crate`, or `crate2` when that is taken); Make or enter makes it.
   The entity then uses the new prefab and keeps only its id, place and
   prefab: one undo step, though the prefab file stays.
+- **Clips**: the frame clips in `animations/` (files with `frames`, see
+  [sprite](prelude/sprite.md#clip-files); timeline clips are the
+  [Timeline](#timeline) panel's), each shown by its first frame. Click one
+  to preview it: **Play** runs it in the big frame below (**<** and **>**
+  step a frame), with the frame number and region shown. Edit its
+  **Frames** (region names, comma separated), its **fps**, or **Durations**
+  (one per frame; the toggle switches between the two and keeps the times),
+  and **Loop**. The game in the view gets the edited clip at once; **Save**
+  writes `animations/<name>.yaml`, **Revert** goes back to the file. A clip
+  without a `sheet` is previewed on the sheet whose atlas has its frames;
+  missing regions and other problems are listed in red. Drag a clip into the
+  view to add an entity that plays it (`look: {sprite, anim}`).
+- **Clip** (under Files) makes a frame clip of the regions picked
+  (ctrl-click them in the order they should play), at 10 fps, and opens it
+  in the Clips tab, unsaved.
 
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
@@ -567,6 +582,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-save}` | write `animations/<clip>.yaml` (replies once it is written) |
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
+| `{cmd: frame-clip, clip: run, t: 0.2}` | show a frame clip in the Assets tool's Clips tab, its preview at `t` (so a `shot` after shows it). `set: {fps: 12, loop: false}` changes keys (`null` removes one; `frames` makes a new clip), `save: true` writes `animations/<clip>.yaml` (replies once written). Replies the clip as edited (`data`), the frame at `t` (`index`, `frame`), its `sheet`, `problems` and `clip-dirty` |
 | `{cmd: input-get}` | `input.yaml` as edited (`input`), every action games get (`actions`: `keys`, `labels`, `from` (`file` or `default`), `repeat`), `deadzone`, `exists`, `conflicts` |
 | `{cmd: bind, action: jump, key: space}` | add a key to an action (`keys: [...]` adds several; `replace: true` makes them its only keys; `repeat: 0.15` sets its repeat too). A new name makes the action; a default one is written to the file. An unknown key name is refused |
 | `{cmd: unbind, action: jump, key: z}` | take a key off an action; without `action`, off every action |

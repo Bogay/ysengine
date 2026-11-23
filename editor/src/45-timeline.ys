@@ -73,8 +73,9 @@ defn ed-tl-dirty-names(s): vec(filter(\(ed-tl-dirty?(s _)) ed-tl-names(s)))
 defn ed-tl-path(name): str("animations/" name ".yaml")
 
 # The clips edited here, {name clip}, for the hosted game.
+# Frame clips edited in the Assets tool's Clips tab go too (53-assets-clips.ys).
 defn ed-tl-drafts(s):
-  into: hash-map() map(\(vector(key(_) undo-doc(val(_)))) get-in(s ["tl" "hists"] {}))
+  merge: ed-fc-drafts(s) into(hash-map() map(\(vector(key(_) undo-doc(val(_)))) get-in(s ["tl" "hists"] {})))
 
 # Make clip the clip called name, as one undo step (steps with the same
 # merge key join until the mouse is let go).
@@ -370,6 +371,7 @@ defn ed-tl-on-list(s in):
       names =: set(map(\(get(_ "name")) files))
       gone =: remove(\(contains?(names _)) keys(get(ed-tl(s) "clips" {})))
       s =: reduce(ed-tl-gone s gone)
+      s =: reduce(ed-fc-gone s remove(\(contains?(names _)) keys(ed-fc-clips(s))))
       =>: vector(s mapv(\(fs-read(str("tl:" get(_ "name")) get(_ "path"))) files))
     else: vector(s [])
 
@@ -380,7 +382,7 @@ defn ed-tl-gone(s name):
   if dirty: s assoc-in(s ["tl" "hists"] dissoc(get-in(s ["tl" "hists"] {}) name))
 
 # A clip's file was read: keep it if it is a timeline clip (frame clips live
-# in animations/ too). Unchanged here, the clip shown becomes the file's.
+# in animations/ too: the Assets tool's Clips tab keeps those, in s.fc). Unchanged here, the clip shown becomes the file's.
 defn ed-tl-on-read(s in):
   answers =: filter(\(clojure::string/starts-with?(str(key(_)) "tl:")) get(in "fs" {}))
   =>: reduce(ed-tl-read-one s answers)
@@ -388,6 +390,7 @@ defn ed-tl-on-read(s in):
 defn ed-tl-read-one(s a):
   name =: subs(key(a) 3)
   data =: get(val(a) "data")
+  s =: ed-fc-on-read(s name data)
   dirty =: ed-tl-dirty?(s name)
   cond:
     not(tl-clip?(data)): s
@@ -417,7 +420,7 @@ defn ed-tl-on-rename(s in):
 # Everything the engine answered for the panel. Returns [s fx].
 defn ed-tl-answers(s in):
   l =: ed-tl-on-list(s in)
-  =>: vector(ed-tl-on-rename(ed-tl-on-save(ed-tl-on-read(l.0 in) in) in) l.1)
+  =>: vector(ed-fc-on-save(ed-tl-on-rename(ed-tl-on-save(ed-tl-on-read(l.0 in) in) in) in) l.1)
 
 # Save the clip called name. Returns [s fx].
 defn ed-tl-save(s name):
@@ -813,10 +816,11 @@ defn ed-tl-advance(s in):
         else: ed-tl-merge(s {"t" ed-tl-num(t)})
     else: if(get(tl "playing") ed-tl-merge(s {"playing" false}) s)
 
-# The tick rate follows Play (only in edit mode: playing the game has its own).
+# The tick rate follows Play, and the Clips tab's preview (only in edit
+# mode: playing the game has its own).
 defn ed-tl-tick-rate(s):
   tl =: ed-tl(s)
-  want =: boolean(get(tl "playing") && (s.mode != "play"))
+  want =: boolean((get(tl "playing") && (s.mode != "play")) || ed-fc-playing?(s))
   cond:
     (want == boolean(get(tl "ticking"))): vector(s [])
     want: vector(ed-tl-merge(s {"ticking" true}) [{"tick-rate" 60}])
