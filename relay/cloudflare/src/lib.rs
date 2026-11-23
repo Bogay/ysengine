@@ -33,9 +33,18 @@
 //!   --jwt-key`: players must send a login token signed by one of these keys
 //!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
 //!   are the `iss` and `aud` those tokens must name.
+//!
+//! Limits (the same as `gay-engine serve` where they apply, from
+//! `src/relay.rs`): messages over `relay::MAX_MESSAGE_BYTES`, or faster than
+//! `relay::check_message` allows, close the socket; a room takes at most
+//! `ROOM_SOCKETS` sockets, and the lobby `relay::MAX_PER_IP` from one
+//! address and lists at most `LISTED_ROOMS` rooms. A limit across every
+//! room (connections or new rooms per address) needs Cloudflare's own
+//! rate limiting rules in front of the Worker; see docs/cloudflare.md.
 
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use worker::wasm_bindgen::JsCast;
 use worker::*;
 
@@ -107,6 +116,22 @@ pub struct Room {
     stored: Cell<(usize, u64)>,
     /// An alarm will store the rest of the log.
     flush_due: Cell<bool>,
+    /// How fast each seat is sending (see `relay::Rate`). Kept in memory
+    /// only: a socket that floods never hibernates.
+    rates: RefCell<HashMap<usize, relay::Rate>>,
+}
+
+/// Sockets one room takes at once: its seats (at most 16) plus players who
+/// have not said hello yet, with room to spare.
+const ROOM_SOCKETS: usize = 64;
+/// Rooms the lobby lists at once. The list is one stored value, which may
+/// be at most 128 KiB, and a listing takes up to about 250 bytes. A room it
+/// does not list still works for players who know its name.
+const LISTED_ROOMS: usize = 400;
+
+/// The address a request came from, as Cloudflare saw it.
+fn client_ip(req: &Request) -> String {
+    req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_default()
 }
 
 const KEY: &str = "room";
@@ -379,7 +404,13 @@ impl Room {
 
     /// A seated player's input (or hash, or state): pass it on, and log
     /// inputs for players who come back.
-    async fn forward(&self, me: usize, text: &str) -> Result<()> {
+    async fn forward(&self, ws: &WebSocket, me: usize, text: &str) -> Result<()> {
+        let checked = relay::check_message(self.rates.borrow_mut().entry(me).or_default(), now_ms(), text.len());
+        if let Err(refusal) = checked {
+            console_log!("player {}: {}", me + 1, refusal["message"].as_str().unwrap_or(""));
+            Self::refuse(ws, &refusal)?;
+            return self.gone(ws).await;
+        }
         let Some(out) = relay::forward(text, me) else { return Ok(()) };
         for (p, other) in self.seated() {
             if p != me {
@@ -432,11 +463,22 @@ impl Room {
 
 impl DurableObject for Room {
     fn new(state: State, env: Env) -> Self {
-        Room { state, env, room: RefCell::new(None), log: RefCell::new(None), stored: Cell::new((0, 0)), flush_due: Cell::new(false) }
+        Room {
+            state,
+            env,
+            room: RefCell::new(None),
+            log: RefCell::new(None),
+            stored: Cell::new((0, 0)),
+            flush_due: Cell::new(false),
+            rates: RefCell::new(HashMap::new()),
+        }
     }
 
     /// A new player: accept their socket for hibernation and wait for hello.
     async fn fetch(&self, _req: Request) -> Result<Response> {
+        if self.state.get_websockets().len() >= ROOM_SOCKETS {
+            return Response::error("this room has too many connections", 429);
+        }
         let pair = WebSocketPair::new()?;
         self.state.accept_web_socket(&pair.server);
         Response::from_websocket(pair.client)
@@ -445,8 +487,13 @@ impl DurableObject for Room {
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
         let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
         match ws.deserialize_attachment::<usize>()? {
+            // The hello is checked for size only: it is the socket's one
+            // message before a seat (or a refusal).
+            None if text.len() > relay::MAX_MESSAGE_BYTES => {
+                Self::refuse(&ws, &relay::check_message(&mut relay::Rate::default(), 0, text.len()).unwrap_err())
+            }
             None => self.hello(&ws, &text).await,
-            Some(me) => self.forward(me, &text).await,
+            Some(me) => self.forward(&ws, me, &text).await,
         }
     }
 
@@ -544,16 +591,33 @@ impl DurableObject for Lobby {
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let upgrade = req.headers().get("Upgrade")?.unwrap_or_default();
         if upgrade.eq_ignore_ascii_case("websocket") {
+            // Every lobby socket is in this one object: cap them in all and
+            // by address (each is tagged with its address).
+            let ip = client_ip(&req);
+            if self.state.get_websockets().len() >= relay::MAX_CONNECTIONS {
+                return Response::error("the lobby has too many connections; try again later", 503);
+            }
+            if !ip.is_empty() && self.state.get_websockets_with_tag(&ip).len() >= relay::MAX_PER_IP {
+                return Response::error("the lobby has too many connections from your address", 429);
+            }
             let pair = WebSocketPair::new()?;
-            self.state.accept_web_socket(&pair.server);
+            if ip.is_empty() {
+                self.state.accept_web_socket(&pair.server);
+            } else {
+                self.state.accept_websocket_with_tags(&pair.server, &[&ip]);
+            }
             return Response::from_websocket(pair.client);
         }
         let report: Value = serde_json::from_str(&req.text().await?).map_err(|e| Error::RustError(e.to_string()))?;
         let Some(name) = report.get("room").and_then(Value::as_str) else { return Response::error("no room", 400) };
         let mut rooms = self.rooms().await?;
         match report.get("listing").filter(|l| l.is_object()) {
-            Some(l) => {
+            Some(l) if rooms.contains_key(name) || rooms.len() < LISTED_ROOMS => {
                 rooms.insert(name.into(), serde_json::json!({"listing": l, "at": Date::now().as_millis()}));
+            }
+            Some(_) => {
+                console_log!("lobby: not listing room {name}: already {LISTED_ROOMS} rooms");
+                return Response::ok("");
             }
             None => {
                 rooms.remove(name);
@@ -565,6 +629,14 @@ impl DurableObject for Lobby {
 
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
         let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
+        // How fast this socket asks, kept with it (the lobby hibernates
+        // between questions).
+        let mut rate = ws.deserialize_attachment::<Value>().ok().flatten().map_or_else(relay::Rate::default, |v| relay::Rate::from_json(&v));
+        let checked = relay::check_message(&mut rate, now_ms(), text.len());
+        ws.serialize_attachment(rate.to_json())?;
+        if let Err(refusal) = checked {
+            return Room::refuse(&ws, &refusal);
+        }
         self.answer(&ws, &text).await
     }
 

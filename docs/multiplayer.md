@@ -406,6 +406,22 @@ on other machines connect with `ws://<relay's address>:7878/<room>`.
   a shared password for a private relay, not user accounts; for those, see
   [Player accounts](#player-accounts). A relay can use both.
 - **WebTransport** is on by default (see below); `--no-wt` turns it off.
+- **Limits.** So one bad client can't use up the relay's threads or memory, it
+  caps what it takes on. No normal game comes near any of them.
+
+  | | |
+  |---|---|
+  | rooms at once | 1000 (`--max-rooms N`); a new room past it is refused with "this relay is full", joining an existing one still works |
+  | connections at once | 1024 (`--max-connections N`), 32 from one IP address (`--max-per-ip N`); past either, a new connection gets HTTP 503 or 429 and no WebSocket |
+  | message size | 1 MiB (a desync check's `state`, the biggest message, is at most 512 KiB) |
+  | messages from one connection | about 1200 a second and 4 MiB a second on average, with bursts of 2400 messages or 2 MiB; WebTransport datagrams the same |
+  | room names, game titles | 200 bytes |
+  | WebSocket handshake | 10 s; a player the relay can't send to for 10 s is dropped |
+
+  `0` turns a `--max-*` limit off (behind a proxy every player shares the
+  proxy's address, so `--max-per-ip 0` there). A client over the size or
+  message limit gets an `error` saying which and is disconnected (in a started
+  game, as a player who dropped out). The numbers are in `src/relay.rs`.
 - **Pages served over HTTPS** can only open `wss://` sockets. Put the relay behind a
   TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room`. The
   desktop engine speaks `wss://` too; it checks the relay's certificate against
