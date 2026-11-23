@@ -70,8 +70,8 @@ defn ed-tset-cell(wh regions tile):
   cond:
     (sequential?(tile) && (count(tile) == 2) && every?(integer? tile)): vec(tile)
     (sequential?(rect) && (count(rect) >= 2) && every?(number? rect)):
-      x =: long(rect.0)
-      y =: long(rect.1)
+      x =: int(rect.0)
+      y =: int(rect.1)
       when (zero?(mod(x wh.0)) && zero?(mod(y wh.1))):
         vector: quot(x wh.0) quot(y wh.1)
     else: nil
@@ -448,8 +448,8 @@ defn ed-tset-delete-terrain(s tr):
 
 # The tile size: one number when square.
 defn ed-tset-put-tile(s tr wh):
-  w =: max(1 long(wh.0))
-  h =: max(1 long(wh.1))
+  w =: max(1 int(wh.0))
+  h =: max(1 int(wh.1))
   ts =: ed-tset-ts(s tr)
   =>: ed-ts-put(s get(tr "ts") assoc(ts "tile" if((w == h) w vector(w h))))
 
@@ -472,13 +472,13 @@ defn ed-tset-revert(s tr):
 defn ed-tset-hit(tr ts p):
   size =: get(tr "size")
   wh =: ed-tset-wh(ts)
-  cols =: quot(long(size.0) long(wh.0))
-  rows =: quot(long(size.1) long(wh.1))
-  c =: long(clojure::math/floor(double((p.0 / wh.0))))
-  r =: long(clojure::math/floor(double((p.1 / wh.1))))
+  cols =: quot(int(size.0) int(wh.0))
+  rows =: quot(int(size.1) int(wh.1))
+  c =: int(clojure::math/floor(double((p.0 / wh.0))))
+  r =: int(clojure::math/floor(double((p.1 / wh.1))))
   when ((c >= 0) && (r >= 0) && (c < cols) && (r < rows)):
-    i =: clamp(long(clojure::math/floor(double(((3 * (p.0 - (c * wh.0))) / wh.0)))) 0 2)
-    j =: clamp(long(clojure::math/floor(double(((3 * (p.1 - (r * wh.1))) / wh.1)))) 0 2)
+    i =: clamp(int(clojure::math/floor(double(((3 * (p.0 - (c * wh.0))) / wh.0)))) 0 2)
+    j =: clamp(int(clojure::math/floor(double(((3 * (p.1 - (r * wh.1))) / wh.1)))) 0 2)
     =>: vector(vector(c r) nth(nth(ED-TSET-PARTS j) i))
 
 defn ed-tset-view-input(s ui r in):
@@ -556,8 +556,8 @@ defn ed-tset-marks(s tr ts r):
   size =: get(tr "size")
   wh =: ed-tset-wh(ts)
   regions =: ed-tset-regions(s get(tr "stem"))
-  cols =: quot(long(size.0) long(wh.0))
-  rows =: quot(long(size.1) long(wh.1))
+  cols =: quot(int(size.0) int(wh.0))
+  rows =: quot(int(size.1) int(wh.1))
   cellr =: \(ed-slice-screen-rect(tr r vector((_.0 * wh.0) (_.1 * wh.1) wh.0 wh.1)))
   grid =: if(((cols * rows) <= 4096) (for [cy (range rows) cx (range cols)] (ed-slice-outline (cellr [cx cy]) "#ffffff22" 1)) [])
   tn =: get(tr "terrain")
