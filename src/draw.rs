@@ -61,6 +61,9 @@ pub struct Batch {
     pub verts: Vec<Vertex>,
     /// Scissor box x0 y0 x1 y1 in logical pixels (None: the whole target).
     pub clip: Option<[f32; 4]>,
+    /// Sample the texture smoothly (bilinear, with mipmaps) instead of
+    /// nearest: `filter: linear` on a sprite or tilemap, or in `config()`.
+    pub linear: bool,
 }
 
 pub const MAX_PARAMS: usize = 8;
@@ -360,6 +363,9 @@ pub struct Builder<'a> {
     /// Inside a viewport: ids are not recorded (the hosted game's ids are
     /// picked through the viewport, see `pick_view_with`).
     no_ids: bool,
+    /// Sprites and tilemaps without a `filter:` of their own draw smoothly
+    /// (the game's `config: filter: linear`).
+    pub linear: bool,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -446,6 +452,7 @@ impl<'a> Builder<'a> {
             hosted: Hosted::new(),
             scope: String::new(),
             no_ids: false,
+            linear: false,
         }
     }
 
@@ -541,10 +548,18 @@ impl<'a> Builder<'a> {
     }
 
     fn out(&mut self, texture: u32) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip);
+        self.out_filtered(texture, false)
+    }
+
+    /// The batch to add vertices to, sampling `texture` smoothly or not.
+    fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
+        let key = (texture, self.shader, self.params, self.clip, linear);
         // 2D after a 3D scene starts a new batch: it draws on top.
-        if std::mem::take(&mut self.cut) || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip)) != Some(key) {
-            self.batches.push(Batch { texture, shader: self.shader, params: self.params, verts: Vec::new(), clip: self.clip });
+        if std::mem::take(&mut self.cut)
+            || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip, b.linear)) != Some(key)
+        {
+            let (shader, params, clip) = (self.shader, self.params, self.clip);
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -563,8 +578,12 @@ impl<'a> Builder<'a> {
     }
 
     fn quad(&mut self, tex: u32, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4]) {
+        self.quad_filtered(tex, p, uv, color, false);
+    }
+
+    fn quad_filtered(&mut self, tex: u32, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4], linear: bool) {
         let xf = self.xf;
-        let v = self.out(tex);
+        let v = self.out_filtered(tex, linear);
         for i in [0, 1, 2, 0, 2, 3] {
             v.push(Vertex { pos: apply(xf, p[i]), uv: uv[i], color });
         }
@@ -724,6 +743,7 @@ impl<'a> Builder<'a> {
         let Some(name) = cmd.get("sheet").and_then(N::as_str) else {
             return Err("tilemap needs a sheet".into());
         };
+        let linear = self.filter(cmd, "tilemap")?;
         let sheet = self.sc(name);
         let Some((tex, sw, sh)) = self.textures.sprite(&sheet) else {
             return Err(format!("no sprite assets/{name}.png"));
@@ -824,11 +844,12 @@ impl<'a> Builder<'a> {
                 if flip & 2 != 0 {
                     (v0, v1) = (v1, v0);
                 }
-                self.quad(
+                self.quad_filtered(
                     tex,
                     [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]],
                     [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                     color,
+                    linear,
                 );
             }
         }
@@ -1043,8 +1064,8 @@ impl<'a> Builder<'a> {
             canvas = [canvas[0].min(p[0]), canvas[1].min(p[1]), canvas[2].max(p[0]), canvas[3].max(p[1])];
         }
         (self.clip, self.rect, self.pass) = (Some(clip), Some(canvas), Some(None));
-        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids);
-        self.no_ids = true;
+        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids, self.linear);
+        (self.no_ids, self.linear) = (true, game.linear);
         let mut r = Ok(());
         for c in &children {
             if let Err(e) = self.command(c)
@@ -1052,7 +1073,7 @@ impl<'a> Builder<'a> {
                 r = Err(e);
             }
         }
-        (self.scope, self.no_ids) = saved;
+        (self.scope, self.no_ids, self.linear) = saved;
         (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
         if let Some(e) = &game.error {
             // The hosted game's error, on a red bar along the top of the rect.
@@ -1064,6 +1085,20 @@ impl<'a> Builder<'a> {
             self.text(&shown, x + 4.0, y + 3.0, size, [1.0; 4]);
         }
         r
+    }
+
+    /// A sprite or tilemap's `filter:` (`nearest` or `linear`), else the
+    /// game's default (`config: filter`): true for smooth sampling.
+    fn filter<'v, N: Node<'v>>(&self, cmd: N, what: &str) -> Result<bool, String> {
+        match cmd.get("filter") {
+            None => Ok(self.linear),
+            Some(f) if f.is_null() => Ok(self.linear),
+            Some(f) => match f.as_str() {
+                Some("nearest") => Ok(false),
+                Some("linear") => Ok(true),
+                _ => Err(format!("{what} filter needs nearest or linear, not {}", f.to_json())),
+            },
+        }
     }
 
     /// Select shader `name` for the next shape, with params from `cmd`.
@@ -1208,6 +1243,7 @@ impl<'a> Builder<'a> {
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
         } else if let Some(name) = cmd.get("sprite").and_then(N::as_str) {
+            let linear = self.filter(cmd, "sprite")?;
             let sheet = self.sc(name);
             let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
                 return Err(format!("no sprite assets/{name}.png"));
@@ -1255,7 +1291,7 @@ impl<'a> Builder<'a> {
             if fy {
                 (v0, v1) = (v1, v0);
             }
-            self.quad(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color);
+            self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
         } else {
             return Err(format!("unknown draw command: {}", cmd.to_json()));
         }
@@ -1623,6 +1659,8 @@ pub struct HostedView {
     pub scale: String,
     pub background: Value,
     pub error: Option<String>,
+    /// The game's `config: filter` is `linear`.
+    pub linear: bool,
 }
 
 /// Hosted games by id. Shared, so a frame takes a copy cheaply.
@@ -1912,6 +1950,30 @@ mod tests {
         // quad() emits corners 0 1 2 0 2 3: tl tr br _ _ bl
         let idx = [0, 1, 2, 5];
         (idx.iter().map(|&i| v[i].pos).collect(), idx.iter().map(|&i| v[i].uv).collect())
+    }
+
+    #[test]
+    fn sprite_filter() {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        let tm = |f: Value| json!({"tilemap": [[0]], "sheet": "hero", "tile": 16, "filter": f});
+        b.command(&json!({"sprite": "hero"})).unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "nearest"})).unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "linear"})).unwrap();
+        b.command(&tm(json!("linear"))).unwrap();
+        b.command(&tm(Value::Null)).unwrap();
+        // Nearest is the default; smooth and sharp draws don't share a batch.
+        assert_eq!(b.batches.iter().map(|x| (x.linear, x.verts.len())).collect::<Vec<_>>(), [(false, 12), (true, 12), (false, 6)]);
+        let e = b.command(&json!({"sprite": "hero", "filter": "bilinear"})).unwrap_err();
+        assert!(e.contains("sprite filter needs nearest or linear"), "{e}");
+        assert!(b.command(&tm(json!(1))).unwrap_err().contains("tilemap filter"));
+        // config: filter: linear makes it the default; a command still says nearest.
+        let mut b = Builder::new(&mut t);
+        b.linear = true;
+        b.command(&json!({"sprite": "hero"})).unwrap();
+        b.command(&json!({"sprite": "hero", "filter": "nearest"})).unwrap();
+        b.command(&json!({"rect": [0, 0, 1, 1]})).unwrap();
+        assert_eq!(b.batches.iter().map(|x| x.linear).collect::<Vec<_>>(), [true, false, false], "shapes stay nearest");
     }
 
     #[test]
@@ -2452,6 +2514,7 @@ mod tests {
             scale: "fit".into(),
             background: json!("#000000"),
             error: None,
+            linear: false,
         };
         Hosted::from([("g".to_string(), std::sync::Arc::new(game))])
     }

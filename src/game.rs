@@ -56,6 +56,9 @@ pub struct Config {
     /// moves (once a frame at most) or a mouse button is let go. (`resize`
     /// is accepted too; a resize always wakes a resizable game.)
     pub wake_mouse: bool,
+    /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
+    /// mipmaps) unless a command says `filter: nearest`.
+    pub linear: bool,
 }
 
 impl Config {
@@ -82,6 +85,17 @@ impl Config {
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
+            linear: match v.get("filter") {
+                None | Some(Value::Null) => false,
+                Some(f) => match f.as_str() {
+                    Some("nearest") => false,
+                    Some("linear") => true,
+                    _ => {
+                        eprintln!("config: unknown filter {f} (use nearest or linear)");
+                        false
+                    }
+                },
+            },
         }
     }
 }
@@ -2301,6 +2315,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn config_filter() {
+        let linear = |v: Value| Config::from_json(&v).linear;
+        assert!(!linear(Value::Null), "nearest by default");
+        assert!(!linear(json!({"filter": "nearest"})));
+        assert!(linear(json!({"filter": "linear"})));
+        assert!(!linear(json!({"filter": "bilinear"})), "unknown: nearest, with a message");
+    }
+
     /// Helpers whose results go into the state must give the same bits on
     /// every machine (docs/prelude/det.md): `clojure::math/sin` and friends
     /// differ between the desktop on ARM and the browser, so an online
@@ -2311,7 +2334,7 @@ mod tests {
         let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
         let helpers = [
             "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
-            "quat-slerp", "quat-impl-slerp",
+            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at",
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
         let mut seen = Vec::new();
@@ -2325,7 +2348,7 @@ mod tests {
             for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
                 // A top-level line starts (or ends) a definition.
                 if !line.starts_with(' ') && !line.is_empty() {
-                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ']).next().unwrap_or("").to_string());
+                    current = line.strip_prefix("defn ").map(|r| r.split(['(', ' ', ':']).next().unwrap_or("").to_string());
                     if current.as_deref().is_some_and(|c| helpers.contains(&c) || c.starts_with("ease-")) {
                         seen.push(current.clone().unwrap());
                     } else {
