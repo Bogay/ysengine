@@ -575,6 +575,20 @@ impl Input {
         }
     }
 
+    /// The window lost focus: the OS sends the key and button ups to
+    /// another window, so every held key and mouse button is released now
+    /// and every touch ends, instead of staying held until pressed again.
+    /// Gamepads are left alone: they keep reporting without focus.
+    pub fn release_all(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        self.released.extend(held);
+        for t in self.touches.values_mut() {
+            t.released = true;
+        }
+        self.touch_ids.clear();
+        self.mouse_touch = None;
+    }
+
     pub fn clear_edges(&mut self) {
         self.pressed.clear();
         self.released.clear();
@@ -741,6 +755,35 @@ mod tests {
         assert_eq!(j["mouse"]["released"], true);
         assert_eq!(j["released"]["mouse-left"], true);
         assert!(j["pressed"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn focus_loss_releases_everything() {
+        let mut i = Input::default();
+        let now = Instant::now();
+        i.key("alt".into(), true);
+        i.key("right".into(), true);
+        i.touch(7, "start", 5.0, 6.0, now);
+        i.clear_edges();
+        i.key_press("left".into(), false, false);
+        i.release_all();
+        let j = i.to_json(0.0, 0);
+        assert!(j["keys"].as_object().unwrap().is_empty());
+        for k in ["alt", "right", "left", "mouse-left"] {
+            assert_eq!(j["released"][k], true, "{k}");
+        }
+        assert_eq!(j["pressed"]["left"], true);
+        assert_eq!(j["mouse"]["down"], false);
+        assert_eq!(j["touches"][0]["released"], true);
+        i.clear_edges();
+        let j = i.to_json(0.0, 1);
+        assert!(j["released"].as_object().unwrap().is_empty());
+        assert!(j["touches"].as_array().unwrap().is_empty());
+        // The finger's late "end" (or a new finger) after focus came back.
+        i.touch(7, "end", 5.0, 6.0, now);
+        assert!(i.touches.is_empty());
+        i.touch(8, "start", 1.0, 2.0, now);
+        assert_eq!(i.to_json(0.0, 2)["mouse"]["down"], true);
     }
 
     #[test]
