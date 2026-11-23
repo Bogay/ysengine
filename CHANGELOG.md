@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
+  README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
+  the PATH. It plays the recording headless, as `shot` does, so the frames are exact;
+  `--from`/`--to` pick the span, `--fps` and `--scale` the frame rate and size. No sound yet.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`

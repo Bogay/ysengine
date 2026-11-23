@@ -1,5 +1,5 @@
 //! Command-line behaviour end to end: where a bundled game keeps its saves,
-//! and `shot`'s exit code when the game fails. Both run on ysc.
+//! and `shot`'s exit code when the game fails, and `movie`'s outputs. All run on ysc.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -77,5 +77,54 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
         .output()
         .unwrap();
     assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn movie_writes_frames_a_gif_and_a_video() {
+    let dir = tmp("movie");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let movie = |out: &Path, more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+            .current_dir(root())
+            .args(["movie", "games/tumble", "--input", "games/tumble/demo.jsonl", "--out"])
+            .arg(out)
+            .args(more)
+            .output()
+            .unwrap()
+    };
+    // Half a second from 1 s at 10 fps: 5 frames, the game's size halved.
+    let frames = dir.join("frames");
+    let run = movie(&frames, &["--from", "1", "--to", "1.5", "--fps", "10", "--scale", "0.5"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let mut names: Vec<_> = std::fs::read_dir(&frames).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["frame-00000.png", "frame-00001.png", "frame-00002.png", "frame-00003.png", "frame-00004.png"]);
+    let png = std::fs::read(frames.join("frame-00000.png")).unwrap();
+    assert_eq!(&png[16..24], &[0, 0, 1, 64, 0, 0, 0, 180], "320x180 PNG header");
+
+    // A shorter movie into the same folder leaves no old frames behind.
+    let run = movie(&frames, &["--to", "0.1", "--fps", "10"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_dir(&frames).unwrap().count(), 1);
+
+    let gif = dir.join("a.gif");
+    let run = movie(&gif, &["--to", "0.5"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(std::fs::read(&gif).unwrap().starts_with(b"GIF89a"));
+
+    let png = movie(&dir.join("a.png"), &["--to", "0.5"]);
+    assert!(!png.status.success());
+    assert!(String::from_utf8_lossy(&png.stderr).contains("folder"));
+
+    if Command::new("ffmpeg").arg("-version").output().is_ok() {
+        let mp4 = dir.join("a.mp4");
+        let run = movie(&mp4, &["--to", "0.5"]);
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert!(std::fs::metadata(&mp4).unwrap().len() > 0);
+    } else {
+        eprintln!("skipping the mp4 part: no ffmpeg on the PATH");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
