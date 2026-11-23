@@ -181,7 +181,7 @@ The scene editor's Code tool is built on these; any game can use them.
   `host-profile-take(id)` asks for what it counted since: the next input's
   `host-profile-of(in id)` is a list of `{"name" "file" "line" "calls"
   "total-ms" "self-ms"}`, most self time first (see
-  [docs/performance.md](../performance.md#which-functions-take-the-time-profile)).
+  [docs/performance.md](../performance.md#which-functions-take-the-time---profile)).
 
 Both are off until asked for, and while off they cost only a flag check per
 call. While the debugger is on
