@@ -104,6 +104,8 @@ fn apply_effects(
     for e in fx {
         if e.get("sound").is_some_and(Value::is_string) {
             audio.sound(e);
+        } else if e.get("sound-stop").is_some() {
+            audio.stop(e);
         } else if e.get("music").is_some() {
             audio.music(e);
         } else if audio::is_volume_effect(e) {
@@ -588,9 +590,11 @@ impl App {
 
     fn finish_tick(&mut self, fx: Vec<Value>) {
         let window = self.win.as_ref().map(|w| w.window.as_ref());
-        // A game catching up after rejoining plays no sounds (or rumbles) from the past.
+        // A game catching up after rejoining plays no one-shot sounds (or
+        // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
         let fx: Vec<Value> =
-            if self.quiet { fx.into_iter().filter(|e| e.get("sound").is_none() && e.get("rumble").is_none()).collect() } else { fx };
+            if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
+        self.audio.game_started(self.game.starts);
         // A replay leaves the clipboard alone.
         let clip = if self.replay.is_none() { Some(&mut self.clipboard) } else { None };
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
