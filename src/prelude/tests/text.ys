@@ -7,6 +7,9 @@ text-test-tf =:: {"font": "test-font", "size": 10}
 # 0 and 1 in blocks 48 and 49, run 2 up to block 78, runs 3 and 4 after it.
 engine-fonts =: assoc-in(engine-fonts vector("test-cjk" "blocks") vec(concat(repeat(49 0) repeat(30 2) repeat(6 4))))
 text-test-cjk =:: {"font": "test-cjk", "size": 10}
+# Sums that round differently added word by word than character by character.
+text-test-fit =: "ab a ba ab b aab ba a"
+text-test-fit-opts =:: {"font": "test-font", "size": 9.3}
 
 text-test-results =: check(
   expect("bitmap width, default size 2" text-width("abc") 48)
@@ -28,6 +31,8 @@ text-test-results =: check(
   expect("latin words stay whole next to cjk" text-wrap("一 aaaa 二" 25 text-test-cjk) "一\naaaa\n二")
   expect("a space between cjk pieces counts" text-wrap("一 二" 25 text-test-cjk) "一 二")
   expect("a cjk character after a word may break" text-wrap("aa一" 15 text-test-cjk) "aa\n一")
+  expect("a line wrapped at its own width stays whole" text-wrap(text-test-fit text-width(text-test-fit text-test-fit-opts) text-test-fit-opts) text-test-fit)
+  expect("halfwidth hangul breaks at spaces only" text-wrap("ﾡﾢﾣ ﾤ" 1 {"size" 1}) "ﾡﾢﾣ\nﾤ")
   expect("hangul breaks at spaces only" text-wrap("한국어 문장" 1 {"size" 1}) "한국어\n문장")
   expect("a draw command works as opts" text-width("ab" {"text" "ab" "size" 1 "color" "red"}) 16)
   expect("bitmap line height" text-line-height({"size" 2}) 20)

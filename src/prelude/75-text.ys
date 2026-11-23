@@ -93,7 +93,8 @@ defn text-height:
 # Chinese and Japanese text has no spaces, so a line may also break between
 # two characters when either is CJK (text-impl-cjk?): radicals, CJK
 # punctuation, kana, bopomofo, Han (with extensions and compatibility forms),
-# vertical forms and fullwidth forms. Hangul isn't in the list, since Korean
+# vertical forms, fullwidth forms and halfwidth katakana. Hangul (halfwidth
+# too) isn't in the list, since Korean
 # breaks at spaces.
 
 # Characters that don't start a line (closing punctuation, small kana) and
@@ -116,6 +117,8 @@ defn text-impl-cjk?(n):
     (n < 65072): false
     (n <= 65103): true
     (n < 65280): false
+    (n <= 65439): true
+    (n < 65504): false
     (n <= 65519): true
     else: (n >= 131072) && (n <= 262143)
 
@@ -135,25 +138,25 @@ defn text-impl-pieces(word):
 defn text-impl-units(ws):
   mapcat: \(map-indexed(fn([i p] vector(if(zero?(i) " " "") p)) text-impl-pieces(_1))) ws
 
-# acc is [lines width-of-last-line]. Widths add up piece by piece (the
-# engine doesn't kern), so each step measures only the new piece. wf is the
-# width of one line of text, sw the width of a space.
-defn text-impl-wrap-step(max-w wf sw acc u):
-  lines w =: acc
+# acc is [lines sum-of-last-line]. Each step adds only the new piece: ef
+# folds a string's advances onto a running sum, in the same order
+# text-width adds a whole line, so a line wrapped at its own text-width
+# still fits; px turns a sum into pixels.
+defn text-impl-wrap-step(max-w ef px acc u):
+  lines e =: acc
   sep p =: u
-  pw =: wf(p)
-  joined-w =: w + if(empty?(sep) 0 sw) + pw
-  if (joined-w <= max-w):
-    then: vector(conj(pop(lines) str(peek(lines) sep p)) joined-w)
-    else: vector(conj(lines p) pw)
+  joined =: ef(ef(e sep) p)
+  if (px(joined) <= max-w):
+    then: vector(conj(pop(lines) str(peek(lines) sep p)) joined)
+    else: vector(conj(lines p) ef(0 p))
 
-defn text-impl-wrap-line(line max-w wf sw):
+defn text-impl-wrap-line(line max-w ef px):
   units =: text-impl-units(words(line))
   if empty?(units):
     then: vector("")
     else:
       p =: second(first(units))
-      first: reduce(partial(text-impl-wrap-step max-w wf sw) vector(vector(p) wf(p)) rest(units))
+      first: reduce(partial(text-impl-wrap-step max-w ef px) vector(vector(p) ef(0 p)) rest(units))
 
 # Break text into lines no wider than max-w pixels, at spaces, and between
 # characters of Chinese and Japanese text. Existing line breaks stay; a
@@ -164,7 +167,7 @@ defn text-wrap:
   (text max-w opts):
     m =: text-impl-font(opts)
     size =: text-impl-size(opts m)
-    wf =: \(text-impl-line-width(_1 size m))
-    sw =: wf(" ")
+    ef =: if(m fn([e s] reduce(fn([w c] (w + text-impl-adv(m c))) e s)) fn([e s] (e + count(s))))
+    px =: if(m \(size * _1) \(size * 8 * _1))
     join "\n":
-      mapcat: \(text-impl-wrap-line(_1 max-w wf sw)) text-impl-split-lines(text)
+      mapcat: \(text-impl-wrap-line(_1 max-w ef px)) text-impl-split-lines(text)
