@@ -236,7 +236,28 @@ st-moved =: assoc(st-r1.0 "physics" {"bodies" {"crate" {"x" 50 "y" 60 "rot" 0}}}
 
 sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
 
+# Parallax and image layers.
+px-file =::
+  name: px
+  size: [100, 50]
+  layers:
+  - {image: sky, parallax: 0.2, repeat: x, y: 5, offset: [3, 0]}
+  - {image: sun, name: the-sun, x: 10, y: 4, parallax: 0}
+  - {tilemap: far, parallax: [0.5, 1], tile: 8, rows: ['ab']}
+  - {image: hidden-one, hidden: true}
+  entities:
+  - {id: cloud, pos: [10, 10], look: {circle: 4, parallax: 0.3}}
+px-draw =: scene-draw(engine-split(scene-spawn({} px-file)).0)
+px-unspawned =: mapv(\(get(_ "draw")) scene-impl-drawn-layers(scene-impl-build("px" px-file {} {} {})))
+
 =>: check(
+  expect("image layers draw in file order, hidden left out" mapv(\(get(_ "id")) px-draw) ["sky" "the-sun" "far" "cloud"])
+  expect("a repeating image covers the scene's size" select-keys(first(px-draw) ["sprite" "x" "y" "w" "repeat" "offset" "parallax"]) {"sprite" "sky" "x" 0 "y" 5 "w" 100 "repeat" "x" "offset" [3 0] "parallax" 0.2})
+  expect("its endless says how" get(first(px-draw) "endless") {"axes" [true false] "at" [0 5] "offset" [3 0]})
+  expect("a plain image layer" second(px-draw) {"sprite" "sun" "x" 10 "y" 4 "parallax" 0 "id" "the-sun"})
+  expect("a tilemap layer's parallax" get(nth(px-draw 2) "parallax") [0.5 1])
+  expect("a look's parallax" get(nth(px-draw 3) "parallax") 0.3)
+  expect("layers of a file not spawned yet" count(px-unspawned) 4)
   expect("no format is 1" sf-fmt({"entities" []}) nil)
   expect("format 1" sf-fmt({"format" 1}) nil)
   expect("empty file" sf-fmt(nil) nil)

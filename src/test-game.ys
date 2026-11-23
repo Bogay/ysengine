@@ -27,7 +27,7 @@ defn test-input(opts):
     pressed:: pressed
     released:: test-key-set(get(o "released"))
     repeated:: test-key-set(get(o "repeated"))
-    mouse:: merge({"x" 0 "y" 0 "down" false "pressed" false "released" false "wheel" 0 "wheel-x" 0 "clicks" 0} get(o "mouse"))
+    mouse:: merge({"x" 0 "y" 0 "down" false "pressed" false "released" false "wheel" 0 "wheel-x" 0 "clicks" 0 "dx" 0 "dy" 0 "locked" false} get(o "mouse"))
     text:: get(o "text" "")
     pads:: get(o "pads" [])
     touches:: mapv(fn([t] merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} t)) get(o "touches" []))

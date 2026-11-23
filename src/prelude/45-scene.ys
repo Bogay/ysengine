@@ -105,7 +105,7 @@ defn scene-find(s tag):
 # (scene-posed).
 defn scene-draw(s):
   files =: scene-impl-files(s)
-  layers =: remove(\(get(_ "hidden")) mapcat(scene-tilemaps files))
+  layers =: remove(\(get(_ "hidden")) mapcat(scene-impl-drawn-layers files))
   under =: map(\(get(_ "draw")) remove(scene-impl-layer-z layers))
   zlayers =: map-indexed(\(vector(get(_2 "z") 0 _1 _2)) filter(scene-impl-layer-z layers))
   ents =: map-indexed(\(vector(scene-impl-z(_2) 1 _1 _2)) scene-impl-draw-order(s files))
@@ -207,7 +207,7 @@ defn scene-impl-raw(src name):
 defn scene-impl-build(name raw prefabs anims tilesets):
   ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
-  layers =: vec(map(partial(scene-impl-layer name tilesets) get(raw "layers" [])))
+  layers =: vec(map(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" [])))
   merge: raw hash-map("name" name "source" raw "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
 
 # The file, after checking every clip its looks name.
@@ -284,12 +284,55 @@ defn scene-impl-prefab(name prefabs pf e):
 defn scene-impl-joint(name i j):
   assoc: j "id" get(j "id" str(name "/joint/" i))
 
-defn scene-impl-layer(name tilesets layer):
-  if contains?(layer "tilemap"): scene-impl-tilemap-layer(name tilesets layer) layer
+defn scene-impl-layer(name tilesets size layer):
+  cond:
+    contains?(layer "tilemap"): scene-impl-tilemap-layer(name tilesets layer)
+    contains?(layer "image"): assoc(layer "draw" scene-impl-image-draw(layer size))
+    else: layer
 
 defn scene-impl-tilemap(tilesets layer):
   when contains?(layer "tilemap"):
     if contains?(layer "draw"): layer scene-impl-tilemap-layer(nil tilesets layer)
+
+# The layers scene-draw draws, in file order: tilemap layers and image
+# layers (built when the file was spawned; a file that wasn't gets them
+# built here).
+defn scene-impl-drawn-layers(file):
+  ts =: get(file "tilesets" {})
+  size =: get(file "size")
+  keep _ get(file "layers" []):
+    fn(layer):
+      cond:
+        contains?(layer "draw"): layer
+        contains?(layer "tilemap"): scene-impl-tilemap(ts layer)
+        contains?(layer "image"): assoc(layer "draw" scene-impl-image-draw(layer size))
+        else: nil
+
+# An image layer, {image: sky, parallax: 0.2, repeat: x}, as a sprite
+# command: at its x y (default 0 0), its w h or the image's size, with
+# its region, color, offset, filter and flips. A layer that repeats along an axis
+# is endless along it: the command's "endless" lets scene-camera-view
+# stretch it across the view; until then it covers the scene's size (or
+# is one image without one). Its id is its "name", else the image's name.
+defn scene-impl-image-draw(layer size):
+  img =: get(layer "image")
+  r =: get(layer "repeat")
+  axes =: vector(boolean(((r == true) || (r == "x"))) boolean(((r == true) || (r == "y"))))
+  at =: vector(get(layer "x" 0) get(layer "y" 0))
+  off =: get(layer "offset" [0 0])
+  base =: merge(select-keys(layer ["x" "y" "w" "h" "region" "color" "flip-x" "flip-y" "repeat" "offset" "filter"]) hash-map("sprite" img "id" get(layer "name" img)))
+  base =: if(contains?(layer "parallax") assoc(base "parallax" get(layer "parallax")) base)
+  if (nth(axes 0) || nth(axes 1)):
+    then:
+      e =: hash-map("axes" axes "at" at "offset" off)
+      fx =: nth(axes 0) && sequential?(size)
+      fy =: nth(axes 1) && sequential?(size)
+      sx =: if(fx hash-map("x" 0 "w" nth(size 0)) hash-map())
+      sy =: if(fy hash-map("y" 0 "h" nth(size 1)) hash-map())
+      u =: if(fx (off.0 - at.0) off.0)
+      v =: if(fy (off.1 - at.1) off.1)
+      merge: base sx sy hash-map("offset" vector(u v) "endless" e)
+    else: base
 
 defn scene-impl-cells(legend row):
   cells =: if(string?(row) map(str row) row)
@@ -304,7 +347,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     else:
       size =: get(layer "size" get(layer "tile"))
       opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter"])
-      cmd =: assoc(tilemap-view(grid opts) "id" get(layer "tilemap"))
+      cmd =: scene-impl-parallax-of(layer assoc(tilemap-view(grid opts) "id" get(layer "tilemap")))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
 # A layer with a tileset: terrain cells drawn as the tiles terrain-resolve
@@ -322,8 +365,13 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
+
+# cmd with the layer's or look's "parallax", when it has one.
+defn scene-impl-parallax-of(m cmd):
+  p =: get(m "parallax")
+  if some?(p): assoc(cmd "parallax" p) cmd
 
 defn scene-impl-tileset(name tilesets layer):
   tname =: get(layer "tileset")
@@ -396,7 +444,7 @@ defn scene-impl-looks(e):
 defn scene-impl-look-draws(s clips e):
   p =: scene-impl-posed(s clips e)
   looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
-  map: \(scene-impl-cmd(_ get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id"))) looks
+  map: \(scene-impl-parallax-of(_ scene-impl-cmd(_ get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))) looks
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
 

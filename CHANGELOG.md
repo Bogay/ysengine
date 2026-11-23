@@ -15,6 +15,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   text drawn 9 times. `text-width` is unchanged. `ui-label` takes `"outline"` and
   `"shadow"`, and the UI theme's `label-shadow` shadows every label. `games/typeset`'s
   title shows both.
+- **Parallax and image layers:** tilemap layers and looks in scene files take
+  `parallax: p` (or `[px py]`), and `layers:` may hold image layers,
+  `{image: sky, parallax: 0.2, repeat: x}`. `scene-camera-view` scrolls each at its own
+  speed, measured from where the camera started (so the editor shows them where the file
+  puts them), and draws repeating image layers across the whole view. `limits: tilemap`
+  leaves parallax layers out. `games/skyline` now uses a scene with a camera.
+- **Pointer lock and mouse motion:** `input.mouse` gains `dx`/`dy` (motion since the last
+  update, in canvas pixels) and `locked`. `{"cursor" "lock"}` hides the pointer and holds it in
+  the window, so the motion keeps coming at the edge (mouse look); any other cursor lets it go.
+  In the browser it takes hold after a click, and Escape lets it go. Prelude: `mouse-delta`,
+  `mouse-locked?`. `games/cubes` turns the camera with the mouse after a right click. Recordings
+  from before replay as before (`dx`/`dy` 0).
 - **Gamepad rumble, window icon and cursors:** the `rumble` effect
   (`{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}`, or `input-rumble`) shakes a pad, with
   gilrs force feedback on the desktop and `vibrationActuator` in the browser. `icon: name` in

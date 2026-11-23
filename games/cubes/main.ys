@@ -5,11 +5,15 @@
 #   arrows / WASD   walk (relative to the camera)
 #   Q / E           turn the camera
 #   click           zap a gem under the mouse (ray picking)
+#   right click     mouse look: the pointer locks and turns the camera, and a
+#                   click zaps the gem under the crosshair; right click again
+#                   (or Escape in a browser) lets it go
 # Uses the engine's camera3d / light3d / mesh commands and 68-3d.ys.
 
 W =: 640
 H =: 360
 SPEED =: 4
+LOOK-SPEED =: 0.006   # radians of turn per canvas pixel of mouse motion
 YARD =: 7
 GEMS =: 8
 
@@ -60,26 +64,33 @@ defn walk(s in):
   lim =: YARD - 0.4
   =>: vector(clamp(pushed.0 (0 - lim) lim) 0.5 clamp(pushed.2 (0 - lim) lim))
 
-defn collect(s keep):
+# Keep the gems in keep; each one gone scores and a new one appears. Returns
+# the state with the effects in more, and a sound when a gem went.
+defn collect(s keep more):
   got =: count(s.gems) - count(keep)
   s2 =: assoc(s "gems" vec(keep) "score" (s.score + got) "flash" 0.3)
-  =>: if((got > 0) fx(nth(iterate(add-gem s2) got) hash-map("sound" "pick")) s)
+  =>: if((got > 0) apply(fx nth(iterate(add-gem s2) got) hash-map("sound" "pick") more) apply(fx s more))
 
-# The gem a click lands on: the nearest one the mouse ray hits.
+# The gem a click lands on: the nearest one the mouse ray hits (the
+# crosshair's, in the middle, during mouse look).
 defn clicked-gem(s in):
-  ray =: cam3-ray(s.cam in.mouse.x in.mouse.y W H)
+  looking =: mouse-locked?(in)
+  ray =: cam3-ray(s.cam if(looking (W / 2) in.mouse.x) if(looking (H / 2) in.mouse.y) W H)
   hits =: for([g s.gems :let [t ray3-sphere(ray g 0.5)] :when t] vector(t g))
   =>: when((in.mouse.pressed && seq(hits)) second(first(sort-by(first hits))))
 
 defn update(s in):
-  yaw =: s.yaw + (axis(in "e" "e" "q" "q") * 2 * in.dt)
+  look =: if(mouse-locked?(in) (mouse-delta(in).0 * LOOK-SPEED) 0)
+  yaw =: (s.yaw + (axis(in "e" "e" "q" "q") * 2 * in.dt)) - look
   pos =: walk(s in)
   goal =: cam3-pos(cam3-orbit(pos yaw 0.6 9))
   cam =: cam3-follow(s.cam pos v3-sub(goal pos) 6 in.dt)
   s2 =: assoc(s "yaw" yaw "pos" pos "cam" cam "t" (s.t + in.dt) "flash" max(0 (s.flash - in.dt)))
   zap =: clicked-gem(s2 in)
   keep =: remove(fn([g] (sphere3-hit?(pos 0.45 g 0.35) || (g == zap))) s.gems)
-  =>: collect(s2 keep)
+  # Right click locks the pointer for mouse look, or lets it go.
+  more =: if(get-in(in ["pressed" "mouse-right"]) [input-cursor(if(mouse-locked?(in) "default" "lock"))] [])
+  =>: collect(assoc(s2 "look" mouse-locked?(in)) keep more)
 
 defn gem-view(s g):
   bob =: 0.15 * clojure::math/sin((s.t * 3) + g.0)
@@ -116,11 +127,16 @@ defn hud-view(s)::
   y: 14
   size: 2.5
   color:: if((s.flash > 0) "#5ef0c8" "#ffffff")
-- text: 'arrows/WASD walk   Q/E turn   click a gem to zap it'
+- text: 'arrows/WASD walk   Q/E turn   click a gem to zap it   right click: mouse look'
   x: 16
   y: 340
   size: 1
   color: '#a8b4d0'
 
+# The crosshair during mouse look.
+defn crosshair-view(s):
+  ring =: hash-map("circle" vector((W / 2) (H / 2) 6) "fill" false "line" 2 "color" "#ffffffc0")
+  =>: if(get(s "look") vector(ring) vector())
+
 defn view(s):
-  vec: concat(vector(sky-view(s) s.cam) world-view(s) scene-draw(s) map(partial(gem-view s) s.gems) label-view(s) hud-view(s))
+  vec: concat(vector(sky-view(s) s.cam) world-view(s) scene-draw(s) map(partial(gem-view s) s.gems) label-view(s) hud-view(s) crosshair-view(s))
