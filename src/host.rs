@@ -1187,7 +1187,7 @@ fn gather(old: Value, new: Value) -> Value {
                 m.insert(k.into(), json!(true));
             }
         }
-        for k in ["wheel", "wheel-x"] {
+        for k in ["wheel", "wheel-x", "dx", "dy"] {
             let a = om.get(k).and_then(Value::as_f64).unwrap_or(0.0);
             if a != 0.0 {
                 let b = m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -1250,6 +1250,14 @@ fn routed(input: &Value, place: Option<&Placement>) -> Value {
                 mouse[k] = v.clone();
             }
         }
+        // The motion in its own canvas pixels (a hosted game can't lock the pointer).
+        let d = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let (dx, dy) = (d("dx"), d("dy"));
+        if dx != 0.0 || dy != 0.0 {
+            let [px, py] = p.to_game([at[0] - dx, at[1] - dy]);
+            mouse["dx"] = json!(gx - px);
+            mouse["dy"] = json!(gy - py);
+        }
     } else {
         // Mouse buttons are keys too ("mouse-left"); outside, they are up.
         for k in ["keys", "pressed", "released", "repeated"] {
@@ -1303,7 +1311,7 @@ fn without_edges(input: &Value) -> Value {
                 m.insert(k.into(), json!(false));
             }
         }
-        for k in ["wheel", "wheel-x", "clicks"] {
+        for k in ["wheel", "wheel-x", "clicks", "dx", "dy"] {
             if m.contains_key(k) {
                 m.insert(k.into(), json!(0));
             }
@@ -1358,6 +1366,21 @@ mod tests {
         assert_eq!(later["mouse"]["down"], true);
         assert!(!has_edge(&later));
         assert!(has_edge(&routed(&input, Some(&place()))));
+    }
+
+    #[test]
+    fn routing_mouse_motion() {
+        // 200x100 shows the 400x200 canvas at half size, so motion doubles.
+        let input = json!({"mouse": {"x": 150, "y": 75, "dx": 20, "dy": -5}});
+        let r = routed(&input, Some(&place()));
+        assert_eq!((r["mouse"]["dx"].as_f64(), r["mouse"]["dy"].as_f64()), (Some(40.0), Some(-10.0)));
+        // Only once per step, and summed while the hosted game was busy.
+        assert_eq!(without_edges(&r)["mouse"]["dx"], 0);
+        let g = gather(json!({"mouse": {"dx": 3, "dy": 1}}), json!({"mouse": {"dx": 4}}));
+        assert_eq!((g["mouse"]["dx"].as_f64(), g["mouse"]["dy"].as_f64()), (Some(7.0), Some(1.0)));
+        // Outside its canvas it sees no motion.
+        let outside = json!({"mouse": {"x": 20, "y": 75, "dx": 20, "dy": -5}});
+        assert!(routed(&outside, Some(&place()))["mouse"].get("dx").is_none());
     }
 
     #[test]

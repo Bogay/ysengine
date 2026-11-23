@@ -54,6 +54,9 @@ pub struct YscKeyCache {
     wheel: YscValue,
     wheel_x: YscValue,
     clicks: YscValue,
+    dx: YscValue,
+    dy: YscValue,
+    locked: YscValue,
     id: YscValue,
     name: YscValue,
     buttons: YscValue,
@@ -91,6 +94,9 @@ impl Default for YscKeyCache {
             wheel: YscValue::str("wheel"),
             wheel_x: YscValue::str("wheel-x"),
             clicks: YscValue::str("clicks"),
+            dx: YscValue::str("dx"),
+            dy: YscValue::str("dy"),
+            locked: YscValue::str("locked"),
             id: YscValue::str("id"),
             name: YscValue::str("name"),
             buttons: YscValue::str("buttons"),
@@ -305,6 +311,15 @@ pub struct Input {
     /// Keys the OS auto-repeated (held down) since the last update.
     pub repeated: BTreeSet<String>,
     pub mouse: (f32, f32),
+    /// How far the mouse moved since the last update, in canvas pixels
+    /// (input.mouse.dx / dy). While locked it is the raw motion; x and y stay.
+    pub delta: (f32, f32),
+    /// The pointer is locked (a `{"cursor" "lock"}` effect took hold).
+    pub locked: bool,
+    /// The last mouse position is where the pointer really is: false at
+    /// first, after locking or unlocking, and once it left the window, so
+    /// the next move doesn't count the jump as motion.
+    mouse_known: bool,
     /// Wheel movement since the last update, in lines; +y is down, +x right.
     pub wheel: (f32, f32),
     /// Text typed since the last update.
@@ -359,6 +374,9 @@ impl Input {
                 "wheel": self.wheel.1,
                 "wheel-x": self.wheel.0,
                 "clicks": self.clicks,
+                "dx": self.delta.0,
+                "dy": self.delta.1,
+                "locked": self.locked,
             },
             "text": self.text,
             "pads": self.pads.iter().map(|(id, p)| p.to_json(*id)).collect::<Vec<_>>(),
@@ -428,6 +446,9 @@ impl Input {
             (keys.wheel.clone(), YscValue::Float(f64::from(self.wheel.1))),
             (keys.wheel_x.clone(), YscValue::Float(f64::from(self.wheel.0))),
             (keys.clicks.clone(), YscValue::Int(i64::from(self.clicks))),
+            (keys.dx.clone(), YscValue::Float(f64::from(self.delta.0))),
+            (keys.dy.clone(), YscValue::Float(f64::from(self.delta.1))),
+            (keys.locked.clone(), YscValue::Bool(self.locked)),
         ]));
         let text_val = if self.text.is_empty() {
             keys.empty_str.clone()
@@ -499,10 +520,42 @@ impl Input {
         self.has_edge() || mouse_move && (self.moved || self.released.iter().any(|k| k.starts_with("mouse-")))
     }
 
-    /// The mouse moved to (x, y), in canvas coordinates.
+    /// The mouse moved to (x, y), in canvas coordinates. While the pointer
+    /// is locked the position stays (the motion comes from [`move_locked`](Self::move_locked)).
     pub fn move_mouse(&mut self, x: f32, y: f32) {
+        if self.locked {
+            return;
+        }
         if (x, y) != self.mouse {
+            if self.mouse_known {
+                self.delta.0 += x - self.mouse.0;
+                self.delta.1 += y - self.mouse.1;
+            }
             self.mouse = (x, y);
+            self.moved = true;
+        }
+        self.mouse_known = true;
+    }
+
+    /// The pointer left the window: where it comes back is not motion.
+    pub fn mouse_left(&mut self) {
+        self.mouse_known = false;
+    }
+
+    /// The pointer was locked or let go.
+    pub fn set_locked(&mut self, on: bool) {
+        if on != self.locked {
+            self.locked = on;
+            self.mouse_known = false;
+            self.moved = true;
+        }
+    }
+
+    /// The locked pointer moved by (dx, dy) canvas pixels.
+    pub fn move_locked(&mut self, dx: f32, dy: f32) {
+        if self.locked && (dx, dy) != (0.0, 0.0) {
+            self.delta.0 += dx;
+            self.delta.1 += dy;
             self.moved = true;
         }
     }
@@ -594,6 +647,7 @@ impl Input {
         self.released.clear();
         self.repeated.clear();
         self.wheel = (0.0, 0.0);
+        self.delta = (0.0, 0.0);
         self.text.clear();
         self.resized = false;
         self.moved = false;
@@ -737,6 +791,36 @@ pub fn key_name(code: KeyCode) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_motion_and_lock() {
+        let mut i = Input::default();
+        // The first position is where the pointer is, not motion.
+        i.move_mouse(100.0, 50.0);
+        assert_eq!(i.to_json(0.0, 0)["mouse"]["dx"], 0.0);
+        i.move_mouse(103.0, 46.0);
+        i.move_mouse(105.0, 46.0);
+        let m = &i.to_json(0.0, 0)["mouse"];
+        assert_eq!((m["dx"].as_f64(), m["dy"].as_f64(), m["locked"].as_bool()), (Some(5.0), Some(-4.0), Some(false)));
+        i.clear_edges();
+        assert_eq!(i.to_json(0.0, 0)["mouse"]["dx"], 0.0);
+        // Locked: the position stays and the raw motion counts.
+        i.set_locked(true);
+        i.move_mouse(300.0, 300.0);
+        i.move_locked(7.0, 2.0);
+        let m = &i.to_json(0.0, 0)["mouse"];
+        assert_eq!((m["x"].as_f64(), m["dx"].as_f64(), m["dy"].as_f64(), m["locked"].as_bool()), (Some(105.0), Some(7.0), Some(2.0), Some(true)));
+        // Let go: the jump to wherever the pointer is now is not motion.
+        i.clear_edges();
+        i.set_locked(false);
+        i.move_mouse(10.0, 10.0);
+        i.move_locked(50.0, 50.0);
+        assert_eq!(i.to_json(0.0, 0)["mouse"]["dx"], 0.0);
+        // Nor is coming back into the window somewhere else.
+        i.mouse_left();
+        i.move_mouse(400.0, 10.0);
+        assert_eq!(i.to_json(0.0, 0)["mouse"]["dx"], 0.0);
+    }
 
     #[test]
     fn mouse_buttons_are_keys() {

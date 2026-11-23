@@ -1,8 +1,10 @@
 //! The mouse cursor (`cursor` effect) and the window icon (`config: icon`).
 //!
-//! Both are output only: nothing a game sees changes, so replays are
-//! unaffected. A cursor is a system shape, `none` (hidden over the window) or
-//! an `assets/` PNG with a hot spot; the window icon is an `assets/` PNG.
+//! A cursor is a system shape, `none` (hidden over the window), an
+//! `assets/` PNG with a hot spot, or `lock`: hidden and held in the window,
+//! with the game reading the motion as input.mouse.dx / dy. The window icon
+//! is an `assets/` PNG. Only `lock` changes what the game sees (whether it
+//! took hold is input.mouse.locked, recorded like the rest of the input).
 //! winit makes image cursors only with the event loop at hand, so
 //! [`Cursors::set`] notes an image it has not made yet and [`Cursors::flush`]
 //! makes it when the loop next comes round.
@@ -11,7 +13,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{CursorIcon, CustomCursor, Icon, Window};
+use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Icon, Window};
 
 /// The system cursor shapes, for messages.
 pub const SHAPES: &str = "default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed";
@@ -25,13 +27,16 @@ pub enum Cursor {
     /// `{"image" name "hot" [x y]}`: assets/<name>.png, its hot spot `hot`
     /// pixels from its top left.
     Image { name: String, hot: (u16, u16) },
+    /// `lock`: hidden, and held so it can't leave the window.
+    Lock,
 }
 
 /// Read a `cursor` effect's value.
 pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
-    let bad = || format!("unknown cursor {v} (use none, {SHAPES}, or {{\"image\" name \"hot\" [x y]}})");
+    let bad = || format!("unknown cursor {v} (use none, lock, {SHAPES}, or {{\"image\" name \"hot\" [x y]}})");
     match v {
         Value::String(s) if s == "none" => Ok(Cursor::Hidden),
+        Value::String(s) if s == "lock" => Ok(Cursor::Lock),
         Value::String(s) => crate::input::cursor_icon(s).map(Cursor::Shape).ok_or_else(bad),
         Value::Object(m) => {
             let name = m.get("image").and_then(Value::as_str).filter(|n| !n.is_empty()).ok_or_else(bad)?;
@@ -74,17 +79,71 @@ pub struct Cursors {
     made: HashMap<(String, u16, u16), Option<CustomCursor>>,
     /// An image cursor asked for and not made yet.
     pending: Option<(String, u16, u16)>,
+    /// The game asked for `lock` (and nothing since).
+    want_lock: bool,
+    /// The pointer is held now (not while the window is in the background).
+    grabbed: bool,
+    /// Holding the pointer failed once already (said so).
+    grab_failed: bool,
 }
 
 impl Cursors {
     pub fn new(assets: PathBuf) -> Cursors {
-        Cursors { assets, made: HashMap::new(), pending: None }
+        Cursors { assets, made: HashMap::new(), pending: None, want_lock: false, grabbed: false, grab_failed: false }
+    }
+
+    /// Whether the pointer is locked now (input.mouse.locked).
+    pub fn locked(&self) -> bool {
+        self.grabbed
+    }
+
+    /// Hold the pointer in the window: locked where the platform can
+    /// (Wayland, macOS, Windows), else confined to the window (X11).
+    fn grab(&mut self, w: &Window) {
+        let r = w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined));
+        self.grabbed = r.is_ok();
+        if let Err(e) = r
+            && !self.grab_failed {
+            self.grab_failed = true;
+            eprintln!("cursor lock: {e}");
+        }
+    }
+
+    fn release(&mut self, w: &Window) {
+        if self.grabbed {
+            let _ = w.set_cursor_grab(CursorGrabMode::None);
+        }
+        self.grabbed = false;
+    }
+
+    /// The window gained or lost focus: a locked pointer is let go while
+    /// another window has the focus, and held again when it comes back.
+    pub fn focus(&mut self, w: &Window, focused: bool) {
+        if !self.want_lock {
+            return;
+        }
+        if focused {
+            self.grab(w);
+        } else {
+            self.release(w);
+        }
     }
 
     /// Show the cursor `c` asks for (an image not made yet, at the next [`flush`](Self::flush)).
     pub fn set(&mut self, w: &Window, c: Cursor) {
         self.pending = None;
+        if c != Cursor::Lock && self.want_lock {
+            self.want_lock = false;
+            self.release(w);
+        }
         match c {
+            Cursor::Lock => {
+                self.want_lock = true;
+                w.set_cursor_visible(false);
+                if w.has_focus() {
+                    self.grab(w);
+                }
+            }
             Cursor::Shape(icon) => {
                 w.set_cursor(icon);
                 w.set_cursor_visible(true);
@@ -144,6 +203,7 @@ mod tests {
     fn cursor_effects() {
         assert_eq!(parse_cursor(&json!("pointer")), Ok(Cursor::Shape(CursorIcon::Pointer)));
         assert_eq!(parse_cursor(&json!("none")), Ok(Cursor::Hidden));
+        assert_eq!(parse_cursor(&json!("lock")), Ok(Cursor::Lock));
         assert_eq!(parse_cursor(&json!({"image": "hand", "hot": [4, 2]})), Ok(Cursor::Image { name: "hand".into(), hot: (4, 2) }));
         assert_eq!(parse_cursor(&json!({"image": "hand"})), Ok(Cursor::Image { name: "hand".into(), hot: (0, 0) }));
         for bad in [json!("hand"), json!(3), json!({"image": ""}), json!({"image": "hand", "hot": [-1, 0]}), json!({"image": "hand", "hot": 4})] {
