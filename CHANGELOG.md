@@ -15,6 +15,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   across its box and scroll it. Atlas regions may carry a `slice`. The ui theme gains
   `panel-sprite` and `button-sprite`. Desktop, WebGPU/WebGL2 and Canvas 2D draw the same
   pieces. New sample `games/skyline`.
+- **Sound voices, loops and fades:** a `sound` with an `"id"` (or `"loop" true`) is a voice
+  that keeps playing: the same id again changes its volume, pitch and pan live, and
+  `{"sound-stop" "car" "fade" 0.3}` (`stop-sound`) stops it; a restart stops them all.
+  `"fade"` fades a voice in, and on `music` crossfades from the old track
+  (`play-music("boss" 1 1.5)`, `stop-music(2)`). `play-sound(["step1" "step2"])` plays one
+  of several, picked by `fx` with the state's seed so replays match, and
+  `play-sound-at(s name pos)` pans and fades a sound by the scene camera. Desktop and browser.
 - **Geometry helpers:** a new `geom` prelude module for lines and polygons: where two
   segments cross, the nearest point on a segment, rays against segments, rects, circles
   and polygons (lasers, line of sight), point in any polygon, area, centroid, bounds,
@@ -47,6 +54,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the language (a setting like the volume), `locales` and `locale-name` make a language menu,
   and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
   in bundles and the browser. `games/polyglot` shows it in five languages.
+- **Concave polygons and thick polylines:** `poly` fills any simple polygon (stars, L shapes,
+  arrows), not only convex ones, and `pick` follows its shape instead of its convex hull. The
+  new `polyline: [[x y] ...]` draws a thick line through many points with `width`,
+  `joint: miter|round|bevel`, `cap: butt|square|round`, `closed` and `colors` per point, on
+  desktop, WebGPU/WebGL2 and Canvas 2D; scene looks take it too. A `poly` with an outline
+  width (`line: 3`) no longer fails as a bad `line` command. `games/lines` shows them.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`

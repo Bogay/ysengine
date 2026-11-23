@@ -1,22 +1,47 @@
-# ---- sound: sound and music effects (docs/prelude/sound.md) ----
+# ---- sound: sound, voice and music effects (docs/prelude/sound.md) ----
 #
 # The engine plays assets/<name>.wav, .ogg or .mp3. These build the effects;
 # return them with fx like any other:   fx(s play-sound("hit") play-music("theme"))
 
-# Play a sound once. Options come as key-value pairs: "volume" (1 is as
-# recorded), "pitch" (2 is an octave up and twice as fast), "pan" (-1 left .. 1 right).
+defn sound-impl-name(name):
+  if sequential?(name):
+    then: hash-map("sound" first(name) "pick" vec(name))
+    else: hash-map("sound" name)
+
+# Play a sound. Options come as key-value pairs: "volume" (1 is as
+# recorded), "pitch" (2 is an octave up and twice as fast), "pan" (-1 left
+# .. 1 right). "id" makes it a voice that the same id again changes live
+# and stop-sound stops; "loop" true loops it (its id is its name unless it
+# has one); "fade" fades a voice in, or ramps a live change, over seconds.
+# A list of names plays one of them, picked by fx with the state's seed.
 #   play-sound("hit")   play-sound("hit" "volume" 0.5 "pan" -0.3)
+#   play-sound("engine" "id" "car" "loop" true "pitch" 1.2)
+#   play-sound(["step1" "step2" "step3"])
 defn play-sound(name & opts):
-  merge: apply(hash-map opts) hash-map("sound" name)
+  merge: apply(hash-map opts) sound-impl-name(name)
+
+# Stop a voice (its id, or the name of a loop without one), fading out over
+# fade seconds. With no id it stops every voice.
+#   stop-sound("car" 0.3)   stop-sound()
+defn stop-sound(id=nil fade=0):
+  if (fade > 0):
+    then: hash-map("sound-stop" id "fade" fade)
+    else: hash-map("sound-stop" id)
 
 # Loop a music track. Returning it again with the same track only changes the
-# volume, so it is safe to return every update.
-defn play-music(name volume=1):
-  =>: hash-map("music" name "volume" volume)
+# volume, so it is safe to return every update. A fade (seconds) crossfades
+# from the track playing now, or ramps the volume of the same track.
+#   play-music("theme")   play-music("boss" 0.8 1.5)
+defn play-music(name volume=1 fade=0):
+  if (fade > 0):
+    then: hash-map("music" name "volume" volume "fade" fade)
+    else: hash-map("music" name "volume" volume)
 
-# Stop the music.
-defn stop-music():
-  =>: hash-map("music" nil)
+# Stop the music, fading out over fade seconds.
+defn stop-music(fade=0):
+  if (fade > 0):
+    then: hash-map("music" nil "fade" fade)
+    else: hash-map("music" nil)
 
 # Set the player's volume levels, each from 0 to 1: "master" scales
 # everything, "music" the music and "sound" every sound. They apply to every
@@ -39,3 +64,26 @@ defn sound-falloff(dist range):
 #   p s =: roll-pitch(s 0.1)
 defn roll-pitch(state spread):
   roll-range: state (1 - spread) (1 + spread)
+
+# Play a sound at a world position [x y], heard through the scene camera
+# s["camera"]: panned by where it is on screen (sound-pan) and quieter with
+# distance from the camera's centre (sound-falloff). Options as play-sound,
+# plus "range": the distance where it falls silent (default the screen's
+# width in world px). Without a camera it plays as play-sound does.
+#   play-sound-at(s "splash" [e.x e.y])   play-sound-at(s "hum" pos "id" "hum" "loop" true)
+defn play-sound-at(s name pos & opts):
+  o =: apply(hash-map opts)
+  base =: merge(dissoc(o "range") sound-impl-name(name))
+  cam =: get(s "camera")
+  if cam:
+    then:
+      scr =: get(cam "screen" [0 0])
+      w =: scr.0
+      z =: get(cam "zoom" 1)
+      range =: get(o "range" if((w > 0) (w / z) 800))
+      p =: camera-to-screen(cam w scr.1 pos.0 pos.1)
+      half =: if((w > 0) (w / 2) ((range * z) / 2))
+      pan =: clamp(((p.0 - (w / 2)) / half) -1 1)
+      fall =: sound-falloff(v-dist(vector(cam.x cam.y) pos) range)
+      assoc: base "pan" pan "volume" (get(o "volume" 1) * fall)
+    else: base
