@@ -1,0 +1,475 @@
+# Generated from ldtk/world.ldtk by ldtk-import. Edit the level in LDtk and import
+# again; changes made here are replaced by the next import.
+entities:
+- id: Door-f7ff4a
+  look:
+    color: '#B86F50'
+    rect: [16, 32]
+  pos: [56, 144]
+  props:
+    lockedWith: KeyB
+    size: [16, 32]
+  tags: [environment]
+- id: Item-13e79b
+  pos: [152, 88]
+  prefab: item
+  props:
+    size: [20, 20]
+    type: Rifle
+  tags: [actor]
+- id: Door-74febb
+  look:
+    color: '#B86F50'
+    rect: [16, 32]
+  pos: [120, 96]
+  props:
+    lockedWith: null
+    size: [16, 32]
+  tags: [environment]
+- id: Door-75bbf1
+  look:
+    color: '#B86F50'
+    rect: [32, 16]
+  pos: [160, 136]
+  props:
+    lockedWith: null
+    size: [32, 16]
+  tags: [environment]
+- id: Button-782a59
+  pos: [120, 152]
+  prefab: button
+  props:
+    size: [10, 10]
+    targets: [Door-74febb, Door-75bbf1]
+  tags: [environment]
+layers:
+- legend:
+    '.': null
+    a: [0, 4]
+    b: [1, 4]
+    c: [2, 4]
+    d: [3, 4]
+    e: [4, 4]
+    f: [5, 4]
+    g: [6, 4]
+    h: [7, 4]
+  rows:
+  - beechgedffhhbdef
+  - '....dbccfadhdbbb'
+  - '....ghfhegdehddb'
+  - '.............ace'
+  - '....eac.fgge.aee'
+  - '....dcbhdada.fed'
+  - '....cgfhecbd.had'
+  - '....acd.ghde.cca'
+  - gabagf...df..cge
+  - ggccdad.eeah.hef
+  - '....ggbhefcg.dge'
+  - '....geeadbga.feh'
+  - '.............dhb'
+  - debbadgeghgaahea
+  - fbfgahhedfdegecg
+  - becgbhfdccccaghb
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Default_floor
+  z: -4
+- legend:
+    '.': null
+    a: [0, 3]
+    b: [0, 5]
+    c: [1, 3]
+    d: [1, 5]
+    e: [2, 3]
+    f: [2, 5]
+    g: [3, 3]
+    h: [3, 5]
+    i: [4, 3]
+    j: [5, 3]
+  rows:
+  - eeeaieaaijejagie
+  - '..ceajeajjiigcge'
+  - '..eiecaagicagjej'
+  - '....cgacjacggaia'
+  - '....bbbbbbbfaeji'
+  - '....dbbbbbhfccgg'
+  - '....hbfbhdffjcci'
+  - '....fhdbhhhfejgg'
+  - '....bdfhdbdfjigi'
+  - '....fffdbhbfjgea'
+  - '....fdfffhhfgeji'
+  - '....dffdbfdfjeac'
+  - '............eeee'
+  - agijicagcgaajeea
+  - ajiccgjcgjcejcie
+  - cieagejgcicgigaa
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Custom_floor
+  z: -3
+- hidden: true
+  legend: {'.': null, w: walls}
+  rows:
+  - '................'
+  - wwww............
+  - wwww............
+  - wwwwwwwwwwwww...
+  - wwww...w....w...
+  - wwww........w...
+  - wwww........w...
+  - wwww...w....w...
+  - '......www..ww...'
+  - '.......w....w...'
+  - wwww........w...
+  - wwww........w...
+  - wwwwwwwwwwwww...
+  - '................'
+  - '................'
+  - '................'
+  size: 16
+  tilemap: Collisions
+  tileset: ldtk-world
+  z: -2
+- legend:
+    '.': null
+    a: [0, 6]
+    b: [1, 6]
+    c: [2, 6]
+    d: [3, 1]
+    e: [3, 2]
+    f: [4, 1]
+    g: [4, 2]
+    h: [5, 0]
+    i: [5, 1]
+    j: [5, 2]
+    k: [6, 2]
+    l: [8, 1]
+    m: [9, 1]
+    'n': [1, 6, 1]
+    o: [2, 6, 1]
+    p: [2, 6, 2]
+    q: [2, 6, 3]
+  rows:
+  - mmmmq...........
+  - lllln...........
+  - ljllmmmmmmmmmq..
+  - llilhhhlhhhhln..
+  - llddnabhnaabkn..
+  - ellfn.cao..bln..
+  - fllgn.pmq..bjn..
+  - hhhhnpmlmqpmln..
+  - aaaaobhlhnbhin..
+  - mmmmqcbhnocbln..
+  - lllln.cao..bln..
+  - ekfemmmmmmmmjn..
+  - hhhhhhhhhhhhhn..
+  - aaaaaaaaaaaaao..
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles
+  z: -2
+- legend:
+    '.': null
+    a: [0, 6]
+    b: [7, 0]
+    c: [7, 0, 1]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '....a.aba..a....'
+  - '................'
+  - '................'
+  - '...c............'
+  - '......b.c..b....'
+  - '......aba..a....'
+  - '................'
+  - '................'
+  - '............c...'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-2
+  z: -2
+- legend:
+    '.': null
+    a: [7, 0, 1]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '.......a........'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '.......a........'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-3
+  z: -2
+- color: '#ffffff4d'
+  legend:
+    '.': null
+    a: [5, 6]
+    b: [6, 6]
+    c: [7, 6]
+  rows:
+  - '................'
+  - '...b............'
+  - '...a............'
+  - '............a...'
+  - '...a...a....c...'
+  - '...a........a...'
+  - '...b........a...'
+  - '...a...b....c...'
+  - '........c...c...'
+  - '.......b....c...'
+  - '...b........b...'
+  - '...b........c...'
+  - '............c...'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-4
+  x: 11
+  z: -2
+- color: '#ffffff4d'
+  legend:
+    '.': null
+    a: [6, 6, 1]
+    b: [7, 6, 1]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '......a....a....'
+  - '...........a....'
+  - '...........b....'
+  - '......a....b....'
+  - '.....b....b.....'
+  - '......b....a....'
+  - '...........a....'
+  - '...........b....'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-5
+  x: 5
+  z: -2
+- color: '#ffffffbf'
+  legend:
+    '.': null
+    a: [5, 6]
+    b: [6, 6]
+    c: [7, 6]
+  rows:
+  - '................'
+  - '....c...........'
+  - '....a...........'
+  - '.............b..'
+  - '....b...a....b..'
+  - '....a........b..'
+  - '....a........b..'
+  - '....c...a....c..'
+  - '.........a...b..'
+  - '........a....b..'
+  - '....a........c..'
+  - '....a........a..'
+  - '.............c..'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-6
+  z: -2
+- color: '#ffffffb3'
+  legend:
+    '.': null
+    a: [4, 6]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '....a...a.......'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '........a.......'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Collisions-tiles-7
+  z: -2
+- legend:
+    '.': null
+    a: [0, 1]
+    b: [1, 0]
+    c: [1, 1]
+    d: [1, 2]
+    e: [2, 2]
+    f: [0, 1, 1]
+    g: [1, 1, 1]
+    h: [2, 1, 1]
+    i: [2, 2, 1]
+  rows:
+  - '................'
+  - bbbb............
+  - '...g............'
+  - '...idddbddddb...'
+  - '...f...d....a...'
+  - '...h........a...'
+  - '...h........c...'
+  - dddd...b....a...
+  - '......ded..dg...'
+  - '.......d....a...'
+  - bbbb........a...
+  - '...h........c...'
+  - ddddddddddddd...
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Wall_tops
+  'y': -16
+  z: -1
+- legend:
+    '.': null
+    a: [0, 0]
+    b: [1, 0]
+    c: [1, 1]
+    d: [2, 1]
+    e: [2, 2]
+    f: [0, 0, 1]
+    g: [0, 1, 1]
+    h: [1, 1, 1]
+    i: [2, 0, 1]
+    j: [2, 1, 1]
+    k: [2, 2, 1]
+  rows:
+  - '................'
+  - '...f............'
+  - '................'
+  - '...ibbbebbbbf...'
+  - '.......d....j...'
+  - '............g...'
+  - '............j...'
+  - '...g...a....h...'
+  - '......bkb..be...'
+  - '.......c....h...'
+  - '...f........j...'
+  - '............h...'
+  - '...ibbbbbbbbg...'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Wall_tops-2
+  'y': -16
+  z: -1
+- legend:
+    '.': null
+    a: [0, 0]
+    b: [2, 0]
+    c: [2, 2]
+    d: [0, 0, 1]
+    e: [0, 1, 1]
+    f: [2, 2, 1]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '.......f....c...'
+  - '.......e........'
+  - '................'
+  - '................'
+  - '.......d........'
+  - '......abd..ab...'
+  - '.......e........'
+  - '................'
+  - '................'
+  - '............b...'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Wall_tops-3
+  'y': -16
+  z: -1
+- legend:
+    '.': null
+    a: [2, 0, 1]
+  rows:
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '.......a........'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  - '................'
+  sheet: TopDown_by_deepnight
+  size: 16
+  tile: 16
+  tilemap: Wall_tops-4
+  'y': -16
+  z: -1
+ldtk:
+  bg-color: '#404255'
+  depth: 0
+  iid: e06b8660-c640-11ed-8430-7b6fcb3e9e6b
+  layout: GridVania
+  neighbours:
+    w: [World_Level_0]
+  source: ldtk/world.ldtk
+  world: [768, 0]
+size: [256, 256]

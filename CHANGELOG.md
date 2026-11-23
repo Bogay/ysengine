@@ -14,6 +14,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
   in `config` sets another limit, in MB. In the browser every game on a page shares the
   page's limit.
+- **`games/ldtk-demo`:** LDtk's "Typical TopDown" sample as a small game made only from the
+  imported scenes: walls from the IntGrid layer, doors with keys and buttons from LDtk fields
+  and entity references, and walking between rooms with `ldtk.neighbours`.
+  [docs/ldtk.md](docs/ldtk.md) gains the workflow and a walkthrough of the demo.
 - **Editor frame clips:** the Assets tool has a **Clips** tab for the frame clips in
   `animations/`: a preview that plays (or steps frame by frame), editing frames, fps or
   durations and loop with the game showing the change, Save and Revert, and drag a clip

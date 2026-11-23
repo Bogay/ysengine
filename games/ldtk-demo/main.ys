@@ -1,0 +1,221 @@
+!ys-0
+
+# LDTK DEMO: a small top-down world made in LDtk (https://ldtk.io).
+#
+# The levels are LDtk's "Typical TopDown" sample (ldtk/world.ldtk, MIT, licence in
+# assets/LDtk-LICENSE.txt). The editor's ldtk-import plugin turned it
+# into scenes/World_Level_*.yaml and tilesets/ldtk-world.yaml; ldtk/
+# import.yaml says which prefabs the entities use and that the IntGrid
+# "walls" are solid. Nothing here reads LDtk's JSON: the game only knows
+# scenes. See docs/ldtk.md for the workflow (edit in LDtk, Import or Watch
+# in the editor, the game reloads).
+#
+# Walk with the arrows or WASD. Pick up items by walking over them. A door
+# opens when you walk into it, unless it needs a key (its "lockedWith"
+# field) or a button opens it (a button's "targets" field, LDtk entity
+# references the importer turned into ids). Walk off the edge of a level
+# into the next one: the scene's ldtk.neighbours and ldtk.world say which
+# and where. Find the gold.
+
+W =: 320          # the screen (scaled up to the window)
+H =: 240
+HUD =: 20
+SPEED =: 80       # px/s
+BOX =: 10         # the player's box (px)
+REACH =: 4        # how far past its box the player touches things (px):
+                  # buttons sit on wall cells, 3 px past the floor
+START =: "World_Level_0"
+
+defn config()::
+  title: LDtk demo
+  width:: W
+  height:: H
+  scale: integer
+  zoom: 3
+  tick-rate: 60
+  background: '#0b0c12'
+
+# Item colours by LDtk's Item enum (the item prefab's look is yellow).
+ITEM-COLORS =::
+  KeyA: '#5ce1e6'
+  KeyB: '#c58cff'
+  Gold: '#ffd23f'
+  Health: '#ff6b8a'
+  Wood: '#b07a45'
+  Metal: '#aab4c8'
+  Food: '#8fd18f'
+  Rifle: '#7a8197'
+
+#---------------------------------------------------------------- levels
+
+defn init(env):
+  s =: hash-map("scenes" get(env "scenes") "prefabs" get(env "prefabs") "tilesets" get(env "tilesets") "animations" get(env "animations"))
+  start =: scene-entity(spawn(s START) "player")
+  =>: enter(merge(s hash-map("items" [] "gone" hash-set() "pressed" hash-set() "msg" "Find the gold." "won" false)) START get(start "pos"))
+
+# A state holding only level name's entities (and the files it was made
+# from), what was taken or opened left out.
+defn spawn(s name):
+  base =: select-keys(s ["scenes" "prefabs" "tilesets" "animations" "items" "gone" "pressed" "msg" "won"])
+  s =: first(engine-split(scene-spawn(base scene-file(base name))))
+  s =: assoc(s "entities" apply(dissoc get(s "entities") get(s "gone" hash-set())))
+  =>: assoc(s "entities" into({} map(\(vector(key(_) colour(val(_)))) get(s "entities"))))
+
+defn colour(e):
+  c =: get(ITEM-COLORS get-in(e ["props" "type"]))
+  if c: assoc(e "look" {"rect" [10 10] "color" c "pivot" [0.5 0.5]}) e
+
+# Enter level name with the player at pos (level px). Only World_Level_0
+# has a Player entity, so the player walks in from the level it leaves.
+defn enter(s name pos):
+  me =: get(get(s "entities" {}) "player")
+  s =: assoc(spawn(s name) "level" name)
+  s =: if(me assoc-in(s ["entities" "player"] me) s)
+  s =: assoc-in(s ["entities" "player" "pos"] pos)
+  f =: assoc(scene-file(s name) "camera" {"follow" "player" "limits" "tilemap" "snap" true})
+  =>: scene-camera-init(s f W H)
+
+defn level-file(s): scene-file(s s.level)
+
+defn ldtk(s): get(level-file(s) "ldtk" {})
+
+defn level-size(s): get(level-file(s) "size")
+
+# The IntGrid layer, with closed doors and secret walls marked "door".
+defn grid(s):
+  layer =: first(filter(\(get(_ "tilemap") == "Collisions") scene-tilemaps(level-file(s))))
+  =>: reduce(block get(layer "grid" []) blockers(s))
+
+defn blocker?(e):
+  id =: get(e "id")
+  =>: clojure::string/starts-with?(id "Door-") || clojure::string/starts-with?(id "SecretWall-")
+
+defn blockers(s): filter(blocker? vals(s.entities))
+
+defn rect-of(e):
+  p =: get(e "pos")
+  z =: get-in(e ["props" "size"] [16 16])
+  =>: vector((p.0 - (z.0 / 2)) (p.1 - (z.1 / 2)) z.0 z.1)
+
+# Mark the 16 px cells e covers.
+defn block(g e):
+  r =: rect-of(e)
+  c0 =: int(r.0 / 16)
+  r0 =: int(r.1 / 16)
+  c1 =: int(((r.0 + r.2) - 1) / 16)
+  r1 =: int(((r.1 + r.3) - 1) / 16)
+  cells =: for([y range(r0 (r1 + 1)) x range(c0 (c1 + 1))] vector(x y))
+  =>: reduce(fn([g c] if((c.1 < count(g)) tile-set(g c.0 c.1 "door") g)) g cells)
+
+#---------------------------------------------------------------- update
+
+defn update(s in):
+  cond:
+    in.pressed.r: init(s)
+    else: scene-camera-step(edge(touch(move(s in))) in)
+
+defn player-box(s):
+  p =: get(scene-entity(s "player") "pos")
+  =>: hash-map("x" (p.0 - (BOX / 2)) "y" (p.1 - (BOX / 2)) "w" BOX "h" BOX)
+
+defn move(s in):
+  k =: in.keys
+  v =: SPEED * in.dt
+  dx =: (if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)) * v
+  dy =: (if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)) * v
+  b =: tilemap-move(player-box(s) dx dy grid(s) 16 some?)
+  =>: assoc-in(s ["entities" "player" "pos"] vector((b.x + (BOX / 2)) (b.y + (BOX / 2))))
+
+defn overlap?(a b):
+  =>: (a.0 < (b.0 + b.2)) && (b.0 < (a.0 + a.2)) && (a.1 < (b.1 + b.3)) && (b.1 < (a.1 + a.3))
+
+# What the player touches: items, buttons and doors (REACH px around its box).
+defn touch(s):
+  b =: player-box(s)
+  near =: vector((b.x - REACH) (b.y - REACH) (BOX + (2 * REACH)) (BOX + (2 * REACH)))
+  hit =: filter(\(overlap?(near rect-of(_))) vals(dissoc(s.entities "player")))
+  =>: reduce(touch-one s sort-by(\(get(_ "id")) hit))
+
+defn touch-one(s e):
+  id =: get(e "id")
+  cond:
+    (get(e "prefab") == "item"): take-item(s e)
+    (get(e "prefab") == "button"): press(s e)
+    clojure::string/starts-with?(id "Door-"): try-door(s e)
+    else: s
+
+defn gone(s id): merge(s {"entities" dissoc(s.entities id) "gone" conj(s.gone id)})
+
+defn take-item(s e):
+  t =: get-in(e ["props" "type"])
+  s =: assoc(gone(s get(e "id")) "items" conj(s.items t))
+  if (t == "Gold"): merge(s {"won" true "msg" "You found the gold! R plays again."}) assoc(s "msg" str("Got " t "."))
+
+# A button opens its targets once.
+defn press(s e):
+  id =: get(e "id")
+  if contains?(s.pressed id):
+    then: s
+    else:
+      targets =: filter(string? get-in(e ["props" "targets"] []))
+      s =: reduce(gone s filter(\(contains?(s.entities _)) targets))
+      s =: assoc-in(s ["entities" id "look"] {"circle" 4 "color" "#6b7280"})
+      =>: merge(s hash-map("pressed" conj(s.pressed id) "msg" "Click. Something opened."))
+
+# The doors buttons open don't open by hand.
+defn targets?(id button): boolean(some(\(_ == id) get-in(button ["props" "targets"] [])))
+
+defn button-door?(s id): boolean(some(partial(targets? id) filter(\(get(_ "prefab") == "button") vals(s.entities))))
+
+defn try-door(s e):
+  id =: get(e "id")
+  key =: get-in(e ["props" "lockedWith"])
+  cond:
+    (key && some(\(_ == key) s.items)): assoc(gone(s id) "msg" str("The " key " opens the door."))
+    key: assoc(s "msg" str("Locked. It needs " key "."))
+    button-door?(s id): assoc(s "msg" "No handle. A button opens it.")
+    else: gone(s id)
+
+# Off the level's edge: into the neighbour level there, if there is one.
+defn edge(s):
+  p =: get(scene-entity(s "player") "pos")
+  z =: level-size(s)
+  out =: (p.0 < 0) || (p.1 < 0) || (p.0 >= z.0) || (p.1 >= z.1)
+  if out: cross(s p) s
+
+defn cross(s p):
+  me =: get(ldtk(s) "world" [0 0])
+  wp =: vector((p.0 + me.0) (p.1 + me.1))
+  names =: distinct(mapcat(val get(ldtk(s) "neighbours" {})))
+  inside =: \(level-has?(s _ wp))
+  to =: first(filter(inside names))
+  if to:
+    then:
+      w =: get(get(scene-file(s to) "ldtk") "world")
+      =>: enter(s to vector((wp.0 - w.0) (wp.1 - w.1)))
+    else: s
+
+defn level-has?(s name wp):
+  f =: scene-file(s name)
+  w =: get-in(f ["ldtk" "world"])
+  z =: get(f "size")
+  =>: (wp.0 >= w.0) && (wp.1 >= w.1) && (wp.0 < (w.0 + z.0)) && (wp.1 < (w.1 + z.1))
+
+#---------------------------------------------------------------- view
+
+defn view(s):
+  cons: scene-camera-view(s W H scene-draw(s)) hud(s)
+
+# The bar on top says what happened; the bottom line shows the items taken
+# (a square each, in its colour) and the level.
+defn hud(s):
+  concat:
+    hud-text(s)
+    map-indexed(\(hash-map("rect" [(52 + (_1 * 9)) (H - 12) 7 7] "color" get(ITEM-COLORS _2 "#ffd23f"))) s.items)
+
+defn hud-text(s):
+  vector:
+    hash-map("rect" [0 0 W HUD] "color" "#0b0c12d0")
+    hash-map("text" s.msg "x" 6 "y" 6 "size" 1 "color" if(s.won "#ffd23f" "#e8ebf5"))
+    hash-map("text" "items" "x" 6 "y" (H - 12) "size" 1 "color" "#9aa3bd")
+    hash-map("text" s.level "x" (W - 6) "y" (H - 12) "size" 1 "align" "right" "color" "#6b7280")
