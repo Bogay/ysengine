@@ -40,7 +40,8 @@ const MEMORY_LIMIT_MB: usize = ysc_host::MEMORY_LIMIT_MB;
 /// Set the page's memory limit in MB (0: the default).
 #[wasm_bindgen]
 pub fn set_memory_limit(mb: u32) {
-    let mb = if mb == 0 { MEMORY_LIMIT_MB } else { mb as usize };
+    // wasm32 memory tops out at 4 GB, and 4096 MB in bytes overflows usize.
+    let mb = if mb == 0 { MEMORY_LIMIT_MB } else { (mb as usize).min(4095) };
     ysc::mem::set_limit(Some(mb << 20));
 }
 

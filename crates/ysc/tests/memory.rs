@@ -27,7 +27,7 @@ fn runaway() {
          (defn grow-lazy [] (count (vec (take 400000000 (iterate inc 0)))))
          (defn grow-caught [] (try (grow) (catch Exception e :caught)))
          (defn big-range [] (count (range 400000000)))
-         (defn endless-range [] (count (range 0 10 0)))
+         (defn zero-step [] [(count (range 0 10 0)) (count (range 0.0 1.0 0.0))])
          (defn big-repeat [] (count (repeat 400000000 :x)))
          (defn big-string [] (count (mul+ \"abcdefgh\" 400000000)))
          (defn small [] (count (range 1000)))",
@@ -41,7 +41,6 @@ fn runaway() {
         "grow-lazy",
         "grow-caught",
         "big-range",
-        "endless-range",
         "big-repeat",
         "big-string",
     ] {
@@ -57,6 +56,9 @@ fn runaway() {
             (ysc::mem::live() - base) / MB
         );
     }
+    // A step of 0 makes an empty range, as without a limit.
+    let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("zero-step", &[]));
+    assert_eq!(ok.unwrap(), ysc::eval::with_time_limit(60_000.0, || rt.load("[0 0]")).unwrap());
     // The next call runs as before.
     let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("small", &[]));
     assert_eq!(ok.unwrap(), Value::Int(1000));

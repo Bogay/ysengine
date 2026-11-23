@@ -1982,8 +1982,8 @@ pub fn install() {
         let mut out = Vec::new();
         if let (Value::Int(s), Value::Int(e), Value::Int(st)) = (&s, &e, &st) {
             let (s128, e128, st128) = (*s as i128, *e as i128, *st as i128);
+            // As many as the loop below makes (a step of 0 makes none).
             let n = match st128 {
-                0 if s128 != e128 => i128::MAX,
                 0 => 0,
                 _ => ((e128 - s128 + st128 - st128.signum()) / st128).max(0),
             };
@@ -1995,8 +1995,9 @@ pub fn install() {
             }
         } else {
             let (s, e, st) = (flt(&s)?, flt(&e)?, flt(&st)?);
+            // As many as the loop below makes: none for a step of 0 or a NaN.
             let n = ((e - s) / st).ceil();
-            let n = if n.is_nan() || st == 0.0 && s != e { f64::INFINITY } else { n.max(0.0) };
+            let n = if n.is_nan() || st == 0.0 { 0.0 } else { n.max(0.0) };
             crate::eval::reserve(n.min(usize::MAX as f64) as usize, std::mem::size_of::<Value>())?;
             let mut i = 0.0;
             loop {

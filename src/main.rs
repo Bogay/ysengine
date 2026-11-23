@@ -54,7 +54,7 @@ mod ys;
 mod ysc_backend;
 
 /// Counts the heap in use, for the memory limit of game code (`ysc::mem`,
-/// `game::memory_limit`).
+/// `game::set_memory_limit`).
 #[global_allocator]
 static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc::mem::Counting(mimalloc::MiMalloc);
 

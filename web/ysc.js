@@ -136,7 +136,7 @@ export class Ysc {
    *  limit is the page's (see crates/ysc/src/mem.rs). */
   setMemoryLimit(mb) {
     return this.ready.then(() => {
-      this.mod.set_memory_limit(Number.isInteger(mb) && mb > 0 ? Math.min(mb, 4096) : 0);
+      this.mod.set_memory_limit(Number.isInteger(mb) && mb > 0 ? Math.min(mb, 4095) : 0);
     });
   }
 
