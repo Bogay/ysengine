@@ -1210,10 +1210,10 @@ impl<'a> Builder<'a> {
                 Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
                 None => [0.0, 0.0],
             };
-            let tile = match cmd.get("slice-mode").and_then(N::as_str) {
-                None | Some("stretch") => false,
-                Some("tile") => true,
-                Some(m) => return Err(format!("sprite slice-mode {m:?}: use stretch or tile")),
+            let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
+                None | Some(Some("stretch")) => false,
+                Some(Some("tile")) => true,
+                Some(m) => return Err(format!("sprite slice-mode {}: use stretch or tile", m.map_or("(not a string)".into(), |m| format!("{m:?}")))),
             };
             let pieces = sprite_pieces([rx, ry, rw, rh], [w, h], slice, tile, repeat, offset).map_err(|e| format!("sprite {name}: {e}"))?;
             // Each piece is a part of the w x h box in the art's own
@@ -1309,6 +1309,9 @@ fn axis_runs(box_len: f32, src: f32, len: f32, border: Option<[f32; 2]>, tile: b
     Ok(out)
 }
 
+/// A piece of a sliced or repeated sprite: (box [x y w h], sheet [x y w h]).
+pub type SpritePiece = ([f32; 4], [f32; 4]);
+
 /// The pieces a sprite with `slice` or `repeat` draws: (box [x y w h], sheet
 /// [x y w h]) pairs, the box in the art's own orientation (before flips) with
 /// its top left at 0 0. `src` is the region in the sheet and `size` the box.
@@ -1323,7 +1326,7 @@ pub fn sprite_pieces(
     tile: bool,
     repeat: [bool; 2],
     offset: [f32; 2],
-) -> Result<Vec<([f32; 4], [f32; 4])>, String> {
+) -> Result<Vec<SpritePiece>, String> {
     let [sx, sy, sw, sh] = src;
     let [w, h] = size;
     if !(w > 0.0 && h > 0.0) {
@@ -1818,6 +1821,7 @@ mod tests {
         assert!(b.command(&json!({"sprite": "hero", "repeat": "z"})).is_err());
         assert!(b.command(&json!({"sprite": "hero", "slice": [1, 2]})).is_err());
         assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": "wrap"})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": 1})).is_err());
         assert!(b.command(&json!({"sprite": "hero", "slice": [40, 1, 40, 1]})).is_err());
         assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "slice": [1]}}})).is_err());
     }
