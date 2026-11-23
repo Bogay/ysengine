@@ -936,11 +936,9 @@ export class Game {
       this.wantLock = false;
       if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     }
-    {
-      const css = cursorCss(fx.cursor, (name) => new URL(`assets/${name}.png`, this.gameUrl).href);
-      if (css) this.canvas.style.cursor = css;
-      else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, lock, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
-    }
+    const css = cursorCss(fx.cursor, (name) => new URL(`assets/${name}.png`, this.gameUrl).href);
+    if (css) this.canvas.style.cursor = css;
+    else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, lock, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
   }
 
   requestLock() {

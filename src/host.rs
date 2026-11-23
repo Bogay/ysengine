@@ -1369,6 +1369,21 @@ mod tests {
     }
 
     #[test]
+    fn routing_mouse_motion() {
+        // 200x100 shows the 400x200 canvas at half size, so motion doubles.
+        let input = json!({"mouse": {"x": 150, "y": 75, "dx": 20, "dy": -5}});
+        let r = routed(&input, Some(&place()));
+        assert_eq!((r["mouse"]["dx"].as_f64(), r["mouse"]["dy"].as_f64()), (Some(40.0), Some(-10.0)));
+        // Only once per step, and summed while the hosted game was busy.
+        assert_eq!(without_edges(&r)["mouse"]["dx"], 0);
+        let g = gather(json!({"mouse": {"dx": 3, "dy": 1}}), json!({"mouse": {"dx": 4}}));
+        assert_eq!((g["mouse"]["dx"].as_f64(), g["mouse"]["dy"].as_f64()), (Some(7.0), Some(1.0)));
+        // Outside its canvas it sees no motion.
+        let outside = json!({"mouse": {"x": 20, "y": 75, "dx": 20, "dy": -5}});
+        assert!(routed(&outside, Some(&place()))["mouse"].get("dx").is_none());
+    }
+
+    #[test]
     fn routing_touches() {
         let t = |id: u64, x: f64, pressed: bool, released: bool| json!({"id": id, "x": x, "y": 75, "pressed": pressed, "released": released});
         let input = json!({"touches": [t(0, 150.0, true, false), t(1, 20.0, true, false)]});
