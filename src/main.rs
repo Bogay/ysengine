@@ -1630,7 +1630,7 @@ fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
     if !(bundled || bundle::is_bundled_game(game)) {
         return local;
     }
-    let Some(dir) = bundle::bundled_name().and_then(|n| save::user_dir(&n)) else {
+    let Some(dir) = bundle_data_dir().map(|d| d.join("saves")) else {
         eprintln!("saves: no user data folder (HOME is not set); saving in {}", local.display());
         return local;
     };
@@ -1643,6 +1643,12 @@ fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
     dir
 }
 
+/// This bundle's folder in the player's data folder (`<data>/<name>`, which
+/// holds `saves/` and `crash.log`), or None when there is no data folder.
+fn bundle_data_dir() -> Option<PathBuf> {
+    save::user_dir(&bundle::bundled_name()?)?.parent().map(Path::to_path_buf)
+}
+
 /// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
 fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
@@ -1653,11 +1659,15 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     } else {
         None
     };
-    // crash.log goes next to a bundle's binary, in the folder being edited,
-    // or in the game's folder (src/crash.rs).
-    let log_dir = match (&edit_root, bundled) {
+    // crash.log goes next to a bundle's saves in the player's data folder
+    // (else next to its binary), in the folder being edited, or in the
+    // game's folder (src/crash.rs).
+    let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
+    let log_dir = match (&edit_root, is_bundle) {
         (Some(root), _) => root.clone(),
-        (None, true) => args.dir.parent().map(Path::to_path_buf).unwrap_or_else(|| args.dir.clone()),
+        (None, true) => bundle_data_dir()
+            .or_else(|| args.dir.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| args.dir.clone()),
         (None, false) => args.dir.clone(),
     };
     crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);

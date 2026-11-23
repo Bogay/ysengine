@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- A desktop bundle writes `crash.log` next to its saves in the player's data folder
+  (`~/.local/share/<game>/crash.log` on Linux) instead of next to its binary, so a
+  read-only install still gets a log.
+
 - **Desktop bundles save to the player's data folder** (`$XDG_DATA_HOME/<game>/saves/`, else
   `~/.local/share/<game>/saves/` on Linux; `~/Library/Application Support` on macOS,
   `%APPDATA%` on Windows) instead of `game/saves/` inside the bundle, and print the path
