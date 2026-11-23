@@ -2,7 +2,7 @@
 //!
 //! A game folder contains `main.ys` defining:
 //!   config()            -> map  (optional: title, width, height, tick-rate, background,
-//!                                fullscreen, scale, resizable, zoom, engine)
+//!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
 //!                                             "tilesets", "input"; "edit" for the editor)
@@ -84,6 +84,34 @@ impl Config {
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
         }
     }
+}
+
+/// Set the memory limit for game code (`ysc::mem`): `mb` from a game's
+/// config `memory-limit`, or the default. A run, an editor, a hosted game
+/// and a bundle each have one game per process, so the limit is that
+/// game's (plus the engine's own heap, which is small beside a runaway).
+pub fn set_memory_limit(mb: Option<usize>) {
+    let mb = mb.unwrap_or(ysc_host::MEMORY_LIMIT_MB);
+    ysc_host::ysc::mem::set_limit(Some(mb << 20));
+}
+
+/// Config `memory-limit` (MB): a game that needs more than the default.
+/// Only where the engine set a limit (not in tests).
+fn apply_memory_limit(v: &Value) {
+    if ysc_host::ysc::mem::limit().is_none() {
+        return;
+    }
+    let mb = match v.get("memory-limit") {
+        None | Some(Value::Null) => None,
+        Some(n) => match n.as_u64().filter(|&n| n > 0 && n <= 1 << 30) {
+            Some(n) => Some(n as usize),
+            None => {
+                eprintln!("config: memory-limit wants a whole number of MB, more than 0: {n}");
+                None
+            }
+        },
+    };
+    set_memory_limit(mb);
 }
 
 /// The names in config `wake`, saying once which ones are unknown.
@@ -391,6 +419,7 @@ impl Game {
         match cfg {
             Ok(v) => {
                 self.config = Config::from_json(&v);
+                apply_memory_limit(&v);
                 self.config_rate = self.config.tick_rate;
                 if let Some(r) = self.rate_override {
                     self.config.tick_rate = r;

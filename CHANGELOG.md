@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
+  an error, as an endless loop does, instead of the operating system killing the engine
+  (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
+  in `config` sets another limit, in MB. In the browser every game on a page shares the
+  page's limit.
 - **`games/ldtk-demo`:** LDtk's "Typical TopDown" sample as a small game made only from the
   imported scenes: walls from the IntGrid layer, doors with keys and buttons from LDtk fields
   and entity references, and walking between rooms with `ldtk.neighbours`.

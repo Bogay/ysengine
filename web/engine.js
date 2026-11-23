@@ -594,6 +594,13 @@ export class Game {
       if (!this.error) await this.keepOrStart(keepState, mergeInit);
       return !this.error;
     }
+    // The page's game sets the memory limit (`memory-limit` MB in its config);
+    // its hosted games share it.
+    if (!cfg.error) {
+      const mb = this.config['memory-limit'];
+      if (mb != null && !(Number.isInteger(mb) && mb > 0)) this.log(`config: memory-limit wants a whole number of MB, more than 0: ${JSON.stringify(mb)}`);
+      await this.ys.setMemoryLimit?.(mb);
+    }
     if (this.renderer) {
       this.syncShaders();
     } else if (shaders) {

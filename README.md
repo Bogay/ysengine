@@ -194,6 +194,11 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
 - **An endless loop** stops the game after 5 s (20 s for a load or a hot reload) with
   "stopped after 5 s: this kept running (an endless loop?)", instead of freezing the window
   or the browser tab. Very deep recursion stops with a "stack overflow" error.
+- **A runaway allocation** stops the game the same way once its memory goes past the
+  limit, 1024 MB unless `config` sets `memory-limit` (in MB): "stopped: the game's memory
+  went over its limit of 1024 MB (a runaway allocation?)", instead of the operating system
+  killing the engine (or the editor, with unsaved work) or the browser crashing the tab.
+  In the browser the page's game and the games it hosts share one limit.
 
 [docs/troubleshooting.md](docs/troubleshooting.md) covers problems before the game runs:
 building, no window, no GPU, no sound, and the browser.
@@ -297,6 +302,7 @@ defn config()::
   zoom: 1            # the window starts at width x height times this
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
+  memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
 ```
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -896,9 +902,9 @@ players on the same runtime.
   past that, use a lower `tick-rate` or physics bodies, which run in Rust.
 - **Recursion** stops at about 1,000 calls deep with a catchable "stack overflow"
   error. Loop with `reduce`, `loop`/`recur` or `iterate` instead.
-- **A tick that runs past 5 s** stops the game (see [When something goes
-  wrong](#when-something-goes-wrong)). There is no limit yet on how much memory game code
-  can use: a runaway list can use up the machine's memory.
+- **A tick that runs past 5 s**, or a game whose memory goes past 1024 MB (`memory-limit`
+  in `config`), stops the game (see [When something goes
+  wrong](#when-something-goes-wrong)).
 - **No interop.** Games can't call Java, Go or the operating system (files go through
   the `fs` effect, in the game's own folder).
 - **Online play** is lockstep through a relay: it fits turn-based and moderately fast
@@ -928,7 +934,6 @@ players on the same runtime.
 
 Planned next (from the readiness review; each is its own change):
 
-- A memory limit for game code, stopping a runaway game the way the endless-loop check does.
 - Limits in the relay (message size, connections, rooms, message rate).
 - Volume groups (master, music, sound) for options menus.
 - Exact text measuring for CJK and other non-Latin scripts.

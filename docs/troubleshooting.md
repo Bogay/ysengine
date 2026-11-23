@@ -177,6 +177,14 @@ code and save: the game carries on from where it stopped.
 A tick (or a load or hot reload, after 20 s) ran too long. Look for a `loop` or recursion
 that never reaches its end. `try` can't catch this.
 
+**`stopped: the game's memory went over its limit of 1024 MB (a runaway allocation?)`**
+
+The game's memory grew past its limit, usually a list that never stops growing: a `range`
+or `repeat` with a huge count, or state that gains items every tick and never drops them.
+`try` can't catch this either. A game that really needs more sets `memory-limit` (in MB)
+in its `config`. On the desktop the limit counts the whole engine process (an editor's
+hosted games run in their own); in the browser the page and the games it hosts share it.
+
 **`stack overflow: ...`**
 
 The code nested calls more than about 1,000 deep, usually recursion over a long list.
