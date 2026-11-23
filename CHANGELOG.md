@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor frame clips:** the Assets tool has a **Clips** tab for the frame clips in
+  `animations/`: a preview that plays (or steps frame by frame), editing frames, fps or
+  durations and loop with the game showing the change, Save and Revert, and drag a clip
+  into the view for an entity that plays it. **Clip** makes one from the regions picked in
+  Files. Agents get `{cmd: frame-clip, clip, t, set, save}`.
 - **Chinese, Japanese and Korean text measures right:** `text-width` (and so `text-wrap`,
   `text-height` and the UI kit's centring and fitting) used to measure only ASCII and
   Latin-1 in fonts with more than 1024 characters and everything else as the missing

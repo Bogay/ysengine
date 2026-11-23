@@ -249,7 +249,10 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
         .map(|a| a.iter().filter_map(Value::as_str).filter(|p| p.starts_with("animations/")).collect())
         .unwrap_or_default();
     if !clips.is_empty() {
-        eprintln!("[cmd] unsaved clips: {} (add {{cmd: anim-save, clip: NAME}} to keep them)", clips.join(", "));
+        eprintln!(
+            "[cmd] unsaved clips: {} (add {{cmd: anim-save, clip: NAME}} for a timeline clip, or {{cmd: frame-clip, clip: NAME, save: true}} for a frame clip, to keep them)",
+            clips.join(", ")
+        );
     }
     let tilesets: Vec<&str> = last
         .get("unsaved")
