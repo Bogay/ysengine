@@ -20,6 +20,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (`curve-catmull-points`, centripetal Catmull-Rom), and `curve-bake` / `curve-at` for the
   point and heading at any distance along a curve. `path-follow` also walks a baked curve.
   See [docs/prelude/curve.md](docs/prelude/curve.md).
+- **Smooth sprite filtering:** `filter: linear` in `config()` draws sprites and tilemaps
+  smoothly (bilinear, with mipmaps so big images drawn small don't shimmer) instead of
+  with sharp nearest pixels; `filter: nearest|linear` on a `sprite` or `tilemap` command,
+  a scene look or a tilemap layer chooses for that draw. The default stays `nearest`, so
+  games draw as before. Canvas 2D in the browser uses its image smoothing.
+  `games/sprites` shows one HD image both ways.
 - **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
   README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
   the PATH. It plays the recording headless, as `shot` does, so the frames are exact;

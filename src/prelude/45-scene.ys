@@ -303,7 +303,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
       size =: get(layer "size" get(layer "tile"))
-      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles"])
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter"])
       cmd =: assoc(tilemap-view(grid opts) "id" get(layer "tilemap"))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
@@ -322,7 +322,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
 
 defn scene-impl-tileset(name tilesets layer):

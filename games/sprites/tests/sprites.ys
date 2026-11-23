@@ -4,7 +4,7 @@ s0 =: test-init(1)
 right =: hash-map("keys" {"right" true})
 ran =: test-run(s0 repeat(9 right))
 idle =: test-idle(s0 9)
-defn regions(s): map(\(get(_ "region")) filter(\(get(_ "sprite")) test-view(s)))
+defn regions(s): keep(\(get(_ "region")) test-view(s))
 coin =:: {"frames": ["c9"], "fps": 1, "sheet": "sheet"}
 edited =: test-edit(ran {"animations" {"coin" coin}})
 
