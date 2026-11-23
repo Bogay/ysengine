@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
+  its corners at their pixel size while the edges and middle stretch (or repeat with
+  `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image
+  across its box and scroll it. Atlas regions may carry a `slice`. The ui theme gains
+  `panel-sprite` and `button-sprite`. Desktop, WebGPU/WebGL2 and Canvas 2D draw the same
+  pieces. New sample `games/skyline`.
 - **Geometry helpers:** a new `geom` prelude module for lines and polygons: where two
   segments cross, the nearest point on a segment, rays against segments, rects, circles
   and polygons (lasers, line of sight), point in any polygon, area, centroid, bounds,
@@ -41,12 +47,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the language (a setting like the volume), `locales` and `locale-name` make a language menu,
   and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
   in bundles and the browser. `games/polyglot` shows it in five languages.
-- **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
-  its corners at their pixel size while the edges and middle stretch (or repeat with
-  `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image
-  across its box and scroll it. Atlas regions may carry a `slice`. The ui theme gains
-  `panel-sprite` and `button-sprite`. Desktop, WebGPU/WebGL2 and Canvas 2D draw the same
-  pieces. New sample `games/skyline`.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
