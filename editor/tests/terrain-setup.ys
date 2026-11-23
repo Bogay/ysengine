@@ -1,0 +1,149 @@
+!ys-0
+# Terrain setup (src/53-assets-terrain.ys): the Assets tool's Terrains, and
+# the terrain-bits and terrain-setup commands.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+# A sides terrain on a 64 x 32 sheet of 16 px tiles (4 x 2 tiles), and an
+# empty tileset of another sheet.
+ts =:: {sheet: tiles, tile: 16, terrains: {grass: {mode: sides, layout: sides-4x4, at: [0, 0]}, sand: {mode: blob, tiles: {full: [0, 1]}}}}
+other =:: {sheet: hero, tile: 8, terrains: {}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, ts-list: {entries: [{name: ground.yaml, dir: false, size: 10}, {name: other.yaml, dir: false, size: 10}]}}}
+
+assets =::
+  fs:
+    as-list:
+      entries:
+      - {name: tiles.atlas.json, dir: false, size: 10}
+      - {name: tiles.png, dir: false, size: 10}
+
+atlas =:: {fs: {as-atlas/tiles: {data: {regions: {g: [16, 16, 16, 16], odd: [3, 0, 16, 16]}}}}}
+
+defn fs-of(fx kind): filter(\(get(_ "fs") == kind) fx)
+defn with-events(s evs): assoc(s.ui "events" evs)
+defn with-values(s evs vals): assoc(with-events(s evs) "values" vals)
+defn tr(s): ed-tset(s)
+defn grass(s): get-in(ed-ts-of(s "ground") ["terrains" "grass"])
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s {"cmd" c})))
+defn edits(s evs vals): ed-tset-edits(s with-values(s evs vals) {}).0
+
+t =:: {mode: sides, layout: sides-4x4, at: [0, 0]}
+wh =:: [16, 16]
+
+# ---- data
+table =: ed-tset-table(t)
+cells =: ed-tset-cells(t wh {})
+# [3 0] is "n e" in the layout; giving it "n" leaves "n e" without a tile.
+baked =: ed-tset-put-cell(t wh {} [3 0] 1)
+# A second full tile is a variant; taking it out again gives t back.
+variant =: ed-tset-put-cell(t wh {} [0 4] 85)
+back =: ed-tset-put-cell(variant wh {} [0 4] nil)
+named =:: {mode: sides, tiles: {n: g}}
+
+# ---- the tool
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "ts:ground" {"data" ts} "ts:other" {"data" other}}})
+t1 =: test-step(assoc(s2 "tool" "assets") {})
+t2 =: test-step(test-step(t1 assets) atlas)
+lay =: ed-layout(t2.screen.0 t2.screen.1)
+r =: lay.view
+
+picked =: assoc-in(t2 ["tools" "assets" "sel"] ["image:tiles"])
+opened =: ed-assets-terrain-edits(picked with-events(picked [{"id" "as-terrain" "type" "click"}]) {})
+o1 =: ed-tset-edits(opened.0 with-events(opened.0 []) {"fs" {"tr-size" {"data" {"size" [64 32]}}}}).0
+z =: ed-slice-zoom(tr(o1) r)
+o =: ed-slice-origin(tr(o1) r)
+at =: \(vector((o.0 + (_1 * z)) (o.1 + (_2 * z))))
+defn mouse(p opts): hash-map("mouse" merge(hash-map("x" p.0 "y" p.1) opts))
+v =: \(ed-tset-view-input(_1 with-events(_1 []) r _2).0)
+
+# Tile [2 0] is "e" (index 2). Click its n edge: it becomes "n e".
+c1 =: v(o1 mouse(at(40 1) {"down" true "pressed" true}))
+c2 =: v(c1 mouse(at(40 1) {}))
+# Click its middle: it leaves the terrain. Drag on to tile [1 0]'s middle.
+d1 =: v(c2 mouse(at(40 8) {"down" true "pressed" true}))
+d2 =: v(d1 mouse(at(24 8) {"down" true}))
+d3 =: v(d2 mouse(at(24 8) {}))
+# A corner part means nothing in sides mode.
+k1 =: v(c2 mouse(at(47 1) {"down" true "pressed" true}))
+sel =: v(o1 merge(mouse(at(56 24) {"down" true "pressed" true}) {"keys" {"shift" true}}))
+zin =: v(o1 mouse(at(10 10) {"wheel" -1}))
+
+# The panel's widgets.
+blob =: edits(o1 [{"id" "tr-mode" "type" "change"}] {"tr-mode" 2})
+laid =: edits(edits(sel [{"id" "tr-mode" "type" "change"}] {"tr-mode" 1}) [{"id" "tr-layout" "type" "click"}] {})
+added =: edits(edits(o1 [{"id" "tr-tname" "type" "change"}] {"tr-tname" "water"}) [{"id" "tr-add" "type" "click"}] {})
+clash =: edits(edits(o1 [{"id" "tr-tname" "type" "change"}] {"tr-tname" "sand"}) [{"id" "tr-add" "type" "click"}] {})
+deleted =: edits(o1 [{"id" "tr-del" "type" "click"}] {})
+sized =: edits(o1 [{"id" "tr-tile" "type" "change"}] {"tr-tile" [32 16]})
+naming =: edits(o1 [{"id" "tr-new" "type" "click"}] {})
+made =: edits(naming [{"id" "tr-make" "type" "click"}] {})
+taken =: edits(edits(naming [{"id" "tr-name" "type" "change"}] {"tr-name" "ground"}) [{"id" "tr-make" "type" "click"}] {})
+saving =: ed-tset-edits(c2 with-events(c2 [{"id" "tr-save" "type" "click"}]) {})
+reverted =: edits(c2 [{"id" "tr-revert" "type" "click"}] {})
+gone =: edits(made [{"id" "tr-revert" "type" "click"}] {})
+closed =: edits(c2 [{"id" "tr-close" "type" "click"}] {})
+overlay =: flatten(map(\(get(_ "group")) ed-assets-overlay(c2 r)))
+panel =: set(keep(\(get(_ "text")) flatten(test-view(test-step(c2 {})))))
+
+# Commands.
+read =: reply(s2 {"cmd" "terrain-bits" "tileset" "ground" "terrain" "grass"})
+set1 =: test-step(s2 {"cmd" {"cmd" "terrain-bits" "tileset" "ground" "terrain" "grass" "tile" [0 4] "mask" "full"}})
+asked =: test-update(s2 {"cmd" {"cmd" "terrain-setup" "image" "tiles" "tileset" "ground" "terrain" "sand" "tile" [1 1]}})
+shown =: test-update(asked.0 {"fs" {"tr-size" {"data" {"size" [64 32]}}}})
+
+=>: check(
+  expect("the layout's tiles" [get(table 5) get(table 85) get(table 0) count(table)] [[[3 0]] [[3 3]] [[0 0]] 16])
+  expect("cells and their masks" [get(cells [3 0]) get(cells [1 0]) get(cells [2 0]) count(cells)] [5 1 4 16])
+  expect("a mask the layout fills losing its tile writes the layout out" [get(baked "layout") get(baked "at") count(get(baked "tiles")) get-in(baked ["tiles" "n"]) get-in(baked ["tiles" "n e"])] [nil nil 15 [[1 0] [3 0]] nil])
+  expect("a variant keeps the layout" variant {"mode" "sides" "layout" "sides-4x4" "at" [0 0] "tiles" {"full" [[3 3] [0 4]]}})
+  expect("and taking it out gives the terrain back" back t)
+  expect("a region name on the tile grid is that tile" [ed-tset-cell(wh {"g" [16 16 16 16]} "g") ed-tset-cell(wh {"g" {"rect" [32 0 16 16]}} "g") ed-tset-cell(wh {"odd" [3 0 16 16]} "odd")] [[1 1] [2 0] nil])
+  expect("a tile keeps its region name" ed-tset-put-cell(named wh {"g" [16 16 16 16]} [1 1] 4) {"mode" "sides" "tiles" {"e" "g"}})
+  expect("blob - a corner comes with its sides" ed-tset-bit(0 2 true "blob") 7)
+  expect("and a side takes its corners" ed-tset-bit(15 1 false "blob") 12)
+  expect("bits a mode doesn't use stay off" [ed-tset-bit(0 2 true "sides") ed-tset-bit(0 1 true "corners")] [0 0])
+  expect("a new mode drops masks and a layout it can't have" ed-tset-mode({"mode" "sides" "layout" "sides-4x4" "tiles" {"n e" [1 1] "full" [2 2]}} "corners") {"mode" "corners" "tiles" {"full" [2 2]}})
+  expect("use layout" ed-tset-use-layout({"mode" "blob" "tiles" {"full" [0 0]}} [0 1]) {"mode" "blob" "layout" "blob-47" "at" [0 1]})
+  expect("the cell list" take(3 ed-tset-cell-list(t wh {})) [{"tile" [0 0] "mask" "none"} {"tile" [1 0] "mask" "n"} {"tile" [2 0] "mask" "e"}])
+  expect("Terrains reads the image's size" map(\(get(_ "path")) fs-of(opened.1 "read")) ["assets/tiles.png"])
+  expect("with the sheet's tileset and its first terrain" select-keys(tr(o1) ["stem" "size" "ts" "terrain"]) {"stem" "tiles" "size" [64 32] "ts" "ground" "terrain" "grass"})
+  expect("the view shows the sheet, the markers go" [ed-assets-markers?(o1) ed-assets-camera?(o1)] [false false])
+  expect("clicking an edge turns it on" ed-tset-cells(grass(c2) wh {}) assoc(cells [2 0] 5))
+  expect("which makes a draft" [ed-ts-dirty-names(c2) get(tr(c2) "tile")] [["ground"] [2 0]])
+  expect("the middle takes tiles out, and dragging goes on" [contains?(ed-tset-cells(grass(d3) wh {}) [1 0]) contains?(ed-tset-cells(grass(d3) wh {}) [2 0])] [false false])
+  expect("a part the mode doesn't use does nothing" grass(k1) grass(c2))
+  expect("letting go ends the paint" get(tr(d3) "paint") nil)
+  expect("shift-click selects a tile and changes nothing" [get(tr(sel) "tile") ed-ts-dirty-names(sel)] [[3 1] []])
+  expect("the wheel zooms in" (ed-slice-zoom(tr(zin) r) > z) true)
+  expect("the mode tabs" [get(grass(blob) "mode") get(grass(blob) "layout")] ["blob" nil])
+  expect("use layout at the selected tile" select-keys(grass(laid) ["mode" "layout" "at"]) {"mode" "corners" "layout" "wang-4x4" "at" [3 1]})
+  expect("add a terrain" [get(tr(added) "terrain") get-in(ed-ts-of(added "ground") ["terrains" "water"])] ["water" {"mode" "blob"}])
+  expect("not twice" [clash.msg get(tr(clash) "terrain")] ["there is a terrain sand already" "grass"])
+  expect("delete one" [sort(keys(get(ed-ts-of(deleted "ground") "terrains"))) get(tr(deleted) "terrain")] [["sand"] "sand"])
+  expect("a tile size" get(ed-ts-of(sized "ground") "tile") [32 16])
+  expect("New offers a name" get(tr(naming) "naming") "tiles")
+  expect("Make makes a draft of this sheet" [ed-ts-of(made "tiles") get(tr(made) "ts") ed-ts-dirty-names(made)] [{"sheet" "tiles" "tile" 16 "terrains" {}} "tiles" ["tiles"]])
+  expect("not over another" taken.msg "there is a tileset ground already")
+  expect("only this sheet's tilesets are offered" ed-tset-sheet-names(made "tiles") ["ground" "tiles"])
+  expect("save writes the tileset" map(\(get(_ "path")) fs-of(saving.1 "write")) ["tilesets/ground.yaml"])
+  expect("revert goes back to the file" [ed-ts-dirty-names(reverted) grass(reverted)] [[] get-in(ts ["terrains" "grass"])])
+  expect("reverting a new tileset drops it" [get(tr(gone) "ts") ed-ts-names(gone)] [nil ["ground" "other"]])
+  expect("close leaves the draft for Save" [tr(closed) ed-ts-dirty-names(closed)] [nil ["ground"]])
+  expect("the sheet and the parts are drawn" [boolean(some(\(get(_ "sprite") == host-asset(GAME "tiles")) overlay)) (count(filter(\(get(_ "color") == "#6fdc8cc0") overlay)) > 10)] [true true])
+  expect("the panel" [contains?(panel "Terrains (2)") boolean(some(\(clojure::string/includes?(str(_) "Tile [2, 0] is n e")) panel))] [true true])
+  expect("terrain-bits lists the tiles" [get(read "mode") get(read "layout") count(get(read "tiles")) first(get(read "tiles"))] ["sides" "sides-4x4" 16 {"tile" [0 0] "mask" "none"}])
+  expect("and sets one" [get-in(ed-ts-of(set1 "ground") ["terrains" "grass" "tiles"]) ed-ts-dirty-names(set1)] [{"full" [[3 3] [0 4]]} ["ground"]])
+  expect("null takes a tile out" get-in(ed-ts-of(test-step(s2 {"cmd" {"cmd" "terrain-bits" "tileset" "ground" "terrain" "grass" "tile" [3 3] "mask" nil}}) "ground") ["terrains" "grass" "layout"]) nil)
+  expect("a mask of another mode" get(reply(s2 {"cmd" "terrain-bits" "tileset" "ground" "terrain" "grass" "tile" [0 0] "mask" "ne"}) "error") "\"ne\" is not a sides mask (letters n e s w, full or none)")
+  expect("which terrain" get(reply(s2 {"cmd" "terrain-bits" "tileset" "ground"}) "error") "which terrain? (terrains grass, sand)")
+  expect("which tileset" get(reply(s2 {"cmd" "terrain-bits"}) "error") "which tileset? (tilesets ground, other)")
+  expect("a tile needs a mask" get(reply(s2 {"cmd" "terrain-bits" "tileset" "ground" "terrain" "grass" "tile" [0 0]}) "error") "tile needs a mask (null takes the tile out of the terrain)")
+  expect("terrain-setup opens the Assets tool on the sheet" [get(asked.0 "tool") select-keys(tr(asked.0) ["stem" "ts" "terrain" "tile"]) replies(asked.1)] ["assets" {"stem" "tiles" "ts" "ground" "terrain" "sand" "tile" [1 1]} []])
+  expect("and replies once the image is read" [get(first(replies(shown.1)) "ok") get(tr(shown.0) "size")] [true [64 32]])
+  expect("a tileset of another sheet" get(reply(s2 {"cmd" "terrain-setup" "image" "tiles" "tileset" "other"}) "error") "tileset other is drawn from hero, not tiles"))

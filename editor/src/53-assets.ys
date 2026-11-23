@@ -160,10 +160,12 @@ defn ed-assets-show(s name data):
 defn ed-assets-panel(ui s r):
   st =: ed-tool-state(s)
   sl =: get(st "slice")
-  ui =: ui-panel(ui "as-panel" r if(sl "Assets - slicing" "Assets"))
+  tr =: get(st "terrain")
+  ui =: ui-panel(ui "as-panel" r if(sl "Assets - slicing" if(tr "Assets - terrains" "Assets")))
   b =: ui-inset(ui-body(ui "as-panel") 6)
-  if sl:
-    then: ed-slice-panel(ui s sl b)
+  cond:
+    sl: ed-slice-panel(ui s sl b)
+    tr: ed-tset-panel(ui s tr b)
     else: ed-assets-browse-panel(ui s st b)
 
 defn ed-assets-browse-panel(ui s st b):
@@ -199,12 +201,13 @@ defn ed-assets-files-panel(ui s st r):
     cond:
       nil?(item): "Drag a picture into the view to add it."
       (get(item "kind") == "sound"): str("assets/" get(item "file") "\nA sound, for the game's code to play.")
-      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it into the view, or Slice the sheet.")
-      (get(item "kind") == "image"): str("assets/" get(item "file") "\nDrag it into the view, or Slice it.")
+      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it in, Slice the sheet or set up Terrains.")
+      (get(item "kind") == "image"): str("assets/" get(item "file") "\nDrag it in, Slice it or set up Terrains.")
       else: str("assets/" get(item "file") "\nDrag it into the view to add it.")
   ui =: ed-assets-dim(ui info r.0 y)
   sliceable =: boolean(item && some(\(_ == get(item "kind")) ["image" "region"]))
   ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 80 26) "Slice" {"disabled" not(sliceable)})
+  ui =: ui-button(ui "as-terrain" vector((r.0 + 88) (y + 34) 88 26) "Terrains" {"disabled" not(sliceable)})
   =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 80) (y + 34) 80 26) "Refresh")
 
 defn ed-assets-prefabs-panel(ui s st r):
@@ -277,35 +280,56 @@ defn ed-assets-edits(s ui in lay):
   n =: ed-assets-new-clicked(d.0 ui in)
   sv =: ed-assets-save(n.0 ui)
   sl =: ed-assets-slice-edits(sv.0 ui in)
-  s =: sl.0
+  tr =: ed-assets-terrain-edits(sl.0 ui in)
+  s =: tr.0
   st =: ed-tool-state(s)
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) d.1 n.1 sv.1 sl.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) d.1 n.1 sv.1 sl.1 tr.1 show)))
 
 # Slicing (53-assets-slice.ys): Slice opens the selected sheet; then its
 # panel's widgets. Returns [s effects].
 defn ed-assets-slice-edits(s ui in):
   st =: ed-tool-state(s)
   item =: when(seq(get(st "sel")) ed-assets-item(st first(get(st "sel"))))
-  if (ui-clicked?(ui "as-slice") && item && not(get(st "slice"))):
+  if (ui-clicked?(ui "as-slice") && item && not(get(st "slice")) && not(get(st "terrain"))):
     then: ed-slice-open(s item)
     else: ed-slice-edits(s ui in)
 
-# While slicing the view shows the sheet: the mouse, the wheel and the
+# Terrain setup (53-assets-terrain.ys): Terrains opens it on the selected
+# sheet; then its panel's widgets. Returns [s effects].
+defn ed-assets-terrain-edits(s ui in):
+  st =: ed-tool-state(s)
+  item =: when(seq(get(st "sel")) ed-assets-item(st first(get(st "sel"))))
+  if (ui-clicked?(ui "as-terrain") && item && not(get(st "slice")) && not(get(st "terrain"))):
+    then: ed-tset-open(s item nil)
+    else: ed-tset-edits(s ui in)
+
+# Slicing or setting up terrains: the view shows a sheet, not the game.
+defn ed-assets-sheet?(s):
+  st =: ed-tool-state(s)
+  =>: boolean(get(st "slice") || get(st "terrain"))
+
+# While slicing or setting up terrains the view shows the sheet: the mouse, the wheel and the
 # right button are the slicer's, and the entity markers are hidden.
 defn ed-assets-view-input(s ui r in):
-  if get(ed-tool-state(s) "slice"):
-    then: ed-slice-view-input(s ui r in)
+  st =: ed-tool-state(s)
+  cond:
+    get(st "slice"): ed-slice-view-input(s ui r in)
+    get(st "terrain"): ed-tset-view-input(s ui r in)
     else: ed-select-view-input(s ui r in)
 
-defn ed-assets-camera?(s): not(get(ed-tool-state(s) "slice"))
+defn ed-assets-camera?(s): not(ed-assets-sheet?(s))
 
-defn ed-assets-markers?(s): not(get(ed-tool-state(s) "slice"))
+defn ed-assets-markers?(s): not(ed-assets-sheet?(s))
 
 defn ed-assets-overlay(s r):
-  if get(ed-tool-state(s) "slice"): ed-slice-overlay(s r) []
+  st =: ed-tool-state(s)
+  cond:
+    get(st "slice"): ed-slice-overlay(s r)
+    get(st "terrain"): ed-tset-overlay(s r)
+    else: vector()
 
 # The listing, the atlases, and saved prefabs. Returns [s effects].
 defn ed-assets-answers(s in):

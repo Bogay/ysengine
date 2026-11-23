@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor terrain setup:** the Assets tool's **Terrains** button sets up a tileset's
+  terrains on a sprite sheet: click the edges and corners of each tile (its peering
+  bits) to give it a mask, drag to paint more, or fill a terrain from a standard layout
+  (`sides-4x4`, `wang-4x4`, `blob-47`) at a tile; Save writes `tilesets/<name>.yaml`.
+  `edit --cmd` gains `terrain-bits` (read or set a tile's mask) and `terrain-setup`
+  (open it, for shots). See docs/editor.md, "Setting up terrains".
 - A `justfile` lists the repo's development commands (`just` to see them). `scripts/build-web-render.sh`,
   `-physics.sh` and `-ysc.sh` are now `scripts/build-web.sh render|physics|ysc`, and
   `scripts/get-ys-wasm.sh` is `scripts/get-libys.sh --wasm`.
