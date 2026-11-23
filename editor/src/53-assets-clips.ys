@@ -237,12 +237,15 @@ defn ed-fc-clip-edits(s ui in name clip):
   s =: if(ui-clicked?(ui "fc-revert") ed-fc-revert(s name) s)
   if ui-clicked?(ui "fc-save"): ed-fc-save(s name) vector(s [])
 
-# Switch between fps and durations, keeping the frames' times.
+# Switch between fps and durations, keeping the frames' times (a broken
+# clip, say a duration typed as "x", gets 0.1 s frames or 10 fps).
 defn ed-fc-timing(clip durs):
   if durs:
-    then: assoc(dissoc(clip "fps") "durations" mapv(\(clojure::math/round(double(_ * 1000)) / 1000.0) anim-durations(clip)))
+    then:
+      ds =: if(ed-fc-ok?(clip) anim-durations(clip) repeat(count(get(clip "frames" [])) 0.1))
+      =>: assoc(dissoc(clip "fps") "durations" mapv(\(clojure::math/round(double(_ * 1000)) / 1000.0) ds))
     else:
-      ds =: get(clip "durations" [])
+      ds =: filter(\(number?(_) && pos?(_)) get(clip "durations" []))
       fps =: if(seq(ds) (count(ds) / reduce(+ 0 ds)) 10)
       =>: assoc(dissoc(clip "durations") "fps" (clojure::math/round(double(fps * 10)) / 10.0))
 
@@ -305,8 +308,8 @@ defn ed-cmd-frame-clip(s c):
   cond:
     nil?(name): ed-cmd-fail(s c str("frame-clip needs clip (clips " ed-cmd-names(ed-fc-names(s)) ")"))
     (some?(set) && not(map?(set))): ed-cmd-fail(s c "set is a map of the clip's keys (frames, fps, durations, loop, sheet; null removes one)")
-    (nil?(have) && not(map?(set))): ed-cmd-fail(s c str("no frame clip " pr-str(name) " (clips " ed-cmd-names(ed-fc-names(s)) "); give set with frames to make one"))
     (nil?(have) && ed-tl-draft(s name)): ed-cmd-fail(s c str(name " is a timeline clip - use the anim-* commands"))
+    (nil?(have) && not(map?(set))): ed-cmd-fail(s c str("no frame clip " pr-str(name) " (clips " ed-cmd-names(ed-fc-names(s)) "); give set with frames to make one"))
     (nil?(have) && not(re-matches(/[A-Za-z0-9_-]+/ str(name)))): ed-cmd-fail(s c "clip names use letters, digits, - and _")
     else:
       clip =: reduce(fn([m kv] if(nil?(val(kv)) dissoc(m key(kv)) assoc(m key(kv) val(kv)))) (have || {}) (set || {}))
