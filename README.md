@@ -928,7 +928,6 @@ Planned next (from the readiness review; each is its own change):
 - Limits in the relay (message size, connections, rooms, message rate).
 - Volume groups (master, music, sound) for options menus.
 - Exact text measuring for CJK and other non-Latin scripts.
-- In the editor: an LDtk import panel.
 
 Later: removing libys, macOS and Windows builds and bundles, localization,
 and rollback netcode for fast online games ([#161](https://github.com/Bogay/ysengine/issues/161)).

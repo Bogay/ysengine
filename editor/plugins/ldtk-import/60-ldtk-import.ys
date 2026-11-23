@@ -1,0 +1,251 @@
+!ys-0
+
+# ---- ldtk-import: the editor tool (docs/ldtk.md) ----
+# "ldtk-import" in the Tool menu: pick an LDtk project in the folder, see
+# what an import would write (a dry run: new, changed and unchanged files,
+# files edited by hand since the last import, warnings), Import, and Watch:
+# import again each time the project, one of its external levels or
+# import.yaml is saved. The game's live reload then shows the level, in
+# Play too.
+#
+# A run is the ldtk-import command's (91-ldtk-cmd.ys) with "panel" set: it
+# waits in s.ldtk-wait, not in the agent's s.cmd-wait, and ldtk-panel-done
+# takes its result. ed-ldtk-import-update runs on every update, whichever
+# tool is on, so Watch keeps importing while another tool is used.
+#
+# State (s.tools.ldtk-import): files (the .ldtk projects found, nil until
+# listed), listing and found (while listing), file (the one picked),
+# running ("check" or "import"), result and result-file (the last run's
+# reply and its project), watch (on or off), watched (the paths watched),
+# again (a run asked for while one was going: "check" or "import").
+
+LDTK-TEXT =: "#e8ebf5"
+LDTK-DIM =: "#7a8197"
+LDTK-ERR =: "#ff8a8a"
+LDTK-WARN =: "#f5c26b"
+LDTK-NEW =: "#8fd18f"
+LDTK-LH =: 18
+LDTK-FONT =:: {font: outfit, size: 13}
+
+defn ldtk-st(s): get-in(s ["tools" "ldtk-import"] {})
+defn ldtk-set(s st): assoc-in(s ["tools" "ldtk-import"] st)
+defn ldtk-merge(s m): ldtk-set(s merge(ldtk-st(s) m))
+
+#---------------------------------------------------------------- projects
+
+# Look for .ldtk files in the folder and its folders (one level down).
+defn ldtk-list(s):
+  vector: ldtk-merge(s {"listing" ["ldtk-list:"] "found" []}) vector(fs-list("ldtk-list:" ""))
+
+defn ldtk-list-path(id): subs(id count("ldtk-list:"))
+
+defn ldtk-file?(e):
+  not(get(e "dir")) && clojure::string/ends-with?(clojure::string/lower-case(str(get(e "name"))) ".ldtk")
+
+# One listing's .ldtk files, and the folders to list next (only the top
+# folder's, leaving out hidden ones).
+defn ldtk-list-answer(in id):
+  dir =: ldtk-list-path(id)
+  es =: get(fs-answer(in id) "entries") || []
+  path =: \(if(empty?(dir) get(_ "name") str(dir "/" get(_ "name"))))
+  files =: map(path filter(ldtk-file? es))
+  more =: if(empty?(dir) map(\(str("ldtk-list:" get(_ "name"))) filter(\(get(_ "dir") && not(clojure::string/starts-with?(get(_ "name") "."))) es)) [])
+  =>: vector(files more)
+
+# Listings answered in this input; once all are in, keep the project picked
+# (or pick the first) and check it.
+defn ldtk-listed(s in):
+  st =: ldtk-st(s)
+  ids =: vec(filter(\(fs-answer(in _)) get(st "listing" [])))
+  if empty?(ids):
+    then: vector(s [])
+    else:
+      got =: mapv(partial(ldtk-list-answer in) ids)
+      found =: vec(concat(get(st "found" []) mapcat(first got)))
+      more =: vec(mapcat(second got))
+      listing =: vec(concat(remove(\(contains?(set(ids) _)) get(st "listing")) more))
+      if seq(listing):
+        then: vector(ldtk-set(s merge(st {"listing" listing "found" found})) mapv(\(fs-list(_ ldtk-list-path(_))) more))
+        else:
+          files =: vec(sort(found))
+          file =: if(some(\(_ == get(st "file")) files) get(st "file") first(files))
+          s =: ldtk-set(s merge(dissoc(st "listing" "found") {"files" files "file" file}))
+          w =: ldtk-rewatch(s)
+          r =: ldtk-run(w.0 file true)
+          =>: vector(r.0 vec(concat(w.1 r.1)))
+
+#---------------------------------------------------------------- runs
+
+# Check (a dry run) or import file. While a run is going, the panel's next
+# one waits for it ("again"; an import wins over a check).
+defn ldtk-run(s file dry):
+  st =: ldtk-st(s)
+  cond:
+    nil?(file): vector(s [])
+    get(s "ldtk-wait"):
+      again =: if(((get(st "again") == "import") || not(dry)) "import" "check")
+      =>: vector(ldtk-set(s assoc(st "again" again)) [])
+    else:
+      c =: hash-map("cmd" "ldtk-import" "file" file "dry-run" dry "panel" true)
+      ldtk-cmd-begin: ldtk-set(s assoc(st "running" if(dry "check" "import"))) c
+
+defn ldtk-count(n what): str(n " " what if((n == 1) "" "s"))
+
+# A panel run ended with reply m (ldtk-ok, ldtk-fail). An import says so in
+# the status bar too, since Watch imports while other tools are shown.
+defn ldtk-panel-done(s c m):
+  st =: ldtk-st(s)
+  dry =: boolean(get(c "dry-run"))
+  file =: get(c "file")
+  n =: count(get(m "written" []))
+  msg =:
+    cond:
+      not(get(m "ok")): str("ldtk-import - " file " - " get(m "error"))
+      (n == 0): str("imported " file " - nothing changed")
+      else: str("imported " file " - " ldtk-count(n "file") " written")
+  again =: get(st "again")
+  s =: ldtk-set(s merge(dissoc(st "running" "again") {"result" assoc(m "dry-run" dry) "result-file" file}))
+  s =: if(dry s assoc(s "msg" msg))
+  w =: ldtk-rewatch(s)
+  r =: if(again ldtk-run(w.0 get(ldtk-st(w.0) "file") (again == "check")) vector(w.0 []))
+  =>: vector(r.0 vec(concat(w.1 r.1)))
+
+#---------------------------------------------------------------- watch
+
+# What Watch watches: the files the last run read (the project, import.yaml,
+# external levels), or the project and import.yaml before a run says.
+defn ldtk-watch-paths(st):
+  file =: get(st "file")
+  r =: get(st "result")
+  cond:
+    not(get(st "watch") && file): vector()
+    ((get(st "result-file") == file) && seq(get(r "sources"))): get(r "sources")
+    else: vector(file ldtk-import-path(file))
+
+defn ldtk-rewatch(s):
+  st =: ldtk-st(s)
+  paths =: ldtk-watch-paths(st)
+  if (paths == get(st "watched" [])):
+    then: vector(s [])
+    else: vector(ldtk-set(s assoc(st "watched" paths)) vector(fs-watch("ldtk-watch" paths)))
+
+# Every update, whichever tool is on (25-tools.ys): the panel's run, the
+# listings, and saves Watch sees.
+defn ed-ldtk-import-update(s in):
+  a =: ldtk-step(s in "ldtk-wait")
+  b =: ldtk-listed(a.0 in)
+  st =: ldtk-st(b.0)
+  saved =: get(st "watch") && seq(fs-changed(in "ldtk-watch"))
+  c =: if(saved ldtk-run(b.0 get(st "file") false) vector(b.0 []))
+  =>: vector(c.0 vec(concat(a.1 b.1 c.1)))
+
+#---------------------------------------------------------------- the panel
+
+defn ed-ldtk-import-edits(s ui in lay):
+  st =: ldtk-st(s)
+  files =: get(st "files")
+  cond:
+    (nil?(files) && nil?(get(st "listing"))): ldtk-list(s)
+    ui-clicked?(ui "ldtk-refresh"): ldtk-list(s)
+    ui-changed?(ui "ldtk-file"):
+      file =: nth(files ui-value(ui "ldtk-file" 0) nil)
+      w =: ldtk-rewatch(ldtk-merge(s {"file" file}))
+      r =: ldtk-run(w.0 file true)
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    ui-clicked?(ui "ldtk-import"): ldtk-run(s get(st "file") false)
+    ui-clicked?(ui "ldtk-check"): ldtk-run(s get(st "file") true)
+    ui-changed?(ui "ldtk-watch"):
+      on =: boolean(ui-value(ui "ldtk-watch" false))
+      w =: ldtk-rewatch(ldtk-merge(s {"watch" on}))
+      # Turning Watch on imports at once, so the scenes start in step.
+      r =: if(on ldtk-run(w.0 get(st "file") false) vector(w.0 []))
+      =>: vector(r.0 vec(concat(w.1 r.1)))
+    else: vector(s [])
+
+defn ed-ldtk-import-panel(ui s r):
+  st =: ldtk-st(s)
+  ui =: ui-panel(ui "ldtk-panel" r "LDtk import")
+  b =: ui-inset(ui-body(ui "ldtk-panel") 8)
+  files =: get(st "files")
+  cond:
+    nil?(files): ldtk-lines(ui vector(vector("Looking for LDtk projects..." LDTK-DIM)) b)
+    empty?(files):
+      ui =: ui-button(ui "ldtk-refresh" vector(b.0 b.1 96 28) "Refresh")
+      ldtk-lines: ui vector(vector("No LDtk project (.ldtk) here or in a folder of this one. Save one in the game's folder, such as ldtk/world.ldtk, with its tilesets in assets/, then Refresh." LDTK-DIM)) vector(b.0 (b.1 + ROWH) b.2 (b.3 - ROWH))
+    else: ldtk-body(ui st files b)
+
+defn ldtk-body(ui st files b):
+  x =: b.0
+  file =: get(st "file")
+  idx =: first(keep-indexed(fn([i f] when((f == file) i)) files)) || 0
+  busy =: boolean(get(st "running"))
+  ui =: ui-button(ui "ldtk-refresh" vector(((x + b.2) - 80) b.1 80 28) "Refresh")
+  y =: b.1 + ROWH
+  ui =: ui-button(ui "ldtk-import" vector(x y 88 28) "Import" {"disabled" busy})
+  ui =: ui-button(ui "ldtk-check" vector((x + 96) y 80 28) "Check" {"disabled" busy})
+  ui =: ui-toggle(ui "ldtk-watch" vector((x + 184) y 90 28) "Watch" boolean(get(st "watch")))
+  ly =: y + (ROWH + 4)
+  ui =: ldtk-lines(ui ldtk-report(st) vector(x ly b.2 ((b.1 + b.3) - ly)))
+  # The project list last, so its popup opens over the report.
+  ui-dropdown: ui "ldtk-file" vector(x b.1 (b.2 - 88) 28) files idx
+
+# Lines of what the panel says: [text color].
+defn ldtk-report(st):
+  r =: when((get(st "result-file") == get(st "file")) get(st "result"))
+  running =: get(st "running")
+  status =:
+    cond:
+      (running == "check"): vector(vector("Checking..." LDTK-DIM))
+      (running == "import"): vector(vector("Importing..." LDTK-DIM))
+      else: vector()
+  watch =:
+    if get(st "watch"):
+      then: vector(vector(str("Watching " ldtk-count(count(get(st "watched" [])) "file") " - saving in LDtk imports again.") LDTK-DIM))
+      else: vector()
+  =>: vec(concat(status watch if(r ldtk-result-lines(r) [])))
+
+defn ldtk-paths(mark color paths): map(\(vector(str(mark " " _) color)) paths)
+
+defn ldtk-result-lines(r):
+  dry =: get(r "dry-run")
+  if not(get(r "ok")):
+    then: vector(vector(if(dry "Can't import:" "Import failed:") LDTK-ERR) vector(str(get(r "error")) LDTK-ERR))
+    else:
+      todo =: vec(concat(get(r "new" []) get(r "changed" [])))
+      un =: count(get(r "unchanged" []))
+      hand =: get(r "hand-edited" [])
+      warns =: remove(\(clojure::string/starts-with?(_ "edited by hand")) get(r "warnings" []))
+      head =:
+        cond:
+          (dry && empty?(todo)): str("Up to date - " ldtk-count(un "file") " as the project has them.")
+          dry: str("An import would write " ldtk-count(count(todo) "file") ":")
+          empty?(todo): "Imported - nothing changed."
+          else: str("Imported " ldtk-count(count(todo) "file") ":")
+      vec:
+        concat:
+          vector(vector(head LDTK-TEXT))
+          ldtk-paths("+" LDTK-NEW get(r "new" []))
+          ldtk-paths("~" LDTK-TEXT get(r "changed" []))
+          if(((un > 0) && seq(todo)) vector(vector(str(ldtk-count(un "file") " unchanged") LDTK-DIM)) [])
+          if(seq(hand) vector(vector(if(dry "Edited by hand, and replaced by an import:" "Were edited by hand (replaced):") LDTK-WARN)) [])
+          ldtk-paths("!" LDTK-WARN hand)
+          if(seq(warns) vector(vector("Warnings:" LDTK-WARN)) [])
+          ldtk-paths("-" LDTK-WARN warns)
+
+defn ldtk-wrapped(w item):
+  map: \(vector(_ second(item))) clojure::string/split-lines(text-wrap(first(item) w LDTK-FONT))
+
+defn ldtk-line(r u il):
+  l =: second(il)
+  =>: ui-label(u first(l) r.0 (r.1 + (first(il) * LDTK-LH)) merge(LDTK-FONT {"color" second(l)}))
+
+# Draw the lines (wrapped to r's width) down from r's top; what doesn't fit
+# ends in "... n more lines".
+defn ldtk-lines(ui items r):
+  lines =: vec(mapcat(partial(ldtk-wrapped r.2) items))
+  room =: max(1 int(r.3 / LDTK-LH))
+  shown =:
+    if (count(lines) > room):
+      then: conj(vec(take((room - 1) lines)) vector(str("... " (count(lines) - (room - 1)) " more lines") LDTK-DIM))
+      else: lines
+  =>: reduce(partial(ldtk-line r) ui map-indexed(vector shown))
