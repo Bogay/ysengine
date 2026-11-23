@@ -19,6 +19,24 @@ editor's tools, path preview).
    to prefabs and IntGrid values to tile data. `ldtk-init` writes a starter
    one that lists every identifier.
 
+## The editor panel
+
+Pick **ldtk-import** in the editor's Tool menu. The panel finds the `.ldtk`
+projects in the game's folder and in its folders (one level down), picks the
+first, and checks it: it lists what an import would write (`+` new files, `~`
+changed ones, how many are unchanged), the generated files that were edited by
+hand since the last import, and the warnings. **Refresh** looks for projects
+again, and the list at the top picks another one.
+
+- **Import** writes the files, as `ldtk-import` does. The open scene and the
+  scene list update at once (with Play on, the game reloads the level).
+- **Check** runs the dry run again.
+- **Watch** imports again each time the project, one of its external levels
+  (`.ldtkl`) or `import.yaml` is saved, so saving in LDtk shows the level in
+  the editor a moment later. Turning it on imports once, so the scenes start in
+  step. It keeps going while another tool is picked; the status bar says what
+  each import wrote, or why it failed.
+
 ## Commands
 
 From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
@@ -27,7 +45,7 @@ From an agent, a script or a terminal (`gay-engine edit <dir> --cmd`, see
 | Command | Does |
 |---|---|
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` | What the project holds: `levels` (with the scene each one makes), `layers`, `entities`, `enums`, `tilesets` (each with its image, its sheet and any `problem`), `worlds`, and `unmapped`: the entity identifiers and IntGrid values `import.yaml` doesn't list |
-| `{cmd: ldtk-import, file: ldtk/world.ldtk}` | Write the scenes and the tileset. Replies `new`, `changed` and `unchanged` files, `written`, `hand-edited` (generated files changed since the last import; they are replaced) and `warnings` |
+| `{cmd: ldtk-import, file: ldtk/world.ldtk}` | Write the scenes and the tileset. Replies `new`, `changed` and `unchanged` files, `written`, `hand-edited` (generated files changed since the last import; they are replaced), `warnings` and `sources` (the files it read: the project, `import.yaml`, external levels) |
 | `{cmd: ldtk-import, file: ..., dry-run: true}` | The same reply, writing nothing |
 | `{cmd: ldtk-init, file: ldtk/world.ldtk}` | Write a starter `ldtk/import.yaml`; `force: true` replaces one that is there |
 
@@ -85,5 +103,4 @@ warns about them.
 - No export back to LDtk.
 - Level background images, entity tiles (`__tile`) as looks, and custom tile
   data parsed as YAML are not imported yet.
-- An editor panel with a Watch toggle (re-import on save) and a demo game are
-  next.
+- A demo game is next.

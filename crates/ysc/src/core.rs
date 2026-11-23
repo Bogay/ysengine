@@ -657,6 +657,10 @@ fn get_in(m: &Value, path: &Value, d: Value) -> R<Value> {
 }
 
 fn assoc_in(m: &Value, path: &[Value], v: Value) -> R<Value> {
+    // Clojure's (assoc-in m [] v) is (assoc m nil v).
+    if path.is_empty() {
+        return assoc(m, Value::Nil, v);
+    }
     if path.len() == 1 {
         return assoc(m, path[0].clone(), v);
     }
@@ -665,6 +669,10 @@ fn assoc_in(m: &Value, path: &[Value], v: Value) -> R<Value> {
 }
 
 fn update_in(m: &Value, path: &[Value], f: &Value, extra: &[Value]) -> R<Value> {
+    // As Clojure's: an empty path updates the nil key.
+    if path.is_empty() {
+        return update_in(m, &[Value::Nil], f, extra);
+    }
     let inner = get3(m, &path[0], Value::Nil);
     let nv = if path.len() == 1 {
         let mut args = vec![inner];
@@ -943,6 +951,53 @@ fn seqable(v: &Value) -> bool {
 
 // ---------------------------------------------------------------- install
 
+/// The fewest arguments a native takes: a call with fewer is a "wrong number
+/// of args" error, as in Clojure, instead of an index panic. Natives not
+/// listed take any number. crates/ysc/tests/natives.rs calls every native
+/// with few, many and odd arguments, so a new one that needs more shows up
+/// there.
+pub fn min_args(name: &str) -> u8 {
+    match name {
+        "-" | "/" | "Integer/parseInt" | "abs" | "add+" | "alter-var-root" | "assoc" | "atom" |
+        "bit-not" | "blank?" | "boolean" | "boolean?" | "butlast" | "call" | "char" |
+        "clojure.math/abs" | "clojure.math/atan" | "clojure.math/ceil" | "clojure.math/cos" |
+        "clojure.math/exp" | "clojure.math/floor" | "clojure.math/log" | "clojure.math/log10" |
+        "clojure.math/rint" | "clojure.math/round" | "clojure.math/sin" | "clojure.math/sqrt" |
+        "clojure.math/tan" | "clojure.string/blank?" | "clojure.string/capitalize" |
+        "clojure.string/join" | "clojure.string/lower-case" | "clojure.string/split-lines" |
+        "clojure.string/trim" | "clojure.string/triml" | "clojure.string/trimr" |
+        "clojure.string/upper-case" | "coll?" | "complement" | "constantly" | "count" |
+        "create-ns" | "cycle" | "dec" | "dec+" | "deref" | "destructure-map" | "disj" | "dissoc" |
+        "distinct" | "div" | "div+" | "doall" | "double" | "double?" | "drop-last" | "empty" |
+        "empty?" | "eval" | "even?" | "ex-data" | "ex-info" | "ex-message" | "false?" | "find-ns" |
+        "first" | "flatten" | "float" | "float?" | "floor" | "fn?" | "fnil" | "format" |
+        "frequencies" | "hash" | "identity" | "ifn?" | "inc" | "inc+" | "int" | "int?" |
+        "integer?" | "join" | "key" | "keys" | "keyword" | "keyword?" | "last" | "len" | "lines" |
+        "list*" | "list?" | "load-string" | "long" | "map?" | "mapv" | "max" | "merge-with" |
+        "min" | "mul+" | "name" | "neg?" | "next" | "nil?" | "not" | "not-empty" | "num" |
+        "number?" | "odd?" | "parse-double" | "parse-long" | "partial" | "peek" | "pop" | "pos?" |
+        "put" | "re-pattern" | "read-string" | "reduced" | "regex?" | "repeat" | "replace" |
+        "resolve" | "rest" | "reverse" | "round" | "second" | "seq" | "seq?" | "seqable?" |
+        "sequential?" | "set" | "set?" | "some?" | "sort" | "sqrt" | "string?" | "sub" | "sub+" |
+        "sum" | "symbol" | "symbol?" | "to-num" | "to-str" | "to-vec" | "trim" | "true?" | "type" |
+        "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
+        "ys.v0.json/load" | "zero?" => 1,
+        "+map" | "+nth" | "alias" | "apply" | "bit-shift-left" | "bit-shift-right" |
+        "clojure.math/atan2" | "clojure.math/pow" | "clojure.string/ends-with?" |
+        "clojure.string/includes?" | "clojure.string/index-of" | "clojure.string/last-index-of" |
+        "clojure.string/split" | "clojure.string/starts-with?" | "compare" | "cons" | "contains?" |
+        "drop" | "drop-while" | "every?" | "filter" | "filterv" | "find" | "get" | "get+" |
+        "get-in" | "group-by" | "identical?" | "intern" | "interpose" | "iterate" | "keep" |
+        "keep-indexed" | "map" | "map-indexed" | "mapcat" | "max-key" | "min-key" | "mod" |
+        "not-any?" | "ns-resolve" | "nth" | "nthnext" | "partition" | "partition-all" | "pow" |
+        "quot" | "re-find" | "re-matches" | "re-seq" | "reduce" | "reductions" | "rem" | "remove" |
+        "reset!" | "run!" | "select-keys" | "some" | "sort-by" | "subs" | "subvec" | "swap!" | "take" |
+        "take-last" | "take-while" | "unsigned-bit-shift-right" | "zipmap" => 2,
+        "assoc-in" | "clojure.string/replace" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
+        _ => 0,
+    }
+}
+
 macro_rules! native {
     ($name:expr, |$a:ident| $body:expr) => {{
         fn f($a: &[Value]) -> R<Value> {
@@ -1085,8 +1140,9 @@ pub fn install() {
         let mut acc = a[0].clone();
         for y in &a[1..] {
             acc = match (&acc, y) {
-                (Value::Str(s), Value::Int(n)) => Value::str(&s.repeat(*n as usize)),
-                (Value::Int(n), Value::Str(s)) => Value::str(&s.repeat(*n as usize)),
+                (Value::Str(s), Value::Int(n)) | (Value::Int(n), Value::Str(s)) => {
+                    Value::str(&s.repeat((*n).max(0) as usize))
+                }
                 (Value::Nil, _) => return err("Can't mul+ to a nil value"),
                 _ => arith(Op::Mul, &to_num(&acc)?, &to_num(y)?)?,
             };
@@ -1206,10 +1262,11 @@ pub fn install() {
         int(&a[0])?.wrapping_shl(int(&a[1])? as u32)
     )));
     native!("bit-shift-right", |a| Ok(Value::Int(
-        int(&a[0])? >> int(&a[1])?
+        // The JVM's shifts use the count's low 6 bits.
+        int(&a[0])?.wrapping_shr(int(&a[1])? as u32)
     )));
     native!("unsigned-bit-shift-right", |a| Ok(Value::Int(
-        ((int(&a[0])? as u64) >> int(&a[1])?) as i64
+        (int(&a[0])? as u64).wrapping_shr(int(&a[1])? as u32) as i64
     )));
     // clojure.math: IEEE-exact ones only differ by platform libm for the
     // transcendental ones (sin, cos, ...), which is why the prelude has det-*.
@@ -1293,7 +1350,11 @@ pub fn install() {
     }));
     native!("Integer/parseInt", |a| match &a[0] {
         Value::Str(s) => {
-            let radix = if a.len() > 1 { int(&a[1])? as u32 } else { 10 };
+            let radix = if a.len() > 1 { int(&a[1])? } else { 10 };
+            if !(2..=36).contains(&radix) {
+                return err(format!("parseInt: radix {radix} out of range (2 to 36)"));
+            }
+            let radix = radix as u32;
             i64::from_str_radix(s, radix)
                 .map(Value::Int)
                 .map_or_else(|_| err(format!("not a number: {s}")), Ok)
@@ -1744,7 +1805,10 @@ pub fn install() {
         }
         Ok(out)
     });
-    native_mut!("into", |a| if a.len() == 2 {
+    native_mut!("into", |a| if a.len() < 2 {
+        // (into) is [], (into to) is to.
+        Ok(a.first().cloned().unwrap_or_else(|| Value::vec(vec![])))
+    } else if a.len() == 2 {
         let to = std::mem::replace(&mut a[0], Value::Nil);
         into_mut(to, &a[1])
     } else {
@@ -2130,15 +2194,20 @@ pub fn install() {
     });
     native!("partition", |a| {
         let (n, step, c) = match a.len() {
-            2 => (int(&a[0])? as usize, int(&a[0])? as usize, &a[1]),
-            _ => (int(&a[0])? as usize, int(&a[1])? as usize, &a[2]),
+            2 => (int(&a[0])?, int(&a[0])?, &a[1]),
+            _ => (int(&a[0])?, int(&a[1])?, &a[2]),
         };
+        if n < 0 {
+            // As Clojure's: no partition has a negative count of items.
+            return Ok(seq_out(Vec::new()));
+        }
+        let (n, step) = (n as usize, step.max(1) as usize);
         let v = seq_vec(c)?;
         let mut out = Vec::new();
         let mut i = 0;
         while i + n <= v.len() {
             out.push(Value::list(v[i..i + n].to_vec()));
-            i += step.max(1);
+            i += step;
         }
         Ok(seq_out(out))
     });

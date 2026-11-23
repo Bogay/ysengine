@@ -1,0 +1,25 @@
+# Delve's sound settings: run with `gay-engine test games/delve`.
+
+s0 =: test-init(1)
+# M turns the music off: the level is set and saved.
+muted =: test-update(s0 {"pressed" ["m"]})
+# V twice: 75%, then 50%.
+quieter =: test-run(s0 [{"pressed" ["v"]}, {"pressed" ["v"]}])
+# From 0% V goes back to full.
+wrapped =: test-step(assoc-in(s0 ["settings" "master"] 0) {"pressed" ["v"]})
+# R restarts the game but keeps the settings.
+dead =: assoc(quieter "mode" "dead" "gold" 9)
+restarted =: test-step(dead {"pressed" ["r"]})
+# A turn with no settings change sends no volume effect.
+moved =: test-effects(s0 {"pressed" ["right"]})
+
+=>: check(
+  expect("starts at full volume" s0.settings {"master" 1 "music" 1})
+  expect("m mutes the music" muted.0.settings.music 0)
+  expect("m sets the volume" boolean(some(\(_ == {"volume" {"master" 1 "music" 0}}) muted.1)) true)
+  expect("m saves it" boolean(some(\(_ == {"save" {"master" 1 "music" 0} "slot" "settings"}) muted.1)) true)
+  near("v steps down" quieter.settings.master 0.5)
+  near("v wraps to full" wrapped.settings.master 1)
+  expect("r keeps the settings" restarted.settings quieter.settings)
+  expect("r restarts" restarted.gold 0)
+  expect("no volume or save on a plain turn" some(\(contains?(_ "save") || (keys(_) == ["volume"])) moved) nil))

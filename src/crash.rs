@@ -1,10 +1,11 @@
 //! Crash handling for the windowed commands (`run`, `edit`, `replay` and a
 //! bundled game started with no arguments).
 //!
-//! - A panic hook writes a crash log, `crash.log`, and says where it is: next
-//!   to the binary for a bundled game (where the player finds it), else in
-//!   the game's folder (for `edit`, the folder being edited). When that folder
-//!   can't be written, the log goes to the temp folder.
+//! - A panic hook writes a crash log, `crash.log`, and says where it is: for
+//!   a bundled game, in its folder in the player's data folder, next to
+//!   `saves/` (the bundle's own folder may be read-only); else in the game's
+//!   folder (for `edit`, the folder being edited). When that folder can't be
+//!   written, the log goes to the temp folder.
 //! - An error that stops the engine (no GPU, no display, a game that doesn't
 //!   load) is logged the same way, with a readable message (see `main`).
 //! - The window survives a panic in the engine and shows a crash screen with
@@ -81,6 +82,8 @@ pub fn write(what: &str, details: &str) -> Option<PathBuf> {
     for dir in [dir, std::env::temp_dir()] {
         let name = if dir == std::env::temp_dir() { "gay-engine-crash.log" } else { "crash.log" };
         let p = dir.join(name);
+        // A bundle's data folder may not exist before its first save.
+        let _ = std::fs::create_dir_all(&dir);
         if std::fs::write(&p, &text).is_ok() {
             return Some(std::fs::canonicalize(&p).unwrap_or(p));
         }
