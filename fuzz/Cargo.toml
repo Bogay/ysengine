@@ -1,0 +1,50 @@
+[package]
+name = "gay-engine-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Fuzz targets for the YS front end (ys-front) and the runtime (ysc). See fuzz/README.md."
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ys-front = { path = "../crates/ys-front" }
+ysc = { path = "../crates/ysc", default-features = false }
+ysc-host = { path = "../crates/ysc-host" }
+serde_json = "1"
+
+# Its own workspace: cargo fuzz needs nightly, and the engine's stays on stable.
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "front"
+path = "fuzz_targets/front.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reader"
+path = "fuzz_targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eval"
+path = "fuzz_targets/eval.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "code"
+path = "fuzz_targets/code.rs"
+test = false
+doc = false
+bench = false

@@ -22,6 +22,7 @@ cargo build --release   # just build
 cargo test              # just test; the *_on_libys tests skip without ./lib/libys
 scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
+scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on ys-front and ysc; a panic found becomes a test (fuzz/README.md)
 ```
 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change

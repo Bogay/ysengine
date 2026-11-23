@@ -480,9 +480,21 @@ pub fn print(v: &Value, readable: bool, out: &mut String) {
             let _ = write!(out, "#function[{}]", f.name());
         }
         Value::Atom(a) => {
+            // An atom can hold itself ((reset! a a)): print that inner one
+            // without its value instead of recursing forever.
+            thread_local! {
+                static PRINTING: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+            let ptr = Rc::as_ptr(a) as usize;
+            if PRINTING.with(|p| p.borrow().contains(&ptr)) {
+                out.push_str("#atom[...]");
+                return;
+            }
+            PRINTING.with(|p| p.borrow_mut().push(ptr));
             out.push_str("#atom[");
             print(&a.borrow(), true, out);
             out.push(']');
+            PRINTING.with(|p| p.borrow_mut().pop());
         }
         Value::Var(v) => {
             let _ = write!(out, "#'{}", v.name);

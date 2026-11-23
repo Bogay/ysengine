@@ -148,29 +148,38 @@ impl<'a> Reader<'a> {
             b'\\' => {
                 self.pos += 1;
                 let start = self.pos;
-                self.pos += 1;
-                while let Some(c) = self.peek() {
-                    if c.is_ascii_alphanumeric() {
-                        self.pos += 1;
-                    } else {
-                        break;
+                // The source is a &str, so a char starts here unless the
+                // input ended.
+                let width = match self.peek() {
+                    Some(b) if b < 0x80 => 1,
+                    Some(b) if b >= 0xf0 => 4,
+                    Some(b) if b >= 0xe0 => 3,
+                    _ => 2,
+                };
+                let end = (start + width).min(self.s.len());
+                let Some(first) = std::str::from_utf8(&self.s[start..end]).ok().and_then(|t| t.chars().next())
+                else {
+                    return self.fail("EOF while reading a character".to_string());
+                };
+                self.pos += first.len_utf8();
+                if first.is_ascii_alphanumeric() {
+                    while let Some(c) = self.peek() {
+                        if c.is_ascii_alphanumeric() {
+                            self.pos += 1;
+                        } else {
+                            break;
+                        }
                     }
                 }
-                let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap();
+                let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap_or_default();
                 let ch = match tok {
                     "newline" => "\n".to_string(),
                     "space" => " ".to_string(),
                     "tab" => "\t".to_string(),
-                    t => {
-                        // a single (maybe multibyte) char
-                        let mut it = std::str::from_utf8(&self.s[start..]).unwrap().chars();
-                        let c = it.next().unwrap();
-                        self.pos = start + c.len_utf8();
-                        if t.len() > 1 && c.is_ascii_alphanumeric() && t.chars().count() > 1 {
-                            return self.fail(format!("unsupported char literal \\{t}"));
-                        }
-                        c.to_string()
+                    t if t.len() > first.len_utf8() => {
+                        return self.fail(format!("unsupported char literal \\{t}"));
                     }
+                    _ => first.to_string(),
                 };
                 // Characters are one-char strings in this runtime.
                 Value::str(&ch)
