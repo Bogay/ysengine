@@ -65,6 +65,10 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
+# Fuzz ys-front and ysc for panics (nightly + cargo-fuzz): just fuzz [front|reader|eval|code] [secs]
+fuzz *args:
+    scripts/fuzz.sh {{args}}
+
 # --- libys (kept one more release) -----------------------------------------------
 
 # Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s

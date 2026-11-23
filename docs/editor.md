@@ -767,4 +767,7 @@ where `f(s c)` returns `[s effects]` with a `cmd-reply` effect
 (`ed-cmd-ok`, `ed-cmd-fail`). A command that needs several rounds of file
 answers puts `{"plugin" p ...}` in `s.cmd-wait`; `ed-p-cmd-step(s in)` then
 runs on each update until it replies and takes `cmd-wait` off.
-`editor/plugins/ldtk-import/91-ldtk-cmd.ys` does this.
+`editor/plugins/ldtk-import/91-ldtk-cmd.ys` does this. For work that goes on
+whichever tool is picked, a plugin defines `ed-p-update(s in)` -> `[s effects]`
+(`25-tools.ys`), which runs on every update after the command; the same
+plugin's panel uses it to run imports and its Watch.
