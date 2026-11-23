@@ -680,8 +680,19 @@ defn input-copy(text): hash-map("copy" text)
 defn input-paste(in): get(in "paste") || ""
 
 # Set the mouse cursor shape over the window: default pointer text move grab
-# grabbing crosshair ew-resize ns-resize not-allowed.
+# grabbing crosshair ew-resize ns-resize not-allowed, or none to hide it.
 defn input-cursor(name): hash-map("cursor" name)
+
+# Use assets/<name>.png as the mouse cursor; hot is the pixel [x y] that
+# points (from the image's top left).
+#   input-cursor-image("hand" [4 2])
+defn input-cursor-image(name hot=[0 0]): hash-map("cursor" hash-map("image" name "hot" hot))
+
+# Shake gamepad `pad` (its id, or "all"): strong is the big low motor, weak
+# the small high one, each 0 to 1, for secs seconds (at most 5). A new rumble
+# replaces the one playing; 0 secs stops it. Output only, like sound.
+#   fx(s input-rumble(0 0.8 0.3 0.2))
+defn input-rumble(pad strong weak secs): hash-map("rumble" pad "strong" strong "weak" weak "secs" secs)
 
 # 1, 2 or 3 when a mouse button was pressed in this update as a single,
 # double or triple click (presses of one button within 500 ms and 4 px),
