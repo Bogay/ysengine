@@ -7,6 +7,7 @@
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]
+//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
@@ -36,6 +37,7 @@ mod gpu;
 mod host;
 mod input;
 mod mesh;
+mod movie;
 mod net;
 mod node;
 #[cfg(test)]
@@ -1393,6 +1395,8 @@ struct Args {
     /// `run --profile` / `shot --profile`: count calls and time per YS
     /// function (ysc) and print the table at the end (src/profiler.rs).
     profile: bool,
+    /// `movie --from/--to/--fps/--scale` (src/movie.rs).
+    movie: movie::Opts,
     /// `--locale CODE[,CODE..]`: the player's languages for `tr`, in place
     /// of the system's (docs/prelude/lang.md).
     locale: Option<Vec<String>>,
@@ -1403,10 +1407,10 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -1442,6 +1446,10 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
             "--delay" => a.delay = val()?.parse()?,
+            "--from" if a.cmd == "movie" => a.movie.from = Some(val()?.parse()?),
+            "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
+            "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
+            "--scale" if a.cmd == "movie" => a.movie.scale = Some(val()?.parse()?),
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
             other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
@@ -1574,7 +1582,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -1584,11 +1592,11 @@ fn main() -> Result<()> {
     }
     let args = parse_args()?;
     // A recording plays back in the languages it was made in, since `tr`
-    // text can reach the state. shot, test and dump stay on the game's
+    // text can reach the state. shot, movie, test and dump stay on the game's
     // default-locale unless told, so their output doesn't depend on the
     // machine.
     let recorded = match (&args.locale, args.cmd.as_str(), &args.input) {
-        (None, "replay" | "shot", Some(p)) => read_recording(p).ok().and_then(|r| r.locales),
+        (None, "replay" | "shot" | "movie", Some(p)) => read_recording(p).ok().and_then(|r| r.locales),
         _ => None,
     };
     match (&args.locale, recorded, args.cmd.as_str()) {
@@ -1605,6 +1613,11 @@ fn main() -> Result<()> {
         }
         "run" | "replay" | "edit" => run_window(args, false),
         "shot" => shot(args),
+        "movie" => {
+            let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
+            let mut h = Headless::open(&args)?;
+            movie::run(&mut h, &out, &args.movie, args.input.is_some())
+        }
         "dump" => dump(args),
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
@@ -1885,44 +1898,102 @@ pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
     }
 }
 
-/// Headless: run the game on recorded (or empty) input and save PNG frames.
-fn shot(args: Args) -> Result<()> {
-    let recording = args.input.as_deref().map(read_recording).transpose()?;
-    let (seed, mut saves, net_env, mut inputs) = match &recording {
-        Some(r) => (r.seed, r.saves.clone(), r.net.clone(), r.inputs.clone()),
-        None => (args.seed.unwrap_or(1), Saves::default(), Value::Null, VecDeque::new()),
-    };
-    let seed = args.seed.unwrap_or(seed);
-    if let Some(d) = &args.saves {
-        saves = Saves::memory(Saves::read_dir(d)?);
-    }
-    let out = args.out.clone().context("shot needs --out FILE.png")?;
-    let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
-    if let Some(r) = &recording {
-        r.check_scenes(&game);
-    }
-    if args.profile && !game.profile(true) {
-        bail!("--profile needs the ysc runtime (not --runtime libys)");
-    }
-    let mut audio = Audio::silent();
-    let instance = gpu::instance();
-    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
-    let mut size = (game.config.width, game.config.height);
-    let mut hosts = host::Hosts::new(game.seed);
-    hosts.mute = true;
-    hosts.wait = true;
-    let ticks = args.ticks.unwrap_or(inputs.len() as u64);
-    let save = |gpu: &mut gpu::Gpu, game: &Game, hosts: &mut host::Hosts, size: (u32, u32), path: &Path| -> Result<()> {
-        if hosts.used {
-            hosts.sync(gpu);
+/// A game running headless on recorded (or empty) input, for `shot` and
+/// `movie`: one update per `step`, pixels on demand from `render`.
+pub(crate) struct Headless {
+    pub game: Game,
+    gpu: gpu::Gpu,
+    hosts: host::Hosts,
+    audio: Audio,
+    size: (u32, u32),
+    inputs: VecDeque<Value>,
+}
+
+impl Headless {
+    /// Open the game in `args.dir` with the recording in `--input` (its seed,
+    /// saves and net header), `--seed` and `--saves` on top.
+    fn open(args: &Args) -> Result<Headless> {
+        let recording = args.input.as_deref().map(read_recording).transpose()?;
+        let (seed, mut saves, net_env, inputs) = match &recording {
+            Some(r) => (r.seed, r.saves.clone(), r.net.clone(), r.inputs.clone()),
+            None => (args.seed.unwrap_or(1), Saves::default(), Value::Null, VecDeque::new()),
+        };
+        let seed = args.seed.unwrap_or(seed);
+        if let Some(d) = &args.saves {
+            saves = Saves::memory(Saves::read_dir(d)?);
         }
-        for p in gpu.set_shaders(&hosts.shaders(&game.shaders)) {
+        let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
+        if let Some(r) = &recording {
+            r.check_scenes(&game);
+        }
+        if args.profile && !game.profile(true) {
+            bail!("--profile needs the ysc runtime (not --runtime libys)");
+        }
+        let instance = gpu::instance();
+        let (gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
+        let size = (game.config.width, game.config.height);
+        let mut hosts = host::Hosts::new(game.seed);
+        hosts.mute = true;
+        hosts.wait = true;
+        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs })
+    }
+
+    /// How many recorded inputs are left.
+    pub fn left(&self) -> usize {
+        self.inputs.len()
+    }
+
+    /// One update on the next recorded input (an empty one when they ran
+    /// out). False, without updating, once the game has stopped on an error.
+    pub fn step(&mut self) -> bool {
+        let (game, hosts) = (&mut self.game, &mut self.hosts);
+        if game.error.is_some() {
+            return false;
+        }
+        let mut input = self.inputs.pop_front().unwrap_or_else(|| json!({}));
+        // The rate may change (a tick-rate effect); recorded inputs carry their dt.
+        let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
+        fill_input(&mut input, dt, game.tick);
+        let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
+        answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
+        game.answer_fs(&mut input);
+        if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
+            self.size = s; // a resizable game renders at the size its input saw
+        }
+        let fx = game.update(&input);
+        host_after(hosts, game, Some(&mut self.gpu), &input, &fx, &places);
+        apply_effects(&fx, None, &mut self.audio, None);
+        true
+    }
+
+    /// The game's picture now, at its logical size.
+    pub fn render(&mut self) -> Result<image::RgbaImage> {
+        if self.hosts.used {
+            self.hosts.sync(&mut self.gpu);
+        }
+        for p in self.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
-        gpu.time = game.time();
-        let img = gpu.render_to_image(size, game.config.background, game.view.nodes(), game.error.as_deref())?;
-        img.save(path)?;
-        println!("saved {} (tick {})", path.display(), game.tick);
+        self.gpu.time = self.game.time();
+        let game = &self.game;
+        self.gpu.render_to_image(self.size, game.config.background, game.view.nodes(), game.error.as_deref())
+    }
+
+    /// `--profile`'s table, after the run.
+    fn print_profile(&mut self) {
+        let rows = self.game.profile_take();
+        eprint!("{}", profiler::table(&rows, self.game.tick, PROFILE_ROWS));
+    }
+}
+
+/// Headless: run the game on recorded (or empty) input and save PNG frames.
+fn shot(args: Args) -> Result<()> {
+    let out = args.out.clone().context("shot needs --out FILE.png")?;
+    let mut h = Headless::open(&args)?;
+    let ticks = args.ticks.unwrap_or(h.left() as u64);
+    let save = |h: &mut Headless, path: &Path| -> Result<()> {
+        h.render()?.save(path)?;
+        println!("saved {} (tick {})", path.display(), h.game.tick);
         Ok(())
     };
     let numbered = |t: u64| {
@@ -1931,47 +2002,33 @@ fn shot(args: Args) -> Result<()> {
     };
     let started = Instant::now();
     if args.at.contains(&0) {
-        save(&mut gpu, &game, &mut hosts, size, &numbered(0))?;
+        save(&mut h, &numbered(0))?;
     }
     for t in 1..=ticks {
-        if game.error.is_some() {
+        if !h.step() {
             break;
         }
-        let mut input = inputs.pop_front().unwrap_or_else(|| json!({}));
-        // The rate may change (a tick-rate effect); recorded inputs carry their dt.
-        let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
-        fill_input(&mut input, dt, game.tick);
-        let places = host_before(&mut hosts, &mut game, Some(&mut gpu), &mut input);
-        answer_picks(&game, Some(&mut gpu), size, &mut input, &mut hosts);
-        game.answer_fs(&mut input);
-        if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
-            size = s; // a resizable game renders at the size its input saw
-        }
-        let fx = game.update(&input);
-        host_after(&mut hosts, &game, Some(&mut gpu), &input, &fx, &places);
-        apply_effects(&fx, None, &mut audio, None);
         if args.at.contains(&t) {
-            save(&mut gpu, &game, &mut hosts, size, &numbered(t))?;
+            save(&mut h, &numbered(t))?;
         }
     }
-    if let Some(e) = &game.error {
+    if let Some(e) = &h.game.error {
         eprintln!("{e}");
     }
     let el = started.elapsed();
-    if game.tick > 0 {
-        println!("{} updates in {:.2?} ({:.1} ms/update)", game.tick, el, el.as_secs_f64() * 1000.0 / game.tick as f64);
+    if h.game.tick > 0 {
+        println!("{} updates in {:.2?} ({:.1} ms/update)", h.game.tick, el, el.as_secs_f64() * 1000.0 / h.game.tick as f64);
     }
     if args.profile {
-        let rows = game.profile_take();
-        eprint!("{}", profiler::table(&rows, game.tick, PROFILE_ROWS));
+        h.print_profile();
     }
     if let Some(p) = &args.state {
-        std::fs::write(p, serde_json::to_string_pretty(game.state())?)?;
+        std::fs::write(p, serde_json::to_string_pretty(h.game.state())?)?;
     }
-    save(&mut gpu, &game, &mut hosts, size, &out)?;
+    save(&mut h, &out)?;
     // The picture shows the error; the exit code tells scripts it failed.
-    if game.error.is_some() {
-        bail!("the game stopped with the error above (tick {})", game.tick);
+    if h.game.error.is_some() {
+        bail!("the game stopped with the error above (tick {})", h.game.tick);
     }
     Ok(())
 }
