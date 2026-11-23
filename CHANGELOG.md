@@ -9,7 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- A desktop bundle writes `crash.log` next to its saves in the player's data folder
+- **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
+  (browser: another element, window or tab) loses focus, every held key and mouse button
+  is released and touches end, so games see them in `released` instead of keeping them
+  held until pressed again (Alt+Tab while walking or dragging). In the browser a mouse
+  button let go outside the canvas is released too.
+- **Crash logs move out of the bundle too:** a desktop bundle writes `crash.log` next to its saves in the player's data folder
   (`~/.local/share/<game>/crash.log` on Linux) instead of next to its binary, so a
   read-only install still gets a log.
 
