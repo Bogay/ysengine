@@ -185,8 +185,8 @@ Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTIC
   **Save crash log**.
 - **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash
   screen, and `crash.log` (message, place, backtrace, engine and OS) goes next to a
-  bundle's saves in the player's data folder, else in the game's folder (for `edit`, the folder being edited), or
-  the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
+  bundle's saves in the player's data folder, else in the game's folder (for `edit`, the
+  folder being edited), or the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
   to try it. Errors before the game runs, like no display or no usable GPU, say what to
   do and are logged the same way.
 - **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an

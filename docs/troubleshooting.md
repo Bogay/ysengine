@@ -211,5 +211,5 @@ failure. Look at the picture or the printed error to see what went wrong.
 **The engine itself crashed**
 
 A Rust panic shows a crash screen and writes `crash.log` (for a bundle, next to its saves in the
-player's data folder, such as `~/.local/share/<game>/crash.log`; else in the game's folder). Please open an issue at <https://github.com/Bogay/ysengine/issues>
-with that file.
+player's data folder, such as `~/.local/share/<game>/crash.log`; else in the game's folder).
+Please open an issue at <https://github.com/Bogay/ysengine/issues> with that file.
