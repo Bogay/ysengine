@@ -1,0 +1,12 @@
+lang:
+  name: Español
+title: Políglota
+player: viajera
+greeting: ¡Hola, {name}!
+coins:
+  '0': Aún no hay monedas
+  one: '{n} moneda'
+  other: '{n} monedas'
+add-coin: Añadir moneda
+pick: 'Idioma:'
+missing: 'Textos sin traducir: {list}'

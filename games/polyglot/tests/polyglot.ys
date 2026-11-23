@@ -1,0 +1,17 @@
+# Polyglot tests: run with `gay-engine test games/polyglot`.
+
+s0 =: test-init(1)
+# Space adds a coin; the count is in the state, the text only in the view.
+two =: test-run(s0 [{"pressed" ["space"]}, {"pressed" ["space"]}])
+# Down twice, then enter, picks the third language (Español): the game saves
+# the choice and asks for it.
+picked =: test-effects(test-run(s0 [{"pressed" ["down"]}, {"pressed" ["down"]}]) {"pressed" ["enter"]})
+
+=>: check(
+  expect("starts with no coins" s0.coins 0)
+  expect("space adds coins" two.coins 2)
+  expect("the default language" locale() "en")
+  expect("plural forms" vector(tr("coins" "n" 0) tr("coins" "n" 1) tr("coins" "n" 2)) ["No coins yet" "1 coin" "2 coins"])
+  expect("German lacks two strings" get(lang-missing() "de") ["add-coin" "pick"])
+  expect("the menu asks for es" some(\(_ == {"locale" "es"}) picked) true)
+  expect("and saves it" some(\(_ == {"save" {"locale" "es"} "slot" "settings"}) picked) true))
