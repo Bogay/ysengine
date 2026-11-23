@@ -3,6 +3,11 @@
 //!   {"sound" "hit" "volume" 0.8 "pitch" 1.2 "pan" -0.5}   one-shot, from assets/hit.(wav|ogg|mp3)
 //!   {"music" "theme" "volume" 0.5}                         loop a track (same track: only the volume changes)
 //!   {"music" nil}                                          stop the music
+//!   {"volume" {"master" 0.8 "music" 0.5 "sound" 1}}         the player's volume settings
+//!
+//! The `volume` levels (0 to 1, each 1 at start) scale every later sound and
+//! the music, which changes at once: a game's options menu sets them and
+//! need not touch each `sound` effect. A level left out keeps its value.
 //!
 //! Audio is output only: nothing here feeds back into `update`, so record,
 //! replay and `shot` stay deterministic. `shot`, `replay` and `run --mute`
@@ -68,6 +73,68 @@ impl Music {
     }
 }
 
+/// Is this a `volume` effect (and not a sound or music with a volume)?
+pub fn is_volume_effect(e: &Value) -> bool {
+    e.get("volume").is_some() && e.get("sound").is_none() && e.get("music").is_none()
+}
+
+/// The player's volume settings, from `volume` effects: each from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Levels {
+    pub master: f32,
+    pub music: f32,
+    pub sound: f32,
+}
+
+impl Default for Levels {
+    fn default() -> Levels {
+        Levels { master: 1.0, music: 1.0, sound: 1.0 }
+    }
+}
+
+impl Levels {
+    /// The levels after a `volume` effect's map: the groups it names change,
+    /// the rest stay. Returns the new levels and a note for anything it
+    /// could not use (an unknown group, a level that is not a number).
+    pub fn with(self, m: &Value) -> (Levels, Option<String>) {
+        let Some(m) = m.as_object() else {
+            return (self, Some(format!("volume wants a map of levels, like {{\"music\" 0.5}}: {m}")));
+        };
+        let mut l = self;
+        let mut bad = Vec::new();
+        for (k, v) in m {
+            let slot = match k.as_str() {
+                "master" => &mut l.master,
+                "music" => &mut l.music,
+                "sound" => &mut l.sound,
+                _ => {
+                    bad.push(format!("{k:?} (use master, music or sound)"));
+                    continue;
+                }
+            };
+            match v.as_f64().filter(|v| v.is_finite()) {
+                Some(v) => *slot = (v as f32).clamp(0.0, 1.0),
+                None => bad.push(format!("{k:?} wants a number from 0 to 1, not {v}")),
+            }
+        }
+        (l, (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))))
+    }
+
+    /// How loud a sound plays: its own volume times the sound and master levels.
+    pub fn sound(&self, volume: f32) -> f32 {
+        volume * self.sound * self.master
+    }
+
+    /// How loud the music plays: its own volume times the music and master levels.
+    pub fn music(&self, volume: f32) -> f32 {
+        volume * self.music * self.master
+    }
+
+    fn show(&self) -> String {
+        format!("master {} music {} sound {}", self.master, self.music, self.sound)
+    }
+}
+
 /// The file for a sound name: `assets/<name>.wav`, `.ogg` or `.mp3`, or the
 /// name itself when it already has one of those extensions.
 pub fn find_file(assets: &Path, name: &str) -> Option<PathBuf> {
@@ -90,12 +157,23 @@ pub struct Audio {
     warned: HashSet<String>,
     /// What the silent mode last logged for music, to log changes only.
     silent_music: Option<String>,
+    /// The `volume` effect's levels.
+    levels: Levels,
+    /// The music's own volume (its effect's `volume`), before the levels.
+    music_volume: f32,
 }
 
 impl Audio {
     /// No output: sound and music effects are only logged.
     pub fn silent() -> Audio {
-        Audio { out: None, assets: PathBuf::new(), warned: HashSet::new(), silent_music: None }
+        Audio {
+            out: None,
+            assets: PathBuf::new(),
+            warned: HashSet::new(),
+            silent_music: None,
+            levels: Levels::default(),
+            music_volume: 1.0,
+        }
     }
 
     /// Open the default output device. Falls back to `silent()` with a note.
@@ -125,7 +203,8 @@ impl Audio {
 
     /// Play a `sound` effect.
     pub fn sound(&mut self, e: &Value) {
-        let Some(s) = Sound::parse(e) else { return };
+        let Some(mut s) = Sound::parse(e) else { return };
+        s.volume = self.levels.sound(s.volume);
         let Some(out) = &mut self.out else {
             println!("[sound] {}", s.name);
             return;
@@ -145,6 +224,9 @@ impl Audio {
             eprintln!("[audio] bad music effect: {e} (use a track name, or nil to stop)");
             return;
         };
+        if m.track.is_some() {
+            self.music_volume = m.volume;
+        }
         let Some(out) = &mut self.out else {
             if m.track != self.silent_music {
                 println!("[music] {}", m.track.as_deref().unwrap_or("stop"));
@@ -153,17 +235,40 @@ impl Audio {
             return;
         };
         let Some(name) = &m.track else { return out.stop_music() };
+        let volume = self.levels.music(m.volume);
         if out.music_track() == Some(name.as_str()) {
-            return out.set_music_volume(m.volume);
+            return out.set_music_volume(volume);
         }
         let Some(path) = find_file(&self.assets, name) else {
             out.stop_music();
             let msg = format!("music {name:?}: no assets/{name}.(wav|ogg|mp3)");
             return self.warn(name, msg);
         };
-        if let Err(err) = out.play_music(&path, name, m.volume) {
+        if let Err(err) = out.play_music(&path, name, volume) {
             self.warn(name, format!("music {name:?}: {err}"));
         }
+    }
+
+    /// A `volume` effect: change the levels; the music follows at once.
+    pub fn volume(&mut self, e: &Value) {
+        let (levels, note) = self.levels.with(e.get("volume").unwrap_or(&Value::Null));
+        if let Some(n) = note {
+            self.warn(&n.clone(), n);
+        }
+        if levels == self.levels {
+            return;
+        }
+        self.levels = levels;
+        match &mut self.out {
+            Some(out) => out.set_music_volume(levels.music(self.music_volume)),
+            None => println!("[volume] {}", levels.show()),
+        }
+    }
+
+    /// The volume levels now (for tests).
+    #[cfg(test)]
+    pub fn levels(&self) -> Levels {
+        self.levels
     }
 }
 
@@ -308,6 +413,38 @@ mod tests {
             Music { track: Some("theme".into()), volume: 0.5 });
         assert_eq!(Music::parse(&json!({"music": null})).unwrap().track, None);
         assert!(Music::parse(&json!({"music": 1})).is_none());
+    }
+
+    #[test]
+    fn volume_levels() {
+        let l = Levels::default();
+        let (l, note) = l.with(&json!({"master": 0.5, "music": 0.25}));
+        assert_eq!(l, Levels { master: 0.5, music: 0.25, sound: 1.0 });
+        assert_eq!(note, None);
+        assert_eq!(l.sound(0.8), 0.4);
+        assert_eq!(l.music(0.5), 0.0625);
+        // Left-out groups keep their level; out-of-range levels clamp.
+        let (l, _) = l.with(&json!({"sound": 7, "master": -1}));
+        assert_eq!(l, Levels { master: 0.0, music: 0.25, sound: 1.0 });
+        // Unknown groups and non-numbers are reported, the rest still apply.
+        let (l2, note) = l.with(&json!({"sfx": 0.5, "music": "loud", "sound": 0.5}));
+        assert_eq!(l2, Levels { sound: 0.5, ..l });
+        let note = note.unwrap();
+        assert!(note.contains("\"sfx\"") && note.contains("\"music\""), "{note}");
+        let (l3, note) = l.with(&json!(0.5));
+        assert_eq!(l3, l);
+        assert!(note.is_some());
+    }
+
+    #[test]
+    fn volume_effect_keeps_levels() {
+        let mut a = Audio::silent();
+        a.volume(&json!({"volume": {"music": 0.5}}));
+        a.volume(&json!({"volume": {"master": 0.8}}));
+        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        a.music(&json!({"music": "theme", "volume": 0.5}));
+        a.sound(&json!({"sound": "hit"}));
+        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
     }
 
     #[test]
