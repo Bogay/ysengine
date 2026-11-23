@@ -1,0 +1,596 @@
+!ys-0
+
+# Terrain setup, part of the Assets tool (53-assets.ys): say which tiles of
+# a sprite sheet make a terrain, and for each tile where the terrain is
+# around it (its "peering bits", as Godot calls them), and save that as a
+# tileset, tilesets/<name>.yaml (docs/prelude/terrain.md). The Tiles tool's
+# terrain brush (50-terrain.ys) then paints with it.
+#
+# Select an image (or one of its regions) in the Files tab and press
+# Terrain. The view then shows the sheet cut into the tileset's tiles, each
+# tile in nine parts: the middle says the tile is in the terrain, the edges
+# and corners where the terrain goes on past the tile (n e s w and ne se sw
+# nw, the letters of the tileset's masks). The mode picks the parts that
+# count: sides only the edges, corners only the corners, blob both.
+#   - click a part to turn it on or off; dragging paints more parts the same
+#     way. Turning on a part of a tile that is in no mask puts it in the
+#     terrain; turning off the middle takes it out.
+#   - shift-click selects a tile (the panel names its mask); Use layout then
+#     fills the whole terrain from a standard layout (sides-4x4, wang-4x4,
+#     blob-47) starting at that tile
+#   - the wheel zooms at the mouse, the right or middle button pans
+# The tileset is edited as a draft (ed-ts-put), so the game in the view
+# draws with it at once and closing the window asks to save it; Save writes
+# it, Revert goes back to the file.
+#
+# The file keeps "layout" + "at" while the tiles still follow the layout,
+# writing only the masks that differ under "tiles"; once a mask the layout
+# fills has no tile left, the layout is written out (every mask under
+# "tiles", no layout).
+#
+# The state is s.tools.assets.terrain: "stem" "file" "size" ([w h], once
+# read) "ts" (the tileset's name) "terrain" "tile" (the selected [col row])
+# "paint" ([bit on] while dragging) "hover" ([[col row] bit]) "zoom" "pan"
+# "pan-at" "naming" (a new tileset's name, being typed) "tname" (a new
+# terrain's name).
+#
+# `gay-engine edit <dir> --cmd` has terrain-bits (90-cmd.ys), through the
+# helpers below.
+
+# The bit of each of a tile's nine parts, by row then column (0 is the
+# middle), as terrain-impl-dirs numbers them.
+ED-TSET-PARTS =:: [[128, 1, 2], [64, 0, 4], [32, 16, 8]]
+
+# [column row bit] of each part, row by row.
+ED-TSET-IJ =:: [[0, 0, 128], [1, 0, 1], [2, 0, 2], [0, 1, 64], [1, 1, 0], [2, 1, 4], [0, 2, 32], [1, 2, 16], [2, 2, 8]]
+
+# [corner side side] for each corner bit.
+ED-TSET-CORNERS =:: [[2, 1, 4], [8, 16, 4], [32, 16, 64], [128, 1, 64]]
+
+ED-TSET-COLORS =:: ['#6fdc8c', '#5fb8ff', '#f2c14e', '#ff7ab2', '#b79cff', '#4fd1c5', '#ff9f5a']
+
+ED-TSET-LAYOUT-OF =:: {sides: sides-4x4, corners: wang-4x4, blob: blob-47}
+
+ED-TSET-MODES =:: [sides, corners, blob]
+
+# ---- terrains as data (the panel and the terrain-bits command share these)
+
+# The tileset's tile as [w h].
+defn ed-tset-wh(ts):
+  t =: get(ts "tile" 16)
+  =>: if(number?(t) vector(t t) vec(t))
+
+# A rect in an atlas's regions ([x y w h] or {"rect" [x y w h]}).
+defn ed-tset-rect(r): if(map?(r) get(r "rect") r)
+
+# The cell [col row] of the sheet a tile stands for: a [col row] itself, or
+# a region name (of the sheet's atlas regions) whose rect starts on a tile.
+defn ed-tset-cell(wh regions tile):
+  rect =: string?(tile) && ed-tset-rect(get(regions tile))
+  cond:
+    (sequential?(tile) && (count(tile) == 2) && every?(integer? tile)): vec(tile)
+    (sequential?(rect) && (count(rect) >= 2) && every?(number? rect)):
+      x =: long(rect.0)
+      y =: long(rect.1)
+      when (zero?(mod(x wh.0)) && zero?(mod(y wh.1))):
+        vector: quot(x wh.0) quot(y wh.1)
+    else: nil
+
+# A tile entry as a list of tiles (a list of them is variants).
+defn ed-tset-list(v): if(terrain-impl-variants?(v) vec(v) vector(v))
+
+# {mask [[col row]]} the terrain's layout puts at its "at", or nil when it
+# has none (or one for another mode).
+defn ed-tset-layout-table(t):
+  layout =: get(t "layout")
+  mode =: get(t "mode")
+  at =: get(t "at" [0 0])
+  when (layout && (get(terrain-layouts layout) == mode)):
+    pairs =: keep(\(ed-tset-layout-pair(layout at _)) terrain-impl-masks(mode))
+    =>: into(hash-map() pairs)
+
+defn ed-tset-layout-pair(layout at m):
+  off =: terrain-impl-layout-at(layout m)
+  when off:
+    vector: m vector(vector((at.0 + off.0) (at.1 + off.1)))
+
+# {mask [tile ...]} of terrain t as its file says: its "tiles" entries and,
+# for the masks they leave out, the tile its layout puts there. Masks are
+# 8-bit numbers (n 1 ne 2 e 4 se 8 s 16 sw 32 w 64 nw 128). Unlike
+# terrain-tile, a mask nothing names has no entry (drawing falls back to
+# the full tile there).
+defn ed-tset-table(t):
+  over =: terrain-impl-overrides(get(t "tiles" hash-map()) get(t "mode"))
+  base =: ed-tset-layout-table(t) || hash-map()
+  =>: merge(base into(hash-map() map(\(vector(key(_) ed-tset-list(val(_)))) over)))
+
+# {[col row] mask} for the sheet's cells in terrain t (a tile named for
+# several masks counts for the first).
+defn ed-tset-cells(t wh regions):
+  table =: ed-tset-table(t)
+  pairs =: mapcat(fn([m] map(\(vector(ed-tset-cell(wh regions _) m)) get(table m))) sort(keys(table)))
+  =>: reduce(ed-tset-cells-add hash-map() pairs)
+
+defn ed-tset-cells-add(acc p):
+  if (p.0 && not(contains?(acc p.0))): assoc(acc p.0 p.1) acc
+
+# A mask as the file writes it: "full", "none" or compass letters.
+defn ed-tset-key(m mode):
+  cond:
+    (m == get(terrain-impl-used mode)): "full"
+    zero?(m): "none"
+    else: terrain-impl-letters(m)
+
+defn ed-tset-out(tiles): if((count(tiles) == 1) first(tiles) vec(tiles))
+
+# Terrain t written from table ({mask [tile ...]}): its layout and "at"
+# stay while every mask the layout fills has a tile, and "tiles" holds the
+# masks that differ from it; else every mask goes under "tiles".
+defn ed-tset-encode(t table):
+  mode =: get(t "mode")
+  lt =: ed-tset-layout-table(t)
+  keeps =: boolean(lt && every?(\(seq(get(table _))) keys(lt)))
+  masks =: sort(filter(\(seq(get(table _))) keys(table)))
+  diff =: if(keeps filter(\(get(table _) != get(lt _)) masks) masks)
+  tiles =: reduce(fn([acc m] assoc(acc ed-tset-key(m mode) ed-tset-out(get(table m)))) hash-map() diff)
+  t2 =: if(keeps t dissoc(t "layout" "at"))
+  =>: if(empty?(tiles) dissoc(t2 "tiles") assoc(t2 "tiles" tiles))
+
+# Terrain t with cell [col row] given mask m (nil: out of the terrain). The
+# cell keeps the region name it had in the file, if any.
+defn ed-tset-put-cell(t wh regions cell m):
+  table =: ed-tset-table(t)
+  same =: \(ed-tset-cell(wh regions _) == cell)
+  named =: first(filter(same mapcat(val table)))
+  tile =: named || cell
+  pairs =: keep(fn([kv] ed-tset-without(kv same)) table)
+  out =: into(hash-map() pairs)
+  out =: if(nil?(m) out assoc(out m vec(concat(get(out m []) vector(tile)))))
+  =>: ed-tset-encode(t out)
+
+defn ed-tset-without(kv same):
+  left =: vec(remove(same val(kv)))
+  when seq(left):
+    vector: key(kv) left
+
+# Mask m with bit b on or off, kept a mask of mode: bits the mode doesn't
+# use are left alone, and in blob mode a corner comes with both its sides
+# and a side takes its corners with it.
+defn ed-tset-bit(m b on mode):
+  used =: get(terrain-impl-used mode 0)
+  m2 =: if(on bit-or(m b) bit-and(m bit-not(b)))
+  cond:
+    zero?(bit-and(b used)): m
+    (mode == "blob"): ed-tset-blob-fix(m2 b on)
+    else: m2
+
+defn ed-tset-blob-fix(m b on):
+  c =: first(filter(\(first(_) == b) ED-TSET-CORNERS))
+  if on:
+    then: if(c bit-or(m bit-or(c.1 c.2)) m)
+    else: reduce(fn([m c] if(((c.1 == b) || (c.2 == b)) bit-and(m bit-not(c.0)) m)) m ED-TSET-CORNERS)
+
+# Is bit b (0: the middle) one the mode uses?
+defn ed-tset-part-used?(b mode):
+  zero?(b) || pos?(bit-and(b get(terrain-impl-used mode 0)))
+
+# Terrain t's mode changed: masks the new mode can't have, and a layout for
+# another mode, go.
+defn ed-tset-mode(t mode):
+  layout =: get(t "layout")
+  t =: assoc(t "mode" mode)
+  t =: if((layout && (get(terrain-layouts layout) != mode)) dissoc(t "layout" "at") t)
+  tiles =: get(t "tiles")
+  kept =: if(map?(tiles) into(hash-map() filter(\(some?(terrain-impl-parse(key(_) mode))) tiles)) nil)
+  =>: if(seq(kept) assoc(t "tiles" kept) dissoc(t "tiles"))
+
+# Terrain t filled from its mode's standard layout, starting at cell.
+defn ed-tset-use-layout(t cell):
+  merge: dissoc(t "tiles") hash-map("layout" get(ED-TSET-LAYOUT-OF get(t "mode")) "at" vec(cell))
+
+# The size of a layout's block, in tiles.
+defn ed-tset-layout-size(layout): if((layout == "blob-47") vector(8 6) vector(4 4))
+
+# The cells of terrain t, as [{"tile" [col row] "mask" letters}], by row
+# then column.
+defn ed-tset-cell-list(t wh regions):
+  mode =: get(t "mode")
+  cells =: ed-tset-cells(t wh regions)
+  =>: mapv(\(hash-map("tile" _ "mask" ed-tset-key(get(cells _) mode))) sort-by(\(vector(_.1 _.0)) keys(cells)))
+
+# The sheet's atlas regions (read by the Assets tool), or {}.
+defn ed-tset-regions(s stem):
+  get-in: s ["tools" "assets" "atlases" stem "regions"] hash-map()
+
+# The tilesets drawn from sheet stem.
+defn ed-tset-sheet-names(s stem):
+  vec: filter(\(get(ed-ts-of(s _) "sheet") == stem) ed-ts-names(s))
+
+# A tileset name not used yet, from the sheet's.
+defn ed-tset-fresh-name(s stem):
+  base =: clojure::string/replace(str(stem) /[^A-Za-z0-9_-]/ "-")
+  used =: set(ed-ts-names(s))
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+defn ed-tset-terrain-name-ok?(name):
+  string?(name) && boolean(re-matches(/[A-Za-z0-9_-]+/ name))
+
+# ---- opening, closing, answers
+
+defn ed-tset(s): get-in(s ["tools" "assets" "terrain"])
+
+defn ed-tset-set(s tr): assoc-in(s ["tools" "assets" "terrain"] tr)
+
+# The tileset being set up, and its selected terrain (or nil).
+defn ed-tset-ts(s tr): when(get(tr "ts") ed-ts-of(s get(tr "ts")))
+
+defn ed-tset-terrain(s tr):
+  ts =: ed-tset-ts(s tr)
+  t =: ts && get(get(ts "terrains" hash-map()) get(tr "terrain"))
+  =>: when(map?(t) t)
+
+defn ed-tset-first-terrain(s name):
+  first: sort(keys(get(ed-ts-of(s name) "terrains" hash-map())))
+
+# Start terrain setup on item (an image or region thumbnail of the Files
+# tab), with the first tileset drawn from that sheet (ts names another).
+# Reads the image's size. Returns [s fx].
+defn ed-tset-open(s item ts):
+  stem =: get(item "stem")
+  name =: ts || first(ed-tset-sheet-names(s stem))
+  tr =: hash-map("stem" stem "file" get(item "file") "ts" name "terrain" (name && ed-tset-first-terrain(s name)))
+  =>: vector(merge(ed-tset-set(s tr) {"drag" nil "msg" str("terrains of assets/" get(item "file"))}) vector(fs-read("tr-size" str("assets/" get(item "file")) "image")))
+
+defn ed-tset-answers(s in):
+  tr =: ed-tset(s)
+  cond:
+    nil?(tr): s
+    fs-error(in "tr-size"): merge(ed-tset-set(s nil) {"msg" str("can't set up terrains - " fs-error(in "tr-size"))})
+    fs-answer(in "tr-size"): ed-tset-set(s assoc(tr "size" get(fs-data(in "tr-size") "size")))
+    else: s
+
+# Change the selected terrain with f (as a draft of the tileset).
+defn ed-tset-change(s tr f):
+  ts =: ed-tset-ts(s tr)
+  t =: ed-tset-terrain(s tr)
+  if t:
+    then: ed-ts-put(s get(tr "ts") assoc-in(ts ["terrains" get(tr "terrain")] f(t)))
+    else: s
+
+# Turn bit b (0: the middle) of cell on or off in the selected terrain.
+defn ed-tset-apply(s tr cell b on):
+  t =: ed-tset-terrain(s tr)
+  ts =: ed-tset-ts(s tr)
+  if (t && ed-tset-part-used?(b get(t "mode"))):
+    then:
+      wh =: ed-tset-wh(ts)
+      regions =: ed-tset-regions(s get(tr "stem"))
+      cur =: get(ed-tset-cells(t wh regions) cell)
+      m =:
+        cond:
+          zero?(b): if(on (cur || 0) nil)
+          (nil?(cur) && not(on)): nil
+          else: ed-tset-bit((cur || 0) b on get(t "mode"))
+      =>: if((m == cur) s ed-tset-change(s tr \(ed-tset-put-cell(_ wh regions cell m))))
+    else: s
+
+# Is bit b of cell on in the selected terrain?
+defn ed-tset-on?(s tr cell b):
+  t =: ed-tset-terrain(s tr)
+  cur =: t && get(ed-tset-cells(t ed-tset-wh(ed-tset-ts(s tr)) ed-tset-regions(s get(tr "stem"))) cell)
+  cond:
+    nil?(cur): false
+    zero?(b): true
+    else: pos?(bit-and(cur b))
+
+# ---- the panel
+
+defn ed-tset-color(s tr name):
+  names =: vec(sort(keys(get(ed-tset-ts(s tr) "terrains" hash-map()))))
+  i =: first(keep-indexed(fn([i x] when((x == name) i)) names))
+  =>: nth(ED-TSET-COLORS mod((i || 0) count(ED-TSET-COLORS)))
+
+defn ed-tset-panel(ui s tr b):
+  size =: get(tr "size")
+  x =: b.0
+  head =: str("assets/" get(tr "file") if(size str("   " size.0 " x " size.1 " px") "   reading..."))
+  ui =: ui-label(ui head x (b.1 + 4) {"color" "#e8ebf5"})
+  y0 =: b.1 + 30
+  row =: \(y0 + (_ * ROWH))
+  ui =: ed-tset-tileset-row(ui s tr b row(0))
+  ts =: ed-tset-ts(s tr)
+  bottom =: (b.1 + b.3) - 74
+  ui =: if(ts ed-tset-body(ui s tr ts b row(1) bottom) ed-slice-dim(ui "Make a tileset for this sheet to\nset up its terrains." x (row(1) + 6)))
+  name =: get(tr "ts")
+  dirty =: boolean(name && ed-ts-dirty?(s name))
+  ui =: ui-button(ui "tr-save" vector(x bottom 80 28) "Save" {"disabled" not(dirty)})
+  ui =: ui-button(ui "tr-revert" vector((x + 88) bottom 80 28) "Revert" {"disabled" not(dirty)})
+  ui =: ui-button(ui "tr-close" vector(((x + b.2) - 80) bottom 80 28) "Close")
+  =>: ed-slice-dim(ui "Click the edges and corners of a tile where\nthe terrain goes on. Shift-click selects a tile." x (bottom + 36))
+
+defn ed-tset-tileset-row(ui s tr b y):
+  x =: b.0
+  r =: ed-slice-row(b y)
+  names =: ed-tset-sheet-names(s get(tr "stem"))
+  naming =: get(tr "naming")
+  ui =: ed-slice-label(ui "Tileset" x y)
+  cond:
+    naming:
+      ui =: ui-text-field(ui "tr-name" vector(r.0 y (r.2 - 104) 28) naming {"max" 40 "placeholder" "tileset name"})
+      ui =: ui-button(ui "tr-make" vector(((r.0 + r.2) - 96) y 56 28) "Make")
+      ui-button: ui "tr-cancel" vector(((r.0 + r.2) - 34) y 34 28) "x"
+    empty?(names):
+      ui =: ed-slice-dim(ui "none uses this sheet" r.0 (y + 8))
+      ui-button: ui "tr-new" vector(((r.0 + r.2) - 56) y 56 28) "New"
+    else:
+      i =: first(keep-indexed(fn([i n] when((n == get(tr "ts")) i)) names))
+      ui =: ui-dropdown(ui "tr-ts" vector(r.0 y (r.2 - 64) 28) mapv(\(if(ed-ts-dirty?(s _) str(_ " *") _)) names) (i || 0))
+      ui-button: ui "tr-new" vector(((r.0 + r.2) - 56) y 56 28) "New"
+
+defn ed-tset-body(ui s tr ts b y bottom):
+  x =: b.0
+  ints =: hash-map("step" 1 "decimals" 0 "min" 1)
+  ui =: ui-vector(ed-slice-label(ui "Tile" x y) "tr-tile" ed-slice-row(b y) ed-tset-wh(ts) merge(ints {"labels" ["w" "h"]}))
+  names =: vec(sort(keys(get(ts "terrains" hash-map()))))
+  ly =: y + ROWH + 6
+  ui =: ui-label(ui str("Terrains (" count(names) ")") x ly {"color" "#e8ebf5"})
+  lr =: vector(x (ly + 24) b.2 104)
+  tn =: get(tr "terrain")
+  ui =:
+    if empty?(names):
+      then: ed-slice-dim(ui "None yet - name one below and Add." x (lr.1 + 4))
+      else: ui-list(ui "tr-list" lr names if(tn vector(tn) []))
+  ny =: (lr.1 + lr.3) + 6
+  ui =: ui-text-field(ui "tr-tname" vector(x ny (b.2 - 148) 28) (get(tr "tname") || "") {"max" 40 "placeholder" "new terrain"})
+  ui =: ui-button(ui "tr-add" vector(((x + b.2) - 140) ny 64 28) "Add")
+  ui =: ui-button(ui "tr-del" vector(((x + b.2) - 68) ny 68 28) "Delete" {"disabled" nil?(ed-tset-terrain(s tr))})
+  t =: ed-tset-terrain(s tr)
+  ty =: ny + ROWH + 4
+  ui =: if(t ed-tset-terrain-fields(ui s tr ts t b ty) ui)
+  problems =: tileset-check(ts)
+  =>: if(seq(problems) ui-label(ui ed-clip(first(problems) 44) x (bottom - 26) {"color" "#ff8080" "size" 13}) ui)
+
+defn ed-tset-terrain-fields(ui s tr ts t b y):
+  x =: b.0
+  mode =: get(t "mode")
+  mi =: first(keep-indexed(fn([i m] when((m == mode) i)) ED-TSET-MODES))
+  ui =: ed-slice-label(ui "Mode" x y)
+  ui =: ui-tabs(ui "tr-mode" ed-slice-row(b y) ED-TSET-MODES (mi || 0))
+  y2 =: y + ROWH
+  layout =: get(ED-TSET-LAYOUT-OF mode)
+  cell =: get(tr "tile")
+  ui =: ed-slice-label(ui "Layout" x y2)
+  ui =: ui-button(ui "tr-layout" vector((x + LABELW) y2 (b.2 - LABELW) 28) str("Use " (layout || "a layout") " here") {"disabled" not(cell && layout)})
+  y3 =: y2 + ROWH + 2
+  wh =: ed-tset-wh(ts)
+  cells =: ed-tset-cells(t wh ed-tset-regions(s get(tr "stem")))
+  at =: get(t "at")
+  now =:
+    if (get(t "layout") && (get(terrain-layouts get(t "layout")) == mode)):
+      then: str("Follows " get(t "layout") " from [" at.0 ", " at.1 "]" if(get(t "tiles") ", with changes" ""))
+      else: "Tiles set by hand (no layout)."
+  m =: cell && get(cells cell)
+  sel =:
+    cond:
+      nil?(cell): "Shift-click a tile to select it."
+      nil?(m): str("Tile [" cell.0 ", " cell.1 "] is not in " get(tr "terrain"))
+      else: str("Tile [" cell.0 ", " cell.1 "] is " ed-tset-key(m mode))
+  ui =: ed-slice-dim(ui str(now "\n" count(cells) " tiles in " get(tr "terrain") " (" count(terrain-impl-masks(mode)) " masks).\n" sel) x y3)
+  =>: ui
+
+# ---- what the panel's widgets did. Returns [s effects].
+
+defn ed-tset-edits(s ui in):
+  s =: ed-tset-answers(s in)
+  tr =: ed-tset(s)
+  if tr:
+    then: ed-tset-widgets(s tr ui in)
+    else: vector(s [])
+
+defn ed-tset-widgets(s tr ui in):
+  names =: ed-tset-sheet-names(s get(tr "stem"))
+  picked =: when(ui-changed?(ui "tr-ts") nth(names ui-value(ui "tr-ts" 0) nil))
+  tr =: if(picked merge(tr {"ts" picked "terrain" ed-tset-first-terrain(s picked) "tname" nil}) tr)
+  tr =: if(ui-clicked?(ui "tr-new") assoc(tr "naming" ed-tset-fresh-name(s get(tr "stem"))) tr)
+  tr =: if(ui-changed?(ui "tr-name") assoc(tr "naming" ui-value(ui "tr-name" "")) tr)
+  tr =: if((ui-clicked?(ui "tr-cancel") || (get(tr "naming") && get-in(in ["pressed" "escape"]))) dissoc(tr "naming") tr)
+  term =: first(ui-value(ui "tr-list" []))
+  tr =: if((ui-changed?(ui "tr-list") && term) assoc(tr "terrain" term) tr)
+  tr =: if(ui-changed?(ui "tr-tname") assoc(tr "tname" ui-value(ui "tr-tname" "")) tr)
+  s =: ed-tset-set(s tr)
+  s =: if((ui-clicked?(ui "tr-make") || ui-submitted?(ui "tr-name")) ed-tset-make(s) s)
+  s =: if((ui-clicked?(ui "tr-add") || ui-submitted?(ui "tr-tname")) ed-tset-add-terrain(s) s)
+  tr =: ed-tset(s)
+  ts =: ed-tset-ts(s tr)
+  s =: if((ts && ui-changed?(ui "tr-tile")) ed-tset-put-tile(s tr ui-value(ui "tr-tile" ed-tset-wh(ts))) s)
+  s =: if(ui-clicked?(ui "tr-del") ed-tset-delete-terrain(s ed-tset(s)) s)
+  mode =: when(ui-changed?(ui "tr-mode") nth(ED-TSET-MODES ui-value(ui "tr-mode" 0) nil))
+  s =: if(mode ed-tset-change(s ed-tset(s) \(ed-tset-mode(_ mode))) s)
+  cell =: get(ed-tset(s) "tile")
+  s =: if((ui-clicked?(ui "tr-layout") && cell) ed-tset-layout(s ed-tset(s) cell) s)
+  name =: get(ed-tset(s) "ts")
+  s =: if((ui-clicked?(ui "tr-revert") && name) ed-tset-revert(s ed-tset(s)) s)
+  s =: if(ui-clicked?(ui "tr-close") merge(ed-tset-set(s nil) {"msg" ""}) s)
+  =>: if((ui-clicked?(ui "tr-save") && name && ed-ts-dirty?(s name)) ed-ts-save(s name) vector(s []))
+
+# Make the tileset being named: a draft drawn from this sheet.
+defn ed-tset-make(s):
+  tr =: ed-tset(s)
+  name =: clojure::string/trim(str(get(tr "naming")))
+  cond:
+    not(ed-ts-name-ok?(name)): assoc(s "msg" "tileset names use letters, digits, - and _")
+    ed-ts-of(s name): assoc(s "msg" str("there is a tileset " name " already"))
+    else:
+      s =: ed-ts-put(s name hash-map("sheet" get(tr "stem") "tile" 16 "terrains" hash-map()))
+      =>: assoc(ed-tset-set(s merge(dissoc(tr "naming") {"ts" name "terrain" nil})) "msg" str("new tileset " name " - Save writes " ed-ts-path(name)))
+
+defn ed-tset-add-terrain(s):
+  tr =: ed-tset(s)
+  ts =: ed-tset-ts(s tr)
+  name =: clojure::string/trim(str(get(tr "tname")))
+  cond:
+    nil?(ts): s
+    not(ed-tset-terrain-name-ok?(name)): assoc(s "msg" "terrain names use letters, digits, - and _")
+    contains?(get(ts "terrains" hash-map()) name): assoc(s "msg" str("there is a terrain " name " already"))
+    else:
+      s =: ed-ts-put(s get(tr "ts") assoc-in(ts ["terrains" name] hash-map("mode" "blob")))
+      =>: assoc(ed-tset-set(s merge(tr {"terrain" name "tname" nil})) "msg" str("new terrain " name))
+
+defn ed-tset-delete-terrain(s tr):
+  ts =: ed-tset-ts(s tr)
+  tn =: get(tr "terrain")
+  if (ts && ed-tset-terrain(s tr)):
+    then:
+      ts2 =: assoc(ts "terrains" dissoc(get(ts "terrains") tn))
+      s =: ed-ts-put(s get(tr "ts") ts2)
+      =>: assoc(ed-tset-set(s assoc(tr "terrain" first(sort(keys(get(ts2 "terrains")))))) "msg" str("deleted terrain " tn))
+    else: s
+
+# The tile size: one number when square.
+defn ed-tset-put-tile(s tr wh):
+  w =: max(1 long(wh.0))
+  h =: max(1 long(wh.1))
+  ts =: ed-tset-ts(s tr)
+  =>: ed-ts-put(s get(tr "ts") assoc(ts "tile" if((w == h) w vector(w h))))
+
+defn ed-tset-layout(s tr cell):
+  s =: ed-tset-change(s tr \(ed-tset-use-layout(_ cell)))
+  t =: ed-tset-terrain(s tr)
+  =>: if(t assoc(s "msg" str(get(tr "terrain") " follows " get(t "layout") " from [" cell.0 ", " cell.1 "]")) s)
+
+# Back to the file; a tileset never saved goes away.
+defn ed-tset-revert(s tr):
+  name =: get(tr "ts")
+  s =: ed-ts-revert(s name)
+  ts =: ed-ts-of(s name)
+  terrain =: if((ts && contains?(get(ts "terrains" hash-map()) get(tr "terrain"))) get(tr "terrain") (ts && ed-tset-first-terrain(s name)))
+  =>: ed-tset-set(s merge(tr {"ts" (ts && name) "terrain" terrain}))
+
+# ---- the mouse in the view (the Assets tool's view-input during setup)
+
+# [[col row] bit] of the tile part under image point p, or nil.
+defn ed-tset-hit(tr ts p):
+  size =: get(tr "size")
+  wh =: ed-tset-wh(ts)
+  cols =: quot(long(size.0) long(wh.0))
+  rows =: quot(long(size.1) long(wh.1))
+  c =: long(clojure::math/floor(double((p.0 / wh.0))))
+  r =: long(clojure::math/floor(double((p.1 / wh.1))))
+  when ((c >= 0) && (r >= 0) && (c < cols) && (r < rows)):
+    i =: clamp(long(clojure::math/floor(double(((3 * (p.0 - (c * wh.0))) / wh.0)))) 0 2)
+    j =: clamp(long(clojure::math/floor(double(((3 * (p.1 - (r * wh.1))) / wh.1)))) 0 2)
+    =>: vector(vector(c r) nth(nth(ED-TSET-PARTS j) i))
+
+defn ed-tset-view-input(s ui r in):
+  tr =: ed-tset(s)
+  ts =: ed-tset-ts(s tr)
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  inside =: ed-in-view?(ui r m)
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  down =: get-in(in ["mouse" "down"])
+  pressed =: get-in(in ["mouse" "pressed"])
+  ready =: boolean(get(tr "size") && ts)
+  hit =: when((ready && inside) ed-tset-hit(tr ts ed-slice-to-image(tr r m)))
+  tr =: assoc(tr "hover" hit)
+  pan-at =: get(tr "pan-at")
+  paint =: get(tr "paint")
+  cond:
+    nil?(get(tr "size")): vector(s [])
+    (pan-at && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-tset-set(s assoc(tr "pan" vector((pan-at.2 + (m.0 - pan-at.0)) (pan-at.3 + (m.1 - pan-at.1))))) [])
+    pan-at: vector(ed-tset-set(s dissoc(tr "pan-at")) [])
+    (inside && (get(p "mouse-right") || get(p "mouse-middle"))):
+      pan =: get(tr "pan" [0 0])
+      =>: vector(ed-tset-set(s assoc(tr "pan-at" vector(m.0 m.1 pan.0 pan.1))) [])
+    (inside && not(zero?(wheel))): vector(ed-tset-set(s ed-slice-zoom-at(tr r m wheel)) [])
+    (paint && down && not(pressed)):
+      s =: ed-tset-set(s tr)
+      =>: vector(if((hit && (hit.1 == paint.0)) ed-tset-apply(s tr hit.0 hit.1 paint.1) s) [])
+    paint: vector(ed-tset-set(s dissoc(tr "paint")) [])
+    (hit && pressed && get(held "shift")): vector(ed-tset-set(s assoc(tr "tile" hit.0)) [])
+    (hit && pressed && ed-tset-terrain(s tr)):
+      on =: not(ed-tset-on?(s tr hit.0 hit.1))
+      tr =: merge(tr {"tile" hit.0 "paint" vector(hit.1 on)})
+      =>: vector(ed-tset-apply(ed-tset-set(s tr) tr hit.0 hit.1 on) [])
+    (hit && pressed): vector(assoc(ed-tset-set(s assoc(tr "tile" hit.0)) "msg" "add a terrain to mark its tiles") [])
+    else: vector(ed-tset-set(s tr) [])
+
+# ---- drawn over the view
+
+# The screen rect of part (i, j) of cell c, inset (k: the share of the
+# part's size cut off each side), so the tile's art shows around it.
+defn ed-tset-part-rect(tr r wh c i j k):
+  sr =: ed-slice-screen-rect(tr r vector(((c.0 * wh.0) + ((i * wh.0) / 3.0)) ((c.1 * wh.1) + ((j * wh.1) / 3.0)) (wh.0 / 3.0) (wh.1 / 3.0)))
+  dx =: max(1 (sr.2 * k))
+  dy =: max(1 (sr.3 * k))
+  =>: vector((sr.0 + dx) (sr.1 + dy) max(1 (sr.2 - (2 * dx))) max(1 (sr.3 - (2 * dy))))
+
+# The parts of cell c that mask m has on (and its middle).
+defn ed-tset-cell-marks(tr r wh c m color):
+  on =: filter(\(zero?(_.2) || pos?(bit-and(m _.2))) ED-TSET-IJ)
+  =>: mapcat(\(ed-tset-part-mark(ed-tset-part-rect(tr r wh c _.0 _.1 0.2) str(color if(zero?(_.2) "f0" "c0")))) on)
+
+# A part that is on: filled, with a dark edge so it shows on any art.
+defn ed-tset-part-mark(pr color):
+  vector: hash-map("rect" pr "color" color) ed-slice-outline(pr "#101219" 1)
+
+defn ed-tset-overlay(s r):
+  tr =: ed-tset(s)
+  size =: get(tr "size")
+  ts =: ed-tset-ts(s tr)
+  back =: hash-map("rect" r "color" "#101219")
+  if size:
+    then:
+      z =: ed-slice-zoom(tr r)
+      o =: ed-slice-origin(tr r)
+      ir =: vector(o.0 o.1 (size.0 * z) (size.1 * z))
+      sheet =: hash-map("sprite" host-asset(GAME get(tr "stem")) "x" o.0 "y" o.1 "w" ir.2 "h" ir.3)
+      marks =: if(ts ed-tset-marks(s tr ts r) [])
+      pct =: clojure::math/round(double((z * 100)))
+      info =: hash-map("text" str(pct "%" if(ts str("   tileset " get(tr "ts")) "")) "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff80")
+      =>: vector(hash-map("group" vec(concat([back hash-map("rect" ir "color" "#1b1e2a") sheet ed-slice-outline(ir "#ffffff40" 1)] marks [info])) "clip" r))
+    else: vector(back hash-map("text" "Reading the image..." "x" (r.0 + 12) "y" (r.1 + 12) "size" 1.5 "color" "#ffffff80"))
+
+defn ed-tset-marks(s tr ts r):
+  size =: get(tr "size")
+  wh =: ed-tset-wh(ts)
+  regions =: ed-tset-regions(s get(tr "stem"))
+  cols =: quot(long(size.0) long(wh.0))
+  rows =: quot(long(size.1) long(wh.1))
+  cellr =: \(ed-slice-screen-rect(tr r vector((_.0 * wh.0) (_.1 * wh.1) wh.0 wh.1)))
+  grid =: if(((cols * rows) <= 4096) (for [cy (range rows) cx (range cols)] (ed-slice-outline (cellr [cx cy]) "#ffffff22" 1)) [])
+  tn =: get(tr "terrain")
+  terrains =: get(ts "terrains" hash-map())
+  others =: mapcat(fn([kv] ed-tset-other-marks(s tr kv wh regions cellr)) filter(\((key(_) != tn) && map?(val(_))) terrains))
+  t =: ed-tset-terrain(s tr)
+  color =: ed-tset-color(s tr tn)
+  inside =: \((_.0 < cols) && (_.1 < rows))
+  cells =: if(t into(hash-map() filter(\(inside(key(_))) ed-tset-cells(t wh regions))) hash-map())
+  mine =: mapcat(\(ed-tset-cell-marks(tr r wh key(_) val(_) color)) cells)
+  outl =: map(\(ed-slice-outline(cellr(key(_)) color 1)) cells)
+  lay =: when(t get(t "layout"))
+  block =:
+    if (lay && (get(terrain-layouts lay) == get(t "mode"))):
+      then:
+        at =: get(t "at" [0 0])
+        n =: ed-tset-layout-size(lay)
+        lr =: ed-slice-screen-rect(tr r vector((at.0 * wh.0) (at.1 * wh.1) (n.0 * wh.0) (n.1 * wh.1)))
+        =>: vector(ed-slice-outline(lr color 2) hash-map("text" lay "x" lr.0 "y" (lr.1 - 14) "size" 1 "color" color))
+      else: vector()
+  cell =: get(tr "tile")
+  sel =: if(cell vector(ed-slice-outline(cellr(cell) ED-SEL-COLOR 2)) [])
+  hv =: get(tr "hover")
+  used =: hv && t && ed-tset-part-used?(hv.1 get(t "mode"))
+  hover =: if(used vector(ed-tset-hover-mark(tr r wh hv)) [])
+  =>: vec(concat(grid others outl mine block sel hover))
+
+# Cells of another terrain: tinted, without their parts.
+defn ed-tset-other-marks(s tr kv wh regions cellr):
+  color =: ed-tset-color(s tr key(kv))
+  =>: map(\(hash-map("rect" cellr(_) "color" str(color "30"))) keys(ed-tset-cells(val(kv) wh regions)))
+
+defn ed-tset-hover-mark(tr r wh hv):
+  b =: hv.1
+  ij =: first(filter(\(_.2 == b) ED-TSET-IJ))
+  =>: ed-slice-outline(ed-tset-part-rect(tr r wh hv.0 ij.0 ij.1 0) "#ffffff" 2)

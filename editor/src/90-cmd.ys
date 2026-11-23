@@ -5,7 +5,7 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game, anim-save, input-save, lint, def-of, refs,
+# prefab-from, create-game, anim-save, input-save, terrain-setup, lint, def-of, refs,
 # complete). The engine sends the
 # next command only after
 # the reply.
@@ -351,6 +351,75 @@ defn ed-cmd-tileset-revert(s c):
     (nil?(name) || nil?(ed-ts-of(s name))): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
     on-disk: ed-cmd-ok(ed-ts-revert(s name) c ed-cmd-ts-reply(ed-ts-revert(s name) name {}))
     else: ed-cmd-ok(ed-ts-revert(s name) c hash-map("tileset" name "gone" true))
+
+# ---- terrain setup (the Assets tool's Terrains, 53-assets-terrain.ys)
+
+# The terrain a command names ("terrain"; left out, the only one there is).
+defn ed-cmd-tset-terrain(ts c):
+  names =: vec(sort(keys(get(ts "terrains" hash-map()))))
+  =>: if(contains?(c "terrain") str(get(c "terrain")) when((count(names) == 1) first(names)))
+
+defn ed-cmd-tset-reply(s name tn):
+  ts =: ed-ts-of(s name)
+  t =: get-in(ts ["terrains" tn])
+  cells =: ed-tset-cell-list(t ed-tset-wh(ts) ed-tset-regions(s get(ts "sheet")))
+  =>: ed-cmd-ts-reply(s name hash-map("terrain" tn "mode" get(t "mode") "layout" get(t "layout") "at" get(t "at") "tiles" cells))
+
+defn ed-cmd-tile-cell?(v):
+  boolean: sequential?(v) && (count(v) == 2) && every?(\(integer?(_) && (_ >= 0)) v)
+
+# A terrain's tiles and their masks, as terrain setup shows them:
+# {"tileset" "terrain" (each optional when there is one)}. With "tile"
+# [col row] and "mask" ("n e", "full", "none"; null takes the tile out of
+# the terrain), that tile of the sheet gets the mask first, as clicking its
+# parts does. Replies "terrain", "mode", "layout", "at" and "tiles" [{"tile"
+# [col row] "mask" letters}], with the tileset as tileset-get gives it.
+defn ed-cmd-terrain-bits(s c):
+  name =: ed-cmd-ts-name(s c)
+  ts =: name && ed-ts-of(s name)
+  tn =: ts && ed-cmd-tset-terrain(ts c)
+  t =: tn && get(get(ts "terrains" hash-map()) tn)
+  mode =: map?(t) && get(t "mode")
+  mask =: get(c "mask")
+  m =: when((mode && some?(mask)) terrain-impl-parse(mask mode))
+  tile =: get(c "tile")
+  set? =: contains?(c "tile")
+  cond:
+    nil?(name): ed-cmd-fail(s c str("which tileset? (tilesets " ed-cmd-names(ed-ts-names(s)) ")"))
+    nil?(ts): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
+    nil?(tn): ed-cmd-fail(s c str("which terrain? (terrains " ed-cmd-names(sort(keys(get(ts "terrains" hash-map())))) ")"))
+    not(map?(t)): ed-cmd-fail(s c str("no terrain " pr-str(tn) " in tileset " name))
+    not(contains?(terrain-impl-used mode)): ed-cmd-fail(s c str("terrain " tn " needs a mode (sides, corners or blob) first"))
+    (set? && not(ed-cmd-tile-cell?(tile))): ed-cmd-fail(s c "tile is [col, row] of the sheet")
+    (set? && not(contains?(c "mask"))): ed-cmd-fail(s c "tile needs a mask (null takes the tile out of the terrain)")
+    (set? && some?(mask) && nil?(m)): ed-cmd-fail(s c str(pr-str(mask) " is not a " mode " mask (" get(terrain-impl-hint mode) ", full or none)"))
+    set?:
+      t2 =: ed-tset-put-cell(t ed-tset-wh(ts) ed-tset-regions(s get(ts "sheet")) vec(tile) m)
+      s =: assoc(ed-ts-put(s name assoc-in(ts ["terrains" tn] t2)) "msg" str("tileset " name " changed"))
+      =>: ed-cmd-ok(s c ed-cmd-tset-reply(s name tn))
+    else: ed-cmd-ok(s c ed-cmd-tset-reply(s name tn))
+
+# Open terrain setup in the Assets tool, so a shot shows it: {"image"
+# "tiles" (in assets/), "tileset" (a tileset of that sheet), "terrain",
+# "tile" [col row] (selected)}. Replies once the image is read.
+defn ed-cmd-terrain-setup(s c):
+  img =: clojure::string/replace(str(get(c "image" "")) /\.png$/ "")
+  name =: when(contains?(c "tileset") str(get(c "tileset")))
+  ts =: name && ed-ts-of(s name)
+  tile =: get(c "tile")
+  cond:
+    not(ed-slice-name-ok?(img)): ed-cmd-fail(s c "terrain-setup needs image, a PNG in assets/ (tiles or tiles.png)")
+    (name && nil?(ts)): ed-cmd-fail(s c ed-cmd-ts-unknown(s name))
+    (ts && (get(ts "sheet") != img)): ed-cmd-fail(s c str("tileset " name " is drawn from " get(ts "sheet") ", not " img))
+    (contains?(c "tile") && not(ed-cmd-tile-cell?(tile))): ed-cmd-fail(s c "tile is [col, row] of the sheet")
+    else:
+      s =: merge(s {"tool" "assets" "drag" nil})
+      s =: assoc-in(s ["tools" "assets" "slice"] nil)
+      r =: ed-tset-open(s hash-map("stem" img "file" str(img ".png")) name)
+      tr =: ed-tset(r.0)
+      tn =: if(contains?(c "terrain") str(get(c "terrain")) get(tr "terrain"))
+      s =: ed-tset-set(r.0 merge(tr {"terrain" tn "tile" (tile && vec(tile))}))
+      =>: ed-cmd-wait(vector(s r.1) c "tr-size" hash-map("image" img "tileset" get(tr "ts") "terrain" tn))
 
 # Slice a sprite sheet, as the Assets tool's slicer does (53-assets-slice.ys):
 # {"image" "tiles" (or "tiles.png", in assets/), "grid" {"cell" [w h]
@@ -717,6 +786,8 @@ ED-CMDS =::
   tileset-save:: vector(ed-cmd-tileset-save nil)
   tileset-revert:: vector(ed-cmd-tileset-revert nil)
   slice:: vector(ed-cmd-slice nil)
+  terrain-bits:: vector(ed-cmd-terrain-bits nil)
+  terrain-setup:: vector(ed-cmd-terrain-setup nil)
   anim-get:: vector(ed-cmd-anim-get nil)
   anim-new:: vector(ed-cmd-anim-new nil)
   anim-set:: vector(ed-cmd-anim-set nil)

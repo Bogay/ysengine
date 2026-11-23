@@ -187,6 +187,51 @@ them:
 Closing the window with unsaved regions asks first, as for the scene.
 The slicer's changes are not on the scene's undo history: Revert is their undo.
 
+### Setting up terrains
+
+Select an image (or one of its regions) in **Files** and press **Terrains**
+to say which of its tiles make a terrain and how they join, and save that
+as a tileset, `tilesets/<name>.yaml` ([terrains](prelude/terrain.md)). The
+Tiles tool's [terrain brush](#terrains) then paints with it. The view shows
+the sheet cut into the tileset's tiles:
+
+- **Tileset**: the tilesets drawn from this sheet (`sheet:`), or **New** to
+  make one (a name, then Make or enter). **Tile** is the tileset's tile size.
+- **Terrains** lists the tileset's terrains; name one below and **Add** it
+  (new terrains are `blob`), or **Delete** the selected one. Each terrain
+  has its own colour on the sheet.
+- **Mode**: `sides` (a tile cares about its 4 side neighbours, 16 tiles),
+  `corners` (its 4 corners, 16 tiles) or `blob` (both, 47 tiles). Changing
+  it drops the masks the new mode can't have.
+- Each tile is drawn in nine parts. The middle says the tile is in the
+  terrain; the edges and corners say where the terrain goes on past it
+  (Godot calls them peering bits). They are the letters of the tile's mask:
+  a grass tile with grass to its north and east is `n e`. **Click** a part
+  to turn it on or off, and **drag** to do the same to more parts. Turning
+  on any part of a tile outside the terrain puts it in; turning off the
+  middle takes it out. Only the parts the mode uses count: corners do
+  nothing in `sides`, and in `blob` a corner brings both its sides and
+  turning off a side drops the corners next to it, so every tile has a mask
+  the mode can produce. Two tiles with the same mask are variants (the
+  terrain picks one per cell, always the same one for a cell).
+- **Shift-click** selects a tile without changing it; the panel names its
+  mask. **Use <layout> here** then fills the terrain from the mode's
+  standard layout (`sides-4x4`, `wang-4x4` or `blob-47`, see
+  [layouts](prelude/terrain.md)) starting at that tile, and the view
+  outlines the layout's block.
+- The wheel zooms at the mouse; the right or middle button pans.
+
+The file keeps `layout:` and `at:` while the tiles still follow the layout,
+and `tiles:` then holds only the masks that differ (a variant, a moved
+tile). Once a mask the layout fills has no tile left, the editor writes the
+layout out: every mask under `tiles:`, by its letters, and no `layout:`.
+Tiles that the file names by region (`grass-ne`) keep their names.
+
+The tileset is edited as a draft, as the `tileset-*` commands do: the game
+in the view draws with it, **Save** writes it, **Revert** goes back to the
+file (a tileset never saved goes away), and closing the window with it
+unsaved asks first. **Close** goes back to the browser and keeps the draft.
+
 Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+a
 selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
 duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
@@ -270,8 +315,9 @@ resolved. A tileset that is missing or wrong is named in the panel instead
 of the row (`tileset-check` says what is wrong).
 
 The editor reads `tilesets/` when it starts and again when a file there
-changes. Tilesets are edited by the `tileset-*` commands below (the Assets
-tool's terrain setup is to come); the view draws with the edited tileset
+changes. Tilesets are set up in the Assets tool
+([Setting up terrains](#setting-up-terrains)) or edited by the `tileset-*`
+and `terrain-bits` commands below; the view draws with the edited tileset
 before it is saved.
 
 ### Physics tool
@@ -507,6 +553,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
 | `{cmd: tool, tool: tiles}` | pick a tool, as the Tool menu does, so a `shot` shows its panel |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
+| `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
+| `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
 | `{cmd: anim-get}` / `{cmd: anim-get, clip: c}` | the timeline clips (`clips`) and the unsaved ones (`unsaved`); with `clip`, that clip as edited (`anim`), now the one later commands use |
 | `{cmd: anim-new, clip: c, length: 2, loop: true}` | a new timeline clip (2 s and looping unless given; `from: other` copies one), shown in the Timeline panel and unsaved until `anim-save` |
 | `{cmd: anim-set, length: 1.5, loop: false}` | the clip's length and loop |
@@ -656,6 +704,7 @@ name order before `main.ys`:
 | `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
+| `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
 | `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
