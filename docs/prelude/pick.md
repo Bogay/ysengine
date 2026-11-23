@@ -35,9 +35,15 @@ defn view(s):
 ## What counts as under the point
 
 The bounds are those of the view the last update returned, as drawn, after
-`group` transforms. Each id covers the convex hull of what it drew:
+`group` transforms. Each id covers the convex hull of what it drew, except
+polygons and polylines:
 
-- rects (rotated too), circles, outlines, lines (with their width), polygons;
+- rects (rotated too), circles, outlines, lines (with their width);
+- polygons by their own shape, concave ones too: the triangles they are cut into,
+  so a point in a star's notch or an L's corner is not on them. An outlined
+  polygon covers its inside as well as its edges;
+- polylines by their stroke (width, joints and caps), so the inside of a U is not
+  on it;
 - sprites by their quad (pivot, rotation and flips included);
 - text by its measured box (all lines, spaces too), bitmap font or TTF;
 - tilemaps by their whole grid, empty cells too;

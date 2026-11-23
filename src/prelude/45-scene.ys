@@ -495,10 +495,11 @@ defn scene-impl-cmd(look pos rot scale id):
     some?(get(look "rect")): scene-impl-rect(base x y r sx sy)
     some?(get(look "circle")): assoc(base "circle" vector(x y (get(look "circle") * sx)))
     some?(get(look "poly")): assoc(base "poly" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "poly"))))
+    some?(get(look "polyline")): assoc(base "polyline" vec(map(\(scene-impl-xform(_ x y r sx sy)) get(look "polyline"))))
     some?(get(look "line")): scene-impl-line(base x y r sx sy)
     some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
     some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
-    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, line, sprite, text or mesh") {}))
+    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text or mesh") {}))
 
 defn scene-impl-rect(base x y r sx sy):
   w =: nth(get(base "rect") 0) * sx

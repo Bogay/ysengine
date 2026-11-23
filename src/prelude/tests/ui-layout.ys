@@ -33,6 +33,7 @@ ui-lt-pc =: ui-lt-frame(ui-new() {} ui-lt-pn({"open" false}))
 ui-lt-pclick =: ui-lt-frame(ui-new() ui-lt-mouse(50 10 "pressed" "released") ui-lt-pn({"collapsible" true}))
 ui-lt-pkey =: ui-lt-frame(ui-new({"focus" "p"}) {"pressed" {"right" true}} ui-lt-pn({"collapsible" true "open" false}))
 ui-lt-pclose =: ui-lt-frame(ui-new() ui-lt-mouse(190 10 "pressed" "released") ui-lt-pn({"collapsible" true "closable" true}))
+ui-lt-pskin =: ui-lt-frame(ui-new({"theme" {"panel-sprite" {"sprite" "ui" "region" "panel"}}}) {} ui-lt-pn({}))
 ui-lt-pplain =: ui-lt-frame(ui-new() ui-lt-mouse(50 10 "pressed" "released") ui-lt-pn({}))
 
 # ---- tabs: two 50 px tabs in [0 0 200 24] ----
@@ -120,6 +121,7 @@ ui-lt-cunder =: ui-lt-frame(ui-new() ui-lt-mouse(10 110 "pressed" "down") ui-lt-
   expect("panel collapse" ui-value(ui-lt-pclick "p") false)
   expect("panel collapse change" ui-event(ui-lt-pclick "p" "change") {"id" "p" "type" "change" "value" false})
   expect("panel key opens" ui-value(ui-lt-pkey "p") true)
+  expect("panel skin body" first(ui-view(ui-lt-pskin)) {"sprite" "ui" "region" "panel" "x" 0 "y" 28 "w" 200 "h" 122})
   expect("panel close" ui-event(ui-lt-pclose "p" "close") {"id" "p" "type" "close" "value" nil})
   expect("panel close no collapse" ui-changed?(ui-lt-pclose "p") false)
   expect("panel plain no events" ui-events(ui-lt-pplain) [])

@@ -173,6 +173,74 @@ export function fitSprite(cmd, sw, sh) {
   return [x, y, w, h];
 }
 
+const MAX_SPRITE_PIECES = 16384;
+
+/** One axis of a sliced or repeated sprite, as axis_runs in src/draw.rs:
+ *  [box start, box length, sheet start, sheet length] runs. */
+function tileRuns(out, start, span, src, len, off) {
+  if (span <= 0) return;
+  if (!(len > 0) || !Number.isFinite(len) || !Number.isFinite(off)) { out.push([start, span, src, Math.max(len, 0)]); return; }
+  if (span / len > MAX_SPRITE_PIECES) throw new Error(`${Math.ceil(span / len)} repeats of a ${len} px image is too many (at most ${MAX_SPRITE_PIECES})`);
+  let pos = -(((off % len) + len) % len);
+  for (; pos < span; pos += len) {
+    const [a, b] = [Math.max(pos, 0), Math.min(pos + len, span)];
+    if (b > a) out.push([start + a, b - a, src + (a - pos), b - a]);
+  }
+}
+
+function axisRuns(boxLen, src, len, border, tile, repeat, off) {
+  const out = [];
+  if (!border) {
+    if (repeat) tileRuns(out, 0, boxLen, src, len, off);
+    else out.push([0, boxLen, src, len]);
+    return out;
+  }
+  const [lead, trail] = border;
+  if (lead < 0 || trail < 0 || lead + trail > len) throw new Error(`slice borders ${lead} + ${trail} don't fit in ${len} px`);
+  const k = lead + trail > boxLen ? boxLen / (lead + trail) : 1;
+  const [dl, dt] = [lead * k, trail * k];
+  const mid = Math.max(boxLen - dl - dt, 0);
+  if (dl > 0) out.push([0, dl, src, lead]);
+  if (mid > 0) {
+    if (tile) tileRuns(out, dl, mid, src + lead, len - lead - trail, 0);
+    else out.push([dl, mid, src + lead, len - lead - trail]);
+  }
+  if (dt > 0) out.push([boxLen - dt, dt, src + len - trail, trail]);
+  return out;
+}
+
+/** The pieces a sprite with `slice` or `repeat` draws, as sprite_pieces in
+ *  src/draw.rs: [[x y w h] in the w x h box (before flips), [x y w h] in the
+ *  sheet] pairs. Throws for borders that don't fit or too many pieces. */
+export function spritePieces(src, [w, h], slice, tile, repeat, offset) {
+  const [sx, sy, sw, sh] = src;
+  if (!(w > 0 && h > 0)) return [];
+  const xs = axisRuns(w, sx, sw, slice && [slice[0], slice[2]], tile, repeat[0], offset[0]);
+  const ys = axisRuns(h, sy, sh, slice && [slice[1], slice[3]], tile, repeat[1], offset[1]);
+  if (xs.length * ys.length > MAX_SPRITE_PIECES) throw new Error(`${xs.length * ys.length} pieces is too many (at most ${MAX_SPRITE_PIECES})`);
+  return ys.flatMap((y) => xs.map((x) => [[x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]]));
+}
+
+/** A sprite command's slice, repeat axes, tiling and offset, or null for a
+ *  plain sprite. Throws for bad values, like src/draw.rs. */
+export function spriteLayout(cmd, region) {
+  const slice = cmd.slice ?? region?.slice ?? null;
+  if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error('sprite slice needs [left top right bottom]');
+  const r = cmd.repeat;
+  let repeat;
+  if (r == null || r === false) repeat = [false, false];
+  else if (r === true) repeat = [true, true];
+  else if (r === 'x') repeat = [true, false];
+  else if (r === 'y') repeat = [false, true];
+  else throw new Error('sprite repeat needs true, false, "x" or "y"');
+  if (!slice && !repeat[0] && !repeat[1]) return null;
+  const offset = cmd.offset ?? [0, 0];
+  if (!(Array.isArray(offset) && offset.length === 2)) throw new Error('sprite offset needs [u v]');
+  const mode = cmd['slice-mode'] ?? 'stretch';
+  if (mode !== 'stretch' && mode !== 'tile') throw new Error(`sprite slice-mode "${mode}": use stretch or tile`);
+  return { slice, repeat, tile: mode === 'tile', offset };
+}
+
 export function cssColor(v, fallback = 'white') {
   let c = null;
   if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
@@ -1808,7 +1876,9 @@ export class Game {
           for (const [k, r] of Object.entries(a.regions)) {
             const rect = Array.isArray(r) ? r : r.rect;
             if (!Array.isArray(rect) || rect.length !== 4) throw new Error(`region ${k} needs [x y w h]`);
-            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null });
+            const slice = Array.isArray(r) ? null : r.slice ?? null;
+            if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error(`region ${k}: slice needs [left top right bottom]`);
+            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null, slice });
           }
           return m;
         })
@@ -1990,7 +2060,8 @@ export class Game {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       fill ? ctx.fill() : ctx.stroke();
-    } else if (cmd.line) {
+    } else if (Array.isArray(cmd.line)) {
+      // (A number is the outline width of a `poly`, below.)
       const [x1, y1, x2, y2] = cmd.line;
       ctx.lineWidth = cmd.width ?? 2;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -1999,6 +2070,8 @@ export class Game {
       cmd.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
       fill ? ctx.fill() : ctx.stroke();
+    } else if (cmd.polyline) {
+      this.polyline(cmd);
     } else if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
       if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align);
@@ -2026,7 +2099,13 @@ export class Game {
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
         this.smoothing(cmd);
-        ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        const layout = spriteLayout(cmd, region);
+        if (!layout) ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        else {
+          for (const [[dx, dy, dw, dh], [px0, py0, pw, ph]] of spritePieces(region.rect, [w, h], layout.slice, layout.tile, layout.repeat, layout.offset)) {
+            if (pw > 0 && ph > 0) ctx.drawImage(img, px0, py0, pw, ph, -w / 2 + dx, -h / 2 + dy, dw, dh);
+          }
+        }
       }
     }
   }
@@ -2044,6 +2123,45 @@ export class Game {
   // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
   // nil / negative / "" for none. [col row flip] and {region, flip} mirror
   // the cell: bit 1 in X, bit 2 in Y.
+  /** A `polyline` in Canvas 2D: one color is the browser's own stroke (with
+   *  the same joints, caps and miter limit); a color per point fills the
+   *  pieces src/draw.rs draws, each segment with a gradient along it (their
+   *  edges can show faint seams). */
+  polyline(cmd) {
+    const { ctx } = this;
+    const t = ctx.getTransform();
+    const line = polylineOf(cmd, Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)));
+    if (!line.pieces.length) return;
+    if (!line.colors) {
+      ctx.lineWidth = Math.abs(line.width);
+      ctx.lineJoin = line.joint;
+      ctx.lineCap = line.cap;
+      ctx.miterLimit = MITER_LIMIT;
+      ctx.beginPath();
+      line.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (line.closed) ctx.closePath();
+      ctx.stroke();
+      return;
+    }
+    const colors = line.colors.map((c) => cssColor(c));
+    for (const piece of line.pieces) {
+      const a = piece[0][1];
+      const b = piece.find(([, i]) => i !== a)?.[1];
+      if (b == null) ctx.fillStyle = colors[a];
+      else {
+        const [p, q] = [line.pts[a], line.pts[b]];
+        const g = ctx.createLinearGradient(p[0], p[1], q[0], q[1]);
+        g.addColorStop(0, colors[a]);
+        g.addColorStop(1, colors[b]);
+        ctx.fillStyle = g;
+      }
+      ctx.beginPath();
+      piece.forEach(([[x, y]], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   tilemap(cmd) {
     const { ctx } = this;
     const img = this.sprite(cmd.sheet);
@@ -2212,7 +2330,7 @@ export class Game {
       const slot = id == null ? -1 : out.push(null) - 1;   // a group comes below its children
       let pts = [];
       try { pts = this.cmdPoints(cmd, m, top, clip); } catch { pts = []; }
-      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip) };
+      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip), tris: pickTris(cmd, m) };
       return pts;
     };
     for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0], null);
@@ -2295,7 +2413,7 @@ export class Game {
       const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
       return (fill ? pts : outline(pts, lw)).map(ap);
     }
-    if (cmd.line) {
+    if (Array.isArray(cmd.line)) {
       const [x1, y1, x2, y2] = cmd.line;
       return quad([x1, y1], [x2, y2], cmd.width ?? 2).map(ap);
     }
@@ -2303,6 +2421,10 @@ export class Game {
       const pts = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
       if (pts.length < 2) return [];
       return (fill && pts.length >= 3 ? pts : outline(pts, lw)).map(ap);
+    }
+    if (cmd.polyline) {
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      return polylineOf(cmd, k).pieces.flat().map(([p]) => ap(p));
     }
     if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
@@ -2435,6 +2557,210 @@ export function hullContains(hull, [px, py]) {
   });
 }
 
+/** Triangles (index triples into pts) that fill a polygon, as triangulate in
+ *  src/draw.rs: the fan from the first point when every corner turns the
+ *  same way, else ear clipping. */
+export function triangulate(pts) {
+  const n = pts.length;
+  if (n < 3) return [];
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+  let pos = false, neg = false;
+  for (let i = 0; i < n; i++) {
+    const c = cross(pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+    pos ||= c > 0;
+    neg ||= c < 0;
+  }
+  if (!(pos && neg)) return [...Array(n - 2)].map((_, i) => [0, i + 1, i + 2]);
+  let idx = [...Array(n).keys()].filter((i) => !same(pts[i], pts[(i + n - 1) % n]));
+  let area = 0;
+  idx.forEach((a, i) => {
+    const [p, q] = [pts[a], pts[idx[(i + 1) % idx.length]]];
+    area += p[0] * q[1] - q[0] * p[1];
+  });
+  if (area < 0) idx.reverse();
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  const out = [];
+  let i = 0, misses = 0;
+  while (idx.length > 3) {
+    const m = idx.length;
+    const [a, b, c] = [idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]];
+    const [pa, pb, pc] = [pts[a], pts[b], pts[c]];
+    const ear = cross(pa, pb, pc) > 0 && !idx.some((j) => {
+      const p = pts[j];
+      return !same(p, pa) && !same(p, pb) && !same(p, pc) && inside(p, pa, pb, pc);
+    });
+    if (ear || misses >= m) {
+      out.push([a, b, c]);
+      idx.splice(i, 1);
+      if (i >= idx.length) i = 0;
+      misses = 0;
+    } else {
+      i = (i + 1) % m;
+      misses++;
+    }
+  }
+  if (idx.length === 3) out.push([idx[0], idx[1], idx[2]]);
+  return out;
+}
+
+/** A miter longer than this many half widths is cut to a bevel (MITER_LIMIT in src/draw.rs). */
+export const MITER_LIMIT = 4;
+
+/** The pieces of a thick polyline, as polyline_pieces in src/draw.rs: convex
+ *  polygons (fans from their first corner) of [[x, y], point index] corners. */
+export function polylinePieces(pts, width, joint, cap, closed, k) {
+  const keep = [];
+  pts.forEach((p, i) => {
+    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
+    const last = keep.length ? pts[keep[keep.length - 1]] : null;
+    if (!last || last[0] !== p[0] || last[1] !== p[1]) keep.push(i);
+  });
+  if (closed && keep.length > 1) {
+    const [f, l] = [pts[keep[0]], pts[keep[keep.length - 1]]];
+    if (f[0] === l[0] && f[1] === l[1]) keep.pop();
+  }
+  const n = keep.length;
+  const hw = Math.abs(width) / 2;
+  if (n < 2 || !(hw > 0)) return [];
+  closed = closed && n >= 3;
+  const at = (i) => pts[keep[i % n]];
+  const add = (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s];
+  const seg = (s) => {
+    const [a, b] = [at(s), at(s + 1)];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.hypot(dx, dy);
+    return [[dx / len, dy / len], len];
+  };
+  const normal = (d) => [-d[1] * hw, d[0] * hw];
+  const full = Math.min(64, Math.max(12, Math.trunc(hw * k * 0.8)));
+  const fan = (c, v0, sweep) => {
+    const m = Math.max(1, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)));
+    return [...Array(m + 1)].map((_, j) => {
+      const [s, co] = [Math.sin(sweep * j / m), Math.cos(sweep * j / m)];
+      return [c[0] + v0[0] * co - v0[1] * s, c[1] + v0[0] * s + v0[1] * co];
+    });
+  };
+  const ends = [], starts = [], extra = [];
+  for (let v = 0; v < n; v++) {
+    const c = at(v);
+    const tag = (q) => q.map((p) => [p, keep[v]]);
+    if (closed || (v > 0 && v < n - 1)) {
+      const [d0, l0] = seg((v + n - 1) % n);
+      const [d1, l1] = seg(v);
+      const [n0, n1] = [normal(d0), normal(d1)];
+      const cr = d0[0] * d1[1] - d0[1] * d1[0];
+      const dt = d0[0] * d1[0] + d0[1] * d1[1];
+      if (Math.abs(cr) < 1e-6 && dt > 0) {
+        ends[v] = [add(c, n0, 1), add(c, n0, -1)];
+        starts[v] = [add(c, n1, 1), add(c, n1, -1)];
+        continue;
+      }
+      const s = Math.abs(cr) < 1e-6 || cr < 0 ? 1 : -1;
+      const [o0, o1] = [add(c, n0, s), add(c, n1, s)];
+      const along = 1 + dt > 1e-6 ? hw * Math.abs(cr) / (1 + dt) : Infinity;
+      const [ux, uy] = [n0[0] + n1[0], n0[1] + n1[1]];
+      const ul = Math.hypot(ux, uy);
+      const u = [ux / ul, uy / ul];
+      const dist = 1 + dt > 1e-6 ? hw / Math.sqrt((1 + dt) / 2) : Infinity;
+      const inner = along <= Math.min(l0, l1) / 2 ? add(c, u, -s * dist) : null;
+      const hub = inner ?? c;
+      const [a0, a1] = [inner ?? add(c, n0, -s), inner ?? add(c, n1, -s)];
+      if (s > 0) [ends[v], starts[v]] = [[o0, a0], [o1, a1]];
+      else [ends[v], starts[v]] = [[a0, o0], [a1, o1]];
+      let piece;
+      if (joint === 'miter' && dist <= MITER_LIMIT * hw) piece = [hub, o0, add(c, u, s * dist), o1];
+      else if (joint === 'round') {
+        const [v0, v1] = [[o0[0] - c[0], o0[1] - c[1]], [o1[0] - c[0], o1[1] - c[1]]];
+        const sweep = Math.abs(cr) < 1e-6 ? -Math.PI * s
+          : Math.atan2(v0[0] * v1[1] - v0[1] * v1[0], v0[0] * v1[0] + v0[1] * v1[1]);
+        piece = [hub, ...fan(c, v0, sweep)];
+      } else piece = [hub, o0, o1];
+      extra.push(tag(piece));
+    } else {
+      const first = v === 0;
+      const [d] = seg(first ? 0 : n - 2);
+      const nn = normal(d);
+      const e = first ? [-d[0] * hw, -d[1] * hw] : [d[0] * hw, d[1] * hw];
+      const base = cap === 'square' ? add(c, e, 1) : c;
+      const side = [add(base, nn, 1), add(base, nn, -1)];
+      [ends[v], starts[v]] = [side, side];
+      if (cap === 'round') extra.push(tag([c, ...fan(c, nn, first ? Math.PI : -Math.PI)]));
+    }
+  }
+  const out = [];
+  for (let s = 0; s < (closed ? n : n - 1); s++) {
+    const [a, b] = [s, (s + 1) % n];
+    out.push([[starts[a][0], keep[a]], [ends[b][0], keep[b]], [ends[b][1], keep[b]], [starts[a][1], keep[a]]]);
+  }
+  return out.concat(extra);
+}
+
+/** Is p inside (or on the edge of) a triangle, either way round (tri_contains in src/draw.rs)? */
+export function triContains([a, b, c], [px, py]) {
+  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (area === 0) return false;
+  const s = Math.sign(area);
+  return [[a, b], [b, c], [c, a]].every(([o, q]) => ((q[0] - o[0]) * (py - o[1]) - (q[1] - o[1]) * (px - o[0])) * s >= -1e-3);
+}
+
+/** A `polyline` command checked as src/draw.rs checks it, with its pieces
+ *  (polylinePieces; k is how much a transform scales it up). */
+export function polylineOf(cmd, k = 1) {
+  if (!Array.isArray(cmd.polyline)) throw new Error('polyline needs [[x y] ...]');
+  const pts = cmd.polyline.map((q) => {
+    if (!Array.isArray(q) || q.length !== 2 || !q.every((v) => typeof v === 'number')) {
+      throw new Error(`polyline: ${JSON.stringify(q)} is not [x y]`);
+    }
+    return q;
+  });
+  let colors = null;
+  if (cmd.colors != null) {
+    if (!Array.isArray(cmd.colors)) throw new Error('polyline: colors needs a list');
+    if (cmd.colors.length !== pts.length) throw new Error(`polyline: ${pts.length} points but ${cmd.colors.length} colors`);
+    colors = cmd.colors;
+  }
+  const joint = cmd.joint ?? 'miter';
+  if (!['miter', 'round', 'bevel'].includes(joint)) throw new Error(`polyline joint is miter, round or bevel, not ${JSON.stringify(joint)}`);
+  const cap = cmd.cap ?? 'butt';
+  if (!['butt', 'square', 'round'].includes(cap)) throw new Error(`polyline cap is butt, square or round, not ${JSON.stringify(cap)}`);
+  const closed = cmd.closed === true;
+  const width = typeof cmd.width === 'number' ? cmd.width : 2;
+  return { pts, colors, joint, cap, closed, width, pieces: polylinePieces(pts, width, joint, cap, closed, k) };
+}
+
+/** The triangles a `poly` or `polyline` covers after the transform m, for
+ *  picking (pick_tris in src/draw.rs); [] for any other command. */
+export function pickTris(cmd, m) {
+  const keys = ['group', 'viewport', 'camera3d', 'light3d', 'mesh', 'post', 'rect', 'circle', 'rects', 'circles', 'line', 'poly', 'polyline'];
+  const first = keys.find((k) => cmd[k] !== undefined && (k !== 'line' || Array.isArray(cmd.line)));
+  if (first !== 'poly' && first !== 'polyline') return [];
+  const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const fans = (pieces) => pieces.flatMap((q) => q.slice(1, -1).map((_, i) => [q[0], q[i + 1], q[i + 2]]));
+  if (first === 'polyline') {
+    try {
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      return fans(polylineOf(cmd, k).pieces.map((q) => q.map(([p]) => ap(p))));
+    } catch { return []; }
+  }
+  if (!Array.isArray(cmd.poly)) return [];
+  const local = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
+  if (local.length < 2) return [];
+  const pts = local.map(ap);
+  const inside = triangulate(pts).map((t) => t.map((i) => pts[i]));
+  if ((cmd.fill ?? true) && pts.length >= 3) return inside;
+  // An outline: its edges (as wide as `line`), and the inside too.
+  const w = cmd.line ?? 2;
+  const edges = local.map((a, i) => {
+    const b = local[(i + 1) % local.length];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.max(Math.hypot(dx, dy), 1e-6);
+    const [nx, ny] = [-dy / len * w / 2, dx / len * w / 2];
+    return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]].map(ap);
+  });
+  return fans(edges).concat(inside);
+}
+
 /** {tag: [id ...]} for pick effects, topmost first, each id once. */
 export function answerPicks(shapes, picks) {
   const out = {};
@@ -2445,7 +2771,8 @@ export function answerPicks(shapes, picks) {
     if (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number')) {
       for (let i = shapes.length - 1; i >= 0; i--) {
         const s = shapes[i];
-        if (!ids.includes(s.id) && hullContains(s.hull, p)) ids.push(s.id);
+        if (!ids.includes(s.id) && hullContains(s.hull, p)
+          && (!s.tris?.length || s.tris.some((t) => triContains(t, p)))) ids.push(s.id);
       }
     }
     out[tag] = ids;
