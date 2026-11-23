@@ -191,7 +191,8 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
         let v = kv.pop().unwrap();
         return Ok((kv.pop().unwrap(), v));
     }
-    Ok((V::L(vec![sym(kind), name, doc, args]), body))
+    // The header line is where the function is written.
+    Ok((V::L(vec![sym(kind).with_span(key.span), name, doc, args]), body))
 }
 
 fn build_xmap(items: &[Node]) -> R<V> {
@@ -395,6 +396,15 @@ fn build_node_inner(node: &Node) -> R<V> {
             }
             n.data = node.data;
             V::N(n_rc)
+        }
+        // A plain list (a key such as `if big(n)`, which the transformer
+        // splits into `if` and its test) has no node for the span: its first
+        // node carries it, so the call it becomes knows its line.
+        V::L(mut items) => {
+            if let Some(first) = items.first_mut().filter(|f| f.span().is_none()) {
+                *first = std::mem::take(first).with_span(node.span);
+            }
+            V::L(items)
         }
         other => other,
     })

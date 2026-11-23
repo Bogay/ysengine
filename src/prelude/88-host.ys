@@ -87,9 +87,11 @@ defn host-debug(id opts={}):
 defn host-debug-step(id how): host-debug(id {"step" how})
 
 # The debugger's state, while it is on: {"on" true "paused" bool
-# "breakpoints" [...] "stop" {"file" "line" "kind" "locals" [{"name"
-# "value"}] "stack" [{"name" "file" "line"}] "index" "count" ...}} with
-# "stop" only while paused; nil while it is off.
+# "breakpoints" [{"file" "line" "at"} ...] "stop" {"file" "line" "kind"
+# "locals" [{"name" "value"}] "stack" [{"name" "file" "line"}] "index"
+# "count" ...}} with "stop" only while paused; nil while it is off. A
+# breakpoint's "at" is the line it stops on: the next line with a call when
+# its own has none, nil when no line after it in its file has one.
 defn host-debug-of(in id): get(host-status(in id) "debug")
 
 defn host-debug-paused?(in id): boolean(get(host-debug-of(in id) "paused"))

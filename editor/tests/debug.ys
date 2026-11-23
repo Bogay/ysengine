@@ -34,6 +34,10 @@ answer =: first(replies(w3.1))
 bad =: first(replies(test-effects(s2 {"cmd" {"cmd" "debug" "break" ["main.ys"]}})))
 bad-step =: first(replies(test-effects(s2 {"cmd" {"cmd" "debug" "step" "sideways"}})))
 
+# Where breakpoints stop ("at"): their line, the next line with code, or nil.
+on-code =:: {dbg: {on: true, breakpoints: [{file: main.ys, line: 12, at: 12}]}}
+off-code =:: {dbg: {on: true, breakpoints: [{file: main.ys, line: 3, at: 5}, {file: main.ys, line: 12, at: 12}, {file: main.ys, line: 90, at: null}]}}
+
 # {cmd: profile}: on, play, take, off; the rows come back and fill the tab.
 rows =:: [{name: update, file: main.ys, line: 10, calls: 60, total-ms: 3.0, self-ms: 1.0}, {name: move, file: main.ys, line: 30, calls: 60, total-ms: 2.0, self-ms: 2.0}]
 prof =: test-update(s2 {"cmd" {"cmd" "profile" "ticks" 60}})
@@ -64,4 +68,7 @@ summed =: ed-prof-add(ed-prof-add({} rows) rows)
   expect("the Profile tab shows them, most self time first" map(\(get(_ "name")) ed-prof-sorted(assoc(st "tab" 2))) ["move" "update"])
   expect("no profile while paused" get(while-paused "ok") false)
   expect("rows taken twice add up" map(\(get(_ "calls")) ed-prof-sorted({"prof" {"rows" summed}})) [120 120])
+  expect("breakpoints that stop on their line need no note" ed-dbg-bps-note(on-code) "")
+  expect("one off code stops on the next line with code, one can't stop" ed-dbg-bps-note(off-code)
+    " One is on a line without code - it stops on the next line with code. One can't stop - no code comes after it in its file.")
   )

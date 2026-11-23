@@ -98,7 +98,10 @@ fn validate_operator_pair(lhs: &V, rhs: &V) -> R<()> {
 }
 
 fn construct_call(key: V, val: V) -> V {
-    let span = key.span().or_else(|| val.span());
+    // A key built as a plain list (`if big(n)`, `defn f(x)`) has its span on
+    // its first item.
+    let first = || key.items().and_then(|l| l.first()).and_then(V::span);
+    let span = key.span().or_else(first).or_else(|| val.span());
     let (key, val) = match yes_pair(&key) {
         Some((k, op)) => (V::L(vec![form::operator(&op).unwrap_or(op), k]), val),
         None => (key, val),

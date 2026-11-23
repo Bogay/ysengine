@@ -162,10 +162,14 @@ The scene editor's Code tool is built on these; any game can use them.
   continue) stops again at the start of the next tick. `"pause"` while it
   plays stops at the start of its next tick.
 - A line stops when its first call runs (and again when a loop comes back to
-  it); a line without a call (`x: 1`) never stops. Lines of the prelude and
-  the engine's driver are recorded but stepping skips them.
+  it). A breakpoint on a line without a call (a comment, a blank line, a
+  `defn` or `cond:` header, `x: 1`) stops on the next line of its file that
+  has one; with none after it, it can't stop. Lines of the prelude and the
+  engine's driver are recorded but stepping skips them.
 - `host-debug-of(in id)` is its state while the debugger is on: `{"on" true
-  "paused" bool "breakpoints" [...] "stop" {...}}`. `stop` (while paused)
+  "paused" bool "breakpoints" [...] "stop" {...}}`. Each breakpoint is
+  `{"file" "line" "at"}`, where `at` is the line it stops on (nil when it
+  can't stop). `stop` (while paused)
   has the `file`, `line` and function (`func`) of the line, its `kind`
   (`"line"`, or `"return"` with the `value` returned), `hit` (a breakpoint
   is on it), the `locals` in scope (`[{"name" "value"}]`, values printed and

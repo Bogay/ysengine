@@ -3089,8 +3089,8 @@ defn view(s): vector()
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.tick, 1);
             assert_eq!(game.state()["x"], 1);
-            // A breakpoint on a line that never stops, to see it kept.
-            game.debug(&json!({"breakpoints": [{"file": "main.ys", "line": 1}]}));
+            // A breakpoint that can't stop (no code after it), to see it kept.
+            game.debug(&json!({"breakpoints": [{"file": "main.ys", "line": 6}]}));
 
             // Change defmacro -> macro changed -> full restart (tick == 0, state reset to init).
             write_and_bump_mtime(
@@ -3105,7 +3105,7 @@ defn view(s): vector()
             // The debugger stays on with its breakpoints.
             let debug = game.debug_state();
             assert_eq!(debug["on"], true);
-            assert_eq!(debug["breakpoints"], json!([{"file": "main.ys", "line": 1}]));
+            assert_eq!(debug["breakpoints"], json!([{"file": "main.ys", "line": 6, "at": null}]));
             // --profile stays on in the new runtime and keeps the old one's calls.
             game.update(&json!({"dt": 0.0}));
             assert_eq!(game.state()["x"], 10);

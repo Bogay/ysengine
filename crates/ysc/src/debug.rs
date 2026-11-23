@@ -12,7 +12,9 @@
 //!
 //! A stop is a line of code starting to run: the first call expression on a
 //! line, or the first one again when the code comes back to the start of a
-//! line (the next round of a loop). Lines without a call never stop.
+//! line (the next round of a loop). Lines without a call never stop: the
+//! host moves a breakpoint on one to the next line that has a call
+//! (`Runtime::call_lines`).
 //!
 //! A local the code has used for the last time may show nil: the compiler
 //! moves a value out of its slot at its last use (parameters show the value

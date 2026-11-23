@@ -16,8 +16,8 @@
 #
 # State, in the Code tool's (s.tools.code): tab (0 files, 1 debug, 2
 # profile), bps ([{"file" "line"}]), dbg (host-debug-of: the debugger's
-# state), dbg-at (the stop the text last went to), dbg-value (the answer to
-# a value request), prof ({"on" bool "t" seconds "rows" {key row}}),
+# state; its breakpoints say where each stops, "at"), dbg-at (the stop the
+# text last went to), dbg-value (the answer to a value request), prof ({"on" bool "t" seconds "rows" {key row}}),
 # prof-sort ("self-ms", "total-ms" or "calls").
 
 DBG-TABS =:: [Files, Debug, Profile]
@@ -163,10 +163,15 @@ defn ed-dbg-markers(ui st ar):
   y-of =: \(i.1 + (((_ - 1) - top) * g.lh))
   f =: get(st "file")
   lines =: map(\(get(_ "line")) filter(\(get(_ "file") == f) get(st "bps" [])))
+  # Where each stops ("at": the next line with code; nil: it can't).
+  ats =: filter(\(get(_ "file") == f) get-in(st ["dbg" "breakpoints"] []))
+  never =: set(map(\(get(_ "line")) filter(\(contains?(_ "at") && nil?(get(_ "at"))) ats)))
+  moved =: keep(\(when((get(_ "at") && (get(_ "at") != get(_ "line"))) get(_ "at"))) ats)
   stop =: ed-dbg-stop(st)
   here =: when((stop && (get(stop "file") == f)) get(stop "line"))
   ui =: if((here && shown?(here)) ui-draw(ui hash-map("rect" vector((i.0 - g.gutter) y-of(here) (g.gutter + i.2) g.lh) "color" [1 0.85 0.2 0.16])) ui)
-  ui =: reduce(fn([u l] ui-draw(u hash-map("circle" vector(((i.0 - g.gutter) + 6) (y-of(l) + (g.lh / 2)) 4) "color" "#e5484d"))) ui filter(shown? lines))
+  ui =: reduce(fn([u l] ui-draw(u hash-map("circle" vector(((i.0 - g.gutter) + 6) (y-of(l) + (g.lh / 2)) 4) "color" if(never(l) "#7a8197" "#e5484d")))) ui filter(shown? lines))
+  ui =: reduce(fn([u l] ui-draw(u hash-map("circle" vector(((i.0 - g.gutter) + 6) (y-of(l) + (g.lh / 2)) 2) "color" "#e5484d"))) ui filter(shown? moved))
   =>: if((here && shown?(here)) ui-draw(ui hash-map("rect" vector((i.0 - g.gutter) y-of(here) 3 g.lh) "color" "#ffd33d")) ui)
 
 defn ed-prof-item(row):
@@ -178,6 +183,25 @@ defn ed-dbg-fmt(x):
     (x < 0.01): format("%.4f" double(x))
     (x < 10): format("%.3f" double(x))
     else: format("%.1f" double(x))
+
+# What the breakpoints off code do: one on a comment, a blank line or a
+# header stops on the next line with code (a small dot); one with no code
+# after it in its file can't stop (a grey dot).
+defn ed-dbg-bps-note(st):
+  bps =: get-in(st ["dbg" "breakpoints"] [])
+  never =: count(filter(\(contains?(_ "at") && nil?(get(_ "at"))) bps))
+  moved =: count(filter(\(get(_ "at") && (get(_ "at") != get(_ "line"))) bps))
+  a =:
+    cond:
+      (moved == 1): " One is on a line without code - it stops on the next line with code."
+      pos?(moved): str(" " moved " are on lines without code - they stop on the next line with code.")
+      else: ""
+  b =:
+    cond:
+      (never == 1): " One can't stop - no code comes after it in its file."
+      pos?(never): str(" " never " can't stop - no code comes after them in their files.")
+      else: ""
+  =>: str(a b)
 
 # The Debug tab, in r.
 defn ed-dbg-panel(ui st r):
@@ -195,10 +219,12 @@ defn ed-dbg-panel(ui st r):
   note =:
     cond:
       paused: str("Paused at " get(stop "file") ":" get(stop "line") if((get(stop "kind") == "return") str(" - returns " ed-clip(str(get(stop "value")) 40)) "") " (" (get(stop "index") + 1) " of " get(stop "count") if(get(stop "truncated") "+" "") ")")
-      ed-dbg-on?(st): str("Running - " nb " breakpoint" if((nb == 1) "" "s") ". It pauses after the tick that reaches one.")
+      ed-dbg-on?(st): str("Running - " nb " breakpoint" if((nb == 1) "" "s") ". It pauses after the tick that reaches one." ed-dbg-bps-note(st))
       else: "Click a line number to put a breakpoint there; the game, playing, pauses on it."
-  ui =: ui-label(ui text-wrap(note r.2 {"font" "outfit" "size" 13}) r.0 y {"color" if(paused "#ffd33d" "#7a8197") "size" 13})
-  y =: y + 40
+  wrapped =: text-wrap(note r.2 {"font" "outfit" "size" 13})
+  ui =: ui-label(ui wrapped r.0 y {"color" if(paused "#ffd33d" "#7a8197") "size" 13})
+  # Room for the note (two lines, or more with the breakpoints' note).
+  y =: y + max(40 (6 + (17 * count(clojure::string/split-lines(wrapped)))))
   ui =: ui-button(ui "dbg-clear" vector(r.0 y 110 26) "Clear all" {"size" 13 "disabled" zero?(nb)})
   ui =: ui-button(ui "dbg-off" vector((r.0 + 116) y 110 26) "Debugger off" {"size" 13 "disabled" not(ed-dbg-on?(st))})
   y =: y + 34
