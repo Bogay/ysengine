@@ -125,7 +125,6 @@ fn wake_list(v: Option<&Value>) -> Vec<&str> {
     names
 }
 
-/// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 /// `{"locale": code-or-null}`, from `set-locale` (76-lang.ys).
 pub fn is_locale_effect(e: &Value) -> bool {
     e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
@@ -134,14 +133,15 @@ pub fn is_locale_effect(e: &Value) -> bool {
 static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 /// The player's languages, best first, for every game this process opens:
-/// `--locale`, else the system's (`run` and `edit`). Unset (`shot`, `test`,
-/// `replay`) games use config's default-locale, so pictures don't depend on
-/// the machine.
+/// `--locale`, else the ones a recording was made with (`replay`, `shot
+/// --input`), else the system's (`run`, `replay` of an older recording,
+/// `edit`). Unset (`shot`, `test`, `dump`) games use config's default-locale,
+/// so pictures don't depend on the machine.
 pub fn set_player_locales(locales: Vec<String>) {
     let _ = PLAYER_LOCALES.set(locales);
 }
 
-fn player_locales() -> Vec<String> {
+pub fn player_locales() -> Vec<String> {
     PLAYER_LOCALES.get().cloned().unwrap_or_default()
 }
 
@@ -174,6 +174,7 @@ fn posix_to_bcp47(raw: &str) -> Option<String> {
     Some(base.replace('_', "-"))
 }
 
+/// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
     Some(n.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0 && *n <= 1000.0).map(|n| n as u32))
@@ -503,15 +504,12 @@ impl Game {
     /// picks the language `tr` uses. Runs after each load, when a file in
     /// lang/ changes and on a `locale` effect.
     fn apply_lang(&mut self) {
-        let want: Vec<String> = self.locale_choice.iter().cloned().chain(player_locales()).collect();
-        let fallback = self.raw_config.get("default-locale").cloned().unwrap_or(Value::Null);
-        let lang = self.scenes.lang();
-        if lang.as_object().is_some_and(|m| m.is_empty()) && !self.lang_set {
+        let arg = self.lang_arg();
+        if arg["files"].as_object().is_some_and(|m| m.is_empty()) && !self.lang_set {
             // The prelude's own engine-lang is already the empty one.
             return;
         }
         self.lang_set = true;
-        let arg = json!({"files": lang, "want": want, "fallback": fallback});
         if let Err(e) = self.ys.eval(&format!("!ys-0
 engine-lang-in =:: {arg}
 engine-lang =: lang-impl-load(engine-lang-in)
@@ -519,6 +517,14 @@ engine-lang =: lang-impl-load(engine-lang-in)
 ")) {
             self.error = Some(format!("lang: {e}"));
         }
+    }
+
+    /// What `lang-impl-load` gets: `{"files": {locale: table}, "want":
+    /// [code ..], "fallback": default-locale}` (also `dump`'s "lang").
+    pub fn lang_arg(&self) -> Value {
+        let want: Vec<String> = self.locale_choice.iter().cloned().chain(player_locales()).collect();
+        let fallback = self.raw_config.get("default-locale").cloned().unwrap_or(Value::Null);
+        json!({"files": self.scenes.lang(), "want": want, "fallback": fallback})
     }
 
     /// Take `locale` effects out of fx (`set-locale`): the last one wins,

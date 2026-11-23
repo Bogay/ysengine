@@ -731,6 +731,7 @@ impl App {
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
+                "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {
                 head["net"] = self.game.net.clone();
@@ -1296,7 +1297,8 @@ impl ApplicationHandler for App {
 /// "0.1.0", "seed": N, "saves": {...}, "scenes": "hash"}, then one input per
 /// update. "format" is `version::RECORDING_FORMAT` (missing is 1, a newer one
 /// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
-/// the game started with, "scenes" a hash of its scene and prefab files.
+/// the game started with, "scenes" a hash of its scene and prefab files,
+/// "locales" the player's languages (`tr` text can reach the state).
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
 pub(crate) struct Recording {
@@ -1309,6 +1311,9 @@ pub(crate) struct Recording {
     pub scenes: Option<String>,
     /// Runtime version that recorded this file (`"ysc 0.1.0"`, `"libys"`, etc.).
     pub runtime: Option<String>,
+    /// The player's languages when it was recorded. Older recordings don't
+    /// have them.
+    pub locales: Option<Vec<String>>,
 }
 
 impl Recording {
@@ -1349,7 +1354,8 @@ pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let net = head.get("net").cloned().unwrap_or(Value::Null);
     let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
     let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
-    Ok(Recording { seed, saves, net, inputs, scenes, runtime })
+    let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales })
 }
 
 //--------------------------------------------------------------------- CLI
@@ -1474,6 +1480,7 @@ fn dump(args: Args) -> Result<()> {
             "test_game": testrun::TEST_GAME,
             "env": game.env(),
             "fonts": fonts,
+            "lang": game.lang_arg(),
             "tick_rate": game.config.tick_rate,
         })
     );
@@ -1572,11 +1579,18 @@ fn main() -> Result<()> {
         });
     }
     let args = parse_args()?;
-    // shot, test and dump stay on the game's default-locale unless told,
-    // so their output doesn't depend on the machine.
-    match (&args.locale, args.cmd.as_str()) {
-        (Some(l), _) => game::set_player_locales(l.clone()),
-        (None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
+    // A recording plays back in the languages it was made in, since `tr`
+    // text can reach the state. shot, test and dump stay on the game's
+    // default-locale unless told, so their output doesn't depend on the
+    // machine.
+    let recorded = match (&args.locale, args.cmd.as_str(), &args.input) {
+        (None, "replay" | "shot", Some(p)) => read_recording(p).ok().and_then(|r| r.locales),
+        _ => None,
+    };
+    match (&args.locale, recorded, args.cmd.as_str()) {
+        (Some(l), _, _) => game::set_player_locales(l.clone()),
+        (None, Some(l), _) => game::set_player_locales(l),
+        (None, None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
         _ => {}
     }
     match args.cmd.as_str() {
@@ -1766,6 +1780,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
                 "seed": seed,
                 "saves": start_saves,
                 "scenes": game.scenes.hash(),
+                "locales": game::player_locales(),
             });
             if !game.net.is_null() {
                 head["net"] = game.net.clone();
@@ -1989,6 +2004,9 @@ mod cli_tests {
         assert_eq!(rec.seed, 42);
         assert_eq!(rec.runtime.as_deref(), Some("ysc 0.1.0"));
         assert_eq!(rec.inputs.len(), 1);
+        assert_eq!(rec.locales, None, "older recordings have no locales");
+        std::fs::write(&p, "{\"seed\":1,\"locales\":[\"fr-CA\",\"en\"]}\n").unwrap();
+        assert_eq!(read_recording(&p).unwrap().locales, Some(vec!["fr-CA".to_string(), "en".to_string()]));
         let _ = std::fs::remove_file(&p);
     }
 }

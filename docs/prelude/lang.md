@@ -54,7 +54,9 @@ The engine picks the closest table to what the player wants:
 - on the desktop, `--locale CODE` (`--locale es` or a list, `--locale pt-BR,en`),
   else the system's language (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`:
   `zh_TW.UTF-8` is `zh-TW`). `shot`, `test` and `dump` ignore the system, so their
-  output is the same on every machine; give them `--locale` to check a language;
+  output is the same on every machine; give them `--locale` to check a language.
+  A recording keeps the languages it was made in, and `replay` and
+  `shot --input` play it back in them;
 - in the browser, `?locale=es` on the page, else the browser's languages.
 
 For each wanted code it tries the same code (any case, `_` or `-`), then the bare
