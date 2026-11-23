@@ -12,7 +12,9 @@
 #   shake      {max rot decay freq}: what camera-shake does (see below)
 # and keeps these runtime keys: "trauma" (0..1), "clock" (seconds stepped)
 # and "shift" ([dx dy drot]: what shake and snap added to x, y and rot this
-# step, taken off again next step). So a game may still set "x", "y", "zoom"
+# step, taken off again next step); scene-camera-init adds "home", where it
+# started (parallax layers sit where the file puts them when the camera is
+# there). So a game may still set "x", "y", "zoom"
 # or "rot" itself between steps. A scene file's top-level `camera:` holds the
 # same settings; see docs/prelude/camera.md.
 
@@ -72,10 +74,10 @@ defn camera-shake-amount(cam):
   =>: t * t
 
 # The bounds [x0 y0 x1 y1] of a scene file's tilemap layers (their x, y,
-# cell size and longest row), or nil when it has none. This is what
-# `limits: tilemap` means.
+# cell size and longest row; layers with a parallax are left out), or nil
+# when it has none. This is what `limits: tilemap` means.
 defn camera-limits-of(file):
-  rects =: map(camera-impl-layer-rect scene-tilemaps(file))
+  rects =: map(camera-impl-layer-rect remove(\(get(_ "parallax")) scene-tilemaps(file)))
   when seq(rects):
     vector:
       apply(min map(\(nth(_ 0)) rects))
@@ -98,7 +100,8 @@ defn scene-camera-init(s file w h):
   cam =: if(lim assoc(base "limits" lim) base)
   start =: camera-impl-start(s cam w h)
   placed =: merge(cam hash-map("x" start.0 "y" start.1 "rot" get(raw "rot" 0)))
-  assoc s "camera": camera-step(placed nil w h 0)
+  stepped =: camera-step(placed nil w h 0)
+  assoc s "camera": assoc(stepped "home" vector(get(stepped "x") get(stepped "y")))
 
 # Step s["camera"] by input.dt toward its follow entity (scene-posed, so a
 # body or a timeline clip moves it too). The screen size is input.screen
@@ -117,9 +120,18 @@ defn scene-camera-step(s in):
 # World-space draw commands through s["camera"] on a w x h screen: one
 # group command. Without a camera the commands are drawn as they are.
 #   view(s) = cons(scene-camera-view(s W H scene-draw(s)) hud(s))
+# A command with "parallax" p (a number, or [px py]) scrolls p times as fast
+# as the camera: it is shifted by (1 - p) times how far the camera is from
+# its "home" (where scene-camera-init put it; 0 0 without one), so at the
+# start it sits where the scene file puts it. 0 stays on the screen, 1 is
+# the world, between is further away, above 1 is nearer. scene-draw gives
+# tilemap layers', image layers' and looks' "parallax" to their commands.
+# A repeating image layer (its command has "endless") is drawn across the
+# whole view along the axes it repeats.
 defn scene-camera-view(s w h cmds):
   cam =: get(s "camera")
-  if cam: camera-view(cam w h cmds) hash-map("group" vec(cmds))
+  drawn =: vec(map(partial(camera-impl-parallax cam w h) cmds))
+  if cam: camera-view(cam w h drawn) hash-map("group" drawn)
 
 # Shake s["camera"] (camera-shake on it). No camera, no change.
 defn scene-camera-shake(s trauma):
@@ -209,6 +221,44 @@ defn camera-impl-layer-rect(layer):
   y =: get(layer "y" 0)
   cols =: if(seq(g) apply(max map(count g)) 0)
   vector: x y (x + (cols * size)) (y + (count(g) * size))
+
+# A command of scene-camera-view: shifted for its "parallax" and stretched
+# across the view for its "endless" (see scene-impl-image-draw).
+defn camera-impl-parallax(cam w h cmd):
+  p =: map?(cmd) && get(cmd "parallax")
+  e =: map?(cmd) && get(cmd "endless")
+  if (p || e):
+    then:
+      pp =: camera-impl-pair(p 1)
+      home =: get(cam "home" [0 0])
+      shift =:
+        if cam:
+          then: vector(((1 - pp.0) * (get(cam "x" 0) - home.0)) ((1 - pp.1) * (get(cam "y" 0) - home.1)))
+          else: vector(0 0)
+      base =: dissoc(cmd "parallax" "endless")
+      drawn =: if(e camera-impl-endless(cam w h shift base e) base)
+      =>: if((cam && p) hash-map("group" vector(drawn) "x" shift.0 "y" shift.1 "parallax" pp) drawn)
+    else: cmd
+
+# A repeating image across the view: e is {"axes" [x? y?] "at" [x y]
+# "offset" [u v]}. With a camera it covers the camera's view (any zoom and
+# turn) and as much again around it, in the layer's own (shifted) space;
+# without one, the w x h screen.
+defn camera-impl-endless(cam w h shift cmd e):
+  axes =: get(e "axes")
+  at =: get(e "at")
+  off =: get(e "offset")
+  z =: if(cam get(cam "zoom" 1) 1)
+  diag =: clojure::math/sqrt(double(((w * w) + (h * h))))
+  half =: if(cam vector((1.5 * (diag / z)) (1.5 * (diag / z))) vector((w / 2.0) (h / 2.0)))
+  c =: if(cam vector(get(cam "x" 0) get(cam "y" 0)) vector((w / 2.0) (h / 2.0)))
+  lo =: vector(clojure::math/floor((min((c.0 - shift.0) c.0) - half.0)) clojure::math/floor((min((c.1 - shift.1) c.1) - half.1)))
+  hi =: vector((max((c.0 - shift.0) c.0) + half.0) (max((c.1 - shift.1) c.1) + half.1))
+  cx =: if(nth(axes 0) hash-map("x" lo.0 "w" (hi.0 - lo.0)) hash-map())
+  cy =: if(nth(axes 1) hash-map("y" lo.1 "h" (hi.1 - lo.1)) hash-map())
+  u =: if(nth(axes 0) ((lo.0 - at.0) + off.0) off.0)
+  v =: if(nth(axes 1) ((lo.1 - at.1) + off.1) off.1)
+  merge: cmd cx cy hash-map("offset" vector(u v))
 
 # The follow entity's posed pos, or nil.
 defn camera-impl-target(s cam):

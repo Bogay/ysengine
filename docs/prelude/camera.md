@@ -75,9 +75,9 @@ The camera lives in `s["camera"]`. The scene glue:
 
 | Function | What it does |
 |---|---|
-| `scene-camera-init(s file w h)` | Puts the camera of `file` (a spawned file, or its name) into `s["camera"]` for a `w` x `h` screen, centred on its `follow` target plus `offset` (else on its `x`/`y`, else on the middle of its limits) and inside its limits. `limits: tilemap` becomes the tilemap layers' bounds here. It also keeps `"file"` (the file's name) and `"screen"` (`[w h]`). |
+| `scene-camera-init(s file w h)` | Puts the camera of `file` (a spawned file, or its name) into `s["camera"]` for a `w` x `h` screen, centred on its `follow` target plus `offset` (else on its `x`/`y`, else on the middle of its limits) and inside its limits. `limits: tilemap` becomes the tilemap layers' bounds here. It also keeps `"file"` (the file's name), `"screen"` (`[w h]`) and `"home"` (`[x y]` where it started, which parallax measures from). |
 | `scene-camera-step(s in)` | Steps `s["camera"]` by `in.dt` toward its `follow` entity as `scene-posed` gives it (so a body or a timeline clip moves the target too). The screen is `in.screen` (resizable games), else the size `scene-camera-init` got. A missing entity leaves the camera where it is; no camera, no change. |
-| `scene-camera-view(s w h cmds)` | World-space `cmds` through `s["camera"]`: one `group` command (a plain group without a camera). |
+| `scene-camera-view(s w h cmds)` | World-space `cmds` through `s["camera"]`: one `group` command (a plain group without a camera). A command with `parallax` is shifted by `(1 - p)` times how far the camera is from its `home`, and a repeating image layer is drawn across the view (see [scene](scene.md#parallax-and-image-layers)). |
 | `scene-camera-shake(s trauma)` | `camera-shake` on `s["camera"]`. |
 | `camera-mouse(s in w h)` | The world point `[x y]` under the mouse through `s["camera"]` (the mouse itself without one). |
 

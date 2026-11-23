@@ -1,0 +1,31 @@
+# The backdrop: image layers that repeat along x, each scrolling at its own
+# parallax (0 stays on the screen, 1 moves with the world), and a few trees.
+size: [480, 270]
+camera: {x: 240, y: 135}
+layers:
+- {image: clouds, y: 30, parallax: 0.1, repeat: x}
+- {image: mountains, y: 96, parallax: 0.2, repeat: x}
+- {image: hills, y: 160, parallax: 0.5, repeat: x}
+- {image: ground, y: 222, repeat: x}
+entities:
+- id: bush
+  pos: [150, 214]
+  look: {circle: 16, color: '#2f6a45', parallax: 0.7}
+- id: trunk-1
+  pos: [60, 207]
+  look: {rect: [6, 30], color: '#5b3b2a'}
+- id: crown-1
+  pos: [60, 186]
+  look: {circle: 16, color: '#3f8f56'}
+- id: trunk-2
+  pos: [260, 207]
+  look: {rect: [6, 30], color: '#5b3b2a'}
+- id: crown-2
+  pos: [260, 186]
+  look: {circle: 16, color: '#3f8f56'}
+- id: trunk-3
+  pos: [420, 207]
+  look: {rect: [6, 30], color: '#5b3b2a'}
+- id: crown-3
+  pos: [420, 186]
+  look: {circle: 16, color: '#3f8f56'}

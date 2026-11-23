@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Parallax and image layers:** tilemap layers and looks in scene files take
+  `parallax: p` (or `[px py]`), and `layers:` may hold image layers,
+  `{image: sky, parallax: 0.2, repeat: x}`. `scene-camera-view` scrolls each at its own
+  speed, measured from where the camera started (so the editor shows them where the file
+  puts them), and draws repeating image layers across the whole view. `limits: tilemap`
+  leaves parallax layers out. `games/skyline` now uses a scene with a camera.
 - **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
   its corners at their pixel size while the edges and middle stretch (or repeat with
   `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image

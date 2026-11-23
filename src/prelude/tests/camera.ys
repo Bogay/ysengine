@@ -75,7 +75,32 @@ placed =: scene-camera-init(spawned assoc(scene-file(src "level") "camera" {"x" 
 no-tiles =: camera-limits-of(scene-file(hash-map("scenes" {"e" {}}) "e"))
 quaked =: scene-camera-shake(s0 0.5)
 
+# Parallax: shifted by (1 - p) times how far the camera is from its home.
+# The level's camera starts at [160 90] (its limits keep it there).
+par-cam =: assoc(s0.camera "x" 260 "y" 90)
+par-s =: assoc(s0 "camera" par-cam)
+par-v =: scene-camera-view(par-s 320 160 [{"rect" [0 0 1 1] "parallax" 0.25} {"rect" [0 0 1 1] "parallax" [0 1]} {"rect" [0 0 1 1]}])
+par-home =: first(get(scene-camera-view(s0 320 160 [{"rect" [0 0 1 1] "parallax" 0.5}]) "group"))
+par-none =: scene-camera-view({} 320 160 [{"rect" [0 0 1 1] "parallax" 0.5}])
+# An endless (repeating) image over a 320 x 160 view at zoom 1.
+endless =:: {"sprite": "sky", "x": 0, "y": 40, "repeat": "x", "offset": [0, 0], "parallax": 0.5, "endless": {"axes": [true, false], "at": [0, 40], "offset": [0, 0]}}
+end-v =: first(get(first(get(scene-camera-view(par-s 320 160 [endless]) "group")) "group"))
+end-plain =: first(get(scene-camera-view({} 320 160 [endless]) "group"))
+with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows": ["...."]}, {"tilemap": "near", "tile": 16, "rows": [".."]}]}
+
 =>: check(
+  expect("home is where the camera started" get(s0.camera "home") [160.0 90.0])
+  expect("parallax shifts by (1 - p) of the move" first(get(par-v "group")) {"group" [{"rect" [0 0 1 1]}] "x" 75.0 "y" 0.0 "parallax" [0.25 0.25]})
+  expect("parallax per axis" get(second(get(par-v "group")) "x") 100.0)
+  expect("no parallax, as it is" nth(get(par-v "group") 2) {"rect" [0 0 1 1]})
+  expect("at home nothing moves" [get(par-home "x") get(par-home "y")] [0.0 0.0])
+  expect("no camera, no shift" par-none {"group" [{"rect" [0 0 1 1]}]})
+  expect("endless keeps its y" get(end-v "y") 40)
+  expect("endless covers the view around the camera" (get(end-v "x") <= (260 - 50 - 160)) true)
+  expect("endless reaches past the view" ((get(end-v "x") + get(end-v "w")) >= (260 + 160)) true)
+  expect("endless offset keeps the image anchored" first(get(end-v "offset")) get(end-v "x"))
+  expect("endless without a camera fills the screen" [get(end-plain "x") get(end-plain "w") get(end-plain "offset")] [0.0 320.0 [0.0 0]])
+  expect("limits leave parallax layers out" camera-limits-of(scene-file(hash-map("scenes" {"p" with-par}) "p")) [0 0 32 16])
   near("drag, inside the zone, no move" xy(inside) [0 0])
   near("drag, pushed right keeps the target on the edge" xy(pushed) [20 0])
   near("drag, both axes" xy(pulled) [-20 -5])

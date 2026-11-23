@@ -92,7 +92,7 @@ defn view(s): scene-draw(s)
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap layers, then each entity's look (sorted by the look's `z`), posed by its timeline clip. A tilemap layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Every command carries `id` (entity id or layer name), for picking. |
+| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`), posed by its timeline clip. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
@@ -233,6 +233,52 @@ layers:
   `scene-draw` leaves it out. Use it for collision or path data that is not
   meant to be seen. The editor's Tiles tool still shows the layer, dimmed,
   while it is the selected layer, and marks it "(hidden)" in the layer list.
+
+### Parallax and image layers
+
+Tilemap layers and looks may scroll slower or faster than the world, and a
+`layers:` entry may be an image instead of a tilemap, for backgrounds with
+no entity behind them:
+
+```yaml
+camera: {x: 240, y: 135}
+layers:
+- {image: sky, parallax: 0}                    # stays on the screen
+- {image: mountains, y: 96, parallax: 0.2, repeat: x}
+- {image: hills, y: 160, parallax: 0.5, repeat: x}
+- tilemap: far-trees
+  parallax: [0.8, 1]                           # x and y apiece
+  sheet: tiles
+  tile: 16
+  rows: [...]
+entities:
+- {id: bird, pos: [300, 40], look: {sprite: bird, parallax: 1.2}}
+```
+
+- `parallax: p` (or `[px py]`) on a tilemap layer, an image layer or a look
+  makes it scroll `p` times as fast as the camera: 0 stays put on the screen,
+  1 is the world (the same as no parallax), between is further away and above
+  1 nearer. It takes effect through
+  [`scene-camera-view`](camera.md#scene-camera), which shifts the command by
+  `(1 - p)` times how far the camera is from where `scene-camera-init` put it
+  (`s["camera"]["home"]`). So at the start every layer is where the file puts
+  it, and the editor shows it there. Without `scene-camera-view` (or without a
+  camera) parallax does nothing.
+- An image layer is `image` (an `assets/` PNG) and optionally `name` (its
+  id; the image's name by default), `x`, `y` (default 0), `w`, `h` (default
+  the image's size), `region`, `color`, `flip-x`, `flip-y`, `offset`, `z`,
+  `hidden` and `repeat`. It draws in file order with the tilemap layers, and
+  `z` and `hidden` work as for them. It is not in `scene-tilemaps`.
+- `repeat: x` (or `y`, or `true` for both) makes the image endless along
+  that axis: `scene-camera-view` draws it (with the sprite's `repeat` and
+  `offset`, see the README's "Nine-slice and repeating sprites") across the
+  whole view and around it, anchored at the layer's `x` `y` plus its `offset`.
+  `scene-draw` alone covers the scene's `size`.
+- A gameplay layer (walls for `tilemap-move`, paths) should keep parallax
+  off: its grid is in world coordinates. `limits: tilemap` leaves layers with
+  a parallax out.
+- `games/skyline` scrolls a camera over four repeating image layers and a bush
+  with its own parallax.
 
 ### Tilemap layers with a tileset
 

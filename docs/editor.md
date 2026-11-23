@@ -110,7 +110,10 @@ wgpu renderer (`scripts/build-web.sh render`), as they do on the other pages.
   starts with (worked out from the file as `scene-camera-init` does, so it
   moves as you type), the drag zone around the follow target (dim) and the
   limits (orange). **Preview camera** (or C in the view) makes the view what
-  the game's camera shows at the start, HUD and all; Home goes back. While
+  the game's camera shows at the start, HUD and all; Home goes back. Parallax
+  layers and looks ([scene](prelude/scene.md#parallax-and-image-layers)) sit
+  where the file puts them while editing, as they do at the start; Play
+  shows them scroll. While
   editing, the view shows the scene's own coordinates even when the game
   draws its world through its scene camera (`scene-camera-view`): the editor
   reads the game's `s["camera"]` and takes it back out, so markers, picks and
