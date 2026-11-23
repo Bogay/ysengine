@@ -214,8 +214,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
-- **`games/skyline`**: nine-slice and repeating sprites: a backdrop of repeating images scrolled
-  with `offset`, and a ui panel and buttons drawn from one small sheet whose regions carry a `slice`.
+- **`games/skyline`**: parallax, nine-slice and repeating sprites: a scene camera scrolls over
+  image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
+  drawn from one small sheet whose regions carry a `slice`.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
   [tweens](docs/prelude/tween.md).
@@ -667,7 +668,8 @@ across its box instead of stretching:
   cut off at the box's edges; `repeat: x` or `y` repeats along one axis and stretches
   along the other. `offset: [u v]` is the image pixel that the box's top left shows,
   so a growing offset scrolls the image left (or up) and wraps around: a scrolling
-  background is one command.
+  background is one command. In scene files, image layers with `repeat` and
+  `parallax` do this for you (see [docs/prelude/scene.md](docs/prelude/scene.md#parallax-and-image-layers)).
 - `flip-x`, `flip-y`, `rot`, `pivot`, `color` and `fit` work as for any sprite (a flip
   mirrors the whole sliced image). A sprite is drawn as one quad per piece; one command
   may draw at most 16384 pieces (a 1 px image repeated over a big box is an error).

@@ -66,7 +66,7 @@ const ABOUT = {
   pong: 'Up/down (or W/S) move your paddle, space serves. First to 5 wins. Online: play.html?net=ws://HOST:7878/ROOM#pong.',
   delve: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.',
   sprites: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.',
-  skyline: 'Nine-slice and repeating sprites: a scrolling backdrop and a ui panel drawn from one sliced sheet. Left/right change the speed, space pauses.',
+  skyline: 'Parallax, nine-slice and repeating sprites: image layers scrolling at their own speeds and a ui panel drawn from one sliced sheet. Left/right change the speed, space pauses.',
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.',
