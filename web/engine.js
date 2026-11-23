@@ -225,6 +225,23 @@ async function newPhysicsWorld() {
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
 
+// The player's languages, best first: ?locale=es,fr on the page, else the
+// browser's. The desktop uses --locale or the system's (src/game.rs).
+function playerLocales() {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('locale');
+    if (q) return q.split(',').map((l) => l.trim()).filter(Boolean);
+  } catch {}
+  const nav = globalThis.navigator;
+  return [...(nav?.languages ?? (nav?.language ? [nav.language] : []))];
+}
+
+// {"locale": code-or-null}, from set-locale (src/prelude/76-lang.ys).
+export function isLocaleEffect(fx) {
+  const keys = Object.keys(fx ?? {});
+  return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
+}
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -249,7 +266,9 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };   // see loadScenes
+    this.localeChoice = null;   // the last locale effect's code (outlasts a reload, as on the desktop)
+    this.localeFx = [];         // locale effects the last step returned
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -344,7 +363,7 @@ export class Game {
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -356,7 +375,21 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
+      // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
+      for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
+        let v;
+        try {
+          v = loadYaml(text) ?? {};
+        } catch (e) {
+          throw new Error(`lang/${name}.yaml: ${e.message}`);
+        }
+        if (typeof v !== 'object' || Array.isArray(v)) {
+          this.sceneError = `[scene] lang/${name}: a string table must be a map of keys to text`;
+          throw new Error(this.sceneError.slice(8));
+        }
+        out.lang[name] = v;
+      }
       if (typeof got.yaml.input === 'string') {
         // input.yaml: a map, {} when empty, its format checked like the rest.
         let v;
@@ -549,6 +582,7 @@ export class Game {
     // Clojure cache (web/codecache.js); then the plugins line, the game's
     // files and the driver. The editor's own code is cached too.
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
+    this.langSet = false;   // the prelude's engine-lang starts empty again
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
     const pre = pluginsLine(files);
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
@@ -617,6 +651,7 @@ export class Game {
     if (this.headless) {
       // A hosted game: its host's renderer draws it (see web/host.js).
       if (!this.error) await this.loadFonts();
+      if (!this.error) await this.applyLang();
       if (!this.error) await this.keepOrStart(keepState, mergeInit);
       return !this.error;
     }
@@ -633,6 +668,7 @@ export class Game {
       this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
+    if (!this.error) await this.applyLang();
     this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
@@ -707,6 +743,7 @@ export class Game {
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
     await this.applyPhysics();
+    await this.applyLocaleFx();
   }
 
   /** Apply the physics effects the last step returned, as src/game.rs does. */
@@ -758,6 +795,7 @@ export class Game {
     }
     for (const fx of d.fx || []) {
       if (typeof fx.physics === 'string') this.physicsFx.push(fx);
+      else if (isLocaleEffect(fx)) this.localeFx.push(fx);
       // Picks from update are answered in the next input (as on the desktop,
       // not from init).
       else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
@@ -1060,6 +1098,9 @@ export class Game {
       for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
         files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }
+    }
+    for (const [name, d] of Object.entries(this.scenes.lang ?? {})) {
+      files[`lang/${name}.yaml`] = this.sceneTexts?.lang?.[name] ?? toYaml(d);
     }
     if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
@@ -1775,6 +1816,28 @@ export class Game {
     const metrics = JSON.stringify(Object.fromEntries(this.fonts));
     const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\n=>: nil\n`);
     if (r.error) this.error = `font metrics: ${r.error}`;
+  }
+
+  /** Hand lang/*.yaml, the wanted languages and config's default-locale to
+   *  the prelude as engine-lang, as src/game.rs apply_lang does. */
+  async applyLang() {
+    const files = this.scenes.lang ?? {};
+    if (!Object.keys(files).length && !this.langSet) return;
+    this.langSet = true;
+    const want = [...(this.localeChoice ? [this.localeChoice] : []), ...playerLocales()];
+    const arg = JSON.stringify({ files, want, fallback: this.config['default-locale'] ?? null });
+    const r = await this.ys.eval(`!ys-0\nengine-lang-in =:: ${arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n`);
+    if (r.error) this.error = `lang: ${r.error}`;
+  }
+
+  /** Carry out the locale effects the last step returned: the last wins. */
+  async applyLocaleFx() {
+    if (!this.localeFx.length) return;
+    const code = this.localeFx.at(-1).locale || null;
+    this.localeFx = [];
+    if (code === this.localeChoice) return;
+    this.localeChoice = code;
+    await this.applyLang();
   }
 
   /** Game time in seconds for shaders, from the tick count as in src/game.rs. */

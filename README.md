@@ -72,6 +72,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
+| `gay-engine movie <dir> --input FILE --out DIR\|F.gif\|F.mp4 [--from S] [--to S] [--fps N] [--scale N]` | Headless: play a recording and save it as a movie: PNG frames in DIR (`frame-00000.png`, ...), an animated GIF, or, when `ffmpeg` is on the PATH, a video (`.mp4`, `.webm`, `.mov`, `.mkv`). The replay is exact, in the recording's languages (or `--locale`), so every frame is what the player saw. `--from`/`--to` cut it to that span of game time, in seconds (`--to` is needed without `--input`); `--fps` defaults to the tick rate (30 for a GIF; 2 for a turn-based game, GIF or not, where each update is a frame); `--scale 0.5` halves the size, `2` doubles it with sharp pixels. No sound yet. Desktop only. |
 | `gay-engine test <dir> [NAME]` | Headless: run the game's `tests/*.ys` (only files whose name contains NAME, if given) and exit non-zero on a failure. See [docs/testing.md](docs/testing.md). |
 | `gay-engine lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [docs/lsp.md](docs/lsp.md). |
 | `gay-engine doc [<dir>...] [--out DIR] [--private] [--missing]` | Write an HTML reference, like rustdoc, for the prelude and the given games (default `out/doc/index.html`), from the `#` comments above each definition. See [docs/doc-comments.md](docs/doc-comments.md). |
@@ -218,6 +219,8 @@ building, no window, no GPU, no sound, and the browser.
   [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
+- **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
+  language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
@@ -303,6 +306,7 @@ defn config()::
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
+  default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
 ```
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -826,6 +830,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
+- [lang](docs/prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)

@@ -1,0 +1,66 @@
+# Tests for 76-lang.ys.
+
+lang-test-files =::
+  en:
+    lang: {name: English}
+    menu: {start: Start, quit: Quit}
+    greet: Hello, {name}!
+    coins: {one: '{n} coin', other: '{n} coins', '0': no coins}
+    level: 3
+  ja:
+    lang: {name: 日本語}
+    menu: {start: スタート}
+    coins: {other: 'コイン{n}枚'}
+  pt-BR:
+    menu.start: Começar
+  pt:
+    menu.start: Iniciar
+
+lang-test-none =: tr("menu.start")
+
+defn lang-test-load(want fb):
+  lang-impl-load: hash-map("files" lang-test-files "want" want "fallback" fb)
+
+lang-test-en =: lang-test-load(["en-US"] "en")
+lang-test-ja =: lang-test-load(["ja_JP" "en"] "en")
+lang-test-pt =: lang-test-load(["pt-PT"] "en")
+lang-test-ptbr =: lang-test-load(["PT-br"] nil)
+lang-test-unknown =: lang-test-load(["de"] nil)
+
+# tr reads engine-lang, as the engine sets it: set it here, then put the
+# empty one back for the test files after this one.
+lang-test-empty =: engine-lang
+engine-lang =: lang-test-ja
+lang-test-r-ja =: vector(tr("menu.start") tr("menu.quit") tr("nope") tr("coins" "n" 1) vector(tr?("menu.quit") tr?("nope")))
+engine-lang =: lang-test-en
+lang-test-r-en =: vector(tr("greet" "name" "Ana") tr("greet" {"name" "Bo"}) tr("greet") tr("coins" "n" 1) tr("coins" "n" 5) tr("coins" "n" 0) locales() mapv(locale-name ["ja" "pt"]) get(lang-missing() "ja") locale())
+engine-lang =: lang-test-empty
+
+=>: check(
+  expect("no tables gives the key" lang-test-none "menu.start")
+  expect("no tables gives no locale" locale() nil)
+  expect("pick en for en-US" lang-test-en.locale "en")
+  expect("pick ja for ja_JP" lang-test-ja.locale "ja")
+  expect("pick bare pt for pt-PT" lang-test-pt.locale "pt")
+  expect("pick pt-BR any case" lang-test-ptbr.locale "pt-BR")
+  expect("unknown picks en" lang-test-unknown.locale "en")
+  expect("unknown falls back to en" lang-test-unknown.fallback "en")
+  expect("flat keys" get-in(lang-test-en ["tables" "en" "menu.quit"]) "Quit")
+  expect("numbers become strings" get-in(lang-test-en ["tables" "en" "level"]) "3")
+  expect("plural kept whole" get-in(lang-test-en ["tables" "en" "coins" "other"]) "{n} coins")
+  expect("tr" lang-test-r-ja.0 "スタート")
+  expect("tr falls back" lang-test-r-ja.1 "Quit")
+  expect("tr missing gives the key" lang-test-r-ja.2 "nope")
+  expect("tr fills" lang-test-r-en.0 "Hello, Ana!")
+  expect("tr fills from a map" lang-test-r-en.1 "Hello, Bo!")
+  expect("tr leaves unknown" lang-test-r-en.2 "Hello, {name}!")
+  expect("plural one" lang-test-r-en.3 "1 coin")
+  expect("plural other" lang-test-r-en.4 "5 coins")
+  expect("plural exact" lang-test-r-en.5 "no coins")
+  expect("plural only other" lang-test-r-ja.3 "コイン1枚")
+  expect("tr?" lang-test-r-ja.4 [true false])
+  expect("locales" lang-test-r-en.6 ["en" "ja" "pt" "pt-BR"])
+  expect("locale-name" lang-test-r-en.7 ["日本語" "pt"])
+  expect("lang-missing" lang-test-r-en.8 ["greet" "level" "menu.quit"])
+  expect("locale" lang-test-r-en.9 "en")
+  expect("set-locale" set-locale("ja") {"locale" "ja"}))
