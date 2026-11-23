@@ -76,7 +76,7 @@ sz-env =::
   scenes:
     stack:
       layers:
-      - {tilemap: back, sheet: tiles, tile: 16, rows: ['a']}
+      - {tilemap: back, sheet: tiles, tile: 16, rows: ['a'], filter: linear}
       - {tilemap: front, sheet: tiles, tile: 16, z: 1, rows: [[[1, 2, 3]]]}
       - {tilemap: mid, sheet: tiles, tile: 16, z: 0, rows: ['b']}
       - {tilemap: walls, sheet: tiles, tile: 16, hidden: true, rows: ['#.'], legend: {'#': wall, '.': null}}
@@ -89,6 +89,14 @@ sz-env =::
 sz-file =: scene-file(sz-env "stack")
 sz-draw =: scene-draw(engine-split(scene-spawn({} sz-file)).0)
 sz-walls =: first(filter(\(get(_ "tilemap") == "walls") scene-tilemaps(sz-file)))
+sl-env =::
+  scenes:
+    hd:
+      entities:
+      - {id: orb, pos: [50, 40], look: {sprite: orb, w: 32, h: 32, filter: linear}}
+      - {id: big, pos: [0, 0], scale: 2, look: {sprite: orb, filter: linear}}
+  prefabs: {}
+sl-draw =: scene-draw(engine-split(scene-spawn({} scene-file(sl-env "hd"))).0)
 
 sf-edit-scene =::
   layers: []
@@ -264,9 +272,15 @@ sf-fmt =: \(scene-format-error("scenes/a.yaml" _))
   expect("draw rect fields" dissoc(sf-draw.1 "rect") {"color" "red" "rot" 0 "id" "crate1"})
   expect("draw order, z last" map(\(get(_ "id")) sf-draw) ["ground" "crate1" "crate2" "level1/3" "hero"])
   near("draw poly" get(sf-draw.3 "poly") [[0 0] [10 0] [0 10]])
+  near("draw polyline turned and scaled" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [[5 5] [5 25]])
+  expect("polyline fields pass" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 0 1 "p") "width") 4)
   near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
   expect("layer z order" map(\(get(_ "id")) sz-draw) ["back" "low" "shadow" "mid" "coin" "front" "hero"])
   expect("flip cells pass through" get(nth(sz-draw 5) "tilemap") [[[1 2 3]]])
+  expect("a tilemap layer's filter reaches its draw" get(sz-draw.0 "filter") "linear")
+  expect("other layers have none" get(nth(sz-draw 3) "filter") nil)
+  expect("a sprite look's filter reaches its draw" get(sl-draw.0 "filter") "linear")
+  expect("a scaled sprite keeps it inside its group" get-in(sl-draw.1 ["group" 0 "filter"]) "linear")
   expect("region flip cells pass through" get(nth(sz-draw 1) "tilemap") [[{"region" "r" "flip" 1}]])
   expect("hidden layer keeps its grid" get(sz-walls "grid") [["wall" nil]])
   expect("hidden layer still has a draw" get-in(sz-walls ["draw" "id"]) "walls")
