@@ -103,11 +103,13 @@ defn graph-path(graph from to):
 
 # ---- following
 
-# Move pos ([x y]) along path (a list of [x y] points) at speed (units per
+# Move pos ([x y]) along path (a list of [x y] points, or a baked curve
+# from curve-bake) at speed (units per
 # second) for dt seconds. Reached points are dropped and leftover movement
 # carries on to the next one. Returns [pos path]; the path is empty once
 # the last point is reached.
-defn path-follow(pos path speed dt):
+defn path-follow(pos path0 speed dt):
+  path =: if(map?(path0) get(path0 "points") path0)
   =>: (loop [p (vec pos) pts (seq path) left (* speed dt)]
     (if (empty? pts)
       [p []]
