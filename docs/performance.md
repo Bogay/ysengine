@@ -346,6 +346,47 @@ instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
 The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) remain in place until
-libys is removed. A full 60-minute desktop soak and a browser ysc wasm soak
-(`web/ysc/pkg`) remain to be run in an environment with `wasm32-unknown-unknown`,
-`wasm-bindgen-cli`, and Playwright.
+libys is removed.
+
+#### An hour, desktop and browser
+
+`scripts/soak.py --runtime ysc --minutes 60 --editor maze` (4-core cloud container,
+lavapipe, 2026-11-23):
+
+| process | after warm-up | at 60 min | trend |
+|---|---|---|---|
+| relay (minus input logs) | 59 MB | flat | -96 MB/h; 0 bot errors, 164 rooms, 145 rejoins |
+| pong online A | 198 MB | 211 MB | +5 MB/h |
+| pong online B | 197 MB | 205 MB | +11 MB/h |
+| tumble (physics) | 186 MB | 193 MB | +10 MB/h |
+| editor (maze) and its hosted game | 721 MB (at 20 min) | 733 MB | -17 MB/h |
+
+The editor's time-travel history fills over its first 15 to 20 minutes (441 MB at
+6 minutes, 816 at 20, then between 690 and 850 while old states are dropped and
+Play / Stop restarts the game) and then levels off. With the old 6-minute warm-up
+the soak called that growth a failure, so the editor now gets a 20-minute warm-up
+(the first third of a shorter run). The history still holds a few hundred MB more
+than its 64 MB `HISTORY_BYTES` estimate; that is a size question, not a leak.
+
+The browser on ysc wasm (`web/ysc/pkg`): one headless Chromium per page, driven by
+Playwright for 60 minutes with random keys, clicks and drags. Wasm memory is the
+sum of the pages' `WebAssembly.Memory` buffers; RSS is the renderer process's.
+
+| page | wasm memory 2 -> 60 min | renderer RSS 2 -> 60 min |
+|---|---|---|
+| `play.html#pong` | 50.7 MB, flat | 201 -> 212 MB |
+| `play.html#maze` | 50.7 MB, flat | 197 -> 205 MB |
+| `play.html#tumble` | 52.1 -> 54.6 MB | 207 -> 220 MB |
+| `edit.html#maze` | 71.1 -> 72.8 MB | 238 -> 422 MB |
+
+Wasm memory stays far below the 4 GB wasm cap, so `GOMEMLIMIT` and the libys
+browser leaks don't come into play on ysc. A wasm memory never shrinks, so
+tumble's +2.5 MB is its high-water mark creeping up, about 60 MB a day.
+
+The editor page's renderer grows about 3 MB a minute, even when idle and on
+Canvas 2D, and none of it is in wasm or the JS heap. It comes from the test
+harness: the idle editor polls its watched files with about 14 `fetch` calls a
+second (`Watches.poll` in `web/fs.js`), and the DevTools Network domain that
+Playwright turns on keeps their response bodies. In headless Chromium with no
+DevTools attached the same page levels off (370 -> 380 MB in 12 minutes), so
+don't read renderer growth under Playwright as a leak without that check.

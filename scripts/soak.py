@@ -23,8 +23,9 @@ What runs (under a private Xvfb display, rendering with lavapipe):
 
 Every --every seconds it samples each process's RSS, threads and open files
 into out/soak/samples.csv, and the relay's `stats` line (rooms, seats, input
-log bytes). After a warm-up (the first 10% of the run, at least 2 minutes)
-it compares the median of the first and last tenth of the samples. A process
+log bytes). After a warm-up (the first 10% of the run, at least 2 minutes;
+for the editor 20 minutes, while its time-travel history fills up, or the
+first third of a shorter run) it compares the median of the first and last tenth of the samples. A process
 fails if its RSS grew by more than --budget-mb (and more than --budget-pct
 of where it started), or if it died. For the relay, the input logs are by
 design: their largest size so far is subtracted first (they are capped,
@@ -429,13 +430,28 @@ def start_xvfb(out):
 # ------------------------------------------------------------------ verdict
 
 
+# The editor keeps F2 time-travel history up to devtools::HISTORY_BYTES. Filling
+# it takes the editor's RSS up by a few hundred MB over its first 15-20 minutes,
+# then it levels off, so its growth is only judged after this (or the last two
+# thirds of a shorter run, which then still sees the history filling).
+EDITOR_WARM = 20 * 60
+
+
+def warm_up(name, warm, elapsed):
+    if name == "editor":
+        return max(warm, min(EDITOR_WARM, elapsed / 3))
+    return warm
+
+
 def verdict(rows, names, warm, budget_mb, budget_pct):
     """Per process: RSS where it settled, where it ended, the growth, and
     whether that is within budget."""
     lines, failed = [], False
+    elapsed = rows[-1]["t"] if rows else 0
     for name in names:
+        start = warm_up(name, warm, elapsed)
         series = [(r["t"], r[f"{name}_mem"], r[f"{name}_threads"], r[f"{name}_fds"]) for r in rows
-                  if r["t"] >= warm and r.get(f"{name}_mem") not in (None, "")]
+                  if r["t"] >= start and r.get(f"{name}_mem") not in (None, "")]
         if len(series) < 6:
             lines.append(f"{name:14} too few samples after the warm-up ({len(series)})")
             failed = True
@@ -608,10 +624,14 @@ def main():
     elapsed = rows[-1]["t"]
     warm = max(min(120, elapsed / 4), elapsed / 10)
     lines, failed = verdict(rows, names, warm, args.budget_mb, args.budget_pct)
-    report = [f"soak: {elapsed / 60:.1f} minutes, seed {seed}, warm-up {warm:.0f} s, budget {args.budget_mb:g} MB and {args.budget_pct:g}%",
+    report = [f"soak: {elapsed / 60:.1f} minutes, seed {seed}, warm-up {warm:.0f} s"
+              + (f" (editor {warm_up('editor', warm, elapsed):.0f} s)" if "editor" in names else "")
+              + f", budget {args.budget_mb:g} MB and {args.budget_pct:g}%",
               f"bots: {counts}",
               f"relay at the end: {relay.stats}",
               "(relay memory is RSS minus the most its input logs held)", ""] + lines
+    if "editor" in names and warm_up("editor", warm, elapsed) < EDITOR_WARM:
+        report.append(f"(editor: under {3 * EDITOR_WARM // 60} minutes its time-travel history may still be filling)")
     for name, t in died.items():
         report.append(f"{name:14} FAIL  exited after {t:.0f} s")
         failed = True
