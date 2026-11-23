@@ -71,6 +71,11 @@ defn ed-ruler-overlay(s r): ...            # draw the line over the view
 defn ed-ruler-panel(ui s r): ...           # the right panel
 ```
 
+A plugin can also define `ed-<name>-update(s in)`, returning `[s effects]`:
+it runs on every update whichever tool is picked (the `ldtk-import` plugin's
+Watch uses it to keep importing while you use other tools). On its own it
+doesn't make the plugin a tool.
+
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay-engine test editor ruler`.
 

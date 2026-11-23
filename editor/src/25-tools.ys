@@ -50,6 +50,17 @@ defn ed-tool-fn(tool part):
 # the helpers they use (60-<t>.ys and up).
 ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, layout]
 
+# A plugin may also define ed-<p>-update(s in) -> [s fx], which runs on
+# every update whichever tool is on, after the agent's command: for work that
+# goes on in the background (the ldtk-import plugin's Watch). It is not a
+# tool hook, so it alone doesn't make the plugin a tool.
+defn ed-plugin-update-1(in r f):
+  x =: f(r.0 in)
+  =>: vector(x.0 vec(concat(r.1 x.1)))
+
+defn ed-plugin-updates(s in):
+  reduce: partial(ed-plugin-update-1 in) vector(s []) keep(\(ed-tool-fn(_ "update")) plugins())
+
 defn ed-plugin-tool?(t):
   boolean: some(\(ed-tool-fn(t _1)) ED-HOOKS)
 
