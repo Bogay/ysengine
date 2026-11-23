@@ -241,19 +241,21 @@ defn camera-impl-parallax(cam w h cmd):
     else: cmd
 
 # A repeating image across the view: e is {"axes" [x? y?] "at" [x y]
-# "offset" [u v]}. With a camera it covers the camera's view (any zoom and
-# turn) and as much again around it, in the layer's own (shifted) space;
-# without one, the w x h screen.
+# "offset" [u v]}. With a camera it covers the circle around the camera's
+# view (so any zoom and turn), in the layer's own (shifted) space, so its
+# size does not grow with how far the camera has gone; without one, the
+# w x h screen.
 defn camera-impl-endless(cam w h shift cmd e):
   axes =: get(e "axes")
   at =: get(e "at")
   off =: get(e "offset")
   z =: if(cam get(cam "zoom" 1) 1)
   diag =: clojure::math/sqrt(double(((w * w) + (h * h))))
-  half =: if(cam vector((1.5 * (diag / z)) (1.5 * (diag / z))) vector((w / 2.0) (h / 2.0)))
-  c =: if(cam vector(get(cam "x" 0) get(cam "y" 0)) vector((w / 2.0) (h / 2.0)))
-  lo =: vector(clojure::math/floor((min((c.0 - shift.0) c.0) - half.0)) clojure::math/floor((min((c.1 - shift.1) c.1) - half.1)))
-  hi =: vector((max((c.0 - shift.0) c.0) + half.0) (max((c.1 - shift.1) c.1) + half.1))
+  r =: (diag / (2 * z)) + 1
+  half =: if(cam vector(r r) vector((w / 2.0) (h / 2.0)))
+  c =: if(cam vector((get(cam "x" 0) - shift.0) (get(cam "y" 0) - shift.1)) vector((w / 2.0) (h / 2.0)))
+  lo =: vector(clojure::math/floor((c.0 - half.0)) clojure::math/floor((c.1 - half.1)))
+  hi =: vector(clojure::math/ceil((c.0 + half.0)) clojure::math/ceil((c.1 + half.1)))
   cx =: if(nth(axes 0) hash-map("x" lo.0 "w" (hi.0 - lo.0)) hash-map())
   cy =: if(nth(axes 1) hash-map("y" lo.1 "h" (hi.1 - lo.1)) hash-map())
   u =: if(nth(axes 0) ((lo.0 - at.0) + off.0) off.0)

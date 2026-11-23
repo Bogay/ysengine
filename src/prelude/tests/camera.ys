@@ -85,6 +85,7 @@ par-none =: scene-camera-view({} 320 160 [{"rect" [0 0 1 1] "parallax" 0.5}])
 # An endless (repeating) image over a 320 x 160 view at zoom 1.
 endless =:: {"sprite": "sky", "x": 0, "y": 40, "repeat": "x", "offset": [0, 0], "parallax": 0.5, "endless": {"axes": [true, false], "at": [0, 40], "offset": [0, 0]}}
 end-v =: first(get(first(get(scene-camera-view(par-s 320 160 [endless]) "group")) "group"))
+far-v =: first(get(first(get(scene-camera-view(assoc(s0 "camera" assoc(par-cam "x" 1000000)) 320 160 [endless]) "group")) "group"))
 end-plain =: first(get(scene-camera-view({} 320 160 [endless]) "group"))
 with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows": ["...."]}, {"tilemap": "near", "tile": 16, "rows": [".."]}]}
 
@@ -97,7 +98,8 @@ with-par =:: {"layers": [{"tilemap": "far", "parallax": 0.5, "tile": 16, "rows":
   expect("no camera, no shift" par-none {"group" [{"rect" [0 0 1 1]}]})
   expect("endless keeps its y" get(end-v "y") 40)
   expect("endless covers the view around the camera" (get(end-v "x") <= (260 - 50 - 160)) true)
-  expect("endless reaches past the view" ((get(end-v "x") + get(end-v "w")) >= (260 + 160)) true)
+  expect("endless reaches past the view" ((get(end-v "x") + get(end-v "w")) >= ((260 - 50) + 160)) true)
+  expect("endless stays the view's size far from home" (get(far-v "w") <= 400) true)
   expect("endless offset keeps the image anchored" first(get(end-v "offset")) get(end-v "x"))
   expect("endless without a camera fills the screen" [get(end-plain "x") get(end-plain "w") get(end-plain "offset")] [0.0 320.0 [0.0 0]])
   expect("limits leave parallax layers out" camera-limits-of(scene-file(hash-map("scenes" {"p" with-par}) "p")) [0 0 32 16])
