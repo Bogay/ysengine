@@ -140,7 +140,7 @@ fn recording(dir: &Path) -> Result<(Recording, Option<String>)> {
             return Ok((crate::read_recording(&p)?, Some(name.to_string())));
         }
     }
-    Ok((Recording { seed: 1, saves: Saves::default(), net: Value::Null, inputs: VecDeque::new(), scenes: None, runtime: None }, None))
+    Ok((Recording { seed: 1, saves: Saves::default(), net: Value::Null, inputs: VecDeque::new(), scenes: None, runtime: None, locales: None }, None))
 }
 
 /// One run of a game: returns (load ms, median tick ms).

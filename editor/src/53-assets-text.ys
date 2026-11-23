@@ -1,0 +1,168 @@
+!ys-0
+
+# The Assets tool's Text tab: the game's string tables, lang/<locale>.yaml
+# (docs/prelude/lang.md).
+#
+# - The languages, each with how many strings it lacks that the game's own
+#   language (config's default-locale) has.
+# - Click one for the keys it lacks, each with the default's text; click a
+#   key, type its translation and Add (or enter): the line is added at the
+#   end of lang/<locale>.yaml ("menu.quit": "Beenden"), so the file's own
+#   layout and comments stay. The game in the view picks it up at once.
+#
+# State: s.lang is {"disk" {code data} as read, "adding" {code key text}
+# while a line is being added}. The tool (s.tools.assets) keeps "lt-locale"
+# (the language picked), "lt-key" (the key picked) and "lt-text" (typed).
+
+ED-LT-DIM =: "#7a8197"
+ED-LT-WARN =: "#ffb86b"
+
+defn ed-lang(s): get(s "lang") || {}
+defn ed-lang-disk(s): get(ed-lang(s) "disk" {})
+defn ed-lang-path(code): str("lang/" code ".yaml")
+
+# The tables as the game loads them (76-lang.ys): flattened, with the
+# fallback picked from config's default-locale.
+defn ed-lang-loaded(s):
+  lang-impl-load: hash-map("files" ed-lang-disk(s) "want" [] "fallback" get(get(s "game-config" {}) "default-locale"))
+
+# {code [keys it lacks]} and the default's code.
+defn ed-lang-missing(s): lang-impl-missing(ed-lang-loaded(s))
+
+# The default's text for key, for showing: a plural entry shows its "other".
+defn ed-lang-default-text(s key):
+  l =: ed-lang-loaded(s)
+  e =: get-in(l ["tables" get(l "fallback") key])
+  =>: if(map?(e) str(get(e "other") "  (plural forms)") str(e))
+
+# ---- files: lang/
+
+# init and a change on disk list lang/; each .yaml file is read.
+defn ed-lang-list(): fs-list("lang-list" "lang")
+
+defn ed-lang-on-list(s in):
+  if fs-answer(in "lang-list"):
+    then:
+      files =: ed-yaml-files("lang" fs-entries(in "lang-list"))
+      names =: set(map(\(get(_ "name")) files))
+      disk =: into({} filter(\(contains?(names key(_))) ed-lang-disk(s)))
+      s =: assoc(s "lang" assoc(ed-lang(s) "disk" disk "listed" true))
+      =>: vector(s mapv(\(fs-read(str("lang:" get(_ "name")) get(_ "path"))) files))
+    else: vector(s [])
+
+defn ed-lang-on-read(s in):
+  answers =: filter(\(clojure::string/starts-with?(str(key(_)) "lang:")) get(in "fs" {}))
+  =>: reduce(ed-lang-read-one s answers)
+
+defn ed-lang-read-one(s a):
+  code =: subs(key(a) 5)
+  data =: get(val(a) "data")
+  ok =: not(get(val(a) "error")) && (nil?(data) || map?(data))
+  if ok: assoc-in(s ["lang" "disk" code] (data || {})) s
+
+# Add the line key: text at the end of the language's file. The file is read
+# as text first (ed-lang-on-text writes it), so its comments stay.
+defn ed-lang-add(s code key text):
+  if (code && key && seq(str(text)) && contains?(ed-lang-disk(s) code)):
+    then: vector(assoc(s "lang" assoc(ed-lang(s) "adding" hash-map("code" code "key" key "text" str(text))) "msg" "adding...") vector(fs-read("lang-text" ed-lang-path(code) "text")))
+    else: vector(s [])
+
+# One YAML line, both sides double-quoted (pr-str escapes as YAML does).
+defn ed-lang-line(key text):
+  =>: str(pr-str(str(key)) ":" " " pr-str(str(text)))
+
+defn ed-lang-on-text(s in):
+  ad =: get(ed-lang(s) "adding")
+  got =: fs-answer(in "lang-text")
+  cond:
+    (nil?(ad) || nil?(got)): vector(s [])
+    fs-error(in "lang-text"): vector(merge(assoc-in(s ["lang" "adding"] nil) {"msg" str("not added - " fs-error(in "lang-text"))}) [])
+    # Never write the file without its old text.
+    not(string?(fs-text(in "lang-text"))): vector(merge(assoc-in(s ["lang" "adding"] nil) {"msg" "not added - the file did not read as text"}) [])
+    else:
+      old =: fs-text(in "lang-text")
+      nl =: if((empty?(old) || clojure::string/ends-with?(old "\n")) "" "\n")
+      text =: str(old nl ed-lang-line(get(ad "key") get(ad "text")) "\n")
+      =>: vector(s vector(fs-write-text("lang-save" ed-lang-path(get(ad "code")) text)))
+
+defn ed-lang-on-save(s in):
+  ad =: get(ed-lang(s) "adding")
+  cond:
+    fs-error(in "lang-save"): merge(assoc-in(s ["lang" "adding"] nil) {"msg" str("not added - " fs-error(in "lang-save"))})
+    (fs-ok?(in "lang-save") && ad):
+      code =: get(ad "code")
+      s =: assoc-in(s ["lang" "adding"] nil)
+      s =: update-in(s ["lang" "disk" code] \(assoc((_ || {}) get(ad "key") get(ad "text"))))
+      st =: ed-tool-state(s)
+      st =: if((get(st "lt-key") == get(ad "key")) dissoc(st "lt-key" "lt-text") st)
+      =>: assoc(ed-tool-set(s st) "msg" str("added " get(ad "key") " to " ed-lang-path(code)))
+    else: s
+
+# Everything the engine answered about lang/. Returns [s fx].
+defn ed-lang-answers(s in):
+  l =: ed-lang-on-list(s in)
+  t =: ed-lang-on-text(ed-lang-on-read(l.0 in) in)
+  =>: vector(ed-lang-on-save(t.0 in) vec(concat(l.1 t.1)))
+
+# ---- the panel
+
+defn ed-lt-dim(ui text x y): ui-label(ui text x y {"color" ED-LT-DIM "size" 13})
+
+defn ed-lt-panel(ui s st r):
+  disk =: ed-lang-disk(s)
+  cond:
+    not(get(ed-lang(s) "listed")): ed-lt-dim(ui "Reading lang/ ..." r.0 (r.1 + 6))
+    empty?(disk): ed-lt-dim(ui "No string tables. Put the game's text in\nlang/en.yaml (docs/prelude/lang.md)." r.0 (r.1 + 6))
+    else: ed-lt-tables(ui s st r)
+
+defn ed-lt-tables(ui s st r):
+  l =: ed-lang-loaded(s)
+  base =: get(l "fallback")
+  gone =: lang-impl-missing(l)
+  n =: count(get-in(l ["tables" base] {}))
+  codes =: vec(remove(\(_ == base) sort(keys(get(l "tables" {})))))
+  ui =: ui-label(ui str("Default " base ", " n " strings") r.0 (r.1 + 4) {"color" "#e8ebf5"})
+  items =: mapv(\(hash-map("id" _ "label" ed-lt-row(_ get(gone _)))) codes)
+  pick =: get(st "lt-locale")
+  lh =: min(124 ((24 * max(1 count(items))) + 4))
+  ui =:
+    if empty?(items):
+      then: ed-lt-dim(ui "Only the default language so far.\nAdd lang/<code>.yaml for another." r.0 (r.1 + 30))
+      else: ui-list(ui "lt-langs" vector(r.0 (r.1 + 28) r.2 lh) items if(pick vector(pick) []) {"row" 24})
+  y =: (r.1 + 36) + lh
+  ks =: get(gone pick [])
+  cond:
+    nil?(pick): ed-lt-dim(ui "Click a language for the strings it lacks." r.0 y)
+    empty?(ks): ed-lt-dim(ui str(pick " has every string.") r.0 y)
+    else: ed-lt-missing(ui s st pick ks vector(r.0 y r.2 ((r.1 + r.3) - y)))
+
+defn ed-lt-row(code gone):
+  str: code "    " if(empty?(gone) "complete" str(count(gone) " missing"))
+
+defn ed-lt-missing(ui s st code ks r):
+  key =: get(st "lt-key")
+  lh =: max(48 (r.3 - 118))
+  ui =: ui-label(ui str(code " lacks " count(ks)) r.0 r.1 {"color" ED-LT-WARN "size" 13})
+  ui =: ui-list(ui "lt-keys" vector(r.0 (r.1 + 22) r.2 lh) ks if(key vector(key) []) {"row" 24})
+  y =: (r.1 + 30) + lh
+  if (key && some(\(_ == key) ks)):
+    then:
+      ui =: ed-lt-dim(ui str(ed-lt-base(s) ":" " " ed-lang-default-text(s key)) r.0 y)
+      ui =: ui-text-field(ui "lt-text" vector(r.0 (y + 24) (r.2 - 64) 28) get(st "lt-text" "") {"placeholder" str(key " in " code)})
+      =>: ui-button(ui "lt-add" vector(((r.0 + r.2) - 56) (y + 24) 56 28) "Add" {"disabled" (empty?(get(st "lt-text" "")) || boolean(get(ed-lang(s) "adding")))})
+    else: ed-lt-dim(ui "Click a key to translate it." r.0 y)
+
+defn ed-lt-base(s): get(ed-lang-loaded(s) "fallback")
+
+# ---- the widgets. Returns [s effects].
+
+defn ed-lt-edits(s ui):
+  st =: ed-tool-state(s)
+  st =: if(ui-changed?(ui "lt-langs") assoc(dissoc(st "lt-key" "lt-text") "lt-locale" first(ui-value(ui "lt-langs" []))) st)
+  st =: if(ui-changed?(ui "lt-keys") assoc(dissoc(st "lt-text") "lt-key" first(ui-value(ui "lt-keys" []))) st)
+  st =: if(ui-changed?(ui "lt-text") assoc(st "lt-text" ui-value(ui "lt-text" "")) st)
+  s =: ed-tool-set(s st)
+  add =: ui-clicked?(ui "lt-add") || ui-submitted?(ui "lt-text")
+  if add:
+    then: ed-lang-add(s get(st "lt-locale") get(st "lt-key") get(st "lt-text"))
+    else: vector(s [])
