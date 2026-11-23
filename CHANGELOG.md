@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Smooth sprite filtering:** `filter: linear` in `config()` draws sprites and tilemaps
+  smoothly (bilinear, with mipmaps so big images drawn small don't shimmer) instead of
+  with sharp nearest pixels; `filter: nearest|linear` on a `sprite` or `tilemap` command,
+  a scene look or a tilemap layer chooses for that draw. The default stays `nearest`, so
+  games draw as before. Canvas 2D in the browser uses its image smoothing.
+  `games/sprites` shows one HD image both ways.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`

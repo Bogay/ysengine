@@ -1013,6 +1013,7 @@ impl App {
         let logical = self.logical();
         let Some(w) = &mut self.win else { return };
         w.gpu.scaling = self.game.config.scale;
+        w.gpu.linear = self.game.config.linear;
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {
@@ -1889,6 +1890,7 @@ fn shot(args: Args) -> Result<()> {
             eprintln!("{p}");
         }
         gpu.time = game.time();
+        gpu.linear = game.config.linear;
         let img = gpu.render_to_image(size, game.config.background, game.view.nodes(), game.error.as_deref())?;
         img.save(path)?;
         println!("saved {} (tick {})", path.display(), game.tick);
