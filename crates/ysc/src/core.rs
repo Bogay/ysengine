@@ -2198,7 +2198,8 @@ pub fn install() {
             _ => (int(&a[0])?, int(&a[1])?, &a[2]),
         };
         if n < 0 {
-            return err(format!("partition: negative size {n}"));
+            // As Clojure's: no partition has a negative count of items.
+            return Ok(seq_out(Vec::new()));
         }
         let (n, step) = (n as usize, step.max(1) as usize);
         let v = seq_vec(c)?;

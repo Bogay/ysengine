@@ -139,3 +139,22 @@ fn natives_take_atoms() {
         Value::str("#atom[#atom[...]]")
     );
 }
+
+/// The edge cases the fuzz fixes touch, with libys's answers.
+#[test]
+fn fuzz_fixes_match_libys() {
+    let mut rt = Runtime::new();
+    for (src, want) in [
+        ("(vec (partition -1 [1 2 3]))", "[]"),
+        ("(bit-shift-right -8 65)", "-4"),
+        ("(unsigned-bit-shift-right -1 -1)", "1"),
+        ("(mul+ \"ab\" -2)", "\"\""),
+        ("(assoc-in {} [] 1)", "{nil 1}"),
+        ("(update-in {} [] str)", "{nil \"\"}"),
+        ("(into)", "[]"),
+    ] {
+        let got = rt.load(src).unwrap();
+        let want = rt.load(want).unwrap();
+        assert_eq!(got, want, "{src}");
+    }
+}
