@@ -201,6 +201,14 @@ impl Renderer {
         self.gpu.scaling = gpu::Scaling::parse(mode).unwrap_or_default();
     }
 
+    /// The game's `filter` config: "linear" draws sprites and tilemaps
+    /// smoothly (bilinear with mipmaps) unless a command says otherwise;
+    /// anything else is "nearest".
+    #[wasm_bindgen(js_name = setFilter)]
+    pub fn set_filter(&mut self, mode: &str) {
+        self.gpu.linear = mode == "linear";
+    }
+
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
     /// against a view (JSON) at the logical size `width` x `height`: which
     /// draw ids are under each point, as JSON `{t: [id ...]}`, topmost first.
@@ -246,6 +254,7 @@ impl Renderer {
             scale: v.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
             background: v.get("background").cloned().unwrap_or(Value::Null),
             error: v.get("error").and_then(Value::as_str).map(str::to_string),
+            linear: v.get("filter").and_then(Value::as_str) == Some("linear"),
         };
         self.gpu.hosted.insert(id.to_string(), std::sync::Arc::new(game));
     }

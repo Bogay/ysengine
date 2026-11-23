@@ -213,7 +213,7 @@ building, no window, no GPU, no sound, and the browser.
   `gay-engine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
-- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
+- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
 - **`games/skyline`**: nine-slice and repeating sprites: a backdrop of repeating images scrolled
   with `offset`, and a ui panel and buttons drawn from one small sheet whose regions carry a `slice`.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
@@ -302,6 +302,7 @@ defn config()::
   fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
+  filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
@@ -521,8 +522,8 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
-| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`; cells can be flipped (see below) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
@@ -576,8 +577,21 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
   `x y` is the top-left corner and `rot` turns around the centre, as before.
 - `flip-x` / `flip-y` mirror the image around its pivot, so the pivot stays on
   the same pixel of the art (a character turning around keeps its feet in place).
-- Without `region`, the whole image is drawn. Sprites are sampled with nearest
-  filtering, so pixel art stays sharp when scaled.
+- Without `region`, the whole image is drawn.
+- **Filtering.** Sprites are sampled with nearest filtering by default, so pixel
+  art stays sharp when scaled. Hand-drawn or high-resolution art that is scaled
+  down or rotated looks better smooth: `filter: linear` in `config()` makes it
+  the game's default, and `filter: linear` or `filter: nearest` on a `sprite` or
+  `tilemap` command (or a scene look or tilemap layer) chooses for that one
+  draw. Linear sampling is bilinear between pixels and blends between mipmaps
+  (half-size copies made when the image is first drawn smooth), so a big image
+  drawn small doesn't shimmer. Transparent pixels take their neighbours'
+  colour in the smooth copy, so edges don't get a dark fringe. In a sheet,
+  smooth sampling can pick up a little of the next region at a region's edge,
+  more so when drawn much smaller; leave a pixel or two of space between
+  regions that are drawn smooth. Text and shapes are not affected. In the
+  browser, Canvas 2D uses its own image smoothing (`imageSmoothingQuality:
+  high`), which looks close to but not exactly like the GPU renderers.
 - The desktop engine reads changed PNG and atlas files again when `main.ys`
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
@@ -649,6 +663,8 @@ batch, which is much cheaper than a sprite per cell:
   (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
 - `[col row flip]` and `{region: name, flip: n}` draw a cell mirrored: `flip` is
   0 (none), 1 (in X), 2 (in Y) or 3 (both), the same bits as LDtk's `f`.
+- `filter: linear` (or `nearest`) samples the sheet smoothly or not, as for a
+  sprite; the default is the game's `config` filter.
 - The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
   rows, builds this command with `tilemap-view`, and does tile collision and A*
   pathfinding. The [terrain](docs/prelude/terrain.md) module picks edge and
@@ -832,6 +848,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [det](docs/prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
+- [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
+- [curve](docs/prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
