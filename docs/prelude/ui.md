@@ -136,6 +136,22 @@ labels drawn over a busy game. Pass changes to
 Labels are centered with `text-width` / `text-height` from the [text](text.md)
 module, so TTF fonts line up too.
 
+Panels and buttons can be drawn from art instead of flat colors: set
+`"panel-sprite"` (a panel's body, see [ui layout](ui-layout.md)) and
+`"button-sprite"` to a sprite command, usually an atlas region with a
+[`slice`](../../README.md#nine-slice-and-repeating-sprites) so its corners stay sharp at any
+size. The ui adds `x y w h`. For buttons, `"hover"`, `"press"` and `"off"` name the
+region to show in that state (the sprite's `"region"` otherwise). A widget's own
+`"color"` option still draws a plain rect.
+
+```yaml
+skin =::
+  panel-sprite: {sprite: ui, region: panel}
+  button-sprite: {sprite: ui, region: btn, hover: btn-hover, press: btn-down}
+```
+
+`games/skyline` uses this theme.
+
 ## Popups, effects and the cursor
 
 These are for widget modules such as [ui fields](ui-fields.md), and for your own

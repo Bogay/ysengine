@@ -83,7 +83,20 @@ ui-t-c1 =: ui-t-frame(ui-new() {} ui-t-cur)
 ui-t-c2 =: ui-t-frame(ui-t-c1 {} ui-t-cur)
 ui-t-c3 =: ui-t-frame(ui-t-c2 {} identity)
 
+# Theme sprites: a button drawn with the theme's sliced sprite, its region
+# picked by state; an explicit "color" still draws a rect.
+ui-t-skin =::
+  button-sprite: {sprite: ui, region: btn, hover: btn-hover, press: btn-down, slice: [4, 4, 4, 4]}
+ui-t-sk0 =: ui-t-frame(ui-new({"theme" ui-t-skin}) {} ui-t-btn)
+ui-t-sk1 =: ui-t-frame(ui-new({"theme" ui-t-skin}) ui-t-mouse(30 30) ui-t-btn)
+ui-t-sk2 =: ui-t-frame(ui-new({"theme" ui-t-skin}) ui-t-mouse(30 30 "pressed" "down") ui-t-btn)
+ui-t-sk3 =: ui-t-frame(ui-new({"theme" ui-t-skin}) {} fn([u] ui-button(u "go" ui-t-r "Go" {"color" "red"})))
+
 =>: check(
+  expect("skin sprite" first(ui-view(ui-t-sk0)) {"sprite" "ui" "region" "btn" "slice" [4 4 4 4] "x" 20 "y" 20 "w" 100 "h" 30})
+  expect("skin hover region" get(first(ui-view(ui-t-sk1)) "region") "btn-hover")
+  expect("skin press region" get(first(ui-view(ui-t-sk2)) "region") "btn-down")
+  expect("skin color wins" first(ui-view(ui-t-sk3)) {"rect" [20 20 100 30] "color" "red"})
   expect("click in one frame" ui-clicked?(ui-t-click "go") true)
   expect("press alone is no click" ui-clicked?(ui-t-down "go") false)
   expect("press holds the widget" ui-t-down.active "go")

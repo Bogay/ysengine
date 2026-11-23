@@ -1,0 +1,18 @@
+# Skyline tests: run with `gay-engine test games/skyline`.
+
+s0 =: test-init(1)
+defn sky-cmd(s name): first(filter(\(get(_ "sprite") == name) test-view(s)))
+right =: hash-map("pressed" {"right" true})
+faster =: test-run(s0 [right])
+idle =: test-idle(s0 60)
+paused =: test-idle(test-run(s0 [{"pressed" {"space" true}}]) 60)
+click =: hash-map("mouse" {"x" 175 "y" 60 "pressed" true "released" true})
+
+=>: check(
+  expect("the ground repeats along x" get(sky-cmd(s0 "ground") "repeat") "x")
+  expect("right is faster" faster.speed 60)
+  expect("the ground scrolls with the scroll" get(sky-cmd(idle "ground") "offset") vector(idle.scroll 0))
+  expect("the hills scroll at half speed" get(sky-cmd(idle "hills") "offset") vector((idle.scroll * 0.5) 0))
+  expect("space pauses" paused.scroll 0)
+  expect("the panel is drawn from the ui sheet" some?(first(filter(\(get(_ "region") == "panel") test-view(faster)))) true)
+  expect("the faster button" test-run(s0 [click]).speed 60))

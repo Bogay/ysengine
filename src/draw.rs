@@ -11,7 +11,9 @@
 //!   {text: "hi", font: "name", size: 24, ...}          (assets/name.ttf, size in px)
 //!   {sprite: "name", x, y, w, h, rot, color,           (assets/name.png)
 //!    region: "run-1", flip-x, flip-y, pivot: [px py],  (assets/name.atlas.json)
-//!    fit: true}     keep the image's shape inside w x h, centred in that box
+//!    fit: true,     keep the image's shape inside w x h, centred in that box
+//!    slice: [l t r b], slice-mode: stretch|tile,   nine-slice (sprite_pieces)
+//!    repeat: true|x|y, offset: [u v]}   tile the image across w x h
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
 //!    size: [w h], x, y, color}     cells: sheet index, region name,
 //!                                   [col row] in sheet tiles, or nil;
@@ -177,16 +179,19 @@ pub struct Region {
     pub rect: [f32; 4],
     /// The point (0..1 of the region's size) that lands on the command's x y.
     pub pivot: Option<[f32; 2]>,
+    /// Nine-slice borders left top right bottom in pixels, used when a
+    /// sprite command draws the region without its own `slice`.
+    pub slice: Option<[f32; 4]>,
 }
 
-/// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py]}}}`.
+/// Parse an atlas file: `{"regions": {"name": [x y w h] | {"rect": [x y w h], "pivot": [px py], "slice": [l t r b]}}}`.
 pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
     let regions = v.get("regions").and_then(Value::as_object).ok_or("needs a \"regions\" map")?;
     let mut out = HashMap::new();
     for (name, r) in regions {
-        let (rect, pivot) = match r {
-            Value::Object(m) => (m.get("rect"), m.get("pivot")),
-            _ => (Some(r), None),
+        let (rect, pivot, slice) = match r {
+            Value::Object(m) => (m.get("rect"), m.get("pivot"), m.get("slice").filter(|v| !v.is_null())),
+            _ => (Some(r), None, None),
         };
         let [x, y, w, h] = nums(rect)[..] else { return Err(format!("region {name:?} needs [x y w h]")) };
         let pivot = match pivot {
@@ -196,7 +201,14 @@ pub fn parse_atlas(v: &Value) -> Result<HashMap<String, Region>, String> {
                 _ => return Err(format!("region {name:?}: pivot needs [px py]")),
             },
         };
-        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot });
+        let slice = match slice {
+            None => None,
+            Some(v) => match nums(Some(v))[..] {
+                [l, t, r, b] => Some([l, t, r, b]),
+                _ => return Err(format!("region {name:?}: slice needs [left top right bottom]")),
+            },
+        };
+        out.insert(name.clone(), Region { rect: [x, y, w, h], pivot, slice });
     }
     Ok(out)
 }
@@ -377,6 +389,10 @@ pub struct Builder<'a> {
 pub struct IdShape {
     pub id: String,
     pub hull: Vec<[f32; 2]>,
+    /// For `poly` and `polyline`: the triangles it covers. A point is under
+    /// it when it is in the hull (which carries the clip) and in one of
+    /// these. Empty: the hull alone.
+    pub tris: Vec<[[f32; 2]; 3]>,
 }
 
 struct IdRecord {
@@ -512,6 +528,31 @@ impl<'a> Builder<'a> {
         pts
     }
 
+    /// The triangles a `poly` or `polyline` drew since `mark` (an outlined
+    /// poly's inside too), for picking; empty for anything else.
+    fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
+        // The same test as `shape`'s: the first of these keys a command has.
+        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "line", "poly", "polyline"]
+            .into_iter()
+            .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
+        if !matches!(first, Some("poly" | "polyline")) {
+            return Vec::new();
+        }
+        let poly = cmd.get("poly").filter(|_| first == Some("poly"));
+        let mut tris = Vec::new();
+        for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
+            let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
+            tris.extend(b.verts[from..].chunks_exact(3).map(|t| [t[0].pos, t[1].pos, t[2].pos]));
+        }
+        if let Some(p) = poly.and_then(N::items)
+            && !cmd.get("fill").and_then(N::as_bool).unwrap_or(true)
+        {
+            let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).map(|q| apply(self.xf, q)).collect();
+            tris.extend(triangulate(&pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]));
+        }
+        tris
+    }
+
     /// Note a measured box (x y w h, before the group transform) for ids.
     fn measured(&mut self, [x, y, w, h]: [f32; 4]) {
         if self.ids.is_some() {
@@ -595,8 +636,8 @@ impl<'a> Builder<'a> {
         }
         self.bbox = Some(bbox);
         if fill && pts.len() >= 3 {
-            for i in 1..pts.len() - 1 {
-                self.tri([pts[0], pts[i], pts[i + 1]], color);
+            for [a, b, c] in triangulate(pts) {
+                self.tri([pts[a], pts[b], pts[c]], color);
             }
         } else {
             for i in 0..pts.len() {
@@ -604,6 +645,27 @@ impl<'a> Builder<'a> {
             }
         }
         self.bbox = None;
+    }
+
+    /// A thick line through `pts` (see `polyline_pieces`), each corner in
+    /// its point's color.
+    fn polyline(&mut self, pts: &[[f32; 2]], colors: &[[f32; 4]], width: f32, joint: Joint, cap: Cap, closed: bool) {
+        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+        let pieces = polyline_pieces(pts, width, joint, cap, closed, k);
+        let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (p, _) in pieces.iter().flatten() {
+            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
+        }
+        let (custom, xf) = (self.shader != 0, self.xf);
+        let v = self.out(if custom { WHITE_TEXTURE } else { 0 });
+        for piece in &pieces {
+            for i in 1..piece.len().saturating_sub(1) {
+                for (pos, c) in [piece[0], piece[i], piece[i + 1]] {
+                    let uv = if custom { bbox_uv(pos, bbox) } else { WHITE_UV };
+                    v.push(Vertex { pos: apply(xf, pos), uv, color: colors[c] });
+                }
+            }
+        }
     }
 
     pub fn text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4]) {
@@ -845,12 +907,14 @@ impl<'a> Builder<'a> {
         let ids = self.ids.as_mut().unwrap();
         // The slot is taken before drawing, so a group comes below its children.
         let slot = ids.len();
-        ids.push(IdRecord { shape: IdShape { id, hull: Vec::new() }, layer, depth: 0.0 });
+        ids.push(IdRecord { shape: IdShape { id, hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
         let mark = self.mark();
         let r = self.draw_command(cmd);
         let hull = clip_hull(convex_hull(self.points_since(mark)), clip);
+        let tris = self.pick_tris(cmd, mark);
         if let Some(ids) = &mut self.ids {
             ids[slot].shape.hull = hull;
+            ids[slot].shape.tris = tris;
         }
         r
     }
@@ -980,7 +1044,7 @@ impl<'a> Builder<'a> {
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
-                let shape = IdShape { id: name.to_string(), hull: Vec::new() };
+                let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
         }
@@ -1154,12 +1218,42 @@ impl<'a> Builder<'a> {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
                 self.circle_shape([q[0], q[1], q[2]], fill, lw, c);
             }
-        } else if let Some(l) = cmd.get("line") {
+        } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
+            // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
             self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
         } else if let Some(p) = cmd.get("poly").and_then(N::items) {
             let pts: Vec<[f32; 2]> = p.filter_map(|q| fixed(Some(q))).collect();
             self.polygon(&pts, fill, lw, color);
+        } else if let Some(p) = cmd.get("polyline") {
+            let Some(items) = p.items() else { return Err("polyline needs [[x y] ...]".into()) };
+            let pts = items
+                .map(|q| fixed(Some(q)).ok_or_else(|| format!("polyline: {} is not [x y]", q.to_json())))
+                .collect::<Result<Vec<[f32; 2]>, _>>()?;
+            let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
+                None => vec![color; pts.len()],
+                Some(cs) => {
+                    let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err("polyline: colors needs a list".into()) };
+                    if len != pts.len() {
+                        return Err(format!("polyline: {} points but {len} colors", pts.len()));
+                    }
+                    cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
+                }
+            };
+            let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+                None | Some(Some("miter")) => Joint::Miter,
+                Some(Some("round")) => Joint::Round,
+                Some(Some("bevel")) => Joint::Bevel,
+                Some(_) => return Err(format!("polyline joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
+            };
+            let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+                None | Some(Some("butt")) => Cap::Butt,
+                Some(Some("square")) => Cap::Square,
+                Some(Some("round")) => Cap::Round,
+                Some(_) => return Err(format!("polyline cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
+            };
+            let closed = cmd.get("closed").and_then(N::as_bool).unwrap_or(false);
+            self.polyline(&pts, &colors, num(cmd, "width", 2.0), joint, cap, closed);
         } else if let Some(t) = cmd.get("text") {
             let s = match t.as_str() {
                 Some(s) => s.to_string(),
@@ -1239,15 +1333,62 @@ impl<'a> Builder<'a> {
                 // No pivot: x y is the top-left corner and rot turns around the centre.
                 None => rotated([x, y, w, h], rot),
             };
-            let (mut u0, mut v0) = (rx / tw, ry / th);
-            let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
-            if fx {
-                (u0, u1) = (u1, u0);
+            let slice = match cmd.get("slice").filter(|v| !v.is_null()) {
+                Some(v) => match fixed(Some(v)) {
+                    Some(b) => Some(b),
+                    None => return Err("sprite slice needs [left top right bottom]".into()),
+                },
+                None => region.and_then(|r| r.slice),
+            };
+            let repeat = match cmd.get("repeat") {
+                None => [false, false],
+                Some(v) if v.is_null() => [false, false],
+                Some(v) => match (v.as_bool(), v.as_str()) {
+                    (Some(b), _) => [b, b],
+                    (_, Some("x")) => [true, false],
+                    (_, Some("y")) => [false, true],
+                    _ => return Err("sprite repeat needs true, false, \"x\" or \"y\"".into()),
+                },
+            };
+            if slice.is_none() && repeat == [false, false] {
+                let (mut u0, mut v0) = (rx / tw, ry / th);
+                let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
+                if fx {
+                    (u0, u1) = (u1, u0);
+                }
+                if fy {
+                    (v0, v1) = (v1, v0);
+                }
+                self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
+                return Ok(());
             }
-            if fy {
-                (v0, v1) = (v1, v0);
+            let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
+                Some(v) => fixed(Some(v)).ok_or("sprite offset needs [u v]")?,
+                None => [0.0, 0.0],
+            };
+            let tile = match cmd.get("slice-mode").filter(|v| !v.is_null()).map(|v| v.as_str()) {
+                None | Some(Some("stretch")) => false,
+                Some(Some("tile")) => true,
+                Some(m) => return Err(format!("sprite slice-mode {}: use stretch or tile", m.map_or("(not a string)".into(), |m| format!("{m:?}")))),
+            };
+            let pieces = sprite_pieces([rx, ry, rw, rh], [w, h], slice, tile, repeat, offset).map_err(|e| format!("sprite {name}: {e}"))?;
+            // Each piece is a part of the w x h box in the art's own
+            // orientation; flips mirror where it lands (as the uvs do above).
+            let at = |s: f32, t: f32| {
+                let [a, b, _, d] = pts;
+                [a[0] + s * (b[0] - a[0]) + t * (d[0] - a[0]), a[1] + s * (b[1] - a[1]) + t * (d[1] - a[1])]
+            };
+            for ([dx, dy, dw, dh], [sx, sy, sw, sh]) in pieces {
+                let (mut s0, mut s1, mut u0, mut u1) = (dx / w, (dx + dw) / w, sx / tw, (sx + sw) / tw);
+                let (mut t0, mut t1, mut v0, mut v1) = (dy / h, (dy + dh) / h, sy / th, (sy + sh) / th);
+                if fx {
+                    (s0, s1, u0, u1) = (1.0 - s1, 1.0 - s0, u1, u0);
+                }
+                if fy {
+                    (t0, t1, v0, v1) = (1.0 - t1, 1.0 - t0, v1, v0);
+                }
+                self.quad_filtered(tex, [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
             }
-            self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
         } else {
             return Err(format!("unknown draw command: {}", cmd.to_json()));
         }
@@ -1303,6 +1444,106 @@ fn bitmap_ring(w: f32, size: f32) -> Vec<[f32; 2]> {
         .filter(|&(i, j)| (i, j) != (0, 0))
         .map(|(i, j)| [i as f32 * step, j as f32 * step])
         .collect()
+}
+
+/// The most pieces one sliced or repeated sprite may draw.
+pub const MAX_SPRITE_PIECES: usize = 16384;
+
+/// One axis of a sliced or repeated sprite: (box start, box length, sheet
+/// start, sheet length) runs.
+type Runs = Vec<[f32; 4]>;
+
+/// Runs that repeat `len` sheet pixels from `src` at their own size across
+/// `span` box units starting at `start`; `off` is the sheet pixel the span
+/// starts on (so a growing offset scrolls the image backwards).
+fn tile_runs(out: &mut Runs, start: f32, span: f32, src: f32, len: f32, off: f32) -> Result<(), String> {
+    if span <= 0.0 {
+        return Ok(());
+    }
+    if len <= 0.0 || !len.is_finite() || !off.is_finite() {
+        out.push([start, span, src, len.max(0.0)]);
+        return Ok(());
+    }
+    if span / len > MAX_SPRITE_PIECES as f32 {
+        return Err(format!("{} repeats of a {len} px image is too many (at most {MAX_SPRITE_PIECES})", (span / len).ceil()));
+    }
+    let mut pos = -off.rem_euclid(len);
+    while pos < span {
+        let (a, b) = (pos.max(0.0), (pos + len).min(span));
+        if b > a {
+            out.push([start + a, b - a, src + (a - pos), b - a]);
+        }
+        pos += len;
+    }
+    Ok(())
+}
+
+/// One axis: `box_len` units drawn from `len` sheet pixels at `src`, with
+/// borders `lead` and `trail` (sheet pixels kept at their size; scaled down
+/// together when the box is smaller than both) and a middle that stretches
+/// or tiles, or the whole image repeated with `repeat`.
+fn axis_runs(box_len: f32, src: f32, len: f32, border: Option<[f32; 2]>, tile: bool, repeat: bool, off: f32) -> Result<Runs, String> {
+    let mut out = Vec::new();
+    let Some([lead, trail]) = border else {
+        if repeat {
+            tile_runs(&mut out, 0.0, box_len, src, len, off)?;
+        } else {
+            out.push([0.0, box_len, src, len]);
+        }
+        return Ok(out);
+    };
+    if lead < 0.0 || trail < 0.0 || lead + trail > len {
+        return Err(format!("slice borders {lead} + {trail} don't fit in {len} px"));
+    }
+    let k = if lead + trail > box_len { box_len / (lead + trail) } else { 1.0 };
+    let (dl, dt) = (lead * k, trail * k);
+    let mid = (box_len - dl - dt).max(0.0);
+    if dl > 0.0 {
+        out.push([0.0, dl, src, lead]);
+    }
+    if mid > 0.0 {
+        let (ms, ml) = (src + lead, len - lead - trail);
+        if tile {
+            tile_runs(&mut out, dl, mid, ms, ml, 0.0)?;
+        } else {
+            out.push([dl, mid, ms, ml]);
+        }
+    }
+    if dt > 0.0 {
+        out.push([box_len - dt, dt, src + len - trail, trail]);
+    }
+    Ok(out)
+}
+
+/// A piece of a sliced or repeated sprite: (box [x y w h], sheet [x y w h]).
+pub type SpritePiece = ([f32; 4], [f32; 4]);
+
+/// The pieces a sprite with `slice` or `repeat` draws: (box [x y w h], sheet
+/// [x y w h]) pairs, the box in the art's own orientation (before flips) with
+/// its top left at 0 0. `src` is the region in the sheet and `size` the box.
+/// Nine-slice keeps the corners at their pixel size, stretches (or with
+/// `tile` repeats) the edges and middle; repeat tiles the whole region from
+/// `offset`. The web's Canvas 2D renderer has the same function
+/// (`spritePieces` in web/engine.js).
+pub fn sprite_pieces(
+    src: [f32; 4],
+    size: [f32; 2],
+    slice: Option<[f32; 4]>,
+    tile: bool,
+    repeat: [bool; 2],
+    offset: [f32; 2],
+) -> Result<Vec<SpritePiece>, String> {
+    let [sx, sy, sw, sh] = src;
+    let [w, h] = size;
+    if !(w > 0.0 && h > 0.0) {
+        return Ok(Vec::new());
+    }
+    let xs = axis_runs(w, sx, sw, slice.map(|s| [s[0], s[2]]), tile, repeat[0], offset[0])?;
+    let ys = axis_runs(h, sy, sh, slice.map(|s| [s[1], s[3]]), tile, repeat[1], offset[1])?;
+    if xs.len() * ys.len() > MAX_SPRITE_PIECES {
+        return Err(format!("{} pieces is too many (at most {MAX_SPRITE_PIECES})", xs.len() * ys.len()));
+    }
+    Ok(ys.iter().flat_map(|y| xs.iter().map(move |x| ([x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]))).collect())
 }
 
 /// The convex hull of `pts`, counter-clockwise in screen coordinates (y
@@ -1386,11 +1627,231 @@ pub fn hull_contains(hull: &[[f32; 2]], p: [f32; 2]) -> bool {
     }
 }
 
+/// Triangles (as indices into `pts`) that fill a polygon. A polygon whose
+/// corners all turn the same way gets the fan from its first point (as
+/// `poly` always drew); any other simple polygon is cut by ear clipping.
+/// One that crosses itself still fills, though not by any fill rule.
+/// web/engine.js `triangulate` is the same.
+pub fn triangulate(pts: &[[f32; 2]]) -> Vec<[usize; 3]> {
+    let n = pts.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let (mut pos, mut neg) = (false, false);
+    for i in 0..n {
+        let c = cross(pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+        pos |= c > 0.0;
+        neg |= c < 0.0;
+    }
+    if !(pos && neg) {
+        return (1..n - 1).map(|i| [0, i, i + 1]).collect();
+    }
+    // Repeated points are dropped; the rest go counter-clockwise (in y-up
+    // terms: positive area), so a convex corner has a positive cross.
+    let mut idx: Vec<usize> = (0..n).filter(|&i| pts[i] != pts[(i + n - 1) % n]).collect();
+    let m = idx.len();
+    let area: f32 = (0..m).map(|i| {
+        let (a, b) = (pts[idx[i]], pts[idx[(i + 1) % m]]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    if area < 0.0 {
+        idx.reverse();
+    }
+    let inside = |p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+        cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
+    };
+    let mut out = Vec::with_capacity(n - 2);
+    let (mut i, mut misses) = (0, 0);
+    while idx.len() > 3 {
+        let m = idx.len();
+        let (a, b, c) = (idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]);
+        let (pa, pb, pc) = (pts[a], pts[b], pts[c]);
+        let ear = cross(pa, pb, pc) > 0.0
+            && !idx.iter().any(|&j| {
+                let p = pts[j];
+                p != pa && p != pb && p != pc && inside(p, pa, pb, pc)
+            });
+        // Gone all the way round without an ear (it crosses itself, or
+        // what is left has no area): cut one anyway, so it ends.
+        if ear || misses >= m {
+            out.push([a, b, c]);
+            idx.remove(i);
+            if i >= idx.len() {
+                i = 0;
+            }
+            misses = 0;
+        } else {
+            i = (i + 1) % m;
+            misses += 1;
+        }
+    }
+    if idx.len() == 3 {
+        out.push([idx[0], idx[1], idx[2]]);
+    }
+    out
+}
+
+/// How a `polyline` turns a corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joint {
+    Miter,
+    Round,
+    Bevel,
+}
+
+/// How an open `polyline` ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cap {
+    Butt,
+    Square,
+    Round,
+}
+
+/// A miter longer than this many half widths is cut to a bevel (Canvas 2D
+/// gets the same `miterLimit`).
+pub const MITER_LIMIT: f32 = 4.0;
+
+/// The pieces of a thick polyline: each a convex polygon (filled as a fan
+/// from its first point), each corner tagged with the index of the input
+/// point whose color it takes. `k` is how much a group scales it up (for
+/// round joints' and caps' segments). Points repeated one after another
+/// count once; a closed line ending where it starts drops the last. The
+/// segments come first, then each point's joint or cap.
+/// web/engine.js `polylinePieces` is the same.
+pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, closed: bool, k: f32) -> Vec<Vec<([f32; 2], usize)>> {
+    let mut keep: Vec<usize> = Vec::with_capacity(pts.len());
+    for (i, p) in pts.iter().enumerate() {
+        if p[0].is_finite() && p[1].is_finite() && keep.last().is_none_or(|&j| pts[j] != *p) {
+            keep.push(i);
+        }
+    }
+    if closed && keep.len() > 1 && pts[keep[0]] == pts[keep[keep.len() - 1]] {
+        keep.pop();
+    }
+    let n = keep.len();
+    let hw = width.abs() / 2.0;
+    if n < 2 || !(hw > 0.0) {
+        return Vec::new();
+    }
+    let closed = closed && n >= 3;
+    let at = |i: usize| pts[keep[i % n]];
+    let add = |a: [f32; 2], b: [f32; 2], s: f32| [a[0] + b[0] * s, a[1] + b[1] * s];
+    // The unit direction and length of segment s (from point s to s + 1).
+    let seg = |s: usize| {
+        let (a, b) = (at(s), at(s + 1));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        ([dx / len, dy / len], len)
+    };
+    let normal = |d: [f32; 2]| [-d[1] * hw, d[0] * hw];
+    // Segments of a full circle of this radius, as `circle` uses.
+    let full = ((hw * k * 0.8) as usize).clamp(12, 64) as f32;
+    let fan = |c: [f32; 2], v0: [f32; 2], sweep: f32| -> Vec<[f32; 2]> {
+        let m = ((full * sweep.abs() / std::f32::consts::TAU).ceil() as usize).max(1);
+        (0..=m)
+            .map(|j| {
+                let (s, co) = (sweep * j as f32 / m as f32).sin_cos();
+                [c[0] + v0[0] * co - v0[1] * s, c[1] + v0[0] * s + v0[1] * co]
+            })
+            .collect()
+    };
+    // Where the segment arriving at each point ends and the one leaving it
+    // starts: [its +normal side, its -normal side].
+    let mut ends = vec![[[0.0; 2]; 2]; n];
+    let mut starts = vec![[[0.0; 2]; 2]; n];
+    let mut extra: Vec<Vec<([f32; 2], usize)>> = Vec::new();
+    for v in 0..n {
+        let c = at(v);
+        let tag = |q: Vec<[f32; 2]>| q.into_iter().map(|p| (p, keep[v])).collect::<Vec<_>>();
+        if closed || (v > 0 && v < n - 1) {
+            let (d0, l0) = seg((v + n - 1) % n);
+            let (d1, l1) = seg(v);
+            let (n0, n1) = (normal(d0), normal(d1));
+            let cr = d0[0] * d1[1] - d0[1] * d1[0];
+            let dt = d0[0] * d1[0] + d0[1] * d1[1];
+            if cr.abs() < 1e-6 && dt > 0.0 {
+                // Straight on.
+                ends[v] = [add(c, n0, 1.0), add(c, n0, -1.0)];
+                starts[v] = [add(c, n1, 1.0), add(c, n1, -1.0)];
+                continue;
+            }
+            // The outside of the turn: -normal when it turns toward +normal.
+            let s = if cr.abs() < 1e-6 || cr < 0.0 { 1.0 } else { -1.0 };
+            let (o0, o1) = (add(c, n0, s), add(c, n1, s));
+            // The inner edges meet `along` from the point on each segment;
+            // when that fits, both segments end there and nothing overlaps.
+            let along = if 1.0 + dt > 1e-6 { hw * cr.abs() / (1.0 + dt) } else { f32::INFINITY };
+            let (ux, uy) = (n0[0] + n1[0], n0[1] + n1[1]);
+            let ul = (ux * ux + uy * uy).sqrt();
+            let u = [ux / ul, uy / ul];
+            // From the point to where the edges meet, inside or outside.
+            let dist = if 1.0 + dt > 1e-6 { hw / ((1.0 + dt) / 2.0).sqrt() } else { f32::INFINITY };
+            let inner = (along <= l0.min(l1) / 2.0).then(|| add(c, u, -s * dist));
+            let hub = inner.unwrap_or(c);
+            let (a0, a1) = (inner.unwrap_or(add(c, n0, -s)), inner.unwrap_or(add(c, n1, -s)));
+            (ends[v], starts[v]) = if s > 0.0 { ([o0, a0], [o1, a1]) } else { ([a0, o0], [a1, o1]) };
+            let piece = match joint {
+                Joint::Miter if dist <= MITER_LIMIT * hw => vec![hub, o0, add(c, u, s * dist), o1],
+                Joint::Round => {
+                    let (v0, v1) = ([o0[0] - c[0], o0[1] - c[1]], [o1[0] - c[0], o1[1] - c[1]]);
+                    let sweep = if cr.abs() < 1e-6 {
+                        -std::f32::consts::PI * s
+                    } else {
+                        (v0[0] * v1[1] - v0[1] * v1[0]).atan2(v0[0] * v1[0] + v0[1] * v1[1])
+                    };
+                    let mut q = vec![hub];
+                    q.extend(fan(c, v0, sweep));
+                    q
+                }
+                _ => vec![hub, o0, o1],
+            };
+            extra.push(tag(piece));
+        } else {
+            // An end of an open line.
+            let first = v == 0;
+            let (d, _) = seg(if first { 0 } else { n - 2 });
+            let nn = normal(d);
+            let e = if first { [-d[0] * hw, -d[1] * hw] } else { [d[0] * hw, d[1] * hw] };
+            let base = if cap == Cap::Square { add(c, e, 1.0) } else { c };
+            let side = [add(base, nn, 1.0), add(base, nn, -1.0)];
+            (ends[v], starts[v]) = (side, side);
+            if cap == Cap::Round {
+                // From +normal round through e to -normal.
+                let sweep = if first { std::f32::consts::PI } else { -std::f32::consts::PI };
+                let mut q = vec![c];
+                q.extend(fan(c, nn, sweep));
+                extra.push(tag(q));
+            }
+        }
+    }
+    let segs = if closed { n } else { n - 1 };
+    let mut out: Vec<Vec<([f32; 2], usize)>> = (0..segs)
+        .map(|s| {
+            let (a, b) = (s, (s + 1) % n);
+            vec![(starts[a][0], keep[a]), (ends[b][0], keep[b]), (ends[b][1], keep[b]), (starts[a][1], keep[a])]
+        })
+        .collect();
+    out.extend(extra);
+    out
+}
+
+/// Is `p` inside (or on the edge of) a triangle, either way round?
+pub fn tri_contains([a, b, c]: &[[f32; 2]; 3], p: [f32; 2]) -> bool {
+    let cross = |o: [f32; 2], q: [f32; 2]| (q[0] - o[0]) * (p[1] - o[1]) - (q[1] - o[1]) * (p[0] - o[0]);
+    let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if area == 0.0 {
+        return false;
+    }
+    let s = area.signum();
+    [(*a, *b), (*b, *c), (*c, *a)].iter().all(|&(o, q)| cross(o, q) * s >= -1e-3)
+}
+
 /// The ids under `p`, topmost first, each once.
 pub fn pick(shapes: &[IdShape], p: [f32; 2]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in shapes.iter().rev() {
-        if !out.contains(&s.id) && hull_contains(&s.hull, p) {
+        if !out.contains(&s.id) && hull_contains(&s.hull, p) && (s.tris.is_empty() || s.tris.iter().any(|t| tri_contains(t, p))) {
             out.push(s.id.clone());
         }
     }
@@ -1725,9 +2186,74 @@ mod tests {
         fn region(&mut self, _: &str, region: &str) -> Result<Region, String> {
             let atlas = parse_atlas(&json!({"regions": {
                 "idle": [0, 0, 16, 32],
-                "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]}}}))?;
+                "run-1": {"rect": [16, 0, 16, 32], "pivot": [0.25, 1]},
+                "panel": {"rect": [32, 0, 30, 30], "slice": [10, 10, 10, 10]}}}))?;
             atlas.get(region).copied().ok_or_else(|| format!("no region {region:?}"))
         }
+    }
+
+    fn quads_of(cmd: Value) -> Vec<([[f32; 2]; 4], [[f32; 2]; 4])> {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&cmd).unwrap();
+        b.batches[0].verts.chunks(6).map(|q| ([0, 1, 2, 5].map(|i| q[i].pos), [0, 1, 2, 5].map(|i| q[i].uv))).collect()
+    }
+
+    #[test]
+    fn nine_slice_pieces() {
+        // A 30 px region with 10 px borders in a 100 x 50 box: 3 x 3 pieces,
+        // corners kept at 10 px, the middle stretched.
+        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.len(), 9);
+        assert_eq!(p[0], ([0.0, 0.0, 10.0, 10.0], [32.0, 0.0, 10.0, 10.0]));
+        assert_eq!(p[4], ([10.0, 10.0, 80.0, 30.0], [42.0, 10.0, 10.0, 10.0]));
+        assert_eq!(p[8], ([90.0, 40.0, 10.0, 10.0], [52.0, 20.0, 10.0, 10.0]));
+        // Tiled: the 80 px middle is 8 copies of 10 px, the 30 px one 3.
+        let p = sprite_pieces([32.0, 0.0, 30.0, 30.0], [100.0, 50.0], Some([10.0; 4]), true, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.len(), (1 + 8 + 1) * (1 + 3 + 1));
+        // A box smaller than both borders scales the borders down together.
+        let p = sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 30.0], Some([10.0, 0.0, 10.0, 0.0]), false, [false; 2], [0.0; 2]).unwrap();
+        assert_eq!(p.iter().map(|q| q.0[2]).collect::<Vec<_>>(), [5.0, 5.0]);
+        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [10.0, 10.0], Some([20.0, 0.0, 20.0, 0.0]), false, [false; 2], [0.0; 2]).is_err());
+        assert!(sprite_pieces([0.0, 0.0, 30.0, 30.0], [0.0, 10.0], Some([10.0; 4]), false, [false; 2], [0.0; 2]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn repeat_pieces() {
+        // 16 px wide image over 40 px, scrolled by 4: 12 + 16 + 12.
+        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [40.0, 8.0], None, false, [true, false], [4.0, 0.0]).unwrap();
+        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 12.0, 4.0, 12.0), (12.0, 16.0, 0.0, 16.0), (28.0, 12.0, 0.0, 12.0)]);
+        // Negative offsets wrap the same way; y stretches when only x repeats.
+        let p = sprite_pieces([0.0, 0.0, 16.0, 8.0], [16.0, 20.0], None, false, [true, false], [-4.0, 0.0]).unwrap();
+        assert_eq!(p.iter().map(|q| (q.0[0], q.0[2], q.0[3], q.1[0], q.1[2])).collect::<Vec<_>>(), [(0.0, 4.0, 20.0, 12.0, 4.0), (4.0, 12.0, 20.0, 0.0, 12.0)]);
+        assert!(sprite_pieces([0.0, 0.0, 1.0, 1.0], [1e6, 1.0], None, false, [true, true], [0.0; 2]).is_err());
+    }
+
+    #[test]
+    fn sliced_sprite_commands() {
+        // The atlas's slice applies; a region drawn at its own size looks the same.
+        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50}));
+        assert_eq!(q.len(), 9);
+        assert_eq!(q[4].0, [[10.0, 10.0], [90.0, 10.0], [90.0, 40.0], [10.0, 40.0]]);
+        assert_eq!(q[4].1, [[42.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 10.0 / 32.0], [52.0 / 64.0, 20.0 / 32.0], [42.0 / 64.0, 20.0 / 32.0]]);
+        // flip-x mirrors the layout: the art's left column lands on the right.
+        let q = quads_of(json!({"sprite": "hero", "region": "panel", "x": 0, "y": 0, "w": 100, "h": 50, "flip-x": true}));
+        assert_eq!(q[0].0[0], [90.0, 0.0]);
+        assert_eq!(q[0].1[0], [42.0 / 64.0, 0.0]);
+        // The command's slice wins over the atlas's; repeat tiles the image.
+        assert_eq!(quads_of(json!({"sprite": "hero", "region": "panel", "w": 100, "h": 50, "slice": [0, 0, 0, 0]})).len(), 1);
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": true})).len(), 4);
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64, "repeat": "y"})).len(), 2);
+        // Plain sprites are one quad, as before.
+        assert_eq!(quads_of(json!({"sprite": "hero", "w": 128, "h": 64})).len(), 1);
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"sprite": "hero", "repeat": "z"})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 2]})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": "wrap"})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [1, 1, 1, 1], "slice-mode": 1})).is_err());
+        assert!(b.command(&json!({"sprite": "hero", "slice": [40, 1, 40, 1]})).is_err());
+        assert!(parse_atlas(&json!({"regions": {"a": {"rect": [0, 0, 1, 1], "slice": [1]}}})).is_err());
     }
 
     fn quad_of(cmd: Value) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
@@ -1898,6 +2424,138 @@ mod tests {
         assert!(b.command(&json!({"circles": [1, 2, "x"]})).unwrap_err().contains("not a number"));
         assert!(b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]})).unwrap_err().contains("1 items but 2 colors"));
         assert!(b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]})).unwrap_err().contains("bad color"));
+    }
+
+    /// The area a set of triangles covers (they don't overlap here).
+    fn tris_area(tris: impl IntoIterator<Item = [[f32; 2]; 3]>) -> f32 {
+        tris.into_iter().map(|[a, b, c]| ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0).sum()
+    }
+
+    fn poly_tris(pts: &[[f32; 2]]) -> Vec<[[f32; 2]; 3]> {
+        triangulate(pts).into_iter().map(|[a, b, c]| [pts[a], pts[b], pts[c]]).collect()
+    }
+
+    #[test]
+    fn triangulate_any_simple_polygon() {
+        // Convex: the fan from the first point, as poly always drew.
+        let square = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(triangulate(&square), [[0, 1, 2], [0, 2, 3]]);
+        // An L, both ways round: n - 2 triangles covering its area, none outside.
+        let ell = [[0.0, 0.0], [30.0, 0.0], [30.0, 10.0], [10.0, 10.0], [10.0, 30.0], [0.0, 30.0]];
+        let mut back = ell;
+        back.reverse();
+        for pts in [&ell[..], &back[..]] {
+            let tris = poly_tris(pts);
+            assert_eq!(tris.len(), 4);
+            assert!((tris_area(tris.clone()) - 500.0).abs() < 1e-3);
+            assert!(!tris.iter().any(|t| tri_contains(t, [20.0, 20.0])));
+        }
+        // A star: ten points, eight triangles, the notches left out.
+        let star: Vec<[f32; 2]> = (0..10)
+            .map(|i| {
+                let a = i as f32 * std::f32::consts::TAU / 10.0;
+                let r = if i % 2 == 0 { 50.0 } else { 20.0 };
+                [r * a.cos(), r * a.sin()]
+            })
+            .collect();
+        let tris = poly_tris(&star);
+        assert_eq!(tris.len(), 8);
+        let notch = [35.0 * 0.31f32.cos(), 35.0 * 0.31f32.sin()];
+        assert!(!tris.iter().any(|t| tri_contains(t, notch)));
+        assert!(tris.iter().any(|t| tri_contains(t, [0.0, 0.0])));
+        // Repeated points, a bow tie (crosses itself) and a flat one end.
+        let dup = [[0.0, 0.0], [30.0, 0.0], [30.0, 0.0], [30.0, 10.0], [10.0, 10.0], [10.0, 30.0], [0.0, 30.0], [0.0, 0.0]];
+        assert!((tris_area(poly_tris(&dup)) - 500.0).abs() < 1e-3);
+        assert!(!poly_tris(&[[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0], [5.0, -3.0]]).is_empty());
+        assert_eq!(triangulate(&[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]).len(), 1);
+        assert!(triangulate(&[[0.0, 0.0], [1.0, 1.0]]).is_empty());
+    }
+
+    fn line_tris(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, closed: bool) -> Vec<[[f32; 2]; 3]> {
+        polyline_pieces(pts, width, joint, cap, closed, 1.0)
+            .into_iter()
+            .flat_map(|q| (1..q.len() - 1).map(move |i| [q[0].0, q[i].0, q[i + 1].0]).collect::<Vec<_>>())
+            .collect()
+    }
+
+    #[test]
+    fn polyline_pieces_joints_and_caps() {
+        let (m, b, r) = (Joint::Miter, Joint::Bevel, Joint::Round);
+        // One segment: a 10 x 4 box, longer by the square caps, rounder by round ones.
+        let seg = [[0.0, 0.0], [10.0, 0.0]];
+        assert!((tris_area(line_tris(&seg, 4.0, m, Cap::Butt, false)) - 40.0).abs() < 1e-3);
+        assert!((tris_area(line_tris(&seg, 4.0, m, Cap::Square, false)) - 56.0).abs() < 1e-3);
+        let round = tris_area(line_tris(&seg, 4.0, m, Cap::Round, false));
+        assert!(round > 40.0 + 11.9 && round < 40.0 + 4.0 * std::f32::consts::PI);
+        // A right angle: the miter fills the corner square, the bevel half of it.
+        let corner = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]];
+        assert!((tris_area(line_tris(&corner, 4.0, m, Cap::Butt, false)) - 4.0 * 40.0).abs() < 1e-3);
+        assert!((tris_area(line_tris(&corner, 4.0, b, Cap::Butt, false)) - (4.0 * 40.0 - 2.0)).abs() < 1e-3);
+        let rounded = tris_area(line_tris(&corner, 4.0, r, Cap::Butt, false));
+        assert!(rounded > 158.0 && rounded < 160.0 - 4.0 + std::f32::consts::PI);
+        // A sharp turn is cut to a bevel past the miter limit.
+        let sharp = [[0.0, 0.0], [20.0, 0.0], [0.0, 1.0]];
+        let far = line_tris(&sharp, 4.0, m, Cap::Butt, false).iter().flatten().map(|p| p[0]).fold(f32::MIN, f32::max);
+        assert!(far < 20.0 + 2.0 * MITER_LIMIT);
+        // Closed: a ring around a square, every corner mitred.
+        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]];
+        assert!((tris_area(line_tris(&sq, 2.0, m, Cap::Round, true)) - (144.0 - 64.0)).abs() < 1e-2);
+        // Each corner takes its own point's color index; repeated points count once.
+        let pieces = polyline_pieces(&[[0.0, 0.0], [0.0, 0.0], [10.0, 0.0]], 2.0, m, Cap::Butt, false, 1.0);
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].iter().map(|c| c.1).collect::<Vec<_>>(), [0, 2, 2, 0]);
+        assert!(polyline_pieces(&[[1.0, 1.0], [1.0, 1.0]], 2.0, m, Cap::Round, false, 1.0).is_empty());
+        assert!(polyline_pieces(&seg, 0.0, m, Cap::Round, false, 1.0).is_empty());
+        // Back on itself: nothing breaks.
+        assert!(!line_tris(&[[0.0, 0.0], [10.0, 0.0], [0.0, 0.0]], 2.0, r, Cap::Butt, false).is_empty());
+    }
+
+    #[test]
+    fn polyline_command() {
+        let mut t = NoTex;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"polyline": [[0, 0], [10, 0], [10, 10]], "width": 2, "colors": ["red", "blue", "#00ff00"]})).unwrap();
+        let verts: Vec<_> = b.batches.iter().flat_map(|x| x.verts.iter()).collect();
+        let mut colors: Vec<[f32; 4]> = verts.iter().map(|v| v.color).collect();
+        colors.dedup();
+        colors.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        colors.dedup();
+        assert_eq!(colors.len(), 3);
+        let err = |c: Value| Builder::new(&mut NoTex).command(&c).unwrap_err();
+        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "colors": ["red"]})).contains("2 points but 1 colors"));
+        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "joint": "sharp"})).contains("miter, round or bevel"));
+        assert!(err(json!({"polyline": [[0, 0], [1, 1]], "cap": 3})).contains("butt, square or round"));
+        assert!(err(json!({"polyline": [[0, 0], 4]})).contains("is not [x y]"));
+        assert!(err(json!({"polyline": 3})).contains("polyline needs"));
+        // A poly's `line` is its outline width, not a line command.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"poly": [[0, 0], [10, 0], [0, 10]], "fill": false, "line": 3})).unwrap();
+        assert_eq!(b.batches[0].verts.len(), 18);
+    }
+
+    #[test]
+    fn pick_concave_polys_and_polylines() {
+        let mut t = NoTex;
+        let view = json!([
+            {"rect": [0, 0, 200, 100], "id": "back"},
+            {"poly": [[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30]], "id": "ell"},
+            {"poly": [[40, 0], [70, 0], [70, 10], [50, 10], [50, 30], [40, 30]], "fill": false, "line": 2, "id": "hollow"},
+            {"polyline": [[100, 10], [100, 50], [140, 50], [140, 10]], "width": 6, "id": "u"},
+            {"group": [{"poly": [[0, 0], [30, 0], [30, 10], [10, 10], [10, 30], [0, 30]], "id": "moved"}], "x": 150, "y": 60, "scale": 2},
+        ]);
+        assert_eq!(picks_of(&mut t, view.clone(), [5.0, 5.0]), ["ell", "back"]);
+        // Inside the hull, outside the L.
+        assert_eq!(picks_of(&mut t, view.clone(), [20.0, 20.0]), ["back"]);
+        // An outlined polygon covers its inside, not the rest of its hull.
+        assert_eq!(picks_of(&mut t, view.clone(), [45.0, 20.0]), ["hollow", "back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [60.0, 20.0]), ["back"]);
+        // A polyline by its stroke: not the inside of the U.
+        assert_eq!(picks_of(&mut t, view.clone(), [101.0, 30.0]), ["u", "back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [120.0, 30.0]), ["back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [120.0, 52.0]), ["u", "back"]);
+        // Through a group transform.
+        assert_eq!(picks_of(&mut t, view.clone(), [155.0, 95.0]), ["moved", "back"]);
+        assert_eq!(picks_of(&mut t, view.clone(), [180.0, 95.0]), ["back"]);
     }
 
     #[test]

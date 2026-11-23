@@ -1,0 +1,100 @@
+!ys-0
+
+# SKYLINE: nine-slice and repeating sprites.
+# The backdrop is four repeating images (assets/mountains, clouds, hills,
+# ground) drawn with repeat and an offset that grows with the scroll, each
+# at its own speed. The panel and its buttons are drawn from one small
+# sheet, assets/ui.png, whose atlas gives each region a slice, so they keep
+# their corners at any size; the ui theme's "panel-sprite" and
+# "button-sprite" use them. The frames at the bottom right show slice-mode
+# stretch and tile side by side.
+#   Left/right  slower / faster      Space  pause
+#   Mouse       the buttons
+
+W =: 480
+H =: 270
+GROUND =: 222
+
+skin =::
+  size: 1
+  panel-sprite: {sprite: ui, region: panel}
+  button-sprite: {sprite: ui, region: btn, hover: btn-hover, press: btn-down}
+
+defn config()::
+  title: Skyline
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#7fa7d9'
+
+defn init(env)::
+  ui:: ui-new({"theme" skin})
+  scroll: 0
+  speed: 40
+  paused: false
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-panel(ui "panel" [12 12 184 86] "Skyline")
+  b =: ui-body(ui "panel")
+  row =: b.1 + 8
+  ui =: ui-button(ui "slower" vector((b.0 + 8) row 52 24) "Slower")
+  ui =: ui-button(ui "pause" vector((b.0 + 66) row 52 24) if(s.paused "Go" "Pause"))
+  ui =: ui-button(ui "faster" vector((b.0 + 124) row 52 24) "Faster")
+  ui =: ui-end(ui)
+  dv =: (if((in.pressed.right || ui-clicked?(ui "faster")) 20 0) - if((in.pressed.left || ui-clicked?(ui "slower")) 20 0))
+  paused =: if((in.pressed.space || ui-clicked?(ui "pause")) not(s.paused) s.paused)
+  speed =: clamp((s.speed + dv) -200 200)
+  scroll =: if(paused s.scroll (s.scroll + (speed * in.dt)))
+  merge s::
+    ui:: ui
+    speed:: speed
+    paused:: paused
+    scroll:: scroll
+
+# A strip of a repeating image across the screen, scrolled by k of the
+# scroll (k 1 moves with the ground, smaller is further away).
+defn strip(name y h k s)::
+  sprite:: name
+  repeat: x
+  offset:: vector((s.scroll * k) 0)
+  x: 0
+  y:: y
+  w:: W
+  h:: h
+
+defn frames()::
+- sprite: ui
+  region: rope
+  x: 300
+  y: 120
+  w: 76
+  h: 60
+- sprite: ui
+  region: rope
+  slice-mode: tile
+  x: 392
+  y: 120
+  w: 76
+  h: 60
+- text: stretch
+  x: 338
+  y: 186
+  size: 1
+  align: center
+- text: tile
+  x: 430
+  y: 186
+  size: 1
+  align: center
+
+defn view(s):
+  # Before the first update the panel has no body yet.
+  b =: ui-body(s.ui "panel") || [12 40 184 58]
+  info =: hash-map("text" str("speed " s.speed if(s.paused " (paused)" "")) "x" (b.0 + 8) "y" (b.1 + 40) "size" 1 "color" "#e8eaf0")
+  back =: vector(
+    strip("mountains" 96 80 0.2 s)
+    strip("clouds" 30 24 0.1 s)
+    strip("hills" 150 72 0.5 s)
+    strip("ground" GROUND (H - GROUND) 1 s))
+  concat: back frames() ui-view(s.ui) vector(info)

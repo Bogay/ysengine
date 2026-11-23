@@ -214,6 +214,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
+- **`games/skyline`**: nine-slice and repeating sprites: a backdrop of repeating images scrolled
+  with `offset`, and a ui panel and buttons drawn from one small sheet whose regions carry a `slice`.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
   [tweens](docs/prelude/tween.md).
@@ -257,6 +259,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
+- **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
+  and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
@@ -522,9 +526,10 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
 | `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` (rects, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
-| `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
+| `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
+| `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
@@ -539,6 +544,16 @@ A `group` is how cameras and screen shake work: a child point `p` lands at
 `(x, y) + origin + rotate(rot, scale * (p - origin))`. The
 [juice](docs/prelude/juice.md) prelude module builds these for you
 (`camera-view`, `juice-view`).
+
+`poly` fills any polygon whose edges don't cross: it is cut into triangles by ear
+clipping (a convex one gets the fan from its first point it always had). A polygon
+that crosses itself still fills, though not by the even-odd or nonzero rule.
+`polyline` is for paths, ropes, graphs and outlines with clean corners: a
+`line` per segment leaves gaps or overlaps at the joints. A translucent polyline
+can still darken where a sharp corner's segments overlap on its inside. In the
+browser the wgpu renderer draws both as on the desktop; Canvas 2D fills `poly`
+itself and draws a one-color `polyline` with its own stroke (same joints, caps
+and miter limit), and a `colors` one piece by piece, where faint seams can show.
 
 `clip: [x y w h]` on a group draws its commands only inside that rect, given in
 the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
@@ -560,8 +575,8 @@ parts of the image:
 }}
 ```
 
-A region is `[x y w h]` in pixels of the image, or a map with `rect` and an
-optional `pivot`. Draw one with `region:`:
+A region is `[x y w h]` in pixels of the image, or a map with `rect`, an
+optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
 
 ```yaml
 - sprite: sheet
@@ -602,6 +617,48 @@ optional `pivot`. Draw one with `region:`:
 - The scene editor's Assets tool slices a sheet into regions and sets their
   pivots (grid or hand-drawn), and `gay-engine edit <dir> --cmd` has the same
   as the `slice` command: see [docs/editor.md](docs/editor.md#slicing-a-sprite-sheet).
+
+### Nine-slice and repeating sprites
+
+A sprite can be drawn at any size without stretching its corners, or repeat
+across its box instead of stretching:
+
+```yaml
+- sprite: ui
+  region: panel
+  slice: [8, 8, 8, 8]   # left top right bottom, in pixels of the region
+  x: 20
+  y: 20
+  w: 200                # the box the sprite fills
+  h: 120
+- sprite: hills
+  repeat: x             # true (both ways), x or y
+  offset:: [s.scroll * 0.5, 0]
+  x: 0
+  y: 150
+  w: 480
+  h: 72
+```
+
+- `slice: [left top right bottom]` keeps those borders of the image (or region) at
+  their pixel size: the corners never scale, the edges stretch along their length
+  and the middle stretches both ways. `slice-mode: tile` repeats the edges and the
+  middle at their own size instead of stretching them (the last copy is cut off).
+  When the box is narrower or shorter than the two borders, they shrink together.
+- An atlas region can carry its slice, `{"rect": [0, 0, 24, 24], "slice": [8, 8, 8, 8]}`,
+  so every draw of that region is sliced; a command's `slice` overrides it
+  (`[0, 0, 0, 0]` turns it off).
+- `repeat: true` tiles the image (or region) across `w` x `h` at its own pixel size,
+  cut off at the box's edges; `repeat: x` or `y` repeats along one axis and stretches
+  along the other. `offset: [u v]` is the image pixel that the box's top left shows,
+  so a growing offset scrolls the image left (or up) and wraps around: a scrolling
+  background is one command.
+- `flip-x`, `flip-y`, `rot`, `pivot`, `color` and `fit` work as for any sprite (a flip
+  mirrors the whole sliced image). A sprite is drawn as one quad per piece; one command
+  may draw at most 16384 pieces (a 1 px image repeated over a big box is an error).
+- The ui kit's theme can draw panels and buttons this way (`"panel-sprite"` and
+  `"button-sprite"`, see [docs/prelude/ui.md](docs/prelude/ui.md#theme)).
+  `games/skyline` shows all of this.
 
 ### Tilemaps
 
