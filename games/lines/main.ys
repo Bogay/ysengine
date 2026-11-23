@@ -1,0 +1,63 @@
+!ys-0
+
+# LINES: `poly` fills any simple polygon (concave ones too), and `polyline`
+# draws a thick line through many points with joints, caps and a color per
+# point. Move the mouse over a shape: picking follows the shape itself, so
+# the notch of the star or the inside of the U is not part of it.
+
+W =: 640
+H =: 360
+
+defn config()::
+  title: Lines
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#14161f'
+
+defn init(env)::
+  tick: 0
+  hover: null
+
+defn update(s in):
+  under =: picked(in "hover")
+  s =: merge(s {"tick" inc(s.tick)} if(nil?(under) {} {"hover" first(under)}))
+  fx: s pick-mouse(in "hover")
+
+defn col(s id base):
+  =>: if((s.hover == id) "#ffffff" base)
+
+# A five-pointed star around cx cy: ten points, out and in.
+defn star-pt(cx cy r i):
+  a =: (i * 0.6283185) - 1.5707963
+  k =: if(even?(i) r (r * 0.42))
+  vector: (cx + (k * clojure::math/cos(a))) (cy + (k * clojure::math/sin(a)))
+
+defn star(cx cy r):
+  vec: map(\(star-pt(cx cy r _)) range(10))
+
+# A wave of 13 points from x0 to x1, moving with t.
+defn wave-pt(x0 x1 y t i):
+  vector: (x0 + ((x1 - x0) * (i / 12))) (y + (18 * clojure::math/sin((i * 0.7) + t)))
+
+defn wave(x0 x1 y t):
+  vec: map(\(wave-pt(x0 x1 y t _)) range(13))
+
+defn view(s):
+  t =: s.tick * 0.08
+  =>: vector(
+    {"poly" star(90 90 60) "color" col(s "star" "#f7b731") "id" "star"}
+    {"poly" [[180 40] [300 40] [300 70] [215 70] [215 140] [180 140]] "color" col(s "ell" "#4b7bec") "id" "ell"}
+    {"poly" [[330 90] [390 40] [390 70] [450 70] [450 110] [390 110] [390 140]] "color" col(s "arrow" "#20bf6b") "id" "arrow"}
+    {"poly" [[480 40] [600 40] [600 140] [570 140] [570 70] [510 70] [510 140] [480 140]] "fill" false "line" 3
+     "color" col(s "arch" "#eb3b5a") "id" "arch"}
+    {"polyline" [[40 190] [90 250] [140 190] [190 250]] "width" 16 "joint" "miter" "color" col(s "miter" "#a55eea") "id" "miter"}
+    {"polyline" [[230 190] [280 250] [330 190] [380 250]] "width" 16 "joint" "round" "cap" "round" "color" col(s "round" "#45aaf2") "id" "round"}
+    {"polyline" [[420 190] [470 250] [520 190] [570 250]] "width" 16 "joint" "bevel" "cap" "square" "color" col(s "bevel" "#fd9644") "id" "bevel"}
+    {"polyline" [[40 290] [40 340] [110 340] [110 290]] "width" 10 "color" col(s "u" "#26de81") "id" "u"}
+    {"polyline" [[150 295] [200 295] [175 340]] "closed" true "width" 8 "joint" "round" "color" col(s "loop" "#fc5c65") "id" "loop"}
+    {"polyline" wave(250 600 315 t) "width" 12 "joint" "round" "cap" "round"
+     "colors" if((s.hover == "rope") vec(repeat(13 "#ffffff"))
+       ["#eb3b5a" "#f7b731" "#20bf6b" "#45aaf2" "#a55eea" "#eb3b5a" "#f7b731" "#20bf6b" "#45aaf2" "#a55eea" "#eb3b5a" "#f7b731" "#20bf6b"])
+     "id" "rope"}
+    {"text" str("under the mouse - " or(s.hover "nothing")) "x" 16 "y" 160 "size" 1.25 "color" "#d1d8e0"})

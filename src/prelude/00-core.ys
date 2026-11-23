@@ -1,16 +1,38 @@
 # ---- GAY Engine prelude (helpers available to every game) ----
 
-# Return a new state together with effects for the engine to perform.
-#   fx(state {"sound" "hit"} {"log" "scored"})
-defn fx(state & effects)::
-  __state:: state
-  __fx:: vec(effects)
-
 # Deterministic RNG. The seed lives in the game state under "seed".
 # Returns [float-in-0..1 new-state]:   r s =: roll(s)
 defn roll(state):
   seed =: mod(((state.seed * 1103515245) + 12345) 2147483648)
   vector: (seed / 2147483648.0) assoc(state "seed" seed)
+
+# Return a new state together with effects for the engine to perform.
+#   fx(state {"sound" "hit"} {"log" "scored"})
+# A sound with a "pick" list (play-sound(["step1" "step2"])) plays one of
+# them, chosen with the state's seed like roll, so replays match.
+defn fx(state & effects):
+  if some(core-impl-pick? effects):
+    then: core-impl-pick-sounds(state effects)
+    else: hash-map("__state" state "__fx" vec(effects))
+
+defn core-impl-pick?(e):
+  map?(e) && contains?(e "sound") && sequential?(get(e "pick"))
+
+# Choose each pick list's sound with roll (a state without a seed starts
+# one at 0) and drop the list.
+defn core-impl-pick-sounds(state effects):
+  picked =:
+    reduce _ [state []] effects:
+      fn(acc e):
+        s out =: acc
+        if core-impl-pick?(e):
+          then:
+            r s2 =: roll(if(contains?(s "seed") s assoc(s "seed" 0)))
+            v =: vec(get(e "pick"))
+            name =: get(v int(floor(r * count(v))))
+            vector: s2 conj(out dissoc(assoc(e "sound" name) "pick"))
+          else: vector(s conj(out e))
+  =>: hash-map("__state" picked.0 "__fx" picked.1)
 
 # Clamp x into [lo, hi].
 defn clamp(x lo hi):

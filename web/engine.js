@@ -5,7 +5,7 @@
 // Drawing goes to the engine's own wgpu renderer when the page has one (see
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
-import { GameAudio, isVolumeEffect } from './audio.js';
+import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
@@ -267,6 +267,23 @@ async function newPhysicsWorld() {
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
 
+// The player's languages, best first: ?locale=es,fr on the page, else the
+// browser's. The desktop uses --locale or the system's (src/game.rs).
+function playerLocales() {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('locale');
+    if (q) return q.split(',').map((l) => l.trim()).filter(Boolean);
+  } catch {}
+  const nav = globalThis.navigator;
+  return [...(nav?.languages ?? (nav?.language ? [nav.language] : []))];
+}
+
+// {"locale": code-or-null}, from set-locale (src/prelude/76-lang.ys).
+export function isLocaleEffect(fx) {
+  const keys = Object.keys(fx ?? {});
+  return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
+}
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -291,7 +308,9 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };   // see loadScenes
+    this.localeChoice = null;   // the last locale effect's code (outlasts a reload, as on the desktop)
+    this.localeFx = [];         // locale effects the last step returned
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
@@ -386,7 +405,7 @@ export class Game {
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -398,7 +417,21 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
+      // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
+      for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
+        let v;
+        try {
+          v = loadYaml(text) ?? {};
+        } catch (e) {
+          throw new Error(`lang/${name}.yaml: ${e.message}`);
+        }
+        if (typeof v !== 'object' || Array.isArray(v)) {
+          this.sceneError = `[scene] lang/${name}: a string table must be a map of keys to text`;
+          throw new Error(this.sceneError.slice(8));
+        }
+        out.lang[name] = v;
+      }
       if (typeof got.yaml.input === 'string') {
         // input.yaml: a map, {} when empty, its format checked like the rest.
         let v;
@@ -591,6 +624,7 @@ export class Game {
     // Clojure cache (web/codecache.js); then the plugins line, the game's
     // files and the driver. The editor's own code is cached too.
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
+    this.langSet = false;   // the prelude's engine-lang starts empty again
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
     const pre = pluginsLine(files);
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
@@ -659,6 +693,7 @@ export class Game {
     if (this.headless) {
       // A hosted game: its host's renderer draws it (see web/host.js).
       if (!this.error) await this.loadFonts();
+      if (!this.error) await this.applyLang();
       if (!this.error) await this.keepOrStart(keepState, mergeInit);
       return !this.error;
     }
@@ -675,7 +710,11 @@ export class Game {
       this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
     }
     if (!this.error) await this.loadFonts();
+    if (!this.error) await this.applyLang();
     this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
+    const filter = this.config.filter;
+    if (filter != null && filter !== 'nearest' && filter !== 'linear') this.log(`config: unknown filter ${JSON.stringify(filter)} (use nearest or linear)`);
+    this.renderer?.setFilter?.(String(filter ?? 'nearest'));
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
       this.canvas.width = this.logical().width;
@@ -719,6 +758,7 @@ export class Game {
     this.fsRequests = [];
     this.fsEvents = {};
     this.watches.clear();
+    this.audio.stopVoices(); // a restart stops the game's voices
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -749,6 +789,7 @@ export class Game {
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
     await this.applyPhysics();
+    await this.applyLocaleFx();
   }
 
   /** Apply the physics effects the last step returned, as src/game.rs does. */
@@ -800,9 +841,10 @@ export class Game {
     }
     for (const fx of d.fx || []) {
       if (typeof fx.physics === 'string') this.physicsFx.push(fx);
+      else if (isLocaleEffect(fx)) this.localeFx.push(fx);
       // Picks from update are answered in the next input (as on the desktop,
       // not from init).
-      else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
+      else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
@@ -812,7 +854,9 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx && !this.quiet && !this.muted) this.audio.sound(fx);
+    // Catching up plays no one-shots from the past; voices still follow.
+    if ('sound' in fx && !(this.quiet && isOneShot(fx)) && !this.muted) this.audio.sound(fx);
+    if ('sound-stop' in fx) this.audio.stop(fx);
     if ('music' in fx && !this.muted) this.audio.music(fx);
     if (isVolumeEffect(fx)) this.audio.volume(fx);
     if ('tick-rate' in fx) {
@@ -1102,6 +1146,9 @@ export class Game {
       for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
         files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }
+    }
+    for (const [name, d] of Object.entries(this.scenes.lang ?? {})) {
+      files[`lang/${name}.yaml`] = this.sceneTexts?.lang?.[name] ?? toYaml(d);
     }
     if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
     else if (Object.keys(this.scenes.input ?? {}).length) files['input.yaml'] = toYaml(this.scenes.input);
@@ -1821,6 +1868,28 @@ export class Game {
     if (r.error) this.error = `font metrics: ${r.error}`;
   }
 
+  /** Hand lang/*.yaml, the wanted languages and config's default-locale to
+   *  the prelude as engine-lang, as src/game.rs apply_lang does. */
+  async applyLang() {
+    const files = this.scenes.lang ?? {};
+    if (!Object.keys(files).length && !this.langSet) return;
+    this.langSet = true;
+    const want = [...(this.localeChoice ? [this.localeChoice] : []), ...playerLocales()];
+    const arg = JSON.stringify({ files, want, fallback: this.config['default-locale'] ?? null });
+    const r = await this.ys.eval(`!ys-0\nengine-lang-in =:: ${arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n`);
+    if (r.error) this.error = `lang: ${r.error}`;
+  }
+
+  /** Carry out the locale effects the last step returned: the last wins. */
+  async applyLocaleFx() {
+    if (!this.localeFx.length) return;
+    const code = this.localeFx.at(-1).locale || null;
+    this.localeFx = [];
+    if (code === this.localeChoice) return;
+    this.localeChoice = code;
+    await this.applyLang();
+  }
+
   /** Game time in seconds for shaders, from the tick count as in src/game.rs. */
   time() {
     const rate = this.config['tick-rate'];
@@ -1941,7 +2010,8 @@ export class Game {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       fill ? ctx.fill() : ctx.stroke();
-    } else if (cmd.line) {
+    } else if (Array.isArray(cmd.line)) {
+      // (A number is the outline width of a `poly`, below.)
       const [x1, y1, x2, y2] = cmd.line;
       ctx.lineWidth = cmd.width ?? 2;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -1950,6 +2020,8 @@ export class Game {
       cmd.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
       fill ? ctx.fill() : ctx.stroke();
+    } else if (cmd.polyline) {
+      this.polyline(cmd);
     } else if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
       if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align);
@@ -1976,7 +2048,7 @@ export class Game {
         if (cmd.rot) ctx.rotate(cmd.rot);
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
-        ctx.imageSmoothingEnabled = false;
+        this.smoothing(cmd);
         const layout = spriteLayout(cmd, region);
         if (!layout) ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
         else {
@@ -1988,10 +2060,58 @@ export class Game {
     }
   }
 
+  // A sprite or tilemap's `filter:` (nearest or linear), else the game's
+  // `config: filter`: linear turns on the browser's image smoothing (at high
+  // quality, which also averages when an image is drawn much smaller).
+  smoothing(cmd) {
+    const smooth = (cmd.filter ?? this.config.filter) === 'linear';
+    this.ctx.imageSmoothingEnabled = smooth;
+    if (smooth) this.ctx.imageSmoothingQuality = 'high';
+  }
+
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
   // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
   // nil / negative / "" for none. [col row flip] and {region, flip} mirror
   // the cell: bit 1 in X, bit 2 in Y.
+  /** A `polyline` in Canvas 2D: one color is the browser's own stroke (with
+   *  the same joints, caps and miter limit); a color per point fills the
+   *  pieces src/draw.rs draws, each segment with a gradient along it (their
+   *  edges can show faint seams). */
+  polyline(cmd) {
+    const { ctx } = this;
+    const t = ctx.getTransform();
+    const line = polylineOf(cmd, Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)));
+    if (!line.pieces.length) return;
+    if (!line.colors) {
+      ctx.lineWidth = Math.abs(line.width);
+      ctx.lineJoin = line.joint;
+      ctx.lineCap = line.cap;
+      ctx.miterLimit = MITER_LIMIT;
+      ctx.beginPath();
+      line.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (line.closed) ctx.closePath();
+      ctx.stroke();
+      return;
+    }
+    const colors = line.colors.map((c) => cssColor(c));
+    for (const piece of line.pieces) {
+      const a = piece[0][1];
+      const b = piece.find(([, i]) => i !== a)?.[1];
+      if (b == null) ctx.fillStyle = colors[a];
+      else {
+        const [p, q] = [line.pts[a], line.pts[b]];
+        const g = ctx.createLinearGradient(p[0], p[1], q[0], q[1]);
+        g.addColorStop(0, colors[a]);
+        g.addColorStop(1, colors[b]);
+        ctx.fillStyle = g;
+      }
+      ctx.beginPath();
+      piece.forEach(([[x, y]], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   tilemap(cmd) {
     const { ctx } = this;
     const img = this.sprite(cmd.sheet);
@@ -2005,7 +2125,7 @@ export class Game {
     const named = (c) => (typeof c === 'string' && c) || (c && typeof c === 'object' && !Array.isArray(c) && c.region);
     const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
     const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
-    ctx.imageSmoothingEnabled = false;
+    this.smoothing(cmd);
     cmd.tilemap.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {
@@ -2160,7 +2280,7 @@ export class Game {
       const slot = id == null ? -1 : out.push(null) - 1;   // a group comes below its children
       let pts = [];
       try { pts = this.cmdPoints(cmd, m, top, clip); } catch { pts = []; }
-      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip) };
+      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip), tris: pickTris(cmd, m) };
       return pts;
     };
     for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0], null);
@@ -2243,7 +2363,7 @@ export class Game {
       const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
       return (fill ? pts : outline(pts, lw)).map(ap);
     }
-    if (cmd.line) {
+    if (Array.isArray(cmd.line)) {
       const [x1, y1, x2, y2] = cmd.line;
       return quad([x1, y1], [x2, y2], cmd.width ?? 2).map(ap);
     }
@@ -2251,6 +2371,10 @@ export class Game {
       const pts = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
       if (pts.length < 2) return [];
       return (fill && pts.length >= 3 ? pts : outline(pts, lw)).map(ap);
+    }
+    if (cmd.polyline) {
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      return polylineOf(cmd, k).pieces.flat().map(([p]) => ap(p));
     }
     if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
@@ -2383,6 +2507,210 @@ export function hullContains(hull, [px, py]) {
   });
 }
 
+/** Triangles (index triples into pts) that fill a polygon, as triangulate in
+ *  src/draw.rs: the fan from the first point when every corner turns the
+ *  same way, else ear clipping. */
+export function triangulate(pts) {
+  const n = pts.length;
+  if (n < 3) return [];
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+  let pos = false, neg = false;
+  for (let i = 0; i < n; i++) {
+    const c = cross(pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+    pos ||= c > 0;
+    neg ||= c < 0;
+  }
+  if (!(pos && neg)) return [...Array(n - 2)].map((_, i) => [0, i + 1, i + 2]);
+  let idx = [...Array(n).keys()].filter((i) => !same(pts[i], pts[(i + n - 1) % n]));
+  let area = 0;
+  idx.forEach((a, i) => {
+    const [p, q] = [pts[a], pts[idx[(i + 1) % idx.length]]];
+    area += p[0] * q[1] - q[0] * p[1];
+  });
+  if (area < 0) idx.reverse();
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  const out = [];
+  let i = 0, misses = 0;
+  while (idx.length > 3) {
+    const m = idx.length;
+    const [a, b, c] = [idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]];
+    const [pa, pb, pc] = [pts[a], pts[b], pts[c]];
+    const ear = cross(pa, pb, pc) > 0 && !idx.some((j) => {
+      const p = pts[j];
+      return !same(p, pa) && !same(p, pb) && !same(p, pc) && inside(p, pa, pb, pc);
+    });
+    if (ear || misses >= m) {
+      out.push([a, b, c]);
+      idx.splice(i, 1);
+      if (i >= idx.length) i = 0;
+      misses = 0;
+    } else {
+      i = (i + 1) % m;
+      misses++;
+    }
+  }
+  if (idx.length === 3) out.push([idx[0], idx[1], idx[2]]);
+  return out;
+}
+
+/** A miter longer than this many half widths is cut to a bevel (MITER_LIMIT in src/draw.rs). */
+export const MITER_LIMIT = 4;
+
+/** The pieces of a thick polyline, as polyline_pieces in src/draw.rs: convex
+ *  polygons (fans from their first corner) of [[x, y], point index] corners. */
+export function polylinePieces(pts, width, joint, cap, closed, k) {
+  const keep = [];
+  pts.forEach((p, i) => {
+    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
+    const last = keep.length ? pts[keep[keep.length - 1]] : null;
+    if (!last || last[0] !== p[0] || last[1] !== p[1]) keep.push(i);
+  });
+  if (closed && keep.length > 1) {
+    const [f, l] = [pts[keep[0]], pts[keep[keep.length - 1]]];
+    if (f[0] === l[0] && f[1] === l[1]) keep.pop();
+  }
+  const n = keep.length;
+  const hw = Math.abs(width) / 2;
+  if (n < 2 || !(hw > 0)) return [];
+  closed = closed && n >= 3;
+  const at = (i) => pts[keep[i % n]];
+  const add = (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s];
+  const seg = (s) => {
+    const [a, b] = [at(s), at(s + 1)];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.hypot(dx, dy);
+    return [[dx / len, dy / len], len];
+  };
+  const normal = (d) => [-d[1] * hw, d[0] * hw];
+  const full = Math.min(64, Math.max(12, Math.trunc(hw * k * 0.8)));
+  const fan = (c, v0, sweep) => {
+    const m = Math.max(1, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)));
+    return [...Array(m + 1)].map((_, j) => {
+      const [s, co] = [Math.sin(sweep * j / m), Math.cos(sweep * j / m)];
+      return [c[0] + v0[0] * co - v0[1] * s, c[1] + v0[0] * s + v0[1] * co];
+    });
+  };
+  const ends = [], starts = [], extra = [];
+  for (let v = 0; v < n; v++) {
+    const c = at(v);
+    const tag = (q) => q.map((p) => [p, keep[v]]);
+    if (closed || (v > 0 && v < n - 1)) {
+      const [d0, l0] = seg((v + n - 1) % n);
+      const [d1, l1] = seg(v);
+      const [n0, n1] = [normal(d0), normal(d1)];
+      const cr = d0[0] * d1[1] - d0[1] * d1[0];
+      const dt = d0[0] * d1[0] + d0[1] * d1[1];
+      if (Math.abs(cr) < 1e-6 && dt > 0) {
+        ends[v] = [add(c, n0, 1), add(c, n0, -1)];
+        starts[v] = [add(c, n1, 1), add(c, n1, -1)];
+        continue;
+      }
+      const s = Math.abs(cr) < 1e-6 || cr < 0 ? 1 : -1;
+      const [o0, o1] = [add(c, n0, s), add(c, n1, s)];
+      const along = 1 + dt > 1e-6 ? hw * Math.abs(cr) / (1 + dt) : Infinity;
+      const [ux, uy] = [n0[0] + n1[0], n0[1] + n1[1]];
+      const ul = Math.hypot(ux, uy);
+      const u = [ux / ul, uy / ul];
+      const dist = 1 + dt > 1e-6 ? hw / Math.sqrt((1 + dt) / 2) : Infinity;
+      const inner = along <= Math.min(l0, l1) / 2 ? add(c, u, -s * dist) : null;
+      const hub = inner ?? c;
+      const [a0, a1] = [inner ?? add(c, n0, -s), inner ?? add(c, n1, -s)];
+      if (s > 0) [ends[v], starts[v]] = [[o0, a0], [o1, a1]];
+      else [ends[v], starts[v]] = [[a0, o0], [a1, o1]];
+      let piece;
+      if (joint === 'miter' && dist <= MITER_LIMIT * hw) piece = [hub, o0, add(c, u, s * dist), o1];
+      else if (joint === 'round') {
+        const [v0, v1] = [[o0[0] - c[0], o0[1] - c[1]], [o1[0] - c[0], o1[1] - c[1]]];
+        const sweep = Math.abs(cr) < 1e-6 ? -Math.PI * s
+          : Math.atan2(v0[0] * v1[1] - v0[1] * v1[0], v0[0] * v1[0] + v0[1] * v1[1]);
+        piece = [hub, ...fan(c, v0, sweep)];
+      } else piece = [hub, o0, o1];
+      extra.push(tag(piece));
+    } else {
+      const first = v === 0;
+      const [d] = seg(first ? 0 : n - 2);
+      const nn = normal(d);
+      const e = first ? [-d[0] * hw, -d[1] * hw] : [d[0] * hw, d[1] * hw];
+      const base = cap === 'square' ? add(c, e, 1) : c;
+      const side = [add(base, nn, 1), add(base, nn, -1)];
+      [ends[v], starts[v]] = [side, side];
+      if (cap === 'round') extra.push(tag([c, ...fan(c, nn, first ? Math.PI : -Math.PI)]));
+    }
+  }
+  const out = [];
+  for (let s = 0; s < (closed ? n : n - 1); s++) {
+    const [a, b] = [s, (s + 1) % n];
+    out.push([[starts[a][0], keep[a]], [ends[b][0], keep[b]], [ends[b][1], keep[b]], [starts[a][1], keep[a]]]);
+  }
+  return out.concat(extra);
+}
+
+/** Is p inside (or on the edge of) a triangle, either way round (tri_contains in src/draw.rs)? */
+export function triContains([a, b, c], [px, py]) {
+  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (area === 0) return false;
+  const s = Math.sign(area);
+  return [[a, b], [b, c], [c, a]].every(([o, q]) => ((q[0] - o[0]) * (py - o[1]) - (q[1] - o[1]) * (px - o[0])) * s >= -1e-3);
+}
+
+/** A `polyline` command checked as src/draw.rs checks it, with its pieces
+ *  (polylinePieces; k is how much a transform scales it up). */
+export function polylineOf(cmd, k = 1) {
+  if (!Array.isArray(cmd.polyline)) throw new Error('polyline needs [[x y] ...]');
+  const pts = cmd.polyline.map((q) => {
+    if (!Array.isArray(q) || q.length !== 2 || !q.every((v) => typeof v === 'number')) {
+      throw new Error(`polyline: ${JSON.stringify(q)} is not [x y]`);
+    }
+    return q;
+  });
+  let colors = null;
+  if (cmd.colors != null) {
+    if (!Array.isArray(cmd.colors)) throw new Error('polyline: colors needs a list');
+    if (cmd.colors.length !== pts.length) throw new Error(`polyline: ${pts.length} points but ${cmd.colors.length} colors`);
+    colors = cmd.colors;
+  }
+  const joint = cmd.joint ?? 'miter';
+  if (!['miter', 'round', 'bevel'].includes(joint)) throw new Error(`polyline joint is miter, round or bevel, not ${JSON.stringify(joint)}`);
+  const cap = cmd.cap ?? 'butt';
+  if (!['butt', 'square', 'round'].includes(cap)) throw new Error(`polyline cap is butt, square or round, not ${JSON.stringify(cap)}`);
+  const closed = cmd.closed === true;
+  const width = typeof cmd.width === 'number' ? cmd.width : 2;
+  return { pts, colors, joint, cap, closed, width, pieces: polylinePieces(pts, width, joint, cap, closed, k) };
+}
+
+/** The triangles a `poly` or `polyline` covers after the transform m, for
+ *  picking (pick_tris in src/draw.rs); [] for any other command. */
+export function pickTris(cmd, m) {
+  const keys = ['group', 'viewport', 'camera3d', 'light3d', 'mesh', 'post', 'rect', 'circle', 'rects', 'circles', 'line', 'poly', 'polyline'];
+  const first = keys.find((k) => cmd[k] !== undefined && (k !== 'line' || Array.isArray(cmd.line)));
+  if (first !== 'poly' && first !== 'polyline') return [];
+  const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const fans = (pieces) => pieces.flatMap((q) => q.slice(1, -1).map((_, i) => [q[0], q[i + 1], q[i + 2]]));
+  if (first === 'polyline') {
+    try {
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+      return fans(polylineOf(cmd, k).pieces.map((q) => q.map(([p]) => ap(p))));
+    } catch { return []; }
+  }
+  if (!Array.isArray(cmd.poly)) return [];
+  const local = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
+  if (local.length < 2) return [];
+  const pts = local.map(ap);
+  const inside = triangulate(pts).map((t) => t.map((i) => pts[i]));
+  if ((cmd.fill ?? true) && pts.length >= 3) return inside;
+  // An outline: its edges (as wide as `line`), and the inside too.
+  const w = cmd.line ?? 2;
+  const edges = local.map((a, i) => {
+    const b = local[(i + 1) % local.length];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.max(Math.hypot(dx, dy), 1e-6);
+    const [nx, ny] = [-dy / len * w / 2, dx / len * w / 2];
+    return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]].map(ap);
+  });
+  return fans(edges).concat(inside);
+}
+
 /** {tag: [id ...]} for pick effects, topmost first, each id once. */
 export function answerPicks(shapes, picks) {
   const out = {};
@@ -2393,7 +2721,8 @@ export function answerPicks(shapes, picks) {
     if (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number')) {
       for (let i = shapes.length - 1; i >= 0; i--) {
         const s = shapes[i];
-        if (!ids.includes(s.id) && hullContains(s.hull, p)) ids.push(s.id);
+        if (!ids.includes(s.id) && hullContains(s.hull, p)
+          && (!s.tris?.length || s.tris.some((t) => triContains(t, p)))) ids.push(s.id);
       }
     }
     out[tag] = ids;

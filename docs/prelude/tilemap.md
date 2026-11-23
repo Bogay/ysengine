@@ -192,7 +192,7 @@ points =: map(\(get(get(ROADS _) "at")) route)
 ### Following a path
 
 - `path-follow(pos path speed dt)`: move `pos` (`[x y]`) along `path` (a list
-  of `[x y]` points) at `speed` per second for `dt` seconds. Points it
+  of `[x y]` points, or a baked [curve](curve.md)) at `speed` per second for `dt` seconds. Points it
   reaches are dropped and leftover movement carries on to the next one.
   Returns `[pos path]`; the path is empty once the last point is reached.
 
@@ -239,7 +239,7 @@ numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 ## Drawing
 
 - `tilemap-view(grid opts)`: a `tilemap` draw command for the grid. `opts` holds
-  the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`) plus
+  the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`, `filter`) plus
   `"tiles"`, a map from tile values to sheet indices or region names. Tiles not
   in that map are not drawn. Without `"tiles"`, the grid's values are used as
   they are.
