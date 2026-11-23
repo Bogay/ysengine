@@ -409,11 +409,19 @@ async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -
         }
     };
     let id = conn.stable_id();
+    let mut rate = crate::relay::Rate::default();
     loop {
         let datagram = match conn.receive_datagram().await {
             Ok(d) => d,
             Err(_) => break,
         };
+        // The same flood limit as the WebSocket's (datagrams are small).
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        if !rate.allow(now, datagram.len()) {
+            eprintln!("[relay] WebTransport: room {room}: player {} sent too many datagrams", me + 1);
+            conn.close(1u32.into(), b"too many datagrams");
+            break;
+        }
         let Some(msg) = std::str::from_utf8(&datagram).ok().and_then(|t| decode(t).ok()) else { continue };
         if msg.get("type").and_then(Value::as_str) != Some("inputs") {
             continue;
