@@ -199,7 +199,8 @@ building, no window, no GPU, no sound, and the browser.
 
 ## Sample games
 
-- **`games/delve`**: a turn-based dungeon crawl with sound effects and looping music. Levels are written as YAML text blocks.
+- **`games/delve`**: a turn-based dungeon crawl with sound effects and looping music
+  (M turns the music off, V lowers the volume; both are saved). Levels are written as YAML text blocks.
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `games/delve/demo.jsonl` is a recorded playthrough:
   `gay-engine replay games/delve games/delve/demo.jsonl`.
@@ -461,6 +462,7 @@ show its own "leave site?" prompt instead.
 |---|---|
 | `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
 | `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it |
+| `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](docs/prelude/sound.md#volume-settings) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
