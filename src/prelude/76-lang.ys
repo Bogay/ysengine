@@ -1,0 +1,133 @@
+# ---- lang: translate text with string tables (see docs/prelude/lang.md) ----
+
+# The game's string tables and the language in use. The engine sets this
+# from lang/<locale>.yaml after main.ys loads, when a file in lang/ changes
+# and on a locale effect; don't set it yourself.
+#   {"tables" {"en" {"menu.start" "Start" ...} ...} "locale" "en"
+#    "fallback" "en" "want" ["en-US"]}
+# tr reads it, not the state: the language is the player's, like the
+# volume, so two players online can see different languages.
+engine-lang =: hash-map("tables" {} "locale" nil "fallback" nil "want" [])
+
+# The text for key in the language in use, else in the game's own language
+# (config's default-locale), else the key itself, so a missing string shows.
+# Keys are a file's keys joined with dots: `menu: {start: Start}` is
+# "menu.start". Arguments, as pairs or one map, fill `{name}` placeholders;
+# "n" also picks a plural form when the entry is a map of forms:
+#   tr("menu.start")                       "Start"
+#   tr("hud.score" "n" 3)                  "3 coins" from {one: "{n} coin", other: "{n} coins"}
+#   tr("greet" {"name" "Ana"})             "Hello, Ana!" from "Hello, {name}!"
+defn tr(key & args):
+  a =: if(map?(first(args)) first(args) apply(hash-map args))
+  e =: lang-impl-entry(str(key))
+  if nil?(e):
+    then: str(key)
+    else: lang-impl-fill(lang-impl-form(e get(a "n")) a)
+
+# Does the language in use (or the game's own) have key?
+defn tr?(key):
+  some?: lang-impl-entry(str(key))
+
+# The language in use: a code from lang/ such as "en" or "zh-TW", or nil
+# when the game has no lang/ folder.
+defn locale():
+  get: engine-lang "locale"
+
+# The languages the game has, sorted: the names of the files in lang/.
+defn locales():
+  vec: sort(keys(get(engine-lang "tables" {})))
+
+# A language's own name for a picker: its "lang.name" string (write
+# `lang: {name: 日本語}` in lang/ja.yaml), else the code.
+defn locale-name(code):
+  get get(get(engine-lang "tables" {}) code {}) "lang.name": code
+
+# The effect that switches the language, for a settings menu. The engine
+# picks the closest file to code (as for the player's system language), and
+# nil goes back to the system language. It is the player's setting: save it
+# like the volume and set it again from init (docs/prelude/lang.md).
+defn set-locale(code):
+  =>: hash-map("locale" code)
+
+# The keys each language lacks that the game's own language has, for a
+# translator's to-do list: {"ja" ["menu.quit"] ...}, only languages that
+# lack some.
+defn lang-missing():
+  tables =: get(engine-lang "tables" {})
+  base =: get(tables get(engine-lang "fallback") {})
+  reduce _ {} locales():
+    fn(acc code):
+      t =: get(tables code)
+      gone =: vec(sort(remove(\(contains?(t _)) keys(base))))
+      if empty?(gone): acc assoc(acc code gone)
+
+#---------------------------------------------------------------- internals
+
+# A {name} placeholder.
+lang-impl-hole =: re-pattern("\\{([^{}]+)\\}")
+
+lang-impl-forms =: set(["zero" "one" "two" "few" "many" "other"])
+
+# The entry for key in the language in use, else in the fallback, else nil.
+defn lang-impl-entry(key):
+  tables =: get(engine-lang "tables" {})
+  e =: get(get(tables get(engine-lang "locale") {}) key)
+  if nil?(e): get(get(tables get(engine-lang "fallback") {}) key) e
+
+# A map of plural forms: "other" plus only form names or whole numbers.
+defn lang-impl-plural?(v):
+  and map?(v) contains?(v "other"):
+    every?: \(contains?(lang-impl-forms _) || some?(re-matches(/[0-9]+/ str(_)))) keys(v)
+
+# The form of e for n: the exact number ("0", "12"), then zero/one/two for
+# 0/1/2, then other. A plain string is its own form.
+defn lang-impl-form(e n):
+  num =: number?(n)
+  =>: if(lang-impl-plural?(e) or(and(num get(e str(n))) and(num zero?(n) get(e "zero")) and(num (n == 1) get(e "one")) and(num (n == 2) get(e "two")) get(e "other")) str(e))
+
+# s with each {name} that a has replaced by its value; others stay.
+defn lang-impl-fill(s a):
+  if empty?(a):
+    then: str(s)
+    else:
+      reduce _ str(s) distinct(re-seq(lang-impl-hole str(s))):
+        fn(acc m):
+          =>: if(contains?(a m.1) clojure::string/replace(acc m.0 str(get(a m.1))) acc)
+
+# A file's map flattened to dotted keys; plural maps stay whole, and other
+# leaves become strings.
+defn lang-impl-flat(prefix v acc):
+  cond:
+    (map?(v) && not(lang-impl-plural?(v))):
+      reduce _ acc keys(v):
+        fn(acc2 k): lang-impl-flat(if(empty?(prefix) str(k) str(prefix "." k)) get(v k) acc2)
+    lang-impl-plural?(v): assoc(acc prefix v)
+    nil?(v): acc
+    else: assoc(acc prefix str(v))
+
+# The code in have closest to one wanted code: the same code (any case),
+# then the bare language ("pt" for "pt-BR"), then any of that language.
+defn lang-impl-match(have want):
+  w =: clojure::string/lower-case(clojure::string/replace(str(want) "_" "-"))
+  base =: first(split(w "-"))
+  same =: \(clojure::string/lower-case(_) == w)
+  bare =: \(clojure::string/lower-case(_) == base)
+  kin =: \(first(split(clojure::string/lower-case(_) "-")) == base)
+  =>: or(first(filter(same have)) first(filter(bare have)) first(filter(kin have)))
+
+# The language to use: the first wanted code that matches, else the
+# fallback, else "en", else the first file.
+defn lang-impl-pick(have want fallback):
+  wanted =: first(keep(\(lang-impl-match(have _)) want))
+  =>: or(wanted and(some?(fallback) lang-impl-match(have fallback)) lang-impl-match(have "en") first(have))
+
+# What the engine sets engine-lang to, from {"files" {code data} "want"
+# [code ...] "fallback" code-or-nil}.
+defn lang-impl-load(in):
+  files =: get(in "files" {})
+  tables =: zipmap(keys(files) map(\(lang-impl-flat("" _ {})) vals(files)))
+  have =: vec(sort(keys(tables)))
+  want =: vec(remove(empty? map(str remove(nil? get(in "want" [])))))
+  fb =: get(in "fallback")
+  fallback =: lang-impl-pick(have [] fb)
+  =>: hash-map("tables" tables "want" want "fallback" fallback "locale" lang-impl-pick(have want fb))
