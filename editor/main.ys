@@ -77,7 +77,7 @@ defn init(env):
   # plain game, so it has no folder and no game of its own; it shows its
   # panels as a preview.
   if get(env "edit"):
-    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() host-open(GAME ".") ed-watch() ed-input-read("input-file"))
+    then: fx(s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() host-open(GAME ".") ed-watch() ed-input-read("input-file"))
     else: merge(s {"msg" "preview - no folder or game here (not under gay-engine edit)" "preview" true})
 
 defn ed-screen(s in):
@@ -333,7 +333,9 @@ defn update(s in):
   t0 =: ed-tl-answers(e.0 in)
   # Tilesets (50-terrain.ys).
   t1 =: ed-ts-answers(t0.0 in)
-  t =: vector(t1.0 vec(concat(t0.1 t1.1)))
+  # String tables (53-assets-text.ys).
+  t2 =: ed-lang-answers(t1.0 in)
+  t =: vector(t2.0 vec(concat(t0.1 t1.1 t2.1)))
   # input.yaml read, changed on disk or saved (56-input.ys).
   in0 =: ed-input-doc(s)
   pf0 =: get(s "prefabs" {})
