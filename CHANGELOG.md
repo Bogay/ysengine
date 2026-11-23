@@ -14,11 +14,22 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   durations and loop with the game showing the change, Save and Revert, and drag a clip
   into the view for an entity that plays it. **Clip** makes one from the regions picked in
   Files. Agents get `{cmd: frame-clip, clip, t, set, save}`.
+- **Volume settings:** the `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` effect sets
+  the player's levels (0 to 1, each 1 at start; a level left out keeps its value). They
+  scale every later sound and change the music at once, on the desktop and in the browser,
+  so an options menu no longer has to multiply every `play-sound`. The prelude's
+  `set-volume` builds it from key-value pairs or a saved settings map, and `init` may
+  return it (the desktop now honours `volume` from init, as the browser did). Delve has
+  M (music on/off) and V (volume) keys, saved in its `settings` slot.
+
 - **No more stuck keys after focus loss:** when the window (desktop) or the game's canvas
   (browser: another element, window or tab) loses focus, every held key and mouse button
   is released and touches end, so games see them in `released` instead of keeping them
   held until pressed again (Alt+Tab while walking or dragging). In the browser a mouse
   button let go outside the canvas is released too.
+- **Crash logs move out of the bundle too:** a desktop bundle writes `crash.log` next to
+  its saves in the player's data folder (`~/.local/share/<game>/crash.log` on Linux)
+  instead of next to its binary, so a read-only install still gets a log.
 - **Desktop bundles save to the player's data folder** (`$XDG_DATA_HOME/<game>/saves/`, else
   `~/.local/share/<game>/saves/` on Linux; `~/Library/Application Support` on macOS,
   `%APPDATA%` on Windows) instead of `game/saves/` inside the bundle, and print the path

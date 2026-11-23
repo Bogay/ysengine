@@ -29,8 +29,33 @@ fn do_body(body: &[Value]) -> Value {
     l(v)
 }
 
+/// The fewest arguments each macro takes: fewer is an error, never an
+/// index panic (the editor and REPL expand half-typed code).
+fn min_args(h: &str) -> usize {
+    match h {
+        "defn" | "defn-" | "let" | "loop" | "when" | "when-not" | "condf" | "case" | "when-let"
+        | "when-some" | "->" | "->>" | "doseq" | "dotimes" | "letfn" => 1,
+        "if-not" | "condp" | "if-let" | "if-some" | "for" => 2,
+        _ => 0,
+    }
+}
+
+/// A binding vector's items, checked to come in pairs (`exactly`: that many).
+fn bindings(v: &Value, h: &str, exactly: Option<usize>) -> CR<Vec<Value>> {
+    let bs = items(v).ok_or_else(|| format!("{h} needs a vector of bindings"))?;
+    match exactly {
+        Some(n) if bs.len() != n => Err(format!("{h} needs exactly {} binding forms", n / 2)),
+        _ if bs.len() % 2 == 1 => Err(format!("{h} needs an even number of forms in its bindings")),
+        _ => Ok(bs),
+    }
+}
+
 pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
     let a = &f[1..];
+    let need = min_args(h);
+    if a.len() < need {
+        return Err(format!("wrong number of args ({}) passed to {h}", a.len()));
+    }
     Ok(Some(match h {
         "defn" | "defn-" => {
             let name = a[0].clone();
@@ -44,7 +69,7 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
         }
         "fn" => expand_fn(a)?,
         "let" => {
-            let bs = items(&a[0]).ok_or("let needs a vector")?;
+            let bs = bindings(&a[0], "let", None)?;
             let mut flat = Vec::new();
             for p in bs.chunks(2) {
                 destructure(&p[0], &p[1], &mut flat)?;
@@ -54,7 +79,7 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
             l(v)
         }
         "loop" => {
-            let bs = items(&a[0]).ok_or("loop needs a vector")?;
+            let bs = bindings(&a[0], "loop", None)?;
             if bs.chunks(2).all(|p| matches!(p[0], Value::Sym(_))) {
                 let mut v = vec![s("loop*"), Value::vec(bs)];
                 v.extend_from_slice(&a[1..]);
@@ -221,7 +246,7 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
             }
         },
         "if-let" | "when-let" | "if-some" | "when-some" => {
-            let bs = items(&a[0]).ok_or("if-let needs a vector")?;
+            let bs = bindings(&a[0], h, Some(2))?;
             let g = gensym("iflet");
             let then = if h.starts_with("when") {
                 do_body(&a[1..])
@@ -268,11 +293,11 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
             x
         }
         "for" => {
-            let bs = items(&a[0]).ok_or("for needs a vector")?;
+            let bs = bindings(&a[0], "for", None)?;
             expand_for(&bs, &a[1])?
         }
         "doseq" => {
-            let bs = items(&a[0]).ok_or("doseq needs a vector")?;
+            let bs = bindings(&a[0], "doseq", None)?;
             let body = l(vec![s("do"), do_body(&a[1..]), Value::Nil]);
             l(vec![
                 s("do"),
@@ -281,7 +306,7 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
             ])
         }
         "dotimes" => {
-            let bs = items(&a[0]).ok_or("dotimes needs a vector")?;
+            let bs = bindings(&a[0], "dotimes", Some(2))?;
             let n = gensym("n");
             let mut body = vec![s("do")];
             body.extend_from_slice(&a[1..]);
@@ -318,7 +343,9 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
             let fs = items(&a[0]).ok_or("letfn needs a vector")?;
             let mut bs = Vec::new();
             for f in fs {
-                let parts = items(&f).ok_or("letfn binds (name [params] body)")?;
+                let parts = items(&f)
+                    .filter(|p| !p.is_empty())
+                    .ok_or("letfn binds (name [params] body)")?;
                 let mut fnf = vec![s("fn"), parts[0].clone()];
                 fnf.extend_from_slice(&parts[1..]);
                 bs.push(parts[0].clone());
@@ -351,7 +378,7 @@ fn expand_fn(a: &[Value]) -> CR<Value> {
         out.push(n);
     }
     for ar in arities {
-        let params = items(&ar[0]).ok_or("fn params must be a vector")?;
+        let params = ar.first().and_then(items).ok_or("fn params must be a vector")?;
         let mut plain = Vec::new();
         let mut binds = Vec::new();
         for p in params {
@@ -399,7 +426,9 @@ pub fn destructure(pat: &Value, val: &Value, out: &mut Vec<Value>) -> CR<()> {
             let mut i = 0;
             let mut n = 0i64;
             while i < ps.len() {
-                if is_sym(&ps[i], "&") {
+                if (is_sym(&ps[i], "&") || kw_is(&ps[i], "as")) && i + 1 >= ps.len() {
+                    return Err(format!("{} needs a name after it", crate::value::pr_str(&ps[i])));
+                } else if is_sym(&ps[i], "&") {
                     destructure(
                         &ps[i + 1],
                         &l(vec![s("nthnext"), g.clone(), Value::Int(n)]),
@@ -479,7 +508,10 @@ fn expand_for(bs: &[Value], body: &Value) -> CR<Value> {
     // Group into (pattern, coll, modifiers).
     let mut groups: Vec<ForGroup> = Vec::new();
     let mut i = 0;
-    while i < bs.len() {
+    if bs.is_empty() {
+        return Err("for needs at least one binding".into());
+    }
+    while i + 1 < bs.len() {
         if let Value::Kw(_) = &bs[i] {
             let g = groups.last_mut().ok_or("for starts with a modifier")?;
             g.2.push((bs[i].clone(), bs[i + 1].clone()));
