@@ -224,6 +224,8 @@ pub struct Game {
     pub init_games: Vec<Value>,
     /// init's `volume` effects, put before the first update's effects.
     init_volume: Vec<Value>,
+    /// How many times init has run: a restart stops the game's sound voices.
+    pub starts: u64,
     /// The folder `fs` effects work in (see src/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
@@ -337,6 +339,7 @@ impl Game {
             config_rate: 60,
             init_games: Vec::new(),
             init_volume: Vec::new(),
+            starts: 0,
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
@@ -523,6 +526,7 @@ impl Game {
     /// Call init(env) with a fresh state.
     pub fn start(&mut self) {
         self.tick = 0;
+        self.starts += 1;
         let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;

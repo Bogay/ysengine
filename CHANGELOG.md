@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sound voices, loops and fades:** a `sound` with an `"id"` (or `"loop" true`) is a voice
+  that keeps playing: the same id again changes its volume, pitch and pan live, and
+  `{"sound-stop" "car" "fade" 0.3}` (`stop-sound`) stops it; a restart stops them all.
+  `"fade"` fades a voice in, and on `music` crossfades from the old track
+  (`play-music("boss" 1 1.5)`, `stop-music(2)`). `play-sound(["step1" "step2"])` plays one
+  of several, picked by `fx` with the state's seed so replays match, and
+  `play-sound-at(s name pos)` pans and fades a sound by the scene camera. Desktop and browser.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
