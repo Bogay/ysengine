@@ -111,6 +111,18 @@ try {
   say('starting…');
   await game.load(await src, { keepState: false });
   document.title = game.config.title ?? document.title;
+  // config `icon`: assets/<icon>.png is the page's favicon, as it is the
+  // window icon on the desktop.
+  if (typeof game.config.icon === 'string' && game.config.icon !== '') {
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.append(link);
+    }
+    link.type = 'image/png';
+    link.href = new URL(`assets/${game.config.icon}.png`, gameUrl).href;
+  }
   fit();
   // ?net=ws://host:7878/room plays online (see docs/multiplayer.md);
   // &players=N and &delay=N are for the first player in the room.
