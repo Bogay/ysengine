@@ -25,9 +25,9 @@ Every --every seconds it samples each process's RSS, threads and open files
 into out/soak/samples.csv, and the relay's `stats` line (rooms, seats, input
 log bytes). After a warm-up (the first 10% of the run, at least 2 minutes;
 for the editor 20 minutes, while its time-travel history fills up, or the
-first third of a shorter run) it compares the median of the first and last tenth of the samples. A process
-fails if its RSS grew by more than --budget-mb (and more than --budget-pct
-of where it started), or if it died. For the relay, the input logs are by
+first third of a shorter run) it compares the median of the first and last
+tenth of the samples. A process fails if its RSS grew by more than
+--budget-mb (and more than --budget-pct of where it started), or if it died. For the relay, the input logs are by
 design: their largest size so far is subtracted first (they are capped,
 see relay::Log).
 

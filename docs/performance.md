@@ -367,6 +367,9 @@ Play / Stop restarts the game) and then levels off. With the old 6-minute warm-u
 the soak called that growth a failure, so the editor now gets a 20-minute warm-up
 (the first third of a shorter run). The history still holds a few hundred MB more
 than its 64 MB `HISTORY_BYTES` estimate; that is a size question, not a leak.
+Judged over the remaining 40 minutes, a simulated editor leak of 100 MB/h on top
+of the same ±80 MB swings still fails nearly every time (46 of 50 seeds), and
+one of 60 MB/h about half the time.
 
 The browser on ysc wasm (`web/ysc/pkg`): one headless Chromium per page, driven by
 Playwright for 60 minutes with random keys, clicks and drags. Wasm memory is the
