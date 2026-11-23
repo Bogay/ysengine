@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor Text tab:** the Assets tool lists the languages in `lang/` with how many strings
+  each lacks, shows the missing keys with the default's text, and adds a translation as one
+  line at the end of the file (comments stay). Agents get `{cmd: lang-get}` and
+  `{cmd: lang-add, locale, key, text}`.
 - **Translations:** string tables in `lang/<locale>.yaml` and the
   [lang](docs/prelude/lang.md) prelude module: `tr("menu.start")` gives the text in the
   player's language (from the system or the browser, or `--locale`), falling back to the
