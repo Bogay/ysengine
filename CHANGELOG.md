@@ -9,6 +9,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
+  README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
+  the PATH. It plays the recording headless, as `shot` does, so the frames are exact;
+  `--from`/`--to` pick the span, `--fps` and `--scale` the frame rate and size. No sound yet.
+- **Editor Text tab:** the Assets tool lists the languages in `lang/` with how many strings
+  each lacks, shows the missing keys with the default's text, and adds a translation as one
+  line at the end of the file (comments stay). Agents get `{cmd: lang-get}` and
+  `{cmd: lang-add, locale, key, text}`.
+- **Translations:** string tables in `lang/<locale>.yaml` and the
+  [lang](docs/prelude/lang.md) prelude module: `tr("menu.start")` gives the text in the
+  player's language (from the system or the browser, or `--locale`), falling back to the
+  game's `default-locale`, with `{name}` placeholders and plural forms. `set-locale` switches
+  the language (a setting like the volume), `locales` and `locale-name` make a language menu,
+  and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
+  in bundles and the browser. `games/polyglot` shows it in five languages.
 - **Nine-slice and repeating sprites:** a `sprite` command takes `slice: [l t r b]` to keep
   its corners at their pixel size while the edges and middle stretch (or repeat with
   `slice-mode: tile`), and `repeat: true | x | y` with `offset: [u v]` to tile an image
