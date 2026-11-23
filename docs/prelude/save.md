@@ -38,8 +38,14 @@ defn update(s in):
 | | Saves | Data files |
 |---|---|---|
 | `gay-engine run` | `<game>/saves/<slot>.json` (gitignored under `games/`) | `<game>/data/*.json` |
+| desktop bundle | the player's data folder: `$XDG_DATA_HOME/<name>/saves/` (else `~/.local/share/<name>/saves/`) on Linux, `~/Library/Application Support/<name>/saves/` on macOS, `%APPDATA%\<name>\saves\` on Windows; printed when the game starts | `game/data/*.json` |
 | `replay`, `shot` | the slots in the recording's header, or `shot --saves DIR`; never written | same |
 | browser | `localStorage["gay-engine:<game>:<slot>"]` | `data.json`, which `web/serve.py` and `web/build-artifact.sh` join from `data/*.json` |
+
+`<name>` is the game folder's name when it was bundled (the bundle's `name` file).
+A bundle keeps saves out of its own folder, which may be read-only, shared by
+several players, or replaced by an update. The first time a bundle starts, it
+copies any slots an older bundle left in `game/saves/` (the old files stay).
 
 Slot names may use letters, digits, `-` and `_`. `run --record` stores the
 slots the game started with in the recording, so replays stay deterministic.
