@@ -1,0 +1,257 @@
+# ---- geom: segments, rays and polygons ----
+# 2D geometry for things the collide module's rects and circles don't cover:
+# laser beams and line of sight, polygons, hulls. Points and vectors are
+# [x y] pairs (like the v-* helpers); rects and circles are the collide
+# module's maps ({"x" "y" "w" "h"} and {"x" "y" "r"}); a polygon is a list of
+# points, either winding, without the first point repeated at the end.
+# Everything is plain arithmetic (and det-sin/det-cos), so results have the
+# same bits on the desktop and in the browser.
+
+# ---- vectors
+
+# The dot product of a and b.
+defn v-dot(a b): (a.0 * b.0) + (a.1 * b.1)
+
+# The 2D cross product of a and b (the z of the 3D one): positive when b
+# turns clockwise from a on screen (y grows down), negative when it turns
+# counter-clockwise, 0 when they are parallel.
+defn v-cross(a b): (a.0 * b.1) - (a.1 * b.0)
+
+# The point a fraction t of the way from a to b (t is not clamped).
+defn v-lerp(a b t): vector((a.0 + ((b.0 - a.0) * t)) (a.1 + ((b.1 - a.1) * t)))
+
+# a turned a quarter turn: [x y] becomes [-y x].
+defn v-perp(a): vector((0 - a.1) a.0)
+
+# a turned by angle radians (clockwise on screen, like rot in draw commands).
+defn v-rotate(a angle):
+  c =: det-cos(angle)
+  s =: det-sin(angle)
+  =>: vector(((a.0 * c) - (a.1 * s)) ((a.0 * s) + (a.1 * c)))
+
+# ---- segments
+
+# Where segment a-b crosses segment c-d, as [x y], or nil when they don't
+# cross. Parallel segments (collinear ones too) never cross. Touching at an
+# end counts.
+defn seg-hit(a b c d):
+  r =: v-sub(b a)
+  q =: v-sub(d c)
+  den =: v-cross(r q)
+  when-not zero?(den):
+    ac =: v-sub(c a)
+    t =: v-cross(ac q) / den
+    u =: v-cross(ac r) / den
+    when (t >= 0) && (t <= 1) && (u >= 0) && (u <= 1):
+      v-lerp: a b t
+
+# Do segments a-b and c-d cross? (See seg-hit.)
+defn seg-hit?(a b c d): boolean(seg-hit(a b c d))
+
+# The point of segment a-b nearest to p.
+defn seg-closest(p a b):
+  ab =: v-sub(b a)
+  l2 =: v-dot(ab ab)
+  =>: if(zero?(l2) a v-lerp(a b clamp((v-dot(v-sub(p a) ab) / l2) 0 1)))
+
+# The distance from p to segment a-b.
+defn seg-dist(p a b): v-dist(p seg-closest(p a b))
+
+# Does segment a-b touch circle c? Useful for line of sight and beams.
+defn seg-circle?(a b c):
+  q =: seg-closest(vector(c.x c.y) a b)
+  dx =: q.0 - c.x
+  dy =: q.1 - c.y
+  =>: ((dx * dx) + (dy * dy)) < (c.r * c.r)
+
+# Does segment a-b touch rect r? True when an end is inside or it crosses
+# an edge.
+defn seg-rect?(a b r):
+  pa =: hash-map("x" a.0 "y" a.1)
+  pb =: hash-map("x" b.0 "y" b.1)
+  =>: point-in-rect?(pa r) || point-in-rect?(pb r) || boolean(ray-rect(a v-sub(b a) r 1))
+
+# ---- rays
+# A ray starts at origin and goes along dir. Hits return t, the distance
+# along the ray in units of dir's length (so with a unit dir, t is in
+# pixels; with dir = b - a, t = 1 is b), of the first hit at or after the
+# origin, or nil. The optional max-t ignores hits past it.
+
+# The point at t along the ray.
+defn ray-at(origin dir t): v-add(origin v-scale(dir t))
+
+# Where the ray first meets segment a-b.
+defn ray-seg:
+  (origin dir a b): ray-seg(origin dir a b nil)
+  (origin dir a b max-t):
+    q =: v-sub(b a)
+    den =: v-cross(dir q)
+    when-not zero?(den):
+      ao =: v-sub(a origin)
+      t =: v-cross(ao q) / den
+      u =: v-cross(ao dir) / den
+      when (t >= 0) && (u >= 0) && (u <= 1) && (nil?(max-t) || (t <= max-t)): t
+
+# Where the ray first meets rect r (0 when it starts inside).
+defn ray-rect:
+  (origin dir r): ray-rect(origin dir r nil)
+  (origin dir r max-t):
+    tx =: geom-impl-slab(origin.0 dir.0 r.x (r.x + r.w))
+    ty =: geom-impl-slab(origin.1 dir.1 r.y (r.y + r.h))
+    when tx && ty:
+      lo =: max(tx.0 ty.0 0)
+      hi =: min(tx.1 ty.1)
+      when (lo <= hi) && (nil?(max-t) || (lo <= max-t)): lo
+
+defn geom-impl-slab(o d lo hi):
+  if zero?(d):
+    then: when(((lo <= o) && (o <= hi)) vector(-1000000000000 1000000000000))
+    else:
+      t1 =: (lo - o) / d
+      t2 =: (hi - o) / d
+      =>: vector(min(t1 t2) max(t1 t2))
+
+# Where the ray first meets circle c (0 when it starts inside).
+defn ray-circle:
+  (origin dir c): ray-circle(origin dir c nil)
+  (origin dir c max-t):
+    m =: v-sub(origin vector(c.x c.y))
+    a =: v-dot(dir dir)
+    b =: v-dot(m dir)
+    k =: v-dot(m m) - (c.r * c.r)
+    disc =: (b * b) - (a * k)
+    when (not(zero?(a)) && (disc >= 0)):
+      t =: if((k <= 0) 0 (((0 - b) - clojure::math/sqrt(disc)) / a))
+      when (t >= 0) && (nil?(max-t) || (t <= max-t)): t
+
+# Where the ray first meets an edge of polygon poly.
+defn ray-poly:
+  (origin dir poly): ray-poly(origin dir poly nil)
+  (origin dir poly max-t):
+    ts =: keep(fn([e] ray-seg(origin dir e.0 e.1 max-t)) poly-edges(poly))
+    when seq(ts): apply(min ts)
+
+# ---- polygons
+
+# The polygon's edges, [[a b] ...], the last one closing the loop.
+defn poly-edges(poly):
+  pts =: vec(poly)
+  =>: mapv(fn([a b] vector(a b)) pts concat(rest(pts) take(1 pts)))
+
+# Is point p inside polygon poly (any simple polygon, convex or not)?
+# Points exactly on an edge may land either way.
+defn point-in-poly?(p poly):
+  reduce _ false poly-edges(poly):
+    partial: geom-impl-crossing p
+
+# Even-odd rule: flips inside when edge e crosses the ray going right from p.
+defn geom-impl-crossing(p inside e):
+  a =: e.0
+  b =: e.1
+  crosses =: (a.1 > p.1) != (b.1 > p.1)
+  if crosses && (p.0 < (a.0 + (((b.0 - a.0) * (p.1 - a.1)) / (b.1 - a.1)))):
+    then: not(inside)
+    else: inside
+
+# Twice the signed area, positive when the points turn clockwise on screen.
+defn geom-impl-area2(poly):
+  sum: map(fn([e] v-cross(e.0 e.1)) poly-edges(poly))
+
+# The polygon's area (always positive).
+defn poly-area(poly): abs(geom-impl-area2(poly)) / 2
+
+# Do the points go clockwise on screen (y grows down)?
+defn poly-clockwise?(poly): geom-impl-area2(poly) > 0
+
+# The centre of mass of the polygon's area (the average of its points when
+# the area is 0).
+defn poly-centroid(poly):
+  a2 =: geom-impl-area2(poly)
+  if zero?(a2):
+    then: v-scale(reduce(v-add vector(0 0) poly) (1 / count(poly)))
+    else:
+      s =:
+        reduce _ vector(0 0) poly-edges(poly):
+          fn(acc e):
+            w =: v-cross(e.0 e.1)
+            =>: vector((acc.0 + ((e.0.0 + e.1.0) * w)) (acc.1 + ((e.0.1 + e.1.1) * w)))
+      =>: v-scale(s (1 / (3 * a2)))
+
+# The smallest rect ({"x" "y" "w" "h"}) around the points.
+defn poly-bounds(poly):
+  xs =: map(first poly)
+  ys =: map(second poly)
+  x =: apply(min xs)
+  y =: apply(min ys)
+  =>: hash-map("x" x "y" y "w" (apply(max xs) - x) "h" (apply(max ys) - y))
+
+# Is the polygon convex? (Straight runs of three points in a line are fine.)
+defn poly-convex?(poly):
+  pts =: vec(poly)
+  n =: count(pts)
+  turns =:
+    for i range(n):
+      a =: get(pts i)
+      b =: get(pts mod((i + 1) n))
+      c =: get(pts mod((i + 2) n))
+      =>: sign(v-cross(v-sub(b a) v-sub(c b)))
+  signs =: set(remove(zero? turns))
+  =>: count(signs) <= 1
+
+# The polygon moved to pos, after turning it by rot radians and scaling it
+# by scale (a number or [sx sy]) around its own [0 0].
+defn poly-transform(poly pos rot=0 scale=1):
+  sv =: if(number?(scale) vector(scale scale) scale)
+  =>: mapv(fn([p] v-add(pos v-rotate(vector((p.0 * sv.0) (p.1 * sv.1)) rot))) poly)
+
+# The convex hull of the points, clockwise on screen, starting from the
+# leftmost (then topmost) point. Points in a straight line on the hull are
+# left out.
+defn convex-hull(points):
+  pts =: vec(sort(distinct(map(vec points))))
+  if (count(pts) < 3):
+    then: pts
+    else:
+      lower =: geom-impl-chain(pts)
+      upper =: geom-impl-chain(reverse(pts))
+      =>: vec(concat(butlast(lower) butlast(upper)))
+
+defn geom-impl-chain(pts):
+  =>: (reduce (fn [h p]
+                (loop [h h]
+                  (if (and (>= (count h) 2)
+                           (<= (v-cross (v-sub (peek h) (peek (pop h))) (v-sub p (peek h))) 0))
+                    (recur (pop h))
+                    (conj h p))))
+              [] pts)
+
+# Do two convex polygons overlap? (Separating axis test; touching edges
+# don't count.) For concave ones, test their convex parts or hulls.
+defn polys-hit?(a b):
+  axes =: map(fn([e] v-perp(v-sub(e.1 e.0))) concat(poly-edges(a) poly-edges(b)))
+  =>: not(some(partial(geom-impl-separates? a b) axes))
+
+defn geom-impl-separates?(a b axis):
+  pa =: map(partial(v-dot axis) a)
+  pb =: map(partial(v-dot axis) b)
+  =>: (apply(max pa) <= apply(min pb)) || (apply(max pb) <= apply(min pa))
+
+# How far to move convex polygon a so it no longer overlaps convex polygon
+# b, along the shortest way out: [dx dy], or nil when they don't overlap.
+defn polys-push(a b):
+  edges =: concat(poly-edges(a) poly-edges(b))
+  axes =: remove(\(zero?(_.0) && zero?(_.1)) map(\(v-norm(v-perp(v-sub(_.1 _.0)))) edges))
+  moves =: map(partial(geom-impl-push-on a b) axes)
+  when every?(some? moves):
+    best =: first(sort-by(\(abs(_.0)) moves))
+    =>: v-scale(best.1 best.0)
+
+# The shortest move of a along unit axis that ends the overlap on that axis:
+# [distance axis], or nil when the shadows don't overlap there.
+defn geom-impl-push-on(a b axis):
+  pa =: map(partial(v-dot axis) a)
+  pb =: map(partial(v-dot axis) b)
+  lo =: apply(max pb) - apply(min pa)
+  hi =: apply(min pb) - apply(max pa)
+  when (lo > 0) && (hi < 0):
+    vector: if((lo < (0 - hi)) lo hi) axis

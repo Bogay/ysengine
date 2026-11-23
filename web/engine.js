@@ -5,7 +5,7 @@
 // Drawing goes to the engine's own wgpu renderer when the page has one (see
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
-import { GameAudio, isVolumeEffect } from './audio.js';
+import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
@@ -670,6 +670,9 @@ export class Game {
     if (!this.error) await this.loadFonts();
     if (!this.error) await this.applyLang();
     this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
+    const filter = this.config.filter;
+    if (filter != null && filter !== 'nearest' && filter !== 'linear') this.log(`config: unknown filter ${JSON.stringify(filter)} (use nearest or linear)`);
+    this.renderer?.setFilter?.(String(filter ?? 'nearest'));
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
       this.canvas.width = this.logical().width;
@@ -713,6 +716,7 @@ export class Game {
     this.fsRequests = [];
     this.fsEvents = {};
     this.watches.clear();
+    this.audio.stopVoices(); // a restart stops the game's voices
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -798,7 +802,7 @@ export class Game {
       else if (isLocaleEffect(fx)) this.localeFx.push(fx);
       // Picks from update are answered in the next input (as on the desktop,
       // not from init).
-      else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
+      else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
@@ -808,7 +812,9 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx && !this.quiet && !this.muted) this.audio.sound(fx);
+    // Catching up plays no one-shots from the past; voices still follow.
+    if ('sound' in fx && !(this.quiet && isOneShot(fx)) && !this.muted) this.audio.sound(fx);
+    if ('sound-stop' in fx) this.audio.stop(fx);
     if ('music' in fx && !this.muted) this.audio.music(fx);
     if (isVolumeEffect(fx)) this.audio.volume(fx);
     if ('tick-rate' in fx) {
@@ -1996,10 +2002,19 @@ export class Game {
         if (cmd.rot) ctx.rotate(cmd.rot);
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
-        ctx.imageSmoothingEnabled = false;
+        this.smoothing(cmd);
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
     }
+  }
+
+  // A sprite or tilemap's `filter:` (nearest or linear), else the game's
+  // `config: filter`: linear turns on the browser's image smoothing (at high
+  // quality, which also averages when an image is drawn much smaller).
+  smoothing(cmd) {
+    const smooth = (cmd.filter ?? this.config.filter) === 'linear';
+    this.ctx.imageSmoothingEnabled = smooth;
+    if (smooth) this.ctx.imageSmoothingQuality = 'high';
   }
 
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
@@ -2019,7 +2034,7 @@ export class Game {
     const named = (c) => (typeof c === 'string' && c) || (c && typeof c === 'object' && !Array.isArray(c) && c.region);
     const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
     const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
-    ctx.imageSmoothingEnabled = false;
+    this.smoothing(cmd);
     cmd.tilemap.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {

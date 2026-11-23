@@ -213,7 +213,7 @@ building, no window, no GPU, no sound, and the browser.
   `gay-engine replay games/delve games/delve/demo.jsonl`.
 - **`games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
-- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot.
+- **`games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
   [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
   [tweens](docs/prelude/tween.md).
@@ -300,6 +300,7 @@ defn config()::
   fonts: [outfit]    # optional: TTF fonts the browser should load (see Text and fonts)
   # Window options, all optional:
   scale: fit         # fit (default) | integer | stretch, see below
+  filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
   resizable: false   # true: the logical size follows the window (see input.screen)
   fullscreen: false  # start in borderless fullscreen
   zoom: 1            # the window starts at width x height times this
@@ -476,7 +477,9 @@ show its own "leave site?" prompt instead.
 | Effect | Meaning |
 |---|---|
 | `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
-| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it |
+| `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](docs/prelude/sound.md#voices) |
+| `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice |
+| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
 | `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](docs/prelude/sound.md#volume-settings) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
@@ -501,9 +504,11 @@ stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
 Sound is output only, so it never affects record/replay. `replay`, `shot` and
 `run --mute` stay silent and print `[sound] name` instead, and so does `run` when
-there is no audio device. The [sound](docs/prelude/sound.md) prelude module has
-helpers: `play-sound`, `play-music`, `stop-music`, `sound-pan`, `sound-falloff`
-and `roll-pitch`.
+there is no audio device (a voice prints `[sound] name id=car loop` when it starts and
+`[sound-stop] car` when stopped). The [sound](docs/prelude/sound.md) prelude module has
+helpers: `play-sound` (a list of names plays one of them, picked by `fx` with the
+state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera),
+`play-music`, `stop-music`, `sound-pan`, `sound-falloff` and `roll-pitch`.
 
 ### `view(state)`
 
@@ -519,8 +524,8 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | `color`, `fill` (convex shapes), `line` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left |
-| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`; cells can be flipped (see below) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below) |
+| `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
@@ -574,8 +579,21 @@ optional `pivot`. Draw one with `region:`:
   `x y` is the top-left corner and `rot` turns around the centre, as before.
 - `flip-x` / `flip-y` mirror the image around its pivot, so the pivot stays on
   the same pixel of the art (a character turning around keeps its feet in place).
-- Without `region`, the whole image is drawn. Sprites are sampled with nearest
-  filtering, so pixel art stays sharp when scaled.
+- Without `region`, the whole image is drawn.
+- **Filtering.** Sprites are sampled with nearest filtering by default, so pixel
+  art stays sharp when scaled. Hand-drawn or high-resolution art that is scaled
+  down or rotated looks better smooth: `filter: linear` in `config()` makes it
+  the game's default, and `filter: linear` or `filter: nearest` on a `sprite` or
+  `tilemap` command (or a scene look or tilemap layer) chooses for that one
+  draw. Linear sampling is bilinear between pixels and blends between mipmaps
+  (half-size copies made when the image is first drawn smooth), so a big image
+  drawn small doesn't shimmer. Transparent pixels take their neighbours'
+  colour in the smooth copy, so edges don't get a dark fringe. In a sheet,
+  smooth sampling can pick up a little of the next region at a region's edge,
+  more so when drawn much smaller; leave a pixel or two of space between
+  regions that are drawn smooth. Text and shapes are not affected. In the
+  browser, Canvas 2D uses its own image smoothing (`imageSmoothingQuality:
+  high`), which looks close to but not exactly like the GPU renderers.
 - The desktop engine reads changed PNG and atlas files again when `main.ys`
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
@@ -605,6 +623,8 @@ batch, which is much cheaper than a sprite per cell:
   (then `tile` is optional); or `nil`, a negative number or `""` for an empty cell.
 - `[col row flip]` and `{region: name, flip: n}` draw a cell mirrored: `flip` is
   0 (none), 1 (in X), 2 (in Y) or 3 (both), the same bits as LDtk's `f`.
+- `filter: linear` (or `nearest`) samples the sheet smoothly or not, as for a
+  sprite; the default is the game's `config` filter.
 - The [tilemap](docs/prelude/tilemap.md) prelude module parses text grids into
   rows, builds this command with `tilemap-view`, and does tile collision and A*
   pathfinding. The [terrain](docs/prelude/terrain.md) module picks edge and
@@ -811,6 +831,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [det](docs/prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
+- [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
+- [curve](docs/prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
 - [rng](docs/prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`
 - [physics](docs/prelude/physics.md): Rapier rigid bodies, joints and queries (`phys-world`, `phys-add`, `phys-impulse`, `phys-joint`, `phys-ray`, `phys-move`, `phys-sync`, `phys-body`)
 - [pick](docs/prelude/pick.md): which draw commands (by `id`) are under a point (`pick-at`, `pick-mouse`, `picked`, `picked-top`)
@@ -825,7 +847,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
-- [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
+- [sound](docs/prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)

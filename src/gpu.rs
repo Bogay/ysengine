@@ -142,6 +142,12 @@ struct Tex {
     h: f32,
     /// Kept only for render targets (post-processing frames).
     texture: Option<wgpu::Texture>,
+    /// A sprite's name, so its smooth copy can be made when first drawn
+    /// with `filter: linear`.
+    name: Option<String>,
+    /// The smooth copy (mipmapped, linear sampler), made on first use;
+    /// None inside when the file could not be read again.
+    smooth: Option<Option<wgpu::BindGroup>>,
 }
 
 pub struct Gpu {
@@ -174,6 +180,11 @@ pub struct Gpu {
     pub hosted: draw::Hosted,
     /// How the logical canvas is placed in the render target.
     pub scaling: Scaling,
+    /// The game's `config: filter` is `linear`: sprites and tilemaps without
+    /// a `filter:` of their own draw smoothly.
+    pub linear: bool,
+    /// Bilinear and trilinear (between mip levels), for `filter: linear`.
+    linear_sampler: wgpu::Sampler,
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
@@ -446,6 +457,12 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+        let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let mut gpu = Gpu {
             device,
             queue,
@@ -469,6 +486,8 @@ impl Gpu {
             hud: Vec::new(),
             hosted: HashMap::new(),
             scaling: Scaling::Fit,
+            linear: false,
+            linear_sampler,
             post_targets: Vec::new(),
             post_size: (0, 0),
             three: None,
@@ -509,7 +528,7 @@ impl Gpu {
             rgba,
         );
         let bind = self.bind_texture(&texture.create_view(&Default::default()));
-        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None });
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None });
         ((self.textures.len() - 1) as u32, texture)
     }
 
@@ -597,10 +616,12 @@ impl Gpu {
         let scale = vw / logical.0.max(1) as f32;
         self.last_scale = scale;
         let hosted = self.hosted.clone();
+        let linear = self.linear;
         let (scene, posts, scenes3d) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             b.hosted = hosted;
+            b.linear = linear;
             for cmd in view {
                 if let Err(e) = b.command(cmd) {
                     problems.push(e);
@@ -646,7 +667,8 @@ impl Gpu {
         self.scaling = Scaling::Stretch;
         self.draw_batches(&views[0], px, logical, background, &scene, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
-            let batch = Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None };
+            let batch =
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
@@ -698,27 +720,87 @@ impl Gpu {
                 view_formats: &[],
             });
             let bind = self.bind_texture(&texture.create_view(&Default::default()));
-            self.post_targets.push(Tex { bind, w: size.0 as f32, h: size.1 as f32, texture: Some(texture) });
+            self.post_targets.push(Tex {
+                bind,
+                w: size.0 as f32,
+                h: size.1 as f32,
+                texture: Some(texture),
+                name: None,
+                smooth: None,
+            });
         }
         self.post_size = size;
     }
 
     fn bind_texture(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.bind_texture_with(view, &self.sampler)
+    }
+
+    fn bind_texture_with(&self, view: &wgpu::TextureView, sampler: &wgpu::Sampler) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.tex_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         })
     }
 
-    fn tex_bind(&self, id: u32) -> &wgpu::BindGroup {
+    fn tex_bind(&self, id: u32, linear: bool) -> &wgpu::BindGroup {
         match id.checked_sub(POST_TEXTURE) {
             Some(i) => &self.post_targets[i as usize].bind,
-            None => &self.textures[id as usize].bind,
+            None => {
+                let t = &self.textures[id as usize];
+                match (linear, &t.smooth) {
+                    (true, Some(Some(smooth))) => smooth,
+                    _ => &t.bind,
+                }
+            }
         }
+    }
+
+    /// Make the smooth copy of sprite `id` (see `Tex::smooth`): the image
+    /// read again, its colour spread into transparent pixels so edges
+    /// don't darken, with a mip chain, bound to the linear sampler.
+    fn ensure_smooth(&mut self, id: u32) {
+        let Some(t) = self.textures.get(id as usize) else { return };
+        if t.smooth.is_some() {
+            return;
+        }
+        let Some(name) = t.name.clone() else {
+            self.textures[id as usize].smooth = Some(None);
+            return;
+        };
+        let file = format!("{name}.png");
+        let img = match self.assets.read(&file) {
+            Ok(Some(bytes)) => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok().map(|i| i.to_rgba8()),
+            _ => None,
+        };
+        let smooth = img.map(|img| {
+            let levels = mip_chain(img.width(), img.height(), img.into_raw());
+            let mut data = Vec::with_capacity(levels.iter().map(|l| l.2.len()).sum());
+            for l in &levels {
+                data.extend_from_slice(&l.2);
+            }
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("smooth sprite"),
+                    size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
+                    mip_level_count: levels.len() as u32,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &data,
+            );
+            self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler)
+        });
+        self.textures[id as usize].smooth = Some(smooth);
     }
 
     fn draw_batches(
@@ -730,6 +812,9 @@ impl Gpu {
         batches: &[Batch],
         scenes3d: &[draw::Scene3d],
     ) {
+        for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
+            self.ensure_smooth(b.texture);
+        }
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]));
         let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
@@ -799,7 +884,7 @@ impl Gpu {
                 }
                 pass.set_pipeline(&self.pipelines[b.shader as usize]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
-                pass.set_bind_group(1, self.tex_bind(b.texture), &[]);
+                pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
@@ -1286,7 +1371,9 @@ impl Textures for Gpu {
             Ok(Some(bytes)) => match image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
                 Ok(img) => {
                     let img = img.to_rgba8();
-                    Some(self.add_texture(img.width(), img.height(), &img))
+                    let id = self.add_texture(img.width(), img.height(), &img);
+                    self.textures[id as usize].name = Some(name.to_string());
+                    Some(id)
                 }
                 Err(e) => {
                     eprintln!("sprite assets/{file}: {e}");
@@ -1301,6 +1388,97 @@ impl Textures for Gpu {
         self.by_name.insert(name.to_string(), id);
         id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h))
     }
+}
+
+/// The mip levels of an sRGB RGBA image for smooth sampling, largest first,
+/// as (width, height, pixels). Fully transparent pixels take the colour of
+/// their visible neighbours first, so filtering at a sprite's edge blends
+/// toward its own colour and not toward black. Each smaller level averages
+/// 2x2 blocks in linear light, weighted by alpha.
+pub fn mip_chain(w: u32, h: u32, mut rgba: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)> {
+    bleed(w, h, &mut rgba);
+    let to_lin: Vec<f32> = (0..256).map(|i| srgb_to_linear(i as f32 / 255.0)).collect();
+    let mut levels = vec![(w, h, rgba)];
+    loop {
+        let (pw, ph, prev) = levels.last().unwrap();
+        let (pw, ph) = (*pw, *ph);
+        if pw <= 1 && ph <= 1 {
+            break;
+        }
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                let (mut sum, mut a_sum, mut n) = ([0.0f32; 3], 0.0f32, 0.0f32);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (sx, sy) = ((x * 2 + dx).min(pw - 1), (y * 2 + dy).min(ph - 1));
+                    let i = ((sy * pw + sx) * 4) as usize;
+                    let a = prev[i + 3] as f32 / 255.0;
+                    for c in 0..3 {
+                        sum[c] += to_lin[prev[i + c] as usize] * a;
+                    }
+                    a_sum += a;
+                    n += 1.0;
+                }
+                let o = ((y * nw + x) * 4) as usize;
+                for c in 0..3 {
+                    let lin = if a_sum > 0.0 { sum[c] / a_sum } else { 0.0 };
+                    next[o + c] = (linear_to_srgb(lin) * 255.0).round() as u8;
+                }
+                next[o + 3] = (a_sum / n * 255.0).round() as u8;
+            }
+        }
+        bleed(nw, nh, &mut next);
+        levels.push((nw, nh, next));
+    }
+    levels
+}
+
+/// Give fully transparent pixels the average colour of their visible
+/// neighbours (alpha stays 0), spreading a few pixels out.
+fn bleed(w: u32, h: u32, rgba: &mut [u8]) {
+    let (w, h) = (w as i64, h as i64);
+    let mut known: Vec<bool> = rgba.chunks_exact(4).map(|p| p[3] != 0).collect();
+    if known.iter().all(|&k| k) || !known.iter().any(|&k| k) {
+        return;
+    }
+    for _ in 0..4 {
+        let (src, was) = (rgba.to_vec(), known.clone());
+        for y in 0..h {
+            for x in 0..w {
+                let k = (y * w + x) as usize;
+                if was[k] {
+                    continue;
+                }
+                let (mut sum, mut n) = ([0u32; 3], 0u32);
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < 0 || ny < 0 || nx >= w || ny >= h || !was[(ny * w + nx) as usize] {
+                        continue;
+                    }
+                    let j = ((ny * w + nx) * 4) as usize;
+                    for c in 0..3 {
+                        sum[c] += src[j + c] as u32;
+                    }
+                    n += 1;
+                }
+                if n > 0 {
+                    for c in 0..3 {
+                        rgba[k * 4 + c] = ((sum[c] + n / 2) / n) as u8;
+                    }
+                    known[k] = true;
+                }
+            }
+        }
+    }
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
@@ -1513,6 +1691,63 @@ mod tests {
         assert_eq!(img.get_pixel(1, 1).0, [255, 0, 0, 255]);
         // A plane turned to face the camera, lit head on by the sun: full white.
         assert_eq!(img.get_pixel(16, 16).0, [255, 255, 255, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mip_chain_levels_and_bleed() {
+        // 4x2: an opaque red pixel top left and a half-transparent white
+        // one bottom right; the rest fully transparent black.
+        let mut px = vec![0u8; 4 * 2 * 4];
+        px[..4].copy_from_slice(&[255, 0, 0, 255]);
+        px[4 * 7..4 * 8].copy_from_slice(&[255, 255, 255, 128]);
+        let levels = mip_chain(4, 2, px);
+        assert_eq!(levels.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), [(4, 2), (2, 1), (1, 1)]);
+        // Transparent pixels took their visible neighbour's colour, alpha still 0.
+        assert_eq!(levels[0].2[4..8], [255, 0, 0, 0]);
+        assert_eq!(levels[0].2[8..12], [255, 255, 255, 0]);
+        // Level 1, left: red (the bled red doesn't count: weighted by alpha), a quarter opaque.
+        assert_eq!(levels[1].2[..4], [255, 0, 0, 64]);
+        // Level 1, right: white at an eighth.
+        assert_eq!(levels[1].2[4..8], [255, 255, 255, 32]);
+        // The last level mixes them in linear light, by alpha.
+        let last = &levels[2].2;
+        assert_eq!((last[0], last[3]), (255, 48));
+        assert!(last[1] > 150 && last[1] < 200, "{last:?}");
+        // An opaque image is left as it is at the top level.
+        let solid = mip_chain(3, 3, vec![10; 36]);
+        assert_eq!(solid[0].2, vec![10; 36]);
+        assert_eq!(solid.len(), 2);
+    }
+
+    #[test]
+    fn linear_filter_smooths_sprites() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-filter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2x1: black then white.
+        let mut img = image::RgbaImage::new(2, 1);
+        img.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
+        img.put_pixel(1, 0, image::Rgba([255, 255, 255, 255]));
+        img.save(dir.join("bw.png")).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let row = |gpu: &mut Gpu, filter: serde_json::Value| {
+            let view = serde_json::json!([{"sprite": "bw", "x": 0, "y": 0, "w": 32, "h": 4, "filter": filter}]);
+            let img = gpu.render_to_image((32, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..32).map(|x| img.get_pixel(x, 2).0[0]).collect::<Vec<u8>>()
+        };
+        let sharp = row(&mut gpu, serde_json::Value::Null);
+        assert!(sharp.iter().all(|&v| v == 0 || v == 255), "nearest: two flat halves {sharp:?}");
+        let smooth = row(&mut gpu, serde_json::json!("linear"));
+        assert!(smooth.windows(2).all(|w| w[0] <= w[1]), "linear: a ramp {smooth:?}");
+        assert!(smooth.iter().any(|&v| v > 20 && v < 235), "linear: greys between {smooth:?}");
+        // The game's default, and a command that keeps nearest.
+        gpu.linear = true;
+        assert_eq!(row(&mut gpu, serde_json::Value::Null), smooth);
+        assert_eq!(row(&mut gpu, serde_json::json!("nearest")), sharp);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

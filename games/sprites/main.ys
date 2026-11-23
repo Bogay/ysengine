@@ -6,6 +6,9 @@
 # the coins come from scenes/main.yaml, whose looks name a clip.
 # Left/right run, space jumps. The hero flips to face where it runs, and its
 # pivot (bottom centre, set in the atlas) keeps its feet on the ground.
+# The two orbs are one 256x256 image (assets/orb.png) drawn small and
+# turning: `filter: nearest` (the default, right for pixel art) on the left,
+# `filter: linear` (smooth, with mipmaps) on the right.
 
 W =: 480
 H =: 270
@@ -29,6 +32,7 @@ defn init(env):
     vy: 0
     facing: 1
     anim: {name: idle, t: 0}
+    spin: 0
 
 defn update(s in):
   dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
@@ -48,11 +52,36 @@ defn update(s in):
     vy:: vy
     facing:: if((dx == 0) s.facing dx)
     anim:: anim-step(anim-play(s.anim name) in.dt)
+    spin:: s.spin + in.dt
     entities:: scene-animate(s in.dt).0.entities
 
 defn view(s):
   ground =: hash-map("rect" vector(0 FLOOR W (H - FLOOR)) "color" "#2c3550")
-  concat: vector(ground) scene-draw(s) hero-view(s)
+  concat: vector(ground) scene-draw(s) orb-view(s) hero-view(s)
+
+defn orb(x filter s)::
+  sprite: orb
+  x:: x - 28
+  y: 36
+  w: 56
+  h: 56
+  rot:: s.spin * 0.5
+  filter:: filter
+
+defn orb-label(x filter)::
+  text:: filter
+  x:: x
+  y: 98
+  size: 1
+  align: center
+  color: '#8a93b0'
+
+defn orb-view(s):
+  vector:
+    orb(200 'nearest' s)
+    orb(280 'linear' s)
+    orb-label(200 'nearest')
+    orb-label(280 'linear')
 
 defn hero-view(s)::
 - sprite: sheet

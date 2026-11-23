@@ -15,6 +15,30 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   text drawn 9 times. `text-width` is unchanged. `ui-label` takes `"outline"` and
   `"shadow"`, and the UI theme's `label-shadow` shadows every label. `games/typeset`'s
   title shows both.
+- **Sound voices, loops and fades:** a `sound` with an `"id"` (or `"loop" true`) is a voice
+  that keeps playing: the same id again changes its volume, pitch and pan live, and
+  `{"sound-stop" "car" "fade" 0.3}` (`stop-sound`) stops it; a restart stops them all.
+  `"fade"` fades a voice in, and on `music` crossfades from the old track
+  (`play-music("boss" 1 1.5)`, `stop-music(2)`). `play-sound(["step1" "step2"])` plays one
+  of several, picked by `fx` with the state's seed so replays match, and
+  `play-sound-at(s name pos)` pans and fades a sound by the scene camera. Desktop and browser.
+- **Geometry helpers:** a new `geom` prelude module for lines and polygons: where two
+  segments cross, the nearest point on a segment, rays against segments, rects, circles
+  and polygons (lasers, line of sight), point in any polygon, area, centroid, bounds,
+  convex check, placing a shape (`poly-transform`), convex hulls, and overlap and push-out
+  for convex polygons. Also `v-dot`, `v-cross`, `v-lerp`, `v-perp` and `v-rotate`. See
+  [docs/prelude/geom.md](docs/prelude/geom.md).
+- **Curves:** a new `curve` prelude module: cubic and quadratic Bézier points, Path2D-style
+  node lists with handles (`curve-bezier-points`), smooth curves through points
+  (`curve-catmull-points`, centripetal Catmull-Rom), and `curve-bake` / `curve-at` for the
+  point and heading at any distance along a curve. `path-follow` also walks a baked curve.
+  See [docs/prelude/curve.md](docs/prelude/curve.md).
+- **Smooth sprite filtering:** `filter: linear` in `config()` draws sprites and tilemaps
+  smoothly (bilinear, with mipmaps so big images drawn small don't shimmer) instead of
+  with sharp nearest pixels; `filter: nearest|linear` on a `sprite` or `tilemap` command,
+  a scene look or a tilemap layer chooses for that draw. The default stays `nearest`, so
+  games draw as before. Canvas 2D in the browser uses its image smoothing.
+  `games/sprites` shows one HD image both ways.
 - **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
   README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
   the PATH. It plays the recording headless, as `shot` does, so the frames are exact;
@@ -30,7 +54,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the language (a setting like the volume), `locales` and `locale-name` make a language menu,
   and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
   in bundles and the browser. `games/polyglot` shows it in five languages.
-
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
