@@ -5,7 +5,7 @@
 // Drawing goes to the engine's own wgpu renderer when the page has one (see
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
-import { GameAudio, isVolumeEffect } from './audio.js';
+import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
@@ -690,6 +690,7 @@ export class Game {
     this.fsRequests = [];
     this.fsEvents = {};
     this.watches.clear();
+    this.audio.stopVoices(); // a restart stops the game's voices
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -775,7 +776,7 @@ export class Game {
       else if (isLocaleEffect(fx)) this.localeFx.push(fx);
       // Picks from update are answered in the next input (as on the desktop,
       // not from init).
-      else if ('pick' in fx) { if (what === 'update') this.picks.push(fx); }
+      else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
@@ -785,7 +786,9 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    if ('sound' in fx && !this.quiet && !this.muted) this.audio.sound(fx);
+    // Catching up plays no one-shots from the past; voices still follow.
+    if ('sound' in fx && !(this.quiet && isOneShot(fx)) && !this.muted) this.audio.sound(fx);
+    if ('sound-stop' in fx) this.audio.stop(fx);
     if ('music' in fx && !this.muted) this.audio.music(fx);
     if (isVolumeEffect(fx)) this.audio.volume(fx);
     if ('tick-rate' in fx) {

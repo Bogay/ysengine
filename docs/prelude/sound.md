@@ -1,6 +1,6 @@
 # sound (`src/prelude/82-sound.ys`)
 
-Builders for the `sound` and `music` effects. Return them from `update` with
+Builders for the `sound`, `sound-stop` and `music` effects. Return them from `update` with
 `fx`, like any other effect:
 
 ```yaml
@@ -21,10 +21,27 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
   - `"pan"`: -1 is the left speaker only, 0 the middle, 1 the right.
 
   `play-sound("hit" "volume" 0.5 "pan" -0.3)` is `{"sound" "hit" "volume" 0.5 "pan" -0.3}`.
-- `play-music(name [volume])` loops a track. There is one music track at a time:
-  a new one replaces the old. The same track again only changes the volume, so
-  it is fine to return it from every update (delve does).
-- `stop-music()` stops the music.
+  - `"id"`, `"loop"` and `"fade"` make it a voice: see [Voices](#voices).
+
+  Give a list of names to play one of them: `play-sound(["step1" "step2" "step3"])`.
+  `fx` picks one with the state's `seed`, as `roll` does (a state without a
+  seed gets one, starting at 0), so a replay plays the same steps.
+- `stop-sound([id] [fade])` stops a voice, fading out over `fade` seconds;
+  with no id it stops every voice. `stop-sound("car" 0.3)` is
+  `{"sound-stop" "car" "fade" 0.3}`.
+- `play-sound-at(s name pos & options)` plays a sound at a world position
+  `[x y]` as heard through the scene camera `s["camera"]` (see
+  [camera](camera.md)): its pan is where it lands on screen (`sound-pan`) and
+  its volume falls off with the distance from the camera's centre
+  (`sound-falloff`), silent at `"range"`, by default the screen's width in
+  world pixels. Other options are `play-sound`'s, and its `"volume"` scales the
+  falloff. Without a camera it is `play-sound`. Send it again each update for a
+  voice that moves (an `"id"`, see below), and its pan and volume follow.
+- `play-music(name [volume] [fade])` loops a track. There is one music track at a time:
+  a new one replaces the old, crossfading over `fade` seconds when given. The
+  same track again only changes the volume (ramped over `fade`), so it is
+  fine to return it from every update (delve does).
+- `stop-music([fade])` stops the music, fading out over `fade` seconds.
 - `set-volume(& levels)` sets the player's volume settings: see below.
   `set-volume("music" 0.5)` is `{"volume" {"music" 0.5}}`; a map works too.
 - `sound-pan(x width)` is a pan for a screen position: -1 at x = 0, 0 in the
@@ -40,6 +57,37 @@ defn on-hit(s enemy):
   p s =: roll-pitch(s 0.08)
   fx: s play-sound("hit" "pitch" p "pan" sound-pan(enemy.x 800) "volume" sound-falloff(abs(enemy.x - s.x) 600))
 ```
+
+## Voices
+
+A plain `sound` plays once and nothing can change or stop it. Give it an
+`"id"` and it is a voice, which the game can steer while it plays:
+
+- The same id again, with the same sound, changes its `volume`, `pitch` and
+  `pan` live (a volume change is ramped over `"fade"` seconds, else over 10 ms
+  so it doesn't click). It does not restart, so a game may return it from every
+  update, following a car's speed with the pitch, say.
+- The same id with another sound stops the old one and starts the new one.
+- `"loop" true` loops it until it is stopped. A loop without an id uses its
+  name as its id, so `play-sound("rain" "loop" true)` and `stop-sound("rain")`
+  pair up.
+- `"fade"` on the first effect fades the voice in from silence.
+- `stop-sound(id fade)` (the `sound-stop` effect) stops it, fading out.
+- A voice that has ended (it was not looping) is forgotten, so its id plays
+  it again.
+- A restart (`init` runs again) stops every voice. Hot reloads keep them. The
+  music is not a voice and plays on.
+
+```yaml
+defn update(s in):
+  speed =: abs(s.car.vx)
+  hum =: play-sound("engine" "id" "car" "loop" true "pitch" (0.8 + (speed / 400)) "volume" 0.6)
+  cond:
+    in.pressed.escape: fx(s stop-sound("car" 0.5))
+    else: fx(s hum)
+```
+
+Voices follow the volume settings below at once, like the music.
 
 ## Volume settings
 
@@ -83,9 +131,11 @@ and `replay` print `[volume] master 1 music 0 sound 1` when the levels change.
 | | Sound |
 |---|---|
 | `gay-engine run` | the default audio device, through rodio |
-| `run --mute`, `replay`, `shot` | silent; each effect prints `[sound] name` or `[music] name` |
+| `run --mute`, `replay`, `shot` | silent; each effect prints `[sound] name` or `[music] name`; a voice prints `[sound] name id=car loop` when it starts and `[sound-stop] car` when stopped |
 | no audio device, or built with `--no-default-features` | the same as muted, with one note at start |
 | browser | WebAudio, after the first click or key press on the page; `:mute` in the REPL toggles it |
 
 Sound is output only, so it never changes what `update` sees, and record and
-replay stay deterministic. A missing or broken file is reported once per name.
+replay stay deterministic. A game catching up after rejoining an online game
+skips the one-shot sounds of the ticks it replays, but its voices still start,
+change and stop, so a loop that should be playing is. A missing or broken file is reported once per name.

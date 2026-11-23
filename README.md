@@ -477,7 +477,9 @@ show its own "leave site?" prompt instead.
 | Effect | Meaning |
 |---|---|
 | `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once; optional `"volume"` (1), `"pitch"` (1; 2 is an octave up) and `"pan"` (-1 left .. 1 right) |
-| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it |
+| `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](docs/prelude/sound.md#voices) |
+| `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice |
+| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
 | `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](docs/prelude/sound.md#volume-settings) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
@@ -502,9 +504,11 @@ stay deterministic. See [docs/prelude/save.md](docs/prelude/save.md).
 
 Sound is output only, so it never affects record/replay. `replay`, `shot` and
 `run --mute` stay silent and print `[sound] name` instead, and so does `run` when
-there is no audio device. The [sound](docs/prelude/sound.md) prelude module has
-helpers: `play-sound`, `play-music`, `stop-music`, `sound-pan`, `sound-falloff`
-and `roll-pitch`.
+there is no audio device (a voice prints `[sound] name id=car loop` when it starts and
+`[sound-stop] car` when stopped). The [sound](docs/prelude/sound.md) prelude module has
+helpers: `play-sound` (a list of names plays one of them, picked by `fx` with the
+state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera),
+`play-music`, `stop-music`, `sound-pan`, `sound-falloff` and `roll-pitch`.
 
 ### `view(state)`
 
@@ -820,7 +824,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
-- [sound](docs/prelude/sound.md): sound and music effects (`play-sound`, `play-music`, `sound-pan`, `roll-pitch`)
+- [sound](docs/prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)

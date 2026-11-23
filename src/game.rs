@@ -287,6 +287,8 @@ pub struct Game {
     pub init_games: Vec<Value>,
     /// init's `volume` effects, put before the first update's effects.
     init_volume: Vec<Value>,
+    /// How many times init has run: a restart stops the game's sound voices.
+    pub starts: u64,
     /// The language a `locale` effect chose (`set-locale`), ahead of the
     /// player's system languages; it outlasts a hot reload and a restart,
     /// like the volume.
@@ -406,6 +408,7 @@ impl Game {
             config_rate: 60,
             init_games: Vec::new(),
             init_volume: Vec::new(),
+            starts: 0,
             locale_choice: None,
             lang_set: false,
             files: crate::files::Files::new(dir, crate::files::Access::Read),
@@ -638,6 +641,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Call init(env) with a fresh state.
     pub fn start(&mut self) {
         self.tick = 0;
+        self.starts += 1;
         let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
