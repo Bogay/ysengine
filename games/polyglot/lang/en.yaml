@@ -1,0 +1,14 @@
+# English: the game's own language (config's default-locale). A key missing
+# from another file falls back to the text here.
+lang:
+  name: English
+title: Polyglot
+player: traveller
+greeting: Hello, {name}!
+coins:
+  '0': No coins yet
+  one: '{n} coin'
+  other: '{n} coins'
+add-coin: Add a coin
+pick: 'Language:'
+missing: 'Untranslated strings: {list}'

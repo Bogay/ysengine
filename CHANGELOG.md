@@ -16,6 +16,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `cursor` effect also takes `none` to hide the cursor and `{"image" name "hot" [x y]}` (or
   `input-cursor-image`) for an `assets/` PNG. All are output only, so replays don't change.
   `games/juice` and `games/inputs` use them.
+- **Editor Text tab:** the Assets tool lists the languages in `lang/` with how many strings
+  each lacks, shows the missing keys with the default's text, and adds a translation as one
+  line at the end of the file (comments stay). Agents get `{cmd: lang-get}` and
+  `{cmd: lang-add, locale, key, text}`.
+- **Translations:** string tables in `lang/<locale>.yaml` and the
+  [lang](docs/prelude/lang.md) prelude module: `tr("menu.start")` gives the text in the
+  player's language (from the system or the browser, or `--locale`), falling back to the
+  game's `default-locale`, with `{name}` placeholders and plural forms. `set-locale` switches
+  the language (a setting like the volume), `locales` and `locale-name` make a language menu,
+  and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
+  in bundles and the browser. `games/polyglot` shows it in five languages.
+
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
