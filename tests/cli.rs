@@ -109,7 +109,8 @@ fn movie_writes_frames_a_gif_and_a_video() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(std::fs::read_dir(&frames).unwrap().count(), 1);
 
-    let gif = dir.join("a.gif");
+    // A GIF into a folder that isn't there yet makes the folder.
+    let gif = dir.join("new").join("a.gif");
     let run = movie(&gif, &["--to", "0.5"]);
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert!(std::fs::read(&gif).unwrap().starts_with(b"GIF89a"));

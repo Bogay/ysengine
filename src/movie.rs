@@ -17,7 +17,7 @@ pub struct Opts {
     pub from: Option<f64>,
     /// Game time, in seconds, the movie ends at (the end of the recording when not given).
     pub to: Option<f64>,
-    /// Frames per second (the game's tick rate, or 30 for a GIF).
+    /// Frames per second (the game's tick rate, 30 for a GIF, 2 for a turn-based game).
     pub fps: Option<f64>,
     /// Size of the frames against the game's (2 doubles it, 0.5 halves it).
     pub scale: Option<f64>,
@@ -68,7 +68,13 @@ enum Sink {
 
 impl Sink {
     fn open(out: &Path) -> Result<Sink> {
-        Ok(match kind(out)? {
+        let kind = kind(out)?;
+        if kind != Kind::Pngs
+            && let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent).with_context(|| format!("making {}", parent.display()))?;
+        }
+        Ok(match kind {
             Kind::Pngs => {
                 std::fs::create_dir_all(out).with_context(|| format!("making {}", out.display()))?;
                 // A shorter movie into the same folder shouldn't leave the old one's tail.
@@ -180,7 +186,7 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
 pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool) -> Result<()> {
     let gif = kind(out)? == Kind::Gif;
     let rate = h.game.config.tick_rate;
-    let fps = opts.fps.unwrap_or(if gif { GIF_FPS } else if rate == 0 { TURN_FPS } else { rate as f64 });
+    let fps = opts.fps.unwrap_or(if rate == 0 { TURN_FPS } else if gif { GIF_FPS } else { rate as f64 });
     anyhow::ensure!(fps > 0.0 && fps.is_finite(), "--fps must be above 0");
     anyhow::ensure!(!gif || fps <= 50.0, "a GIF can't show more than 50 frames a second: use --fps 50 or less");
     let scale = opts.scale.unwrap_or(1.0);
