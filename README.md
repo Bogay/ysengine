@@ -51,7 +51,8 @@ sudo apt-get install -y libasound2-dev libudev-dev
 ```
 
 To build without them, use `cargo build --release --no-default-features` (no sound, no
-gamepads); `--no-default-features --features audio` keeps sound.
+gamepads, no clipboard); add back the ones you have, as in
+`--no-default-features --features audio,clipboard`.
 
 The repo's development commands are in the [`justfile`](justfile): run `just` to list them
 (`just run pong`, `just check`, `just web`, `just perf`, ...). Each recipe is a one-line call
@@ -837,7 +838,7 @@ size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 
 
 libys, the stock YAMLScript shared library, is still there behind `--runtime libys`
 (or `GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys` with ys.wasm), for games
-that depend on something ysc does differently. It is removed in the release after 0.1.
+that depend on something ysc does differently. It will be removed in a later release, once ysc covers what games need from it.
 
 ```bash
 scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
@@ -925,7 +926,7 @@ Planned next (from the readiness review; each is its own change):
 - Exact text measuring for CJK and other non-Latin scripts.
 - In the editor: an LDtk import panel and animation clip previews.
 
-Later: removing libys (after 0.1), macOS and Windows builds and bundles, localization,
+Later: removing libys, macOS and Windows builds and bundles, localization,
 and rollback netcode for fast online games ([#161](https://github.com/Bogay/ysengine/issues/161)).
 Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysengine/issues).
 
