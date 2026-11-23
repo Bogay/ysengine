@@ -414,7 +414,7 @@ them for changes yet.
  "released": {},
  "repeated": {},                    // keys the OS auto-repeated (held down)
  "mouse": {"x": 120, "y": 80, "down": false, "pressed": false, "released": false,
-           "wheel": 0, "wheel-x": 0, "clicks": 0},
+           "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
  "paste": "...",                    // only after Ctrl+V / Cmd+V: the clipboard's text
  "close": true,                     // only when the window was closed after an ask-close effect
@@ -433,6 +433,13 @@ shift ctrl alt`, `a`–`z` and `0`–`9`.
   `wheel-up`/`wheel-down` (or `wheel-left`/`wheel-right`), which only ever appear in `pressed`.
   `clicks` is 1, 2 or 3 in the update where a button went down as a single, double or
   triple click (presses of that button within 500 ms and 4 pixels), and 0 otherwise.
+  `dx`/`dy` is how far the mouse moved since the last update, in canvas pixels.
+  `{"cursor" "lock"}` hides the pointer and holds it in the window for mouse look:
+  `locked` is true once it took hold, and then `x`/`y` stay put while `dx`/`dy` keep
+  coming at the window's edge. Any other `cursor` effect lets it go. On the desktop it
+  is let go while another window has the focus; in the browser it takes hold only after
+  a click (the next click on the canvas, if the effect came at another time), and
+  Escape lets it go until the next click. `games/cubes` has mouse look on right click.
 - **Text.** `text` holds the characters typed since the last update, after the
   keyboard layout and shift are applied. Backspace and enter stay keys; when a key
   is held down its repeats show up in `repeated` (and in `text`).
@@ -498,7 +505,7 @@ show its own "leave site?" prompt instead.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
-| `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
+| `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |

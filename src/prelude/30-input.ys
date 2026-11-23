@@ -651,6 +651,15 @@ defn input-move(in binds):
 # Wheel movement since the last update, in lines (+ is down / toward you).
 defn mouse-wheel(in): get-in(in ["mouse" "wheel"] 0)
 
+# How far the mouse moved since the last update, [dx dy] in canvas pixels.
+# With the pointer locked (input-cursor("lock")) it keeps going at the
+# window's edge: mouse look in 3D games.
+defn mouse-delta(in): vector(get-in(in ["mouse" "dx"] 0) get-in(in ["mouse" "dy"] 0))
+
+# The pointer is locked: input-cursor("lock") took hold (in the browser after
+# a click; Escape lets it go there).
+defn mouse-locked?(in): boolean(get-in(in ["mouse" "locked"]))
+
 # The text typed since the last update ("" when none).
 defn typed-text(in): get(in "text") || ""
 
@@ -680,7 +689,8 @@ defn input-copy(text): hash-map("copy" text)
 defn input-paste(in): get(in "paste") || ""
 
 # Set the mouse cursor shape over the window: default pointer text move grab
-# grabbing crosshair ew-resize ns-resize not-allowed, or none to hide it.
+# grabbing crosshair ew-resize ns-resize not-allowed, none to hide it, or
+# lock to hide it and hold it in the window (see mouse-delta, mouse-locked?).
 defn input-cursor(name): hash-map("cursor" name)
 
 # Use assets/<name>.png as the mouse cursor; hot is the pixel [x y] that

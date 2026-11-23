@@ -107,6 +107,9 @@ export function routed(input, place) {
   const mouse = { x: gx, y: gy };
   if (placementContains(place, at)) {
     for (const k of ['down', 'pressed', 'released', 'wheel', 'wheel-x', 'clicks']) if (k in m) mouse[k] = m[k];
+    // The motion in its own canvas pixels (a hosted game can't lock the pointer).
+    const [px, py] = toGame(place, [at[0] - (m.dx ?? 0), at[1] - (m.dy ?? 0)]);
+    if (m.dx || m.dy) { mouse.dx = gx - px; mouse.dy = gy - py; }
   } else {
     for (const k of ['keys', 'pressed', 'released', 'repeated']) {
       const set = out[k];
@@ -129,7 +132,7 @@ export function withoutEdges(input) {
   delete i.paste;
   if (i.mouse) {
     for (const k of ['pressed', 'released']) if (k in i.mouse) i.mouse[k] = false;
-    for (const k of ['wheel', 'wheel-x', 'clicks']) if (k in i.mouse) i.mouse[k] = 0;
+    for (const k of ['wheel', 'wheel-x', 'clicks', 'dx', 'dy']) if (k in i.mouse) i.mouse[k] = 0;
   }
   if (Array.isArray(i.touches)) i.touches = i.touches.filter((t) => t.released !== true).map((t) => ({ ...t, pressed: false }));
   return i;
@@ -148,7 +151,7 @@ export function gather(old, input) {
   const om = old.mouse, m = out.mouse;
   if (om && m) {
     for (const k of ['pressed', 'released']) if (om[k] === true) m[k] = true;
-    for (const k of ['wheel', 'wheel-x']) if (om[k]) m[k] = om[k] + (m[k] ?? 0);
+    for (const k of ['wheel', 'wheel-x', 'dx', 'dy']) if (om[k]) m[k] = om[k] + (m[k] ?? 0);
     if ((om.clicks ?? 0) > (m.clicks ?? 0)) m.clicks = om.clicks;
   }
   // Touches keep their presses and releases; one that ended in between
@@ -178,7 +181,8 @@ export function fillInput(input, dt, tick) {
   input.tick = tick;
   for (const k of ['keys', 'pressed', 'released', 'repeated']) input[k] ??= {};
   input.mouse ??= {};
-  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0], ['clicks', 0]]) {
+  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0], ['clicks', 0],
+    ['dx', 0], ['dy', 0], ['locked', false]]) {
     input.mouse[k] ??= v;
   }
   input.text ??= '';
