@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
+  README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
+  the PATH. It plays the recording headless, as `shot` does, so the frames are exact;
+  `--from`/`--to` pick the span, `--fps` and `--scale` the frame rate and size. No sound yet.
 - **Editor Text tab:** the Assets tool lists the languages in `lang/` with how many strings
   each lacks, shows the missing keys with the default's text, and adds a translation as one
   line at the end of the file (comments stay). Agents get `{cmd: lang-get}` and
