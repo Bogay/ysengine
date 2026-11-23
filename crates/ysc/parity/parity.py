@@ -18,7 +18,7 @@ both, and the check(...) results must match (and be empty on ysc).
 
 Each libys run is its own process: libys shares one namespace per process.
 """
-import argparse, ctypes, glob, hashlib, json, os, re, subprocess, sys, time
+import argparse, codecs, ctypes, glob, hashlib, json, os, re, subprocess, sys, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 ENGINE = os.path.join(ROOT, "target/release/gay-engine")
@@ -27,6 +27,9 @@ HERE = os.path.abspath(__file__)
 
 
 # ---------------------------------------------------------------- libys
+
+codecs.register_error("latin1-fallback", lambda e: (e.object[e.start:e.end].decode("latin-1"), e.end))
+
 
 class LibYS:
     def __init__(self):
@@ -41,7 +44,10 @@ class LibYS:
 
     def ev(self, src):
         p = self.lib.load_ys_to_json(self.th, src.encode())
-        s = ctypes.string_at(p).decode()
+        # libys sometimes prints a non-ASCII character below U+0100 inside a
+        # printed string as one Latin-1 byte ("Espa\xf1ol"); read such bytes as
+        # Latin-1 and the rest as UTF-8.
+        s = ctypes.string_at(p).decode("utf-8", "latin1-fallback")
         self.libc.free(ctypes.c_void_p(p))
         r = json.loads(s)
         if "error" in r:
@@ -283,10 +289,13 @@ class Parity:
         return json.loads(r.stdout)
 
     def game_files(self, label, d):
-        """Compile the prelude and the game (plus font metrics) to Clojure."""
+        """Compile the prelude and the game (plus font metrics and string tables) to Clojure."""
         files = [self.comp("prelude", d["prelude"]), self.comp(label + ".game", d["source"])]
         if d.get("fonts"):
             files.append(self.comp(label + ".fonts", "!ys-0\nengine-fonts =:: %s\n=>: nil\n" % json.dumps(d["fonts"])))
+        if d.get("lang", {}).get("files"):
+            # lang/*.yaml, handed to the prelude as the engine does (src/game.rs apply_lang).
+            files.append(self.comp(label + ".lang", "!ys-0\nengine-lang-in =:: %s\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n" % json.dumps(d["lang"])))
         return files
 
     def game(self, game_dir, ticks):

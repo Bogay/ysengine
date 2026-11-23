@@ -1,0 +1,66 @@
+!ys-0
+
+# POLYGLOT: string tables in lang/<locale>.yaml and the lang prelude module
+# (docs/prelude/lang.md). It starts in your system's language when lang/ has
+# it (`--locale es` picks one), else in English, the game's default-locale.
+#   Click a language, or up/down and enter, to switch; the choice is saved.
+#   Space or the button adds a coin (the plural forms change with the count).
+# German leaves some strings out on purpose: they show in English, and the
+# bottom line lists them (lang-missing).
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 640
+H =: 400
+
+font =:: {"font": "outfit", "size": 20}
+
+defn config()::
+  title: Polyglot
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  fonts: [outfit]
+  default-locale: en
+
+SETTINGS =:: {"locale": null}
+
+defn init(env):
+  settings =: load-save(env SETTINGS "settings")
+  s =: hash-map("ui" ui-new({"theme" font "focus" "langs"}) "coins" 0 "settings" settings)
+  # The saved language goes back in with an effect, like the volume.
+  if settings.locale:
+    then: fx(s set-locale(settings.locale))
+    else: s
+
+defn update(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-label(ui tr("title") (W / 2) 40 {"size" 40 "align" "center" "color" "#ffd166"})
+  ui =: ui-label(ui tr("greeting" "name" tr("player")) (W / 2) 96 {"align" "center"})
+  ui =: ui-label(ui tr("coins" "n" s.coins) (W / 2) 136 {"align" "center" "color" "#7cc4ff"})
+  ui =: ui-button(ui "coin" [430 190 170 40] tr("add-coin"))
+  ui =: ui-label(ui tr("pick") 40 180 {"color" "#7a8197"})
+  ui =: ui-menu(ui "langs" [40 210 200 (32 * count(locales()))] mapv(lang-row locales()))
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui)
+  s =: if((ui-clicked?(ui "coin") || in.pressed.space) assoc(s "coins" (s.coins + 1)) s)
+  c =: ui-chosen(ui "langs")
+  if c:
+    then:
+      code =: get(locales() c)
+      st =: assoc(s.settings "locale" code)
+      =>: fx(assoc(s "settings" st) set-locale(code) save-effect(st "settings"))
+    else: s
+
+# A menu row: the language's own name, marked when it is the one in use.
+defn lang-row(code):
+  str: if((code == locale()) "> " "  ") locale-name(code)
+
+defn view(s):
+  gone =: lang-missing()
+  note =: if(empty?(gone) "" tr("missing" "list" join(", " map(missing-part gone))))
+  =>: conj(vec(ui-view(s.ui)) {"text" note "x" 16 "y" (H - 30) "font" "outfit" "size" 16 "color" "#5c6378"})
+
+# "de: add-coin, pick" for one entry of lang-missing.
+defn missing-part(e):
+  str: first(e) " (" join(", " second(e)) ")"
