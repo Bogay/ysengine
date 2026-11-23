@@ -673,6 +673,9 @@ export class Game {
     if (!this.error) await this.loadFonts();
     if (!this.error) await this.applyLang();
     this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
+    const filter = this.config.filter;
+    if (filter != null && filter !== 'nearest' && filter !== 'linear') this.log(`config: unknown filter ${JSON.stringify(filter)} (use nearest or linear)`);
+    this.renderer?.setFilter?.(String(filter ?? 'nearest'));
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
       this.canvas.width = this.logical().width;
@@ -2019,10 +2022,19 @@ export class Game {
         if (cmd.rot) ctx.rotate(cmd.rot);
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
-        ctx.imageSmoothingEnabled = false;
+        this.smoothing(cmd);
         ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       }
     }
+  }
+
+  // A sprite or tilemap's `filter:` (nearest or linear), else the game's
+  // `config: filter`: linear turns on the browser's image smoothing (at high
+  // quality, which also averages when an image is drawn much smaller).
+  smoothing(cmd) {
+    const smooth = (cmd.filter ?? this.config.filter) === 'linear';
+    this.ctx.imageSmoothingEnabled = smooth;
+    if (smooth) this.ctx.imageSmoothingQuality = 'high';
   }
 
   // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
@@ -2042,7 +2054,7 @@ export class Game {
     const named = (c) => (typeof c === 'string' && c) || (c && typeof c === 'object' && !Array.isArray(c) && c.region);
     const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
     const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
-    ctx.imageSmoothingEnabled = false;
+    this.smoothing(cmd);
     cmd.tilemap.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {
