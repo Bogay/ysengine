@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
+  and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
+  browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the
+  text drawn 9 times. `text-width` is unchanged. `ui-label` takes `"outline"` and
+  `"shadow"`, and the UI theme's `label-shadow` shadows every label. `games/typeset`'s
+  title shows both.
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`

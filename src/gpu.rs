@@ -252,8 +252,9 @@ const GLYPH_ATLAS: u32 = 1024;
 #[derive(Default)]
 struct GlyphAtlas {
     texture: Option<wgpu::Texture>,
-    /// (font, em size in quarter pixels, char) -> advance per em and image.
-    cache: HashMap<(String, u32, char), (f32, Option<GlyphImage>)>,
+    /// (font, em size in quarter pixels, char, outline in quarter pixels)
+    /// -> advance per em and image.
+    cache: HashMap<(String, u32, char, u32), (f32, Option<GlyphImage>)>,
     /// Shelf packer: next free x, top of the current shelf, its height.
     x: u32,
     y: u32,
@@ -1164,15 +1165,17 @@ impl Textures for Gpu {
         self.load_font(name).map(|f| fonts::vmetrics(&f))
     }
 
-    fn glyph(&mut self, font: &str, c: char, em_px: f32) -> Option<Glyph> {
+    fn glyph(&mut self, font: &str, c: char, em_px: f32, outline_px: f32) -> Option<Glyph> {
         let f = self.load_font(font)?;
-        let key = (font.to_string(), (em_px * 4.0).round() as u32, c);
+        let outline_px = outline_px.clamp(0.0, fonts::MAX_OUTLINE_PX);
+        let key = (font.to_string(), (em_px * 4.0).round() as u32, c, (outline_px * 4.0).round() as u32);
         if let Some((advance, im)) = self.glyphs.cache.get(&key) {
             let image = *im;
             return Some(Glyph { advance: *advance, image });
         }
         let advance = fonts::advance(&f, c);
-        let image = fonts::rasterize(&f, c, em_px).and_then(|r| {
+        let raster = fonts::rasterize(&f, c, em_px).map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
+        let image = raster.and_then(|r| {
             let (x, y) = self.glyphs.place(r.w, r.h)?;
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {

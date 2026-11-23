@@ -163,6 +163,32 @@ export function cssColor(v, fallback = 'white') {
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
 }
 
+const NO_TEXT_FX = { outline: null, shadow: null };
+
+/** A text command's `outline: [width color]` and `shadow: [dx dy color]`
+ *  (colour black when left out), as src/draw.rs reads them; a bad one is
+ *  left out here, where desktop reports it. */
+export function textFx(cmd) {
+  const part = (v, n) => {
+    if (!Array.isArray(v) || v.length < n || v.length > n + 1) return null;
+    const nums = v.slice(0, n);
+    if (!nums.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+    const c = v.length > n ? cssColor(v[n], null) : 'rgba(0,0,0,1)';
+    return c == null ? null : [...nums, c];
+  };
+  const outline = part(cmd.outline, 1);
+  return { outline: outline && outline[0] > 0 ? outline : null, shadow: part(cmd.shadow, 2) };
+}
+
+/** Offsets of a bitmap-font outline's copies: Builder's bitmap_ring in src/draw.rs. */
+export function bitmapRing(w, size) {
+  const n = Math.min(4, Math.max(1, Math.ceil(w / Math.max(size, 0.01))));
+  const step = w / n;
+  const out = [];
+  for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (i || j) out.push([i * step, j * step]);
+  return out;
+}
+
 /** A batch command's flat numbers (`rects`, `circles`), checked as src/draw.rs does. */
 export function batchNums(a, per, what) {
   if (!Array.isArray(a)) throw new Error(`${what} needs a flat list of numbers`);
@@ -1882,8 +1908,9 @@ export class Game {
       fill ? ctx.fill() : ctx.stroke();
     } else if ('text' in cmd) {
       const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
-      if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align);
-      else this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align);
+      const fx = textFx(cmd);
+      if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align, fx);
+      else this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align, fx);
     } else if (cmd.tilemap) {
       this.tilemap(cmd);
     } else if (cmd.sprite) {
@@ -2030,7 +2057,8 @@ export class Game {
   }
 
   // Same metrics as the 8x8 bitmap font in src/draw.rs: 8*size px per glyph.
-  text(s, x, y, size, align) {
+  // An outline and a shadow are offset copies, as on desktop (textFx).
+  text(s, x, y, size, align, fx = NO_TEXT_FX) {
     const { ctx } = this;
     const g = 8 * size;
     const lines = s.split('\n');
@@ -2039,9 +2067,22 @@ export class Game {
     else if (align === 'right') x -= width;
     ctx.font = `bold ${g}px ui-monospace, Menlo, Consolas, monospace`;
     ctx.textBaseline = 'top';
-    lines.forEach((line, row) => {
-      [...line].forEach((ch, i) => ctx.fillText(ch, x + i * g + g * 0.1, y + row * g * 1.25, g));
+    const draw = (ox, oy) => lines.forEach((line, row) => {
+      [...line].forEach((ch, i) => ctx.fillText(ch, x + ox + i * g + g * 0.1, y + oy + row * g * 1.25, g));
     });
+    const ink = ctx.fillStyle;
+    const ring = fx.outline ? bitmapRing(fx.outline[0], size) : [];
+    if (fx.shadow) {
+      const [dx, dy, c] = fx.shadow;
+      ctx.fillStyle = c;
+      for (const [ox, oy] of [...ring, [0, 0]]) draw(dx + ox, dy + oy);
+    }
+    if (fx.outline) {
+      ctx.fillStyle = fx.outline[1];
+      for (const [ox, oy] of ring) draw(ox, oy);
+    }
+    ctx.fillStyle = ink;
+    draw(0, 0);
   }
 
   // A TTF font: size is the em size in px, y the top of the first line.
@@ -2049,8 +2090,10 @@ export class Game {
   // pen, which moves by its advance (no kerning or ligatures), lines the
   // font's line height apart, the block aligned by its widest line. Placing
   // characters one by one keeps the canvas from shaping "fi" into a ligature
-  // and drawing narrower than text-width measures.
-  fontText(s, name, x, y, size, align) {
+  // and drawing narrower than text-width measures. An outline is strokeText
+  // twice its width with round joins; the whole shadow, then the whole
+  // outline, then the text, as on desktop.
+  fontText(s, name, x, y, size, align, fx = NO_TEXT_FX) {
     const { ctx } = this;
     const m = this.fonts.get(name);
     if (!m) return;
@@ -2062,14 +2105,33 @@ export class Game {
     const width = Math.max(...lines.map((l) => l.reduce((w, c) => w + adv(c), 0)));
     if (align === 'center') x -= width / 2;
     else if (align === 'right') x -= width;
-    lines.forEach((line, row) => {
-      let pen = x;
-      const base = y + (m.ascent + row * m.line) * size;
+    const draw = (ox, oy, stroke) => lines.forEach((line, row) => {
+      let pen = x + ox;
+      const base = y + oy + (m.ascent + row * m.line) * size;
       for (const c of line) {
-        if (c !== ' ') ctx.fillText(c, pen, base);
+        if (c !== ' ') {
+          if (stroke) ctx.strokeText(c, pen, base);
+          ctx.fillText(c, pen, base);
+        }
         pen += adv(c);
       }
     });
+    const ink = ctx.fillStyle;
+    if (fx.outline) {
+      ctx.lineWidth = 2 * fx.outline[0];
+      ctx.lineJoin = 'round';
+    }
+    if (fx.shadow) {
+      const [dx, dy, c] = fx.shadow;
+      ctx.fillStyle = ctx.strokeStyle = c;
+      draw(dx, dy, !!fx.outline);
+    }
+    if (fx.outline) {
+      ctx.fillStyle = ctx.strokeStyle = fx.outline[1];
+      draw(0, 0, true);
+    }
+    ctx.fillStyle = ink;
+    draw(0, 0, false);
   }
 
   /** Where the view's commands with an `id` land, bottom first, as

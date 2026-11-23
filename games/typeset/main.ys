@@ -1,7 +1,8 @@
 !ys-0
 
 # TYPESET: TTF text next to the built-in 8px font. Up/down change the body
-# size, left/right the box width; the paragraph re-wraps to fit.
+# size, left/right the box width; the paragraph re-wraps to fit. The title
+# has an outline and a drop shadow, the help line a bitmap-font outline.
 # Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
 
 W =: 640
@@ -46,6 +47,8 @@ defn view(s):
     color: '#ffd166'
     font: outfit
     size: 44
+    outline: [3, '#6b3f00']
+    shadow: [4, 4, '#00000099']
   - rect:: vector(((W - text-width(title tfont)) / 2) (30 + text-line-height(tfont)) text-width(title tfont) 3)
     color: '#ffd166'
   - rect:: vector(x0 110 s.box (bh + 32))
@@ -70,4 +73,5 @@ defn view(s):
     x: 16
     y:: H - 28
     size: 1.5
-    color: '#8a8299'
+    color: '#c9c2da'
+    outline: [1.5, '#2a2536']
