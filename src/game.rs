@@ -139,6 +139,55 @@ fn wake_list(v: Option<&Value>) -> Vec<&str> {
     names
 }
 
+/// `{"locale": code-or-null}`, from `set-locale` (76-lang.ys).
+pub fn is_locale_effect(e: &Value) -> bool {
+    e.as_object().is_some_and(|m| m.len() == 1 && m.get("locale").is_some_and(|v| v.is_string() || v.is_null()))
+}
+
+static PLAYER_LOCALES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The player's languages, best first, for every game this process opens:
+/// `--locale`, else the ones a recording was made with (`replay`, `shot
+/// --input`), else the system's (`run`, `replay` of an older recording,
+/// `edit`). Unset (`shot`, `test`, `dump`) games use config's default-locale,
+/// so pictures don't depend on the machine.
+pub fn set_player_locales(locales: Vec<String>) {
+    let _ = PLAYER_LOCALES.set(locales);
+}
+
+pub fn player_locales() -> Vec<String> {
+    PLAYER_LOCALES.get().cloned().unwrap_or_default()
+}
+
+/// The system's languages, best first, as BCP 47 codes ("zh-TW"): LANGUAGE
+/// (a `:` list), then LC_ALL, LC_MESSAGES and LANG ("zh_TW.UTF-8"); "C" and
+/// "POSIX" are none. (Windows and macOS keep theirs elsewhere; on them
+/// `--locale` or the game's own setting has to say.)
+pub fn system_locales() -> Vec<String> {
+    let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let mut out: Vec<String> = Vec::new();
+    // LANGUAGE only counts when a locale is set at all (as gettext does).
+    let main = get("LC_ALL").or_else(|| get("LC_MESSAGES")).or_else(|| get("LANG"));
+    let list = main.is_some().then(|| get("LANGUAGE")).flatten();
+    for raw in list.iter().flat_map(|l| l.split(':')).map(str::to_string).chain(main) {
+        if let Some(code) = posix_to_bcp47(&raw)
+            && !out.contains(&code)
+        {
+            out.push(code);
+        }
+    }
+    out
+}
+
+/// "zh_TW.UTF-8" -> "zh-TW", "en_US@euro" -> "en-US"; "C", "POSIX" -> None.
+fn posix_to_bcp47(raw: &str) -> Option<String> {
+    let base = raw.split(['.', '@']).next()?.trim();
+    if base.is_empty() || base == "C" || base == "POSIX" {
+        return None;
+    }
+    Some(base.replace('_', "-"))
+}
+
 /// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
@@ -238,6 +287,12 @@ pub struct Game {
     pub init_games: Vec<Value>,
     /// init's `volume` effects, put before the first update's effects.
     init_volume: Vec<Value>,
+    /// The language a `locale` effect chose (`set-locale`), ahead of the
+    /// player's system languages; it outlasts a hot reload and a restart,
+    /// like the volume.
+    locale_choice: Option<String>,
+    /// engine-lang was set since the prelude last loaded.
+    lang_set: bool,
     /// The folder `fs` effects work in (see src/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
@@ -351,6 +406,8 @@ impl Game {
             config_rate: 60,
             init_games: Vec::new(),
             init_volume: Vec::new(),
+            locale_choice: None,
+            lang_set: false,
             files: crate::files::Files::new(dir, crate::files::Access::Read),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
@@ -387,6 +444,7 @@ impl Game {
         // is cached (src/codecache.rs). Then the plugins line, the game's
         // files and the driver; errors report each file's own line numbers.
         let cache = crate::codecache::dir();
+        self.lang_set = false;
         if let Err(e) = crate::codecache::eval(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n"), cache.as_deref()) {
             self.error = Some(format!("prelude: {e}"));
             return Ok(());
@@ -452,6 +510,49 @@ impl Game {
             Err(e) => self.error = Some(format!("defshader: {e}")),
         }
         self.load_font_metrics();
+        self.apply_lang();
+    }
+
+    /// Hand lang/*.yaml, the wanted languages and config's default-locale
+    /// to the prelude as engine-lang (76-lang.ys `lang-impl-load`), which
+    /// picks the language `tr` uses. Runs after each load, when a file in
+    /// lang/ changes and on a `locale` effect.
+    fn apply_lang(&mut self) {
+        let arg = self.lang_arg();
+        if arg["files"].as_object().is_some_and(|m| m.is_empty()) && !self.lang_set {
+            // The prelude's own engine-lang is already the empty one.
+            return;
+        }
+        self.lang_set = true;
+        if let Err(e) = self.ys.eval(&format!("!ys-0
+engine-lang-in =:: {arg}
+engine-lang =: lang-impl-load(engine-lang-in)
+=>: nil
+")) {
+            self.error = Some(format!("lang: {e}"));
+        }
+    }
+
+    /// What `lang-impl-load` gets: `{"files": {locale: table}, "want":
+    /// [code ..], "fallback": default-locale}` (also `dump`'s "lang").
+    pub fn lang_arg(&self) -> Value {
+        let want: Vec<String> = self.locale_choice.iter().cloned().chain(player_locales()).collect();
+        let fallback = self.raw_config.get("default-locale").cloned().unwrap_or(Value::Null);
+        json!({"files": self.scenes.lang(), "want": want, "fallback": fallback})
+    }
+
+    /// Take `locale` effects out of fx (`set-locale`): the last one wins,
+    /// and null goes back to the system languages.
+    fn apply_locale(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (mine, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_locale_effect);
+        if let Some(last) = mine.last() {
+            let choice = last["locale"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            if choice != self.locale_choice {
+                self.locale_choice = choice;
+                self.apply_lang();
+            }
+        }
+        rest
     }
 
     /// Name the file a load error is in. Most errors carry a line number in
@@ -549,7 +650,7 @@ impl Game {
         self.fs_events.clear();
         self.files.clear_watches();
         match self.run_step(&src, "init") {
-            // Only save, physics, fs, game and volume effects are honoured
+            // Only save, physics, fs, game, locale and volume effects are honoured
             // from init (the web build applies all of them; saves and
             // physics must match so both keep the same slots and the same
             // world). fs requests are answered in the first update's input,
@@ -558,6 +659,7 @@ impl Game {
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
+                let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
                 self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e)).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
@@ -705,6 +807,7 @@ impl Game {
                 let fx = self.take_fs(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
+                let fx = self.apply_locale(fx);
                 let pfx = self.apply_physics(&fx);
                 let fx = if self.init_volume.is_empty() {
                     fx
@@ -905,7 +1008,11 @@ impl Game {
             self.stamp.clear();
             return false;
         }
-        self.refresh_scenes();
+        let lang = self.scenes.lang();
+        if self.refresh_scenes() && self.scenes.lang() != lang && self.error.is_none() {
+            // Strings aren't state: they change at once, online too.
+            self.apply_lang();
+        }
         true
     }
 
@@ -2411,6 +2518,80 @@ bx-walk =: \(_ != "#")
             return;
         }
         crate::ys::with_runtime(crate::ys::Runtime::Libys, tick_rate_effect_and_wake_body);
+    }
+
+    /// lang/*.yaml reach `tr` through engine-lang: config's default-locale
+    /// first, a `locale` effect switches it (and outlasts a hot reload), a
+    /// changed file applies at once, and null goes back.
+    #[test]
+    fn lang_tables_and_locale_effect_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, lang_tables_and_locale_effect_body);
+    }
+
+    #[test]
+    fn lang_tables_and_locale_effect_on_libys() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, lang_tables_and_locale_effect_body);
+    }
+
+    fn lang_tables_and_locale_effect_body() {
+        let dir = std::env::temp_dir().join(format!("gay-lang-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lang")).unwrap();
+        std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\nbye: Bye\n").unwrap();
+        std::fs::write(dir.join("lang/fr.yaml"), "hi: Bonjour\n").unwrap();
+        let src = "!ys-0\n\
+             defn config()::\n  default-locale: en\n\
+             defn init(env): hash-map(\"t\" tr(\"hi\") \"l\" locale())\n\
+             defn update(s in):\n  s2 =: assoc(s \"t\" str(tr(\"hi\") \"/\" tr(\"bye\")) \"l\" locale())\n  if contains?(in \"to\"): fx(s2 set-locale(get(in \"to\"))) s2\n\
+             defn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["t"], "Hello");
+        let fx = game.update(&json!({"dt": 0.0, "to": "fr-CA"}));
+        assert!(fx.is_empty(), "the locale effect is the engine's: {fx:?}");
+        assert_eq!(game.state()["t"], "Hello/Bye", "the switch comes after this update");
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["t"], "Bonjour/Bye", "fr, with en for what fr lacks");
+        assert_eq!(game.state()["l"], "fr");
+        // A changed file applies without a restart.
+        std::fs::write(dir.join("lang/fr.yaml"), "hi: Salut\nbye: Au revoir\n").unwrap();
+        game.scenes_stamp.clear();
+        assert!(game.poll_scenes());
+        assert!(!game.has_scene_edit(), "strings are not a scene edit");
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["t"], "Salut/Au revoir");
+        // A hot reload of the source keeps the chosen language.
+        game.stamp.clear();
+        assert!(game.poll_reload());
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["t"], "Salut/Au revoir");
+        // null goes back to the default (no system languages in tests).
+        game.update(&json!({"dt": 0.0, "to": null}));
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["t"], "Hello/Bye");
+        assert_eq!(game.state()["l"], "en");
+        // A table that isn't a map is an error that names the file.
+        std::fs::write(dir.join("lang/fr.yaml"), "- a\n").unwrap();
+        game.scenes_stamp.clear();
+        game.poll_scenes();
+        assert!(game.error.as_deref().is_some_and(|e| e.contains("lang/fr")), "{:?}", game.error);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn system_locales_from_posix_names() {
+        assert_eq!(posix_to_bcp47("zh_TW.UTF-8").as_deref(), Some("zh-TW"));
+        assert_eq!(posix_to_bcp47("en_US@euro").as_deref(), Some("en-US"));
+        assert_eq!(posix_to_bcp47("de").as_deref(), Some("de"));
+        assert_eq!(posix_to_bcp47("C.UTF-8"), None);
+        assert_eq!(posix_to_bcp47("POSIX"), None);
+        assert_eq!(posix_to_bcp47(""), None);
     }
 
     #[test]

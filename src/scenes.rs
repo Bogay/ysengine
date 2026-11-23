@@ -12,6 +12,11 @@
 //! (src/version.rs). The scene, sprite and terrain prelude modules read the
 //! rest.
 //!
+//! `lang/<locale>.yaml`, the game's string tables (docs/prelude/lang.md),
+//! are read here too, as `"lang"`, so they reload and ship (scenes.json) the
+//! same way. They are not part of env, edits or the hash: the engine hands
+//! them to the prelude's `engine-lang` instead (src/game.rs `apply_lang`).
+//!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...},
 //! "tilesets": {...}}`, only what changed;
@@ -32,6 +37,9 @@ pub const KINDS: [&str; 4] = ["scenes", "prefabs", "animations", "tilesets"];
 /// key in env, edits and scenes.json.
 pub const INPUT: &str = "input";
 
+/// The string tables folder, and its key in scenes.json.
+pub const LANG: &str = "lang";
+
 /// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...},
 /// "input": {...}}` as read from a game folder.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,7 +47,7 @@ pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "input": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "input": {}, "lang": {}}))
     }
 }
 
@@ -61,12 +69,18 @@ impl Scenes {
             out.insert(kind.to_string(), Value::Object(m));
         }
         out.insert(INPUT.to_string(), read_input(game_dir)?);
+        out.insert(LANG.to_string(), read_lang(game_dir)?);
         Ok(Scenes(Value::Object(out)))
     }
 
     /// input.yaml as read (`{}` when there is none).
     pub fn input(&self) -> Value {
         self.0.get(INPUT).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}))
+    }
+
+    /// lang/*.yaml as read: `{locale: table}`.
+    pub fn lang(&self) -> Value {
+        self.0.get(LANG).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}))
     }
 
     pub fn get(&self, kind: &str) -> &Map<String, Value> {
@@ -110,6 +124,8 @@ impl Scenes {
     pub fn hash(&self) -> String {
         let mut v = self.0.clone();
         if let Some(m) = v.as_object_mut() {
+            // Strings never reach the state, so they don't change a replay.
+            m.remove(LANG);
             for kind in ["animations", "tilesets", INPUT] {
                 if m.get(kind).and_then(Value::as_object).is_some_and(Map::is_empty) {
                     m.remove(kind);
@@ -121,7 +137,7 @@ impl Scenes {
     }
 
     pub fn is_empty(&self) -> bool {
-        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty()
+        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty() && self.get(LANG).is_empty()
     }
 }
 
@@ -141,6 +157,24 @@ fn read_input(game_dir: &Path) -> Result<Value> {
     };
     crate::version::check_format(&name, &v, crate::version::FILE_FORMAT)?;
     Ok(v)
+}
+
+/// `lang/<locale>.yaml`: `{locale: table}`, each table a map (an empty file
+/// is `{}`). The prelude flattens and checks the rest (76-lang.ys).
+fn read_lang(game_dir: &Path) -> Result<Value> {
+    let mut m = Map::new();
+    for (name, p) in yaml_files(&game_dir.join(LANG)) {
+        if m.contains_key(&name) {
+            anyhow::bail!("{LANG}/{name}: both a .yaml and a .yml file");
+        }
+        let v = match read_yaml(&p)? {
+            Value::Null => json!({}),
+            v @ Value::Object(_) => v,
+            _ => anyhow::bail!("{LANG}/{name}: a string table must be a map of keys to text"),
+        };
+        m.insert(name, v);
+    }
+    Ok(Value::Object(m))
 }
 
 fn input_files(game_dir: &Path) -> Vec<PathBuf> {
@@ -165,7 +199,7 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
 /// to notice a change without reading the files.
 pub fn stamp(game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
     let mut out = Vec::new();
-    for kind in KINDS {
+    for kind in KINDS.iter().chain([&LANG]) {
         for (_, p) in yaml_files(&game_dir.join(kind)) {
             let meta = std::fs::metadata(&p).ok();
             out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));

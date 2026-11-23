@@ -1,0 +1,12 @@
+lang:
+  name: Português (Brasil)
+title: Poliglota
+player: viajante
+greeting: Olá, {name}!
+coins:
+  '0': Nenhuma moeda ainda
+  one: '{n} moeda'
+  other: '{n} moedas'
+add-coin: Adicionar moeda
+pick: 'Idioma:'
+missing: 'Textos sem tradução: {list}'

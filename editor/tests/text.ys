@@ -1,0 +1,56 @@
+!ys-0
+# The Assets tool's Text tab (src/53-assets-text.ys): string tables in
+# lang/, what each language lacks, and adding a translation.
+
+en =:: {lang: {name: English}, menu: {start: Start, quit: Quit}, coins: {one: '{n} coin', other: '{n} coins'}}
+de =:: {menu: {start: Los}}
+base =: assoc(test-init(1) "game-config" {"default-locale" "en"} "lang" {"disk" {"en" en "de" de} "listed" true})
+
+defn of-kind(fx k): filter(\(get(_ "fs") == k) fx)
+
+# ---- listing and reading lang/
+listing =:: {fs: {lang-list: {entries: [{name: en.yaml, dir: false, size: 9}, {name: ja.yaml, dir: false, size: 9}, {name: notes.txt, dir: false, size: 1}]}}}
+on-list =: ed-lang-on-list(base listing)
+read-ja =: ed-lang-on-read(on-list.0 {"fs" {"lang:ja" {"data" {"menu" {"start" "スタート"}}}}})
+read-bad =: ed-lang-on-read(base {"fs" {"lang:de" {"data" ["not" "a" "map"]}}})
+
+# ---- adding a line
+add =: ed-lang-add(base "de" "menu.quit" "Ende")
+added =: add.0
+text-old =: "# German\nmenu:\n  start: Los"
+text-new =: "# German\nmenu:\n  start: Los\n\"menu.quit\": \"Ende\"\n"
+line-want =: "\"a\\\"b\": \"x\\ny\""
+on-text =: ed-lang-on-text(added {"fs" {"lang-text" {"text" text-old}}})
+written =: first(on-text.1)
+not-text =: ed-lang-on-text(added {"fs" {"lang-text" {"data" {"menu" {}}}}})
+saved =: ed-lang-on-save(added {"fs" {"lang-save" {"ok" true}}})
+denied =: str("write lang/de.yaml" ":" " denied")
+failed =: ed-lang-on-save(added {"fs" {"lang-save" {"error" denied}}})
+
+# ---- the agent commands
+got =: ed-cmd-run(base {"cmd" "lang-get"})
+add-cmd =: ed-cmd-run(base {"cmd" "lang-add" "locale" "de" "key" "menu.quit" "text" "Ende"})
+no-lang =: ed-cmd-run(base {"cmd" "lang-add" "locale" "xx" "key" "a" "text" "b"})
+
+=>: check(
+  expect("missing" ed-lang-missing(base) {"de" ["coins" "lang.name" "menu.quit"]})
+  expect("default text" ed-lang-default-text(base "menu.quit") "Quit")
+  expect("plural default text" ed-lang-default-text(base "coins") "{n} coins  (plural forms)")
+  expect("list reads the yaml files" mapv(\(get(_ "path")) on-list.1) ["lang/en.yaml" "lang/ja.yaml"])
+  expect("list forgets gone files" sort(keys(ed-lang-disk(on-list.0))) ["en"])
+  expect("a read file" get-in(ed-lang-disk(read-ja) ["ja" "menu" "start"]) "スタート")
+  expect("a bad file is not taken" get(ed-lang-disk(read-bad) "de") de)
+  expect("add reads the file as text" add.1 [{"fs" "read" "id" "lang-text" "path" "lang/de.yaml" "as" "text"}])
+  expect("add needs text" ed-lang-add(base "de" "menu.quit" "").1 [])
+  expect("the line goes at the end" get(written "text") text-new)
+  expect("written to the file" vector(get(written "fs") get(written "path")) ["write" "lang/de.yaml"])
+  expect("no text, no write" not-text.1 [])
+  expect("quotes are escaped" ed-lang-line("a\"b" "x\ny") line-want)
+  expect("saved" get-in(ed-lang-disk(saved) ["de" "menu.quit"]) "Ende")
+  expect("saved message" get(saved "msg") "added menu.quit to lang/de.yaml")
+  expect("save failed" get(failed "msg") str("not added - " denied))
+  expect("a change on disk lists lang/ again" ed-reread-fx(base ["lang/de.yaml"]) [{"fs" "list" "id" "lang-list" "path" "lang"}])
+  expect("lang-get" select-keys(get(first(got.1) "cmd-reply") ["default" "locales" "missing"])
+    {"default" "en" "locales" ["de" "en"] "missing" {"de" ["coins" "lang.name" "menu.quit"]}})
+  expect("lang-add waits for the write" get-in(add-cmd.0 ["cmd-wait" "fs"]) "lang-save")
+  expect("lang-add unknown language" get(get(first(no-lang.1) "cmd-reply") "ok") false))

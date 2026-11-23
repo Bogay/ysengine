@@ -15,6 +15,22 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   a scene look or a tilemap layer chooses for that draw. The default stays `nearest`, so
   games draw as before. Canvas 2D in the browser uses its image smoothing.
   `games/sprites` shows one HD image both ways.
+- **`gay-engine movie`:** turn a `--record` recording into a movie for a trailer or a
+  README: PNG frames, an animated GIF, or an mp4 (or webm, mov, mkv) when `ffmpeg` is on
+  the PATH. It plays the recording headless, as `shot` does, so the frames are exact;
+  `--from`/`--to` pick the span, `--fps` and `--scale` the frame rate and size. No sound yet.
+- **Editor Text tab:** the Assets tool lists the languages in `lang/` with how many strings
+  each lacks, shows the missing keys with the default's text, and adds a translation as one
+  line at the end of the file (comments stay). Agents get `{cmd: lang-get}` and
+  `{cmd: lang-add, locale, key, text}`.
+- **Translations:** string tables in `lang/<locale>.yaml` and the
+  [lang](docs/prelude/lang.md) prelude module: `tr("menu.start")` gives the text in the
+  player's language (from the system or the browser, or `--locale`), falling back to the
+  game's `default-locale`, with `{name}` placeholders and plural forms. `set-locale` switches
+  the language (a setting like the volume), `locales` and `locale-name` make a language menu,
+  and `lang-missing` lists untranslated keys. The tables reload while the game runs and ship
+  in bundles and the browser. `games/polyglot` shows it in five languages.
+
 - **Memory limit for game code (ysc):** a game whose memory grows past 1024 MB stops with
   an error, as an endless loop does, instead of the operating system killing the engine
   (or the editor, with its unsaved work) or the browser crashing the tab. `memory-limit`
