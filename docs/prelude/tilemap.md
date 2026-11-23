@@ -192,7 +192,7 @@ points =: map(\(get(get(ROADS _) "at")) route)
 ### Following a path
 
 - `path-follow(pos path speed dt)`: move `pos` (`[x y]`) along `path` (a list
-  of `[x y]` points) at `speed` per second for `dt` seconds. Points it
+  of `[x y]` points, or a baked [curve](curve.md)) at `speed` per second for `dt` seconds. Points it
   reaches are dropped and leftover movement carries on to the next one.
   Returns `[pos path]`; the path is empty once the last point is reached.
 

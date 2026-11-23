@@ -1,0 +1,156 @@
+# ---- curve: Bézier and Catmull-Rom curves, measured by distance ----
+# Curves for things that move along a smooth path: platforms, enemies in a
+# shmup, cameras on rails, a ball rolling down a track. A curve is turned
+# into a list of points once (curve-bezier-points, curve-catmull-points),
+# then baked (curve-bake) so curve-at finds the point at any distance along
+# it. path-follow walks a baked curve or its points like any other path.
+# Points are [x y] pairs. All plain arithmetic, so the same bits everywhere.
+
+# The point at t (0..1) on the cubic Bézier from p0 to p1 with control
+# points c0 and c1.
+defn bezier-at(p0 c0 c1 p1 t):
+  u =: 1 - t
+  a =: u * u * u
+  b =: 3 * u * u * t
+  c =: 3 * u * t * t
+  d =: t * t * t
+  =>: vector((((a * p0.0) + (b * c0.0)) + ((c * c1.0) + (d * p1.0)))
+             (((a * p0.1) + (b * c0.1)) + ((c * c1.1) + (d * p1.1))))
+
+# The point at t (0..1) on the quadratic Bézier from p0 to p1 with control
+# point c.
+defn bezier2-at(p0 c p1 t):
+  u =: 1 - t
+  =>: vector((((u * u) * p0.0) + ((2 * u * t) * c.0) + ((t * t) * p1.0))
+             (((u * u) * p0.1) + ((2 * u * t) * c.1) + ((t * t) * p1.1)))
+
+# Points along a path of Bézier nodes, like Godot's Path2D. Each node is a
+# point [x y], or {"pos" [x y] "in" [dx dy] "out" [dx dy]} where "in" and
+# "out" are its handles, relative to pos (a missing handle is [0 0]; a
+# segment with no handles at either end is a straight line, its points
+# evenly spaced). Options: "n" points per segment
+# (default 16), "closed" true to join the last node back to the first.
+defn curve-bezier-points:
+  (nodes): curve-bezier-points(nodes {})
+  (nodes opts):
+    ns =: mapv(curve-impl-node nodes)
+    n =: get(opts "n" 16)
+    pairs =: curve-impl-pairs(ns get(opts "closed" false))
+    =>: curve-impl-join(mapv(partial(curve-impl-bezier-seg n) pairs) ns get(opts "closed" false))
+
+defn curve-impl-node(node):
+  if map?(node):
+    then: hash-map("pos" get(node "pos") "in" get(node "in" vector(0 0)) "out" get(node "out" vector(0 0)))
+    else: hash-map("pos" vec(node) "in" vector(0 0) "out" vector(0 0))
+
+defn curve-impl-pairs(items closed):
+  v =: vec(items)
+  ends =: if(closed concat(rest(v) take(1 v)) rest(v))
+  =>: mapv(vector v ends)
+
+defn curve-impl-bezier-seg(n pair):
+  a =: pair.0
+  b =: pair.1
+  p0 =: get(a "pos")
+  p1 =: get(b "pos")
+  c0 =: v-add(p0 get(a "out"))
+  c1 =: v-add(p1 get(b "in"))
+  straight =: every?(zero? concat(get(a "out") get(b "in")))
+  =>: mapv(\(if(straight v-lerp(p0 p1 (_ / n)) bezier-at(p0 c0 c1 p1 (_ / n)))) range(n))
+
+# One list from the segments' points, plus the end point (the first one
+# again for a closed curve).
+defn curve-impl-join(segs ns closed):
+  pts =: vec(apply(concat segs))
+  last-pt =: if(closed get(first(ns) "pos") get(last(ns) "pos"))
+  =>: if(empty?(ns) vector() conj(pts last-pt))
+
+# Points along a smooth curve through every given point (a Catmull-Rom
+# spline, centripetal, so it doesn't loop or overshoot at sharp turns).
+# Options: "n" points per segment (default 16), "closed" true to make a
+# loop.
+defn curve-catmull-points:
+  (points): curve-catmull-points(points {})
+  (points opts):
+    ps =: mapv(vec points)
+    n =: get(opts "n" 16)
+    closed =: get(opts "closed" false)
+    k =: count(ps)
+    if (k < 3):
+      then: ps
+      else:
+        at =:
+          fn(i):
+            if closed:
+              then: get(ps mod(i k))
+              else:
+                cond:
+                  (i < 0): v-sub(v-scale(ps.0 2) ps.1)
+                  (i >= k): v-sub(v-scale(get(ps (k - 1)) 2) get(ps (k - 2)))
+                  else: get(ps i)
+        segs =:
+          for i range(if(closed k (k - 1))):
+            =>: curve-impl-catmull-seg(n at((i - 1)) at(i) at((i + 1)) at((i + 2)))
+        last-pt =: if(closed ps.0 get(ps (k - 1)))
+        =>: conj(vec(apply(concat segs)) last-pt)
+
+# Centripetal Catmull-Rom (alpha 0.5) from p1 to p2, n points (p2 not
+# included). Knot gaps use sqrt of the distance; a zero gap counts as 1.
+defn curve-impl-catmull-seg(n p0 p1 p2 p3):
+  gap =: \(max(clojure::math/sqrt(v-dist(_1 _2)) 0.0001))
+  t1 =: gap(p0 p1)
+  t2 =: t1 + gap(p1 p2)
+  t3 =: t2 + gap(p2 p3)
+  =>: (mapv (fn [i]
+              (let [t (+ t1 (* (- t2 t1) (/ i n)))
+                    l (fn [a b ta tb] (v-add (v-scale a (/ (- tb t) (- tb ta))) (v-scale b (/ (- t ta) (- tb ta)))))
+                    a1 (l p0 p1 0 t1)
+                    a2 (l p1 p2 t1 t2)
+                    a3 (l p2 p3 t2 t3)
+                    b1 (l a1 a2 0 t2)
+                    b2 (l a2 a3 t1 t3)]
+                (l b1 b2 t1 t2)))
+            (range n))
+
+# A curve ready to be measured: {"points" pts "dists" [0 ...] "length" L},
+# where dists[i] is the distance along the curve to points[i]. Takes the
+# points of curve-bezier-points, curve-catmull-points or any list of points.
+defn curve-bake(points):
+  pts =: mapv(vec points)
+  dists =: vec(reductions(+ 0 map(v-dist pts rest(pts))))
+  =>: hash-map("points" pts "dists" dists "length" if(empty?(dists) 0 last(dists)))
+
+# The curve's length (of a baked curve, or of a list of points).
+defn curve-length(curve):
+  get: if(map?(curve) curve curve-bake(curve)) "length"
+
+# The point at distance d along a baked curve, with the direction it heads
+# there: {"pos" [x y] "angle" radians}. d is clamped to the curve; option
+# "loop" true wraps it instead (for closed curves).
+defn curve-at:
+  (curve d): curve-at(curve d {})
+  (curve d opts):
+    pts =: get(curve "points")
+    ds =: get(curve "dists")
+    len =: get(curve "length")
+    k =: count(pts)
+    cond:
+      (k == 0): nil
+      (k == 1): hash-map("pos" pts.0 "angle" 0)
+      else:
+        d2 =: if((get(opts "loop" false) && (len > 0)) wrap(d 0 len) clamp(d 0 len))
+        i =: curve-impl-find(ds d2)
+        a =: get(pts i)
+        b =: get(pts (i + 1))
+        seg =: get(ds (i + 1)) - get(ds i)
+        t =: if(zero?(seg) 0 ((d2 - get(ds i)) / seg))
+        dir =: v-sub(b a)
+        =>: hash-map("pos" v-lerp(a b t) "angle" det-atan2(dir.1 dir.0))
+
+# The index i of the segment [i, i+1] that holds distance d (binary search).
+defn curve-impl-find(ds d):
+  =>: (loop [lo 0 hi (- (count ds) 2)]
+        (if (>= lo hi)
+          lo
+          (let [mid (quot (+ lo hi 1) 2)]
+            (if (<= (ds mid) d) (recur mid hi) (recur lo (dec mid))))))
