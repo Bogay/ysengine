@@ -31,8 +31,9 @@ rc=0
 for c in "${crates[@]}"; do
     echo "== $c"
     log="out/kani/$c.log"
-    cargo kani -p "$c" --lib "${filter[@]}" --output-format terse >"$log" 2>&1 || rc=1
+    ok=1
+    cargo kani -p "$c" --lib "${filter[@]}" --output-format terse >"$log" 2>&1 || ok=0
     grep -E "Checking harness|VERIFICATION:|Complete -|^error|out of memory" "$log" || true
-    [ $rc = 0 ] || echo "(full output: $log)"
+    [ $ok = 1 ] || { rc=1; echo "(full output: $log)"; }
 done
 exit $rc

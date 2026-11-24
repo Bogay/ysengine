@@ -57,5 +57,7 @@ fn values_drop_cleanly() {
     let copy = a.clone();
     drop(rt);
     drop(a);
-    assert!(matches!(copy, Value::Atom(_)) || !ysc::value::pr_str(&copy).is_empty());
+    // The atom outlives the runtime and the other handle to it.
+    assert!(matches!(copy, Value::Atom(_)));
+    drop(copy);
 }
