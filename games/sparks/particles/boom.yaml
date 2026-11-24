@@ -1,10 +1,12 @@
-# The firework burst in main.ys, as flat shorthand: particle-emitter's
-# settings, read as stages (particle-stages).
+# The burst where you click, as flat shorthand: particle-emitter's
+# settings, read as stages (particle-stages). It has no rate, so main.ys
+# gives it one with the command: {particles: boom, burst: 50, ...}.
 speed: [40, 160]
 gravity: 120
 drag: 1.5
 life: [0.7, 1.2]
 size: [4, 1]
 shape: rect
-color: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
+color: ['#ffffff', '#9fe8ff', '#3d7cff', '#3d7cff00']
+blend: add
 max: 400

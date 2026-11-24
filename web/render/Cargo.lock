@@ -214,6 +214,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-particles"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde_json",
+]
+
+[[package]]
 name = "gay-render-web"
 version = "0.1.0"
 dependencies = [
@@ -221,6 +229,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "font8x8",
+ "gay-particles",
  "image",
  "js-sys",
  "serde_json",

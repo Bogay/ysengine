@@ -162,6 +162,11 @@ pub struct Gpu {
     shader_names: HashMap<String, (u32, Vec<String>)>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
+    /// The game's particle systems (and its hosted games', scoped), for
+    /// `{particles ...}` commands.
+    particles: gay_particles::Library,
+    /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
+    pub vfx_quality: f64,
     /// Seconds of game time, passed to shaders as `time`.
     pub time: f32,
     uniform: wgpu::Buffer,
@@ -473,6 +478,8 @@ impl Gpu {
             params_layout,
             shader_names: HashMap::new(),
             shader_source: serde_json::Value::Null,
+            particles: gay_particles::Library::new(),
+            vfx_quality: 1.0,
             time: 0.0,
             uniform,
             uniform_bind,
@@ -550,6 +557,12 @@ impl Gpu {
             self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
         }
         problems
+    }
+
+    /// Take the game's particle systems (src/prelude/56-particle-file.ys
+    /// `particle-registry`: `{name system-or-{"error" why}}`).
+    pub fn set_particles(&mut self, systems: &serde_json::Value) {
+        self.particles.set(systems);
     }
 
     /// Read hosted game `id`'s assets (sprites, fonts, atlases, meshes) from
@@ -1321,6 +1334,10 @@ impl Textures for Gpu {
 
     fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
         self.shader_names.get(name).cloned()
+    }
+
+    fn particles(&mut self, cmd: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+        self.particles.expand(cmd, self.vfx_quality)
     }
 
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {

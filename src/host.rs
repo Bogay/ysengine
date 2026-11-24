@@ -379,6 +379,7 @@ impl Child_ {
         extra.insert("rate".into(), json!(g.config.tick_rate));
         extra.insert("view".into(), Value::Array(g.view.to_json()));
         extra.insert("shaders".into(), g.shaders.clone());
+        extra.insert("particles".into(), g.particles.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
         if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back()) {
             extra.insert("history".into(), json!([first, last]));
@@ -488,6 +489,8 @@ struct Host {
     profile: Option<Value>,
     view: Arc<HostedView>,
     shaders: Value,
+    /// Its particle systems (src/game.rs `particles`).
+    particles: Value,
     /// Unspent time (seconds) toward the next update.
     acc: f64,
     /// The game's own pick effects, answered in its next input.
@@ -602,6 +605,7 @@ impl Host {
             profile: None,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
+            particles: Value::Null,
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
@@ -754,6 +758,9 @@ impl Host {
         }
         if let Some(s) = r.get("shaders") {
             self.shaders = s.clone();
+        }
+        if let Some(p) = r.get("particles") {
+            self.particles = p.clone();
         }
         self.slow = 0;
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1136,6 +1143,22 @@ impl Hosts {
         }
         self.merged = Some((own.clone(), theirs.clone()));
         self.merged_value(own, &theirs)
+    }
+
+    /// The hosting game's particle systems with every hosted game's added,
+    /// under scoped names, as for shaders.
+    pub fn particles(&self, own: &Value) -> Value {
+        if self.games.is_empty() {
+            return own.clone();
+        }
+        let mut theirs = Map::new();
+        for (id, h) in &self.games {
+            if let Some(m) = h.particles.as_object() {
+                let p = draw::scope_prefix(id);
+                theirs.extend(m.iter().map(|(k, v)| (format!("{p}{k}"), v.clone())));
+            }
+        }
+        self.merged_value(own, &Value::Object(theirs))
     }
 
     fn merged_value(&self, own: &Value, theirs: &Value) -> Value {

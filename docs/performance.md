@@ -50,6 +50,14 @@ The batch cuts the view part by about 75% on desktop and about half in the
 browser. `particle-view` draws one batch per emitter; there the per-particle
 color and size math costs more than the maps did, so sparks gains only 5-10%.
 
+Particle files (`{particles: name, t, seed, x, y}`) skip YS altogether: the
+engine works each particle out in Rust from its age, so the state and the view
+stay a few numbers per effect. The `particles/circles-2000` and
+`particles/sprites-5000` probes in `scripts/perf.sh --only particles` measure
+the work out, the batch and the draw: about 1.8 ms for 2000 circles and 2.7 ms
+for 5000 sprites on a 4-core cloud box, about 0.3 µs a particle for the maths.
+`vfx-quality` cuts that in proportion.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 

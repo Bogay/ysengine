@@ -6,6 +6,8 @@
 /web/render/pkg
 /web/physics/target
 /web/physics/pkg
+/web/particles/target
+/web/particles/pkg
 /web/ysc/target
 /web/ysc/pkg
 /crates/*/target

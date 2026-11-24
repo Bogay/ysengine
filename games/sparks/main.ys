@@ -1,10 +1,13 @@
 !ys-0
 
-# SPARKS: particle emitters from 55-particle.ys.
-# A fountain and a fire burn steadily; fireworks go off on their own.
+# SPARKS: particles two ways.
+# The fountain is a particle emitter from 55-particle.ys: its particles live
+# in the state, so game code could read or move each one (gameplay particles).
+# The fire, the embers and the fireworks are particle files (particles/*.yaml)
+# drawn with {particles: name, t, seed, x, y}: the engine works out every
+# particle from the system, the seed and the time since it started, so the
+# state keeps only a few numbers per effect, whatever the particle count.
 # Click (or press space) for a burst at the mouse. F: fountain on/off.
-# The fire and the fireworks draw additively (blend: add), over a soft glow:
-# the same particles drawn again as a `sprites` batch of assets/glow.png.
 
 W =: 480
 H =: 320
@@ -30,51 +33,23 @@ fountain-settings =::
   color: ['#9fe8ff', '#3d7cff', '#3d7cff00']
   seed: 11
 
-fire-settings =::
-  x: 360
-  y: 280
-  rate: 40
-  angle: -1.5707963267948966
-  spread: 0.7
-  speed: [30, 70]
-  gravity: -60
-  drag: 1
-  life: [0.6, 1]
-  size: [16, 4]
-  color: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
-  area: [30, 6]
-  blend: add
-  seed: 23
-
-# The fire's particles again, as big faint glow sprites under it.
-fire-glow =::
-  sprite: glow
-  blend: add
-  size: [64, 28]
-  color: ['#ff9a3d40', '#e2321c30', '#40101000']
-
-boom-settings =::
-  speed: [40, 160]
-  gravity: 120
-  drag: 1.5
-  life: [0.7, 1.2]
-  size: [4, 1]
-  shape: rect
-  color: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
-  max: 400
-  blend: add
-  seed: 37
-
-boom-glow =::
-  sprite: glow
-  size: [22, 6]
-  color: ['#ffd23d50', '#ff4fa340', '#7a3dff00']
+# Embers leave the fire this often (seconds), each puff with its own seed.
+EMBERS-EVERY =: 1.2
 
 defn init(env)::
   seed:: env.seed
+  # Seconds since the start: the fire's age.
+  clock: 0
   fountain:: particle-emitter(fountain-settings)
-  fire:: particle-emitter(fire-settings)
-  boom:: particle-emitter(boom-settings)
+  # Bursts in the air: {system, x, y, at (clock when it went off), seed, n}.
+  booms: []
+  # Particle seeds come from this counter, not from roll, so effects never
+  # change the game's own random numbers.
+  next-seed: 1
+
+defn boom(s system x y n):
+  b =: hash-map("system" system "x" x "y" y "at" s.clock "seed" s.next-seed "n" n)
+  assoc: s "booms" conj(s.booms b) "next-seed" (s.next-seed + 1)
 
 # A firework every 1.5 seconds, somewhere random in the sky.
 defn firework(s in):
@@ -82,23 +57,34 @@ defn firework(s in):
     then:
       x s =: roll-range(s 60 (W - 60))
       y s =: roll-range(s 40 140)
-      =>: assoc(s "boom" particle-burst-at(s.boom x y 40))
+      =>: boom(s "firework" x y 0)
     else: s
+
+# Bursts older than their longest life (1.2 s) have no particles left.
+defn alive?(s b): (s.clock - b.at) < 1.5
 
 defn update(s in):
   m =: in.mouse
+  s =: assoc(s "clock" (s.clock + in.dt))
   s =: firework(s in)
-  s =: if((m.pressed || in.pressed.space) assoc(s "boom" particle-burst-at(s.boom m.x m.y 50)) s)
+  s =: if((m.pressed || in.pressed.space) boom(s "boom" m.x m.y 50) s)
   s =: if(in.pressed.f assoc(s "fountain" particle-emitting(s.fountain not(s.fountain.on))) s)
   merge s::
     fountain:: particle-step(s.fountain in.dt)
-    fire:: particle-step(s.fire in.dt)
-    boom:: particle-step(s.boom in.dt)
+    booms:: filterv(partial(alive? s) s.booms)
+
+defn burst-view(s b):
+  cmd =: hash-map("particles" b.system "t" (s.clock - b.at) "seed" b.seed "x" b.x "y" b.y)
+  if (b.n > 0): assoc(cmd "burst" b.n) cmd
 
 defn view(s):
   ground =: hash-map("rect" vector(0 290 W 30) "color" "#1b1f2e")
-  n =: particle-count(s.fountain) + particle-count(s.fire) + particle-count(s.boom)
-  info =: hash-map("text" str(n " particles") "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
+  fire =: hash-map("particles" "fire" "t" s.clock "seed" 23 "x" 360 "y" 280)
+  # A puff of embers every EMBERS-EVERY seconds; a new seed for each.
+  puff =: floor(s.clock / EMBERS-EVERY)
+  embers =: hash-map("particles" "embers" "t" (s.clock - (puff * EMBERS-EVERY)) "seed" puff "x" 360 "y" 270)
+  n =: particle-count(s.fountain)
+  info =: hash-map("text" str(n " fountain particles in the state") "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
+  info2 =: hash-map("text" "fire and fireworks from particles/" "x" 10 "y" 28 "size" 1.5 "color" "#8a91a3")
   help =: hash-map("text" HELP "x" (W / 2) "y" (H - 20) "size" 1.5 "align" "center" "color" "#8a91a3")
-  glow =: concat(particle-view(merge(s.fire fire-glow)) particle-view(merge(s.boom boom-glow)))
-  =>: concat([ground] particle-view(s.fountain) glow particle-view(s.fire) particle-view(s.boom) [info help])
+  =>: concat([ground] particle-view(s.fountain) [embers fire] map(partial(burst-view s) s.booms) [info info2 help])

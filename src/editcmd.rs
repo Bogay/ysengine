@@ -158,6 +158,7 @@ impl Runner {
         for p in gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
+        gpu.set_particles(&self.hosts.particles(&self.game.particles));
         gpu.time = self.game.time();
         gpu.linear = self.game.config.linear;
         let img = gpu.render_to_image(self.size, self.game.config.background, self.game.view.nodes(), self.game.error.as_deref())?;
