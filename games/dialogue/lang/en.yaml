@@ -1,0 +1,11 @@
+lang:
+  name: English
+title: Rich text
+hint: '[key next] next line   [key lang] language'
+line:
+  1: 'Welcome, [hero]! Press [key next] to go on.'
+  2: '[b]Bold[/b], [i]italic[/i], [b][i]both[/i][/b], [color=gold]gold[/color] and [color=#7cc4ff]any colour[/color].'
+  3: 'Letters can [wave]wave about[/wave] or [shake]shake with fear[/shake].'
+  4: 'You found {coins} [icon coin], a [icon heart] and a [icon gem]. [rainbow]Custom tags[/rainbow] are the game''s own.'
+  5: 'A tag nobody knows, like [sparkle], stays as text. Write [lb]b] to show a bracket.'
+  6: '[npc Bo] says: long lines wrap by themselves at spaces, and the [color=gold]colours[/color] and [wave amp=2]effects[/wave] go along with the words.'

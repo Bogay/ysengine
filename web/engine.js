@@ -260,11 +260,14 @@ export function cssColor(v, fallback = 'white') {
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
 }
 
-const NO_TEXT_FX = { outline: null, shadow: null };
+const NO_TEXT_FX = { outline: null, shadow: null, bold: false, italic: false };
+
+/** src/draw.rs ITALIC_SLANT: `italic` moves x this much right per pixel above the baseline. */
+export const ITALIC_SLANT = 0.2;
 
 /** A text command's `outline: [width color]` and `shadow: [dx dy color]`
  *  (colour black when left out), as src/draw.rs reads them; a bad one is
- *  left out here, where desktop reports it. */
+ *  left out here, where desktop reports it. Also its faux `bold` and `italic`. */
 export function textFx(cmd) {
   const part = (v, n) => {
     if (!Array.isArray(v) || v.length < n || v.length > n + 1) return null;
@@ -274,7 +277,7 @@ export function textFx(cmd) {
     return c == null ? null : [...nums, c];
   };
   const outline = part(cmd.outline, 1);
-  return { outline: outline && outline[0] > 0 ? outline : null, shadow: part(cmd.shadow, 2) };
+  return { outline: outline && outline[0] > 0 ? outline : null, shadow: part(cmd.shadow, 2), bold: cmd.bold === true, italic: cmd.italic === true };
 }
 
 /** Offsets of a bitmap-font outline's copies: Builder's bitmap_ring in src/draw.rs. */
@@ -2354,8 +2357,17 @@ export class Game {
     else if (align === 'right') x -= width;
     ctx.font = `bold ${g}px ui-monospace, Menlo, Consolas, monospace`;
     ctx.textBaseline = 'top';
+    // Bold draws each glyph again one font pixel right; italic slants the
+    // line about the cells' bottom (as styled_text in src/draw.rs).
+    const copies = fx.bold ? [0, size] : [0];
     const draw = (ox, oy) => lines.forEach((line, row) => {
-      [...line].forEach((ch, i) => ctx.fillText(ch, x + ox + i * g + g * 0.1, y + oy + row * g * 1.25, g));
+      const top = y + oy + row * g * 1.25;
+      ctx.save();
+      if (fx.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * (top + g), 0);
+      [...line].forEach((ch, i) => {
+        for (const b of copies) ctx.fillText(ch, x + ox + b + i * g + g * 0.1, top, g);
+      });
+      ctx.restore();
     });
     const ink = ctx.fillStyle;
     const ring = fx.outline ? bitmapRing(fx.outline[0], size) : [];
@@ -2392,16 +2404,24 @@ export class Game {
     const width = Math.max(...lines.map((l) => l.reduce((w, c) => w + adv(c), 0)));
     if (align === 'center') x -= width / 2;
     else if (align === 'right') x -= width;
+    // Bold draws each glyph again size/16 px right; italic slants the line
+    // about its baseline (as font_text in src/draw.rs).
+    const copies = fx.bold ? [0, size / 16] : [0];
     const draw = (ox, oy, stroke) => lines.forEach((line, row) => {
       let pen = x + ox;
       const base = y + oy + (m.ascent + row * m.line) * size;
+      ctx.save();
+      if (fx.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * base, 0);
       for (const c of line) {
         if (c !== ' ') {
-          if (stroke) ctx.strokeText(c, pen, base);
-          ctx.fillText(c, pen, base);
+          for (const b of copies) {
+            if (stroke) ctx.strokeText(c, pen + b, base);
+            ctx.fillText(c, pen + b, base);
+          }
         }
         pen += adv(c);
       }
+      ctx.restore();
     });
     const ink = ctx.fillStyle;
     if (fx.outline) {

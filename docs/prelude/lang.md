@@ -147,3 +147,10 @@ watch: it keeps its draw list, labels included, in the state, so ui widgets with
 report it. `set-locale` from `update` runs on every machine in the game, so
 return it only for the local player's own input (`env.net.me`), as with
 `set-volume`.
+
+## Rich text in strings
+
+A string may hold [rich text](rich.md) tags, `'Press [key jump] to [color=gold]jump[/color]'`,
+which `rich-text` draws after `tr` fills the placeholders. Quote a value that
+starts with `[`, and pass a player's name through `rich-escape` before it goes
+into a placeholder, so brackets in it show as typed.
