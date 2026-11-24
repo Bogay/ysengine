@@ -39,7 +39,7 @@
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
 //!     a hosted game's last view (src/host.rs), fitted into the rect.
-//!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst}
+//!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst, rate, until}
 //!     the live particles of particles/<name>.yaml, `t` seconds after it
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.

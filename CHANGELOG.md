@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
+  a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
+  `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,
+  `vfx-play(s "hit" x y)` plays one, `vfx-step` fires its cues (sounds and rumbles come back as
+  effects) and `vfx-view` draws it; `vfx-move`, `vfx-param` (only `live: true` params: what
+  `spawn` and `init` read is fixed at play), `vfx-stop` (with a fade) and `particle-play` for
+  a lone burst. Seeds come from a counter, not `roll`; effects run on game time (hitstop
+  freezes them) or `clock: real`, and turn games tick while one plays. A moving emitter keeps a
+  15 Hz path so world-space particles stay where they were born. `vfx-check` lists problems.
+  `env.vfx`, live edits, bundles and `format:` as for the other files. `{particles ...}` takes
+  `rate` and `until`, and systems drawn with params are read once, not every frame.
+  `games/juice` fires its shakes, flashes and sparks from effect files. See docs/vfx.md.
 - **Particle files draw:** `{particles: fire, t, seed, x, y}` in a view draws a system from
   `particles/`, every particle worked out from its age and the seed, so the state keeps a
   clock, not the particles. Same pixels on desktop, WebGPU, WebGL2 and Canvas 2D; replays,
