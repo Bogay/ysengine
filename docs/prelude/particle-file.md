@@ -185,7 +185,7 @@ gravity: 120
 false), `duration` into `for`, `area` into a `position` box, `angle`/`spread`/
 `speed` into `velocity`, `gravity` (down) and `drag` into `update`, size and
 colour stops into `size-over-life` (on an init size of 1) and
-`color-over-life`, `shape` into `output`, `max` into `capacity`. Position and
+`color-over-life`, `shape` (or `sprite`, with `blend`) into `output`, `max` into `capacity`. Position and
 seed come from where and how an effect plays, so `x`, `y` and `seed` are left
 out. The editor will save the stage form.
 

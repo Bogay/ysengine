@@ -48,7 +48,7 @@ particle-impl-by =:: [age, life, size, speed]
 particle-impl-top-keys =:: [format, capacity, space, params, attrs, spawn, init, update, output, events]
 
 particle-impl-flat-keys =::
-  [format, x, y, rate, 'on', duration, angle, spread, speed, gravity, drag, life, size, color, shape, area, max, seed, age, acc, parts]
+  [format, x, y, rate, 'on', duration, angle, spread, speed, gravity, drag, life, size, color, shape, sprite, blend, area, max, seed, age, acc, parts]
 
 particle-impl-shapes =:: [point, box, circle, ring, line]
 
@@ -148,7 +148,16 @@ defn particle-impl-flat(m):
   drag-b =: if((number?(drag) && zero?(drag)) [] vector(hash-map("drag" drag)))
   size-b =: if(sequential?(size) vector(hash-map("size-over-life" vec(size))) [])
   color-b =: if(sequential?(color) vector(hash-map("color-over-life" vec(color))) [])
-  base =: hash-map("capacity" get(e "max") "space" "world" "spawn" vec(concat(rate-b for-b)) "init" vec(concat(pos-b init-b)) "update" vec(concat(grav-b drag-b size-b color-b)) "output" vector(hash-map("shape" get(e "shape"))) "events" [])
+  sprite =: get(e "sprite")
+  blend =: get(e "blend")
+  args =: if(sprite hash-map("image" sprite) hash-map("kind" get(e "shape")))
+  args =: if(blend assoc(args "blend" blend) args)
+  out =:
+    cond:
+      sprite: hash-map("sprite" args)
+      blend: hash-map("shape" args)
+      else: hash-map("shape" get(e "shape"))
+  base =: hash-map("capacity" get(e "max") "space" "world" "spawn" vec(concat(rate-b for-b)) "init" vec(concat(pos-b init-b)) "update" vec(concat(grav-b drag-b size-b color-b)) "output" vector(out) "events" [])
   if contains?(m "format"):
     then: assoc(base "format" get(m "format"))
     else: base
