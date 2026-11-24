@@ -68,34 +68,13 @@ esac
 echo "release: $current -> $new ($date)$([ $dry = 1 ] && echo ', dry run')"
 
 # --- preconditions -------------------------------------------------------------
-problems=()
-if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ $dirty = 0 ]; then
-  problems+=("the working tree has uncommitted changes (commit them, or pass --allow-dirty)")
-fi
-if git rev-parse -q --verify "refs/tags/v$new" >/dev/null; then
-  problems+=("tag v$new already exists")
-elif remote_tags=$(timeout 20 git ls-remote --tags origin "v$new" 2>/dev/null) && [ -n "$remote_tags" ]; then
-  problems+=("tag v$new already exists on origin")
-fi
-if [ ${#problems[@]} -gt 0 ]; then
-  for p in "${problems[@]}"; do echo "release: $p" >&2; done
-  [ $dry = 1 ] && echo "(dry run: carrying on to show the plan)" >&2 || exit 1
-fi
-
-# --- 1. checks -------------------------------------------------------------------
-say "1/4 checks: scripts/check.sh --full"
-if [ $dry = 1 ]; then echo "would run scripts/check.sh --full"
-elif [ $checks = 0 ]; then echo "skipped (--skip-checks)"
-else scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
-fi
-
-# --- 2. changelog and version numbers -------------------------------------------
-say "2/4 CHANGELOG and version numbers"
+# The CHANGELOG and version edits, in Python. $1: check (only find problems), dry (print
+# the diffs) or write. The paths it changes go to $changed.
 changed=$(mktemp); trap 'rm -f "$changed"' EXIT
-python3 - "$current" "$new" "$date" "$dry" "$changed" <<'PY'
+apply_edits() { python3 - "$current" "$new" "$date" "$1" "$changed" <<'PY'
 import difflib, json, pathlib, re, subprocess, sys
 
-old, new, date, dry, changed = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1", sys.argv[5]
+old, new, date, mode, changed = sys.argv[1:6]
 edits = {}  # path -> new text
 
 def edit(path, text):
@@ -134,7 +113,7 @@ for path in tomls:
         continue
     if ver.group(1) != old:
         if ver.group(1) != "0.0.0":  # fuzz/ is 0.0.0 on purpose
-            print(f"note: {path} is at {ver.group(1)}, not {old}; left alone")
+            mode == "check" or print(f"note: {path} is at {ver.group(1)}, not {old}; left alone")
         continue
     names.append(name.group(1))
     s = pkg.start(1) + ver.start()
@@ -172,15 +151,17 @@ for path in ["editors/vscode/package.json", "editors/vscode/package-lock.json"]:
     if "packages" in data:
         spots.append(data["packages"].get("", {}).get("version"))
     if old not in spots:
-        print(f"note: {path} is not at {old}; left alone")
+        mode == "check" or print(f"note: {path} is not at {old}; left alone")
         continue
     count = (data.get("version") == old) + (data.get("packages", {}).get("", {}).get("version") == old)
     text = re.sub(rf'^(  |      )"version": "{re.escape(old)}"', rf'\1"version": "{new}"', text,
                   count=count, flags=re.M)
     edit(path, text)
 
+if mode == "check":
+    sys.exit(0)
 for path, text in edits.items():
-    if dry:
+    if mode == "dry":
         before = pathlib.Path(path).read_text().splitlines(keepends=True)
         diff = list(difflib.unified_diff(before, text.splitlines(keepends=True), f"a/{path}", f"b/{path}", n=1))
         # A Cargo.lock diff is one line per package; the CHANGELOG one shows only its heading.
@@ -191,8 +172,35 @@ for path, text in edits.items():
         pathlib.Path(path).write_text(text)
         print(f"updated {path}")
 pathlib.Path(changed).write_text("".join(f"{p}\n" for p in edits))
-print(f"{len(edits)} files {'would change' if dry else 'changed'}; packages: {', '.join(names)}")
+print(f"{len(edits)} files {'would change' if mode == 'dry' else 'changed'}; packages: {', '.join(names)}")
 PY
+}
+
+apply_edits check  # a bad CHANGELOG stops here, before 12 minutes of checks
+problems=()
+if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ $dirty = 0 ]; then
+  problems+=("the working tree has uncommitted changes (commit them, or pass --allow-dirty)")
+fi
+if git rev-parse -q --verify "refs/tags/v$new" >/dev/null; then
+  problems+=("tag v$new already exists")
+elif remote_tags=$(timeout 20 git ls-remote --tags origin "v$new" 2>/dev/null) && [ -n "$remote_tags" ]; then
+  problems+=("tag v$new already exists on origin")
+fi
+if [ ${#problems[@]} -gt 0 ]; then
+  for p in "${problems[@]}"; do echo "release: $p" >&2; done
+  [ $dry = 1 ] && echo "(dry run: carrying on to show the plan)" >&2 || exit 1
+fi
+
+# --- 1. checks -------------------------------------------------------------------
+say "1/4 checks: scripts/check.sh --full"
+if [ $dry = 1 ]; then echo "would run scripts/check.sh --full"
+elif [ $checks = 0 ]; then echo "skipped (--skip-checks)"
+else scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
+fi
+
+# --- 2. changelog and version numbers -------------------------------------------
+say "2/4 CHANGELOG and version numbers"
+if [ $dry = 1 ]; then apply_edits dry; else apply_edits write; fi
 
 # --- 3. build ----------------------------------------------------------------------
 say "3/4 build: engine, version test, browser REPL bundle (out/artifact/)"
@@ -207,7 +215,8 @@ else
   got=$("${CARGO_TARGET_DIR:-target}/release/gay-engine" --version)
   [[ "$got" == *"$new"* ]] || die "gay-engine --version says '$got', not $new"
   echo "$got"
-  web/build-artifact.sh
+  # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
+  env -u CARGO_TARGET_DIR web/build-artifact.sh
 fi
 
 # --- 4. commit -----------------------------------------------------------------------
