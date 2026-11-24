@@ -417,6 +417,30 @@ async function newPhysicsWorld() {
   }
 }
 
+// The particle evaluator for Canvas 2D (crates/gay-particles compiled to wasm
+// by scripts/build-web.sh particles), loaded the first time a game drawn with
+// Canvas 2D has particle files. The wgpu renderer has it built in.
+let particlesModule = null;
+async function newParticles() {
+  particlesModule ??= import('./particles/pkg/gay_particles_web.js').then(async (m) => { await m.default(); return m; });
+  try {
+    return new (await particlesModule).Particles();
+  } catch (e) {
+    particlesModule = null;
+    throw new Error('web/particles is not built (scripts/build-web.sh particles)');
+  }
+}
+
+/** The share of cosmetic particles drawn (`vfx-quality`, 0..1): `?vfx-quality=`
+ *  on the page, else the game's config. Canvas 2D draws at most half (the
+ *  VFX design's D10); the wgpu renderers draw them all. */
+export function vfxQuality(config, canvas2d, search = globalThis.location?.search ?? '') {
+  const q = new URLSearchParams(search).get('vfx-quality');
+  if (q != null && q !== '' && Number.isFinite(Number(q))) return Math.min(1, Math.max(0, Number(q)));
+  const c = Number.isFinite(config?.['vfx-quality']) ? Math.min(1, Math.max(0, config['vfx-quality'])) : 1;
+  return canvas2d ? Math.min(c, 0.5) : c;
+}
+
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles'];
 
@@ -455,6 +479,10 @@ export class Game {
     this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
     this.gameFx = [];               // game effects not carried out yet
     this.sceneOverrides = null;     // a hosted game's scenes from its editor
+    this.particles = {};            // particle-registry: the systems the renderer draws
+    this.particlesFrom = null;      // what it was made from (JSON)
+    this.particleEdits = {};        // particles/ and animations/ live edits since the start
+    this.particlesVersion = 0;
     this.memorySaves = {};          // a hosted game's saves (never stored)
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
     // size scaled up by the browser. "auto" picks the screen's unless the
@@ -865,6 +893,7 @@ export class Game {
     const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
     this.shaders = sh.data ?? {};
     this.sentShaders = null;
+    if (!this.error) await this.refreshParticles();
     if (this.headless) {
       // A hosted game: its host's renderer draws it (see web/host.js).
       if (!this.error) await this.loadFonts();
@@ -936,6 +965,8 @@ export class Game {
     this.watches.clear();
     this.http.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
+    this.particleEdits = {};
+    await this.refreshParticles();
     await this.step('engine-start', [env], 'init');
     this.render();
   }
@@ -1532,6 +1563,7 @@ export class Game {
    *  (web/host.js; Game.update takes the page's input instead). */
   async hostedUpdate(input) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
+    await this.noteParticleEdit(input['scene-edit']);
     const report = this.physics?.tick(input.dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
@@ -1573,6 +1605,82 @@ export class Game {
       return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
     }
     return r.file === 'prelude' ? r : { ...r, file: 'engine', line: 0 };
+  }
+
+  /** Hand particles/ (with overrides and live edits, and the frame clips
+   *  in animations/) to the prelude's particle-registry, when they changed
+   *  (src/game.rs refresh_particles). */
+  async refreshParticles() {
+    const from = {};
+    for (const kind of ['particles', 'animations']) {
+      const files = { ...this.scenes[kind], ...this.sceneOverrides?.[kind] };
+      for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
+        if (v == null) delete files[k]; else files[k] = v;
+      }
+      from[kind] = files;
+    }
+    const json = JSON.stringify(from);
+    if (json === this.particlesFrom) return;
+    this.particlesFrom = json;
+    let systems = {};
+    if (Object.keys(from.particles).length) {
+      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: particle-registry(get(engine-particles-in "particles") get(engine-particles-in "animations"))\n`);
+      if (r.error) {
+        for (const k of Object.keys(from.particles)) systems[k] = { error: `particle-registry: ${r.error}` };
+      } else systems = r.data ?? {};
+    }
+    this.particles = systems;
+    this.particlesVersion++;
+  }
+
+  /** Note particles/ and animations/ files an input.scene-edit changes. */
+  async noteParticleEdit(edit) {
+    if (!edit) return;
+    let changed = false;
+    for (const kind of ['particles', 'animations']) {
+      const m = edit[kind];
+      if (m && Object.keys(m).length) {
+        this.particleEdits[kind] = { ...this.particleEdits[kind], ...m };
+        changed = true;
+      }
+    }
+    if (changed) await this.refreshParticles();
+  }
+
+  /** The renderer's particle systems (this game's and its hosted games',
+   *  scoped) and quality; for Canvas 2D, the wasm evaluator's. */
+  syncParticles() {
+    const all = this.hosts.used ? this.hosts.particles(this.particles) : this.particles;
+    const key = this.hosts.used ? JSON.stringify(all) : this.particlesVersion;
+    const q = vfxQuality(this.config, !this.renderer);
+    if (this.renderer) {
+      if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
+      this.renderer.setVfxQuality?.(q);
+    } else if (Object.keys(all).length) {
+      if (!this.particlesEval && !this.particlesLoading) {
+        this.particlesLoading = newParticles()
+          .then((p) => { this.particlesEval = p; this.sentParticles = null; this.render(); })
+          .catch((e) => this.log(`note: ${e.message}; Canvas 2D draws no particle files`));
+      }
+      if (this.particlesEval && key !== this.sentParticles) this.particlesEval.setSystems(JSON.stringify(all));
+      if (!this.particlesEval) return;
+    }
+    this.sentParticles = key;
+    this.particleQuality = q;
+  }
+
+  /** `{particles ...}` with Canvas 2D: the same evaluator, through wasm. */
+  drawParticles(cmd) {
+    // A hosted game in a Canvas 2D viewport draws with its own systems.
+    if (this.headless) this.syncParticles();
+    if (!this.particlesEval) return;
+    const cmds = JSON.parse(this.particlesEval.expand(JSON.stringify(cmd), this.particleQuality ?? 0.5));
+    const op = blendOp(cmd);
+    this.ctx.save();
+    try {
+      if (op) this.ctx.globalCompositeOperation = op;
+      for (const c of cmds) this.draw(c);
+    } finally { this.ctx.restore(); }
   }
 
   /** The renderer's shaders: this game's and its hosted games' (scoped). */
@@ -2179,7 +2287,11 @@ export class Game {
   render() {
     if (this.headless) return;
     this.hosts.dirty = false;
-    if (this.renderer) return this.renderGpu();
+    if (this.renderer) {
+      this.syncParticles();
+      return this.renderGpu();
+    }
+    this.syncParticles();
     const { ctx, canvas } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
@@ -2243,6 +2355,7 @@ export class Game {
   draw(cmd) {
     if ('group' in cmd) return this.group(cmd);
     if ('viewport' in cmd) return this.viewport(cmd);
+    if ('particles' in cmd) return this.drawParticles(cmd);
     this.ctx.save();
     try {
       const op = blendOp(cmd);
@@ -2340,13 +2453,21 @@ export class Game {
       const per = rects ? 4 : 3;
       const a = batchNums(rects ? cmd.rects : cmd.circles, per, rects ? 'rects' : 'circles');
       const colors = batchColors(cmd, a.length / per, rects ? 'rects' : 'circles');
+      const rots = rects && cmd.rots != null ? batchNums(cmd.rots, 1, 'rects rots') : null;
+      if (rots && rots.length !== a.length / 4) throw new Error(`rects: ${a.length / 4} items but ${rots.length} rots`);
       for (let i = 0; i < a.length; i += per) {
         if (colors) ctx.fillStyle = ctx.strokeStyle = colors[i / per];
         if (rects) {
           const [x, y, w, h] = [a[i], a[i + 1], a[i + 2], a[i + 3]];
-          if (cmd.rot) { ctx.save(); rotate(x, y, w, h); }
+          const rot = rots ? rots[i / 4] : cmd.rot;
+          if (rot) {
+            ctx.save();
+            ctx.translate(x + w / 2, y + h / 2);
+            ctx.rotate(rot);
+            ctx.translate(-(x + w / 2), -(y + h / 2));
+          }
           fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
-          if (cmd.rot) ctx.restore();
+          if (rot) ctx.restore();
         } else {
           ctx.beginPath();
           ctx.arc(a[i], a[i + 1], a[i + 2], 0, Math.PI * 2);

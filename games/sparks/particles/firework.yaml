@@ -1,0 +1,20 @@
+# A firework shell: one burst, sparks that fall and fade, each drawn twice
+# (a soft glow sprite under a sharp spark). main.ys plays one with a
+# {particles: firework, t, seed, x, y} command per shell in the air.
+format: 1
+spawn:
+- burst: {count: [36, 48]}
+init:
+- velocity: {speed: [40, 160]}
+- life: [0.7, 1.2]
+- size: 4
+- color: ['#ffffff', '#fff3b0']
+- spin: [-6, 6]
+update:
+- gravity: 120
+- drag: 1.5
+- size-over-life: [1, 0.25]
+- color-over-life: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
+output:
+- sprite: {image: glow, blend: add, size: 5, alpha: [{t: 0, v: 0.35}, {t: 1, v: 0}]}
+- shape: {kind: rect, blend: add}

@@ -14,7 +14,9 @@
 # for the stages: particle-stages turns them into stages. particle-check
 # lists what is wrong with a system, including the latch rule: spawn and
 # init are fixed when an effect plays, so they may not read a live param.
-# Nothing here draws file particles yet.
+# particle-registry is what the engine hands its renderer (like
+# engine-shaders), which draws {particles: name, t, seed, x, y} commands
+# (crates/gay-particles).
 
 # The stages, in file order.
 particle-stage-names =:: [spawn, init, update, output, events]
@@ -106,6 +108,15 @@ defn particle-check-with(sys known):
       parts =: get(sys "parts")
       parts-bad =: if((nil?(parts) || sequential?(parts)) [] ["parts should be a list (the emitter's live particles)"])
       vec: concat(bad nums parts-bad map(particle-impl-flat-msg particle-impl-check-staged(particle-impl-flat(sys) known)))
+
+# The systems for the renderer: every file of particles (env.particles) in
+# the stage form, with each sprite's anim as its frame clip ("clip"), or
+# {"error" why} for a file particle-check finds wrong. The engine calls it
+# on load and whenever particles/ or animations/ change.
+defn particle-registry(particles animations):
+  anims =: if(map?(animations) animations {})
+  into {}:
+    map: \(vector(first(_) particle-impl-registry-entry(second(_) anims))) particles
 
 #---------------------------------------------------------------- internals
 
@@ -674,3 +685,20 @@ defn particle-impl-check-out-num(ctx what v):
     string?(v): str(what " " pr-str(v) " is not a number attr")
     (sequential?(v) && seq(v) && every?(map? v)): first(particle-impl-check-stops("num" v true))
     else: str(what " should be a number, keys over life, a number attr or a param")
+
+# ---- the registry
+
+defn particle-impl-registry-entry(sys anims):
+  bad =: particle-check-with(sys hash-map("animations" anims))
+  if seq(bad):
+    then: hash-map("error" apply(str interpose("; " bad)))
+    else:
+      st =: particle-stages(sys)
+      assoc: st "output" mapv(partial(particle-impl-clip-block anims) get(st "output"))
+
+# A sprite output block with its anim's frame clip in it, as "clip".
+defn particle-impl-clip-block(anims b):
+  args =: get(b "sprite")
+  if (map?(args) && string?(get(args "anim"))):
+    assoc(b "sprite" assoc(args "clip" get(anims get(args "anim"))))
+    b

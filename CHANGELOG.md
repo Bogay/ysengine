@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Particle files draw:** `{particles: fire, t, seed, x, y}` in a view draws a system from
+  `particles/`, every particle worked out from its age and the seed, so the state keeps a
+  clock, not the particles. Same pixels on desktop, WebGPU, WebGL2 and Canvas 2D; replays,
+  shots and rejoins match. Takes `rot`, `scale`, `with` (params), `burst` and `path`.
+  `vfx-quality` in `config` or `--vfx-quality` thins effects evenly (Canvas 2D draws half
+  by default; `?vfx-quality=1` for all). `gay-engine vfx-strip` saves a contact sheet of a
+  system at several ages. `rects` take `rots`. `games/sparks` draws its fire, embers and
+  fireworks from files. Not yet: `collide`, `events`, stepped particles.
 - **`rich-escape` keeps backslashes:** it now puts a `\` before every `[` and `]` instead of
   turning `[` into `[lb]`, so text that has a backslash just before a bracket (a player
   named `a\` followed by `[b]`) shows exactly as written. Found by fuzzing.
@@ -18,14 +26,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **LSP:** a message whose `Content-Length` is over 64 MB is refused instead of allocated.
 - **Broken sound files:** a WAV file whose header gives a sample rate of 0 is an error
   (the sound doesn't load) instead of a crash. Found by fuzzing.
-
 - **Particle files:** `particles/<name>.yaml` holds a particle system in stages of blocks
   (`spawn`, `init`, `update`, `output`, plus `events`), with custom per-particle `attrs` and
   `params` (`live: true` ones may change while an effect plays). `init` gets them as
   `env.particles`; they reload live, ship in bundles and carry `format:` like the other
   files. The flat settings `particle-emitter` takes work as shorthand (`particle-stages`).
-  `particle-check` lists problems, including a live param read in `spawn` or `init`. Nothing
-  draws them yet; the renderer comes next. See docs/prelude/particle-file.md.
+  `particle-check` lists problems, including a live param read in `spawn` or `init`. See
+  docs/prelude/particle-file.md.
 
 - **Additive blending:** any draw command (or a whole `group`) takes `blend: add`, which
   adds its colour instead of covering what is under it: glows, fire, sparks, light. It

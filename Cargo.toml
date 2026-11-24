@@ -53,6 +53,8 @@ wgpu = "30"
 # The engine's own YS runtime (`--runtime ysc`): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
 ysc-host = { path = "crates/ysc-host" }
+# Cosmetic particles worked out in closed form at draw time (src/draw.rs).
+gay-particles = { path = "crates/gay-particles" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
 stacker = "0.1"
 # The allocator: ysc allocates and frees many small values per tick, and
@@ -82,7 +84,7 @@ clipboard = ["dep:arboard"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/ys-front", "crates/ysc", "crates/ysc-host", "crates/fuzz-cases"]
+members = ["crates/fuzz-cases", "crates/gay-particles", "crates/ys-front", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 exclude = ["fuzz"]
 

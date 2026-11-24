@@ -97,6 +97,14 @@
       "ms": 0.973,
       "x_floor": 52.639
     },
+    "particles/circles-2000": {
+      "ms": 1.86,
+      "x_floor": 62.24
+    },
+    "particles/sprites-5000": {
+      "ms": 2.82,
+      "x_floor": 94.22
+    },
     "picking/load": {
       "ms": 180.412,
       "x_floor": 9760.451
@@ -130,12 +138,12 @@
       "x_floor": 7.486
     },
     "sparks/load": {
-      "ms": 180.299,
-      "x_floor": 9754.347
+      "ms": 322.83,
+      "x_floor": 10801.9
     },
     "sparks/tick": {
-      "ms": 1.411,
-      "x_floor": 76.335
+      "ms": 0.8,
+      "x_floor": 26.81
     },
     "sprites/load": {
       "ms": 199.029,

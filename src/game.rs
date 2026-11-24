@@ -64,6 +64,9 @@ pub struct Config {
     /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
     /// Empty: requests are off.
     pub http: Vec<String>,
+    /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
+    /// when `--vfx-quality` doesn't say. Only pixels depend on it.
+    pub vfx_quality: Option<f64>,
 }
 
 impl Config {
@@ -92,6 +95,7 @@ impl Config {
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: http_list(v.get("http")),
+            vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -275,6 +279,14 @@ pub struct Game {
     pub view: View,
     /// Shaders registered by `defshader`: {name: {wgsl, params}}.
     pub shaders: Value,
+    /// The particle systems for the renderer: particles/ through the
+    /// prelude's `particle-registry` (see `refresh_particles`).
+    pub particles: Value,
+    /// What `particles` was made from: {"particles" .., "animations" ..}.
+    particles_from: Value,
+    /// particles/ and animations/ changes that reached the game as
+    /// input.scene-edit (an editor's live edits), since it started.
+    particle_edits: Value,
     /// A YS error that has paused the game until the source is fixed.
     pub error: Option<String>,
     pub tick: u64,
@@ -419,6 +431,9 @@ impl Game {
             last_kept: None,
             view: View::default(),
             shaders: Value::Null,
+            particles: json!({}),
+            particles_from: Value::Null,
+            particle_edits: json!({}),
             error: None,
             source_map: SourceMap(Vec::new()),
             file_defs: HashMap::new(),
@@ -550,6 +565,67 @@ impl Game {
         }
         self.load_font_metrics();
         self.apply_lang();
+        self.refresh_particles();
+    }
+
+    /// Hand particles/ (with the editor's overrides and live edits, and the
+    /// frame clips in animations/ its sprites play) to the prelude's
+    /// `particle-registry`, for the renderer. Only when they changed, and
+    /// never for a game without particle files.
+    pub fn refresh_particles(&mut self) {
+        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations")});
+        for kind in ["particles", "animations"] {
+            if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
+                for (name, v) in edits {
+                    if v.is_null() {
+                        files.remove(name);
+                    } else {
+                        files.insert(name.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        if from == self.particles_from {
+            return;
+        }
+        let none = from["particles"].as_object().is_none_or(|m| m.is_empty());
+        self.particles = if none {
+            json!({})
+        } else {
+            match self.ys.eval(&format!("!ys-0
+engine-particles-in =:: {from}
+=>: particle-registry(get(engine-particles-in \"particles\") get(engine-particles-in \"animations\"))
+")) {
+                Ok(v) => v,
+                Err(e) => {
+                    // Every system draws as this error.
+                    let why = json!({"error": format!("particle-registry: {}", e.0)});
+                    Value::Object(from["particles"].as_object().unwrap().keys().map(|k| (k.clone(), why.clone())).collect())
+                }
+            }
+        };
+        self.particles_from = from;
+    }
+
+    /// Note particles/ and animations/ files that an input.scene-edit
+    /// changes, so the renderer draws the edited systems.
+    fn note_particle_edit(&mut self, input: &Value) {
+        let Some(edit) = input.get("scene-edit") else { return };
+        let mut changed = false;
+        for kind in ["particles", "animations"] {
+            if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
+                if !self.particle_edits[kind].is_object() {
+                    self.particle_edits[kind] = json!({});
+                }
+                for (k, v) in m {
+                    self.particle_edits[kind][k] = v.clone();
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.refresh_particles();
+        }
     }
 
     /// Hand lang/*.yaml, the wanted languages and config's default-locale
@@ -682,6 +758,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
+        self.particle_edits = json!({});
+        self.refresh_particles();
         self.physics.reset();
         self.picks.clear();
         if self.rate_override.take().is_some() {
@@ -773,6 +851,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             return Vec::new();
         }
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        self.note_particle_edit(input);
         if self.ys.as_ysc().is_some() {
             let ysc_input = match input {
                 Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
@@ -1077,6 +1156,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if self.refresh_scenes() && self.scenes.lang() != lang && self.error.is_none() {
             // Strings aren't state: they change at once, online too.
             self.apply_lang();
+        }
+        if self.error.is_none() {
+            // Nor are particles: only pixels change.
+            self.refresh_particles();
         }
         true
     }

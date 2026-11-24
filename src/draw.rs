@@ -4,6 +4,7 @@
 //!
 //! Commands (one map each; coordinates in logical pixels, origin top-left):
 //!   {rect: [x y w h], color, fill: true, line: 2, rot: 0}
+//!   {rects: [x y w h ...], colors, rots}  {circles: [x y r ...], colors}
 //!   {circle: [cx cy r], color, fill: true, line: 2}
 //!   {line: [x1 y1 x2 y2], color, width: 2}
 //!   {poly: [[x y] ...], color, fill: true, line: 2}     (convex when filled)
@@ -38,6 +39,9 @@
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
 //!     a hosted game's last view (src/host.rs), fitted into the rect.
+//!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst}
+//!     the live particles of particles/<name>.yaml, `t` seconds after it
+//!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
@@ -205,6 +209,20 @@ fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 
     cs.map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json()))).collect::<Result<_, _>>().map(Some)
 }
 
+/// A batch command's `rots`: one turn (radians) per item, or None to use `rot`.
+fn batch_rots<'a, N: Node<'a>>(cmd: N, n: usize, what: &str) -> Result<Option<Vec<f32>>, String> {
+    match cmd.get("rots").filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => {
+            let r = batch_nums(v, 1, &format!("{what} rots"))?;
+            if r.len() != n {
+                return Err(format!("{what}: {n} items but {} rots", r.len()));
+            }
+            Ok(Some(r))
+        }
+    }
+}
+
 fn num<'a, N: Node<'a>>(cmd: N, k: &str, d: f32) -> f32 {
     cmd.get(k).and_then(N::as_f64).map(|x| x as f32).unwrap_or(d)
 }
@@ -251,6 +269,12 @@ pub trait Textures {
     /// Looks up (pipeline index, parameter names) for a shader name.
     fn shader(&mut self, _name: &str) -> Option<(u32, Vec<String>)> {
         None
+    }
+    /// The draw commands a `{particles: name ...}` command stands for (its
+    /// name already scoped), from the game's particle systems
+    /// (`gay_particles::Library::expand`) at the renderer's `vfx-quality`.
+    fn particles(&mut self, _cmd: &Value) -> Result<Vec<Value>, String> {
+        Ok(Vec::new())
     }
     /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
     /// `assets/<name>.glb|.gltf|.obj`.
@@ -967,6 +991,9 @@ impl<'a> Builder<'a> {
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
             return problem;
         }
+        if cmd.get("particles").is_some() {
+            return self.particles(cmd);
+        }
         if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(k).is_some()) {
             return self.command3d(cmd);
         }
@@ -1083,6 +1110,29 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(())
+    }
+
+    /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
+    /// particle system's live particles, worked out by the renderer
+    /// (crates/gay-particles) and drawn as ordinary batches, one per output
+    /// block. The command's `blend` is its outputs' unless they name one.
+    fn particles<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        let mut v = cmd.to_json();
+        let Some(name) = v.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
+        let scoped = self.sc(name).into_owned();
+        v["particles"] = Value::String(scoped);
+        let cmds = self.textures.particles(&v)?;
+        let outer = self.blend;
+        self.blend = Blend::of(cmd)?.unwrap_or(outer);
+        let mut problem = Ok(());
+        for c in &cmds {
+            if let Err(e) = self.draw_command(c)
+                && problem.is_ok() {
+                problem = Err(e);
+            }
+        }
+        self.blend = outer;
+        problem
     }
 
     /// An asset or shader name as the textures know it: inside a viewport,
@@ -1241,16 +1291,7 @@ impl<'a> Builder<'a> {
             return Err(format!("no sprite assets/{name}.png"));
         };
         let colors = batch_colors(cmd, "sprites")?;
-        let rots = match cmd.get("rots").filter(|v| !v.is_null()) {
-            None => None,
-            Some(v) => {
-                let r = batch_nums(v, 1, "sprites rots")?;
-                if r.len() != n {
-                    return Err(format!("sprites: {n} items but {} rots", r.len()));
-                }
-                Some(r)
-            }
-        };
+        let rots = batch_rots(cmd, n, "sprites")?;
         let mut regions: HashMap<String, Region> = HashMap::new();
         let mut region_of = |b: &mut Self, r: N| -> Result<Region, String> {
             let Some(r) = r.as_str() else { return Err(format!("sprites {name}: region {} is not a name", r.to_json())) };
@@ -1314,9 +1355,11 @@ impl<'a> Builder<'a> {
             // own `colors` entry if given. Far cheaper for a game to build
             // (and to send as JSON) than one map per rect.
             let colors = batch_colors(cmd, "rects")?;
-            for (i, q) in batch_nums(r, 4, "rects")?.chunks_exact(4).enumerate() {
+            let a = batch_nums(r, 4, "rects")?;
+            let rots = batch_rots(cmd, a.len() / 4, "rects")?;
+            for (i, q) in a.chunks_exact(4).enumerate() {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
-                self.rect_shape([q[0], q[1], q[2], q[3]], rot, fill, lw, c);
+                self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), fill, lw, c);
             }
         } else if let Some(r) = cmd.get("circles") {
             let colors = batch_colors(cmd, "circles")?;
@@ -2610,6 +2653,46 @@ mod tests {
         let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["jump"]})).unwrap_err();
         assert!(e.contains("no region \"jump\""), "{e}");
         assert!(b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "filter": "x"})).is_err());
+    }
+
+    struct Sparks(gay_particles::Library, f64);
+    impl Textures for Sparks {
+        fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+            (name == "hero").then_some((2, 64.0, 32.0))
+        }
+        fn particles(&mut self, cmd: &Value) -> Result<Vec<Value>, String> {
+            self.0.expand(cmd, self.1)
+        }
+    }
+
+    #[test]
+    fn particles_draw_as_batches_with_their_blends() {
+        let mut lib = gay_particles::Library::new();
+        lib.set(&json!({"spark": {
+            "spawn": [{"burst": 10}], "init": [{"velocity": {"speed": 20}}, {"life": 1}, {"size": 4}],
+            "output": [{"sprite": {"image": "hero", "size": 2}}, {"shape": {"kind": "rect", "blend": "add"}}]}}));
+        let mut t = Sparks(lib, 1.0);
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"particles": "spark", "t": 0.5, "seed": 3, "x": 50, "y": 50, "blend": "add"})).unwrap();
+        // The command's blend reaches the sprites; the rects name their own.
+        assert_eq!(b.batches.iter().map(|x| (x.texture, x.blend, x.verts.len())).collect::<Vec<_>>(), vec![(2, Blend::Add, 60), (0, Blend::Add, 60)]);
+        // Rects turn by their own rots.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rects": [0, 0, 2, 2, 10, 0, 2, 2], "rots": [0, std::f64::consts::FRAC_PI_2], "colors": ["red", "blue"]})).unwrap();
+        let v = &b.batches[0].verts;
+        assert!((v[0].pos[0] - 0.0).abs() < 1e-4 && (v[6].pos[0] - 12.0).abs() < 1e-4, "{:?}", v[6].pos);
+        assert!(b.command(&json!({"rects": [0, 0, 1, 1], "rots": [1, 2]})).unwrap_err().contains("1 items but 2 rots"));
+        assert!(b.command(&json!({"particles": "nope"})).unwrap_err().contains("no particle system"));
+        assert!(b.command(&json!({"particles": 3})).unwrap_err().contains("needs a system name"));
+        // Quality 0 draws none; a renderer without systems draws nothing.
+        t.1 = 0.0;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"particles": "spark", "t": 0.5})).unwrap();
+        assert!(b.batches.is_empty());
+        let mut none = NoTex;
+        let mut b = Builder::new(&mut none);
+        b.command(&json!({"particles": "spark", "t": 0.5})).unwrap();
+        assert!(b.batches.is_empty());
     }
 
     #[test]

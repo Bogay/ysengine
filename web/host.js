@@ -617,6 +617,15 @@ export class Hosts {
     return out;
   }
 
+  /** The host's particle systems with every hosted game's, scoped. */
+  particles(own) {
+    const out = { ...(own ?? {}) };
+    for (const [id, h] of this.games) {
+      for (const [k, v] of Object.entries(h.game?.particles ?? {})) out[`${scopePrefix(id)}${k}`] = v;
+    }
+    return out;
+  }
+
   /** The URL of a hosted game's asset (a scoped name), or null. */
   assetUrl(scoped) {
     const u = unscope(scoped);

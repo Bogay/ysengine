@@ -1,13 +1,14 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL] [--locale CODE]
+//!   gay-engine run  <game-dir> [--profile] [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]
-//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]
+//!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
 //!   gay-engine test <game-dir> [NAME]
 //!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
 //!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
@@ -54,6 +55,7 @@ mod save;
 mod scenes;
 mod testrun;
 mod version;
+mod vfxstrip;
 mod view;
 mod windowfx;
 mod yaml_out;
@@ -547,6 +549,8 @@ struct App {
     /// frame can fail to show (no texture, or a driver that shows frames
     /// late); after them it is drawn when the window asks.
     crash_frames: u8,
+    /// `--vfx-quality`, over the game's `vfx-quality` config.
+    vfx_quality: Option<f64>,
 }
 
 impl App {
@@ -1104,6 +1108,8 @@ impl App {
         for p in w.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
+        w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
+        w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
         w.gpu.time = self.game.time();
         self.dev.frame();
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
@@ -1494,6 +1500,12 @@ struct Args {
     /// `--locale CODE[,CODE..]`: the player's languages for `tr`, in place
     /// of the system's (docs/prelude/lang.md).
     locale: Option<Vec<String>>,
+    /// `--vfx-quality Q`: the share of cosmetic particles drawn, 0..1. `run`
+    /// takes the game's `vfx-quality` config without it; `shot`, `movie`
+    /// and the editor's `--cmd` shots draw them all (1) unless it is given.
+    vfx_quality: Option<f64>,
+    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/vfxstrip.rs).
+    strip: vfxstrip::Opts,
 }
 
 fn parse_args() -> Result<Args> {
@@ -1501,10 +1513,10 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -1544,7 +1556,28 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
             "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
             "--scale" if a.cmd == "movie" => a.movie.scale = Some(val()?.parse()?),
+            "--vfx-quality" => {
+                let q: f64 = val()?.parse().context("--vfx-quality needs a number from 0 to 1")?;
+                anyhow::ensure!((0.0..=1.0).contains(&q), "--vfx-quality needs a number from 0 to 1, got {q}");
+                a.vfx_quality = Some(q);
+            }
             "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
+            "--times" if a.cmd == "vfx-strip" => {
+                a.strip.times = Some(val()?.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<_, _>>().context("--times needs seconds, such as 0,0.5,1")?)
+            }
+            "--cell" if a.cmd == "vfx-strip" => a.strip.cell = Some(vfxstrip::parse_cell(&val()?)?),
+            "--cols" if a.cmd == "vfx-strip" => a.strip.cols = Some(val()?.parse()?),
+            "--burst" if a.cmd == "vfx-strip" => a.strip.burst = Some(val()?.parse()?),
+            "--origin" if a.cmd == "vfx-strip" => {
+                let v = val()?;
+                let (x, y) = v.split_once(',').context("--origin needs X,Y")?;
+                a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
+            }
+            "--with" if a.cmd == "vfx-strip" => {
+                let v: Value = serde_json::from_str(&val()?).context("--with needs a JSON map of params")?;
+                a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
+            }
+            other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),
             other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
             other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
             other => bail!("unknown argument {other}\n{usage}"),
@@ -1676,7 +1709,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -1713,6 +1746,11 @@ fn main() -> Result<()> {
             movie::run(&mut h, &out, &args.movie, args.input.is_some())
         }
         "dump" => dump(args),
+        "vfx-strip" => {
+            let name = args.filter.clone().context("vfx-strip needs a particle system name: gay-engine vfx-strip <game-dir> <name> --out FILE.png")?;
+            let out = args.out.clone().context("vfx-strip needs --out FILE.png")?;
+            vfxstrip::run(&args.dir, &name, &out, &args.strip, args.seed, args.vfx_quality)
+        }
         "test" => {
             if !testrun::run(&args.dir, args.filter.as_deref())? {
                 std::process::exit(1);
@@ -1973,6 +2011,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         fatal: None,
         crash_test: crash::test_panic_tick(),
         crash_frames: 0,
+        vfx_quality: args.vfx_quality,
     };
     app.game.history = devtools::HISTORY;
     app.game.history_bytes = devtools::HISTORY_BYTES;
@@ -2054,7 +2093,9 @@ impl Headless {
             bail!("--profile needs the ysc runtime (not --runtime libys)");
         }
         let instance = gpu::instance();
-        let (gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
+        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
+        // Pictures to compare draw every particle, whatever the game's config.
+        gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
         hosts.mute = true;
@@ -2099,6 +2140,7 @@ impl Headless {
         for p in self.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
             eprintln!("{p}");
         }
+        self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.linear = self.game.config.linear;
         let game = &self.game;

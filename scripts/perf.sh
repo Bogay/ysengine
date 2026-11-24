@@ -5,6 +5,7 @@
 #
 #   scripts/perf.sh                     # check (about 2 minutes)
 #   scripts/perf.sh --only pong,sparks  # only cases whose name contains these
+#   scripts/perf.sh --only particles    # the particle evaluator probe (no YS)
 #   scripts/perf.sh --update            # re-measure and rewrite the baseline
 #
 # Any other `gay-engine bench` flag works too: --tolerance PCT, --runs N,

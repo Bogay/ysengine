@@ -178,6 +178,19 @@ impl Renderer {
         self.gpu.set_shaders(&v)
     }
 
+    /// Take the game's particle systems (JSON of `particle-registry`).
+    #[wasm_bindgen(js_name = setParticles)]
+    pub fn set_particles(&mut self, json: &str) {
+        let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+        self.gpu.set_particles(&v);
+    }
+
+    /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
+    #[wasm_bindgen(js_name = setVfxQuality)]
+    pub fn set_vfx_quality(&mut self, q: f64) {
+        self.gpu.vfx_quality = q.clamp(0.0, 1.0);
+    }
+
     /// Files the renderer needs from `assets/` and has not been given yet.
     #[wasm_bindgen(js_name = takeWanted)]
     pub fn take_wanted(&mut self) -> Vec<String> {
