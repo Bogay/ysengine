@@ -77,6 +77,8 @@ check('capped by count', tints.map.size === 3);
 tints.get(img, 'big', [0, 0, 30, 30], [0, 0, 0]);
 check('capped by pixels', tints.used <= 1000 && tints.map.size >= 1);
 check('empty region has no copy', tints.get(img, 'a', [0, 0, 0, 5], [0, 0, 0]) === null);
+// A frame with more tints than the cache holds would miss on every one.
+check('holds every tint of one image', new TintCache().max === TINT_LEVELS ** 3);
 tints.clear();
 check('cleared', tints.map.size === 0 && tints.used === 0);
 

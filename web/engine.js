@@ -293,9 +293,13 @@ export function quantizeTint([r, g, b]) {
 
 /** Tinted copies of sprite images for Canvas 2D, which can't tint a
  *  drawImage: least recently used first out, past `max` copies or `pixels`
- *  pixels in all. `make(w, h)` returns a canvas (a test passes its own). */
+ *  pixels in all (8M pixels is 32 MB). `max` is every tint of one image
+ *  (TINT_LEVELS cubed): a frame that draws more tints than the cache holds
+ *  misses on every one of them, as least-recently-used goes round in a
+ *  circle, so small images are held back by `pixels` alone.
+ *  `make(w, h)` returns a canvas (a test passes its own). */
 export class TintCache {
-  constructor({ max = 256, pixels = 8 << 20, make = null } = {}) {
+  constructor({ max = TINT_LEVELS ** 3, pixels = 8 << 20, make = null } = {}) {
     this.max = max;
     this.pixels = pixels;
     this.used = 0;
