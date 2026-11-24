@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Particle files:** `particles/<name>.yaml` holds a particle system in stages of blocks
+  (`spawn`, `init`, `update`, `output`, plus `events`), with custom per-particle `attrs` and
+  `params` (`live: true` ones may change while an effect plays). `init` gets them as
+  `env.particles`; they reload live, ship in bundles and carry `format:` like the other
+  files. The flat settings `particle-emitter` takes work as shorthand (`particle-stages`).
+  `particle-check` lists problems, including a live param read in `spawn` or `init`. Nothing
+  draws them yet; the renderer comes next. See docs/prelude/particle-file.md.
 - **Rich text:** the new `rich` prelude module draws BBCode-style markup,
   `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
   `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width

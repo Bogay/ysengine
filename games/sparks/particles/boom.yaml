@@ -1,0 +1,10 @@
+# The firework burst in main.ys, as flat shorthand: particle-emitter's
+# settings, read as stages (particle-stages).
+speed: [40, 160]
+gravity: 120
+drag: 1.5
+life: [0.7, 1.2]
+size: [4, 1]
+shape: rect
+color: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
+max: 400

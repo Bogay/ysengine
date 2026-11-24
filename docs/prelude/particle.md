@@ -5,6 +5,10 @@ settings, its own `"seed"`, and its live particles under `"parts"`. Nothing
 reads the clock, so a recording or a `shot` run gives the same particles every
 time. The `games/sparks` sample has a fountain, a fire and fireworks.
 
+Particle systems can also be files, `particles/<name>.yaml`, in stages of
+blocks; their settings may be this module's flat settings as shorthand. See
+[particle file](particle-file.md).
+
 ## Wiring it up
 
 ```yaml

@@ -1,0 +1,653 @@
+# ---- particle files: particles/<name>.yaml (docs/prelude/particle-file.md) ----
+# init gets every file raw as env.particles {name system}. A system is a
+# map of stages, each an ordered list of blocks:
+#   spawn   when particles are born          rate, burst, for
+#   init    once per new particle            position, velocity, life, size, color,
+#                                            rotation, spin, set
+#   update  per particle, as a function of age   gravity, force, drag, orbit, noise,
+#           <attr>-over-life, <attr>-over, rate-of, kill
+#   output  how they are drawn               shape, sprite, line
+#   events  when a particle dies             (none built yet)
+# plus capacity, space, params (defaults a play can override; live ones may
+# change while it plays) and attrs (custom per-particle numbers, [x y]
+# pairs or colours). The flat settings particle-emitter takes are shorthand
+# for the stages: particle-stages turns them into stages. particle-check
+# lists what is wrong with a system, including the latch rule: spawn and
+# init are fixed when an effect plays, so they may not read a live param.
+# Nothing here draws file particles yet.
+
+# The stages, in file order.
+particle-stage-names =:: [spawn, init, update, output, events]
+
+# The blocks each stage has in this version (update also has
+# <attr>-over-life and <attr>-over).
+particle-blocks =::
+  spawn: [rate, burst, for]
+  init: [position, velocity, life, size, color, rotation, spin, set]
+  update: [gravity, force, drag, orbit, noise, rate-of, kill]
+  output: [shape, sprite, line]
+
+# Blocks that are planned but not built: [stage why].
+particle-impl-later =::
+  per-distance: [spawn, 'is not built yet']
+  collide: [update, 'needs the stepped path, which is not built yet']
+  attract: [update, 'needs the stepped path, which is not built yet']
+  speed-limit: [update, 'needs the stepped path, which is not built yet']
+  trail: [output, 'is not built yet']
+
+# Attributes every particle has. A file's own attrs can't take these names.
+particle-impl-builtin =:: [pos, vel, age, life, size, color, rot, spin, seed, alpha, speed]
+
+# What <x>-over-life and <x>-over may drive besides a file's own attrs, and
+# the kind of value each holds.
+particle-impl-over-targets =:: {size: num, color: color, alpha: num, rot: num}
+
+# What <x>-over {by} may follow besides a file's own number attrs.
+particle-impl-by =:: [age, life, size, speed]
+
+particle-impl-top-keys =:: [format, capacity, space, params, attrs, spawn, init, update, output, events]
+
+particle-impl-flat-keys =::
+  [format, x, y, rate, 'on', duration, angle, spread, speed, gravity, drag, life, size, color, shape, area, max, seed, age, acc, parts]
+
+particle-impl-shapes =:: [point, box, circle, ring, line]
+
+particle-impl-out-common =:: [blend, z, alpha, size]
+
+# True when sys is in the stage form (it has a spawn, init, update, output
+# or events key), false for flat shorthand.
+defn particle-staged?(sys):
+  map?(sys) && boolean(some(\(contains?(sys _)) particle-stage-names))
+
+# sys in the stage form. Flat shorthand (particle-emitter's settings, with
+# the same defaults) becomes stages; a staged system comes back as it is,
+# with every stage there (an empty list where the file has none).
+defn particle-stages(sys):
+  if particle-staged?(sys):
+    then: merge(hash-map("spawn" [] "init" [] "update" [] "output" [] "events" []) particle-impl-no-nils(sys))
+    else: particle-impl-flat(if(map?(sys) sys {}))
+
+# The system called name in src (env, or a state that keeps "particles"),
+# in the stage form, after particle-check. A missing or wrong file is an
+# error that names it.
+defn particle-system(src name):
+  systems =: get(src "particles" {})
+  sys =: get(systems name)
+  when-not map?(sys):
+    known =: pr-str(vec(sort(keys(systems))))
+    throw: ex-info(str("no particle system " pr-str(name) "; particles/ has " known) {})
+  bad =: particle-check(sys)
+  when seq(bad):
+    throw: ex-info(str("particles/" name ".yaml is wrong (" apply(str interpose("; " bad)) ")") {})
+  particle-stages: sys
+
+# The params a system declares: {name {"value" v "live" bool}}.
+defn particle-params(sys):
+  ps =: if(map?(sys) get(sys "params") nil)
+  if map?(ps):
+    then: into({} map(particle-impl-param-entry ps))
+    else: hash-map()
+
+# What is wrong with a system, as a vector of messages ([]: nothing).
+defn particle-check(sys):
+  particle-check-with: sys {}
+
+# particle-check, also checking names against known: {"animations" clips
+# (env.animations), "images" [names in assets/], "live" [more live params,
+# such as an effect's]}. A key left out skips that check.
+defn particle-check-with(sys known):
+  cond:
+    not(map?(sys)): vector("a particle system should be a map of stages (spawn, init, update, output) or of particle-emitter settings")
+    particle-staged?(sys): particle-impl-check-staged(sys known)
+    else:
+      unknown =: remove(\(particle-impl-in?(_ particle-impl-flat-keys)) sort(keys(sys)))
+      bad =: mapv(particle-impl-unknown-setting unknown)
+      vec: concat(bad particle-impl-check-staged(particle-impl-flat(sys) known))
+
+#---------------------------------------------------------------- internals
+
+defn particle-impl-in?(x coll): contains?(set(coll) x)
+
+defn particle-impl-said(where what): str(where ":" " " what)
+
+defn particle-impl-unknown-setting(k):
+  =>: str("unknown setting " pr-str(k) " (flat files take particle-emitter's settings; a staged file starts with spawn, init, update or output)")
+
+defn particle-impl-no-nils(m):
+  into({} remove(\(nil?(second(_))) m))
+
+defn particle-impl-param-entry(kv):
+  v =: second(kv)
+  p =: if(map?(v) hash-map("value" get(v "value") "live" (get(v "live") == true)) hash-map("value" v "live" false))
+  vector: first(kv) p
+
+# Flat settings as stages.
+defn particle-impl-flat(m):
+  e =: merge(particle-impl-defaults m)
+  rate =: get(e "rate")
+  on =: not(get(e "on") == false)
+  streams =: on && not(number?(rate) && zero?(rate))
+  area =: get(e "area")
+  boxed =: sequential?(area) && not(every?(\(number?(_) && zero?(_)) area))
+  size =: get(e "size")
+  color =: get(e "color")
+  g =: get(e "gravity")
+  gv =: if(sequential?(g) vec(g) vector(0 g))
+  drag =: get(e "drag")
+  dur =: get(e "duration")
+  rate-b =: if(streams vector(hash-map("rate" rate)) [])
+  for-b =: if((streams && some?(dur)) vector(hash-map("for" dur)) [])
+  pos-b =: if(boxed vector(hash-map("position" hash-map("box" area))) [])
+  vel =: hash-map("velocity" hash-map("angle" get(e "angle") "spread" get(e "spread") "speed" get(e "speed")))
+  init-b =: vector(vel hash-map("life" get(e "life")) hash-map("size" if(sequential?(size) 1 size)) hash-map("color" if(sequential?(color) first(color) color)))
+  grav-b =: if(every?(\(number?(_) && zero?(_)) gv) [] vector(hash-map("gravity" gv)))
+  drag-b =: if((number?(drag) && zero?(drag)) [] vector(hash-map("drag" drag)))
+  size-b =: if(sequential?(size) vector(hash-map("size-over-life" vec(size))) [])
+  color-b =: if(sequential?(color) vector(hash-map("color-over-life" vec(color))) [])
+  base =: hash-map("capacity" get(e "max") "space" "world" "spawn" vec(concat(rate-b for-b)) "init" vec(concat(pos-b init-b)) "update" vec(concat(grav-b drag-b size-b color-b)) "output" vector(hash-map("shape" get(e "shape"))) "events" [])
+  if contains?(m "format"):
+    then: assoc(base "format" get(m "format"))
+    else: base
+
+# ---- value shapes
+
+defn particle-impl-ref?(v):
+  string?(v) && clojure::string/starts-with?(v "$") && (count(v) > 1)
+
+defn particle-impl-num?(v):
+  number?(v) || particle-impl-ref?(v)
+
+defn particle-impl-range?(v):
+  sequential?(v) && (count(v) == 2) && every?(particle-impl-num? v)
+
+# A number, a [lo hi] range picked per particle, or a $param.
+defn particle-impl-value?(v):
+  particle-impl-num?(v) || particle-impl-range?(v)
+
+defn particle-impl-vec?(v):
+  particle-impl-ref?(v) || particle-impl-range?(v)
+
+defn particle-impl-color?(c):
+  cond:
+    particle-impl-ref?(c): true
+    string?(c): contains?(color-impl-names c) || boolean(re-matches(color-impl-hex-re c))
+    sequential?(c): (count(c) >= 3) && (count(c) <= 4) && every?(number? c)
+    else: false
+
+# A colour, or a [from to] pair of colours picked between per particle.
+defn particle-impl-color-value?(v):
+  particle-impl-color?(v) || (sequential?(v) && (count(v) == 2) && every?(particle-impl-color? v))
+
+defn particle-impl-ease?(e):
+  contains?(ease-curves e) || (e == "step")
+
+defn particle-impl-nums(v):
+  filter: number? if(sequential?(v) v vector(v))
+
+defn particle-impl-nonneg?(x): (x >= 0)
+
+defn particle-impl-pos?(x): (x > 0)
+
+# nil when v is a value whose numbers all pass ok (nil: any), else why not.
+defn particle-impl-bad-value(what v ok phrase):
+  cond:
+    not(particle-impl-value?(v)): str(what " should be a number, a [lo hi] range or a param, got " pr-str(v))
+    (ok && not(every?(ok particle-impl-nums(v)))): str(what " should be " phrase)
+    else: nil
+
+defn particle-impl-bad-num(what v ok phrase):
+  cond:
+    not(particle-impl-num?(v)): str(what " should be a number or a param, got " pr-str(v))
+    (ok && number?(v) && not(ok(v))): str(what " should be " phrase)
+    else: nil
+
+# Whether v fits a value of this kind ("num", "color" or "vec").
+defn particle-impl-of-kind?(kind v):
+  cond:
+    (kind == "color"): particle-impl-color?(v)
+    (kind == "vec"): particle-impl-vec?(v)
+    else: particle-impl-num?(v)
+
+defn particle-impl-kind-text(kind):
+  cond:
+    (kind == "color"): "a colour"
+    (kind == "vec"): "an [x y] pair"
+    else: "a number"
+
+defn particle-impl-kinds-text(kind):
+  cond:
+    (kind == "color"): "colours"
+    (kind == "vec"): "[x y] pairs"
+    else: "numbers"
+
+# The kind of a custom attribute's starting value, or nil when it is none.
+defn particle-impl-attr-kind(v):
+  cond:
+    number?(v): "num"
+    (sequential?(v) && (count(v) == 2) && every?(number? v)): "vec"
+    (particle-impl-color?(v) && not(particle-impl-ref?(v))): "color"
+    else: nil
+
+# Every $param a value names (in maps and lists too).
+defn particle-impl-refs(v):
+  cond:
+    particle-impl-ref?(v): vector(subs(v 1))
+    map?(v): mapcat(particle-impl-refs vals(v))
+    sequential?(v): mapcat(particle-impl-refs v)
+    else: vector()
+
+# Keys of a block's map that it doesn't take, as messages.
+defn particle-impl-check-extra(m allowed):
+  extra =: remove(\(particle-impl-in?(_ allowed)) sort(keys(m)))
+  takes =: apply(str interpose(", " allowed))
+  mapv: \(str("doesn't take " pr-str(_) " (it takes " takes ")")) extra
+
+defn particle-impl-list(v): if(sequential?(v) v [])
+
+# ---- the stage form
+
+defn particle-impl-attr-entry(kv):
+  kind =: particle-impl-attr-kind(second(kv))
+  when kind: vector(first(kv) kind)
+
+# ctx: {"attrs" {name kind} "params" {name param} "live" #{names} "known" known "sys" sys}
+defn particle-impl-check-staged(sys known):
+  attrs-raw =: get(sys "attrs")
+  params =: particle-params(sys)
+  attrs =: if(map?(attrs-raw) into({} keep(particle-impl-attr-entry attrs-raw)) {})
+  live-own =: map(first filter(\(get(second(_) "live")) params))
+  live =: set(concat(live-own get(known "live" [])))
+  ctx =: hash-map("attrs" attrs "params" params "live" live "known" known "sys" sys)
+  cap =: get(sys "capacity")
+  space =: get(sys "space")
+  top =:
+    vector:
+      =>: scene-format-error("the file" sys)
+      when (contains?(sys "capacity") && not(integer?(cap) && (cap > 0))):
+        =>: str("capacity should be a whole number above 0, got " pr-str(cap))
+      when (contains?(sys "space") && not(particle-impl-in?(space ["world" "local"]))):
+        =>: str("space should be world or local, got " pr-str(space))
+  unknown =: particle-impl-check-top-keys(sys)
+  stages =: mapcat(partial(particle-impl-check-stage ctx) ["spawn" "init" "update" "output"])
+  rest =: concat(particle-impl-check-params(get(sys "params")) particle-impl-check-attrs(attrs-raw) stages particle-impl-check-events(get(sys "events")) particle-impl-check-whole(ctx))
+  vec: remove(nil? concat(top unknown rest))
+
+defn particle-impl-check-top-keys(sys):
+  extra =: remove(\(particle-impl-in?(_ particle-impl-top-keys)) sort(keys(sys)))
+  has =: apply(str interpose(", " particle-impl-top-keys))
+  mapv: \(str("unknown key " pr-str(_) " (a particle system has " has ")")) extra
+
+defn particle-impl-check-params(ps):
+  cond:
+    nil?(ps): vector()
+    not(map?(ps)): vector("params should map names to default values, or to {value, live} for a live param")
+    else: keep(particle-impl-check-param sort(ps))
+
+defn particle-impl-check-param(kv):
+  k v =: kv
+  where =: str("param " pr-str(k))
+  when map?(v):
+    cond:
+      not(contains?(v "value")): str(where " should have a value")
+      (contains?(v "live") && not(boolean?(get(v "live")))): str(where " live should be true or false")
+      seq(particle-impl-check-extra(v ["value" "live"])): str(where " takes value and live only")
+      else: nil
+
+defn particle-impl-check-attrs(as):
+  cond:
+    nil?(as): vector()
+    not(map?(as)): vector("attrs should map names to starting values, such as heat 1")
+    else: keep(particle-impl-check-attr sort(as))
+
+defn particle-impl-check-attr(kv):
+  k v =: kv
+  cond:
+    particle-impl-in?(k particle-impl-builtin): str("attr " pr-str(k) " is a built-in attribute; give yours another name")
+    nil?(particle-impl-attr-kind(v)): str("attr " pr-str(k) " should start as a number, an [x y] pair or a colour, got " pr-str(v))
+    else: nil
+
+defn particle-impl-check-events(evs):
+  cond:
+    nil?(evs): vector()
+    not(sequential?(evs)): vector("events should be a list")
+    seq(evs): vector("events (sub-emitters on death) are not built yet")
+    else: vector()
+
+defn particle-impl-on-blocks(sys stage):
+  filter: \(not(get(_ "off") == true)) filter(map? particle-impl-list(get(sys stage)))
+
+defn particle-impl-kill-msg(k):
+  =>: str("kill " pr-str(k) " needs a rate-of block for " pr-str(k) ", or the particle never gets there")
+
+# Checks across blocks: something to draw, and kill only on attrs that change.
+defn particle-impl-check-whole(ctx):
+  sys =: get(ctx "sys")
+  outs =: particle-impl-on-blocks(sys "output")
+  upd =: particle-impl-on-blocks(sys "update")
+  rated =: set(mapcat(\(keys(get(_ "rate-of"))) filter(\(map?(get(_ "rate-of"))) upd)))
+  killed =: filter(\(contains?(get(ctx "attrs") _)) mapcat(\(keys(get(_ "kill"))) filter(\(map?(get(_ "kill"))) upd)))
+  empty-out =: if(empty?(outs) vector("output has nothing to draw; add a shape, sprite or line block") [])
+  concat: empty-out map(particle-impl-kill-msg remove(rated killed))
+
+defn particle-impl-check-stage(ctx stage):
+  blocks =: get(get(ctx "sys") stage)
+  cond:
+    nil?(blocks): vector()
+    not(sequential?(blocks)): vector(str(stage " should be a list of blocks, each on its own - line"))
+    else: mapcat(partial(particle-impl-check-block ctx stage) range(count(blocks)) blocks)
+
+defn particle-impl-check-block(ctx stage i b):
+  where =: str(stage " block " (i + 1))
+  names =: if(map?(b) remove(\(_ == "off") sort(keys(b))) [])
+  cond:
+    not(map?(b)): vector(str(where " should be a map with one block name, got " pr-str(b)))
+    empty?(names): vector(str(where " has no block"))
+    (count(names) > 1): vector(str(where " has several blocks in one (" apply(str interpose(", " names)) "); give each its own - line"))
+    else:
+      name =: first(names)
+      at =: str(where " (" name ")")
+      off =: if((contains?(b "off") && not(boolean?(get(b "off")))) vector("off should be true or false") [])
+      problems =: particle-impl-block-problems(ctx stage name get(b name))
+      refs =: particle-impl-check-refs(ctx stage get(b name))
+      mapv: partial(particle-impl-said at) remove(nil? concat(off problems refs))
+
+defn particle-impl-check-ref(ctx stage p):
+  latched =: (stage == "spawn") || (stage == "init")
+  cond:
+    not(contains?(get(ctx "params") p) || contains?(get(ctx "live") p)): str("uses $" p ", which is not in params")
+    (latched && contains?(get(ctx "live") p)): str("uses $" p ", a live param; " stage " values are fixed when an effect plays, so only update and output blocks may read live params")
+    else: nil
+
+# The $params a block reads: declared, and not live in spawn or init.
+defn particle-impl-check-refs(ctx stage arg):
+  keep: partial(particle-impl-check-ref ctx stage) distinct(particle-impl-refs(arg))
+
+# The target of <x>-over-life or <x>-over, as [x suffix], or nil.
+defn particle-impl-over-name(name):
+  n =: count(name)
+  cond:
+    (clojure::string/ends-with?(name "-over-life") && (n > 10)): vector(subs(name 0 (n - 10)) "-over-life")
+    (clojure::string/ends-with?(name "-over") && (n > 5)): vector(subs(name 0 (n - 5)) "-over")
+    else: nil
+
+# The stage a block name belongs to, or nil when it is no block.
+defn particle-impl-home(name):
+  built =: first(filter(\(particle-impl-in?(name get(particle-blocks _))) ["spawn" "init" "update" "output"]))
+  cond:
+    built: built
+    contains?(particle-impl-later name): first(get(particle-impl-later name))
+    particle-impl-over-name(name): "update"
+    else: nil
+
+defn particle-impl-stage-list(stage):
+  more =: if((stage == "update") ["<attr>-over-life" "<attr>-over"] [])
+  apply: str interpose(", " concat(get(particle-blocks stage) more))
+
+defn particle-impl-block-problems(ctx stage name arg):
+  home =: particle-impl-home(name)
+  cond:
+    nil?(home): vector(str("unknown block; " stage " has " particle-impl-stage-list(stage)))
+    not(home == stage): vector(str("belongs in " home ", not in " stage))
+    contains?(particle-impl-later name): vector(second(get(particle-impl-later name)))
+    particle-impl-in?(name get(particle-blocks stage)): particle-impl-check-built(ctx stage name arg)
+    else: particle-impl-check-over(ctx name arg)
+
+defn particle-impl-check-built(ctx stage name arg):
+  cond:
+    (stage == "spawn"): particle-impl-check-spawn(name arg)
+    (stage == "init"): particle-impl-check-init(ctx name arg)
+    (stage == "update"): particle-impl-check-update(ctx name arg)
+    else: particle-impl-check-output(ctx name arg)
+
+# ---- spawn
+
+defn particle-impl-check-spawn(name arg):
+  cond:
+    (name == "rate"): vector(particle-impl-bad-value("rate" arg particle-impl-nonneg? "0 or more"))
+    (name == "for"): vector(particle-impl-bad-num("for" arg particle-impl-pos? "above 0 (seconds)"))
+    map?(arg): particle-impl-check-burst(arg)
+    else: vector(particle-impl-bad-value("burst" arg particle-impl-nonneg? "0 or more"))
+
+defn particle-impl-check-burst(arg):
+  rep =: get(arg "repeat")
+  extra =: particle-impl-check-extra(arg ["count" "at" "repeat" "every"])
+  more =:
+    vector:
+      when-not contains?(arg "count"): "needs a count"
+      when contains?(arg "count"): particle-impl-bad-value("count" get(arg "count") particle-impl-nonneg? "0 or more")
+      when contains?(arg "at"): particle-impl-bad-num("at" get(arg "at") particle-impl-nonneg? "0 or more (seconds)")
+      when (contains?(arg "repeat") && not(integer?(rep) && (rep >= 1))): "repeat should be a whole number, 1 or more"
+      when contains?(arg "every"): particle-impl-bad-num("every" get(arg "every") particle-impl-pos? "above 0 (seconds)")
+      when (integer?(rep) && (rep > 1) && not(contains?(arg "every"))): "repeat needs every (seconds between bursts)"
+  vec: concat(extra more)
+
+# ---- init
+
+defn particle-impl-check-init(ctx name arg):
+  cond:
+    (name == "position"): particle-impl-check-position(arg)
+    (name == "velocity"): particle-impl-check-velocity(arg)
+    (name == "life"): vector(particle-impl-bad-value("life" arg particle-impl-pos? "above 0 (seconds)"))
+    (name == "size"): vector(particle-impl-bad-value("size" arg particle-impl-nonneg? "0 or more"))
+    (name == "color"): if(particle-impl-color-value?(arg) [] vector(str("color should be a colour, a [from to] pair of colours or a param, got " pr-str(arg))))
+    (name == "set"): particle-impl-check-set(ctx arg)
+    else: vector(particle-impl-bad-value(name arg nil nil))
+
+defn particle-impl-check-position(arg):
+  shapes =: if(map?(arg) filter(\(contains?(arg _)) particle-impl-shapes) [])
+  shape =: first(shapes)
+  v =: when(shape get(arg shape))
+  cond:
+    not(map?(arg) && (count(shapes) == 1) && (count(arg) == 1)): vector("position takes one of point [x y], box [w h], circle r, ring r or line [x1 y1 x2 y2]")
+    (shape == "point"): if(particle-impl-vec?(v) [] vector("point should be [x y]"))
+    (shape == "box"): if((particle-impl-vec?(v) && every?(particle-impl-nonneg? particle-impl-nums(v))) [] vector("box should be [w h], 0 or more"))
+    (shape == "line"): if((sequential?(v) && (count(v) == 4) && every?(particle-impl-num? v)) [] vector("line should be [x1 y1 x2 y2]"))
+    else: vector(particle-impl-bad-value(shape v particle-impl-nonneg? "0 or more"))
+
+defn particle-impl-check-velocity(arg):
+  if map?(arg):
+    then:
+      radial =: contains?(arg "radial")
+      aimed =: contains?(arg "angle") || contains?(arg "spread") || contains?(arg "speed")
+      extra =: particle-impl-check-extra(arg ["angle" "spread" "speed" "radial"])
+      more =:
+        vector:
+          when (radial && aimed): "give radial (a speed out from the emitter) or angle, spread and speed, not both"
+          when (not(radial) && not(contains?(arg "speed"))): "needs a speed (or radial)"
+          when radial: particle-impl-bad-value("radial" get(arg "radial") nil nil)
+          when contains?(arg "speed"): particle-impl-bad-value("speed" get(arg "speed") nil nil)
+          when contains?(arg "angle"): particle-impl-bad-value("angle" get(arg "angle") nil nil)
+          when contains?(arg "spread"): particle-impl-bad-value("spread" get(arg "spread") particle-impl-nonneg? "0 or more (radians)")
+      vec: concat(extra more)
+    else: vector("velocity should be a map with angle, spread and speed, or radial")
+
+defn particle-impl-check-set-1(attrs kv):
+  k v =: kv
+  kind =: get(attrs k)
+  cond:
+    nil?(kind): str("sets " pr-str(k) ", which is not in attrs")
+    (kind == "num"): particle-impl-bad-value(k v nil nil)
+    (kind == "color"): if(particle-impl-color-value?(v) nil str(k " should be a colour or a [from to] pair of colours"))
+    particle-impl-vec?(v): nil
+    else: str(k " should be an [x y] pair")
+
+defn particle-impl-check-set(ctx arg):
+  if map?(arg):
+    then: keep(partial(particle-impl-check-set-1 get(ctx "attrs")) sort(arg))
+    else: vector("set should map attrs to starting values, such as heat [0.7, 1]")
+
+# ---- update
+
+defn particle-impl-check-rate-of-1(attrs kv):
+  k v =: kv
+  kind =: get(attrs k)
+  cond:
+    nil?(kind): str("changes " pr-str(k) ", which is not in attrs")
+    (kind == "color"): str(pr-str(k) " is a colour; rate-of takes number and [x y] attrs")
+    not(particle-impl-of-kind?(kind v)): str(k " should change by " particle-impl-kind-text(kind) " a second")
+    else: nil
+
+defn particle-impl-check-kill-1(attrs kv):
+  k v =: kv
+  cond:
+    not(contains?(attrs k)): str("kill " pr-str(k) " is not in attrs")
+    not(get(attrs k) == "num"): "kill takes number attrs"
+    not(particle-impl-num?(v)): str("kill " k " should be a number")
+    else: nil
+
+defn particle-impl-check-noise(arg):
+  extra =: particle-impl-check-extra(arg ["strength" "freq"])
+  more =:
+    vector:
+      when-not contains?(arg "strength"): "needs a strength (pixels)"
+      when contains?(arg "strength"): particle-impl-bad-num("strength" get(arg "strength") particle-impl-nonneg? "0 or more (pixels)")
+      when contains?(arg "freq"): particle-impl-bad-num("freq" get(arg "freq") particle-impl-pos? "above 0")
+  vec: concat(extra more)
+
+defn particle-impl-check-orbit(arg):
+  extra =: if(map?(arg) particle-impl-check-extra(arg ["speed"]) [])
+  sp =: if(map?(arg) get(arg "speed") arg)
+  vec: concat(extra vector(particle-impl-bad-value("orbit speed" sp nil nil)))
+
+defn particle-impl-check-update(ctx name arg):
+  attrs =: get(ctx "attrs")
+  pairs =: map?(arg) && seq(arg)
+  cond:
+    (name == "gravity"): if((particle-impl-num?(arg) || particle-impl-vec?(arg)) [] vector("gravity should be a number (down) or [x y], the same over the particle's life"))
+    (name == "force"): if(particle-impl-vec?(arg) [] vector("force should be [x y], the same over the particle's life"))
+    (name == "drag"): vector(particle-impl-bad-value("drag" arg particle-impl-nonneg? "0 or more"))
+    (name == "orbit"): particle-impl-check-orbit(arg)
+    (name == "noise"): if(map?(arg) particle-impl-check-noise(arg) vector("noise should be a map with strength and freq"))
+    (name == "rate-of"): if(pairs keep(partial(particle-impl-check-rate-of-1 attrs) sort(arg)) vector("rate-of should map attrs to how much they change a second, such as heat -0.8"))
+    else: if(pairs keep(partial(particle-impl-check-kill-1 attrs) sort(arg)) vector("kill should map an attr to the value where the particle dies, such as heat 0"))
+
+# The kind of what an over block drives, or nil.
+defn particle-impl-target-kind(ctx target):
+  get(particle-impl-over-targets target) || get(get(ctx "attrs") target)
+
+defn particle-impl-check-over(ctx name arg):
+  target suffix =: particle-impl-over-name(name)
+  kind =: particle-impl-target-kind(ctx target)
+  cond:
+    nil?(kind): vector(str("drives " pr-str(target) ", which is not size, color, alpha, rot or one of attrs"))
+    (suffix == "-over-life"): particle-impl-check-stops(kind arg true)
+    else: particle-impl-check-over-by(ctx kind arg)
+
+defn particle-impl-check-key(kind k):
+  t =: get(k "t")
+  cond:
+    not(number?(t)): "each key needs a t (0 to 1, the share of the particle's life)"
+    not((t >= 0) && (t <= 1)): str("key t " t " should be from 0 to 1")
+    not(particle-impl-of-kind?(kind get(k "v"))): str("key v should be " particle-impl-kind-text(kind) ", got " pr-str(get(k "v")))
+    (contains?(k "ease") && not(particle-impl-ease?(get(k "ease")))): str("unknown ease " pr-str(get(k "ease")))
+    else: nil
+
+# Stops spread evenly, {stops, ease}, or (keys-ok) a list of {t, v, ease} keys.
+defn particle-impl-check-stops(kind arg keys-ok):
+  ok =: partial(particle-impl-of-kind? kind)
+  stop-text =: str("stops should be a list of " particle-impl-kinds-text(kind))
+  st =: if(map?(arg) get(arg "stops") nil)
+  cond:
+    (keys-ok && sequential?(arg) && seq(arg) && every?(map? arg)): keep(partial(particle-impl-check-key kind) arg)
+    (sequential?(arg) && seq(arg)): if(every?(ok arg) [] vector(stop-text))
+    map?(arg):
+      extra =: particle-impl-check-extra(arg ["stops" "ease"])
+      more =:
+        vector:
+          when-not (sequential?(st) && seq(st) && every?(ok st)): stop-text
+          when (contains?(arg "ease") && not(particle-impl-ease?(get(arg "ease")))): str("unknown ease " pr-str(get(arg "ease")))
+      vec: concat(extra more)
+    else: vector(stop-text)
+
+defn particle-impl-check-over-by(ctx kind arg):
+  attrs =: get(ctx "attrs")
+  if map?(arg):
+    then:
+      by =: get(arg "by")
+      r =: get(arg "range")
+      extra =: particle-impl-check-extra(arg ["by" "stops" "ease" "range"])
+      stops =: particle-impl-check-stops(kind dissoc(arg "by" "range") false)
+      good-by =: particle-impl-in?(by particle-impl-by) || (get(attrs by) == "num")
+      good-range =: sequential?(r) && (count(r) == 2) && every?(number? r) && not(r.0 == r.1)
+      more =:
+        vector:
+          when-not contains?(arg "by"): "needs by, the attribute it follows"
+          when (contains?(arg "by") && not(good-by)): str("by " pr-str(by) " should be age, life, size, speed or a number attr")
+          when (contains?(arg "range") && not(good-range)): "range should be [lo hi], two different numbers"
+      vec: concat(extra stops more)
+    else: vector("should be a map with by and stops")
+
+# ---- output
+
+defn particle-impl-check-output(ctx name arg):
+  cond:
+    (name == "shape"): particle-impl-check-shape(ctx arg)
+    (name == "sprite"): particle-impl-check-sprite(ctx arg)
+    else: particle-impl-check-line(ctx arg)
+
+defn particle-impl-check-shape(ctx arg):
+  m =: if(map?(arg) arg nil)
+  kind =: if(m get(m "kind") arg)
+  extra =: if(m particle-impl-check-extra(m concat(["kind"] particle-impl-out-common)) [])
+  bad =: if(particle-impl-in?(kind ["circle" "rect"]) [] vector(str("shape should be circle or rect, got " pr-str(kind))))
+  vec: concat(extra bad particle-impl-check-out-common(ctx m))
+
+defn particle-impl-check-sprite(ctx arg):
+  m =: if(map?(arg) arg {})
+  img =: if(map?(arg) get(m "image") arg)
+  images =: get(get(ctx "known") "images")
+  extra =: particle-impl-check-extra(m concat(["image" "region" "anim" "facing"] particle-impl-out-common))
+  more =:
+    vector:
+      when-not string?(img): "needs an image (a sprite sheet or image in assets/)"
+      when (string?(img) && some?(images) && not(particle-impl-in?(img images))): str("image " pr-str(img) " is not in assets/")
+      when (contains?(m "region") && contains?(m "anim")): "give region or anim, not both"
+      when (contains?(m "region") && not(string?(get(m "region")))): "region should be a region name"
+      when (contains?(m "facing") && not(particle-impl-in?(get(m "facing") ["velocity" "none"]))): "facing should be velocity or none"
+      =>: particle-impl-check-anim(ctx get(m "anim"))
+  vec: concat(extra more particle-impl-check-out-common(ctx m))
+
+defn particle-impl-check-line(ctx arg):
+  m =: if(map?(arg) arg nil)
+  extra =: if(m particle-impl-check-extra(m concat(["width" "stretch"] particle-impl-out-common)) [])
+  more =:
+    vector:
+      when-not (nil?(arg) || m): "line should be a map with width and stretch"
+      when (m && contains?(m "width")): particle-impl-check-out-num(ctx "width" get(m "width"))
+      when (m && contains?(m "stretch")): particle-impl-bad-num("stretch" get(m "stretch") particle-impl-nonneg? "0 or more (seconds of travel)")
+  vec: concat(extra more particle-impl-check-out-common(ctx m))
+
+defn particle-impl-check-anim(ctx clip-name):
+  anims =: get(get(ctx "known") "animations")
+  cond:
+    nil?(clip-name): nil
+    not(string?(clip-name)): "anim should be the name of a frame clip in animations/"
+    nil?(anims): nil
+    not(contains?(anims clip-name)): str("anim " pr-str(clip-name) " is not in animations/")
+    tl-clip?(get(anims clip-name)): str("anim " pr-str(clip-name) " is a timeline clip; sprites play frame clips")
+    else: nil
+
+defn particle-impl-check-blend(b):
+  cond:
+    particle-impl-in?(b ["alpha" "add"]): nil
+    particle-impl-in?(b ["multiply" "screen"]): str("blend " b " is not built yet")
+    else: str("blend should be alpha or add, got " pr-str(b))
+
+defn particle-impl-check-out-common(ctx m):
+  if m:
+    then:
+      vector:
+        =>: when(contains?(m "blend") particle-impl-check-blend(get(m "blend")))
+        when contains?(m "z"): particle-impl-bad-num("z" get(m "z") nil nil)
+        when contains?(m "alpha"): particle-impl-check-out-num(ctx "alpha" get(m "alpha"))
+        when contains?(m "size"): particle-impl-check-out-num(ctx "size" get(m "size"))
+    else: vector()
+
+# A numeric output field: a number, a $param, keys over life, or a number attr.
+defn particle-impl-check-out-num(ctx what v):
+  cond:
+    particle-impl-num?(v): nil
+    (string?(v) && (get(get(ctx "attrs") v) == "num")): nil
+    string?(v): str(what " " pr-str(v) " is not a number attr")
+    (sequential?(v) && seq(v) && every?(map? v)): first(particle-impl-check-stops("num" v true))
+    else: str(what " should be a number, keys over life, a number attr or a param")

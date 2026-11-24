@@ -1,0 +1,21 @@
+# Embers that cool: a custom attribute (heat) drives colour, size and death.
+format: 1
+attrs: {heat: 1.0}
+params:
+  glow: {value: 1, live: true}   # live: an effect may change it while it plays
+spawn:
+- burst: {count: [12, 18]}
+init:
+- position: {circle: 6}
+- velocity: {angle: -1.5708, spread: 1.2, speed: [40, 90]}
+- life: 3
+- set: {heat: [0.7, 1.0]}
+update:
+- gravity: 40
+- drag: 0.8
+- rate-of: {heat: -0.8}
+- color-over: {by: heat, stops: ['#40101000', '#e2321c', '#fff3b0']}
+- size-over: {by: heat, stops: [2, 6]}
+- kill: {heat: 0}
+output:
+- shape: {kind: circle, blend: add, alpha: $glow}

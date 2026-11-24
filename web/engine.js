@@ -323,7 +323,7 @@ async function newPhysicsWorld() {
 }
 
 // The folders of scene data files, as in src/scenes.rs KINDS.
-const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles'];
 
 // The player's languages, best first: ?locale=es,fr on the page, else the
 // browser's. The desktop uses --locale or the system's (src/game.rs).
@@ -366,7 +366,7 @@ export class Game {
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
-    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };   // see loadScenes
+    this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, input: {}, lang: {} };   // see loadScenes
     this.localeChoice = null;   // the last locale effect's code (outlasts a reload, as on the desktop)
     this.localeFx = [];         // locale effects the last step returned
     this.ctx = renderer || headless ? null : canvas.getContext('2d');
@@ -468,12 +468,12 @@ export class Game {
   }
 
   /**
-   * scenes/, prefabs/, animations/ and tilesets/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/, animations/, tilesets/ and particles/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
    * parsed by `gay-engine bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
-    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
+    const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, input: {}, lang: {} };
     this.sceneError = null;
     try {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
@@ -485,7 +485,7 @@ export class Game {
         this.scenes = { ...none, ...got };
         return;
       }
-      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, input: {}, lang: {} };
+      const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, input: {}, lang: {} };
       // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
       for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
         let v;
@@ -805,6 +805,7 @@ export class Game {
       prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
       animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
       tilesets: { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets },
+      particles: { ...this.scenes.particles, ...this.sceneOverrides?.particles },
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);

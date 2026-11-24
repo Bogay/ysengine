@@ -363,13 +363,14 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
 each scene, `prefabs/<name>.yaml` for shared entity defaults,
-`animations/<name>.yaml` for animation clips and `tilesets/<name>.yaml` for
-tilesets with terrains (autotiling) (`.yml` works too). They are plain
+`animations/<name>.yaml` for animation clips, `tilesets/<name>.yaml` for
+tilesets with terrains (autotiling) and `particles/<name>.yaml` for particle
+systems (`.yml` works too). They are plain
 YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
-`env.scenes`, `env.prefabs`, `env.animations` and `env.tilesets`, as written (prefabs are not
+`env.scenes`, `env.prefabs`, `env.animations`, `env.tilesets` and `env.particles`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md) and
-[terrain](docs/prelude/terrain.md) prelude modules read them, and
+the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md),
+[terrain](docs/prelude/terrain.md) and [particle file](docs/prelude/particle-file.md) prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -384,11 +385,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene, prefab, clip or tileset file applies it to the
+While `run` is going, saving a scene, prefab, clip, tileset or particle file applies it to the
 running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}, "particles": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. A change to
@@ -926,6 +927,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
+- [particle file](docs/prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`); not drawn yet
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)

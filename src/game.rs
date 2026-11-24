@@ -5,7 +5,7 @@
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
-//!                                             "tilesets", "input"; "edit" for the editor)
+//!                                             "tilesets", "particles", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -256,9 +256,9 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
-    /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml` and
-    /// `tilesets/*.yaml`, passed to init as env.scenes, env.prefabs,
-    /// env.animations and env.tilesets (see src/scenes.rs).
+    /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
+    /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
+    /// env.prefabs, env.animations, env.tilesets and env.particles (see src/scenes.rs).
     pub scenes: Scenes,
     scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
     /// The error came from a scene file (so fixing the file clears it).
@@ -627,6 +627,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             "prefabs": self.env_scenes("prefabs"),
             "animations": self.env_scenes("animations"),
             "tilesets": self.env_scenes("tilesets"),
+            "particles": self.env_scenes("particles"),
             "input": self.env_input(),
         });
         if !self.net.is_null() {
@@ -695,7 +696,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             .collect()
     }
 
-    /// env.scenes, env.prefabs, env.animations or env.tilesets: the files, with `scene_overrides` in place
+    /// env.scenes, env.prefabs, env.animations, env.tilesets or env.particles: the files, with `scene_overrides` in place
     /// of the ones of the same names.
     fn env_scenes(&self, kind: &str) -> Value {
         let mut m = self.scenes.get(kind).clone();
@@ -2149,7 +2150,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);

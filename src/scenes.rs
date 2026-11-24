@@ -1,16 +1,18 @@
-//! Scene, prefab, animation, tileset and input files: the game's world as data an
-//! editor can write.
+//! Scene, prefab, animation, tileset, particle and input files: the game's world as
+//! data an editor can write.
 //!
-//! `scenes/<name>.yaml`, `prefabs/<name>.yaml`, `animations/<name>.yaml` and
-//! `tilesets/<name>.yaml` in the game folder are read with the source, like
-//! `data/`, and reach `init` as `env.scenes`, `env.prefabs`, `env.animations`
-//! and `env.tilesets` (`{name: data}`, raw: prefabs are not merged in). The
+//! `scenes/<name>.yaml`, `prefabs/<name>.yaml`, `animations/<name>.yaml`,
+//! `tilesets/<name>.yaml` and `particles/<name>.yaml` in the game folder are
+//! read with the source, like `data/`, and reach `init` as `env.scenes`,
+//! `env.prefabs`, `env.animations`, `env.tilesets` and `env.particles`
+//! (`{name: data}`, raw: prefabs are not merged in, particle shorthand is not
+//! turned into stages). The
 //! one `input.yaml` at the game's root (the input actions,
 //! docs/prelude/input.md) reaches it as `env.input`, raw, or `{}` when there
 //! is none. The engine never looks inside them, except for the top-level `format:` key: a
 //! file newer than this engine reads is an error that names it
-//! (src/version.rs). The scene, sprite and terrain prelude modules read the
-//! rest.
+//! (src/version.rs). The scene, sprite, terrain and particle prelude modules
+//! read the rest.
 //!
 //! `lang/<locale>.yaml`, the game's string tables (docs/prelude/lang.md),
 //! are read here too, as `"lang"`, so they reload and ship (scenes.json) the
@@ -19,7 +21,7 @@
 //!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...},
-//! "tilesets": {...}}`, only what changed;
+//! "tilesets": {...}, "particles": {...}}`, only what changed;
 //! null is a deleted file, plus `"input": data` when input.yaml changed, `{}`
 //! when it was deleted). The driver hands it to `scene-edited(s edit)`
 //! before `update`. It is part of the input, so recordings replay it.
@@ -31,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The folders, in the order they appear in env and in edits.
-pub const KINDS: [&str; 4] = ["scenes", "prefabs", "animations", "tilesets"];
+pub const KINDS: [&str; 5] = ["scenes", "prefabs", "animations", "tilesets", "particles"];
 
 /// The input actions file at the game's root (`input.yml` works too), and its
 /// key in env, edits and scenes.json.
@@ -41,13 +43,13 @@ pub const INPUT: &str = "input";
 pub const LANG: &str = "lang";
 
 /// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...},
-/// "input": {...}}` as read from a game folder.
+/// "particles": {...}, "input": {...}}` as read from a game folder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "input": {}, "lang": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "input": {}, "lang": {}}))
     }
 }
 
@@ -118,7 +120,7 @@ impl Scenes {
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
-    /// An empty animations/ or tilesets/ and a missing input.yaml are left out,
+    /// An empty animations/, tilesets/ or particles/ and a missing input.yaml are left out,
     /// so games without them hash as they did before those files existed (older recordings still
     /// match).
     pub fn hash(&self) -> String {
@@ -126,7 +128,7 @@ impl Scenes {
         if let Some(m) = v.as_object_mut() {
             // Strings never reach the state, so they don't change a replay.
             m.remove(LANG);
-            for kind in ["animations", "tilesets", INPUT] {
+            for kind in ["animations", "tilesets", "particles", INPUT] {
                 if m.get(kind).and_then(Value::as_object).is_some_and(Map::is_empty) {
                     m.remove(kind);
                 }
@@ -324,6 +326,34 @@ mod tests {
     }
 
     #[test]
+    fn reads_particle_systems_as_they_are() {
+        let g = tmp("particles");
+        fs::create_dir_all(g.join("particles")).unwrap();
+        // Stage form and flat shorthand both pass through unchanged (the particle module reads them).
+        fs::write(g.join("particles/fire.yaml"), "spawn:\n- rate: 40\noutput:\n- shape: circle\n").unwrap();
+        fs::write(g.join("particles/boom.yaml"), "speed: [40, 160]\nshape: rect\n").unwrap();
+        let s = Scenes::read(&g).unwrap();
+        assert_eq!(s.0["particles"]["fire"]["spawn"], json!([{"rate": 40}]));
+        assert_eq!(s.0["particles"]["boom"], json!({"speed": [40, 160], "shape": "rect"}));
+        assert!(!s.is_empty());
+        // A changed system is a live edit under "particles"; a deleted one is null.
+        let mut b = s.clone();
+        b.0["particles"]["fire"]["spawn"][0]["rate"] = json!(80);
+        assert_eq!(s.diff(&b).unwrap()["particles"], json!({"fire": b.0["particles"]["fire"].clone()}));
+        let mut gone = s.clone();
+        gone.0["particles"] = json!({"fire": s.0["particles"]["fire"].clone()});
+        assert_eq!(s.diff(&gone).unwrap()["particles"], json!({"boom": null}));
+        // An empty particles/ hashes as before it existed; a system changes the hash.
+        let old = Scenes(json!({"scenes": {}, "prefabs": {}}));
+        assert_eq!(Scenes::default().hash(), old.hash());
+        assert_ne!(s.hash(), old.hash());
+        // Particle files follow the `format:` rule.
+        fs::write(g.join("particles/new.yaml"), "format: 2\nspawn: []\n").unwrap();
+        let err = Scenes::read(&g).unwrap_err().to_string();
+        assert!(err.contains("particles/new.yaml") && err.contains("format 2"), "{err}");
+    }
+
+    #[test]
     fn input_file_reads_checks_and_diffs() {
         let g = tmp("input");
         let none = Scenes::read(&g).unwrap();
@@ -414,10 +444,10 @@ mod tests {
         let b = Scenes(json!({"scenes": {"one": {"n": 1}, "two": {"n": 3}, "three": {}}, "prefabs": {}}));
         assert_eq!(a.diff(&a), None);
         let d = a.diff(&b).unwrap();
-        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}, "animations": {}, "tilesets": {}}));
+        assert_eq!(d, json!({"scenes": {"two": {"n": 3}, "three": {}}, "prefabs": {"p": null}, "animations": {}, "tilesets": {}, "particles": {}}));
         let mut m = d.clone();
         merge_edits(&mut m, json!({"scenes": {"two": null}, "prefabs": {"q": {}}}));
-        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}, "tilesets": {}}));
+        assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}, "tilesets": {}, "particles": {}}));
         assert_ne!(a.hash(), b.hash());
         assert_eq!(a.hash(), a.clone().hash());
     }
