@@ -102,7 +102,7 @@ defn particle-check-with(sys known):
     else:
       unknown =: remove(\(particle-impl-in?(_ particle-impl-flat-keys)) sort(keys(sys)))
       bad =: mapv(particle-impl-unknown-setting unknown)
-      vec: concat(bad particle-impl-check-staged(particle-impl-flat(sys) known))
+      vec: concat(bad map(particle-impl-flat-msg particle-impl-check-staged(particle-impl-flat(sys) known)))
 
 #---------------------------------------------------------------- internals
 
@@ -112,6 +112,10 @@ defn particle-impl-said(where what): str(where ":" " " what)
 
 defn particle-impl-unknown-setting(k):
   =>: str("unknown setting " pr-str(k) " (flat files take particle-emitter's settings; a staged file starts with spawn, init, update or output)")
+
+# A flat file says max, not capacity.
+defn particle-impl-flat-msg(m):
+  if clojure::string/starts-with?(m "capacity "): str("max " subs(m 9)) m
 
 defn particle-impl-no-nils(m):
   into({} remove(\(nil?(second(_))) m))
