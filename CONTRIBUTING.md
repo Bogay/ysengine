@@ -82,13 +82,16 @@ scripts/release.sh minor --dry-run   # the plan and every file diff; changes not
 scripts/release.sh minor             # or patch, major, or a number like 0.2.0
 ```
 
-In order, it stops early on a clean-tree, tag or CHANGELOG problem, then runs
-`scripts/check.sh --full`, moves the `Unreleased` entries under `## <version> (<date>)`
-(leaving `Unreleased` empty), sets every in-repo package version (each `Cargo.toml` and
-its `Cargo.lock` entries, `ENGINE_VERSION` in `web/engine.js`, the VS Code extension),
-builds the engine and the REPL bundle in `out/artifact/`, checks `gay-engine --version`,
-and commits `Release <version>`. Then push it, merge it, and tag the merged commit
-`v<version>` yourself. `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns.
+In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the wasm
+packages (so the browser tests run) and runs `scripts/check.sh --full`, moves the
+`Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
+every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
+`ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
+REPL bundle in `out/artifact/`, checks `gay-engine --version`, and commits
+`Release <version>`. Then push it, merge it, and tag the merged commit `v<version>`
+yourself. `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns; if a
+step after the edits fails, it prints the `git checkout` that starts over. A full run
+takes about 30 minutes in a cloud container.
 File format numbers (`FILE_FORMAT`, `RECORDING_FORMAT`) change only with a format change,
 never with a release.
 

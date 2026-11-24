@@ -9,7 +9,7 @@
 #
 # Options:
 #   --dry-run       print the plan and the file diffs, then stop
-#   --skip-checks   don't run scripts/check.sh --full first (about 12 minutes)
+#   --skip-checks   don't build the wasm packages and run scripts/check.sh --full first
 #   --no-build      don't build the engine and out/artifact/ afterwards
 #   --no-commit     leave the changes in the working tree
 #   --date DATE     the release date in CHANGELOG (default: today, YYYY-MM-DD)
@@ -23,7 +23,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 
 target=""
 dry=0 checks=1 build=1 commit=1 dirty=0
@@ -70,7 +70,18 @@ echo "release: $current -> $new ($date)$([ $dry = 1 ] && echo ', dry run')"
 # --- preconditions -------------------------------------------------------------
 # The CHANGELOG and version edits, in Python. $1: check (only find problems), dry (print
 # the diffs) or write. The paths it changes go to $changed.
-changed=$(mktemp); trap 'rm -f "$changed"' EXIT
+changed=$(mktemp) edited=0
+# A failure after the edits leaves them in the working tree, and a rerun would bump from
+# the new version, so say how to start over.
+on_exit() {
+  local rc=$?
+  if [ $rc != 0 ] && [ $edited = 1 ]; then
+    echo "release: stopped with the edits in the working tree; to start over:" >&2
+    echo "  git checkout -- $(tr '\n' ' ' <"$changed")" >&2
+  fi
+  rm -f "$changed"
+}
+trap on_exit EXIT
 apply_edits() { python3 - "$current" "$new" "$date" "$1" "$changed" <<'PY'
 import difflib, json, pathlib, re, subprocess, sys
 
@@ -192,15 +203,19 @@ if [ ${#problems[@]} -gt 0 ]; then
 fi
 
 # --- 1. checks -------------------------------------------------------------------
-say "1/4 checks: scripts/check.sh --full"
-if [ $dry = 1 ]; then echo "would run scripts/check.sh --full"
+say "1/4 checks: scripts/build-web.sh, scripts/check.sh --full"
+if [ $dry = 1 ]; then echo "would run scripts/build-web.sh and scripts/check.sh --full"
 elif [ $checks = 0 ]; then echo "skipped (--skip-checks)"
-else scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
+else
+  # The browser steps of check.sh (web-e2e, net-physics) skip without the wasm packages.
+  # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
+  env -u CARGO_TARGET_DIR scripts/build-web.sh || die "scripts/build-web.sh failed; nothing was changed"
+  scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
 fi
 
 # --- 2. changelog and version numbers -------------------------------------------
 say "2/4 CHANGELOG and version numbers"
-if [ $dry = 1 ]; then apply_edits dry; else apply_edits write; fi
+if [ $dry = 1 ]; then apply_edits dry; else edited=1; apply_edits write; fi
 
 # --- 3. build ----------------------------------------------------------------------
 say "3/4 build: engine, version test, browser REPL bundle (out/artifact/)"
@@ -226,6 +241,7 @@ if [ $dry = 1 ]; then echo "would commit the files above as \"Release $new\""
 elif [ $commit = 0 ]; then echo "skipped (--no-commit); changed: ${files[*]}"
 else
   git commit -q -m "Release $new" -- "${files[@]}"
+  edited=0
   git log --oneline -1
 fi
 
