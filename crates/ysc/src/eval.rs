@@ -1845,7 +1845,10 @@ impl Compiler {
         let mut arities = Vec::new();
         for a in rest {
             let parts = items(a).ok_or("fn* arity must be a list")?;
-            let params = items(&parts[0]).ok_or("fn* params must be a vector")?;
+            let params = parts
+                .first()
+                .and_then(items)
+                .ok_or("fn* params must be a vector")?;
             let mark = self.scope().locals.len();
             let base = self.scope().nslots;
             // Each arity gets its own frame layout starting at 0.
@@ -1858,8 +1861,10 @@ impl Compiler {
                 let p = params[i].as_sym().ok_or("fn* params are symbols")?;
                 if p == "&" {
                     is_rest = true;
-                    let r = params[i + 1]
-                        .as_sym()
+                    // `(fn [a &] ..)`: nothing after the `&`.
+                    let r = params
+                        .get(i + 1)
+                        .and_then(|p| p.as_sym())
                         .ok_or("rest param is a symbol")?
                         .to_string();
                     slots.push(self.new_slot(&r));
