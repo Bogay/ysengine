@@ -57,6 +57,9 @@ vx-t-env =::
     blur:
       cues:
       - {t: 0, post: blur, for: 0.5}
+    late-shock:
+      cues:
+      - {t: 0.05, post: wave, for: 0.5, params: {k: 0.3}}
     combo:
       cues:
       - {t: 0, vfx: hit, at: [10, 0], color: '#00ff00'}
@@ -124,6 +127,12 @@ vx-t-fade-run =: vx-t-run(vx-t-faded repeat(70 (1 / 60.0)))
 # Post cues: one per shader, the later started wins.
 vx-t-posts =: vfx-view(first(vfx-step(vfx-play(vfx-play(vfx-play(vx-t-s() "shock" 0 0) "blur" 0 0) "shock" 0 0) 0.1)) "screen")
 
+# Played first but its cue starts later: it is the later-started one.
+vx-t-late0 =: first(vfx-step(vfx-play(vx-t-s() "late-shock" 0 0) 0.01))
+vx-t-late1 =: first(vfx-step(vfx-play(vx-t-late0 "shock" 0 0) 0.01))
+vx-t-late =: first(vfx-step(vx-t-late1 0.06))
+vx-t-late-posts =: vfx-view(vx-t-late "screen")
+
 # Nested effects.
 vx-t-combo =: first(vfx-step(vfx-play(vx-t-s() "combo" 50 50 {"id" "c"}) 0.01))
 vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "playing")))
@@ -168,6 +177,7 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   near("a fade stops spawning now" get(vx-t-cmd(vx-t-faded "particles") "until") 0.5)
   expect("a faded stream ends when its particles do" vx-t-names(vx-t-fade-run.1) ["end"])
   expect("one post per shader, in start order" mapv(\(get(_ "post")) vx-t-posts) ["blur" "wave"])
+  expect("the post cue that started last wins, not the last played" mapv(\(get(_ "params")) vx-t-late-posts) [{"k" 0.3}])
   near("post params follow their keys" get-in(last(vx-t-posts) ["params" "k"]) 0.8)
   expect("a nested effect starts at its cue" select-keys(vx-t-child ["name" "x" "y" "parent"]) {"name" "hit" "x" 60.0 "y" 50.0 "parent" "c"})
   expect("with the cue's params" get-in(vx-t-child ["params" "color"]) "#00ff00")
@@ -188,6 +198,7 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   expect("a param the system lacks" vx-t-has?(vfx-check-with({"cues" [{"particles" "fire" "heat" 1}]} vx-t-env) "passes \"heat\", which particles/fire.yaml has no param for") true)
   expect("latch rule" vx-t-has?(vfx-check-with({"params" {"c" {"value" "#fff" "live" true}} "cues" [{"particles" "sparks" "color" str("$" "c")}]} vx-t-env) "cue 1 (particles)" "feeds a live param to sparks; init block 3 (color)" "a live param; init values are fixed when an effect plays") true)
   expect("a live param may feed output" vfx-check-with({"params" {"g" {"value" 1 "live" true}} "cues" [{"particles" "sparks" "glow" str("$" "g")}]} vx-t-env) [])
+  expect("a live param may not set how many spawn" vx-t-has?(vfx-check-with({"params" {"r" {"value" 5 "live" true}} "cues" [{"particles" "fire" "rate" str("$" "r")}]} vx-t-env) "cue 1 (particles)" "rate reads a live param") true)
   expect("nested loops" vfx-check-with({"cues" [{"vfx" "a"}]} {"vfx" {"a" {"cues" [{"vfx" "b"}]} "b" {"cues" [{"vfx" "a"}]}}}) ["vfx \"a\" plays itself (through nested vfx cues)"])
   expect("a sprite needs an anim or for" vx-t-has?(vfx-check({"cues" [{"sprite" "fx"}]}) "cue 1 (sprite)" "a sprite without an anim needs for") true)
   expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 1") true))

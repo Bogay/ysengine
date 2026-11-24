@@ -273,7 +273,8 @@ defn vfx-impl-mix(h k):
 
 vfx-impl-tag-of =: zipmap(vfx-impl-tags range(count(vfx-impl-tags)))
 
-defn vfx-impl-tag(field): get(vfx-impl-tag-of field 99)
+# A number field (a post param's place, 100 and up) is its own tag.
+defn vfx-impl-tag(field): if(number?(field) field get(vfx-impl-tag-of field 99))
 
 defn vfx-impl-u(n i field):
   h =: vfx-impl-mix(vfx-impl-mix(vfx-impl-mix(vfx-impl-mix(n 7) (i + 1)) (vfx-impl-tag(field) + 1)) 3)
@@ -459,6 +460,9 @@ defn vfx-impl-step-one(dt gdt turn acc inst0):
       due =: fn([ct] (((fresh && (ct <= t1)) || ((ct > t0) && (ct <= t1))) && (nil?(stop) || (ct <= stop))))
       cues =: vfx-impl-cues(file)
       fired =: filter(\(due(vfx-impl-cue-t(second(_)))) map(vector range(count(cues)) cues))
+      inst =: vfx-impl-stamp-posts(get(s "vfx") inst fired)
+      s =: assoc(s "vfx" assoc(get(s "vfx") "posts" (get(get(s "vfx") "posts" 0) + count(get(inst "fired-posts" [])))))
+      inst =: dissoc(inst "fired-posts")
       r =: reduce(partial(vfx-impl-fire inst) vector(s effects born) fired)
       s effects born =: r
       evs =: map(\(hash-map("vfx" get(inst "name") "id" get(inst "id") "name" get(_ "name"))) filter(\(due(get(_ "t" 0))) get(file "events" [])))
@@ -470,6 +474,15 @@ defn vfx-impl-step-one(dt gdt turn acc inst0):
       s =: if(done s assoc(s "vfx" assoc(v "playing" conj(get(v "playing") inst))))
       vector: s vec(concat(events evs endev)) effects born
     else: vector(s conj(events hash-map("vfx" get(inst0 "name") "id" get(inst0 "id") "name" "end")) effects born)
+
+# Number the post cues that start now, from the post counter in v, so post
+# stacking knows which started last (whatever the cues' own times).
+# "started" is {cue number (a string) stamp}; "fired-posts" what was added.
+defn vfx-impl-stamp-posts(v inst fired):
+  posts =: filter(\(contains?(second(_) "post")) fired)
+  n0 =: get(v "posts" 0)
+  stamps =: map(fn([k ic] vector(str(first(ic)) (n0 + k + 1))) range(count(posts)) posts)
+  =>: assoc(inst "started" into(get(inst "started" {}) stamps) "fired-posts" vec(stamps))
 
 # Take a path sample when a moved instance is somewhere new and the last
 # sample is 1/15 s old.
@@ -636,8 +649,9 @@ defn vfx-impl-posts(v):
       span =: vfx-impl-num-or(inst i "for" get(cue "for") 0 0)
       when (contains?(cue "post") && not(get(inst "new")) && (ct >= 0) && (ct < span) && (nil?(stop) || (get(inst "t") <= stop))):
         ps =: get(cue "params" {})
-        params =: into({} map(\(vector(first(_) vfx-impl-num-or(inst i "secs" second(_) ct 0))) ps))
-        =>: hash-map("key" vector(get(inst "n") vfx-impl-cue-t(cue) i) "cmd" hash-map("post" get(cue "post") "params" params))
+        names =: sort(keys(ps))
+        params =: into({} map(fn([k p] vector(p vfx-impl-num-or(inst i (100 + k) get(ps p) ct 0))) range(count(names)) names))
+        =>: hash-map("key" vector(get(get(inst "started" {}) str(i) 0) get(inst "n") i) "cmd" hash-map("post" get(cue "post") "params" params))
   started =: sort-by(\(get(_ "key")) remove(nil? on))
   latest =: reduce(fn([m p] assoc(m get(get(p "cmd") "post") p)) {} started)
   =>: mapv(\(get(_ "cmd")) sort-by(\(get(_ "key")) vals(latest)))
@@ -828,6 +842,7 @@ defn vfx-impl-check-particles(ctx cue):
       =>: vfx-impl-check-at(cue)
       when (contains?(cue "blend") && not(vfx-impl-in?(get(cue "blend") ["alpha" "add"]))): "blend should be alpha or add"
   nums =: vfx-impl-check-nums(cue ["burst" "rate" "for"])
+  own-live =: keep(\(when(some(partial(contains? get(ctx "live")) particle-impl-refs(get(cue _))) str(_ " reads a live param; when and how many particles spawn is fixed when an effect plays"))) ["burst" "rate" "for"])
   more =:
     if map?(sys):
       then:
@@ -838,4 +853,4 @@ defn vfx-impl-check-particles(ctx cue):
         latch =: map(\(str("feeds a live param to " name "; " _)) latched)
         =>: concat(unknown latch)
       else: vector()
-  concat: base nums more
+  concat: base nums own-live more
