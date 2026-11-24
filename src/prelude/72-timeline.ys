@@ -70,7 +70,8 @@ defn tl-impl-value(track t):
     else:
       t0 =: get(before "t" 0)
       span =: get(after "t" 0) - t0
-      kind =: get(after "ease" "linear")
+      # A null ease is linear, as tl-check takes it (found by fuzzing).
+      kind =: get(after "ease") || "linear"
       k =: if((kind == "step") 0 ease(kind ((t - t0) / span)))
       if zero?(k): get(before "v") tl-impl-mix(get(before "v") get(after "v") k)
 

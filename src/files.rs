@@ -342,23 +342,10 @@ impl Files {
             }
             "read" => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
-                if r.get("as").and_then(Value::as_str) == Some("image") {
-                    let (w, h) = png_size(&bytes).ok_or_else(|| format!("read {shown}: not a PNG image"))?;
-                    return Ok(json!({ "data": { "size": [w, h] } }));
-                }
-                let text = String::from_utf8(bytes).map_err(|_| format!("read {shown}: not UTF-8 text"))?;
-                match r.get("as").and_then(Value::as_str).unwrap_or("text") {
-                    "text" => Ok(json!({ "text": text })),
-                    "yaml" => match crate::scenes::parse_yaml(&text) {
-                        Ok(d) => Ok(json!({ "data": d })),
-                        Err(e) => Err(format!("read {shown}: {e:#}")),
-                    },
-                    "json" => match serde_json::from_str::<Value>(&text) {
-                        Ok(d) => Ok(json!({ "data": d })),
-                        Err(e) => Err(format!("read {shown}: {e}")),
-                    },
-                    other => Err(format!("read: unknown \"as\" {other:?} (use text, yaml, json or image)")),
-                }
+                let as_ = r.get("as").and_then(Value::as_str);
+                crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown })
+                    .map(|d| d.0)
+                    .map_err(|e| e.0)
             }
             "write" => {
                 self.writable(path)?;
@@ -479,13 +466,6 @@ pub fn written_paths(r: &Value) -> Vec<String> {
 }
 
 /// The width and height in a PNG's header, or None when it is not a PNG.
-pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 24 || &b[..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
-        return None;
-    }
-    let n = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-    Some((n(16), n(20)))
-}
 
 /// The comment lines a yaml write starts with: each line of `header`
 /// (a string) behind `# `. Nothing without one.

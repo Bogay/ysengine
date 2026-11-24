@@ -1,0 +1,24 @@
+# Outside input is parsed only in the loader (src/load.rs, src/load_media.rs),
+# where every kind of input has a fuzz case (crates/fuzz-cases, fuzz/). Calling
+# a parser anywhere else fails `scripts/check.sh --full` (the parse-guard step).
+# JSON the engine wrote itself goes through load::trusted_json. Tests may parse
+# freely: clippy doesn't lint them here.
+disallowed-methods = [
+    { path = "serde_json::from_str", reason = "parse outside input with src/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },
+    { path = "serde_json::from_slice", reason = "parse outside input with src/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },
+    { path = "serde_json::from_reader", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_json::from_value", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::from_str", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::from_slice", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::from_reader", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::from_value", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "image::load_from_memory", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "image::load_from_memory_with_format", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "image::open", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontArc::try_from_vec", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontArc::try_from_slice", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontRef::try_from_slice", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontVec::try_from_vec", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::Decoder::new", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::Decoder::new_looped", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+]

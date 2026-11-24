@@ -23,6 +23,7 @@ pt-angles =: map(fn([p] clojure::math/atan2(p.3 p.2)) get(particle-burst(particl
 
 =>: check(
   expect("a burst adds n particles" particle-count(pt-burst) 5)
+  near("a null setting takes its default" get-in(particle-step(particle-burst(particle-emitter({"y" nil "x" 2}) 1) 0) ["parts" 0 1]) 0)
   near("burst at the emitter" mapv(fn([p] vector(p.0 p.1)) pt-burst.parts) repeat(5 [10 20]))
   near("burst-at leaves the emitter" vector(get(particle-burst-at(pt-still 3 4 1) "x") get-in(particle-burst-at(pt-still 3 4 1) ["parts" 0 0])) [0 3])
   expect("rate 10 for 1s" particle-count(particle-step(pt-steady 1)) 10)

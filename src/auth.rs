@@ -267,7 +267,7 @@ impl Verifier {
             return Err(TokenError::NotJwt);
         };
         let json_of = |part: &str| -> Result<Value, TokenError> {
-            serde_json::from_slice(&B64.decode(part).map_err(|_| TokenError::NotJwt)?).map_err(|_| TokenError::NotJwt)
+            crate::load::load::<crate::load::Json>(&B64.decode(part).map_err(|_| TokenError::NotJwt)?).map(|j| j.0).map_err(|_| TokenError::NotJwt)
         };
         let header = json_of(h)?;
         let alg = header.get("alg").and_then(Value::as_str).unwrap_or("");

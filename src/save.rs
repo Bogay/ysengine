@@ -157,7 +157,7 @@ fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
 
 fn read_json(p: &Path) -> Result<Value> {
     let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("parsing {}", p.display()))
+    Ok(crate::load::load::<crate::load::Json>(text.as_bytes()).with_context(|| format!("parsing {}", p.display()))?.0)
 }
 
 /// Data files are part of the game, so a bad one is an error the game shows.

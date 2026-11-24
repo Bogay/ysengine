@@ -67,9 +67,10 @@ BBCode has no standard, so these are the rules GAY Engine follows:
   ordinary brackets like `[Press X]` or `[1]`. A typo shows on screen; it never
   stops the game.
 - `[lb]` and `[rb]` are `[` and `]`, and so are `\[` and `\]` (in a YS or
-  double-quoted YAML string, write `\\[`). `rich-escape(s)` turns every `[` in
-  `s` into `[lb]`: use it on text from the player, such as their name, before
-  putting it into markup.
+  double-quoted YAML string, write `\\[`). `rich-escape(s)` puts a `\` before every
+  `[` and `]` in `s`, so it shows exactly as written (backslashes included):
+  use it on text from the player, such as their name, before putting it into
+  markup.
 - A self-closing tag, `[icon coin/]`, is the same as `[icon coin]`; a
   self-closing style tag (`[b/]`) does nothing.
 - Line breaks (`\n`) stay. With `"w"`, lines also break at spaces and between

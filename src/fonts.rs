@@ -17,7 +17,7 @@ const MAX_METRIC_CHARS: usize = 1024;
 
 pub fn load(path: &Path) -> Result<FontArc, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    FontArc::try_from_vec(bytes).map_err(|e| format!("{}: {e}", path.display()))
+    crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Every font in `assets/` by name (file stem), sorted.

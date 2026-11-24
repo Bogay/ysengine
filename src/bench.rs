@@ -299,7 +299,7 @@ fn round(x: f64, places: i32) -> f64 {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let o = parse(args)?;
     let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => serde_json::from_str(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
+        Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
         Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
     };

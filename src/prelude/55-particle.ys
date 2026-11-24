@@ -30,7 +30,11 @@ particle-impl-defaults =::
   acc: 0
   parts: []
 
-defn particle-impl-of(em): merge(particle-impl-defaults em)
+# A null setting takes its default, as it does in a particle file
+# (particle-check passes it; found by fuzzing).
+defn particle-impl-of(em):
+  e =: if(some(nil? vals(em)) into({} remove(\(nil?(second(_))) em)) em)
+  merge: particle-impl-defaults e
 
 # A number, or a value picked from [lo hi] by r in 0..1.
 defn particle-impl-pick(v r):

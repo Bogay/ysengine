@@ -52,6 +52,9 @@ use worker::*;
 mod relay;
 #[path = "../../../src/auth.rs"]
 mod auth;
+// relay.rs reads messages and auth.rs token parts with the loader.
+#[path = "../../../src/load.rs"]
+mod load;
 
 /// Who may come in: the token and account keys from the Worker's secrets.
 /// A bad `JWT_KEY` lets nobody in (and says why in the log), rather than

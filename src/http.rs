@@ -179,15 +179,8 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
 
 /// The answer for a response: its status, and the body as JSON (or text).
 pub fn answer(status: u16, text: &str) -> Value {
-    let mut a = json!({"ok": (200..300).contains(&status), "status": status});
-    match serde_json::from_str::<Value>(text) {
-        Ok(v) => a["body"] = v,
-        Err(_) => {
-            a["body"] = Value::Null;
-            a["text"] = Value::String(text.to_string());
-        }
-    }
-    a
+    // HttpAnswer never fails: a body that isn't JSON is kept as text.
+    crate::load::load::<crate::load::HttpAnswer>((status, text)).map(|a| a.0).unwrap_or(Value::Null)
 }
 
 /// Send one request and wait for its answer (on a request's own thread).

@@ -16,11 +16,14 @@
 //!   gay-engine prelude-clj FILE   (the compiled prelude for the browser; src/codecache.rs)
 //!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 
+mod atlas;
 mod audio;
 mod auth;
 mod bench;
 mod bundle;
 mod licenses;
+mod load;
+mod load_media;
 mod lsp;
 mod clipboard;
 mod codecache;
@@ -69,7 +72,7 @@ use input::Input;
 use save::Saves;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::io::{BufRead, Seek, Write};
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1442,19 +1445,12 @@ impl Recording {
 }
 
 pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
-    let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let mut lines = std::io::BufReader::new(f).lines();
-    let head: Value = serde_json::from_str(&lines.next().context("empty recording")??)?;
+    let text = std::fs::read_to_string(path).with_context(|| format!("opening {}", path.display()))?;
+    let load::Recording { head, inputs } = load::load::<load::Recording>(&text).with_context(|| format!("reading {}", path.display()))?;
     version::check_format(&path.display().to_string(), &head, version::RECORDING_FORMAT)?;
     let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
     let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
-    let mut inputs = VecDeque::new();
-    for l in lines {
-        let l = l?;
-        if !l.trim().is_empty() {
-            inputs.push_back(serde_json::from_str(&l).with_context(|| format!("bad input line: {l}"))?);
-        }
-    }
+    let inputs = VecDeque::from(inputs);
     let net = head.get("net").cloned().unwrap_or(Value::Null);
     let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
     let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);

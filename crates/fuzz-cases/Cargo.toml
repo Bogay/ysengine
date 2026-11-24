@@ -1,0 +1,37 @@
+[package]
+name = "gay-fuzz-cases"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "One fuzz case per kind of outside input (src/load.rs InputKind), shared by the cargo-fuzz targets in fuzz/ and stable tests."
+
+# Its own tests are in tests/: the engine files it includes with #[path]
+# (src/relay.rs and others) have unit tests that only build in the engine.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+anyhow = "1"
+thiserror = "2"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_yaml_ng = "0.10"
+stacker = "0.1"
+ys-front = { path = "../ys-front" }
+ysc-host = { path = "../ysc-host" }
+# What the included engine files need (src/auth.rs, src/mesh.rs, src/fonts.rs,
+# src/load_media.rs), with the engine's versions.
+ab_glyph = "0.2"
+base64 = "0.22"
+bytemuck = { version = "1", features = ["derive"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+hmac = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+sha2 = "0.10"
+# The engine's sound decoders, without playback (no ALSA needed).
+rodio = { version = "0.23", default-features = false, features = ["wav", "vorbis", "mp3"] }
+
+[features]
+default = ["audio"]
+# src/load_media.rs decodes sounds only with it, as in the engine.
+audio = []

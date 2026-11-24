@@ -71,6 +71,7 @@ tl-t-bad =::
   expect("strings step" get(tl-sample(tl-t-loop 0.99) "look.region") "idle")
   expect("strings step at the key" get(tl-sample(tl-t-loop 1.0) "look.region") "run-1")
   expect("tracks without keys are left out" contains?(tl-sample(tl-t-loop 0) "props.empty") false)
+  near("a null ease is linear" get(tl-sample({"tracks" [{"path" "x" "keys" [{"t" 0 "v" 0} {"t" 1 "v" 10 "ease" nil}]}]} 0.5) "x") 5)
   near("keys sorted by time" get(tl-sample(tl-t-once 0.5) "rot") 0.5)
   near("step holds" get(tl-sample(tl-t-once 0.49) "scale") 1)
   near("step lands" get(tl-sample(tl-t-once 0.5) "scale") 3)

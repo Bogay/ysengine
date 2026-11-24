@@ -6,9 +6,10 @@
 #                               # game tests of what changed since origin/main
 #   scripts/check.sh --full     # the same, with every game's and the editor's
 #                               # tests, Rust tests with debug assertions
-#                               # on, clippy, the browser e2e test, a
-#                               # short desktop + browser physics match and
-#                               # scripts/parity.sh (ysc vs libys)
+#                               # on, clippy, the parse guard, 30 s of
+#                               # fuzzing per input kind, the browser e2e
+#                               # test, a short desktop + browser physics
+#                               # match and scripts/parity.sh (ysc vs libys)
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
@@ -110,6 +111,13 @@ if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
 
+# The parse guard: outside input is parsed only in the loader (src/load.rs,
+# src/load_media.rs), where every kind has a fuzz case. clippy.toml lists the
+# raw parsers as disallowed_methods; this fails on a call anywhere else.
+if [ $full = 1 ]; then
+  step parse-guard cargo clippy --release --workspace --all-features --quiet -- -A clippy::all -D clippy::disallowed_methods
+fi
+
 # --- ysc, the Rust YS runtime (crates/ysc; crate-tests above runs its tests) ---
 if [ $full = 1 ]; then
   step ysc-clippy cargo clippy --release --quiet -p ysc --features cli -- -D warnings
@@ -175,6 +183,18 @@ elif [ ${#suites[@]} = 0 ]; then
   skip game-tests-libys "no changed game has tests"
 else
   step game-tests-libys game_tests_on libys
+fi
+
+# --- Fuzzing (only with --full) ---------------------------------------------
+# Every kind of outside input (src/load.rs InputKind) for 30 s, a target per
+# core at a time (about 4 minutes on 4 cores, plus the first build). A crash
+# is saved in fuzz/regressions/<target>/ (see fuzz/README.md).
+if [ $full = 1 ]; then
+  if ! rustup run nightly rustc --version >/dev/null 2>&1 || ! cargo fuzz --version >/dev/null 2>&1; then
+    skip fuzz "needs nightly and cargo-fuzz (scripts/fuzz.sh installs them)"
+  else
+    step fuzz scripts/fuzz.sh --all "${FUZZ_SECS:-30}" --jobs "$(nproc 2>/dev/null || echo 2)"
+  fi
 fi
 
 # --- ysc vs libys on every game and test file (only with --full) ---------------

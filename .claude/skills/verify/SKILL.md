@@ -23,7 +23,8 @@ most tests skip or fail.
 
 ```bash
 scripts/check.sh           # build, cargo test, web unit tests, tests of changed games
-scripts/check.sh --full    # also every game and the editor, debug-checked Rust tests, clippy, browser e2e
+scripts/check.sh --full    # also every game and the editor, debug-checked Rust tests, clippy, the
+                           # parse guard, 30 s of fuzzing per input kind, browser e2e
 ```
 
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
@@ -32,6 +33,11 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
   again. Never skip, delete or weaken a test to get green.
+- The fuzz step needs nightly Rust and cargo-fuzz (`scripts/fuzz.sh` installs both, about 5
+  minutes); it is `skip` without them. When it fails, the input is in
+  `fuzz/regressions/<target>/`: fix the bug and commit the file (fuzz/README.md). When the
+  change adds a file format, message or answer the engine reads, the parse guard and
+  `cargo test -p gay-fuzz-cases` say what it still needs (an `InputKind`, a case, a target).
 - The browser e2e step needs `scripts/get-libys.sh --wasm` first; it is reported as `skip`
   without it. Run that script when the change touches `web/`.
 - When the change is on a hot path (`src/game.rs`, `src/driver.ys`, `src/draw.rs`,

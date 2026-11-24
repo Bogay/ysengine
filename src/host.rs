@@ -73,7 +73,8 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let req: Value = match serde_json::from_str(&line) {
+        // The editor's requests: GAY Engine itself on the other end.
+        let req: Value = match crate::load::trusted_json(&line) {
             Ok(v) => v,
             Err(e) => {
                 writeln!(out, "{}", json!({"error": format!("bad request: {e}")}))?;
@@ -686,7 +687,7 @@ impl Host {
                     got = true;
                     let op = self.sent.pop_front().map(|(op, _)| op).unwrap_or_default();
                     self.news |= op != "update";
-                    match serde_json::from_str::<Value>(&line) {
+                    match crate::load::trusted_json(&line) {
                         Ok(v) => {
                             self.take(&v);
                             if op == "state" {

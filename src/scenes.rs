@@ -33,7 +33,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The folders, in the order they appear in env and in edits.
-pub const KINDS: [&str; 5] = ["scenes", "prefabs", "animations", "tilesets", "particles"];
+pub const KINDS: [&str; 5] = {
+    let f = crate::load::DATA_FOLDERS;
+    [f[0].1, f[1].1, f[2].1, f[3].1, f[4].1]
+};
 
 /// The input actions file at the game's root (`input.yml` works too), and its
 /// key in env, edits and scenes.json.
@@ -231,47 +234,11 @@ fn read_yaml(p: &Path) -> Result<Value> {
     parse_yaml(&text).with_context(|| format!("parsing {}", p.display()))
 }
 
-/// Parse YAML into JSON data. Map keys become strings (`1: wall` has the
-/// key "1"), the same as js-yaml gives in the browser. An empty file is null.
+/// Parse YAML into JSON data (src/load.rs [`crate::load::Yaml`]). Map keys
+/// become strings (`1: wall` has the key "1"), the same as js-yaml gives in
+/// the browser. An empty file is null.
 pub fn parse_yaml(text: &str) -> Result<Value> {
-    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)?;
-    to_json(v)
-}
-
-fn to_json(v: serde_yaml_ng::Value) -> Result<Value> {
-    use serde_yaml_ng::Value as Y;
-    Ok(match v {
-        Y::Null => Value::Null,
-        Y::Bool(b) => Value::Bool(b),
-        Y::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                json!(i)
-            } else if let Some(u) = n.as_u64() {
-                json!(u)
-            } else {
-                let f = n.as_f64().unwrap_or(f64::NAN);
-                anyhow::ensure!(f.is_finite(), "numbers must be finite (got {f})");
-                json!(f)
-            }
-        }
-        Y::String(s) => Value::String(s),
-        Y::Sequence(items) => Value::Array(items.into_iter().map(to_json).collect::<Result<_>>()?),
-        Y::Mapping(m) => {
-            let mut out = Map::new();
-            for (k, v) in m {
-                let key = match k {
-                    Y::String(s) => s,
-                    Y::Number(n) => n.to_string(),
-                    Y::Bool(b) => b.to_string(),
-                    Y::Null => "null".to_string(),
-                    other => anyhow::bail!("map keys must be plain values, got {other:?}"),
-                };
-                out.insert(key, to_json(v)?);
-            }
-            Value::Object(out)
-        }
-        Y::Tagged(t) => to_json(t.value)?,
-    })
+    Ok(crate::load::load::<crate::load::Yaml>(text)?.0)
 }
 
 #[cfg(test)]

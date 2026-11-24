@@ -1,0 +1,483 @@
+//! One fuzz case per kind of outside input ([`InputKind`], src/load.rs).
+//!
+//! [`run`] takes any bytes and runs them through the engine's own loader and
+//! then what the engine does with the result: the prelude for YS-side files
+//! (scenes, particles, rich text...), the relay's decoder, the mesh loader.
+//! Errors are fine; a panic is a bug, and so is a [`Finding`]: an answer a
+//! case can check, such as a checker (`particle-check`, `anim-check`,
+//! `rich-parse`...) that throws instead of listing problems, or a file its
+//! checker passed that then fails to run.
+//!
+//! The `match` in [`run`] has no `_` arm: a new [`InputKind`] doesn't
+//! compile until it has a case here, a target in fuzz/ and seeds in
+//! [`seeds`] (tests/cases.rs checks the target). fuzz/README.md says how to
+//! run them; `cargo test -p gay-fuzz-cases` runs every seed and every saved
+//! crash (fuzz/regressions/<target>/) on stable.
+
+#[path = "../../../src/load.rs"]
+pub mod load;
+#[path = "../../../src/load_media.rs"]
+pub mod load_media;
+#[path = "../../../src/node.rs"]
+#[allow(dead_code)]
+mod node;
+#[path = "../../../src/atlas.rs"]
+mod atlas;
+#[path = "../../../src/mesh.rs"]
+#[allow(dead_code)]
+mod mesh;
+#[path = "../../../src/fonts.rs"]
+#[allow(dead_code)]
+mod fonts;
+#[path = "../../../src/auth.rs"]
+#[allow(dead_code)]
+mod auth;
+#[path = "../../../src/relay.rs"]
+#[allow(dead_code, unused_imports)]
+mod relay;
+#[path = "../../../src/version.rs"]
+#[allow(dead_code)]
+mod version;
+
+pub use load::InputKind;
+use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+
+/// A fuzz case's check that failed: not a panic, but as much a bug.
+#[derive(Debug)]
+pub struct Finding(pub String);
+
+impl std::fmt::Display for Finding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+// Game code runs under the engine's memory limit (src/game.rs
+// set_memory_limit), which needs the counting allocator the engine has: a
+// runaway program stops with an error instead of taking all memory.
+#[global_allocator]
+static GLOBAL: ysc_host::ysc::mem::Counting<std::alloc::System> = ysc_host::ysc::mem::Counting(std::alloc::System);
+
+/// Inputs bigger than this are skipped: runs stay fast and crashes small.
+pub const MAX_INPUT: usize = 64 << 10;
+
+/// Run `data` through the case for `kind`.
+pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
+    if data.len() > MAX_INPUT {
+        return Ok(());
+    }
+    if ysc_host::ysc::mem::limit().is_none() {
+        ysc_host::ysc::mem::set_limit(Some(ysc_host::MEMORY_LIMIT_MB << 20));
+    }
+    let text = || std::str::from_utf8(data).ok();
+    match kind {
+        InputKind::Ys => {
+            let Some(src) = text() else { return Ok(()) };
+            let _ = ys_front::read(src);
+            let _ = ys_front::compile(src);
+            let _ = ys_front::compile_blocks_mapped(src);
+        }
+        InputKind::Clojure => {
+            let Some(src) = text() else { return Ok(()) };
+            let _ = ysc_host::ysc::reader::read_all_with_positions(src, 0);
+            let _ = ysc_host::ysc::reader::read_all_with_offsets(src);
+        }
+        InputKind::Eval => {
+            let Some(src) = text().filter(|s| s.len() <= 4096) else { return Ok(()) };
+            let mut ys = ysc_host::Instance::new();
+            let _ = big_stack(|| ys.eval_within(src, 20.0));
+        }
+        InputKind::Code => code(data),
+        InputKind::Lsp => {
+            let mut r = std::io::Cursor::new(data);
+            for _ in 0..16 {
+                match load::<LspMessage>(&mut r) {
+                    Ok(LspMessage(None)) | Err(_) => break,
+                    Ok(LspMessage(Some(_))) => {}
+                }
+            }
+        }
+        InputKind::Scene => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
+        }
+        InputKind::Prefab => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let scene = json!({"entities": [{"prefab": "f"}, {"id": "b", "prefab": "f", "pos": [3, 4], "look": {"sprite": "s", "w": 4, "h": 4}}]});
+            let mut env = game_env("prefabs", d);
+            env["scenes"] = json!({"f": scene});
+            let _ = ys_call("fuzz-scene", &[env, json!("f")]);
+        }
+        InputKind::Animation => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            checked("fuzz-anim-check", "fuzz-anim-run", &d)?;
+            // And a scene look that plays it.
+            // And played by a scene: a look's anim, or an entity's player.
+            for e in [json!({"id": "a", "look": {"sprite": "s", "anim": "f"}}), json!({"id": "b", "anim": {"clip": "f"}})] {
+                let mut env = game_env("animations", d.clone());
+                env["scenes"] = json!({"f": {"entities": [e]}});
+                let _ = ys_call("fuzz-scene", &[env, json!("f")]);
+            }
+        }
+        InputKind::Tileset => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            checked("fuzz-tileset-check", "fuzz-tileset-run", &d)?;
+            let layer = json!({"tilemap": "g", "tileset": "f", "rows": ["ab", "ba"], "legend": {"a": "x", "b": "y"}});
+            let mut env = game_env("tilesets", d);
+            env["scenes"] = json!({"f": {"layers": [layer]}});
+            let _ = ys_call("fuzz-scene", &[env, json!("f")]);
+        }
+        InputKind::Particles => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            checked("fuzz-particle-check", "fuzz-particle-run", &d)?;
+        }
+        InputKind::InputMap => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = ys_call("fuzz-input-map", &[d]);
+        }
+        InputKind::Lang => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            lang(d);
+        }
+        InputKind::GameData | InputKind::Save => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            let _ = ys_call("fuzz-save", &[d]);
+        }
+        InputKind::Atlas => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            let _ = atlas::parse_atlas(&d);
+        }
+        InputKind::Mesh => {
+            // The first byte picks the file kind; every file the mesh asks
+            // for (.mtl, .bin) reads the same bytes.
+            let Some((&k, rest)) = data.split_first() else { return Ok(()) };
+            let file = ["m.obj", "m.gltf", "m.glb"][k as usize % 3];
+            let mut read = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(rest.to_vec())) };
+            let _ = mesh::load(file, &mut read);
+        }
+        InputKind::Image => {
+            let _ = load::<load_media::Png>(data);
+        }
+        InputKind::Font => {
+            if let Ok(load_media::Font(f)) = load::<load_media::Font>(data.to_vec()) {
+                let _ = fonts::metrics(&f);
+                for c in ['A', 'g', '中', '\u{0}', '😀'] {
+                    let _ = fonts::rasterize(&f, c, 24.0);
+                    let _ = fonts::advance(&f, c);
+                }
+            }
+        }
+        InputKind::Sound => {
+            let r = std::io::Cursor::new(data.to_vec());
+            if let Ok(load_media::Sound(s)) = load::<load_media::Sound<_>>(r) {
+                // Decoding happens as it plays.
+                for _ in s.take(1 << 16) {}
+            }
+        }
+        InputKind::Ldtk => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            // ldtk-convert lists the problems LDtk users make (missing
+            // images, unknown layers); a file LDtk itself wouldn't write may
+            // throw, and the import command shows that error. So only panics
+            // and hangs count here.
+            let _ = ys_call("fuzz-ldtk", &[d]);
+        }
+        InputKind::Fs => {
+            // The first byte picks how the game asked for the file.
+            let Some((&k, rest)) = data.split_first() else { return Ok(()) };
+            let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("bogus")][k as usize % 6];
+            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f" }) {
+                Ok(FsRead(v)) => v,
+                Err(e) => json!({"error": e.0}),
+            };
+            strict(ys_call("fuzz-fs", &[answer]), "reading an fs answer threw")?;
+        }
+        InputKind::Http => {
+            // Two bytes of status, then the body.
+            if data.len() < 2 {
+                return Ok(());
+            }
+            let status = u16::from_le_bytes([data[0], data[1]]) % 600;
+            let Ok(body) = std::str::from_utf8(&data[2..]) else { return Ok(()) };
+            let Ok(HttpAnswer(a)) = load::<HttpAnswer>((status, body)) else {
+                return Err(Finding("HttpAnswer failed; it keeps any body as text".into()));
+            };
+            if a.get("body").is_none() {
+                return Err(Finding(format!("an answer without a body: {a}")));
+            }
+            strict(ys_call("fuzz-http", &[a]), "reading an http answer threw")?;
+            // A game may load the text itself (ysc's json/load).
+            let _ = ys_call("fuzz-json-load", &[json!(body)]);
+        }
+        InputKind::RichText => {
+            let Some(t) = text().filter(|t| t.len() <= 1024) else { return Ok(()) };
+            strict(ys_call("fuzz-rich", &[json!(t)]), "rich text threw (unknown tags should stay text)")?;
+            let back = strict(ys_call("fuzz-rich-escaped", &[json!(t)]), "rich-escape'd text threw")?;
+            if back != json!(t) {
+                return Err(Finding(format!("rich-plain(rich-escape(s)) is {back}, not {}", json!(t))));
+            }
+        }
+        InputKind::Recording => {
+            let Some(t) = text() else { return Ok(()) };
+            if let Ok(Recording { head, .. }) = load::<Recording>(t) {
+                let _ = version::check_format("r", &head, version::RECORDING_FORMAT);
+            }
+        }
+        InputKind::NetMessage => {
+            let Some(t) = text() else { return Ok(()) };
+            if let Ok(NetMessage(m)) = load::<NetMessage>(t) {
+                // Every machine runs its own input through encode/decode too,
+                // so a decoded message must come back the same.
+                let again = relay::decode(&relay::encode(&m)).map_err(|e| Finding(format!("encode/decode of {m}: {e}")))?;
+                if again != m {
+                    return Err(Finding(format!("encode/decode changed {m} into {again}")));
+                }
+            }
+            let _ = relay::decode(t);
+        }
+        InputKind::Token => token(data),
+        InputKind::RejoinSeats => {
+            let _ = load::<Json>(data).map(|j| j.0.as_object().cloned());
+        }
+    }
+    Ok(())
+}
+
+/// Where the seeds for a kind come from: files in the repo, relative to its
+/// root. scripts/fuzz.sh copies them into fuzz/corpus/<target>/ (the cases
+/// with a leading byte get every value of it they use).
+pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let glob = |dirs: &[&str], exts: &[&str]| -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for d in dirs {
+            // "games/*/scenes": one level of * at most.
+            let (head, tail) = d.split_once("/*/").map_or((*d, None), |(h, t)| (h, Some(t)));
+            let bases: Vec<PathBuf> = match tail {
+                None => vec![root.join(head)],
+                Some(t) => std::fs::read_dir(root.join(head))
+                    .map(|r| r.filter_map(|e| e.ok()).map(|e| e.path().join(t)).collect())
+                    .unwrap_or_default(),
+            };
+            for b in bases {
+                let Ok(r) = std::fs::read_dir(&b) else { continue };
+                for e in r.filter_map(|e| e.ok()) {
+                    let p = e.path();
+                    let ok = exts.is_empty() || p.extension().and_then(|x| x.to_str()).is_some_and(|x| exts.contains(&x));
+                    if p.is_file() && ok {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    // Hand-written seeds for every kind: fuzz/seeds/<target>/.
+    let mut out = glob(&[&format!("fuzz/seeds/{}", kind.name())], &[]);
+    out.extend(match kind {
+        InputKind::Ys | InputKind::Eval | InputKind::Code => {
+            glob(&["games/*/", "games/*/src", "src/prelude", "editor/src", "src", "crates/ys-front/tests"], &["ys"])
+        }
+        // fuzz.sh compiles the YS seeds to Clojure for the reader.
+        InputKind::Clojure | InputKind::Lsp => vec![],
+        InputKind::Scene => glob(&["games/*/scenes", "editor/plugins/ldtk-import/tests"], &["yaml", "yml"]),
+        InputKind::Prefab => glob(&["games/*/prefabs"], &["yaml", "yml"]),
+        InputKind::Animation => glob(&["games/*/animations"], &["yaml", "yml"]),
+        InputKind::Tileset => glob(&["games/*/tilesets"], &["yaml", "yml"]),
+        InputKind::Particles => glob(&["games/*/particles"], &["yaml", "yml"]),
+        InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
+        InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
+        InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),
+        InputKind::Save => glob(&["games/*/saves"], &["json"]),
+        InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
+        InputKind::Mesh => glob(&["games/*/assets", "src/testdata"], &["obj", "gltf", "glb"]),
+        InputKind::Image => glob(&["games/*/assets", "editor/assets"], &["png"]),
+        InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
+        InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),
+        InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
+        InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
+        InputKind::Http => vec![],
+        InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
+        InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
+        InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
+    });
+    out
+}
+
+/// The seed inputs for a kind, named: each file of [`seeds`], with the
+/// leading bytes its case reads first (the file kind of a mesh, how an fs
+/// read asks, an http status, a line for the Code tool).
+pub fn seed_inputs(kind: InputKind) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for p in seeds(kind) {
+        let Ok(bytes) = std::fs::read(&p) else { continue };
+        let name: String = p.to_string_lossy().rsplit("/../").next().unwrap_or_default().replace('/', "_");
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let prefixes: Vec<Vec<u8>> = match kind {
+            InputKind::Mesh => vec![vec![match ext { "obj" => 0, "gltf" => 1, _ => 2 }]],
+            InputKind::Fs => match ext {
+                "yaml" => vec![vec![2], vec![1]],
+                "json" => vec![vec![3]],
+                "png" => vec![vec![4]],
+                _ => vec![vec![0]],
+            },
+            InputKind::Http => vec![200u16.to_le_bytes().to_vec(), 404u16.to_le_bytes().to_vec()],
+            InputKind::Code => vec![vec![3]],
+            _ => vec![vec![]],
+        };
+        for (i, pre) in prefixes.into_iter().enumerate() {
+            let mut b = pre;
+            b.extend_from_slice(&bytes);
+            out.push((if i == 0 { name.clone() } else { format!("{name}.{i}") }, b));
+        }
+    }
+    out
+}
+
+//------------------------------------------------------------------ helpers
+
+fn big_stack<R>(f: impl FnOnce() -> R) -> R {
+    // ysc recurses on the native stack (src/ysc_backend.rs does the same).
+    stacker::grow(32 << 20, f)
+}
+
+/// An env with every prefab, animation and tileset of the repo's games (a
+/// scene that names one finds it), and `d` as the file "f" of `folder`.
+fn game_env(folder: &str, d: Value) -> Value {
+    static FILES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let mut env = FILES
+        .get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games");
+            let mut env = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
+            for game in std::fs::read_dir(root).into_iter().flatten().filter_map(|e| e.ok()) {
+                for kind in ["prefabs", "animations", "tilesets"] {
+                    for f in std::fs::read_dir(game.path().join(kind)).into_iter().flatten().filter_map(|e| e.ok()) {
+                        let (Some(stem), Ok(text)) = (f.path().file_stem().and_then(|s| s.to_str()).map(str::to_string), std::fs::read_to_string(f.path())) else { continue };
+                        if let Ok(Yaml(v)) = load::<Yaml>(&text) {
+                            env[kind][stem] = v;
+                        }
+                    }
+                }
+            }
+            env
+        })
+        .clone();
+    env[folder]["f"] = d;
+    env
+}
+
+fn yaml(data: &[u8]) -> Option<Value> {
+    load::<Yaml>(std::str::from_utf8(data).ok()?).ok().map(|y| y.0)
+}
+
+thread_local! {
+    // Never dropped: ysc's Runtime enters its own thread-locals when it
+    // drops, and at thread exit those may be gone already.
+    static YS: RefCell<Option<std::mem::ManuallyDrop<ysc_host::Instance>>> = const { RefCell::new(None) };
+}
+
+const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
+const PROBES: &str = include_str!("probes.ys");
+const LDTK: &str = include_str!("../../../editor/plugins/ldtk-import/20-ldtk-convert.ys");
+
+/// Run `f` on this thread's ysc with the prelude and the probes loaded
+/// (once per thread: the probes are pure, so inputs don't see each other).
+fn with_ys<R>(f: impl FnOnce(&mut ysc_host::Instance) -> R) -> R {
+    YS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let ys = slot.get_or_insert_with(|| {
+            big_stack(|| {
+                let mut ys = ysc_host::Instance::new();
+                ys.eval(&format!("!ys-0\n{PRELUDE}=>: nil\n")).expect("the prelude loads");
+                ys.eval_file("ldtk-convert.ys", LDTK).expect("ldtk-convert loads");
+                ys.eval_file("probes.ys", PROBES).expect("the probes load");
+                std::mem::ManuallyDrop::new(ys)
+            })
+        });
+        big_stack(|| f(ys))
+    })
+}
+
+fn ys_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    let t0 = std::time::Instant::now();
+    let r = with_ys(|ys| ys.call(name, args).map_err(|e| e.to_string()));
+    // FUZZ_CASES_VERBOSE=1 shows what each call answered, to see that a
+    // case reaches past the errors.
+    if std::env::var_os("FUZZ_CASES_VERBOSE").is_some() {
+        let shown = |s: String| s.chars().take(160).collect::<String>().replace('\n', " ");
+        eprintln!("{name} ({:.1} ms): {}", t0.elapsed().as_secs_f64() * 1000.0, match &r { Ok(v) => shown(v.to_string()), Err(e) => format!("ERROR {}", shown(e.clone())) });
+    }
+    r
+}
+
+fn strict(r: Result<Value, String>, what: &str) -> Result<Value, Finding> {
+    r.map_err(|e| Finding(format!("{what}: {e}")))
+}
+
+/// A checker that must answer for any data (a list of problems), then, when
+/// it finds none, a run that must work.
+fn checked(check: &str, run: &str, d: &Value) -> Result<(), Finding> {
+    let problems = strict(ys_call(check, std::slice::from_ref(d)), &format!("{check} threw"))?;
+    let Some(list) = problems.as_array() else {
+        return Err(Finding(format!("{check} answered {problems}, not a list")));
+    };
+    if list.is_empty() {
+        strict(ys_call(run, std::slice::from_ref(d)), &format!("{check} passed {d}, then {run} threw"))?;
+    }
+    Ok(())
+}
+
+fn lang(table: Value) {
+    let keys: Vec<Value> = match &table {
+        Value::Object(m) => m.keys().take(8).map(|k| json!(k)).collect(),
+        _ => vec![],
+    };
+    let arg = json!({"files": {"en": table, "xx": {"a": "b"}}, "want": ["en"], "fallback": "en"});
+    with_ys(|ys| {
+        // As src/game.rs apply_lang does.
+        let set = format!("!ys-0\nengine-lang-in =:: {arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n");
+        if ys.eval(&set).is_ok() {
+            let _ = ys.call("fuzz-lang", &[json!(keys)]);
+        }
+        let _ = ys.eval("!ys-0\nengine-lang =: lang-impl-load({})\n=>: nil\n");
+    });
+}
+
+fn code(data: &[u8]) {
+    // The first byte picks the line the questions are about.
+    let Some((&at, rest)) = data.split_first() else { return };
+    let Ok(src) = std::str::from_utf8(rest) else { return };
+    let sources = vec![("main.ys".to_string(), src.to_string())];
+    let line = at as u32 % (src.lines().count() as u32 + 2);
+    let name = src.split(|c: char| c.is_whitespace() || "()[]{}:".contains(c)).find(|w| !w.is_empty()).unwrap_or("x");
+    let name = &name[..name.char_indices().nth(3).map_or(name.len(), |(i, _)| i)];
+    for req in [
+        json!({"op": "lint", "only": ["main.ys"], "defs": true}),
+        json!({"op": "complete", "prefix": name, "file": "main.ys", "line": line}),
+        json!({"op": "def-of", "name": name, "file": "main.ys", "line": line}),
+        json!({"op": "refs", "name": name, "file": "main.ys", "line": line, "col": at as u32 % 40}),
+    ] {
+        let _ = big_stack(|| ysc_host::code::request(&req, &sources, PRELUDE));
+    }
+}
+
+const TOKEN_KEY: &str = "hs256:fuzz-fuzz-fuzz-fuzz-fuzz-fuzz-fuzz-fuzz";
+
+fn token(data: &[u8]) {
+    let v = auth::Verifier::new(TOKEN_KEY, Some("iss".into()), Some("aud".into())).expect("the key parses");
+    if let Ok(t) = std::str::from_utf8(data) {
+        let _ = v.verify(t, 1_700_000_000);
+    }
+    // The signature stops most bytes before the claims are read, so also
+    // sign any claims that parse and check those.
+    if let Ok(Json(claims)) = load::<Json>(data) {
+        let key = auth::Key::parse(TOKEN_KEY).expect("the key parses");
+        if let Ok(t) = auth::issue(&key, &claims) {
+            let _ = v.verify(&t, 1_700_000_000);
+        }
+    }
+}

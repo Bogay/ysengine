@@ -6,6 +6,8 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
+#[path = "../../../src/atlas.rs"]
+mod atlas;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/fonts.rs"]
@@ -23,6 +25,11 @@ mod packed;
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
+// Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
+#[path = "../../../src/load.rs"]
+mod load;
+#[path = "../../../src/load_media.rs"]
+mod load_media;
 
 use serde_json::Value;
 use std::cell::RefCell;
