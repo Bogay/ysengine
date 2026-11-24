@@ -193,7 +193,7 @@ defn ed-assets-droppable?(d):
     else: false
 
 defn ed-assets-dim(ui text x y):
-  ui-label: ui text x y {"color" "#7a8197" "size" 13}
+  ui-label: ui text x y {"color" "dim" "size" 13}
 
 defn ed-assets-files-panel(ui s st r):
   items =: ed-assets-items(st)
@@ -251,7 +251,7 @@ defn ed-assets-prefab-fields(ui s st name b):
   dirty =: ed-assets-dirty?(s st)
   x =: b.0
   y =: \(b.1 + (_ * ROWH))
-  ui =: ui-label(ui str("prefabs/" name ".yaml" if(dirty " *" "")) x (y(0) + 6) {"color" "#e8ebf5"})
+  ui =: ui-label(ui str("prefabs/" name ".yaml" if(dirty " *" "")) x (y(0) + 6) {"color" "text"})
   ui =:
     if (nil?(rot) || number?(rot)):
       then: ui-number(ed-field-label(ui "Rot" x y(1)) "pf-rot" ed-row(b 1) (rot || 0) {"step" 0.05 "decimals" 2})
@@ -269,7 +269,7 @@ defn ed-assets-prefab-fields(ui s st name b):
   ui =: ui-button(ui "pf-save" [x y(5) 90 28] "Save" {"disabled" not(dirty)})
   ui =: ui-button(ui "pf-revert" [(x + 98) y(5) 90 28] "Revert" {"disabled" not(dirty)})
   lines =: keep(\(when(get(d _) str(_ " = " pr-str(get(d _))))) ["look" "body" "props"])
-  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y(6) {"color" "#7a8197" "size" 13})
+  =>: ui-label(ui clojure::string/join("\n" map(\(ed-clip(_ 34)) lines)) x y(6) {"color" "dim" "size" 13})
 
 # ---- what the widgets and the engine said
 

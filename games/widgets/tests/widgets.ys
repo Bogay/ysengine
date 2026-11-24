@@ -5,14 +5,19 @@ s0 =: test-init(1)
 settings =: test-run(s0 [{"pressed" ["down"]}, {"pressed" ["enter"]}])
 # Settings focuses the volume slider; right twice raises it by two steps.
 louder =: test-run(settings [{"pressed" ["right"]}, {"pressed" ["right"]}])
-# Click the Music toggle (40..240 x 170..202).
-quiet =: test-step(settings {"mouse" {"x" 60 "y" 186 "pressed" true "released" true}})
-# Click the name field, then type.
-named =: test-run(settings [{"mouse" {"x" 300 "y" 230 "pressed" true "released" true}}, {"pressed" ["backspace"]}, {"text" "!x"}])
-# Back goes to the title.
-back =: test-step(settings {"mouse" {"x" 100 "y" 300 "pressed" true "released" true}})
-# Clicking Quit quits.
-quit =: test-effects(s0 {"mouse" {"x" 300 "y" 310 "pressed" true "released" true}})
+# Click the Music toggle (40..240 x 146..176).
+quiet =: test-step(settings {"mouse" {"x" 60 "y" 160 "pressed" true "released" true}})
+# Click the name field (y 184..214), then type.
+named =: test-run(settings [{"mouse" {"x" 300 "y" 200 "pressed" true "released" true}}, {"pressed" ["backspace"]}, {"text" "!x"}])
+# Back (y 222..252) goes to the title.
+back =: test-step(settings {"mouse" {"x" 100 "y" 240 "pressed" true "released" true}})
+# Clicking Quit (the last of five 28 px rows from y 112) quits.
+quit =: test-effects(s0 {"mouse" {"x" 300 "y" 240 "pressed" true "released" true}})
+# Accessibility: up twice from Play reaches it; right raises the text size,
+# then the high-contrast toggle.
+access =: test-run(s0 [{"pressed" ["up"]}, {"pressed" ["up"]}, {"pressed" ["enter"]}])
+bigger =: test-step(access {"pressed" ["right"]})
+contrast =: test-run(bigger [{"pressed" ["down"]}, {"pressed" ["enter"]}])
 # Down twice then enter opens the layout page.
 layout =: test-run(s0 [{"pressed" ["down"]}, {"pressed" ["down"]}, {"pressed" ["enter"]}])
 # Hovering the side divider (x 200..206) asks for the resize cursor.
@@ -35,6 +40,10 @@ tabbed =: test-step(layout {"pressed" ["right"]})
   expect("back to the title" back.page "title")
   expect("quit" quit [{"quit" true}])
   expect("layout page" layout.page "layout")
+  expect("accessibility page" [access.page access.ui.focus] ["access" "text-size"])
+  expect("text size" [bigger.textsize ui-text-scale(bigger.ui)] [1.25 1.25])
+  expect("bigger text from the next frame" get(first(filter(\(get(_ "text")) test-view(test-step(bigger {})))) "size") 40.0)
+  expect("high contrast" [contrast.contrast get-in(contrast.ui ["theme" "border"]) get-in(contrast.ui ["theme" "font"])] [true "#ffffff" "outfit"])
   expect("divider cursor" hover [{"cursor" "ew-resize"}])
   expect("divider drag" wider.side 250)
   expect("list scrolls" scrolled.scroll [0 96])

@@ -133,7 +133,7 @@ defn ed-no-game-card(ui s r):
       x =: r.0 + ((r.2 - w) / 2)
       y =: r.1 + ((r.3 - 130) / 2)
       ui =: ui-label(ui "This folder has no game yet." (x + 20) (y + 16))
-      ui =: ui-label(ui "Make a starter game - a hero that runs\nand jumps, and a floor - in main.ys." (x + 20) (y + 42) {"color" "#7a8197" "size" 13})
+      ui =: ui-label(ui "Make a starter game - a hero that runs\nand jumps, and a floor - in main.ys." (x + 20) (y + 42) {"color" "dim" "size" 13})
       ui-button: ui "create-game" [(x + 20) (y + 86) 180 30] if(get(s "creating") "Creating..." "Create game here") {"disabled" boolean(get(s "creating"))}
     else: ui
 

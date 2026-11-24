@@ -11,10 +11,11 @@ RIGHT =: 300
 BOTTOM =: 26
 ROWH =: 34
 LABELW =: 64
-# The inspector's reset buttons, its labels, and values from a prefab.
+# The inspector's reset buttons. DIM (labels) and GREY (values from a
+# prefab) name theme colors, so they follow the high-contrast theme.
 RESETW =: 26
-DIM =: '#7a8197'
-GREY =: '#5f667a'
+DIM =: "dim"
+GREY =: "faint"
 
 # Where everything goes for a window of w x h.
 defn ed-layout(w h)::
@@ -42,7 +43,12 @@ defn ed-toolbar-play(ui s x y):
   ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
   =>: ui-label(ui str("tick " cur " (" lo ".." hi ")") (x + 496) (y + 6))
 
+# The toolbar, with the Aa button (zoom and high contrast, 31-prefs.ys) over
+# its right end, so it stays in reach in a narrow (or zoomed) window.
 defn ed-toolbar(ui s r):
+  ed-prefs-button: ed-toolbar-items(ui s r) s r
+
+defn ed-toolbar-items(ui s r):
   x =: r.0 + 8
   y =: r.1 + 6
   dirty =: s.hist && undo-dirty?(s.hist)
@@ -125,7 +131,7 @@ defn ed-filter-edits(s ui in):
   =>: if(find assoc(s "ed-focus" "ent-filter") s)
 
 defn ed-field-label(ui text x y):
-  ui-label: ui text x (y + 8) {"color" "#7a8197"}
+  ui-label: ui text x (y + 8) {"color" "dim"}
 
 # The inspector's text with nothing selected.
 defn ed-hint(s):
@@ -151,7 +157,7 @@ defn ed-inspector(ui s r):
       ui-scroll-end: ui
     # Nothing selected: the scene's own fields (41-camera.ys).
     (s.hist && nil?(s.sel)): ed-scene-inspector(ui s b)
-    else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "#7a8197"})
+    else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "dim"})
 
 # A field's rect in row i; with reset room, it leaves space for the reset
 # button at the right (ed-reset).
@@ -195,7 +201,7 @@ defn ed-greyed(ui grey? id f):
   if (grey? && not(ui-impl-fields-owns-focus?(ui id))):
     then:
       text =: get-in(ui ["theme" "text"])
-      u =: f(assoc-in(ui ["theme" "text"] GREY))
+      u =: f(assoc-in(ui ["theme" "text"] ui-theme-color(ui GREY)))
       =>: assoc-in(u ["theme" "text"] text)
     else: f(ui)
 
@@ -278,7 +284,7 @@ defn ed-field-row(ctx ui i row):
 
 defn ed-heading(ui text x y b):
   ui =: ui-draw(ui hash-map("rect" vector(x (y + 30) b.2 1) "color" "#2a2f3d"))
-  ui-label: ui text x (y + 12) {"color" "#c8cddb" "size" 14}
+  ui-label: ui text x (y + 12) {"color" "text" "size" 14}
 
 # The look's shape: (none), rect or circle; other shapes (sprite, text,
 # mesh...) show their name and are edited in the YAML or the assets tool.

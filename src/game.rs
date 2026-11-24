@@ -315,7 +315,8 @@ pub struct Game {
     /// init's `game` effects (hosted games, src/host.rs), for the engine to
     /// carry out before the next update.
     pub init_games: Vec<Value>,
-    /// init's `volume` effects, put before the first update's effects.
+    /// init's `volume` and `content-scale` effects, put before the first
+    /// update's effects.
     init_volume: Vec<Value>,
     /// How many times init has run: a restart stops the game's sound voices.
     pub starts: u64,
@@ -689,19 +690,20 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.files.clear_watches();
         self.http.reset();
         match self.run_step(&src, "init") {
-            // Only save, physics, fs, game, locale and volume effects are honoured
-            // from init (the web build applies all of them; saves and
-            // physics must match so both keep the same slots and the same
-            // world). fs requests are answered in the first update's input,
-            // and volume comes out with the first update's effects (a game
-            // sets the player's saved levels in init).
+            // Only save, physics, fs, game, locale, volume and content-scale
+            // effects are honoured from init (the web build applies all of
+            // them; saves and physics must match so both keep the same slots
+            // and the same world). fs requests are answered in the first
+            // update's input, and volume and content-scale come out with the
+            // first update's effects (a game sets the player's saved levels
+            // and zoom in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e)).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),

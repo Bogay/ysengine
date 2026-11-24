@@ -959,8 +959,21 @@ export class Game {
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
     if ('cursor' in fx) this.setCursor(fx);
+    if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** The `content-scale` effect: a resizable game's zoom, 0.5 to 4. Its
+   *  logical size becomes the room over this, and the canvas is scaled up. */
+  setContentScale(k) {
+    if (typeof k !== 'number' || !(k >= 0.5 && k <= 4)) {
+      this.log(`content-scale wants a number from 0.5 to 4, not ${JSON.stringify(k)}`);
+      return;
+    }
+    if (k === (this.contentScale ?? 1)) return;
+    this.contentScale = k;
+    this.layout();
   }
 
   /** The `cursor` effect: a CSS cursor, or `lock`, which hides the pointer
@@ -1059,7 +1072,8 @@ export class Game {
     const mode = cfg.scale === 'pixel' || cfg.scale === 'pixel-perfect' ? 'integer' : cfg.scale;
     aw = Math.max(1, Math.floor(aw)); ah = Math.max(1, Math.floor(ah));
     if (cfg.resizable) {
-      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : 1;
+      // content-scale zooms a resizable game (not in integer mode, as on the desktop).
+      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : this.contentScale ?? 1;
       const w = Math.max(1, Math.floor(aw / k)), h = Math.max(1, Math.floor(ah / k));
       if (!this.screen || this.screen.width !== w || this.screen.height !== h) {
         this.screen = { width: w, height: h };

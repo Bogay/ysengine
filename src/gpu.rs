@@ -1616,6 +1616,8 @@ mod tests {
         // Otherwise one logical pixel per display point.
         assert_eq!(resized_logical((1600, 900), (800, 600), Scaling::Fit, 2.0), (800, 450));
         assert_eq!(resized_logical((0, 0), (800, 600), Scaling::Fit, 1.0), (1, 1));
+        // content-scale multiplies the display's factor: 1.5 on a 1x display.
+        assert_eq!(resized_logical((1200, 720), (800, 600), Scaling::Fit, 1.5), (800, 480));
     }
 
     /// `post` runs a shader over the finished frame; two chain in order.
