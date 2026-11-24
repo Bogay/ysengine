@@ -52,6 +52,8 @@ runs evenly over each particle's life.
 | `size` | `[4, 0]` | stops, diameter in pixels; a particle at size 0 isn't drawn |
 | `color` | `['#ffffff', '#ffffff00']` | stops, any color the engine draws; alpha fades too |
 | `shape` | `circle` | `circle` or `rect` |
+| `sprite` | `nil` | an image name: each particle draws as `assets/<name>.png`, `size` wide and high, centred on it (one `sprites` batch), tinted and faded by `color` |
+| `blend` | `nil` | `add` draws the particles additively (glows, fire, sparks); nil or `alpha` is normal |
 | `area` | `[0, 0]` | `[w h]` of a box around `x`, `y` that particles start in |
 | `max` | `300` | the oldest particles go first past this many |
 | `seed` | `1` | the emitter's own random seed; give each emitter its own |
@@ -69,10 +71,23 @@ runs evenly over each particle's life.
 | `particle-restart(em)` | Starts a timed (`duration`) emitter over. |
 | `particle-count(em)` | How many particles are alive. |
 | `particle-done?(em)` | True when nothing is alive and nothing more will come on its own. |
-| `particle-view(em)` | Draw commands for the live particles, oldest first: one `circles` (or `rects`) batch with a `colors` entry (`[r g b a]`) per particle, or none when nothing is alive. |
+| `particle-view(em)` | Draw commands for the live particles, oldest first: one `circles` (or `rects`, or `sprites`) batch with a `colors` entry (`[r g b a]`) per particle, or none when nothing is alive. |
 
 Settings are plain keys, so `assoc(em "rate" 0)` or `assoc(em "color" ...)`
-change an emitter on the fly.
+change an emitter on the fly. They are read again when drawing, so one
+emitter's particles can be drawn twice with a different look, such as a soft
+additive glow under the sparks:
+
+```yaml
+fire-glow =::
+  sprite: glow
+  blend: add
+  size: [56, 20]
+  color: ['#ff9a3d48', '#e2321c00']
+
+defn view(s):
+  concat: particle-view(merge(s.fire fire-glow)) particle-view(s.fire)
+```
 
 ## Cost
 

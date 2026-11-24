@@ -21,6 +21,8 @@ particle-impl-defaults =::
   size: [4, 0]
   color: ['#ffffff', '#ffffff00']
   shape: circle
+  sprite: null
+  blend: null
   area: [0, 0]
   max: 300
   seed: 1
@@ -159,9 +161,10 @@ defn particle-view(em):
   e =: particle-impl-of(em)
   colors =: mapv(particle-impl-unit particle-impl-stops(e.color))
   sizes =: particle-impl-stops(e.size)
-  rect? =: e.shape == "rect"
-  # One batch command (rects or circles, see the README) for them all: much
-  # cheaper to build and to send than one map per particle.
+  sprite =: e.sprite
+  rect? =: sprite || (e.shape == "rect")
+  # One batch command (rects, circles or sprites, see the README) for them
+  # all: much cheaper to build and to send than one map per particle.
   step =:
     fn(acc p):
       # A particle born with life 0 is already dead: skip it (and the 0 / 0).
@@ -174,7 +177,11 @@ defn particle-view(em):
         particle-impl-draw(acc p s particle-impl-along(colors u) rect?)
         acc
   out =: reduce(step vector(vector() vector()) e.parts)
-  =>: if(empty?(nth(out 1)) vector() vector(hash-map(if(rect? "rects" "circles") nth(out 0) "colors" nth(out 1))))
+  kind =: if(sprite "sprites" if(rect? "rects" "circles"))
+  cmd =: hash-map(kind nth(out 0) "colors" nth(out 1))
+  cmd =: if(sprite assoc(cmd "sprite" sprite) cmd)
+  cmd =: if(e.blend assoc(cmd "blend" e.blend) cmd)
+  =>: if(empty?(nth(out 1)) vector() vector(cmd))
 
 # Add one particle to particle-view's [numbers colors].
 defn particle-impl-draw(acc p s c rect?):

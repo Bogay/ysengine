@@ -242,7 +242,9 @@ export function spriteLayout(cmd, region) {
   return { slice, repeat, tile: mode === 'tile', offset };
 }
 
-export function cssColor(v, fallback = 'white') {
+/** A color as [r g b a] in 0..1 (sRGB, as written), or null: the colors
+ *  src/draw.rs reads. */
+export function colorRgba(v) {
   let c = null;
   if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
   else if (typeof v === 'string') {
@@ -256,9 +258,101 @@ export function cssColor(v, fallback = 'white') {
       }
     }
   }
+  return c ?? null;
+}
+
+export function cssColor(v, fallback = 'white') {
+  const c = colorRgba(v);
   if (!c) return fallback;
   const [r, g, b, a] = c;
   return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
+}
+
+/** A command's `blend:` as a Canvas 2D composite operation (`add` is
+ *  `lighter`), or null when it has none. Throws for a bad one, like
+ *  Blend::of in src/draw.rs. */
+export function blendOp(cmd) {
+  const b = cmd.blend;
+  if (b == null) return null;
+  if (b === 'alpha') return 'source-over';
+  if (b === 'add') return 'lighter';
+  throw new Error(`blend is alpha or add, not ${JSON.stringify(b)}`);
+}
+
+/** Tint levels per channel for Canvas 2D sprites: a tint is rounded to one
+ *  of 16 levels a channel, so a fading color reuses a few cached copies. */
+export const TINT_LEVELS = 16;
+
+/** A sprite color's tint rounded to TINT_LEVELS a channel, or null for
+ *  white (no tint needed). */
+export function quantizeTint([r, g, b]) {
+  const k = TINT_LEVELS - 1;
+  const q = [r, g, b].map((c) => Math.round(Math.min(1, Math.max(0, c)) * k));
+  return q.every((c) => c === k) ? null : q;
+}
+
+/** Tinted copies of sprite images for Canvas 2D, which can't tint a
+ *  drawImage: least recently used first out, past `max` copies or `pixels`
+ *  pixels in all (8M pixels is 32 MB). `max` is every tint of one image
+ *  (TINT_LEVELS cubed): a frame that draws more tints than the cache holds
+ *  misses on every one of them, as least-recently-used goes round in a
+ *  circle, so small images are held back by `pixels` alone.
+ *  `make(w, h)` returns a canvas (a test passes its own). */
+export class TintCache {
+  constructor({ max = TINT_LEVELS ** 3, pixels = 8 << 20, make = null } = {}) {
+    this.max = max;
+    this.pixels = pixels;
+    this.used = 0;
+    this.map = new Map();
+    this.make = make ?? ((w, h) => {
+      if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c;
+    });
+  }
+
+  /** The `rect` [x y w h] of `img`, multiplied by tint `q` (from
+   *  quantizeTint), as a canvas of that size; null when it is empty. */
+  get(img, name, rect, q) {
+    const [sx, sy, sw, sh] = rect.map((v) => Math.round(v));
+    if (!(sw > 0 && sh > 0)) return null;
+    const key = `${name}|${sx},${sy},${sw},${sh}|${q.join(',')}`;
+    const hit = this.map.get(key);
+    if (hit && hit.img === img) {
+      this.map.delete(key);
+      this.map.set(key, hit);
+      return hit.canvas;
+    }
+    if (hit) this.drop(key);
+    const canvas = this.make(sw, sh);
+    const t = canvas.getContext('2d');
+    t.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    t.globalCompositeOperation = 'multiply';
+    const k = TINT_LEVELS - 1;
+    t.fillStyle = `rgb(${q.map((c) => Math.round((c / k) * 255)).join(',')})`;
+    t.fillRect(0, 0, sw, sh);
+    // multiply filled the see-through parts too: keep the image's alpha.
+    t.globalCompositeOperation = 'destination-in';
+    t.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    this.map.set(key, { img, canvas, size: sw * sh });
+    this.used += sw * sh;
+    while (this.map.size > 1 && (this.map.size > this.max || this.used > this.pixels)) this.drop(this.map.keys().next().value);
+    return canvas;
+  }
+
+  drop(key) {
+    const e = this.map.get(key);
+    if (!e) return;
+    this.used -= e.size;
+    this.map.delete(key);
+  }
+
+  clear() {
+    this.map.clear();
+    this.used = 0;
+  }
 }
 
 const NO_TEXT_FX = { outline: null, shadow: null, bold: false, italic: false };
@@ -379,6 +473,7 @@ export class Game {
     this.tick = 0;
     this.error = null;
     this.sprites = new Map();
+    this.tints = new TintCache();
     this.atlases = new Map();
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log });
@@ -1367,6 +1462,7 @@ export class Game {
       if (!g) continue;
       g.sprites = new Map();
       g.atlases = new Map();
+      g.tints?.clear();
     }
     this.fetching = new Set();
     this.renderer?.clearAssets();
@@ -2148,7 +2244,75 @@ export class Game {
     if ('group' in cmd) return this.group(cmd);
     if ('viewport' in cmd) return this.viewport(cmd);
     this.ctx.save();
-    try { this.shape(cmd); } finally { this.ctx.restore(); }
+    try {
+      const op = blendOp(cmd);
+      if (op) this.ctx.globalCompositeOperation = op;
+      this.shape(cmd);
+    } finally { this.ctx.restore(); }
+  }
+
+  /** Draw the `rect` [x y w h] of sprite `name` (image `img`) into the box
+   *  at dx dy dw dh, tinted and faded by `rgba` ([r g b a] in 0..1, sRGB)
+   *  as the GPU renderers do: alpha through globalAlpha, the tint through a
+   *  cached tinted copy (quantized, see quantizeTint). */
+  drawTinted(img, name, rect, rgba, dx, dy, dw, dh) {
+    const { ctx } = this;
+    const [sx, sy, sw, sh] = rect;
+    const [r, g, b, a] = rgba ?? [1, 1, 1, 1];
+    if (!(a > 0)) return;
+    const q = quantizeTint([r, g, b]);
+    const tinted = q && this.tints.get(img, name, rect, q);
+    const alpha = ctx.globalAlpha;
+    if (a < 1) ctx.globalAlpha = alpha * a;
+    if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, dx, dy, dw, dh);
+    else ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+    ctx.globalAlpha = alpha;
+  }
+
+  /** `{sprites: [x y w h ...], sprite: name}` (Builder::sprites in
+   *  src/draw.rs): each placed like a plain sprite, with its own `rots`,
+   *  `regions` and `colors` if given. */
+  spriteBatch(cmd) {
+    const { ctx } = this;
+    const a = batchNums(cmd.sprites, 4, 'sprites');
+    const n = a.length / 4;
+    if (typeof cmd.sprite !== 'string') throw new Error('sprites needs sprite: name');
+    const colors = cmd.colors == null ? null : batchColors(cmd, n, 'sprites') && cmd.colors.map(colorRgba);
+    const each = (k, what) => {
+      const v = cmd[k];
+      if (v == null) return null;
+      if (!Array.isArray(v)) throw new Error(`sprites: ${k} needs a list`);
+      if (v.length !== n) throw new Error(`sprites: ${n} items but ${v.length} ${what}`);
+      return v;
+    };
+    const rots = each('rots', 'rots');
+    const regions = each('regions', 'regions');
+    const img = this.sprite(cmd.sprite);
+    if (!img) return;
+    const atlas = cmd.region != null || regions ? this.atlas(cmd.sprite) : null;
+    const whole = { rect: [0, 0, img.naturalWidth, img.naturalHeight], pivot: null };
+    const shared = cmd.region != null ? atlas?.get?.(cmd.region) : whole;
+    const color = colorRgba(cmd.color) ?? [1, 1, 1, 1];
+    const [fx, fy] = [!!cmd['flip-x'], !!cmd['flip-y']];
+    this.smoothing(cmd);
+    for (let i = 0; i < n; i++) {
+      const region = regions ? atlas?.get?.(regions[i]) : shared;
+      if (!region) continue;
+      let [x, y, w, h] = [a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]];
+      const pivot = cmd.pivot ?? region.pivot;
+      let [px, py] = pivot ?? [0.5, 0.5];
+      if (!pivot) { x += w / 2; y += h / 2; }
+      if (fx) px = 1 - px;
+      if (fy) py = 1 - py;
+      const rot = rots ? rots[i] : cmd.rot;
+      ctx.save();
+      ctx.translate(x, y);
+      if (rot) ctx.rotate(rot);
+      ctx.translate(-px * w + w / 2, -py * h + h / 2);
+      if (fx || fy) ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
+      this.drawTinted(img, cmd.sprite, region.rect, colors ? colors[i] : color, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
   }
 
   shape(cmd) {
@@ -2199,6 +2363,8 @@ export class Game {
       const [x1, y1, x2, y2] = cmd.line;
       ctx.lineWidth = cmd.width ?? 2;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    } else if (cmd.sprites) {
+      this.spriteBatch(cmd);
     } else if (cmd.poly) {
       ctx.beginPath();
       cmd.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -2234,11 +2400,12 @@ export class Game {
         ctx.translate(-px * w + w / 2, -py * h + h / 2);
         ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
         this.smoothing(cmd);
+        const rgba = colorRgba(cmd.color);
         const layout = spriteLayout(cmd, region);
-        if (!layout) ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        if (!layout) this.drawTinted(img, cmd.sprite, [sx, sy, sw, sh], rgba, -w / 2, -h / 2, w, h);
         else {
           for (const [[dx, dy, dw, dh], [px0, py0, pw, ph]] of spritePieces(region.rect, [w, h], layout.slice, layout.tile, layout.repeat, layout.offset)) {
-            if (pw > 0 && ph > 0) ctx.drawImage(img, px0, py0, pw, ph, -w / 2 + dx, -h / 2 + dy, dw, dh);
+            if (pw > 0 && ph > 0) this.drawTinted(img, cmd.sprite, [px0, py0, pw, ph], rgba, -w / 2 + dx, -h / 2 + dy, dw, dh);
           }
         }
       }
@@ -2311,6 +2478,13 @@ export class Game {
     const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
     const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
     this.smoothing(cmd);
+    // `color` tints and fades every cell, as on the GPU: one tinted copy of
+    // the whole sheet (see drawTinted).
+    const [cr, cg, cb, ca] = colorRgba(cmd.color) ?? [1, 1, 1, 1];
+    if (!(ca > 0)) return;
+    if (ca < 1) ctx.globalAlpha *= ca;
+    const q = quantizeTint([cr, cg, cb]);
+    const sheet = (q && this.tints.get(img, cmd.sheet, [0, 0, img.naturalWidth, img.naturalHeight], q)) || img;
     cmd.tilemap.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {
@@ -2330,14 +2504,14 @@ export class Game {
         if (!src) return;
         const [x, y] = [x0 + c * cw, y0 + r * ch];
         if (!(flip & 3)) {
-          ctx.drawImage(img, ...src, x, y, cw, ch);
+          ctx.drawImage(sheet, ...src, x, y, cw, ch);
           return;
         }
         const [fx, fy] = [flip & 1 ? -1 : 1, flip & 2 ? -1 : 1];
         ctx.save();
         ctx.translate(x + cw / 2, y + ch / 2);
         ctx.scale(fx, fy);
-        ctx.drawImage(img, ...src, -cw / 2, -ch / 2, cw, ch);
+        ctx.drawImage(sheet, ...src, -cw / 2, -ch / 2, cw, ch);
         ctx.restore();
       });
     });
@@ -2350,7 +2524,10 @@ export class Game {
     if (!Array.isArray(cmd.group)) return;
     const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
     const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
+    // A group's blend is its children's, unless they name their own.
+    const op = blendOp(cmd);
     ctx.save();
+    if (op) ctx.globalCompositeOperation = op;
     if (Array.isArray(cmd.clip) && cmd.clip.length === 4) {
       const m = ctx.getTransform();
       const [x0, y0, x1, y1] = clipBox([m.a, m.b, m.c, m.d, m.e, m.f], cmd.clip, null);
@@ -2380,6 +2557,8 @@ export class Game {
     const [x, y, w, hh] = cmd.rect;
     const m = viewportTransform(cmd.rect, v.size, v.scale, cmd.camera);
     ctx.save();
+    // The hosted game draws as in its own window: normal blending.
+    ctx.globalCompositeOperation = 'source-over';
     ctx.beginPath();
     ctx.rect(x, y, w, hh);
     ctx.clip();
@@ -2640,6 +2819,29 @@ export class Game {
       if (!cell) return [];
       const cols = Math.max(0, ...cmd.tilemap.map((r) => (Array.isArray(r) ? r.length : 0)));
       return box(cmd.x ?? 0, cmd.y ?? 0, cols * cell[0], cmd.tilemap.length * cell[1]);
+    }
+    if (cmd.sprites) {
+      // Each sprite's corners, as the plain sprite below (no fit).
+      const img = this.sprite(cmd.sprite);
+      const a = cmd.sprites;
+      if (!img || !Array.isArray(a)) return [];
+      const atlas = cmd.region != null || Array.isArray(cmd.regions) ? this.atlas(cmd.sprite) : null;
+      const out = [];
+      for (let i = 0; i + 3 < a.length; i += 4) {
+        const name = Array.isArray(cmd.regions) ? cmd.regions[i / 4] : cmd.region;
+        const region = name != null ? atlas?.get?.(name) : { pivot: null };
+        if (!region) continue;
+        const [x, y, w, h] = [a[i], a[i + 1], a[i + 2], a[i + 3]];
+        const r = Array.isArray(cmd.rots) ? cmd.rots[i / 4] ?? 0 : rot;
+        const pivot = cmd.pivot ?? region.pivot;
+        if (!pivot) out.push(...pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], r).map(ap));
+        else {
+          const px = cmd['flip-x'] ? 1 - pivot[0] : pivot[0];
+          const py = cmd['flip-y'] ? 1 - pivot[1] : pivot[1];
+          out.push(...pivoted([x, y], [w, h], [px, py], r).map(ap));
+        }
+      }
+      return out;
     }
     if (cmd.sprite) {
       const img = this.sprite(cmd.sprite);
@@ -2919,7 +3121,7 @@ export function polylineOf(cmd, k = 1) {
 /** The triangles a `poly` or `polyline` covers after the transform m, for
  *  picking (pick_tris in src/draw.rs); [] for any other command. */
 export function pickTris(cmd, m) {
-  const keys = ['group', 'viewport', 'camera3d', 'light3d', 'mesh', 'post', 'rect', 'circle', 'rects', 'circles', 'line', 'poly', 'polyline'];
+  const keys = ['group', 'viewport', 'camera3d', 'light3d', 'mesh', 'post', 'rect', 'circle', 'rects', 'circles', 'sprites', 'line', 'poly', 'polyline'];
   const first = keys.find((k) => cmd[k] !== undefined && (k !== 'line' || Array.isArray(cmd.line)));
   if (first !== 'poly' && first !== 'polyline') return [];
   const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];

@@ -14,6 +14,8 @@
 //!    fit: true,     keep the image's shape inside w x h, centred in that box
 //!    slice: [l t r b], slice-mode: stretch|tile,   nine-slice (sprite_pieces)
 //!    repeat: true|x|y, offset: [u v]}   tile the image across w x h
+//!   {sprites: [x y w h ...], sprite: "name", colors, rots, regions,
+//!    color, rot, region, pivot, flip-x, flip-y, filter}  (Builder::sprites)
 //!   {tilemap: [[i ...] ...], sheet: "name", tile: [tw th],   (one batch)
 //!    size: [w h], x, y, color}     cells: sheet index, region name,
 //!                                   [col row] in sheet tiles, or nil;
@@ -37,6 +39,7 @@
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
 //!     a hosted game's last view (src/host.rs), fitted into the rect.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
+//! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
 //! Any command may carry `id: "name"`. Drawing ignores it; picking
 //! (`pick_view`) uses it: the `pick` effect asks which ids are under a point.
@@ -66,6 +69,40 @@ pub struct Batch {
     /// Sample the texture smoothly (bilinear, with mipmaps) instead of
     /// nearest: `filter: linear` on a sprite or tilemap, or in `config()`.
     pub linear: bool,
+    /// How the batch mixes with what is under it (`blend:`).
+    pub blend: Blend,
+}
+
+/// How a draw command mixes with what is already drawn: `blend: alpha` (the
+/// default, normal see-through) or `blend: add` (adds its colour, scaled by
+/// its alpha: glows, sparks, light). Canvas 2D draws `add` as `lighter`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blend {
+    #[default]
+    Alpha,
+    Add,
+}
+
+impl Blend {
+    /// Every blend mode, in pipeline order (see `index`).
+    pub const ALL: [Blend; 2] = [Blend::Alpha, Blend::Add];
+
+    /// Which of a shader's pipelines draws this blend.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// A command's `blend:`, or None when it has none.
+    pub fn of<'a, N: Node<'a>>(cmd: N) -> Result<Option<Blend>, String> {
+        match cmd.get("blend").filter(|b| !b.is_null()) {
+            None => Ok(None),
+            Some(b) => match b.as_str() {
+                Some("alpha") => Ok(Some(Blend::Alpha)),
+                Some("add") => Ok(Some(Blend::Add)),
+                _ => Err(format!("blend is alpha or add, not {}", b.to_json())),
+            },
+        }
+    }
 }
 
 pub const MAX_PARAMS: usize = 8;
@@ -160,7 +197,7 @@ fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>,
 fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 4]>>, String> {
     let Some(cs) = cmd.get("colors").filter(|c| !c.is_null()) else { return Ok(None) };
     let (Some(len), Some(cs)) = (cs.len(), cs.items()) else { return Err(format!("{what}: colors needs a list")) };
-    let per = if what == "rects" { 4 } else { 3 };
+    let per = if what == "circles" { 3 } else { 4 };
     let n = cmd.get(what).and_then(N::len).map_or(0, |len| len / per);
     if len != n {
         return Err(format!("{what}: {n} items but {len} colors"));
@@ -380,6 +417,8 @@ pub struct Builder<'a> {
     /// Sprites and tilemaps without a `filter:` of their own draw smoothly
     /// (the game's `config: filter: linear`).
     pub linear: bool,
+    /// The blend of the command being drawn (a group's for its children).
+    blend: Blend,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -467,6 +506,7 @@ impl<'a> Builder<'a> {
             scope: String::new(),
             no_ids: false,
             linear: false,
+            blend: Blend::Alpha,
         }
     }
 
@@ -532,7 +572,7 @@ impl<'a> Builder<'a> {
     /// poly's inside too), for picking; empty for anything else.
     fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
         // The same test as `shape`'s: the first of these keys a command has.
-        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "line", "poly", "polyline"]
+        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline"]
             .into_iter()
             .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
         if !matches!(first, Some("poly" | "polyline")) {
@@ -567,13 +607,13 @@ impl<'a> Builder<'a> {
 
     /// The batch to add vertices to, sampling `texture` smoothly or not.
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip, linear);
+        let key = (texture, self.shader, self.params, self.clip, linear, self.blend);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip, b.linear)) != Some(key)
+            || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend)) != Some(key)
         {
-            let (shader, params, clip) = (self.shader, self.params, self.clip);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear });
+            let (shader, params, clip, blend) = (self.shader, self.params, self.clip, self.blend);
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -948,7 +988,10 @@ impl<'a> Builder<'a> {
         if let Some(g) = cmd.get("group") {
             let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
             let own = self.group_clip(cmd)?;
-            let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
+            // A group's blend is its children's, unless they name their own.
+            let blend = Blend::of(cmd)?;
+            let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
+            self.blend = blend.unwrap_or(outer_blend);
             self.xf = compose(outer, group_transform(cmd));
             if let Some((rect, clip)) = own {
                 (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
@@ -960,7 +1003,7 @@ impl<'a> Builder<'a> {
                     problem = Err(e);
                 }
             }
-            (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
+            (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
             return problem;
         }
         if ["camera3d", "light3d", "mesh"].iter().any(|k| cmd.get(k).is_some()) {
@@ -986,7 +1029,15 @@ impl<'a> Builder<'a> {
         if let Some(name) = cmd.get("shader").and_then(N::as_str) {
             problem = self.use_shader(name, cmd);
         }
-        let r = self.shape(cmd);
+        let outer_blend = self.blend;
+        let r = match Blend::of(cmd) {
+            Ok(b) => {
+                self.blend = b.unwrap_or(outer_blend);
+                self.shape(cmd)
+            }
+            Err(e) => Err(e),
+        };
+        self.blend = outer_blend;
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
     }
@@ -1121,8 +1172,8 @@ impl<'a> Builder<'a> {
             canvas = [canvas[0].min(p[0]), canvas[1].min(p[1]), canvas[2].max(p[0]), canvas[3].max(p[1])];
         }
         (self.clip, self.rect, self.pass) = (Some(clip), Some(canvas), Some(None));
-        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids, self.linear);
-        (self.no_ids, self.linear) = (true, game.linear);
+        let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids, self.linear, self.blend);
+        (self.no_ids, self.linear, self.blend) = (true, game.linear, Blend::Alpha);
         let mut r = Ok(());
         for c in &children {
             if let Err(e) = self.command(c)
@@ -1130,7 +1181,7 @@ impl<'a> Builder<'a> {
                 r = Err(e);
             }
         }
-        (self.scope, self.no_ids, self.linear) = saved;
+        (self.scope, self.no_ids, self.linear, self.blend) = saved;
         (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
         if let Some(e) = &game.error {
             // The hosted game's error, on a red bar along the top of the rect.
@@ -1214,6 +1265,78 @@ impl<'a> Builder<'a> {
         self.polygon(&pts, fill, lw, color);
     }
 
+    /// `{sprites: [x y w h ...], sprite: name}`: many copies of one image in
+    /// one command, each placed like a plain `sprite` (no fit, slice or
+    /// repeat), with its own `rots`, `regions` and `colors` when given (else
+    /// the command's `rot`, `region` and `color`). `pivot`, `flip-x`,
+    /// `flip-y` and `filter` are shared.
+    fn sprites<'v, N: Node<'v>>(&mut self, cmd: N, list: N, color: [f32; 4], rot: f32) -> Result<(), String> {
+        let a = batch_nums(list, 4, "sprites")?;
+        let n = a.len() / 4;
+        let Some(name) = cmd.get("sprite").and_then(N::as_str) else { return Err("sprites needs sprite: name".into()) };
+        let linear = self.filter(cmd, "sprites")?;
+        let sheet = self.sc(name);
+        let Some((tex, tw, th)) = self.textures.sprite(&sheet) else {
+            return Err(format!("no sprite assets/{name}.png"));
+        };
+        let colors = batch_colors(cmd, "sprites")?;
+        let rots = match cmd.get("rots").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => {
+                let r = batch_nums(v, 1, "sprites rots")?;
+                if r.len() != n {
+                    return Err(format!("sprites: {n} items but {} rots", r.len()));
+                }
+                Some(r)
+            }
+        };
+        let mut regions: HashMap<String, Region> = HashMap::new();
+        let mut region_of = |b: &mut Self, r: N| -> Result<Region, String> {
+            let Some(r) = r.as_str() else { return Err(format!("sprites {name}: region {} is not a name", r.to_json())) };
+            if let Some(&reg) = regions.get(r) {
+                return Ok(reg);
+            }
+            let reg = b.textures.region(&sheet, r).map_err(|e| format!("sprites {name}: {e}"))?;
+            regions.insert(r.to_string(), reg);
+            Ok(reg)
+        };
+        let shared = match cmd.get("region").filter(|v| !v.is_null()) {
+            Some(r) => Some(region_of(self, r)?),
+            None => None,
+        };
+        let each: Option<Vec<N>> = match cmd.get("regions").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => {
+                let (Some(len), Some(items)) = (v.len(), v.items()) else { return Err("sprites: regions needs a list".into()) };
+                if len != n {
+                    return Err(format!("sprites: {n} items but {len} regions"));
+                }
+                Some(items.collect())
+            }
+        };
+        let flip = |k: &str| cmd.get(k).and_then(N::as_bool).unwrap_or(false);
+        let (fx, fy) = (flip("flip-x"), flip("flip-y"));
+        let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
+            Some(p) => match fixed(Some(p)) {
+                Some([px, py]) => Some([px, py]),
+                _ => return Err("sprites pivot needs [px py]".into()),
+            },
+            None => None,
+        };
+        for (i, q) in a.chunks_exact(4).enumerate() {
+            let region = match &each {
+                Some(rs) => Some(region_of(self, rs[i])?),
+                None => shared,
+            };
+            let src = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
+            let pivot = pivot.or(region.and_then(|r| r.pivot));
+            let pts = sprite_corners([q[0], q[1], q[2], q[3]], pivot, fx, fy, rots.as_ref().map_or(rot, |r| r[i]));
+            let c = colors.as_ref().map_or(color, |cs| cs[i]);
+            self.quad_filtered(tex, pts, region_uvs(src, [tw, th], fx, fy), c, linear);
+        }
+        Ok(())
+    }
+
     fn shape<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(N::as_bool).unwrap_or(true);
@@ -1240,6 +1363,8 @@ impl<'a> Builder<'a> {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
                 self.circle_shape([q[0], q[1], q[2]], fill, lw, c);
             }
+        } else if let Some(list) = cmd.get("sprites") {
+            self.sprites(cmd, list, color, rot)?;
         } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
             // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
@@ -1344,17 +1469,7 @@ impl<'a> Builder<'a> {
                 },
                 None => region.and_then(|r| r.pivot).filter(|_| !fit),
             };
-            let pts = match pivot {
-                // Flipping mirrors the image around its pivot, so the pivot
-                // stays on the same pixel of the art.
-                Some([px, py]) => {
-                    let px = if fx { 1.0 - px } else { px };
-                    let py = if fy { 1.0 - py } else { py };
-                    pivoted([x, y], [w, h], [px, py], rot)
-                }
-                // No pivot: x y is the top-left corner and rot turns around the centre.
-                None => rotated([x, y, w, h], rot),
-            };
+            let pts = sprite_corners([x, y, w, h], pivot, fx, fy, rot);
             let slice = match cmd.get("slice").filter(|v| !v.is_null()) {
                 Some(v) => match fixed(Some(v)) {
                     Some(b) => Some(b),
@@ -1373,15 +1488,7 @@ impl<'a> Builder<'a> {
                 },
             };
             if slice.is_none() && repeat == [false, false] {
-                let (mut u0, mut v0) = (rx / tw, ry / th);
-                let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
-                if fx {
-                    (u0, u1) = (u1, u0);
-                }
-                if fy {
-                    (v0, v1) = (v1, v0);
-                }
-                self.quad_filtered(tex, pts, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], color, linear);
+                self.quad_filtered(tex, pts, region_uvs([rx, ry, rw, rh], [tw, th], fx, fy), color, linear);
                 return Ok(());
             }
             let offset = match cmd.get("offset").filter(|v| !v.is_null()) {
@@ -2161,6 +2268,35 @@ pub fn is_pick(e: &Value) -> bool {
     e.get("pick").is_some() && e.get("sound").is_none()
 }
 
+/// The corners of a sprite drawn at x y w h: with a pivot, x y is where
+/// the pivot lands and rot turns around it (flipping mirrors the image
+/// around its pivot, so the pivot stays on the same pixel of the art);
+/// without, x y is the top-left corner and rot turns around the centre.
+fn sprite_corners([x, y, w, h]: [f32; 4], pivot: Option<[f32; 2]>, fx: bool, fy: bool, rot: f32) -> [[f32; 2]; 4] {
+    match pivot {
+        Some([px, py]) => {
+            let px = if fx { 1.0 - px } else { px };
+            let py = if fy { 1.0 - py } else { py };
+            pivoted([x, y], [w, h], [px, py], rot)
+        }
+        None => rotated([x, y, w, h], rot),
+    }
+}
+
+/// The texture coordinates of the corners of `[rx ry rw rh]` in a
+/// `tw` x `th` image, mirrored by the flips.
+fn region_uvs([rx, ry, rw, rh]: [f32; 4], [tw, th]: [f32; 2], fx: bool, fy: bool) -> [[f32; 2]; 4] {
+    let (mut u0, mut v0) = (rx / tw, ry / th);
+    let (mut u1, mut v1) = ((rx + rw) / tw, (ry + rh) / th);
+    if fx {
+        (u0, u1) = (u1, u0);
+    }
+    if fy {
+        (v0, v1) = (v1, v0);
+    }
+    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
+}
+
 fn bbox_uv(p: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 2] {
     [(p[0] - x0) / (x1 - x0).max(1e-6), (p[1] - y0) / (y1 - y0).max(1e-6)]
 }
@@ -2460,6 +2596,105 @@ mod tests {
         assert!(b.command(&json!({"circles": [1, 2, "x"]})).unwrap_err().contains("not a number"));
         assert!(b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]})).unwrap_err().contains("1 items but 2 colors"));
         assert!(b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]})).unwrap_err().contains("bad color"));
+    }
+
+    #[test]
+    fn sprites_batch_draws_like_single_sprites() {
+        let verts = |cmds: &[Value]| {
+            let mut t = Sheet;
+            let mut b = Builder::new(&mut t);
+            for c in cmds {
+                b.command(c).unwrap();
+            }
+            assert!(b.batches.iter().all(|x| x.texture == 2));
+            b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.uv, v.color))).collect::<Vec<_>>()
+        };
+        // Plain: x y is the top left, rot turns around the centre.
+        let one = verts(&[
+            json!({"sprite": "hero", "x": 0, "y": 0, "w": 10, "h": 10, "color": "red", "rot": 0.5}),
+            json!({"sprite": "hero", "x": 20, "y": 5, "w": 4, "h": 8, "color": "blue", "rot": 1}),
+        ]);
+        let batch = verts(&[json!({"sprites": [0, 0, 10, 10, 20, 5, 4, 8], "sprite": "hero", "colors": ["red", "blue"], "rots": [0.5, 1]})]);
+        assert_eq!(one, batch);
+        // Regions, each with its own pivot; flips and a shared color.
+        let one = verts(&[
+            json!({"sprite": "hero", "region": "idle", "x": 3, "y": 4, "w": 16, "h": 32, "flip-x": true, "color": "#ff000080"}),
+            json!({"sprite": "hero", "region": "run-1", "x": 50, "y": 60, "w": 8, "h": 16, "flip-x": true, "color": "#ff000080"}),
+        ]);
+        let batch = verts(&[json!({"sprites": [3, 4, 16, 32, 50, 60, 8, 16], "sprite": "hero", "regions": ["idle", "run-1"],
+                                   "flip-x": true, "color": "#ff000080"})]);
+        assert_eq!(one, batch);
+        // A shared region and pivot.
+        let one = verts(&[json!({"sprite": "hero", "region": "run-1", "x": 1, "y": 2, "w": 4, "h": 4, "pivot": [0.5, 0.5]})]);
+        let batch = verts(&[json!({"sprites": [1, 2, 4, 4], "sprite": "hero", "region": "run-1", "pivot": [0.5, 0.5]})]);
+        assert_eq!(one, batch);
+        // A thousand sprites are one batch.
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        let many: Vec<f32> = (0..1000).flat_map(|i| [i as f32, 0.0, 4.0, 4.0]).collect();
+        b.command(&json!({"sprites": many, "sprite": "hero"})).unwrap();
+        assert_eq!((b.batches.len(), b.batches[0].verts.len()), (1, 6000));
+
+        let mut b = Builder::new(&mut t);
+        assert!(b.command(&json!({"sprites": [], "sprite": "hero"})).is_ok());
+        assert!(b.command(&json!({"sprites": [0, 0, 1, 1]})).unwrap_err().contains("sprites needs sprite: name"));
+        assert!(b.command(&json!({"sprites": [0, 0, 1], "sprite": "hero"})).unwrap_err().contains("4 numbers per item"));
+        assert!(b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "nope"})).unwrap_err().contains("assets/nope.png"));
+        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "colors": ["red", "blue"]})).unwrap_err();
+        assert!(e.contains("1 items but 2 colors"), "{e}");
+        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "rots": [1, 2]})).unwrap_err();
+        assert!(e.contains("1 items but 2 rots"), "{e}");
+        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["idle", "idle"]})).unwrap_err();
+        assert!(e.contains("1 items but 2 regions"), "{e}");
+        let e = b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "regions": ["jump"]})).unwrap_err();
+        assert!(e.contains("no region \"jump\""), "{e}");
+        assert!(b.command(&json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "filter": "x"})).is_err());
+    }
+
+    #[test]
+    fn blend_splits_batches_and_groups_pass_it_on() {
+        let blends = |cmds: &[Value]| {
+            let mut t = Sheet;
+            let mut b = Builder::new(&mut t);
+            for c in cmds {
+                b.command(c).unwrap();
+            }
+            b.batches.iter().map(|x| (x.blend, x.verts.len())).collect::<Vec<_>>()
+        };
+        let r = json!({"rect": [0, 0, 1, 1]});
+        let add = json!({"rect": [0, 0, 1, 1], "blend": "add"});
+        assert_eq!(blends(&[r.clone(), r.clone()]), vec![(Blend::Alpha, 12)]);
+        // A change of blend starts a batch; the same blend again joins it.
+        assert_eq!(blends(&[r.clone(), add.clone(), add.clone(), r.clone()]), vec![(Blend::Alpha, 6), (Blend::Add, 12), (Blend::Alpha, 6)]);
+        assert_eq!(blends(&[json!({"rect": [0, 0, 1, 1], "blend": "alpha"}), json!({"rect": [0, 0, 1, 1], "blend": null})]), vec![(Blend::Alpha, 12)]);
+        // A group's blend is its children's, unless one names its own; it
+        // ends with the group.
+        let g = json!({"group": [r, {"rect": [0, 0, 1, 1], "blend": "alpha"}, {"group": [r]}], "blend": "add"});
+        assert_eq!(blends(&[g, r.clone()]), vec![(Blend::Add, 6), (Blend::Alpha, 6), (Blend::Add, 6), (Blend::Alpha, 6)]);
+        // Every kind of command takes it: batches, text, sprites, tilemaps.
+        for cmd in [
+            json!({"rects": [0, 0, 1, 1, 2, 2, 1, 1], "blend": "add"}),
+            json!({"circles": [0, 0, 1], "blend": "add"}),
+            json!({"text": "hi", "blend": "add"}),
+            json!({"sprite": "hero", "blend": "add"}),
+            json!({"sprites": [0, 0, 1, 1], "sprite": "hero", "blend": "add"}),
+            json!({"tilemap": [[0]], "sheet": "hero", "tile": 16, "blend": "add"}),
+            json!({"polyline": [[0, 0], [5, 5]], "blend": "add"}),
+        ] {
+            let bs = blends(std::slice::from_ref(&cmd));
+            assert!(!bs.is_empty() && bs.iter().all(|&(b, _)| b == Blend::Add), "{cmd} {bs:?}");
+        }
+        // Inside a clipped group too, and the clip and blend both split.
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [r, add], "clip": [0, 0, 4, 4]})).unwrap();
+        assert_eq!(b.batches.iter().map(|x| (x.blend, x.clip.is_some())).collect::<Vec<_>>(), vec![(Blend::Alpha, true), (Blend::Add, true)]);
+        // A bad blend skips the command (and its group) with a message.
+        let e = b.command(&json!({"rect": [0, 0, 1, 1], "blend": "multiply"})).unwrap_err();
+        assert!(e.contains("blend is alpha or add, not \"multiply\""), "{e}");
+        assert!(b.command(&json!({"group": [], "blend": 1})).is_err());
+        assert_eq!(b.batches.len(), 2);
+        assert_eq!(b.blend, Blend::Alpha);
     }
 
     /// The area a set of triangles covers (they don't overlap here).

@@ -17,6 +17,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `particle-check` lists problems, including a live param read in `spawn` or `init`. Nothing
   draws them yet; the renderer comes next. See docs/prelude/particle-file.md.
 
+- **Additive blending:** any draw command (or a whole `group`) takes `blend: add`, which
+  adds its colour instead of covering what is under it: glows, fire, sparks, light. It
+  works with `defshader` shaders, inside clipped groups, on desktop and in the browser
+  (WebGPU, WebGL2, and Canvas 2D as `lighter`). Particle emitters take `blend` too.
+- **`sprites` batch:** `{sprites: [x y w h ...], sprite: name}` draws many copies of one
+  image in one command, with `colors`, `rots` and `regions` per sprite. Particle emitters
+  take `sprite: name` to draw their particles as that image. `games/sparks` uses both for a
+  soft glow under its fire and fireworks.
+- **Canvas 2D sprite colour:** sprites and tilemaps now fade and tint by `color` in the
+  Canvas 2D fallback too, as on the GPU (the tint is rounded to 16 levels a channel).
+  Before, they drew opaque and untinted there.
 - **Accessibility basics** ([docs/accessibility.md](docs/accessibility.md)): the ui theme's
   `text-scale` makes every widget's and label's text bigger, with `ui-em` to size rects
   to match and `ui-set-theme` to change it from a settings screen. `ui-theme-high-contrast`

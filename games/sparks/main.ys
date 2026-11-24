@@ -3,6 +3,8 @@
 # SPARKS: particle emitters from 55-particle.ys.
 # A fountain and a fire burn steadily; fireworks go off on their own.
 # Click (or press space) for a burst at the mouse. F: fountain on/off.
+# The fire and the fireworks draw additively (blend: add), over a soft glow:
+# the same particles drawn again as a `sprites` batch of assets/glow.png.
 
 W =: 480
 H =: 320
@@ -41,7 +43,15 @@ fire-settings =::
   size: [16, 4]
   color: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
   area: [30, 6]
+  blend: add
   seed: 23
+
+# The fire's particles again, as big faint glow sprites under it.
+fire-glow =::
+  sprite: glow
+  blend: add
+  size: [64, 28]
+  color: ['#ff9a3d40', '#e2321c30', '#40101000']
 
 boom-settings =::
   speed: [40, 160]
@@ -52,7 +62,13 @@ boom-settings =::
   shape: rect
   color: ['#ffffff', '#ffd23d', '#ff4fa3', '#7a3dff00']
   max: 400
+  blend: add
   seed: 37
+
+boom-glow =::
+  sprite: glow
+  size: [22, 6]
+  color: ['#ffd23d50', '#ff4fa340', '#7a3dff00']
 
 defn init(env)::
   seed:: env.seed
@@ -84,4 +100,5 @@ defn view(s):
   n =: particle-count(s.fountain) + particle-count(s.fire) + particle-count(s.boom)
   info =: hash-map("text" str(n " particles") "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
   help =: hash-map("text" HELP "x" (W / 2) "y" (H - 20) "size" 1.5 "align" "center" "color" "#8a91a3")
-  =>: concat([ground] particle-view(s.fountain) particle-view(s.fire) particle-view(s.boom) [info help])
+  glow =: concat(particle-view(merge(s.fire fire-glow)) particle-view(merge(s.boom boom-glow)))
+  =>: concat([ground] particle-view(s.fountain) glow particle-view(s.fire) particle-view(s.boom) [info help])
