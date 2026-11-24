@@ -66,7 +66,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
-| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
@@ -224,6 +224,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
+- **`games/dialogue`**: a dialogue box with [rich text](docs/prelude/rich.md): colours, bold and
+  italic, inline icons, the bound key, wave and shake, the game's own tags and a typewriter,
+  in English and Spanish (L switches).
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
@@ -548,7 +551,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
 | `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
-| `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]` (see below) |
+| `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
@@ -753,6 +756,15 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   ```
 
   In a flow list, YAML needs commas: `[3, '#1b1030']`, not `[3 '#1b1030']`.
+- **Bold and italic.** `bold: true` draws each glyph a second time a little to the right
+  (one font pixel in the bitmap font, `size / 16` in a TTF font), and `italic: true` slants
+  the glyphs about the baseline (0.2 pixels right per pixel up, about 11 degrees). Both are
+  faked from the one font, so neither changes `text-width`; for real bold or italic, add
+  the font file (`outfit-bold.ttf`) and name it. They work with outlines and shadows, and
+  the same on desktop and in the browser.
+- **Rich text.** For several colours, styles, icons or effects in one string, the
+  [rich](docs/prelude/rich.md) prelude module reads BBCode-style tags,
+  `"Press [key jump] to [color=gold]jump[/color]"`, and builds the text commands.
 - In the browser the wgpu renderer draws TTF text as natively; the Canvas 2D fallback draws the glyphs itself, at the same positions. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
@@ -931,6 +943,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
+- [rich](docs/prelude/rich.md): rich text with BBCode-style tags, `[b]`, `[i]`, `[color=gold]`, `[icon coin]`, `[key jump]`, `[wave]`, `[shake]` and the game's own tags, wrapped and with a typewriter (`rich-text`, `rich-layout`, `rich-parse`, `rich-length`, `rich-escape`)
 - [lang](docs/prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
 - [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar

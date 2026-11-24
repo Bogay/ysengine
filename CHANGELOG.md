@@ -18,6 +18,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the page with CORS). Off in online games and hosted games. Prelude: `http-get`,
   `http-post`, `http-ok?`, `http-body`, `http-error`. New `games/leaderboard`, with a mock
   server in `scripts/mock-leaderboard.py`.
+- **Rich text:** the new `rich` prelude module draws BBCode-style markup,
+  `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
+  `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width
+  (CJK too), aligned, with outline and shadow, and a typewriter (`"chars"`). Games add their
+  own tags (expansions, styles and per-letter effects) in `rich-tags`. Unknown tags stay as
+  text. The markup goes in `lang/` tables as it is. See docs/prelude/rich.md and
+  `games/dialogue`.
+- **Bold and italic text:** the `text` command takes `bold: true` and `italic: true`, faked
+  from the one font (a second copy a little to the right, and a slant), in TTF fonts and the
+  bitmap font, on desktop and in the browser. Widths don't change.
+- **Open relay warning:** `gay-engine serve` still listens on every interface by
+  default, for LAN play, but now warns when it has no `--token` or `--jwt-key`, since
+  anyone who can reach the port can join. The warning names `--token` and
+  `--host 127.0.0.1` (this machine only). No warning on a loopback host.
 - **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
   and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
   browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the

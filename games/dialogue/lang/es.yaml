@@ -1,0 +1,11 @@
+lang:
+  name: Español
+title: Texto enriquecido
+hint: '[key next] siguiente   [key lang] idioma'
+line:
+  1: '¡Hola, [hero]! Pulsa [key next] para seguir.'
+  2: '[b]Negrita[/b], [i]cursiva[/i], [b][i]ambas[/i][/b], [color=gold]oro[/color] y [color=#7cc4ff]cualquier color[/color].'
+  3: 'Las letras pueden [wave]ondular[/wave] o [shake]temblar de miedo[/shake].'
+  4: 'Encontraste {coins} [icon coin], un [icon heart] y una [icon gem]. Las [rainbow]etiquetas propias[/rainbow] son del juego.'
+  5: 'Una etiqueta desconocida, como [sparkle], queda como texto. Escribe [lb]b] para mostrar un corchete.'
+  6: '[npc Bo] dice: las líneas largas se cortan solas en los espacios, y los [color=gold]colores[/color] y [wave amp=2]efectos[/wave] siguen a las palabras.'

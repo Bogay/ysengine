@@ -1,0 +1,84 @@
+!ys-0
+
+# DIALOGUE: rich text with BBCode-style tags (docs/prelude/rich.md), one
+# line at a time with a typewriter, from string tables in lang/.
+#   Space, Enter or a click: show the whole line, then the next one.
+#   L: switch between English and Spanish.
+# The lines use colours, bold and italic, inline icons (assets/*.png), the
+# key bound to an action, wave and shake, and the game's own tags below.
+# Font: Outfit (SIL Open Font License, see assets/outfit-OFL.txt).
+
+W =: 640
+H =: 400
+LINES =: 6
+CPS =: 40
+
+defn config()::
+  title: Dialogue
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  fonts: [outfit]
+  default-locale: en
+
+binds =:: {"next": ["space", "enter", "mouse-left"], "lang": ["l"]}
+
+# The game's own tags: [hero] and [npc name] expand into markup, and
+# [rainbow] is a per-letter effect from the prelude.
+rich-tags =: hash-map("hero" "[color=gold][b]Ana[/b][/color]" "npc" "[color=#8cf][i]{value}[/i][/color]" "rainbow" rich-rainbow)
+
+font =:: {"font": "outfit", "size": 22}
+
+SAMPLE =: "8px font - [color=#ffd166]gold[/color] [b]bold[/b] [i]italic[/i] [shake amp=1]shake[/shake] [icon coin]"
+
+defn init(env)::
+  t: 0
+  line: 1
+  shown: 0
+  act: null
+  texts: null
+
+# The markup of line n, with its {placeholders} filled.
+defn line-text(n):
+  tr: str("line." n) "coins" 3
+
+# Options for each piece of text on the screen.
+LINE =: merge(font {"x" 48 "y" 236 "w" 544 "color" "#e8e6f0" "binds" binds})
+TITLE =: merge(font {"x" (W / 2) "y" 28 "size" 40 "align" "center" "color" "#ffd166" "outline" vector(3 "#1b1030") "shadow" vector(2 3 "#00000080")})
+SMALL =: hash-map("x" (W / 2) "y" 96 "size" 2 "align" "center" "outline" vector(2 "#1b1030"))
+HINT =: merge(font {"x" (W / 2) "y" 160 "size" 18 "align" "center" "color" "#7a8197" "binds" binds})
+
+# Laying text out (parsing, measuring, wrapping) costs far more than drawing
+# it, so the layouts stay in the state until the line or the language
+# changes; view only draws them (rich-draw) with the time and the typewriter.
+defn texts(line)::
+  key:: vector(line locale())
+  line:: rich-layout(line-text(line) LINE)
+  title:: rich-layout(str("[wave amp=3 freq=0.5][b]" tr("title") "[/b][/wave]") TITLE)
+  sample:: rich-layout(SAMPLE SMALL)
+  hint:: rich-layout(tr("hint") HINT)
+
+defn with-texts(s):
+  if (get(s.texts "key") == vector(s.line locale())): s assoc(s "texts" texts(s.line))
+
+defn update(s in):
+  act =: input-actions(in binds s.act)
+  s =: with-texts(assoc(s "act" act "t" (s.t + in.dt)))
+  total =: rich-length(s.texts.line)
+  s =: assoc(s "shown" min(total (s.shown + (CPS * in.dt))))
+  cond:
+    act.pressed.next:
+      if (s.shown < total):
+        then: assoc(s "shown" total)
+        else: assoc(s "line" inc(mod(s.line LINES)) "shown" 0)
+    act.pressed.lang: fx(assoc(s "shown" 0) set-locale(if((locale() == "es") "en" "es")))
+    else: s
+
+defn view(s):
+  ts =: with-texts(s).texts
+  done =: s.shown >= rich-length(ts.line)
+  counter =: hash-map("text" str(s.line "/" LINES) "x" 580 "y" 342 "font" "outfit" "size" 16 "align" "right" "color" "#5c6378")
+  more =: hash-map("poly" vector(vector(588 346) vector(600 346) vector(594 354)) "color" if(done "#ffd166" "#00000000"))
+  box =: vector(32 216 576 152)
+  =>: vector(rich-draw(ts.title assoc(TITLE "t" s.t)) rich-draw(ts.sample assoc(SMALL "t" s.t)) rich-draw(ts.hint HINT) hash-map("rect" box "color" "#24212e") hash-map("rect" box "color" "#3d3752" "fill" false "line" 2) rich-draw(ts.line assoc(LINE "t" s.t "chars" int(s.shown))) counter more)

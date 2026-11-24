@@ -669,7 +669,17 @@ impl<'a> Builder<'a> {
     }
 
     pub fn text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4]) {
+        self.styled_text(s, x, y, size, color, false, false);
+    }
+
+    /// Bitmap-font text, faux bold (each glyph again one font pixel to the
+    /// right) and/or faux italic (slanted by ITALIC_SLANT about the cell's
+    /// bottom).
+    #[allow(clippy::too_many_arguments)]
+    fn styled_text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4], bold: bool, italic: bool) {
         let g = 8.0 * size;
+        let k = if italic { ITALIC_SLANT * g } else { 0.0 };
+        let copies: &[f32] = if bold { &[0.0, 1.0] } else { &[0.0] };
         let (mut cx, mut cy) = (x, y);
         for ch in s.chars() {
             if ch == '\n' {
@@ -681,12 +691,15 @@ impl<'a> Builder<'a> {
             if c != b' ' as u32 {
                 let (u0, v0) = ((c % 16) as f32 * 8.0 / ATLAS_W as f32, (c / 16) as f32 * 8.0 / ATLAS_H as f32);
                 let (u1, v1) = (u0 + 8.0 / ATLAS_W as f32, v0 + 8.0 / ATLAS_H as f32);
-                self.quad(
-                    0,
-                    [[cx, cy], [cx + g, cy], [cx + g, cy + g], [cx, cy + g]],
-                    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                    color,
-                );
+                for &b in copies {
+                    let bx = cx + b * size;
+                    self.quad(
+                        0,
+                        [[bx + k, cy], [bx + g + k, cy], [bx + g, cy + g], [bx, cy + g]],
+                        [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                        color,
+                    );
+                }
             }
             cx += g;
         }
@@ -745,6 +758,9 @@ impl<'a> Builder<'a> {
             passes.push(([0.0, 0.0], grow, c));
         }
         passes.push(([0.0, 0.0], 0.0, color));
+        let slant = if fx.italic { ITALIC_SLANT } else { 0.0 };
+        let bold = [0.0, bold_offset(size)];
+        let copies: &[f32] = if fx.bold { &bold } else { &bold[..1] };
         for ([dx, dy], outline, c) in passes {
             for (row, (chars, _)) in lines.iter().enumerate() {
                 let base = snap_axis(y + dy + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
@@ -755,12 +771,18 @@ impl<'a> Builder<'a> {
                     let gy = base + im.offset[1] / rs;
                     let (w, h) = (im.size[0] / rs, im.size[1] / rs);
                     let [u0, v0, u1, v1] = im.uv;
-                    self.quad(
-                        im.texture,
-                        [[gx, gy], [gx + w, gy], [gx + w, gy + h], [gx, gy + h]],
-                        [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                        c,
-                    );
+                    // Italic slants about the baseline: x moves right by
+                    // ITALIC_SLANT per pixel above it.
+                    let (kt, kb) = (slant * (base - gy), slant * (base - gy - h));
+                    for &b in copies {
+                        let bx = gx + b;
+                        self.quad(
+                            im.texture,
+                            [[bx + kt, gy], [bx + w + kt, gy], [bx + w + kb, gy + h], [bx + kb, gy + h]],
+                            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                            c,
+                        );
+                    }
                 }
             }
         }
@@ -1281,15 +1303,15 @@ impl<'a> Builder<'a> {
             let ring = fx.outline.map(|(w, _)| bitmap_ring(w, size)).unwrap_or_default();
             if let Some(([dx, dy], c)) = fx.shadow {
                 for [ox, oy] in ring.iter().copied().chain([[0.0, 0.0]]) {
-                    self.text(&s, x + dx + ox, y + dy + oy, size, c);
+                    self.styled_text(&s, x + dx + ox, y + dy + oy, size, c, fx.bold, fx.italic);
                 }
             }
             if let Some((_, c)) = fx.outline {
                 for &[ox, oy] in &ring {
-                    self.text(&s, x + ox, y + oy, size, c);
+                    self.styled_text(&s, x + ox, y + oy, size, c, fx.bold, fx.italic);
                 }
             }
-            self.text(&s, x, y, size, color);
+            self.styled_text(&s, x, y, size, color, fx.bold, fx.italic);
         } else if let Some(grid) = cmd.get("tilemap") {
             self.tilemap(cmd, grid, color)?;
         } else if let Some(name) = cmd.get("sprite").and_then(N::as_str) {
@@ -1397,11 +1419,23 @@ impl<'a> Builder<'a> {
 }
 
 /// A text command's `outline: [width color]` and `shadow: [dx dy color]`,
-/// in logical pixels.
+/// in logical pixels, and its faux `bold` and `italic`.
 #[derive(Clone, Copy, Default)]
 pub struct TextFx {
     pub outline: Option<(f32, [f32; 4])>,
     pub shadow: Option<([f32; 2], [f32; 4])>,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// How far `italic: true` slants text: x moves this much right per pixel
+/// above the baseline (about 11 degrees). web/engine.js uses the same.
+pub const ITALIC_SLANT: f32 = 0.2;
+
+/// How far right `bold: true` draws each TTF glyph again, for em size
+/// `size`. The bitmap font uses one font pixel. web/engine.js uses the same.
+pub fn bold_offset(size: f32) -> f32 {
+    size / 16.0
 }
 
 /// An effect's numbers and colour.
@@ -1430,6 +1464,8 @@ fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {
     Ok(TextFx {
         outline: part("outline", 1, "[width color]")?.filter(|(n, _)| n[0] > 0.0).map(|(n, c)| (n[0], c)),
         shadow: part("shadow", 2, "[dx dy color]")?.map(|(n, c)| ([n[0], n[1]], c)),
+        bold: cmd.get("bold").and_then(N::as_bool).unwrap_or(false),
+        italic: cmd.get("italic").and_then(N::as_bool).unwrap_or(false),
     })
 }
 
@@ -2685,6 +2721,38 @@ mod tests {
         assert!(b.command(&json!({"text": "a", "outline": [1, "nope"]})).is_err());
         b.command(&json!({"text": "a", "outline": [0, "red"]})).unwrap();
         assert_eq!(b.batches[0].verts.len(), 6);
+    }
+
+    #[test]
+    fn text_bold_and_italic() {
+        let mut t = FakeFont(0.0);
+        // TTF bold: each glyph twice, the copy size/16 px to the right.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "a", "font": "f", "size": 32, "bold": true})).unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 2 * 6);
+        assert_eq!(v[6].pos[0] - v[0].pos[0], 2.0);
+        // TTF italic: the top edge moves right by 0.2 per pixel above the
+        // baseline, the bottom by its own height above it.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "a", "font": "f", "size": 20})).unwrap();
+        let plain: Vec<[f32; 2]> = b.batches[0].verts.iter().map(|v| v.pos).collect();
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "a", "font": "f", "size": 20, "italic": true})).unwrap();
+        let v = &b.batches[0].verts;
+        let base = 15.0;
+        for (p, q) in plain.iter().zip(v.iter().map(|v| v.pos)) {
+            assert_eq!(q[1], p[1]);
+            assert!((q[0] - (p[0] + ITALIC_SLANT * (base - p[1]))).abs() < 1e-4, "{p:?} {q:?}");
+        }
+        // Bitmap: bold is a copy one font pixel right; italic slants the
+        // 8px cell about its bottom.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"text": "A", "size": 2, "x": 10, "y": 10, "bold": true, "italic": true})).unwrap();
+        let v = &b.batches[0].verts;
+        assert_eq!(v.len(), 2 * 6);
+        assert_eq!(v[0].pos, [10.0 + 0.2 * 16.0, 10.0]);
+        assert_eq!(v[6].pos, [12.0 + 0.2 * 16.0, 10.0]);
     }
 
     struct OneShader;

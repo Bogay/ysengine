@@ -17,6 +17,8 @@ const fakeCtx = () => {
     font: '', textBaseline: '', textAlign: '',
     fillText(ch, x, y) { calls.push(['fill', ch, x, y, this.fillStyle]); },
     strokeText(ch, x, y) { calls.push(['stroke', ch, x, y, this.strokeStyle, this.lineWidth, this.lineJoin]); },
+    save() {}, restore() {},
+    transform(...m) { calls.push(['transform', ...m]); },
   };
 };
 
@@ -25,8 +27,8 @@ check('outline read', fx.outline[0] === 1.5 && fx.outline[1] === 'rgba(229.5,51,
 check('shadow read', fx.shadow.join() === '2,3,rgba(0,0,0,0.5019607843137255)');
 check('colour defaults to black', textFx({ outline: [1] }).outline[1] === 'rgba(0,0,0,1)');
 check('outline 0 is none', textFx({ outline: [0, 'red'] }).outline === null);
-check('bad shapes are left out', JSON.stringify(textFx({ outline: 'red', shadow: [1, 'red'] })) === '{"outline":null,"shadow":null}');
-check('nothing asked, nothing drawn', JSON.stringify(textFx({})) === '{"outline":null,"shadow":null}');
+check('bad shapes are left out', JSON.stringify(textFx({ outline: 'red', shadow: [1, 'red'] })) === '{"outline":null,"shadow":null,"bold":false,"italic":false}');
+check('nothing asked, nothing drawn', JSON.stringify(textFx({})) === '{"outline":null,"shadow":null,"bold":false,"italic":false}');
 check('ring of 8 one pixel out', bitmapRing(1, 1).length === 8 && bitmapRing(1, 1).every(([x, y]) => Math.max(Math.abs(x), Math.abs(y)) === 1));
 check('ring capped at 4 copies out', bitmapRing(100, 1).length === 80 && Math.max(...bitmapRing(100, 1).map((p) => p[0])) === 100);
 
@@ -58,6 +60,21 @@ check('ring capped at 4 copies out', bitmapRing(100, 1).length === 80 && Math.ma
   const plain = fakeCtx();
   Game.prototype.fontText.call({ ctx: plain, fonts }, 'ab', 'outfit', 0, 0, 20);
   check('no fx draws the text once', plain.calls.length === 2 && plain.calls.every((c) => c[0] === 'fill'));
+}
+
+// Faux bold: each glyph again (one font pixel right, or size/16 for TTF);
+// italic: the line slanted about its baseline.
+{
+  const ctx = fakeCtx();
+  Game.prototype.text.call({ ctx }, 'A', 10, 10, 2, undefined, textFx({ bold: true, italic: true }));
+  const [t, a, b] = ctx.calls;
+  check('bitmap italic slants about the cell bottom', t[0] === 'transform' && t[3] === -0.2 && t[5] === 0.2 * (10 + 16));
+  check('bitmap bold copy one font pixel right', a[0] === 'fill' && b[0] === 'fill' && b[2] - a[2] === 2);
+  const f = readFileSync(new URL('../games/typeset/assets/outfit.ttf', import.meta.url));
+  const fonts = new Map([['outfit', fontMetrics(f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength))]]);
+  const c2 = fakeCtx();
+  Game.prototype.fontText.call({ ctx: c2, fonts }, 'a', 'outfit', 0, 0, 32, undefined, textFx({ bold: true }));
+  check('ttf bold copy size/16 right', c2.calls.length === 2 && c2.calls[1][2] - c2.calls[0][2] === 2);
 }
 
 console.log(`${cases - failed}/${cases} text fx cases pass`);
