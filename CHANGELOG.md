@@ -19,6 +19,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Bold and italic text:** the `text` command takes `bold: true` and `italic: true`, faked
   from the one font (a second copy a little to the right, and a slant), in TTF fonts and the
   bitmap font, on desktop and in the browser. Widths don't change.
+- **Open relay warning:** `gay-engine serve` still listens on every interface by
+  default, for LAN play, but now warns when it has no `--token` or `--jwt-key`, since
+  anyone who can reach the port can join. The warning names `--token` and
+  `--host 127.0.0.1` (this machine only). No warning on a loopback host.
 - **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
   and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
   browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the
