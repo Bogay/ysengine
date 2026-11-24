@@ -5,11 +5,12 @@ is built like Unity's VFX Graph or Unreal's Niagara, without the node graph:
 **stages**, each an ordered list of **blocks**. Read it top to bottom as "how
 many, where they start, what happens to them, how they look".
 
-This is the file format and its checks. **Nothing draws particle files yet**:
-the renderer that works every particle out from its age (closed form, in Rust)
-comes next, then effect files (`vfx/`) that play them. Until then the
-[particle](particle.md) module's emitters, kept in the state, are what draws
-particles. The whole plan is in the VFX design (`vfx/design.md` in the project files).
+This page is the file format, its checks and how a view draws a system with
+`{particles ...}`. Every particle is worked out from its age (closed form, in
+Rust), so nothing about the particles is kept in the state. Effect files
+(`vfx/`) that play systems come next. The [particle](particle.md) module's
+emitters, kept in the state, are still the way to make particles game code reads
+or moves. The whole plan is in the VFX design (`vfx/design.md` in the project files).
 
 ```yaml
 # particles/fire.yaml
@@ -189,6 +190,72 @@ colour stops into `size-over-life` (on an init size of 1) and
 seed come from where and how an effect plays, so `x`, `y` and `seed` are left
 out. The editor will save the stage form.
 
+## Drawing a system
+
+A view draws a system with one command:
+
+```yaml
+{particles: fire, t: 1.25, seed: 7, x: 360, y: 280}
+```
+
+| Key | Meaning |
+|---|---|
+| `particles` | the system's name (its file in `particles/`) |
+| `t` | seconds since it started; the game keeps this (a clock in the state) |
+| `seed` | which random particles: a number or a string. Two plays with the same seed are the same |
+| `x`, `y` | where the emitter is |
+| `rot`, `scale` | turns and scales the emitter (velocities, offsets and sizes too); 0 and 1 |
+| `with` | params, `{name value}`, in place of the file's defaults |
+| `burst` | n more particles at `t` 0, for a system without spawn blocks (flat shorthand) |
+| `path` | `[t x y ...]`: where the emitter was when, so particles start along the path it moved on |
+| `blend` | as on any command, for all its outputs |
+
+The engine works out every live particle from the system, the seed and `t`
+alone: when it spawned (from the `spawn` blocks), its random numbers (a counter
+hash of the seed, the block and its index), where it is (the solved motion,
+then `orbit` and `noise`), then the attribute blocks in list order. Nothing is
+stored between frames, so a replay, a `shot` of a state, rewind and a rejoin
+draw the same particles, and the desktop, WebGPU, WebGL2 and Canvas 2D work out
+the same numbers (software maths, `libm`). Each output block becomes one
+ordinary batch (`circles`, `rects` with `rots`, or `sprites`), oldest particles
+first, so a command costs a few draw calls however many particles it has.
+
+`space: world` (the default) keeps particles where they were born when the
+emitter moves; `space: local` moves them with it. `capacity` keeps the newest
+live particles. Values not given: life 1 second, size 1, white. `velocity` with
+no `angle` goes every way; with one, `spread` is 0. A `line` is drawn as a thin
+rect along the velocity, `width` the size and `stretch` 0.05 seconds when left out.
+
+Wrong names and broken files are reported once, like other draw errors, and
+draw nothing.
+
+### Quality
+
+`vfx-quality` (0 to 1) is the share of particles drawn: each particle is kept or
+dropped by its own hash, so lowering it thins an effect evenly and the same
+particles stay. Set it in `config` (`vfx-quality: 0.5`) or with
+`gay-engine run --vfx-quality 0.5`; in the browser, `?vfx-quality=0.5`. Canvas
+2D draws at most half (0.5) unless the page asks for more. `shot`, `movie`,
+`vfx-strip` and tests draw everything (1) unless given `--vfx-quality`.
+
+### Contact sheets
+
+```bash
+gay-engine vfx-strip games/sparks fire --out out/fire.png
+```
+
+draws the system at several ages side by side into one PNG, each cell labelled
+with its age and its live particle count: a way to review an effect without
+running the game. `--times 0,0.1,0.5,1` picks the ages, `--seed`, `--with
+'{color: "#40a0ff"}'` and `--burst 40` set the play, and `--cell 160x160`,
+`--cols 4` and `--origin X,Y` the layout.
+
+### Limits in this version
+
+Systems are formula only: no `collide`, no stepped particles, no `events`
+reported to the game and no `defblock` blocks yet. A particle can't read
+another one.
+
 ## Functions
 
 | Function | What it does |
@@ -199,4 +266,5 @@ out. The editor will save the stage form.
 | `particle-check(sys)` | What is wrong, as a list of messages (`[]` when nothing): unknown keys and blocks, a block in the wrong stage or not built yet, bad values and colours, undeclared params and attrs, `kill` without `rate-of`, nothing to draw, and the latch rule. |
 | `particle-check-with(sys known)` | The same, also checking names against `known`: `"animations"` (clips, such as `env.animations`), `"images"` (image names) and `"live"` (more live params, such as an effect's). A key left out skips that check. |
 | `particle-params(sys)` | The declared params, `{name {"value" v "live" bool}}`. |
+| `particle-registry(particles animations)` | Every system in the stage form, ready to draw (the engine calls it): `anim` names resolved to their clips, or `{"error" why}` for a file `particle-check` finds wrong. |
 | `particle-blocks` | The blocks each stage has in this version, `{stage [names]}`. |

@@ -1,0 +1,23 @@
+{
+  "about": "One particle system and command, and what Library::expand gives for them, pinned by an FNV-1a hash of its JSON text. src/tests.rs checks it natively and web/particles.test.mjs through the browser's wasm package, so the desktop and the browser must draw the very same particles.",
+  "systems": {
+    "fire": {
+      "capacity": 300, "space": "world",
+      "params": {"tint": "#fff3b0", "glow": {"value": 0.8, "live": true}},
+      "attrs": {"heat": 1.0},
+      "spawn": [{"rate": 60}, {"burst": {"count": [10, 20], "at": 0.2, "repeat": 3, "every": 0.5}}],
+      "init": [{"position": {"box": [30, 6]}}, {"velocity": {"angle": -1.5708, "spread": 0.7, "speed": [30, 70]}},
+               {"life": [0.6, 1.4]}, {"size": [8, 16]}, {"color": "$tint"}, {"spin": [-2, 2]}, {"set": {"heat": [0.7, 1.0]}}],
+      "update": [{"gravity": [0, -60]}, {"drag": 1}, {"orbit": [-0.5, 0.5]}, {"noise": {"strength": 6, "freq": 2}},
+                 {"rate-of": {"heat": -0.6}}, {"size-over-life": {"stops": [1, 0.25], "ease": "out-quad"}},
+                 {"color-over-life": ["#fff3b0", "#ff9a3d", "#e2321c", "#40101000"]}, {"alpha-over": {"by": "heat", "stops": [0, 1]}}],
+      "output": [{"sprite": {"image": "glow", "blend": "add", "size": 4, "alpha": "$glow", "facing": "velocity"}},
+                 {"shape": {"kind": "rect", "alpha": [{"t": 0, "v": 1}, {"t": 1, "v": 0, "ease": "in-expo"}]}},
+                 {"line": {"width": 2, "stretch": 0.05}}]
+    }
+  },
+  "command": {"particles": "fire", "t": 1.37, "seed": 77, "x": 120, "y": 200, "rot": 0.3, "scale": 1.5,
+              "with": {"tint": "#ffffff"}, "path": [0, 100, 200, 0.5, 110, 205, 1, 118, 199]},
+  "quality": 0.75,
+  "fnv": "509a1cfb1326437b"
+}
