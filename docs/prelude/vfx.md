@@ -88,7 +88,8 @@ take keys too. Keys matter for cues that last (a sprite's `scale` and `alpha`, a
 post shader's params); a cue that fires once reads them at its start.
 
 **Post stacking.** Two `post` cues of the same shader running at once: the one
-that started later wins. Different shaders run in the order their cues started,
+that started later wins (by when the cue started, not when its effect was
+played). Different shaders run in the order their cues started,
 after any `post` the game draws itself. Canvas 2D and hosted games (the editor's
 game view) skip `post`, as they do for the game's own.
 
@@ -108,7 +109,8 @@ decide how many particles there are and how each starts, and every particle is
 worked out again each frame, so changing one later would make them all jump).
 So only params marked `live: true` may change, with `vfx-param`, and a cue may
 feed a live param only to a system param that `update` or `output` reads.
-`vfx-check` reports a live param fed to `spawn` or `init`.
+`vfx-check` reports a live param fed to `spawn` or `init`, and one in a
+particles cue's own `burst`, `rate` or `for` (they set when particles spawn).
 
 ```yaml
 # vfx/torch.yaml
