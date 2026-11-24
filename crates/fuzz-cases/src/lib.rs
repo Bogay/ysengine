@@ -144,6 +144,17 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::Particles => {
             let Some(d) = yaml(data) else { return Ok(()) };
             checked("fuzz-particle-check", "fuzz-particle-run", &d)?;
+            // Then as the renderer draws it: the prelude's registry entry
+            // (a system, or {"error" ..}) through gay-particles at a few ages.
+            if let Ok(reg) = ys_call("fuzz-particle-registry", &[d]) {
+                let mut lib = gay_particles::Library::new();
+                lib.set(&reg);
+                for (t, extra) in [(0.0, json!({})), (0.7, json!({"burst": 3})), (4.0, json!({"rot": 1, "scale": 2}))] {
+                    let mut cmd = json!({"particles": "f", "t": t, "seed": 7, "x": 10, "y": 20});
+                    cmd.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+                    let _ = lib.expand(&cmd, 1.0);
+                }
+            }
         }
         InputKind::InputMap => {
             let Some(d) = yaml(data) else { return Ok(()) };

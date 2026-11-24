@@ -1574,7 +1574,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
                 a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
             }
             "--with" if a.cmd == "vfx-strip" => {
-                let v: Value = serde_json::from_str(&val()?).context("--with needs a JSON map of params")?;
+                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
                 a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
             }
             other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),

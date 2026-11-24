@@ -19,6 +19,7 @@ serde_yaml_ng = "0.10"
 stacker = "0.1"
 ys-front = { path = "../ys-front" }
 ysc-host = { path = "../ysc-host" }
+gay-particles = { path = "../gay-particles" }
 # What the included engine files need (src/auth.rs, src/mesh.rs, src/fonts.rs,
 # src/load_media.rs), with the engine's versions.
 ab_glyph = "0.2"

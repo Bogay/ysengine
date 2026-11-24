@@ -1054,6 +1054,7 @@ dependencies = [
  "base64 0.22.1",
  "bytemuck",
  "ed25519-dalek",
+ "gay-particles",
  "hmac",
  "image",
  "rodio",

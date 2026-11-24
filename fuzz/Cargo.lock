@@ -354,6 +354,7 @@ dependencies = [
  "base64",
  "bytemuck",
  "ed25519-dalek",
+ "gay-particles",
  "hmac",
  "image",
  "rodio",
@@ -364,6 +365,14 @@ dependencies = [
  "thiserror",
  "ys-front",
  "ysc-host",
+]
+
+[[package]]
+name = "gay-particles"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde_json",
 ]
 
 [[package]]

@@ -63,6 +63,9 @@ defn fuzz-particle-run(sys):
       em =: reduce(fn([e _] particle-step(e 0.1)) em range(5))
       =>: vector(count(particle-view(em)) particle-count(em) particle-done?(em))
 
+defn fuzz-particle-registry(sys):
+  particle-registry: hash-map("f" sys) hash-map()
+
 # ---- input.yaml and saved rebinds
 
 defn fuzz-input-map(file):
