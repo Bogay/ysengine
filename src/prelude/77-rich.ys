@@ -457,12 +457,12 @@ defn rich-impl-line-x(lw x0 bw align):
     (align == "right"): if(bw ((x0 + bw) - lw) (x0 - lw))
     else: x0
 
-# Number from a tag argument (a string in markup, a number in spans).
+# Number from a tag argument (a string in markup, a number in spans); d
+# when it isn't a sensible one ("inf" and "nan" parse; past a billion
+# only overflows).
 defn rich-impl-num(v d):
-  cond:
-    number?(v): v
-    string?(v): or(parse-double(v) d)
-    else: d
+  n =: cond(number?(v) v string?(v) parse-double(v) :else nil)
+  if (n && (abs(n) < 1000000000.0)): n d
 
 defn rich-impl-wave(g args em):
   amp =: rich-impl-num(get(args "amp") (em * 0.15))
@@ -480,7 +480,8 @@ defn rich-impl-hash(i k):
 defn rich-impl-shake(g args em):
   amp =: rich-impl-num(get(args "amp") (em * 0.08))
   rate =: rich-impl-num(get(args "rate") 20)
-  k =: int(clojure::math/floor(double(g.t * rate)))
+  # Kept small, so a huge rate or t can't overflow the hash.
+  k =: int(mod(clojure::math/floor(double(g.t * rate)) 1000003))
   =>: assoc(g "x" (g.x + (amp * rich-impl-hash(g.n k))) "y" (g.y + (amp * rich-impl-hash((g.n + 7777) k))))
 
 # One effect on glyph g; a function that returns nil hides the letter.
@@ -503,7 +504,10 @@ defn rich-impl-apply-fx(u tags opts layout):
     else:
       g =: assoc(u "char" get(u "c") "color" or(get(u "color") get(opts "color" "white")) "t" get(opts "t" 0))
       r =: reduce(fn([g e] rich-impl-one-fx(g e tags layout.em)) g fxs)
-      when r: assoc(r "c" get(r "char") "moved" true)
+      # An icon or a key has no letter: it keeps no "c", or it would be
+      # taken for text and dropped.
+      when r:
+        if contains?(u "c"): assoc(r "c" get(r "char") "moved" true) r
 
 # A unit cut to the first limit characters of the text, or nil when it
 # starts past them.

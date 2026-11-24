@@ -102,6 +102,8 @@ rich-test-draw =: check(
   near("wave moves letters up and down with t" mapv(\(get(_1 "y")) get(rich-text("[wave amp=2 len=4]ab" rich-test-fx-t) "group")) [0 2])
   expect("shake is the same for the same t" rich-text("[shake]abc" rich-test-fx-t) rich-text("[shake]abc" rich-test-fx-t))
   expect("shake moves with t" (rich-text("[shake]abc" rich-test-fx-t) == rich-text("[shake]abc" merge(rich-test-tf {"t" 1}))) false)
+  expect("an icon and a key inside an effect still draw" count(get(rich-text("[wave]a[icon x][key jump][/wave]" {"size" 1 "binds" rich-test-binds "t" 0.3}) "group")) 4)
+  expect("a huge or bad number in a tag falls back" count(get(rich-text("[shake rate=1e400 amp=nan]ab[/shake][shake rate=99999999999]c" rich-test-fx-t) "group")) 3)
   expect("rainbow colours each letter" count(distinct(map(\(get(_1 "color")) get(rich-text("[rainbow]abc" {"tags" {"rainbow" rich-rainbow}}) "group")))) 3)
   expect("id" get(rich-text("a" {"id" "box"}) "id") "box"))
 
