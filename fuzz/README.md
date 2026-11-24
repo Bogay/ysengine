@@ -69,6 +69,10 @@ beside the code it broke (the `no_panic` tests in
 `crates/ys-front/tests/front.rs`, `crates/ysc/tests/runtime.rs` and
 `crates/ysc-host/tests/`).
 
+A panic inside a third-party decoder (symphonia, behind rodio) is caught by
+wrapping the call in `load::catching`, which makes it a load error and keeps
+it out of crash.log; prefer a real check before the call where one is easy.
+
 Expected and not bugs: errors, "stack overflow" errors (ysc's stack budget),
 time-limit errors from code the fuzzer wrote (the `eval` and `code` targets).
 A libFuzzer timeout or out-of-memory report is worth a look: ysc should stop a

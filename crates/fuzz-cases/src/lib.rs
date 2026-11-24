@@ -72,6 +72,17 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
     if ysc_host::ysc::mem::limit().is_none() {
         ysc_host::ysc::mem::set_limit(Some(ysc_host::MEMORY_LIMIT_MB << 20));
     }
+    // A panic the loader catches (load::catching) is an error, as in the
+    // engine: let it pass libFuzzer's hook, which aborts on any panic.
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let outer = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !load::is_catching() {
+                outer(info)
+            }
+        }));
+    });
     let text = || std::str::from_utf8(data).ok();
     match kind {
         InputKind::Ys => {

@@ -42,7 +42,7 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Soun
     const KINDS: &'static [InputKind] = &[InputKind::Sound];
     type Input<'a> = R;
     fn parse(r: R) -> Result<Sound<R>, LoadError> {
-        rodio::Decoder::new(r).map(Sound).map_err(|e| LoadError(e.to_string()))
+        crate::load::catching("sound", || rodio::Decoder::new(r).map(Sound).map_err(|e| LoadError(e.to_string())))
     }
 }
 
@@ -55,6 +55,8 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
     const KINDS: &'static [InputKind] = &[InputKind::Sound];
     type Input<'a> = R;
     fn parse(r: R) -> Result<LoopedSound<R>, LoadError> {
-        rodio::Decoder::new_looped(r).map(LoopedSound).map_err(|e| LoadError(e.to_string()))
+        crate::load::catching("sound", || {
+            rodio::Decoder::new_looped(r).map(LoopedSound).map_err(|e| LoadError(e.to_string()))
+        })
     }
 }

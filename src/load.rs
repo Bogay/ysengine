@@ -153,6 +153,33 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
+std::thread_local! {
+    static CATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run a third-party decoder that can panic on a malformed file (symphonia
+/// does, on a WAV header with a zero sample rate), turning the panic into an
+/// error. Panic hooks call [`is_catching`] and stay quiet for it, so it
+/// writes no crash.log.
+pub fn catching<T>(what: &str, f: impl FnOnce() -> Result<T, LoadError>) -> Result<T, LoadError> {
+    let was = CATCHING.replace(true);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    CATCHING.set(was);
+    r.unwrap_or_else(|p| {
+        let msg = p
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        Err(LoadError(format!("bad {what}: {msg}")))
+    })
+}
+
+/// True inside [`catching`]: a panic hook should let the panic pass quietly.
+pub fn is_catching() -> bool {
+    CATCHING.get()
+}
+
 fn bad(e: impl fmt::Display) -> LoadError {
     LoadError(e.to_string())
 }

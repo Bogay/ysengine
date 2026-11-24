@@ -16,6 +16,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   with nothing after it) now takes its default, as `particle-check` already assumed,
   instead of stopping the game; so does a timeline key's `ease: null` (linear).
 - **LSP:** a message whose `Content-Length` is over 64 MB is refused instead of allocated.
+- **Broken sound files:** a WAV file whose header gives a sample rate of 0 is an error
+  (the sound doesn't load) instead of a crash. Found by fuzzing.
 
 - **Particle files:** `particles/<name>.yaml` holds a particle system in stages of blocks
   (`spawn`, `init`, `update`, `output`, plus `events`), with custom per-particle `attrs` and

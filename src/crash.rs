@@ -45,6 +45,9 @@ pub fn install(game: &Path, log_dir: &Path) {
     }
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if crate::load::is_catching() {
+            return; // a decoder's panic, turned into a load error
+        }
         default(info);
         let msg = payload_text(info.payload());
         let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();

@@ -85,7 +85,7 @@ step rust-tests cargo test "${test_profile[@]}"
 crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
-    local name; name=$(basename "$(dirname "$m")")
+    local name; name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)
     local feats=(); [ "$name" = ysc ] && feats=(--features cli)
     echo "== $name"
     cargo test "$@" -p "$name" "${feats[@]}" || rc=1
