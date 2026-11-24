@@ -18,6 +18,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   toolbar has an **Aa** menu for zoom and high contrast, kept per user (the editor's save
   slots now live in the user's data folder). `games/widgets` has an Accessibility page.
 
+- **HTTP requests:** the `http` effect sends a GET, or a POST with a JSON body, to a host
+  the game lists in `config()` (`http: [scores.example.com, "localhost:8787"]`; requests
+  are off without the list). The answer comes in a later input as `input.http`, keyed by
+  the request's id (`{"ok" true "status" 200 "body" data}`), so the game keeps running
+  while a request is out. Answers are recorded, so `replay`, `shot` and `test` play them
+  back without the network. Desktop (rustls) and browser (`fetch`; the server must allow
+  the page with CORS). Off in online games and hosted games. Prelude: `http-get`,
+  `http-post`, `http-ok?`, `http-body`, `http-error`. New `games/leaderboard`, with a mock
+  server in `scripts/mock-leaderboard.py`.
+
 - **Rich text:** the new `rich` prelude module draws BBCode-style markup,
   `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
   `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width

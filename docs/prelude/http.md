@@ -1,0 +1,116 @@
+# http (`src/prelude/89-http.ys`)
+
+GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
+seed, news, playtest stats. This is a plain client. The engine hosts nothing;
+the game calls whatever server its author already uses (a Cloudflare Worker,
+Supabase, a small server of your own). `games/leaderboard` is a full example.
+
+```yaml
+defn config()::
+  title: Mash
+  http: [scores.example.com]
+
+defn init(env):
+  fx: {"top" nil} http-get("top" "https://scores.example.com/boards/mash?limit=10")
+
+defn update(s in):
+  cond:
+    http-ok?(in "top"): assoc(s "top" http-body(in "top"))
+    http-error(in "top"): assoc(s "status" http-error(in "top"))
+    in.pressed.enter: fx(s http-post("sent" "https://scores.example.com/boards/mash/scores" {"name" s.name "score" s.score}))
+    else: s
+```
+
+## Allowed hosts
+
+Requests are **off** until `config()` lists the hosts the game may reach.
+A request to any other host fails without leaving the machine.
+
+| Entry | Lets through |
+|---|---|
+| `api.example.com` | that host, any port, http or https |
+| `localhost:8787` | that host on that port only (443 and 80 count for https and http without a port) |
+| `*.example.com` | any subdomain of `example.com`, not `example.com` itself |
+| `[::1]:9000` | an IPv6 address |
+
+Redirects are not followed (a 3xx comes back as the answer), so a request
+never ends up on a host the list doesn't name. A URL can't carry a user or
+password; send a token in a header instead.
+
+## Effects and answers
+
+| Effect | Meaning |
+|---|---|
+| `{"http" "get" "id" i "url" u}` | GET `u` |
+| `{"http" "post" "id" i "url" u "body" data}` | POST `data` (any JSON-able value) as JSON |
+
+Both take `"headers"` (`{"Authorization" "Bearer ..."}`, strings only; the
+engine sets `Content-Type`, `Host`, `Content-Length` and cookies itself) and
+`"timeout"` in seconds (10 by default, at most 60). The id is `"http"` when
+left out.
+
+The answer comes in `input.http` under the request's id, in the first input
+**after** the response came back: a few ticks later, or many. The game keeps
+running meanwhile, and a turn-based game is woken for it.
+
+```json
+"http": {"top": {"ok": true, "status": 200, "body": [{"name": "ann", "score": 20}]}}
+```
+
+- `ok` is true for a 2xx status. `body` is the response parsed as JSON; when it
+  isn't JSON, `body` is nil and `text` holds the response as it came.
+- A request that got no response (a refused connection, a timeout, a host not
+  in the list, a bad request) answers `{"ok" false "status" 0 "error" "http: ..."}`.
+  A request the engine refuses at once is answered in the very next input.
+- Limits: 8 requests out at once, 64 KB of request body, 1 MB of response.
+- A restart (init again) forgets requests still out; a hot reload keeps them.
+
+## Helpers
+
+| Helper | Gives |
+|---|---|
+| `http-get(id url headers=nil)` | the GET effect |
+| `http-post(id url body headers=nil)` | the POST effect |
+| `http-answer(in id)` | the whole answer, or nil when this input has none for `id` |
+| `http-ok?(in id)` | true for a 2xx answer, false for another answer, nil without one |
+| `http-body(in id)` | the JSON body of a 2xx answer, else nil |
+| `http-error(in id)` | the error, or `"HTTP 404"` for a status that isn't 2xx; nil when fine or unanswered |
+
+## Replays, tests and online play
+
+Answers are part of the input, so `run --record` writes them, and `replay`,
+`shot`, `movie` and `test` play them back without the network: those never
+send a request. A test hands answers in as input:
+
+```yaml
+shown =: test-step(s0 {"http" {"top" {"ok" true "status" 200 "body" [{"name" "bot" "score" 12}]}}})
+```
+
+Only `run` (and a desktop bundle) sends requests. Online games drop `http`
+effects, since each machine would get its own answer at its own tick; send
+a score after the match from a local game instead. Hosted games (an editor's
+play view) don't send them either.
+
+## In the browser
+
+The page sends requests with `fetch`, so the server must allow the page's
+origin with CORS: `Access-Control-Allow-Origin` on its answers, and an
+`OPTIONS` answer that allows `content-type` (a JSON POST and any custom
+header make the browser ask first). Without that, the request fails with
+an error that mentions CORS. Requests carry no cookies. A page served over
+https can't reach an `http://` server other than `localhost`.
+
+## Trying it
+
+`scripts/mock-leaderboard.py` is a stand-in leaderboard that keeps scores in
+memory and sends CORS headers:
+
+```bash
+scripts/mock-leaderboard.py &             # http://localhost:8787
+gay-engine run games/leaderboard
+```
+
+It answers `GET /boards/<board>?limit=N` with the best scores and
+`POST /boards/<board>/scores` (`{"name" n "score" s}`) with `{"rank" r "of" total}`.
+A self-hostable leaderboard template for real use is
+[issue #242](https://github.com/Bogay/ysengine/issues/242).
