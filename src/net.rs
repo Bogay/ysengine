@@ -1396,11 +1396,12 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
 /// `--jwt-key`. `None` on a loopback host or with either check on.
 fn open_relay_warning(host: &str, gated: bool) -> Option<String> {
     let host_ip = host.trim_start_matches('[').trim_end_matches(']');
-    let local = host_ip.eq_ignore_ascii_case("localhost") || host_ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    let ip = host_ip.parse::<std::net::IpAddr>().ok();
+    let local = host_ip.eq_ignore_ascii_case("localhost") || ip.is_some_and(|ip| ip.is_loopback());
     if gated || local {
         return None;
     }
-    let reach = if host == "0.0.0.0" || host == "::" { "every network interface" } else { host };
+    let reach = if ip.is_some_and(|ip| ip.is_unspecified()) { "every network interface" } else { host };
     Some(format!(
         "[relay] warning: listening on {reach} with no --token or --jwt-key, so anyone who can reach this port \
          can join any room. Fine on a trusted LAN; otherwise add --token T (or GAY_RELAY_TOKEN), \
@@ -1854,7 +1855,9 @@ mod tests {
         let w = open_relay_warning("0.0.0.0", false).expect("0.0.0.0 with no token warns");
         assert!(w.contains("every network interface") && w.contains("--token") && w.contains("--host 127.0.0.1"), "{w}");
         assert!(open_relay_warning("192.168.1.5", false).unwrap().contains("192.168.1.5"));
-        assert!(open_relay_warning("::", false).is_some());
+        for any in ["::", "[::]", "0:0:0:0:0:0:0:0"] {
+            assert!(open_relay_warning(any, false).unwrap().contains("every network interface"), "{any}");
+        }
         for local in ["127.0.0.1", "::1", "[::1]", "localhost", "127.0.0.2"] {
             assert_eq!(open_relay_warning(local, false), None, "{local}");
         }
