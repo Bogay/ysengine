@@ -5,7 +5,7 @@
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
-//!                                             "tilesets", "particles", "input"; "edit" for the editor)
+//!                                             "tilesets", "particles", "vfx", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -737,6 +737,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             "animations": self.env_scenes("animations"),
             "tilesets": self.env_scenes("tilesets"),
             "particles": self.env_scenes("particles"),
+            "vfx": self.env_scenes("vfx"),
             "input": self.env_input(),
         });
         if !self.net.is_null() {
@@ -2291,7 +2292,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);

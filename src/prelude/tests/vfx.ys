@@ -1,0 +1,193 @@
+# Tests for 84-vfx.ys.
+
+vx-t-env =::
+  particles:
+    sparks:
+      params:
+        color: '#ffffff'
+        glow: {value: 1, live: true}
+      init:
+      - velocity: {speed: [40, 90]}
+      - life: 0.5
+      - color: $color
+      output:
+      - shape: {kind: circle, alpha: $glow}
+    fire:
+      spawn:
+      - rate: 20
+      init:
+      - life: [0.5, 1]
+      output:
+      - shape: circle
+  animations:
+    ring: {frames: [r1, r2, r3], fps: 10, loop: false}
+  vfx:
+    hit:
+      params:
+        color: '#ffffff'
+        glow: {value: 1, live: true}
+      cues:
+      - {t: 0, particles: sparks, burst: [12, 18], color: $color, glow: $glow}
+      - {t: 0, sound: [hit1, hit2, hit3], pitch: [0.9, 1.1]}
+      - {t: 0, shake: 0.4}
+      - {t: 0, flash: '#ff0000', secs: 0.2, alpha: 0.5}
+      - {t: 0, rumble: {strong: 0.8, weak: 0.2, secs: 0.1}}
+      - {t: 0.1, sprite: fx, anim: ring, scale: [{t: 0, v: 1}, {t: 0.3, v: 2}]}
+      events:
+      - {t: 0.05, name: damage}
+    stop:
+      cues:
+      - {t: 0, hitstop: 0.1}
+    slow:
+      cues:
+      - {t: 0, slowmo: [0.5, 1]}
+    torch:
+      params:
+        glow: {value: 0.5, live: true}
+        size: 1
+      cues:
+      - {t: 0, particles: fire}
+    later:
+      length: 1
+      cues:
+      - {t: 0.5, sound: late}
+    shock:
+      cues:
+      - {t: 0, post: wave, for: 0.5, params: {k: [{t: 0, v: 1}, {t: 0.5, v: 0}]}}
+    blur:
+      cues:
+      - {t: 0, post: blur, for: 0.5}
+    combo:
+      cues:
+      - {t: 0, vfx: hit, at: [10, 0], color: '#00ff00'}
+      - {t: 0.2, sound: done}
+
+defn vx-t-s(): vfx-init(hash-map("seed" 5) vx-t-env)
+
+# [s events effects] after stepping by each of dts, with every step's
+# events and effects.
+defn vx-t-run(s dts):
+  reduce: vx-t-run-one vector(s [] []) dts
+
+defn vx-t-run-one(acc dt):
+  r =: vfx-step(acc.0 dt)
+  vector: r.0 vec(concat(acc.1 r.1)) vec(concat(acc.2 r.2))
+
+defn vx-t-has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(m _)) parts)) msgs))
+
+defn vx-t-names(evs): mapv(\(get(_ "name")) evs)
+
+defn vx-t-cmd(s key): first(filter(\(contains?(_ key)) vfx-view(s)))
+
+vx-t-hit =: vfx-play(vx-t-s() "hit" 100 50)
+vx-t-r1 =: vfx-step(vx-t-hit (1 / 60.0))
+vx-t-s1 =: vx-t-r1.0
+vx-t-p1 =: vx-t-cmd(vx-t-s1 "particles")
+vx-t-p2 =: vx-t-cmd(first(vfx-step(vx-t-s1 (1 / 60.0))) "particles")
+vx-t-sound =: first(filter(\(contains?(_ "sound")) vx-t-r1.2))
+vx-t-all =: vx-t-run(vx-t-hit repeat(40 (1 / 60.0)))
+vx-t-mid =: vx-t-run(vx-t-hit repeat(9 (1 / 60.0)))
+vx-t-sprite =: get(first(get(vx-t-cmd(vx-t-mid.0 "group") "group")) "region")
+
+# A camera in the state: shake is trauma on it, sounds are placed by it.
+vx-t-cam =: first(vfx-step(vfx-play(assoc(vx-t-s() "camera" hash-map("x" 100 "y" 50 "screen" [200 100])) "hit" 100 50) 0.01))
+
+# Seeds: from a counter, not roll.
+vx-t-two =: first(vfx-step(vfx-play(vfx-play(vx-t-s() "hit" 0 0) "hit" 0 0) 0.01))
+vx-t-seeds =: mapv(\(get(_ "seed")) filter(\(contains?(_ "particles")) vfx-view(vx-t-two)))
+
+# Params: the play's, and live ones changing later.
+vx-t-red =: first(vfx-step(vfx-play(vx-t-s() "hit" 0 0 {"params" {"color" "#ff0000"}}) 0.01))
+vx-t-dim =: vfx-param(vx-t-red "vfx/1" "glow" 0.25)
+
+# Clocks: hitstop freezes game-clock effects, not real-clock ones.
+vx-t-frozen =: vx-t-run(vfx-play(vfx-play(vx-t-s() "stop" 0 0) "torch" 0 0 {"id" "t"}) [0.02 0.05 0.05])
+vx-t-real =: vx-t-run(vfx-play(vfx-play(vx-t-s() "stop" 0 0) "torch" 0 0 {"id" "t" "clock" "real"}) [0.02 0.05 0.05])
+defn vx-t-t-of(s id): get(first(filter(\(get(_ "id") == id) get(get(s "vfx") "playing"))) "t")
+
+# A turn game (dt 0) asks for ticks while an effect plays, then stops.
+vx-t-turn =: vx-t-run(vfx-play(vx-t-s() "later" 0 0) [0 (1 / 60.0)])
+vx-t-turn-done =: vx-t-run(vx-t-turn.0 repeat(60 (1 / 60.0)))
+
+# A moving emitter keeps a path, sampled 15 times a second.
+defn vx-t-move-steps(s n):
+  reduce: fn([s i] first(vfx-step(vfx-move(s "t" (i * 2) 0) (1 / 60.0)))) s range(1 (n + 1))
+vx-t-moved =: vx-t-move-steps(first(vfx-step(vfx-play(vx-t-s() "torch" 0 0 {"id" "t"}) (1 / 60.0))) 30)
+vx-t-path =: get(vx-t-cmd(vx-t-moved "particles") "path")
+vx-t-long =: vx-t-move-steps(first(vfx-step(vfx-play(vx-t-s() "torch" 0 0 {"id" "t"}) (1 / 60.0))) 600)
+
+# Stopping: at once, or with a fade.
+vx-t-torch =: vx-t-run(vfx-play(vx-t-s() "torch" 0 0 {"id" "t"}) repeat(30 (1 / 60.0))).0
+vx-t-faded =: vfx-stop(vx-t-torch "t" 0.5)
+vx-t-fade-run =: vx-t-run(vx-t-faded repeat(70 (1 / 60.0)))
+
+# Post cues: one per shader, the later started wins.
+vx-t-posts =: vfx-view(first(vfx-step(vfx-play(vfx-play(vfx-play(vx-t-s() "shock" 0 0) "blur" 0 0) "shock" 0 0) 0.1)) "screen")
+
+# Nested effects.
+vx-t-combo =: first(vfx-step(vfx-play(vx-t-s() "combo" 50 50 {"id" "c"}) 0.01))
+vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "playing")))
+
+=>: check(
+  truthy("flash" \(_ > 0) juice-flash-alpha(vx-t-s1))
+  truthy("shake without a camera is juice-shake" \(_ > 0) juice-shake-amount(vx-t-s1))
+  expect("rumble comes back as an effect" filter(\(contains?(_ "rumble")) vx-t-r1.2) [{"rumble" "all" "strong" 0.8 "weak" 0.2 "secs" 0.1}])
+  truthy("a sound from the list" \(contains?(set(["hit1" "hit2" "hit3"]) _)) get(vx-t-sound "sound"))
+  truthy("pitch in its range" \((_ >= 0.9) && (_ <= 1.1)) get(vx-t-sound "pitch"))
+  expect("the state's seed is untouched" get(vx-t-s1 "seed") 5)
+  expect("particles command" select-keys(vx-t-p1 ["particles" "x" "y" "rot" "scale"]) {"particles" "sparks" "x" 100 "y" 50 "rot" 0 "scale" 1})
+  expect("with the effect's params" get(vx-t-p1 "with") {"color" "#ffffff" "glow" 1})
+  truthy("a burst in its range" \((_ >= 12) && (_ <= 18)) get(vx-t-p1 "burst"))
+  expect("the same burst every frame" get(vx-t-p2 "burst") get(vx-t-p1 "burst"))
+  near("t is the cue's age" get(vx-t-p2 "t") (2 / 60.0))
+  expect("events then end" vx-t-names(vx-t-all.1) ["damage" "end"])
+  expect("events name the effect" select-keys(first(vx-t-all.1) ["vfx" "id"]) {"vfx" "hit" "id" "vfx/1"})
+  expect("done instances are dropped" vfx-alive?(vx-t-all.0 "vfx/1") false)
+  expect("alive while it plays" vfx-alive?(vx-t-s1 "vfx/1") true)
+  expect("the sprite cue plays its clip" vx-t-sprite "r1")
+  near("shake adds trauma to the camera" get-in(vx-t-cam ["camera" "trauma"]) 0.4)
+  expect("no juice shake then" juice-shake-amount(vx-t-cam) 0)
+  expect("each play its own seed" vx-t-seeds ["hit/1/0" "hit/2/0"])
+  expect("play params replace defaults" get(vx-t-cmd(vx-t-red "particles") "with") {"color" "#ff0000" "glow" 1})
+  expect("a live param changes while it plays" get(vx-t-cmd(vx-t-dim "particles") "with") {"color" "#ff0000" "glow" 0.25})
+  expect("a param that isn't live can't" try(vfx-param(vx-t-red "vfx/1" "color" "#000000") catch(Exception e "refused")) "refused")
+  expect("an unknown param can't be passed" try(vfx-play(vx-t-s() "hit" 0 0 {"params" {"nope" 1}}) catch(Exception e "refused")) "refused")
+  expect("an unknown effect is an error" try(vfx-play(vx-t-s() "nope" 0 0) catch(Exception e "refused")) "refused")
+  near("hitstop freezes the game clock" vx-t-t-of(vx-t-frozen.0 "t") 0.02)
+  near("the real clock runs on" vx-t-t-of(vx-t-real.0 "t") 0.12)
+  near("slow-mo slows it" vx-t-t-of(vx-t-run(vfx-play(vfx-play(vx-t-s() "slow" 0 0) "torch" 0 0 {"id" "t"}) [0.1 0.1 0.1]).0 "t") 0.2)
+  expect("dt 0 asks for ticks" filter(\(contains?(_ "tick-rate")) vx-t-turn.2) [{"tick-rate" 60}])
+  expect("and goes back to turns when done" filter(\(contains?(_ "tick-rate")) vx-t-turn-done.2) [{"tick-rate" 0}])
+  expect("length ends it" vx-t-names(vx-t-turn-done.1) ["end"])
+  expect("the late cue fired" filter(\(contains?(_ "sound")) vx-t-turn-done.2) [{"sound" "late"}])
+  near("the path starts where it first moved" first(vx-t-path) (1 / 60.0))
+  truthy("about 15 samples a second" \((_ >= 6) && (_ <= 9)) count(get-in(vx-t-moved ["vfx" "playing" 0 "path"])))
+  expect("at most 64 samples" count(get(first(get(get(vx-t-long "vfx") "playing")) "path")) 64)
+  expect("the instance is where it was moved" select-keys(first(get(get(vx-t-moved "vfx") "playing")) ["x" "y"]) {"x" 60 "y" 0})
+  expect("vfx-stop without a fade removes it" vfx-alive?(vfx-stop(vx-t-torch "t") "t") false)
+  near("a fade stops spawning now" get(vx-t-cmd(vx-t-faded "particles") "until") 0.5)
+  expect("a faded stream ends when its particles do" vx-t-names(vx-t-fade-run.1) ["end"])
+  expect("one post per shader, in start order" mapv(\(get(_ "post")) vx-t-posts) ["blur" "wave"])
+  near("post params follow their keys" get-in(last(vx-t-posts) ["params" "k"]) 0.8)
+  expect("a nested effect starts at its cue" select-keys(vx-t-child ["name" "x" "y" "parent"]) {"name" "hit" "x" 60.0 "y" 50.0 "parent" "c"})
+  expect("with the cue's params" get-in(vx-t-child ["params" "color"]) "#00ff00")
+  truthy("its first cues fire at once" \(_ > 0) juice-flash-alpha(vx-t-combo))
+  expect("stopping the parent stops it" vfx-ids(vfx-stop(vx-t-combo "c")) [])
+  expect("particle-play is a one-cue burst" select-keys(vx-t-cmd(first(vfx-step(particle-play(vx-t-s() "sparks" 5 6 30) 0.01)) "particles") ["particles" "burst" "x" "y"]) {"particles" "sparks" "burst" 30 "x" 5 "y" 6})
+  expect("vfx-edited takes new files" get-in(vfx-edited(vx-t-s() {"vfx" {"new" {"cues" [{"t" 0 "sound" "x"}]}}}) ["vfx" "files" "new" "cues" 0 "sound"]) "x")
+  expect("and drops deleted ones" contains?(get-in(vfx-edited(vx-t-s() {"vfx" {"hit" nil}}) ["vfx" "files"]) "hit") false)
+  expect("a good file" vfx-check-with(get-in(vx-t-env ["vfx" "hit"]) vx-t-env) [])
+  expect("every good file" get(get(vx-t-s() "vfx") "bad") {})
+  expect("no kind" vx-t-has?(vfx-check({"cues" [{"t" 0}]}) "cue 1 has no kind" "particles, sprite, vfx, sound, shake, flash, hitstop, slowmo, rumble, post") true)
+  expect("light is reserved" vx-t-has?(vfx-check({"cues" [{"light" {}}]}) "cue 1 (light)" "reserved for 2D lights") true)
+  expect("unknown key" vfx-check({"cues" [] "loop" true}) ["unknown key \"loop\" (an effect has format, length, clock, params, cues, events)"])
+  expect("unknown cue field" vx-t-has?(vfx-check({"cues" [{"flash" "#fff" "speed" 1}]}) "cue 1 (flash)" "doesn't take \"speed\" (a flash cue takes t, flash, secs, alpha)") true)
+  expect("undeclared param" vx-t-has?(vfx-check({"cues" [{"hitstop" str("$" "x")}]}) "cue 1 (hitstop)" str("uses " "$" "x, which is not in params")) true)
+  expect("post needs for" vx-t-has?(vfx-check({"cues" [{"post" "wave"}]}) "cue 1 (post)" "post needs for") true)
+  expect("missing system" vx-t-has?(vfx-check-with({"cues" [{"particles" "nope"}]} vx-t-env) "cue 1 (particles)" "particles \"nope\" is not in particles/") true)
+  expect("a param the system lacks" vx-t-has?(vfx-check-with({"cues" [{"particles" "fire" "heat" 1}]} vx-t-env) "passes \"heat\", which particles/fire.yaml has no param for") true)
+  expect("latch rule" vx-t-has?(vfx-check-with({"params" {"c" {"value" "#fff" "live" true}} "cues" [{"particles" "sparks" "color" str("$" "c")}]} vx-t-env) "cue 1 (particles)" "feeds a live param to sparks; init block 3 (color)" "a live param; init values are fixed when an effect plays") true)
+  expect("a live param may feed output" vfx-check-with({"params" {"g" {"value" 1 "live" true}} "cues" [{"particles" "sparks" "glow" str("$" "g")}]} vx-t-env) [])
+  expect("nested loops" vfx-check-with({"cues" [{"vfx" "a"}]} {"vfx" {"a" {"cues" [{"vfx" "b"}]} "b" {"cues" [{"vfx" "a"}]}}}) ["vfx \"a\" plays itself (through nested vfx cues)"])
+  expect("a sprite needs an anim or for" vx-t-has?(vfx-check({"cues" [{"sprite" "fx"}]}) "cue 1 (sprite)" "a sprite without an anim needs for") true)
+  expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 1") true))

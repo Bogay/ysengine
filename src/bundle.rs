@@ -334,7 +334,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
-    // scenes/, prefabs/, animations/, tilesets/, particles/ and input.yaml go the same way, already parsed, as one scenes.json.
+    // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
         sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
     }

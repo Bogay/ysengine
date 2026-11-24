@@ -1,0 +1,841 @@
+# ---- vfx: effect files, vfx/<name>.yaml, played as one thing ----
+# An effect is a short timeline of cues: particles, a flipbook sprite, a
+# nested effect, a sound, a camera shake, a flash, hitstop, slow-mo, a
+# rumble and a post shader (docs/prelude/vfx.md, docs/vfx.md):
+#   {"length" 0.6 "params" {"color" "#ffffff" "glow" {"value" 1 "live" true}}
+#    "cues" [{"t" 0 "particles" "sparks" "burst" [12 18] "color" "$color"}
+#            {"t" 0 "sound" ["hit1" "hit2"] "pitch" [0.92 1.08]}
+#            {"t" 0 "shake" 0.35} {"t" 0 "hitstop" 0.04}]
+#    "events" [{"t" 0.1 "name" "damage"}]}
+# Playing instances live in s["vfx"] with the files they read: vfx-init
+# keeps env.vfx, env.particles and env.animations there, vfx-play adds an
+# instance, vfx-step times the cues (shake, flash, hitstop and slow-mo
+# write the state; sounds and rumbles come back as effects) and vfx-view
+# draws them: particles as {particles ...} commands the engine works out in
+# Rust, sprites as sprite commands, post cues as post commands.
+# Each instance has its own seed from a counter in s["vfx"], never from
+# roll, so effects don't shift the game's random numbers.
+
+# The kinds of cue, in the order a cue's kind is looked for.
+vfx-cue-kinds =:: [particles, sprite, vfx, sound, shake, flash, hitstop, slowmo, rumble, post]
+
+# Cue kinds that are planned but not built: {kind why}.
+vfx-impl-later =::
+  light: the light cue is reserved for 2D lights, which are not built yet
+
+vfx-impl-top-keys =:: [format, length, clock, params, cues, events]
+
+# What each kind of cue takes besides t and its own key. particles and vfx
+# cues pass any other key on as a param of the system or effect they play.
+vfx-impl-cue-keys =::
+  particles: [burst, rate, for, at, blend]
+  sprite: [anim, region, for, at, w, h, scale, rot, alpha, color, blend, flip-x, flip-y]
+  vfx: [at]
+  sound: [volume, pitch, pan, range]
+  shake: [secs]
+  flash: [secs, alpha]
+  hitstop: []
+  slowmo: []
+  rumble: []
+  post: [params, for]
+
+# Numbered tags for the fields a cue picks a random number for, so a range
+# in one field doesn't change what another picks.
+vfx-impl-tags =:: [burst, rate, for, volume, pitch, pan, shake, secs, alpha, hitstop, scale, rot, w, h, strong, weak, pick, factor]
+
+# A moving world-space emitter's path: a sample every 1/15 s, 64 at most.
+vfx-impl-path-every =: 1 / 15.0
+vfx-impl-path-max =: 64
+
+# Nested effects fired in one step go this deep at most.
+vfx-impl-max-depth =: 8
+
+# A turn game (tick-rate 0) that plays an effect ticks at this rate until
+# every effect is done.
+vfx-impl-turn-rate =: 60
+
+# Keep the effect files (env.vfx), particle systems (env.particles) and
+# frame clips (env.animations) in s["vfx"], checked. Call it in init:
+#   s =: vfx-init(hash-map("cam" ...) env)
+# Instances and the seed counter already in s["vfx"] stay.
+defn vfx-init(s env):
+  v =: get(s "vfx" {})
+  base =: hash-map("files" get(env "vfx" {}) "particles" get(env "particles" {}) "animations" get(env "animations" {}) "n" get(v "n" 0) "playing" get(v "playing" []))
+  assoc: s "vfx" vfx-impl-recheck(merge(v base))
+
+# Play the effect `name` (a file in vfx/) at x, y. opts: "params" {name
+# value} in place of the file's defaults, "rot" and "scale" (fixed for the
+# play), "layer" ("world", the default, "screen" or a name of the game's
+# own, see vfx-view), "z"
+# (draw order among effects), "id" (else "vfx/<n>"; playing an id that is
+# playing replaces it) and "clock" ("game" or "real"). Returns s.
+defn vfx-play(s name x y opts={}):
+  v =: vfx-impl-of(s)
+  file =: vfx-impl-file(v name)
+  vfx-impl-add: s v name nil file x y opts
+
+# Play one burst of n particles of the particle system `name` at x, y, as
+# a one-cue effect. opts as vfx-play's; "params" go to the system.
+defn particle-play(s name x y n opts={}):
+  v =: vfx-impl-of(s)
+  own =: hash-map("cues" vector(merge(get(opts "params" {}) hash-map("t" 0 "particles" name "burst" n))))
+  bad =: vfx-check-with(own vfx-impl-known(v))
+  when seq(bad):
+    throw: ex-info(str("particle-play " pr-str(name) ":" " " apply(str interpose("; " bad))) {})
+  vfx-impl-add: s v name own own x y dissoc(opts "params")
+
+# Advance every playing effect by dt (in.dt) and fire the cues whose time
+# came. Instances on the game clock (the default) move by juice-dt, so
+# hitstop and slow-mo freeze or slow them with the world; "clock" "real"
+# ones by dt. Returns [s events effects]: events are {"vfx" name "id" id
+# "name" ev} for the file's events and "end" when an instance is done (it
+# is then removed); effects are the sounds and rumbles of the cues that
+# fired, to return with fx. A turn game (dt 0) gets {"tick-rate" 60} while
+# an effect plays and {"tick-rate" 0} once none is left; its effects run on
+# the real clock.
+defn vfx-step(s dt):
+  v =: vfx-impl-of(s)
+  turn =: boolean(get(v "turn") || (zero?(dt) && seq(get(v "playing"))))
+  gdt =: juice-dt(s dt)
+  s =: assoc(s "vfx" assoc(v "turn" turn "playing" []))
+  r =: vfx-impl-step-all(vector(s [] [] []) get(v "playing") dt gdt turn 0)
+  s events effects =: r
+  v2 =: get(s "vfx")
+  wake =: turn && seq(get(v2 "playing")) && not(get(v2 "woke"))
+  rest =: get(v2 "woke") && empty?(get(v2 "playing"))
+  tick =:
+    cond:
+      wake: vector(hash-map("tick-rate" vfx-impl-turn-rate))
+      rest: vector(hash-map("tick-rate" 0))
+      else: vector()
+  woke =: if(wake true if(rest false get(v2 "woke")))
+  vector: assoc(s "vfx" assoc(v2 "woke" woke)) events vec(concat(effects tick))
+
+# Stop the instance id (and the effects it started). With no fade it goes
+# at once. With a fade (seconds) its cues stop firing, its particles stop
+# spawning and play out, and its sprites fade out over fade seconds; it
+# ends (with an "end" event) when the last is gone.
+defn vfx-stop(s id fade=0):
+  v =: vfx-impl-of(s)
+  mine =: \(vfx-impl-of-id?(id get(_ "id")))
+  playing =: get(v "playing")
+  out =:
+    if (fade > 0):
+      then: mapv(\(if(mine(_) vfx-impl-stopped(v _ fade) _)) playing)
+      else: vec(remove(mine playing))
+  assoc: s "vfx" assoc(v "playing" out)
+
+# Move the instance id to x, y. Particles of a system with space: local
+# move with it; world-space ones stay where they were born, placed along
+# the path it moved on (sampled 15 times a second, 64 samples at most).
+defn vfx-move(s id x y):
+  vfx-impl-update: s id fn([inst] vfx-impl-moved(inst x y))
+
+# Change a live param (one the file marks live: true) of the instance id
+# while it plays. A param that isn't live is an error: what spawn and init
+# read is fixed when the effect plays.
+defn vfx-param(s id key value):
+  v =: vfx-impl-of(s)
+  vfx-impl-update: s id partial(vfx-impl-set-param v key value)
+
+# True while the instance id plays.
+defn vfx-alive?(s id):
+  boolean: some(\(get(_ "id") == id) get(vfx-impl-of(s) "playing"))
+
+# The ids of the playing instances, oldest first.
+defn vfx-ids(s):
+  mapv: \(get(_ "id")) get(vfx-impl-of(s) "playing")
+
+# Draw commands for the playing effects of one layer: "world" (the default
+# layer of vfx-play; put it inside the camera), "screen" (draw it outside
+# the camera; it also draws every post cue) or a layer name of the game's
+# own; nil draws everything. Instances draw by z, then in play order.
+#   concat(camera-view(cam W H concat(world(s) vfx-view(s "world"))) vfx-view(s "screen"))
+defn vfx-view(s layer=nil):
+  v =: vfx-impl-of(s)
+  insts =: filter(\(nil?(layer) || (get(_ "layer") == layer)) get(v "playing"))
+  draws =: mapcat(partial(vfx-impl-inst-view v) sort-by(\(get(_ "z" 0)) insts))
+  posts =: if((nil?(layer) || (layer == "screen")) vfx-impl-posts(v) [])
+  vec: concat(draws posts)
+
+# Live edits: the vfx, particles and animations of an input.scene-edit
+# replace the ones s["vfx"] keeps, and playing instances pick up a changed
+# length or cue list. scene-edited calls it; a game with its own
+# scene-edited calls it too.
+defn vfx-edited(s edit):
+  touched =: some(\(seq(get(edit _))) ["vfx" "particles" "animations"])
+  if (contains?(s "vfx") && touched):
+    then:
+      v =: vfx-impl-of(s)
+      ch =: fn([k m] reduce-kv(fn([acc n x] if(nil?(x) dissoc(acc n) assoc(acc n x))) m get(edit k {})))
+      v =: assoc(v "files" ch("vfx" get(v "files")) "particles" ch("particles" get(v "particles")) "animations" ch("animations" get(v "animations")))
+      v =: vfx-impl-recheck(v)
+      v =: assoc(v "playing" vec(keep(partial(vfx-impl-refresh v) get(v "playing"))))
+      =>: assoc(s "vfx" v)
+    else: s
+
+# What is wrong with an effect file, as a vector of messages ([]: nothing).
+defn vfx-check(file):
+  vfx-check-with: file {}
+
+# vfx-check, also checking names against known: {"particles" systems,
+# "animations" clips, "vfx" effect files, "images" [names in assets/]}. A
+# key left out skips that check. With "particles" it also checks what a
+# particles cue passes to its system, including the latch rule: a live
+# param may not feed a system's spawn or init.
+defn vfx-check-with(file known):
+  if map?(file):
+    then: vfx-impl-check(file known)
+    else: vector("an effect should be a map with cues (and length, params, events)")
+
+# The declared params of an effect file: {name {"value" v "live" bool}}.
+defn vfx-params(file): particle-params(file)
+
+#---------------------------------------------------------------- internals
+
+defn vfx-impl-of(s): merge(hash-map("files" {} "particles" {} "animations" {} "n" 0 "playing" [] "bad" {}) get(s "vfx" {}))
+
+defn vfx-impl-in?(x coll): contains?(set(coll) x)
+
+defn vfx-impl-set-param(v key value inst):
+  ps =: particle-params(vfx-impl-def(v inst))
+  cond:
+    not(contains?(ps key)): throw(ex-info(str("vfx " get(inst "name") " has no param " pr-str(key)) {}))
+    not(get(get(ps key) "live")): throw(ex-info(str("vfx param " pr-str(key) " of " get(inst "name") " is not live; mark it live (true) to change it while it plays") {}))
+    else: assoc(inst "params" assoc(get(inst "params") key value))
+
+defn vfx-impl-known(v):
+  hash-map("particles" get(v "particles") "animations" get(v "animations") "vfx" get(v "files"))
+
+# Check every file again: s["vfx"]["bad"] is {name why} for the wrong ones.
+defn vfx-impl-recheck(v):
+  known =: vfx-impl-known(v)
+  bad =: keep(partial(vfx-impl-bad-entry known) get(v "files" {}))
+  assoc: v "bad" into({} bad)
+
+defn vfx-impl-bad-entry(known kv):
+  b =: vfx-check-with(second(kv) known)
+  when seq(b):
+    vector: first(kv) apply(str interpose("; " b))
+
+defn vfx-impl-file(v name):
+  files =: get(v "files")
+  cond:
+    not(contains?(files name)): throw(ex-info(str("no effect " pr-str(name) "; vfx/ has " pr-str(vec(sort(keys(files))))) {}))
+    contains?(get(v "bad") name): throw(ex-info(str("vfx/" name ".yaml is wrong (" get(get(v "bad") name) ")") {}))
+    else: get(files name)
+
+# The file an instance plays: its own def (particle-play), else vfx/<name>.
+defn vfx-impl-def(v inst):
+  get(inst "def") || get(get(v "files") get(inst "name"))
+
+defn vfx-impl-defaults(file):
+  into {}: map(\(vector(first(_) get(second(_) "value"))) particle-params(file))
+
+defn vfx-impl-play-params(name file ps):
+  declared =: particle-params(file)
+  doseq [k keys(ps)]:
+    when-not contains?(declared k):
+      throw: ex-info(str("vfx " name " has no param " pr-str(k) " (it has " pr-str(vec(sort(keys(declared)))) ")") {})
+  =>: ps
+
+# A new instance from opts, added to the playing list (replacing one with
+# the same id).
+defn vfx-impl-add(s v name own file x y opts):
+  n =: get(v "n") + 1
+  id =: get(opts "id" str("vfx/" n))
+  inst =: vfx-impl-new(v name own file n id x y opts)
+  playing =: conj(vec(remove(\(get(_ "id") == id) get(v "playing"))) inst)
+  assoc: s "vfx" assoc(v "n" n "playing" playing)
+
+defn vfx-impl-new(v name own file n id x y opts):
+  params =: merge(vfx-impl-defaults(file) vfx-impl-play-params(name file get(opts "params" {})))
+  inst =: hash-map("id" id "name" name "n" n "t" 0 "x" x "y" y "rot" get(opts "rot" 0) "scale" get(opts "scale" 1) "layer" get(opts "layer" "world") "z" get(opts "z" 0) "params" params "path" [] "new" true)
+  inst =: if(own assoc(inst "def" own) inst)
+  inst =: if(get(opts "parent") assoc(inst "parent" get(opts "parent")) inst)
+  clock =: get(opts "clock")
+  inst =: if(clock assoc(inst "clock" clock) inst)
+  assoc: inst "end" vfx-impl-end(v file inst)
+
+# The instance id or one it started (a nested effect's id is its parent's
+# plus "/" and the cue number).
+defn vfx-impl-of-id?(id x):
+  (x == id) || (string?(x) && clojure::string/starts-with?(x str(id "/")))
+
+defn vfx-impl-update(s id f):
+  v =: vfx-impl-of(s)
+  assoc: s "vfx" assoc(v "playing" mapv(\(if((get(_ "id") == id) f(_) _)) get(v "playing")))
+
+# Pick a number in 0..1 for (instance n, cue i, field): a counter hash, so
+# no pick depends on another.
+defn vfx-impl-mix(h k):
+  mod: ((mod(h 2147483648) * 1103515245) + 12345 + k) 2147483648
+
+vfx-impl-tag-of =: zipmap(vfx-impl-tags range(count(vfx-impl-tags)))
+
+defn vfx-impl-tag(field): get(vfx-impl-tag-of field 99)
+
+defn vfx-impl-u(n i field):
+  h =: vfx-impl-mix(vfx-impl-mix(vfx-impl-mix(vfx-impl-mix(n 7) (i + 1)) (vfx-impl-tag(field) + 1)) 3)
+  =>: vfx-impl-mix(h 0) / 2147483648.0
+
+defn vfx-impl-ref?(v): particle-impl-ref?(v)
+
+# A cue value with $params read from ps (one level).
+defn vfx-impl-deref(ps v):
+  cond:
+    vfx-impl-ref?(v): get(ps subs(v 1))
+    (sequential?(v) && not(every?(map? v))): mapv(partial(vfx-impl-deref ps) v)
+    else: v
+
+defn vfx-impl-deref-keys(ps ks):
+  mapv: \(assoc(_ "v" vfx-impl-deref(ps get(_ "v")))) ks
+
+defn vfx-impl-keys?(v):
+  sequential?(v) && seq(v) && every?(map? v)
+
+# A number field of cue i at cue time ct: a number, a $param, a [lo hi]
+# range (picked once per play) or keys over the cue's time.
+defn vfx-impl-num(inst i field v ct):
+  ps =: get(inst "params")
+  w =: vfx-impl-deref(ps v)
+  cond:
+    number?(w): w
+    vfx-impl-keys?(w): vfx-impl-num(inst i field tl-impl-value(hash-map("keys" vfx-impl-deref-keys(ps w)) ct) 0)
+    (sequential?(w) && (count(w) == 2) && every?(number? w)): w.0 + ((w.1 - w.0) * vfx-impl-u(get(inst "n") i field))
+    else: nil
+
+defn vfx-impl-num-or(inst i field v ct d):
+  x =: if(nil?(v) nil vfx-impl-num(inst i field v ct))
+  if nil?(x): d x
+
+# A colour field: a colour, a $param or keys over the cue's time.
+defn vfx-impl-color(inst v ct):
+  ps =: get(inst "params")
+  w =: vfx-impl-deref(ps v)
+  if vfx-impl-keys?(w):
+    tl-impl-value(hash-map("keys" vfx-impl-deref-keys(ps w)) ct)
+    w
+
+defn vfx-impl-kind(cue):
+  first: filter(\(contains?(cue _)) vfx-cue-kinds)
+
+defn vfx-impl-cues(file): if(sequential?(get(file "cues")) get(file "cues") [])
+
+defn vfx-impl-cue-t(cue): get(cue "t" 0)
+
+defn vfx-impl-clock(v file inst turn):
+  get(inst "clock") || get(file "clock") || if(turn "real" "game")
+
+# ---- how long things last
+
+# The largest number a particle value can be, with $params from ps.
+defn vfx-impl-hi(ps x):
+  cond:
+    vfx-impl-ref?(x): vfx-impl-hi(ps get(ps subs(x 1)))
+    number?(x): x
+    (sequential?(x) && seq(x) && not(every?(map? x))): apply(max map(partial(vfx-impl-hi ps) x))
+    else: 0
+
+defn vfx-impl-blocks(st stage name):
+  keep: \(when(not(get(_ "off") == true) get(_ name))) get(st stage [])
+
+# The params a particles cue passes to its system: every key that is no
+# cue field, with the effect's $params read.
+defn vfx-impl-with(inst cue):
+  own =: concat(["t" "particles"] get(vfx-impl-cue-keys "particles"))
+  ps =: get(inst "params")
+  into {}: map(\(vector(first(_) vfx-impl-deref(ps second(_)))) remove(\(vfx-impl-in?(first(_) own)) cue))
+
+# Seconds after a particles cue starts until its last particle is gone, or
+# nil while it streams for ever. until caps when particles may spawn.
+defn vfx-impl-particle-span(v inst i cue until):
+  sys =: get(get(v "particles") get(cue "particles"))
+  st =: particle-stages(if(map?(sys) sys {}))
+  ps =: merge(into({} map(\(vector(first(_) get(second(_) "value"))) particle-params(sys))) vfx-impl-with(inst cue))
+  lives =: map(partial(vfx-impl-hi ps) vfx-impl-blocks(st "init" "life"))
+  life =: if(seq(lives) apply(max lives) 1)
+  fors =: map(partial(vfx-impl-hi ps) vfx-impl-blocks(st "spawn" "for"))
+  sys-for =: when(seq(fors) apply(min fors))
+  stream-end =: if((sys-for && until) min(sys-for until) (sys-for || until))
+  rates =: concat(map(partial(vfx-impl-hi ps) vfx-impl-blocks(st "spawn" "rate")) if(contains?(cue "rate") vector(vfx-impl-num-or(inst i "rate" get(cue "rate") 0 0)) []))
+  streams =: some(\(_ > 0) rates)
+  bursts =: map(partial(vfx-impl-burst-last ps) vfx-impl-blocks(st "spawn" "burst"))
+  bursts =: if(until map(\(min(_ until)) bursts) bursts)
+  when-not (streams && nil?(stream-end)):
+    =>: apply(max 0 concat(bursts if(streams vector(stream-end) []))) + life
+
+defn vfx-impl-burst-last(ps b):
+  if map?(b):
+    then:
+      at =: vfx-impl-hi(ps get(b "at" 0))
+      rep =: get(b "repeat" 1)
+      =>: at + ((rep - 1) * vfx-impl-hi(ps get(b "every" 0)))
+    else: 0
+
+# Seconds a sprite cue shows: for, else one pass of its anim (0 without).
+defn vfx-impl-sprite-span(v inst i cue):
+  clip =: when(string?(get(cue "anim")) get(get(v "animations") get(cue "anim")))
+  if contains?(cue "for"):
+    vfx-impl-num-or(inst i "for" get(cue "for") 0 0)
+    if(map?(clip) anim-length(clip) 0)
+
+# When cue i stops drawing, in the instance's time (nil: never by itself).
+defn vfx-impl-cue-end(v inst i cue):
+  t =: vfx-impl-cue-t(cue)
+  stop =: get(inst "stop")
+  fade =: get(inst "fade" 0)
+  kind =: vfx-impl-kind(cue)
+  cap =: fn([e] if(stop min(e (stop + fade)) e))
+  cond:
+    (stop && (t > stop)): nil
+    (kind == "particles"):
+      until =: vfx-impl-until(inst i cue)
+      span =: vfx-impl-particle-span(v inst i cue until)
+      when span: t + span
+    (kind == "sprite"): cap((t + vfx-impl-sprite-span(v inst i cue)))
+    (kind == "post"): t + vfx-impl-num-or(inst i "for" get(cue "for") 0 0)
+    else: t
+
+# Until when a particles cue spawns, in the cue's time (nil: as its system says).
+defn vfx-impl-until(inst i cue):
+  t =: vfx-impl-cue-t(cue)
+  f =: when(contains?(cue "for") vfx-impl-num-or(inst i "for" get(cue "for") 0 0))
+  stop =: when(get(inst "stop") (get(inst "stop") - t))
+  if (f && stop): min(f stop) (f || stop)
+
+# When the instance ends: when its last cue, particle and event are done
+# (nil while a cue streams for ever), cut at the file's length.
+defn vfx-impl-end(v file inst):
+  stop =: get(inst "stop")
+  cues =: vfx-impl-cues(file)
+  on =: filter(\(nil?(stop) || (vfx-impl-cue-t(second(_)) <= stop)) map(vector range(count(cues)) cues))
+  ends =: map(\(vfx-impl-cue-end(v inst first(_) second(_))) on)
+  evs =: map(\(get(_ "t" 0)) filter(\(nil?(stop) || (get(_ "t" 0) <= stop)) get(file "events" [])))
+  e =: apply(max 0 concat(remove(nil? ends) evs if(stop vector(stop) [])))
+  len =: get(file "length")
+  cond:
+    (number?(len) && nil?(stop)): len
+    number?(len): min(e len)
+    some(nil? ends): nil
+    else: e
+
+defn vfx-impl-stopped(v inst fade):
+  stopped =: if(get(inst "stop") inst assoc(inst "stop" get(inst "t") "fade" fade))
+  assoc: stopped "end" vfx-impl-end(v vfx-impl-def(v stopped) stopped)
+
+# After a live edit: the instance with its end worked out again, or nil
+# when its file is gone.
+defn vfx-impl-refresh(v inst):
+  file =: vfx-impl-def(v inst)
+  when map?(file):
+    assoc: inst "end" vfx-impl-end(v file inst)
+
+# ---- stepping
+
+# Step every instance, then the ones their cues started (with dt 0, so
+# their first cues fire now), depth levels at most.
+defn vfx-impl-step-all(acc insts dt gdt turn depth):
+  r =: reduce(partial(vfx-impl-step-one dt gdt turn) conj(acc []) insts)
+  s events effects born =: r
+  if (seq(born) && (depth < vfx-impl-max-depth)):
+    vfx-impl-step-all(vector(s events effects) born 0 0 turn (depth + 1))
+    vector(s events effects)
+
+# acc is [s events effects born]; s["vfx"]["playing"] collects the kept
+# instances.
+defn vfx-impl-step-one(dt gdt turn acc inst0):
+  s events effects born =: acc
+  v =: get(s "vfx")
+  file =: vfx-impl-def(v inst0)
+  if map?(file):
+    then:
+      inst =: vfx-impl-sample(inst0)
+      d =: if((vfx-impl-clock(v file inst turn) == "real") dt gdt)
+      t0 =: get(inst "t")
+      t1 =: t0 + d
+      fresh =: get(inst "new")
+      stop =: get(inst "stop")
+      due =: fn([ct] (((fresh && (ct <= t1)) || ((ct > t0) && (ct <= t1))) && (nil?(stop) || (ct <= stop))))
+      cues =: vfx-impl-cues(file)
+      fired =: filter(\(due(vfx-impl-cue-t(second(_)))) map(vector range(count(cues)) cues))
+      r =: reduce(partial(vfx-impl-fire inst) vector(s effects born) fired)
+      s effects born =: r
+      evs =: map(\(hash-map("vfx" get(inst "name") "id" get(inst "id") "name" get(_ "name"))) filter(\(due(get(_ "t" 0))) get(file "events" [])))
+      end =: get(inst "end")
+      done =: some?(end) && (t1 >= end)
+      inst =: assoc(dissoc(inst "new") "t" t1)
+      endev =: if(done vector(hash-map("vfx" get(inst "name") "id" get(inst "id") "name" "end")) [])
+      v =: get(s "vfx")
+      s =: if(done s assoc(s "vfx" assoc(v "playing" conj(get(v "playing") inst))))
+      vector: s vec(concat(events evs endev)) effects born
+    else: vector(s conj(events hash-map("vfx" get(inst0 "name") "id" get(inst0 "id") "name" "end")) effects born)
+
+# Take a path sample when a moved instance is somewhere new and the last
+# sample is 1/15 s old.
+defn vfx-impl-sample(inst):
+  path =: get(inst "path" [])
+  lst =: last(path)
+  t =: get(inst "t")
+  moved =: lst && not((lst.1 == get(inst "x")) && (lst.2 == get(inst "y")))
+  if (moved && ((t - lst.0) >= vfx-impl-path-every)):
+    assoc(inst "path" vfx-impl-cap(conj(vec(path) vector(t get(inst "x") get(inst "y")))))
+    inst
+
+defn vfx-impl-cap(path):
+  n =: count(path)
+  if (n > vfx-impl-path-max): subvec(path (n - vfx-impl-path-max)) path
+
+defn vfx-impl-moved(inst x y):
+  path =: get(inst "path" [])
+  same =: (x == get(inst "x")) && (y == get(inst "y"))
+  path =: if((empty?(path) && not(same)) vector(vector(get(inst "t") get(inst "x") get(inst "y"))) path)
+  assoc: inst "x" x "y" y "path" path
+
+# Where cue i is: the instance's place plus the cue's at, turned and
+# scaled with the instance.
+defn vfx-impl-at(inst cue):
+  if contains?(cue "at"): vfx-impl-turn(inst get(cue "at")) [0 0]
+
+defn vfx-impl-turn(inst at):
+  r =: get(inst "rot" 0)
+  k =: get(inst "scale" 1)
+  c =: det-cos(r)
+  sn =: det-sin(r)
+  dx =: k * ((at.0 * c) - (at.1 * sn))
+  dy =: k * ((at.0 * sn) + (at.1 * c))
+  vector: dx dy
+
+# Fire cue [i cue] of inst; acc is [s effects born].
+defn vfx-impl-fire(inst acc ic):
+  s effects born =: acc
+  i cue =: ic
+  kind =: vfx-impl-kind(cue)
+  off =: vfx-impl-at(inst cue)
+  pos =: vector((get(inst "x") + off.0) (get(inst "y") + off.1))
+  num =: fn([field v d] vfx-impl-num-or(inst i field v 0 d))
+  cond:
+    (kind == "sound"): vector(s conj(effects vfx-impl-sound(s inst i cue pos)) born)
+    (kind == "rumble"):
+      m =: get(cue "rumble")
+      m =: if(map?(m) m {})
+      vector: s conj(effects input-rumble(get(m "pad" "all") num("strong" get(m "strong") 0.5) num("weak" get(m "weak") 0.5) num("secs" get(m "secs") 0.2))) born
+    (kind == "shake"): vector(vfx-impl-shake(s inst i cue) effects born)
+    (kind == "flash"):
+      color =: vfx-impl-color(inst get(cue "flash") 0)
+      a =: num("alpha" get(cue "alpha") 1)
+      vector: juice-flash(s juice-fade(color a) num("secs" get(cue "secs") 0.1)) effects born
+    (kind == "hitstop"): vector(juice-hitstop(s num("hitstop" get(cue "hitstop") 0)) effects born)
+    (kind == "slowmo"):
+      sm =: vfx-impl-deref(get(inst "params") get(cue "slowmo"))
+      vector: juice-slowmo(s num("factor" sm.0 1) num("secs" sm.1 0)) effects born
+    (kind == "vfx"): vfx-impl-nest(s inst i cue pos effects born)
+    else: acc
+
+defn vfx-impl-sound(s inst i cue pos):
+  names =: vfx-impl-deref(get(inst "params") get(cue "sound"))
+  name =: if(sequential?(names) get(vec(names) int(clojure::math/floor(vfx-impl-u(get(inst "n") i "pick") * count(names)))) names)
+  opts =: into({} keep(\(when(contains?(cue _) vector(_ vfx-impl-num-or(inst i _ get(cue _) 0 1)))) ["volume" "pitch" "pan" "range"]))
+  if (get(s "camera") && (get(inst "layer") == "world")):
+    apply(play-sound-at s name pos apply(concat seq(opts)))
+    merge(dissoc(opts "range") hash-map("sound" name))
+
+defn vfx-impl-shake(s inst i cue):
+  sh =: vfx-impl-deref(get(inst "params") get(cue "shake"))
+  cam =: get(s "camera")
+  cond:
+    map?(sh): juice-shake(s vfx-impl-num-or(inst i "shake" get(sh "px") 0 8) vfx-impl-num-or(inst i "secs" get(sh "secs") 0 0.3))
+    cam: assoc(s "camera" camera-shake(cam vfx-impl-num-or(inst i "shake" sh 0 0)))
+    else:
+      trauma =: vfx-impl-num-or(inst i "shake" sh 0 0)
+      juice-shake: s (20 * trauma) vfx-impl-num-or(inst i "secs" get(cue "secs") 0 trauma)
+
+# A nested effect: a new instance of the cue's file at the cue's place,
+# with the cue's other keys as its params.
+defn vfx-impl-nest(s inst i cue pos effects born):
+  v =: get(s "vfx")
+  name =: get(cue "vfx")
+  file =: get(get(v "files") name)
+  if (map?(file) && not(contains?(get(v "bad") name))):
+    then:
+      n =: get(v "n") + 1
+      ps =: get(inst "params")
+      params =: into({} map(\(vector(first(_) vfx-impl-deref(ps second(_)))) remove(\(vfx-impl-in?(first(_) ["t" "vfx" "at"])) cue)))
+      opts =: hash-map("params" params "rot" get(inst "rot") "scale" get(inst "scale") "layer" get(inst "layer") "z" get(inst "z" 0) "parent" get(inst "id"))
+      opts =: if(get(inst "clock") assoc(opts "clock" get(inst "clock")) opts)
+      child =: vfx-impl-new(v name nil file n str(get(inst "id") "/" i) pos.0 pos.1 opts)
+      vector: assoc(s "vfx" assoc(v "n" n)) effects conj(born child)
+    else: vector(s effects born)
+
+# ---- drawing
+
+defn vfx-impl-inst-view(v inst):
+  file =: vfx-impl-def(v inst)
+  t =: get(inst "t")
+  stop =: get(inst "stop")
+  cues =: vfx-impl-cues(file)
+  draw =:
+    fn(i cue):
+      ct =: t - vfx-impl-cue-t(cue)
+      kind =: vfx-impl-kind(cue)
+      cond:
+        (get(inst "new") || (ct < 0) || (stop && (vfx-impl-cue-t(cue) > stop))): vector()
+        (kind == "particles"): vector(vfx-impl-particles-cmd(inst i cue ct))
+        (kind == "sprite"): vfx-impl-sprite-cmds(v inst i cue ct)
+        else: vector()
+  vec: mapcat(draw range(count(cues)) cues)
+
+defn vfx-impl-particles-cmd(inst i cue ct):
+  off =: vfx-impl-at(inst cue)
+  ct0 =: vfx-impl-cue-t(cue)
+  cmd =: hash-map("particles" get(cue "particles") "t" ct "seed" str(get(inst "name") "/" get(inst "n") "/" i) "x" (get(inst "x") + off.0) "y" (get(inst "y") + off.1) "rot" get(inst "rot" 0) "scale" get(inst "scale" 1))
+  with =: vfx-impl-with(inst cue)
+  until =: vfx-impl-until(inst i cue)
+  path =: get(inst "path" [])
+  cmd =: if(seq(with) assoc(cmd "with" with) cmd)
+  cmd =: if(contains?(cue "burst") assoc(cmd "burst" clojure::math/round(vfx-impl-num-or(inst i "burst" get(cue "burst") 0 0))) cmd)
+  cmd =: if(contains?(cue "rate") assoc(cmd "rate" vfx-impl-num-or(inst i "rate" get(cue "rate") 0 0)) cmd)
+  cmd =: if(until assoc(cmd "until" until) cmd)
+  cmd =: if(contains?(cue "blend") assoc(cmd "blend" get(cue "blend")) cmd)
+  if seq(path):
+    assoc(cmd "path" vec(mapcat(\(vector((_.0 - ct0) (_.1 + off.0) (_.2 + off.1))) path)))
+    cmd
+
+defn vfx-impl-sprite-cmds(v inst i cue ct):
+  span =: vfx-impl-sprite-span(v inst i cue)
+  stop =: get(inst "stop")
+  fade =: if(stop clamp((1 - ((get(inst "t") - stop) / max(get(inst "fade" 0) 0.000001))) 0 1) 1)
+  clip =: when(string?(get(cue "anim")) get(get(v "animations") get(cue "anim")))
+  if ((ct < span) && (fade > 0)):
+    then:
+      off =: vfx-impl-at(inst cue)
+      num =: fn([field d] vfx-impl-num-or(inst i field get(cue field) ct d))
+      a =: num("alpha" 1) * fade
+      color =: if(contains?(cue "color") vfx-impl-color(inst get(cue "color") ct) "#ffffff")
+      region =: if(map?(clip) anim-frame(clip ct) get(cue "region"))
+      base =: hash-map("sprite" get(cue "sprite") "x" 0 "y" 0 "pivot" [0.5 0.5])
+      base =: if(region assoc(base "region" region) base)
+      base =: if(contains?(cue "w") assoc(base "w" num("w" 0)) base)
+      base =: if(contains?(cue "h") assoc(base "h" num("h" 0)) base)
+      base =: if((contains?(cue "color") || (a < 1)) assoc(base "color" juice-fade(color a)) base)
+      base =: if(contains?(cue "blend") assoc(base "blend" get(cue "blend")) base)
+      base =: if(get(cue "flip-x") assoc(base "flip-x" true) base)
+      base =: if(get(cue "flip-y") assoc(base "flip-y" true) base)
+      g =: hash-map("group" vector(base) "x" (get(inst "x") + off.0) "y" (get(inst "y") + off.1) "rot" (get(inst "rot" 0) + num("rot" 0)) "scale" (get(inst "scale" 1) * num("scale" 1)))
+      =>: vector(g)
+    else: vector()
+
+# The post cues that are on: one per shader (the latest started wins), in
+# the order they started.
+defn vfx-impl-posts(v):
+  on =:
+    for [inst get(v "playing") ic map(vector range(count(vfx-impl-cues(vfx-impl-def(v inst)))) vfx-impl-cues(vfx-impl-def(v inst)))]:
+      i cue =: ic
+      ct =: get(inst "t") - vfx-impl-cue-t(cue)
+      stop =: get(inst "stop")
+      span =: vfx-impl-num-or(inst i "for" get(cue "for") 0 0)
+      when (contains?(cue "post") && not(get(inst "new")) && (ct >= 0) && (ct < span) && (nil?(stop) || (get(inst "t") <= stop))):
+        ps =: get(cue "params" {})
+        params =: into({} map(\(vector(first(_) vfx-impl-num-or(inst i "secs" second(_) ct 0))) ps))
+        =>: hash-map("key" vector(get(inst "n") vfx-impl-cue-t(cue) i) "cmd" hash-map("post" get(cue "post") "params" params))
+  started =: sort-by(\(get(_ "key")) remove(nil? on))
+  latest =: reduce(fn([m p] assoc(m get(get(p "cmd") "post") p)) {} started)
+  =>: mapv(\(get(_ "cmd")) sort-by(\(get(_ "key")) vals(latest)))
+
+# ---- checking
+
+defn vfx-impl-check(file known):
+  params =: particle-params(file)
+  live =: set(map(first filter(\(get(second(_) "live")) params)))
+  ctx =: hash-map("params" params "live" live "known" known "file" file)
+  top =:
+    vector:
+      =>: scene-format-error("the file" file)
+      when (contains?(file "length") && not(number?(get(file "length")) && (get(file "length") >= 0))): str("length should be seconds, 0 or more, got " pr-str(get(file "length")))
+      when (contains?(file "clock") && not(vfx-impl-in?(get(file "clock") ["game" "real"]))): str("clock should be game or real, got " pr-str(get(file "clock")))
+      when (contains?(file "cues") && not(sequential?(get(file "cues")))): "cues should be a list, each cue on its own - line"
+      when (contains?(file "events") && not(sequential?(get(file "events")))): "events should be a list of {t, name}"
+  extra =: mapv(\(str("unknown key " pr-str(_) " (an effect has " apply(str interpose(", " vfx-impl-top-keys)) ")")) remove(\(vfx-impl-in?(_ vfx-impl-top-keys)) sort(keys(file))))
+  cues =: vfx-impl-cues(file)
+  cue-bad =: mapcat(partial(vfx-impl-check-cue ctx) range(count(cues)) cues)
+  evs =: if(sequential?(get(file "events")) get(file "events") [])
+  ev-bad =: mapcat(vfx-impl-check-event range(count(evs)) evs)
+  loops =: vfx-impl-check-loops(file known)
+  vec: remove(nil? concat(top extra particle-impl-check-params(get(file "params")) cue-bad ev-bad loops))
+
+defn vfx-impl-check-event(i ev):
+  where =: str("event " (i + 1))
+  cond:
+    not(map?(ev)): vector(str(where " should be a map with t and name"))
+    not(number?(get(ev "t"))): vector(str(where " needs a t (seconds)"))
+    not(string?(get(ev "name"))): vector(str(where " needs a name"))
+    else: vector()
+
+# A vfx cue may not play its own file, directly or through others.
+defn vfx-impl-check-loops(file known):
+  files =: get(known "vfx")
+  if map?(files):
+    then:
+      hit =: vfx-impl-loop-walk(files hash-set() vfx-impl-kids(file) 0)
+      if hit: vector(str("vfx " pr-str(hit) " plays itself (through nested vfx cues)")) []
+    else: vector()
+
+defn vfx-impl-kids(f):
+  keep: \(when(map?(_) get(_ "vfx"))) vfx-impl-cues(if(map?(f) f {}))
+
+# The first name met twice going down from names, or nil.
+defn vfx-impl-loop-walk(files seen names depth):
+  when (depth < 32):
+    some: \(if(contains?(seen _) _ vfx-impl-loop-walk(files conj(seen _) vfx-impl-kids(get(files _)) (depth + 1)))) names
+
+defn vfx-impl-check-cue(ctx i cue):
+  where =: str("cue " (i + 1))
+  kinds =: if(map?(cue) filter(\(contains?(cue _)) concat(vfx-cue-kinds keys(vfx-impl-later))) [])
+  cond:
+    not(map?(cue)): vector(str(where " should be a map with t and one kind of cue, got " pr-str(cue)))
+    empty?(kinds): vector(str(where " has no kind; give one of " apply(str interpose(", " vfx-cue-kinds))))
+    (count(kinds) > 1): vector(str(where " has several kinds (" apply(str interpose(", " kinds)) "); give each its own cue"))
+    else:
+      kind =: first(kinds)
+      at =: str(where " (" kind ")")
+      t =: get(cue "t" 0)
+      tb =: if((number?(t) && (t >= 0)) [] vector(str("t should be seconds, 0 or more, got " pr-str(t))))
+      own =: concat(["t" kind] get(vfx-impl-cue-keys kind))
+      extra =:
+        if vfx-impl-in?(kind ["particles" "vfx"]):
+          then: vector()
+          else: mapv(\(str("doesn't take " pr-str(_) " (a " kind " cue takes " apply(str interpose(", " own)) ")")) remove(\(vfx-impl-in?(_ own)) sort(keys(cue))))
+      refs =: keep(\(vfx-impl-check-ref(ctx _)) distinct(particle-impl-refs(cue)))
+      body =: if(contains?(vfx-impl-later kind) vector(get(vfx-impl-later kind)) vfx-impl-check-kind(ctx kind cue))
+      mapv: partial(particle-impl-said at) remove(nil? concat(tb extra refs body))
+
+defn vfx-impl-check-ref(ctx p):
+  when-not contains?(get(ctx "params") p):
+    =>: str("uses $" p ", which is not in params")
+
+# A number field: a number, a $param, a [lo hi] range or keys over the cue.
+defn vfx-impl-check-num(what v):
+  cond:
+    particle-impl-num?(v): nil
+    particle-impl-range?(v): nil
+    vfx-impl-keys?(v): first(vfx-impl-check-keys(v))
+    else: str(what " should be a number, a [lo hi] range, a param or keys over the cue's time, got " pr-str(v))
+
+defn vfx-impl-check-keys(ks):
+  keep: vfx-impl-check-key ks
+
+defn vfx-impl-check-key(k):
+  cond:
+    not(number?(get(k "t"))): "each key needs a t (seconds into the cue)"
+    (contains?(k "ease") && not(particle-impl-ease?(get(k "ease")))): str("unknown ease " pr-str(get(k "ease")))
+    else: nil
+
+defn vfx-impl-check-nums(cue fields):
+  keep: \(when(contains?(cue _) vfx-impl-check-num(_ get(cue _)))) fields
+
+defn vfx-impl-check-color(what v):
+  cond:
+    particle-impl-color?(v): nil
+    vfx-impl-keys?(v): first(vfx-impl-check-keys(v))
+    else: str(what " should be a colour, a param or keys over the cue's time, got " pr-str(v))
+
+defn vfx-impl-check-kind(ctx kind cue):
+  arg =: get(cue kind)
+  known =: get(ctx "known")
+  cond:
+    (kind == "particles"): vfx-impl-check-particles(ctx cue)
+    (kind == "sprite"): vfx-impl-check-sprite(known cue)
+    (kind == "vfx"):
+      files =: get(known "vfx")
+      target =: when((string?(arg) && map?(files)) get(files arg))
+      passes =: if(map?(target) vfx-impl-check-params-of(str("vfx/" arg ".yaml") particle-params(target) dissoc(cue "t" "vfx" "at")) [])
+      named =:
+        vector:
+          when-not string?(arg): "vfx should name an effect in vfx/"
+          when (string?(arg) && map?(files) && not(contains?(files arg))): str("vfx " pr-str(arg) " is not in vfx/")
+          =>: vfx-impl-check-at(cue)
+      concat: named passes
+    (kind == "sound"):
+      ok =: string?(arg) || particle-impl-ref?(arg) || (sequential?(arg) && seq(arg) && every?(string? arg))
+      concat: if(ok [] vector("sound should be a sound name or a list of names (one is picked)")) vfx-impl-check-nums(cue ["volume" "pitch" "pan" "range"])
+    (kind == "shake"):
+      if map?(arg):
+        then:
+          ex =: particle-impl-check-extra(arg ["px" "secs"])
+          concat: ex vfx-impl-check-nums(arg ["px" "secs"]) vfx-impl-check-nums(cue ["secs"])
+        else: concat(vector(vfx-impl-check-num("shake (trauma)" arg)) vfx-impl-check-nums(cue ["secs"]))
+    (kind == "flash"): concat(vector(vfx-impl-check-color("flash" arg)) vfx-impl-check-nums(cue ["secs" "alpha"]))
+    (kind == "hitstop"): vector(vfx-impl-check-num("hitstop (seconds)" arg))
+    (kind == "slowmo"):
+      if (sequential?(arg) && (count(arg) == 2)):
+        concat(vector(vfx-impl-check-num("slowmo factor" arg.0)) vector(vfx-impl-check-num("slowmo secs" arg.1)))
+        vector("slowmo should be [factor secs], such as [0.25, 1.5]")
+    (kind == "rumble"):
+      if map?(arg):
+        concat(particle-impl-check-extra(arg ["pad" "strong" "weak" "secs"]) vfx-impl-check-nums(arg ["strong" "weak" "secs"]))
+        vector("rumble should be a map with pad, strong, weak and secs")
+    else:
+      ps =: get(cue "params" {})
+      vector:
+        when-not string?(arg): "post should name a defshader shader"
+        when-not contains?(cue "for"): "post needs for (seconds it runs)"
+        =>: vfx-impl-check-num("for" get(cue "for" 0))
+        when-not map?(ps): "params should map shader params to values"
+        =>: when(map?(ps) first(keep(\(vfx-impl-check-num(first(_) second(_))) ps)))
+
+defn vfx-impl-check-at(cue):
+  at =: get(cue "at")
+  when (contains?(cue "at") && not(sequential?(at) && (count(at) == 2) && every?(number? at))):
+    =>: "at should be [dx dy]"
+
+defn vfx-impl-check-sprite(known cue):
+  img =: get(cue "sprite")
+  images =: get(known "images")
+  anims =: get(known "animations")
+  anim =: get(cue "anim")
+  named =:
+    vector:
+      when-not string?(img): "sprite should name an image (in assets/)"
+      when (string?(img) && some?(images) && not(vfx-impl-in?(img images))): str("image " pr-str(img) " is not in assets/")
+      when (contains?(cue "anim") && contains?(cue "region")): "give anim or region, not both"
+      when (contains?(cue "anim") && not(string?(anim))): "anim should name a frame clip in animations/"
+      when (string?(anim) && map?(anims) && not(contains?(anims anim))): str("anim " pr-str(anim) " is not in animations/")
+      when (string?(anim) && map?(anims) && contains?(anims anim) && tl-clip?(get(anims anim))): str("anim " pr-str(anim) " is a timeline clip; sprites play frame clips")
+      when (not(contains?(cue "anim")) && not(contains?(cue "for"))): "a sprite without an anim needs for (seconds it shows)"
+      =>: vfx-impl-check-at(cue)
+      when contains?(cue "color"): vfx-impl-check-color("color" get(cue "color"))
+  concat: named vfx-impl-check-nums(cue ["for" "w" "h" "scale" "rot" "alpha"])
+
+# Params a cue passes to a file: each must be one it declares.
+defn vfx-impl-check-params-of(what declared passed):
+  keep: \(when-not(contains?(declared _) str("passes " pr-str(_) ", which " what " has no param for (it has " apply(str interpose(", " sort(keys(declared)))) ")"))) sort(keys(passed))
+
+# The param a cue passes ([name value]) when its value reads a live param.
+defn vfx-impl-live-fed(live kv):
+  when some(partial(contains? live) particle-impl-refs(second(kv))):
+    first: kv
+
+defn vfx-impl-check-particles(ctx cue):
+  name =: get(cue "particles")
+  systems =: get(get(ctx "known") "particles")
+  sys =: when((string?(name) && map?(systems)) get(systems name))
+  passed =: into({} remove(\(vfx-impl-in?(first(_) concat(["t" "particles"] get(vfx-impl-cue-keys "particles")))) cue))
+  live-fed =: keep(partial(vfx-impl-live-fed get(ctx "live")) passed)
+  base =:
+    vector:
+      when-not string?(name): "particles should name a system in particles/"
+      when (string?(name) && map?(systems) && not(contains?(systems name))): str("particles " pr-str(name) " is not in particles/")
+      =>: vfx-impl-check-at(cue)
+      when (contains?(cue "blend") && not(vfx-impl-in?(get(cue "blend") ["alpha" "add"]))): "blend should be alpha or add"
+  nums =: vfx-impl-check-nums(cue ["burst" "rate" "for"])
+  more =:
+    if map?(sys):
+      then:
+        declared =: particle-params(sys)
+        unknown =: vfx-impl-check-params-of(str("particles/" name ".yaml") declared passed)
+        plain =: set(particle-check(sys))
+        latched =: remove(plain particle-check-with(sys hash-map("live" live-fed)))
+        latch =: map(\(str("feeds a live param to " name "; " _)) latched)
+        =>: concat(unknown latch)
+      else: vector()
+  concat: base nums more

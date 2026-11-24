@@ -7,8 +7,9 @@ many, where they start, what happens to them, how they look".
 
 This page is the file format, its checks and how a view draws a system with
 `{particles ...}`. Every particle is worked out from its age (closed form, in
-Rust), so nothing about the particles is kept in the state. Effect files
-(`vfx/`) that play systems come next. The [particle](particle.md) module's
+Rust), so nothing about the particles is kept in the state. Most games play
+systems through [effect files](vfx.md) (`vfx/`), which make these commands for
+them; [docs/vfx.md](../vfx.md) shows the whole workflow. The [particle](particle.md) module's
 emitters, kept in the state, are still the way to make particles game code reads
 or moves. The whole plan is in the VFX design (`vfx/design.md` in the project files).
 
@@ -207,6 +208,8 @@ A view draws a system with one command:
 | `rot`, `scale` | turns and scales the emitter (velocities, offsets and sizes too); 0 and 1 |
 | `with` | params, `{name value}`, in place of the file's defaults |
 | `burst` | n more particles at `t` 0, for a system without spawn blocks (flat shorthand) |
+| `rate` | n more particles a second, from `t` 0 |
+| `until` | no particle spawns after this many seconds (an effect stopped with a fade, a cue that streams `for` a while); the ones alive play out |
 | `path` | `[t x y ...]`: where the emitter was when, so particles start along the path it moved on |
 | `blend` | as on any command, for all its outputs |
 

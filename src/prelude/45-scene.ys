@@ -179,7 +179,8 @@ defn scene-tilemaps(file):
 # prefab, animation or tileset files change while the game runs; edit is {"scenes"
 # {name scene-or-nil} "prefabs" {name prefab-or-nil} "animations" {name
 # clip-or-nil} "tilesets" {name tileset-or-nil}} with only the changed files (nil: deleted). This default
-# refreshes the "scenes", "prefabs", "animations" and "tilesets" the state keeps, rebuilds every spawned file, and changes s["entities"] by
+# refreshes the "scenes", "prefabs", "animations" and "tilesets" the state keeps (and the
+# files s["vfx"] keeps, see vfx-edited), rebuilds every spawned file, and changes s["entities"] by
 # id: new entities are spawned, deleted ones removed, and only the fields
 # that changed in the file are written into a live entity (so state the
 # game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
@@ -190,6 +191,7 @@ defn scene-edited(s edit):
   ac =: get(edit "animations" {})
   tc =: get(edit "tilesets" {})
   s1 =: scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc) "animations" ac) "tilesets" tc)
+  s1 =: vfx-edited(s1 edit)
   names =: sort(keys(get(s1 "scene-files" {})))
   r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc ac tc)) vector(s1 []) names)
   if empty?(r.1): r.0 apply(fx r.0 r.1)

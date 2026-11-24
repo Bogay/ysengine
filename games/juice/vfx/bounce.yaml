@@ -1,0 +1,10 @@
+# A wall bounce: sparks along the wall's normal (the play's rot), a small
+# shake, a moment of hitstop and a short buzz on gamepads.
+format: 1
+params:
+  color: '#ffd24a'
+cues:
+- {t: 0, particles: sparks, burst: [10, 16], color: $color}
+- {t: 0, shake: {px: 6, secs: 0.25}}
+- {t: 0, hitstop: 0.05}
+- {t: 0, rumble: {strong: 0.2, weak: 0.5, secs: 0.12}}

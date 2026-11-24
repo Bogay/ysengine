@@ -65,7 +65,7 @@ async function folderFor(url) {
   try {
     const r = await fetch(new URL('scenes.json', url));
     const got = r.ok ? await r.json() : {};
-    for (const kind of ['scenes', 'prefabs', 'animations', 'tilesets', 'particles']) {
+    for (const kind of ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx']) {
       for (const [n, text] of Object.entries(got.yaml?.[kind] ?? {})) files[`${kind}/${n}.yaml`] = text;
     }
     if (typeof got.yaml?.input === 'string') files['input.yaml'] = got.yaml.input;

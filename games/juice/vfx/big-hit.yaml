@@ -1,0 +1,22 @@
+# Space: a big hit. A flash, a long shake and rumble, a ring of embers, a
+# glow that swells and fades, a short punch of the post shader (main.ys
+# defshader punch; Canvas 2D skips it), and an event that drops the banner.
+format: 1
+cues:
+- {t: 0, flash: '#ffffff', secs: 0.3}
+- {t: 0, shake: {px: 16, secs: 0.6}}
+- {t: 0, rumble: {strong: 1, weak: 0.6, secs: 0.5}}
+- {t: 0, particles: ring, burst: 40}
+- t: 0
+  sprite: glow
+  blend: add
+  for: 0.4
+  scale: [{t: 0, v: 1}, {t: 0.4, v: 7, ease: out-quad}]
+  alpha: [{t: 0, v: 0.8}, {t: 0.4, v: 0}]
+- t: 0
+  post: punch
+  for: 0.35
+  params: {amount: [{t: 0, v: 1}, {t: 0.35, v: 0, ease: out-quad}]}
+- {t: 0.12, vfx: bounce, color: '#ffffff'}
+events:
+- {t: 0, name: banner}
