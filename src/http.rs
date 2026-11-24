@@ -1,0 +1,532 @@
+//! `http` effects: plain GET and POST requests with JSON, from game code.
+//!
+//! A game lists the hosts it may talk to in `config()`, `http: ["api.example.com"
+//! "localhost:8787"]`; without that list every request fails. It returns
+//! `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` (or `"post"`
+//! with a `"body"`, any JSON-able data) from `update` or `init`, and an input
+//! **after** the response came back answers it in `input.http`:
+//!
+//! ```json
+//! "http": {"top": {"ok": true, "status": 200, "body": [...]}}
+//! ```
+//!
+//! - `ok` is true for a 2xx status; `body` is the response parsed as JSON,
+//!   or nil with the raw `text` when it isn't JSON.
+//! - A request that never got a response (refused, timed out, a host not in
+//!   the list) answers `{"ok" false "status" 0 "error" "..."}`.
+//!
+//! Requests run on their own threads, so a game keeps ticking while one is
+//! out; the answer comes with the first input after it finished (it also wakes
+//! a turn-based game). Redirects are not followed (a 3xx comes back as it is),
+//! so a request never leaves the allowed hosts.
+//!
+//! Determinism: the answers are part of the input, so `--record` writes them
+//! and `replay`, `shot`, `movie` and `test` play them back without touching the
+//! network. Only an interactive `run` (or a desktop bundle) sends requests
+//! ([`Http::live`]). Online games drop http effects: each machine would get a
+//! different answer at a different tick. Hosted games (src/host.rs) don't send
+//! them either.
+
+use serde_json::{json, Map, Value};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::Duration;
+
+/// At most this many requests out at once; more fail at once.
+pub const MAX_IN_FLIGHT: usize = 8;
+/// A response body larger than this fails.
+pub const MAX_RESPONSE: u64 = 1 << 20;
+/// A request body larger than this (as JSON) fails.
+pub const MAX_REQUEST: usize = 64 << 10;
+/// Seconds a request may take, unless it says otherwise (at most `MAX_TIMEOUT`).
+pub const DEFAULT_TIMEOUT: f64 = 10.0;
+pub const MAX_TIMEOUT: f64 = 60.0;
+
+pub fn is_effect(e: &Value) -> bool {
+    e.get("http").is_some_and(Value::is_string)
+}
+
+/// The id a request is answered under: a string as it is, anything else as
+/// JSON text, "http" when there is none.
+pub fn request_id(e: &Value) -> String {
+    match e.get("id") {
+        None | Some(Value::Null) => "http".into(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// A checked request, ready to send.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub id: String,
+    pub post: bool,
+    pub url: String,
+    /// The JSON body of a POST.
+    pub body: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub timeout: Duration,
+}
+
+/// The answer for a request that never got a response.
+pub fn failed(msg: impl std::fmt::Display) -> Value {
+    json!({"ok": false, "status": 0, "error": format!("http: {msg}")})
+}
+
+/// Does the allow-list let `url` through? Entries are `host` (any port),
+/// `host:port`, or `*.domain` (any subdomain of it, not the domain itself).
+pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let port = url.port_or_known_default();
+    allow.iter().any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        let (name, want_port) = split_port(&entry);
+        let port_ok = want_port.is_none() || want_port == port;
+        let name_ok = match name.strip_prefix("*.") {
+            Some(domain) => !domain.is_empty() && host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
+            None => name.trim_start_matches('[').trim_end_matches(']') == host,
+        };
+        port_ok && name_ok
+    })
+}
+
+/// `host:port` into its parts (an IPv6 entry is `[::1]:8080`).
+fn split_port(entry: &str) -> (&str, Option<u16>) {
+    if let Some(rest) = entry.strip_prefix('[') {
+        return match rest.split_once(']') {
+            Some((h, tail)) => (h, tail.strip_prefix(':').and_then(|p| p.parse().ok())),
+            None => (entry, None),
+        };
+    }
+    match entry.rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') => match p.parse() {
+            Ok(n) => (h, Some(n)),
+            Err(_) => (entry, None),
+        },
+        _ => (entry, None),
+    }
+}
+
+/// Check an `http` effect against the allow-list: the request to send, or
+/// the answer it gets at once.
+pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
+    let id = request_id(e);
+    let method = e.get("http").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let post = match method.as_str() {
+        "get" => false,
+        "post" => true,
+        other => return Err(failed(format!("unknown method {other:?} (use get or post)"))),
+    };
+    let Some(raw) = e.get("url").and_then(Value::as_str) else {
+        return Err(failed("a request needs a \"url\""));
+    };
+    let url = url::Url::parse(raw).map_err(|err| failed(format!("bad url {raw:?}: {err}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(failed(format!("only http and https urls: {raw:?}")));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(failed("no user or password in the url (use a header)"));
+    }
+    if allow.is_empty() {
+        return Err(failed("requests are off: list the hosts the game may use in config(), http: [\"api.example.com\"]"));
+    }
+    if !host_allowed(allow, &url) {
+        let host = url.host_str().unwrap_or("");
+        let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
+        return Err(failed(format!("{at} is not in config() http")));
+    }
+    let body = match (post, e.get("body")) {
+        (false, Some(b)) if !b.is_null() => return Err(failed("a get has no body (use post)")),
+        (true, b) => {
+            let text = b.unwrap_or(&Value::Null).to_string();
+            if text.len() > MAX_REQUEST {
+                return Err(failed(format!("the body is {} KB, more than {} KB", text.len() >> 10, MAX_REQUEST >> 10)));
+            }
+            Some(text)
+        }
+        _ => None,
+    };
+    let mut headers = Vec::new();
+    match e.get("headers") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(m)) => {
+            for (k, v) in m {
+                let Some(v) = v.as_str() else {
+                    return Err(failed(format!("header {k:?} wants a string")));
+                };
+                let lower = k.to_ascii_lowercase();
+                let token = !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+                if !token || v.contains(['\r', '\n']) {
+                    return Err(failed(format!("bad header {k:?}")));
+                }
+                if matches!(lower.as_str(), "host" | "content-length" | "content-type" | "cookie" | "connection" | "transfer-encoding") {
+                    return Err(failed(format!("the engine sets header {k:?} itself")));
+                }
+                headers.push((k.clone(), v.to_string()));
+            }
+        }
+        Some(_) => return Err(failed("headers wants a map of strings")),
+    }
+    let secs = match e.get("timeout") {
+        None | Some(Value::Null) => DEFAULT_TIMEOUT,
+        Some(t) => match t.as_f64() {
+            Some(s) if s > 0.0 && s <= MAX_TIMEOUT => s,
+            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
+        },
+    };
+    Ok(Request { id, post, url: url.to_string(), body, headers, timeout: Duration::from_secs_f64(secs) })
+}
+
+/// The answer for a response: its status, and the body as JSON (or text).
+pub fn answer(status: u16, text: &str) -> Value {
+    let mut a = json!({"ok": (200..300).contains(&status), "status": status});
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) => a["body"] = v,
+        Err(_) => {
+            a["body"] = Value::Null;
+            a["text"] = Value::String(text.to_string());
+        }
+    }
+    a
+}
+
+/// Send one request and wait for its answer (on a request's own thread).
+pub fn send(req: &Request) -> Value {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(req.timeout))
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .build()
+        .into();
+    let result = if req.post {
+        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", "application/json");
+        for (k, v) in &req.headers {
+            r = r.header(k, v);
+        }
+        r.send(req.body.as_deref().unwrap_or("null"))
+    } else {
+        let mut r = agent.get(&req.url).header("accept", "application/json");
+        for (k, v) in &req.headers {
+            r = r.header(k, v);
+        }
+        r.call()
+    };
+    match result {
+        Ok(mut resp) => {
+            let status = resp.status().as_u16();
+            match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_string() {
+                Ok(text) => answer(status, &text),
+                Err(err) => failed(format!("reading the response: {err}")),
+            }
+        }
+        Err(err) => failed(err),
+    }
+}
+
+/// The requests of one game: checked, out, and answered.
+pub struct Http {
+    /// Send requests (an interactive run). Otherwise checked requests are
+    /// dropped, and recorded inputs bring their answers.
+    pub live: bool,
+    /// Checked requests not sent yet.
+    queued: Vec<Request>,
+    /// Answers that need no network (a bad request), for the next input.
+    now: Map<String, Value>,
+    /// Answers that came back, for the next input.
+    ready: Map<String, Value>,
+    out: usize,
+    /// A restart (init again) forgets requests from before it.
+    generation: u64,
+    tx: Sender<(u64, String, Value)>,
+    rx: Receiver<(u64, String, Value)>,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        let (tx, rx) = channel();
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx }
+    }
+}
+
+impl Http {
+    /// Forget every request: a restart.
+    pub fn reset(&mut self) {
+        self.generation += 1;
+        self.queued.clear();
+        self.now.clear();
+        self.ready.clear();
+    }
+
+    /// Before an update: when not live, forget what no input will answer (a
+    /// hosted game, whose inputs never carry http), so nothing piles up. A
+    /// live game's queue waits for the next pump.
+    pub fn settle(&mut self) {
+        if !self.live {
+            self.queued.clear();
+            self.now.clear();
+        }
+    }
+
+    /// Take the `http` effects out of fx: check each, and queue it or note
+    /// its answer. Returns the other effects. Online, they are dropped.
+    pub fn take(&mut self, fx: Vec<Value>, allow: &[String], online: bool) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
+        if reqs.is_empty() {
+            return rest;
+        }
+        if online {
+            eprintln!("[http] requests are off in online games: {} dropped", reqs.len());
+            return rest;
+        }
+        for e in &reqs {
+            match check(e, allow) {
+                Ok(r) => self.queued.push(r),
+                Err(a) => {
+                    eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""));
+                    self.now.insert(request_id(e), a);
+                }
+            }
+        }
+        rest
+    }
+
+    /// Send the queued requests (when live), and collect the answers that
+    /// came back.
+    pub fn pump(&mut self) {
+        for r in std::mem::take(&mut self.queued) {
+            if !self.live {
+                // A replay, shot or test: the recording answers it, if anything.
+                continue;
+            }
+            if self.out >= MAX_IN_FLIGHT {
+                self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
+                continue;
+            }
+            self.out += 1;
+            let (tx, generation) = (self.tx.clone(), self.generation);
+            std::thread::spawn(move || {
+                let a = send(&r);
+                let _ = tx.send((generation, r.id, a));
+            });
+        }
+        while let Ok((generation, id, a)) = self.rx.try_recv() {
+            self.out = self.out.saturating_sub(1);
+            if generation == self.generation {
+                self.ready.insert(id, a);
+            }
+        }
+    }
+
+    /// Is there an answer for the next input (or a request to send)? Pumps.
+    pub fn waiting(&mut self) -> bool {
+        self.pump();
+        !self.now.is_empty() || !self.ready.is_empty()
+    }
+
+    /// Requests sent and not answered yet.
+    #[cfg(test)]
+    pub fn out(&self) -> usize {
+        self.out
+    }
+
+    /// Put the answers into input.http. An input that already has http (a
+    /// replay) keeps its recorded answers.
+    pub fn answer(&mut self, input: &mut Value) {
+        self.pump();
+        if (self.now.is_empty() && self.ready.is_empty()) || !input.is_object() {
+            return;
+        }
+        let mut all = std::mem::take(&mut self.now);
+        all.extend(std::mem::take(&mut self.ready));
+        if input.get("http").is_none() {
+            input["http"] = Value::Object(all);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn allow(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn ok(e: Value, list: &[&str]) -> Request {
+        check(&e, &allow(list)).unwrap_or_else(|a| panic!("{e} refused: {a}"))
+    }
+
+    fn err(e: Value, list: &[&str]) -> String {
+        match check(&e, &allow(list)) {
+            Ok(r) => panic!("{e} allowed: {r:?}"),
+            Err(a) => a["error"].as_str().unwrap().to_string(),
+        }
+    }
+
+    #[test]
+    fn hosts_on_the_list_pass() {
+        let get = |u: &str| json!({"http": "get", "url": u});
+        ok(get("https://api.example.com/top"), &["api.example.com"]);
+        ok(get("https://API.Example.com:8443/top"), &["api.example.com"]);
+        ok(get("http://localhost:8787/x"), &["localhost:8787"]);
+        ok(get("https://eu.scores.dev/x"), &["*.scores.dev"]);
+        ok(get("https://example.com/"), &["example.com:443"]);
+        ok(get("http://[::1]:9000/"), &["[::1]:9000"]);
+        assert!(err(get("http://localhost:8788/x"), &["localhost:8787"]).contains("localhost:8788 is not in config() http"));
+        assert!(err(get("https://scores.dev/x"), &["*.scores.dev"]).contains("not in config"));
+        assert!(err(get("https://evil.com/?api.example.com"), &["api.example.com"]).contains("not in config"));
+        assert!(err(get("https://api.example.com.evil.com/"), &["api.example.com"]).contains("not in config"));
+        assert!(err(get("http://example.com/"), &["example.com:443"]).contains("not in config"));
+        assert!(err(get("https://api.example.com/"), &[]).contains("requests are off"));
+        assert!(err(get("https://evil.com./"), &["*."]).contains("not in config"), "an empty wildcard allows nothing");
+    }
+
+    #[test]
+    fn requests_are_checked() {
+        let a = &["h.dev"];
+        let r = ok(json!({"http": "POST", "id": "send", "url": "https://h.dev/s", "body": {"name": "ann", "score": 3},
+                          "headers": {"Authorization": "Bearer x"}, "timeout": 2}), a);
+        assert_eq!(r.id, "send");
+        assert!(r.post);
+        assert_eq!(r.body.as_deref(), Some(r#"{"name":"ann","score":3}"#));
+        assert_eq!(r.headers, vec![("Authorization".into(), "Bearer x".into())]);
+        assert_eq!(r.timeout, Duration::from_secs(2));
+        assert_eq!(ok(json!({"http": "get", "url": "https://h.dev/"}), a).id, "http");
+        assert!(err(json!({"http": "put", "url": "https://h.dev/"}), a).contains("unknown method"));
+        assert!(err(json!({"http": "get"}), a).contains("needs a \"url\""));
+        assert!(err(json!({"http": "get", "url": "file:///etc/passwd"}), a).contains("only http and https"));
+        assert!(err(json!({"http": "get", "url": "https://u:p@h.dev/"}), a).contains("no user"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "body": 1}), a).contains("has no body"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"Host": "x"}}), a).contains("itself"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"a b": "x"}}), a).contains("bad header"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"x": "a\r\nb: c"}}), a).contains("bad header"));
+        assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
+        let big = "x".repeat(MAX_REQUEST);
+        assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
+    }
+
+    #[test]
+    fn answers_parse_json_or_keep_text() {
+        assert_eq!(answer(200, r#"{"a":1}"#), json!({"ok": true, "status": 200, "body": {"a": 1}}));
+        assert_eq!(answer(404, "nope"), json!({"ok": false, "status": 404, "body": null, "text": "nope"}));
+    }
+
+    /// A one-shot HTTP server on a free port: answers one request with
+    /// `reply`, and hands back what it got.
+    fn serve_once(reply: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            // Read the head, then the body by its length.
+            loop {
+                let n = s.read(&mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let len = text
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                        .unwrap_or(0);
+                    if got.len() >= end + 4 + len {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            s.write_all(reply.as_bytes()).unwrap();
+            String::from_utf8_lossy(&got).to_string()
+        });
+        (port, h)
+    }
+
+    #[test]
+    fn a_live_request_is_answered_in_a_later_input() {
+        let (port, server) = serve_once("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"rank\": 3 }");
+        let mut h = Http { live: true, ..Http::default() };
+        let fx = vec![
+            json!({"http": "post", "id": "send", "url": format!("http://127.0.0.1:{port}/scores"), "body": {"score": 7}}),
+            json!({"http": "get", "id": "bad", "url": "https://elsewhere.dev/"}),
+            json!({"log": "hi"}),
+        ];
+        let rest = h.take(fx, &allow(&[&format!("127.0.0.1:{port}")]), false);
+        assert_eq!(rest, vec![json!({"log": "hi"})]);
+        // The refused one is answered in the very next input.
+        let mut first = json!({});
+        h.answer(&mut first);
+        assert!(first["http"]["bad"]["error"].as_str().unwrap().contains("elsewhere.dev is not in config() http"), "{first}");
+        let got = server.join().unwrap();
+        assert!(got.starts_with("POST /scores HTTP/1.1"), "{got}");
+        assert!(got.to_ascii_lowercase().contains("content-type: application/json"), "{got}");
+        assert!(got.ends_with(r#"{"score":7}"#), "{got}");
+        let start = std::time::Instant::now();
+        while !h.waiting() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut later = json!({});
+        h.answer(&mut later);
+        assert_eq!(later["http"], json!({"send": {"ok": true, "status": 201, "body": {"rank": 3}}}));
+        assert_eq!(h.out(), 0);
+    }
+
+    #[test]
+    fn a_replay_keeps_its_recorded_answers_and_sends_nothing() {
+        let mut h = Http::default(); // not live
+        let rest = h.take(vec![json!({"http": "get", "id": "top", "url": "http://127.0.0.1:9/"})], &allow(&["127.0.0.1"]), false);
+        assert!(rest.is_empty());
+        assert!(!h.waiting(), "nothing sent, nothing waits");
+        assert_eq!(h.out(), 0);
+        let mut recorded = json!({"http": {"top": {"ok": true, "status": 200, "body": [1]}}});
+        h.answer(&mut recorded);
+        assert_eq!(recorded["http"]["top"]["body"], json!([1]));
+    }
+
+    #[test]
+    fn online_and_restarts_drop_requests() {
+        let mut h = Http::default();
+        assert!(h.take(vec![json!({"http": "get", "url": "x"})], &[], true).is_empty());
+        assert!(!h.waiting());
+        h.take(vec![json!({"http": "get", "url": "x"})], &[], false);
+        h.reset();
+        assert!(!h.waiting(), "a restart forgets the answer");
+    }
+
+    #[test]
+    fn a_redirect_comes_back_as_it_is() {
+        // The Location points at a host that is not on the list: following it
+        // would leave the allowed hosts.
+        let (port, server) = serve_once("HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
+        let a = send(&r);
+        server.join().unwrap();
+        assert_eq!(a["status"], 302, "{a}");
+        assert_eq!(a["ok"], false, "{a}");
+    }
+
+    #[test]
+    fn an_unreachable_host_answers_an_error() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let mut h = Http { live: true, ..Http::default() };
+        h.take(vec![json!({"http": "get", "id": "x", "url": format!("http://127.0.0.1:{port}/"), "timeout": 2})], &allow(&["127.0.0.1"]), false);
+        let start = std::time::Instant::now();
+        while !h.waiting() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert_eq!(i["http"]["x"]["status"], 0);
+        assert_eq!(i["http"]["x"]["ok"], false);
+        assert!(i["http"]["x"]["error"].is_string());
+    }
+}

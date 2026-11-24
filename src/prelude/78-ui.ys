@@ -17,9 +17,17 @@
 # and "off" name the regions for those states (see ui-impl-skin).
 # "label-shadow" ([dx dy color], nil for none) puts a drop shadow under
 # every ui-label.
+# Accessibility (docs/accessibility.md): "text-scale" multiplies the size of
+# every text the widgets draw (1.5 is half as big again; size rects with
+# ui-em so the text still fits), "border" (a color, nil for none) outlines
+# buttons, toggles, sliders and menus, and "focus-line" is the width of the
+# focus ring. ui-theme-high-contrast sets all of them.
 ui-theme =::
   font: null
   size: 2
+  text-scale: 1
+  border: null
+  focus-line: 2
   label-shadow: null
   text: '#e8eaf0'
   dim: '#7a8197'
@@ -29,6 +37,24 @@ ui-theme =::
   accent: '#ffd166'
   focus: '#7cc4ff'
   field: '#12141c'
+
+# A high-contrast theme: white text on black, a white border around every
+# widget, a yellow accent and a thick cyan focus ring. Text on every fill is
+# at least 7:1 (WCAG AAA). Merge your font over it:
+#   ui-new({"theme" merge(ui-theme-high-contrast {"font" "outfit" "size" 20})})
+ui-theme-high-contrast =::
+  label-shadow: null
+  text: '#ffffff'
+  dim: '#c8c8c8'
+  bg: '#000000'
+  hover: '#16325c'
+  press: '#2e2e2e'
+  accent: '#ffe600'
+  focus: '#00e5ff'
+  field: '#000000'
+  border: '#ffffff'
+  divider: '#c8c8c8'
+  focus-line: 3
 
 # Actions the widgets read, as in default-actions (30-input.ys). Tab always
 # moves the focus forward and shift-tab back.
@@ -47,6 +73,19 @@ defn ui-new:
     theme =: merge(ui-theme get(opts "theme"))
     binds =: merge(ui-binds get(opts "binds"))
     =>: hash-map("theme" theme "binds" binds "focus" get(opts "focus") "active" nil "order" vector() "mem" hash-map() "t" 0 "draw" vector() "events" vector() "values" hash-map())
+
+# Change the theme of a running ui, for a settings screen: theme is merged
+# over ui-theme as in ui-new, so keys it leaves out go back to the default.
+#   ui-set-theme(s.ui merge(if(s.contrast ui-theme-high-contrast {}) {"text-scale" s.text}))
+defn ui-set-theme(ui theme): assoc(ui "theme" merge(ui-theme theme))
+
+# The theme's text scale (1 when unset).
+defn ui-text-scale(ui): get-in(ui ["theme" "text-scale"]) || 1
+
+# px times the text scale: for the height of rows and widgets that hold
+# text, so bigger text still fits.
+#   ui-button(ui "ok" [20 20 120 ui-em(ui 32)] "OK")
+defn ui-em(ui px): (px * ui-text-scale(ui))
 
 # Start a frame: take this update's input and move the focus.
 defn ui-begin(ui in):
@@ -185,11 +224,17 @@ defn ui-impl-draw(ui & cmds):
 
 defn ui-impl-color(ui k): get(get(ui "theme") k)
 
+# c, or the theme's color of that name when c names one ("dim", "text",
+# "accent", or a key a game added to its theme).
+defn ui-theme-color(ui c):
+  t =: when(string?(c) get(get(ui "theme") c))
+  if string?(t): t c
+
 # Text options from the theme with opts' "font" / "size" over them.
 defn ui-impl-text-opts(ui opts):
   th =: get(ui "theme")
   f =: get(opts "font" get(th "font"))
-  base =: hash-map("size" get(opts "size" get(th "size")))
+  base =: hash-map("size" (get(opts "size" get(th "size")) * (get(th "text-scale") || 1)))
   =>: if(f assoc(base "font" f) base)
 
 defn ui-impl-text(ui text x y opts color align):
@@ -253,8 +298,18 @@ defn ui-impl-text-color(ui w):
   ui-impl-color(ui if(w.off "dim" "text"))
 
 defn ui-impl-focus-ring(ui r w):
-  ring =: ui-impl-outline(vector((r.0 - 3) (r.1 - 3) (r.2 + 6) (r.3 + 6)) ui-impl-color(ui "focus"))
+  lw =: ui-impl-color(ui "focus-line") || 2
+  d =: lw + 1
+  ring =: assoc(ui-impl-outline(vector((r.0 - d) (r.1 - d) (r.2 + (2 * d)) (r.3 + (2 * d))) ui-impl-color(ui "focus")) "line" lw)
   =>: if(w.focused ui-impl-draw(ui ring) ui)
+
+# The theme's "border" around r (dim when the widget is disabled), or
+# nothing when the theme has none. w may be nil.
+defn ui-impl-border(ui r w):
+  c =: ui-impl-color(ui "border")
+  if c:
+    then: ui-impl-draw(ui assoc(ui-impl-outline(r ui-impl-color(ui if(get(w "off") "dim" "border"))) "line" 1))
+    else: ui
 
 # ---- widgets ----
 # Each takes the ui, an id (any string, unique in the frame) and a rect
@@ -272,6 +327,7 @@ defn ui-button:
     ui =: if(clicked ui-impl-emit(ui id "click" true) ui)
     fill =: if(contains?(opts "color") ui-impl-rect(r get(opts "color")) ui-impl-skin(ui "button-sprite" r ui-impl-fill-color(ui w) ui-impl-state(w)))
     ui =: ui-impl-draw(ui fill)
+    ui =: ui-impl-border(ui r w)
     ui =: ui-impl-focus-ring(ui r w)
     ui-impl-draw: ui ui-impl-text-in(ui label r opts ui-impl-text-color(ui w) "center")
 
@@ -291,6 +347,7 @@ defn ui-toggle:
     b =: r.3 - 8
     box =: vector((r.0 + 4) (r.1 + 4) b b)
     ui =: ui-impl-draw(ui ui-impl-rect(box get(opts "color" ui-impl-fill-color(ui w))))
+    ui =: ui-impl-border(ui box w)
     check =: ui-impl-rect(vector((box.0 + 4) (box.1 + 4) (b - 8) (b - 8)) ui-impl-color(ui "accent"))
     ui =: if(v ui-impl-draw(ui check) ui)
     ui =: ui-impl-focus-ring(ui r w)
@@ -337,6 +394,7 @@ defn ui-slider:
       ui-impl-rect(vector(r.0 ty r.2 th) ui-impl-color(ui "press"))
       ui-impl-rect(vector(r.0 ty (kx - r.0) th) ui-impl-color(ui if(w.off "dim" "accent")))
       ui-impl-rect(vector(kx r.1 kw r.3) get(opts "color" ui-impl-color(ui if(w.off "dim" if((w.held || w.over) "text" "bg"))))))
+    ui =: ui-impl-border(ui vector(kx r.1 kw r.3) w)
     ui-impl-focus-ring: ui r w
 
 # Typed text without control characters (tab, enter, escape).
@@ -411,7 +469,8 @@ defn ui-menu:
     chose =: pos?(n) && (w.click || (w.keys && ui-impl-hit?(ui "confirm")))
     ui =: if(chose ui-impl-emit(ui id "choose" sel) ui)
     ui =: ui-impl-focus-ring(ui r w)
-    reduce: partial(ui-impl-menu-row r rh items sel w opts) ui range(n)
+    ui =: reduce(partial(ui-impl-menu-row r rh items sel w opts) ui range(n))
+    ui-impl-border: ui r w
 
 defn ui-impl-menu-row(r rh items sel w opts u i):
   row =: vector(r.0 (r.1 + (i * rh)) r.2 rh)
@@ -422,11 +481,13 @@ defn ui-impl-menu-row(r rh items sel w opts u i):
 
 # Text at x, y (top left, or the anchor of opts "align"). opts: "color",
 # "font", "size", "align", "outline" ([width color]) and "shadow" ([dx dy
-# color], over the theme's "label-shadow"; nil turns it off).
+# color], over the theme's "label-shadow"; nil turns it off). "color" may
+# name a theme color ("dim", "accent", ...), so the label follows the theme
+# (a high-contrast one, say).
 defn ui-label:
   (ui text x y): ui-label(ui text x y {})
   (ui text x y opts):
-    t =: ui-impl-text(ui text x y opts get(opts "color" ui-impl-color(ui "text")) get(opts "align" "left"))
+    t =: ui-impl-text(ui text x y opts ui-theme-color(ui get(opts "color" "text")) get(opts "align" "left"))
     sh =: get(opts "shadow" ui-impl-color(ui "label-shadow"))
     ol =: get(opts "outline")
     t =: if(sh assoc(t "shadow" sh) t)

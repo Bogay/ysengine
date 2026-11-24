@@ -9,7 +9,8 @@ import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { Http, httpList, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
@@ -420,6 +421,7 @@ export class Game {
     this.watches = new Watches(); // fs watch requests (see fs.js)
     this.fsEvents = {};       // watched files that changed, for the next input.fs
     this.lastWatchPoll = 0;
+    this.http = new Http();   // http effects (http.js), answered in a later input
   }
 
   async init() {
@@ -555,19 +557,29 @@ export class Game {
     return out;
   }
 
-  /** The "save" effect: write a slot, or delete it when the data is null. */
+  /** The "save" effect: write a slot, or delete it when the data is null.
+   *  Slots that start with _ are the engine's and the prelude's, written
+   *  with "_save" (src/save.rs apply). */
   save(fx) {
-    const slot = fx.slot ?? 'main';
+    const reserved = '_save' in fx;
+    const key = reserved ? '_save' : 'save';
+    const slot = fx.slot ?? (reserved ? null : 'main');
     if (typeof slot !== 'string' || !SLOT_RE.test(slot)) {
-      this.log(`save: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
+      this.log(`${key}: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
       return;
     }
-    const key = `${SAVE_PREFIX}${this.name}:${slot}`;
+    if (reserved !== slot.startsWith('_')) {
+      this.log(reserved
+        ? `_save: slot ${JSON.stringify(slot)} must start with _ (use save for the game's own slots)`
+        : `save: slot ${JSON.stringify(slot)} starts with _, which is kept for the engine; pick another name`);
+      return;
+    }
+    const at = `${SAVE_PREFIX}${this.name}:${slot}`;
     try {
-      if (fx.save == null) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(fx.save));
+      if (fx[key] == null) localStorage.removeItem(at);
+      else localStorage.setItem(at, JSON.stringify(fx[key]));
     } catch (e) {
-      this.log(`save: ${e.message}`);
+      this.log(`${key}: ${e.message}`);
     }
   }
 
@@ -827,6 +839,7 @@ export class Game {
     this.fsRequests = [];
     this.fsEvents = {};
     this.watches.clear();
+    this.http.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     await this.step('engine-start', [env], 'init');
     this.render();
@@ -916,9 +929,19 @@ export class Game {
       else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
+      // http requests go out now; an input after the answer came brings it.
+      else if (isHttpEffect(fx)) this.httpEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
     }
+  }
+
+  /** Send an http effect (http.js). Online games and hosted games drop
+   *  them, as on the desktop: every machine would get its own answer. */
+  httpEffect(fx) {
+    if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
+    if (this.headless) return;
+    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
   }
 
   effect(fx) {
@@ -937,7 +960,7 @@ export class Game {
     // page, or change its clipboard or cursor.
     if (this.headless) return;
     if ('title' in fx) document.title = fx.title;
-    if ('save' in fx) this.save(fx);
+    if ('save' in fx || '_save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
@@ -947,8 +970,21 @@ export class Game {
       navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
     }
     if ('cursor' in fx) this.setCursor(fx);
+    if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     // Like sounds, no rumbles from the past while catching up.
     if ('rumble' in fx && !this.quiet) this.rumble(fx);
+  }
+
+  /** The `content-scale` effect: a resizable game's zoom, 0.5 to 4. Its
+   *  logical size becomes the room over this, and the canvas is scaled up. */
+  setContentScale(k) {
+    if (typeof k !== 'number' || !(k >= 0.5 && k <= 4)) {
+      this.log(`content-scale wants a number from 0.5 to 4, not ${JSON.stringify(k)}`);
+      return;
+    }
+    if (k === (this.contentScale ?? 1)) return;
+    this.contentScale = k;
+    this.layout();
   }
 
   /** The `cursor` effect: a CSS cursor, or `lock`, which hides the pointer
@@ -1047,7 +1083,8 @@ export class Game {
     const mode = cfg.scale === 'pixel' || cfg.scale === 'pixel-perfect' ? 'integer' : cfg.scale;
     aw = Math.max(1, Math.floor(aw)); ah = Math.max(1, Math.floor(ah));
     if (cfg.resizable) {
-      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : 1;
+      // content-scale zooms a resizable game (not in integer mode, as on the desktop).
+      const k = mode === 'integer' ? Math.max(1, Math.floor(Math.min(aw / cfg.width, ah / cfg.height))) : this.contentScale ?? 1;
       const w = Math.max(1, Math.floor(aw / k)), h = Math.max(1, Math.floor(ah / k));
       if (!this.screen || this.screen.width !== w || this.screen.height !== h) {
         this.screen = { width: w, height: h };
@@ -1244,11 +1281,36 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.kind === 'ysc' ? this.ys.wasmUrl : undefined);
+    if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }
 
+  /** Where user:// paths are (src/files.rs Files::user): the game's user/
+   *  folder through serve.py, like `gay-engine run`; else the page's
+   *  private storage (OPFS), under gay-engine/<game>/user, which stays
+   *  across visits like the save slots; else memory. The editor game has
+   *  none; a hosted game without serve.py keeps them in memory, like its
+   *  saves. */
+  async userFolder(folder) {
+    if (this.edit) return null;
+    if (folder.kind === 'server') return new ServerFolder(new URL('user/', folder.base));
+    if (!this.headless) {
+      try {
+        // Safari before 26 has OPFS without createWritable on the page.
+        if (!globalThis.FileSystemFileHandle?.prototype?.createWritable) throw new Error('no createWritable');
+        let d = await navigator.storage.getDirectory();
+        for (const p of ['gay-engine', this.name, 'user']) d = await d.getDirectoryHandle(p, { create: true });
+        navigator.storage.persist?.().catch(() => {});
+        return new HandleFolder(d);
+      } catch (e) {
+        this.log(`fs: user:// files are kept in memory here (${e.message ?? e})`);
+      }
+    }
+    return new MemoryFolder();
+  }
+
   /** fs effects work in this folder from now on (see fs.js). */
-  useFolder(folder) { this.folder = folder; }
+  useFolder(folder) { this.folder = folder; }  // getFolder gives it a user:// folder
 
   /** The game's files as the page has them, for an in-memory folder. */
   memoryFiles() {
@@ -1335,6 +1397,7 @@ export class Game {
     const places = await this.hostBefore(input);
     this.answerPicks(input);
     await this.answerFs(input);
+    this.http.answer(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -1760,7 +1823,7 @@ export class Game {
       const now = performance.now();
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length;
+      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();

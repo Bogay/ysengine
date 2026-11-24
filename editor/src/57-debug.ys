@@ -222,7 +222,7 @@ defn ed-dbg-panel(ui st r):
       ed-dbg-on?(st): str("Running - " nb " breakpoint" if((nb == 1) "" "s") ". It pauses after the tick that reaches one." ed-dbg-bps-note(st))
       else: "Click a line number to put a breakpoint there; the game, playing, pauses on it."
   wrapped =: text-wrap(note r.2 {"font" "outfit" "size" 13})
-  ui =: ui-label(ui wrapped r.0 y {"color" if(paused "#ffd33d" "#7a8197") "size" 13})
+  ui =: ui-label(ui wrapped r.0 y {"color" if(paused "#ffd33d" "dim") "size" 13})
   # Room for the note (two lines, or more with the breakpoints' note).
   y =: y + max(40 (6 + (17 * count(clojure::string/split-lines(wrapped)))))
   ui =: ui-button(ui "dbg-clear" vector(r.0 y 110 26) "Clear all" {"size" 13 "disabled" zero?(nb)})
@@ -232,14 +232,14 @@ defn ed-dbg-panel(ui st r):
     then:
       stack =: get(stop "stack" [])
       sh =: min(150 (30 + (24 * count(stack))))
-      ui =: ui-label(ui "Call stack" r.0 y {"color" "#7a8197" "size" 12})
+      ui =: ui-label(ui "Call stack" r.0 y {"color" "dim" "size" 12})
       items =: vec(map-indexed(\(hash-map("id" _1 "label" ed-clip(str(get(_2 "name") "  " get(_2 "file") ":" get(_2 "line")) 48))) stack))
       ui =: ui-list(ui "dbg-stack" vector(r.0 (y + 18) r.2 sh) items [])
       y =: (y + 26) + sh
       locals =: get(stop "locals" [])
       vh =: if(get(st "dbg-value") 130 0)
       lh =: max(60 (((r.1 + r.3) - (y + 18)) - vh))
-      ui =: ui-label(ui "Locals (click for the whole value)" r.0 y {"color" "#7a8197" "size" 12})
+      ui =: ui-label(ui "Locals (click for the whole value)" r.0 y {"color" "dim" "size" 12})
       items =: mapv(\(hash-map("id" get(_ "name") "label" ed-clip(str(get(_ "name") " = " get(_ "value")) 60))) locals)
       ui =: ui-list(ui "dbg-locals" vector(r.0 (y + 18) r.2 lh) items [])
       ed-dbg-value: ui st vector(r.0 ((y + 22) + lh) r.2 (vh - 4))
@@ -270,8 +270,8 @@ defn ed-prof-panel(ui st r):
       on: "counting while the game plays (ms since Start)"
       empty?(rows): "Start, then play the game."
       else: "stopped (ms while it counted)"
-  ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "#7a8197" "size" 12})
-  ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "#7a8197"})
+  ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "dim" "size" 12})
+  ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "dim"})
   items =: mapv(ed-prof-item take(200 rows))
   =>: ui-list(ui "prof-rows" vector(r.0 (r.1 + 106) r.2 max(40 (r.3 - 106))) items [] {"font" "mono" "size" 12})
 

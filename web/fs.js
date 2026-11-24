@@ -10,6 +10,10 @@
 //   memory, with downloads for what was written. Static hosts and the
 //   artifact use this.
 //
+// Paths that start with user:// are in the player's own folder for the game
+// instead (folder.user, set by web/engine.js): the page's private storage
+// (OPFS), the game's user/ folder through serve.py, or memory.
+//
 // YAML and JSON are written by the engine's Rust writer (src/yaml_out.rs)
 // when web/render is built, else by its copy in yaml-out.js: the same bytes
 // on the desktop and in the browser either way.
@@ -29,6 +33,19 @@ export function parsePath(p) {
     throw new Error(`${JSON.stringify(p)}: no empty, . or .. parts in a path`);
   }
   return parts;
+}
+
+/** The prefix of paths in the player's own folder (src/files.rs USER). */
+export const USER = 'user://';
+
+/** [the folder a path is in, the path inside it]: user:// paths are in
+ *  folder.user. */
+export function route(folder, p) {
+  if (typeof p === 'string' && p.startsWith(USER)) {
+    if (!folder.user) throw new Error(`${JSON.stringify(p)}: there is no user:// folder here`);
+    return [folder.user, p.slice(USER.length)];
+  }
+  return [folder, p];
 }
 
 /** The comment lines a yaml write starts with (files.rs yaml_header). */
@@ -80,7 +97,7 @@ export class Folder {
           if (!watches) throw new Error('watch: files here are not watched');
           out[id] = await watches.watch(this, id, r);
         } else {
-          out[id] = await this.run(r);
+          out[id] = await this.runRouted(r);
           wrote.push(...writtenPaths(r));
         }
       } catch (e) {
@@ -89,6 +106,31 @@ export class Folder {
     }
     if (wrote.length && watches) await watches.restamp(this, wrote);
     return out;
+  }
+
+  /** Run a request in the folder its path is in (see route), with the
+   *  answers' messages naming the path as the game wrote it. */
+  async runRouted(r) {
+    if (r.fs === 'code') return this.run(r);
+    const [f, path] = route(this, r.path ?? '');
+    if (f === this) {
+      if (typeof r.to === 'string' && r.to.startsWith(USER)) throw new Error('rename: both paths must be under user://, or neither');
+      return this.run(r);
+    }
+    let to = r.to;
+    if (r.fs === 'rename') {
+      if (typeof to !== 'string' || !to.startsWith(USER)) throw new Error('rename: both paths must be under user://, or neither');
+      to = to.slice(USER.length);
+    }
+    try {
+      return await f.run({ ...r, path, to });
+    } catch (e) {
+      // A user folder nothing was written to yet is empty.
+      if (r.fs === 'list' && !parsePath(path).length && !await f.exists([]).catch(() => false)) return { entries: [] };
+      // "read a.json: not found" -> "read user://a.json: not found"
+      const shown = parsePath(path).join('/') || '.';
+      throw new Error((e.message ?? String(e)).replace(` ${shown}:`, ` ${USER}${parsePath(path).join('/')}:`));
+    }
   }
 
   async run(r) {
@@ -209,7 +251,7 @@ export class Watches {
   async watch(folder, id, r) {
     const paths = Array.isArray(r.paths) ? r.paths : r.paths == null ? (typeof r.path === 'string' ? [r.path] : []) : null;
     if (!paths || paths.some((p) => typeof p !== 'string')) throw new Error('watch: paths must be a list of strings');
-    paths.forEach(parsePath);
+    paths.forEach((p) => parsePath(route(folder, p)[1]));
     this.byId.delete(id);
     if (paths.length) this.byId.set(id, { paths, stamp: await stampOf(folder, paths) });
     return { ok: true };
@@ -241,21 +283,25 @@ export class Watches {
   }
 }
 
-/** path -> text for the files under these paths. */
-async function stampOf(folder, paths) {
+/** path -> text for the files under these paths (user:// paths keep
+ *  their prefix). */
+async function stampOf(top, paths) {
   const out = new Map();
   for (const p of paths) {
-    const parts = parsePath(p);
+    let folder, inner;
+    try { [folder, inner] = route(top, p); } catch { continue; }
+    const pre = folder === top ? '' : USER;
+    const parts = parsePath(inner);
     let entries = null;
     try { entries = await folder.list(parts); } catch { /* a file, or missing */ }
     if (entries) {
       for (const e of entries) {
         if (e.dir) continue;
-        const key = [...parts, e.name].join('/');
+        const key = pre + [...parts, e.name].join('/');
         try { out.set(key, await folder.read([...parts, e.name])); } catch { /* gone meanwhile */ }
       }
     } else {
-      try { out.set(parts.join('/'), await folder.read(parts)); } catch { /* missing */ }
+      try { out.set(pre + parts.join('/'), await folder.read(parts)); } catch { /* missing */ }
     }
   }
   return out;

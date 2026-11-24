@@ -78,8 +78,9 @@ in a frame are not on screen and can't be focused.
   `"choose"` with the index. The menu keeps its highlight in the ui, so you don't
   have to. `opts`: `"selected"` (the first highlight, 0) and `"align"`
   (`"left"` or `"center"`).
-- **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"`,
-  `"font"`, `"size"`, `"align"` (then `x` is the anchor, as in the text command),
+- **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"` (a
+  color, or the name of a theme color such as `"dim"` or `"accent"`, so it follows
+  the theme), `"font"`, `"size"`, `"align"` (then `x` is the anchor, as in the text command),
   `"outline"` (`[width color]`) and `"shadow"` (`[dx dy color]`, over the theme's
   `label-shadow`; `nil` turns it off), as in the text command.
 - **ui-draw** adds your own draw commands between widgets, for panels or icons.
@@ -135,6 +136,21 @@ labels drawn over a busy game. Pass changes to
 `ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff" "label-shadow" [2 2 "#000000a0"]}})`.
 Labels are centered with `text-width` / `text-height` from the [text](text.md)
 module, so TTF fonts line up too.
+
+For accessibility (see [docs/accessibility.md](../accessibility.md)):
+
+- `text-scale` (1) multiplies the size of every text the widgets and labels draw.
+  `ui-em(ui px)` is `px` times it, for rects that hold text, and `ui-text-scale(ui)`
+  reads it.
+- `border` (nil) is a color drawn around buttons, toggles, slider knobs and menus
+  (`dim` while disabled); `focus-line` (2) is the focus ring's width.
+- `ui-theme-high-contrast` sets them all: white on black, white borders, a yellow
+  accent and a 3 px cyan focus ring, every text at 7:1 or more. Merge your font over it:
+  `ui-new({"theme" merge(ui-theme-high-contrast {"font" "outfit" "size" 20})})`.
+- `ui-set-theme(ui theme)` changes the theme of a running ui (merged over `ui-theme`,
+  as in `ui-new`), for a settings screen. It shows from the next frame.
+- `ui-theme-color(ui c)` is the theme's color named `c` (`"dim"`, `"bg"`, or a key the
+  game added), or `c` itself: for your own draw commands next to the widgets.
 
 Panels and buttons can be drawn from art instead of flat colors: set
 `"panel-sprite"` (a panel's body, see [ui layout](ui-layout.md)) and

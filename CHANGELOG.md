@@ -16,6 +16,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   files. The flat settings `particle-emitter` takes work as shorthand (`particle-stages`).
   `particle-check` lists problems, including a live param read in `spawn` or `init`. Nothing
   draws them yet; the renderer comes next. See docs/prelude/particle-file.md.
+
+- **Accessibility basics** ([docs/accessibility.md](docs/accessibility.md)): the ui theme's
+  `text-scale` makes every widget's and label's text bigger, with `ui-em` to size rects
+  to match and `ui-set-theme` to change it from a settings screen. `ui-theme-high-contrast`
+  is a white-on-black theme with borders around widgets and a thick focus ring (new theme
+  keys `border` and `focus-line`), and a label's `"color"` may name a theme color
+  (`"dim"`) so it follows. The `content-scale` effect zooms a resizable game. The editor's
+  toolbar has an **Aa** menu for zoom and high contrast, kept per user (the editor's save
+  slots now live in the user's data folder). `games/widgets` has an Accessibility page.
+
+- **HTTP requests:** the `http` effect sends a GET, or a POST with a JSON body, to a host
+  the game lists in `config()` (`http: [scores.example.com, "localhost:8787"]`; requests
+  are off without the list). The answer comes in a later input as `input.http`, keyed by
+  the request's id (`{"ok" true "status" 200 "body" data}`), so the game keeps running
+  while a request is out. Answers are recorded, so `replay`, `shot` and `test` play them
+  back without the network. Desktop (rustls) and browser (`fetch`; the server must allow
+  the page with CORS). Off in online games and hosted games. Prelude: `http-get`,
+  `http-post`, `http-ok?`, `http-body`, `http-error`. New `games/leaderboard`, with a mock
+  server in `scripts/mock-leaderboard.py`.
+
 - **Rich text:** the new `rich` prelude module draws BBCode-style markup,
   `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
   `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width
@@ -26,10 +46,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Bold and italic text:** the `text` command takes `bold: true` and `italic: true`, faked
   from the one font (a second copy a little to the right, and a slant), in TTF fonts and the
   bitmap font, on desktop and in the browser. Widths don't change.
+
 - **Open relay warning:** `gay-engine serve` still listens on every interface by
   default, for LAN play, but now warns when it has no `--token` or `--jwt-key`, since
   anyone who can reach the port can join. The warning names `--token` and
   `--host 127.0.0.1` (this machine only). No warning on a loopback host.
+
 - **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
   and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
   browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the

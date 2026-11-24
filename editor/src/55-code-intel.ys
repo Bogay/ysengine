@@ -189,7 +189,7 @@ defn ed-ci-problem-list(ui st b y h):
       zero?(n): "Problems - none"
       (mine == n): str("Problems - " n)
       else: str("Problems - " mine " here, " (n - mine) " in other files")
-  ui =: ui-label(ui title b.0 y {"color" if(zero?(n) "#7a8197" "#f5c26b") "size" 13})
+  ui =: ui-label(ui title b.0 y {"color" if(zero?(n) "dim" "#f5c26b") "size" 13})
   if (pos?(n) && not(ed-ci-prelude?(st))):
     then: ui-list(ui "code-problems" vector(b.0 (y + 20) b.2 (h - 20)) ed-ci-problem-labels(st) [] {"row" 22})
     else: ui

@@ -61,6 +61,9 @@ pub struct Config {
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
     /// mipmaps) unless a command says `filter: nearest`.
     pub linear: bool,
+    /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
+    /// Empty: requests are off.
+    pub http: Vec<String>,
 }
 
 impl Config {
@@ -88,6 +91,7 @@ impl Config {
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
+            http: http_list(v.get("http")),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -129,6 +133,29 @@ fn apply_memory_limit(v: &Value) {
         },
     };
     set_memory_limit(mb);
+}
+
+/// config `http`: a list of hosts (`api.example.com`, `localhost:8787`,
+/// `*.example.com`), or one host.
+fn http_list(v: Option<&Value>) -> Vec<String> {
+    match v {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|h| match h.as_str() {
+                Some(s) if !s.trim().is_empty() && !s.contains('/') => Some(s.trim().to_string()),
+                _ => {
+                    eprintln!("config: http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}");
+                    None
+                }
+            })
+            .collect(),
+        Some(other) => {
+            eprintln!("config: http wants a list of hosts, not {other}");
+            Vec::new()
+        }
+    }
 }
 
 /// The names in config `wake`, saying once which ones are unknown.
@@ -288,7 +315,8 @@ pub struct Game {
     /// init's `game` effects (hosted games, src/host.rs), for the engine to
     /// carry out before the next update.
     pub init_games: Vec<Value>,
-    /// init's `volume` effects, put before the first update's effects.
+    /// init's `volume` and `content-scale` effects, put before the first
+    /// update's effects.
     init_volume: Vec<Value>,
     /// How many times init has run: a restart stops the game's sound voices.
     pub starts: u64,
@@ -310,6 +338,9 @@ pub struct Game {
     /// An answered `fs` request changed a file under assets/ (the editor
     /// sliced a sheet): the renderer should forget what it loaded.
     pub assets_written: bool,
+    /// The game's `http` requests (src/http.rs): sent only when `http.live`
+    /// (an interactive run), answered in a later input as input.http.
+    pub http: crate::http::Http,
     /// `gay-engine edit <dir>`: `{"dir": "<dir>"}`, passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
@@ -354,6 +385,7 @@ impl Game {
     /// effects work in `root` (writable), and init sees env.edit.
     pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
         let mut game = Game::new(dir, seed, saves, Value::Null)?;
+        // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.edit = json!({ "dir": root.to_string_lossy() });
         game.cache_code = Some("editor".into());
@@ -414,8 +446,9 @@ impl Game {
             starts: 0,
             locale_choice: None,
             lang_set: false,
-            files: crate::files::Files::new(dir, crate::files::Access::Read),
+            files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
             fs_requests: Vec::new(),
+            http: crate::http::Http::default(),
             fs_events: Map::new(),
             assets_written: false,
             edit: Value::Null,
@@ -657,19 +690,22 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.fs_events.clear();
         self.files.clear_watches();
+        self.http.reset();
         match self.run_step(&src, "init") {
-            // Only save, physics, fs, game, locale and volume effects are honoured
-            // from init (the web build applies all of them; saves and
-            // physics must match so both keep the same slots and the same
-            // world). fs requests are answered in the first update's input,
-            // and volume comes out with the first update's effects (a game
-            // sets the player's saved levels in init).
+            // Only save, physics, fs, game, locale, volume and content-scale
+            // effects are honoured from init (the web build applies all of
+            // them; saves and physics must match so both keep the same slots
+            // and the same world). fs requests are answered in the first
+            // update's input, and volume and content-scale come out with the
+            // first update's effects (a game sets the player's saved levels
+            // and zoom in init).
             Ok(fx) => {
                 let fx = self.take_fs(fx);
+                let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e)).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }
             Err(e) => self.error = Some(e.0),
@@ -765,6 +801,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         // online, they go unanswered: see answer_fs).
         self.picks.clear();
         self.fs_requests.clear();
+        self.http.settle();
         let res = self.run_call(name, &args, "update");
         self.finish_update(res, keep, dt)
     }
@@ -795,6 +832,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         };
         self.picks.clear();
         self.fs_requests.clear();
+        self.http.settle();
         let started = Instant::now();
         let r = self
             .ys
@@ -813,6 +851,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
                 let fx = self.take_fs(fx);
+                let fx = self.take_http(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
@@ -848,6 +887,24 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         self.fs_requests = reqs;
         rest
+    }
+
+    /// Take the `http` effects among fx (src/http.rs); returns the rest.
+    fn take_http(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let online = !self.net.is_null();
+        self.http.take(fx, &self.config.http, online)
+    }
+
+    /// Is an `http` answer waiting for the next input? (Sends queued
+    /// requests first.)
+    pub fn http_waiting(&mut self) -> bool {
+        self.http.waiting()
+    }
+
+    /// Put the `http` answers that came back into input.http (a replayed
+    /// input keeps its recorded ones).
+    pub fn answer_http(&mut self, input: &mut Value) {
+        self.http.answer(input);
     }
 
     /// Are `fs` requests waiting for the next input?
@@ -894,7 +951,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Save effects are handled here, so restarts see the new slots. Returns
     /// the other effects.
     fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some());
+        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some() || e.get("_save").is_some());
         for e in &saves {
             if let Err(err) = self.saves.apply(e) {
                 eprintln!("{err:#}");
@@ -1408,6 +1465,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.error = None;
         self.picks.clear();
         self.fs_requests.clear();
+        self.http.settle();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }

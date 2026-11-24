@@ -46,13 +46,22 @@ impl Saves {
     /// Apply one `save` effect: update the slot in memory, then on disk.
     /// A null value deletes the slot.
     pub fn apply(&mut self, effect: &Value) -> Result<()> {
+        // Slots that start with `_` are the engine's and the prelude's (the
+        // player's rebinds are `_input`): they are written with `_save`, and
+        // a game's `save` can't reach them by mistake.
+        let (key, reserved) = if effect.get("_save").is_some() { ("_save", true) } else { ("save", false) };
         let slot = match effect.get("slot") {
-            None | Some(Value::Null) => DEFAULT_SLOT,
+            None | Some(Value::Null) if !reserved => DEFAULT_SLOT,
             Some(Value::String(s)) => s.as_str(),
-            Some(other) => anyhow::bail!("save: slot must be a string, got {other}"),
+            other => anyhow::bail!("{key}: slot must be a string, got {}", other.unwrap_or(&Value::Null)),
         };
-        anyhow::ensure!(valid_slot(slot), "save: bad slot name {slot:?} (use letters, digits, - and _)");
-        let data = effect.get("save").cloned().unwrap_or(Value::Null);
+        anyhow::ensure!(valid_slot(slot), "{key}: bad slot name {slot:?} (use letters, digits, - and _)");
+        if reserved {
+            anyhow::ensure!(slot.starts_with('_'), "_save: slot {slot:?} must start with _ (use save for the game's own slots)");
+        } else {
+            anyhow::ensure!(!slot.starts_with('_'), "save: slot {slot:?} starts with _, which is kept for the engine; pick another name");
+        }
+        let data = effect.get(key).cloned().unwrap_or(Value::Null);
         let path = self.dir.as_ref().map(|d| d.join(format!("{slot}.json")));
         if data.is_null() {
             self.slots.remove(slot);
@@ -188,6 +197,21 @@ fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Slots that start with _ are the engine's: only `_save` writes them,
+    /// and `_save` writes nothing else.
+    #[test]
+    fn underscore_slots_are_reserved() {
+        let mut s = Saves::memory(Map::new());
+        assert!(s.apply(&json!({"save": 1, "slot": "_input"})).unwrap_err().to_string().contains("kept for the engine"));
+        assert!(s.apply(&json!({"_save": 1, "slot": "input"})).unwrap_err().to_string().contains("must start with _"));
+        assert!(s.apply(&json!({"_save": 1})).is_err(), "no default slot");
+        s.apply(&json!({"_save": {"actions": {}}, "slot": "_input"})).unwrap();
+        s.apply(&json!({"save": 2})).unwrap();
+        assert_eq!(Value::Object(s.slots.clone()), json!({"_input": {"actions": {}}, "main": 2}));
+        s.apply(&json!({"_save": null, "slot": "_input"})).unwrap();
+        assert_eq!(Value::Object(s.slots.clone()), json!({"main": 2}));
+    }
 
     #[test]
     fn user_dir_follows_the_os_data_folder() {
