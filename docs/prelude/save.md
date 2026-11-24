@@ -52,14 +52,16 @@ are kept for the engine and the prelude** (the player's rebinds are `_input`,
 see [input](input.md#the-input-actions-file)): a game's `save` to one of them
 is refused with a message in the log, so a game's slot never collides with
 one of theirs. The prelude writes them with the `_save` effect, the same as
-`save` but only for `_` slots; games read them in `env.saves` like any other. `run --record` stores the
-slots the game started with in the recording, so replays stay deterministic.
+`save` but only for `_` slots; games read them in `env.saves` like any other.
+`run --record` stores the slots the game started with in the recording, so
+replays stay deterministic.
 `init` may return save effects too (for example to migrate an old save).
 
 A save slot that isn't valid JSON is skipped with a warning, so the game
 starts as if it had no save. Under `run` the file is moved to
 `<slot>.json.bad` first, so the next save doesn't overwrite it. A bad data
 file is an error, like a bad `main.ys`.
+
 For files rather than one value per slot (levels the player built, many
 records, YAML), use the [fs](fs.md#the-players-folder-user) effect's
 `user://` folder, which lives beside the saves.
