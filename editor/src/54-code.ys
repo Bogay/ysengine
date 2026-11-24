@@ -121,7 +121,7 @@ defn ed-code-panel(ui s r):
       1: ed-dbg-panel(ui st b)
       2: ed-prof-panel(ui st b)
       else: ed-code-files-panel(ui st b)
-  =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "#7a8197"}) ed-code-area(ui st lay.code))
+  =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "dim"}) ed-code-area(ui st lay.code))
 
 # The Files tab: the files, Save, the problems and the game's error.
 defn ed-code-files-panel(ui st b):
@@ -132,7 +132,7 @@ defn ed-code-files-panel(ui st b):
   dirty =: ed-code-dirty?(st)
   ui =: ui-button(ui "code-save" [b.0 y 120 28] if(dirty "Save code*" "Save code") {"disabled" not(dirty)})
   note =: get(st "msg") || if(get(st "file") str("editing " get(st "file")) "loading the files...")
-  ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "#7a8197" "size" 13})
+  ui =: ui-label(ui text-wrap(note b.2 {"font" "outfit" "size" 13}) b.0 (y + 38) {"color" "dim" "size" 13})
   err =: get(st "err")
   ph =: if(err 150 max(120 min(260 ((b.1 + b.3) - (y + 84)))))
   ui =: ed-ci-problem-list(ui st b (y + 84) ph)
@@ -169,7 +169,7 @@ defn ed-code-area(ui st r):
       ui =: ed-dbg-markers(ui st ar)
       ui =: ed-ci-strip(ui st vector(ar.0 (ar.1 + ar.3) ar.2 ED-CI-STRIP) ed-ci-cursor(ui st))
       ed-ci-popup: ui st ar
-    else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "#7a8197"})
+    else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "dim"})
 
 # ---- find (ctrl+f) and going to a line
 
@@ -241,7 +241,7 @@ defn ed-code-find-bar(ui st r):
   x =: r.0 + fw + 14
   ui =: ui-button(ui "code-find-prev" vector(x y 54 28) "Prev" {"disabled" zero?(n)})
   ui =: ui-button(ui "code-find-next" vector((x + 60) y 54 28) "Next" {"disabled" zero?(n)})
-  ui =: ui-label(ui note (x + 124) (y + 6) {"color" if((zero?(n) && not(blank?(q))) "#ff8a8a" "#7a8197") "size" 13})
+  ui =: ui-label(ui note (x + 124) (y + 6) {"color" if((zero?(n) && not(blank?(q))) "#ff8a8a" "dim") "size" 13})
   =>: ui-button(ui "code-find-x" vector(((r.0 + r.2) - 34) y 28 28) "×" {"size" 14})
 
 # Put a pending goto into the text area's memory: select it and scroll to

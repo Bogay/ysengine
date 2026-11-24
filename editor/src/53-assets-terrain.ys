@@ -294,7 +294,7 @@ defn ed-tset-panel(ui s tr b):
   size =: get(tr "size")
   x =: b.0
   head =: str("assets/" get(tr "file") if(size str("   " size.0 " x " size.1 " px") "   reading..."))
-  ui =: ui-label(ui head x (b.1 + 4) {"color" "#e8ebf5"})
+  ui =: ui-label(ui head x (b.1 + 4) {"color" "text"})
   y0 =: b.1 + 30
   row =: \(y0 + (_ * ROWH))
   ui =: ed-tset-tileset-row(ui s tr b row(0))
@@ -333,7 +333,7 @@ defn ed-tset-body(ui s tr ts b y bottom):
   ui =: ui-vector(ed-slice-label(ui "Tile" x y) "tr-tile" ed-slice-row(b y) ed-tset-wh(ts) merge(ints {"labels" ["w" "h"]}))
   names =: vec(sort(keys(get(ts "terrains" hash-map()))))
   ly =: y + ROWH + 6
-  ui =: ui-label(ui str("Terrains (" count(names) ")") x ly {"color" "#e8ebf5"})
+  ui =: ui-label(ui str("Terrains (" count(names) ")") x ly {"color" "text"})
   lr =: vector(x (ly + 24) b.2 104)
   tn =: get(tr "terrain")
   ui =:

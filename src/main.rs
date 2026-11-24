@@ -35,6 +35,7 @@ mod game;
 mod gamepad;
 mod gpu;
 mod host;
+mod http;
 mod input;
 mod mesh;
 mod movie;
@@ -86,6 +87,15 @@ fn input_screen(input: &Value) -> Option<(u32, u32)> {
 }
 
 //----------------------------------------------------------------- effects
+
+/// The `content-scale` effect's zoom: a number from 0.5 to 4 (1 is the
+/// display's own size).
+pub fn content_scale(v: &Value) -> Result<f64, String> {
+    match v.as_f64() {
+        Some(k) if (0.5..=4.0).contains(&k) => Ok(k),
+        _ => Err(format!("content-scale wants a number from 0.5 to 4, not {v}")),
+    }
+}
 
 /// Perform effects returned by update. Returns false if the game asked to
 /// quit. Without a clipboard (shot, replays) `copy` does nothing; without a
@@ -146,9 +156,14 @@ fn apply_effects(
                 }
                 Err(m) => eprintln!("{m}"),
             }
-        } else if e.get("save").is_some() || e.get("lobby").is_some() || e.get("ask-close").is_some() || host::Hosts::is_effect(e) {
-            // Game::update handles saves, App::tick_once the lobby and
-            // ask-close, and host_after the hosted games.
+        } else if e.get("save").is_some()
+            || e.get("lobby").is_some()
+            || e.get("ask-close").is_some()
+            || e.get("content-scale").is_some()
+            || host::Hosts::is_effect(e)
+        {
+            // Game::update handles saves, App::finish_tick the lobby,
+            // ask-close and content-scale, and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -505,6 +520,9 @@ struct App {
     ask_close: bool,
     /// The window was asked to close: the next update gets input.close.
     close_asked: bool,
+    /// A resizable game's zoom (the `content-scale` effect): its logical
+    /// size is the window over the display's scale factor times this.
+    content_scale: f64,
     /// The games this game hosts (`game` effects, `viewport` commands).
     hosts: host::Hosts,
     /// Draw problems already printed: each is printed once, not every frame.
@@ -554,7 +572,7 @@ impl App {
         let cfg = &self.game.config;
         let screen = cfg.resizable.then(|| {
             let size = (w.surface_config.width, w.surface_config.height);
-            gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor())
+            gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor() * self.content_scale)
         });
         if screen != self.input.screen {
             self.input.screen = screen;
@@ -567,6 +585,7 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        self.game.answer_http(&mut input);
         if std::mem::take(&mut self.game.assets_written)
             && let Some(w) = self.win.as_mut() {
             w.gpu.reload_assets();
@@ -589,6 +608,16 @@ impl App {
     }
 
     fn finish_tick(&mut self, fx: Vec<Value>) {
+        if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
+            match content_scale(c) {
+                Ok(k) if k != self.content_scale => {
+                    self.content_scale = k;
+                    self.update_screen();
+                }
+                Ok(_) => {}
+                Err(m) => eprintln!("{m}"),
+            }
+        }
         let window = self.win.as_ref().map(|w| w.window.as_ref());
         // A game catching up after rejoining plays no one-shot sounds (or
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
@@ -618,8 +647,9 @@ impl App {
         }
     }
 
-    fn can_fast_tick(&self) -> bool {
-        self.record.is_none()
+    fn can_fast_tick(&mut self) -> bool {
+        !self.game.http_waiting()
+            && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
             && !self.hosts.used
@@ -856,7 +886,10 @@ impl App {
             // Turn-based: one update per input event, and one to answer picks
             // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            let asked = !self.game.picks.is_empty() || self.game.has_fs_requests() || (self.hosts.used && self.hosts.answered());
+            let asked = !self.game.picks.is_empty()
+                || self.game.has_fs_requests()
+                || self.game.http_waiting()
+                || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             if woke || lobby_moved || self.game.has_scene_edit() || asked {
                 self.tick_local(0.0);
@@ -1768,6 +1801,16 @@ fn bundle_data_dir() -> Option<PathBuf> {
     save::user_dir(&bundle::bundled_name()?)?.parent().map(Path::to_path_buf)
 }
 
+/// The editor's save slots (its settings, such as zoom and high contrast)
+/// in the user's data folder (`<data>/GAY Engine editor/saves`), or kept in
+/// memory when there is none.
+fn editor_saves() -> Result<Saves> {
+    match save::user_dir("GAY Engine editor") {
+        Some(dir) => Saves::open(&dir),
+        None => Ok(Saves::default()),
+    }
+}
+
 /// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
 fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // `edit <dir>`: the editor game runs, and <dir> is where its files are.
@@ -1802,6 +1845,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Online games start from the slots of nobody's disk, so every
         // machine's init sees the same env.
         _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::default(), Value::Null, None),
+        // The editor's own slots (its settings) are the user's, not the
+        // folder's: they live in the user's data folder.
+        _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),
         _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
@@ -1815,6 +1861,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
+        // Only a plain run sends http requests (src/http.rs): replays bring
+        // the recorded answers, and online games drop them.
+        game.http.live = args.net.is_none();
     }
     if args.profile && !game.profile(true) {
         bail!("--profile needs the ysc runtime (not --runtime libys)");
@@ -1908,6 +1957,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         mods: Default::default(),
         ask_close: false,
         close_asked: false,
+        content_scale: 1.0,
         hosts,
         reported_draw: Default::default(),
         bundled,
@@ -2024,6 +2074,7 @@ impl Headless {
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
         game.answer_fs(&mut input);
+        game.answer_http(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
         }
@@ -2107,6 +2158,15 @@ const PROFILE_ROWS: usize = 30;
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn content_scale_range() {
+        assert_eq!(content_scale(&json!(1.5)), Ok(1.5));
+        assert_eq!(content_scale(&json!(2)), Ok(2.0));
+        assert!(content_scale(&json!(0.25)).is_err());
+        assert!(content_scale(&json!(5)).is_err());
+        assert!(content_scale(&json!("big")).is_err());
+    }
 
     #[test]
     fn run_with_replay_flag_parses_as_replay() {

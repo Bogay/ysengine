@@ -1,7 +1,8 @@
 !ys-0
 
 # WIDGETS: the ui prelude modules (78-ui.ys, 79-ui-layout.ys) on a title
-# menu, a settings page and an editor-like layout page.
+# menu, a settings page, an editor-like layout page and an accessibility page
+# (text size and high contrast, see docs/accessibility.md).
 #   Mouse          click, drag the sliders, scroll the wheel over a slider
 #   Up/down, tab   move the focus (a menu keeps up/down for its rows)
 #   Enter, space   press; left/right flip toggles and move sliders
@@ -27,6 +28,8 @@ defn config()::
 defn init(env)::
   page: title
   ui:: ui-new({"theme" widget-font "focus" "menu"})
+  textsize: 1
+  contrast: false
   volume: 0.8
   speed: 3
   music: true
@@ -48,6 +51,7 @@ defn update(s in):
       (s.page == "title"): title-ui(s ui)
       (s.page == "play"): play-ui(s ui)
       (s.page == "layout"): layout-ui(s ui)
+      (s.page == "access"): access-ui(s ui)
       else: settings-ui(s ui)
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui "log" vec(take-last(3 into(s.log map(event-line ui-events(ui))))))
@@ -56,6 +60,7 @@ defn update(s in):
       (s.page == "title"): title-update(s ui)
       (s.page == "play"): play-update(s ui)
       (s.page == "layout"): layout-update(s ui)
+      (s.page == "access"): access-update(s ui)
       else: settings-update(s ui)
   with-ui-effects: s2 ui
 
@@ -72,12 +77,13 @@ defn event-line(e):
 
 # ---- title ----
 
-title-items =:: [Play, Settings, Layout, Quit]
+title-items =:: [Play, Settings, Layout, Accessibility, Quit]
 
+# Sizes go through ui-em, so the page still fits with bigger text.
 defn title-ui(s ui):
-  ui =: ui-label(ui "Widgets" (W / 2) 70 {"size" 48 "align" "center" "color" "#ffd166"})
-  ui =: ui-label(ui str("Hello, " s.name) (W / 2) 130 {"align" "center" "color" "#7a8197"})
-  ui-menu: ui "menu" [220 170 200 160] title-items {"align" "center" "size" 24}
+  ui =: ui-label(ui "Widgets" (W / 2) 24 {"size" 40 "align" "center" "color" "accent"})
+  ui =: ui-label(ui str("Hello, " s.name) (W / 2) (24 + ui-em(ui 52)) {"align" "center" "color" "dim"})
+  ui-menu: ui "menu" vector(200 (24 + ui-em(ui 88)) 240 ui-em(ui 140)) title-items {"align" "center" "size" 22}
 
 defn title-update(s ui):
   c =: ui-chosen(ui "menu")
@@ -85,15 +91,16 @@ defn title-update(s ui):
     (c == 0): assoc(s "page" "play" "ui" ui-focus(ui "done"))
     (c == 1): assoc(s "page" "settings" "ui" ui-focus(ui "volume"))
     (c == 2): assoc(s "page" "layout" "ui" ui-focus(ui "tabs"))
-    (c == 3): fx(s {"quit" true})
+    (c == 3): assoc(s "page" "access" "ui" ui-focus(ui "text-size"))
+    (c == 4): fx(s {"quit" true})
     else: s
 
 # ---- play: there is no game here, only the settings it would use ----
 
 defn play-ui(s ui):
   ui =: ui-label(ui str("Playing as " s.name) (W / 2) 120 {"size" 32 "align" "center"})
-  ui =: ui-label(ui str("volume " int(clojure::math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) (W / 2) 170 {"align" "center" "color" "#7a8197"})
-  =>: ui-button(ui "done" [250 230 140 40] "Done")
+  ui =: ui-label(ui text-wrap(str("volume " int(clojure::math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) 600 ui-impl-text-opts(ui {})) (W / 2) (120 + ui-em(ui 50)) {"align" "center" "color" "dim"})
+  =>: ui-button(ui "done" vector(250 (120 + ui-em(ui 120)) 140 ui-em(ui 40)) "Done")
 
 defn play-update(s ui):
   if ui-clicked?(ui "done"):
@@ -168,20 +175,25 @@ defn layout-update(s ui):
 
 # ---- settings ----
 
+# Row i of a settings page: below the title, ui-em tall, so the rows grow
+# with the text size.
+defn row-y(ui i): (30 + ui-em(ui 40)) + (i * ui-em(ui 38))
+defn row(ui x i w): vector(x row-y(ui i) w ui-em(ui 30))
+
 defn settings-ui(s ui):
   ui =: ui-label(ui "Settings" 40 30 {"size" 32})
-  ui =: ui-label(ui "Volume" 40 92)
-  ui =: ui-slider(ui "volume" [200 90 260 24] s.volume)
-  ui =: ui-label(ui str(int(clojure::math/round(double(s.volume * 100))) "%") 480 92)
-  ui =: ui-label(ui "Speed" 40 132)
-  ui =: ui-slider(ui "speed" [200 130 260 24] s.speed {"min" 1 "max" 5 "step" 1})
-  ui =: ui-label(ui str(s.speed) 480 132)
-  ui =: ui-toggle(ui "music" [40 170 200 32] "Music" s.music)
-  ui =: ui-toggle(ui "shake" [260 170 200 32] "Screen shake" s.shake)
-  ui =: ui-label(ui "Name" 40 226)
-  ui =: ui-text-field(ui "name" [200 220 260 34] s.name {"max" 16 "placeholder" "type a name"})
-  ui =: ui-button(ui "back" [40 290 140 40] "Back")
-  =>: ui-button(ui "reset" [200 290 140 40] "Reset" {"disabled" ((s.volume == 0.8) && (s.speed == 3))})
+  ui =: ui-label(ui "Volume" 40 row-y(ui 0))
+  ui =: ui-slider(ui "volume" row(ui 200 0 260) s.volume)
+  ui =: ui-label(ui str(int(clojure::math/round(double(s.volume * 100))) "%") 480 row-y(ui 0))
+  ui =: ui-label(ui "Speed" 40 row-y(ui 1))
+  ui =: ui-slider(ui "speed" row(ui 200 1 260) s.speed {"min" 1 "max" 5 "step" 1})
+  ui =: ui-label(ui str(s.speed) 480 row-y(ui 1))
+  ui =: ui-toggle(ui "music" row(ui 40 2 200) "Music" s.music)
+  ui =: ui-toggle(ui "shake" row(ui 260 2 220) "Screen shake" s.shake)
+  ui =: ui-label(ui "Name" 40 row-y(ui 3))
+  ui =: ui-text-field(ui "name" row(ui 200 3 260) s.name {"max" 16 "placeholder" "type a name"})
+  ui =: ui-button(ui "back" row(ui 40 4 140) "Back")
+  =>: ui-button(ui "reset" row(ui 200 4 140) "Reset" {"disabled" ((s.volume == 0.8) && (s.speed == 3))})
 
 defn settings-update(s ui):
   s =:
@@ -196,7 +208,37 @@ defn settings-update(s ui):
     ui-clicked?(ui "reset"): assoc(s "volume" 0.8 "speed" 3)
     else: s
 
+# ---- accessibility: text size and high contrast ----
+
+# The theme for the player's choices: the font, the high-contrast colors
+# when on, and the text scale.
+defn widget-theme(s):
+  merge: if(s.contrast ui-theme-high-contrast {}) widget-font {"text-scale" s.textsize}
+
+defn access-ui(s ui):
+  ui =: ui-label(ui "Accessibility" 40 30 {"size" 32})
+  ui =: ui-label(ui "Text size" 40 row-y(ui 0))
+  ui =: ui-slider(ui "text-size" row(ui 200 0 260) s.textsize {"min" 1 "max" 1.5 "step" 0.25})
+  ui =: ui-label(ui str(int(clojure::math/round(double(s.textsize * 100))) "%") 480 row-y(ui 0))
+  ui =: ui-toggle(ui "contrast" row(ui 40 1 300) "High contrast" s.contrast)
+  note =: "Keys can be rebound too: games/inputs has a rebinding menu (R)."
+  ui =: ui-label(ui text-wrap(note 560 ui-impl-text-opts(ui {})) 40 row-y(ui 2) {"color" "dim"})
+  =>: ui-button(ui "back" row(ui 40 4 140) "Back")
+
+defn access-update(s ui):
+  s =:
+    merge s::
+      textsize:: ui-value(ui "text-size" s.textsize)
+      contrast:: ui-value(ui "contrast" s.contrast)
+  # The new theme shows from the next frame on.
+  s =: assoc(s "ui" ui-set-theme(s.ui widget-theme(s)))
+  if ui-clicked?(ui "back"):
+    then: assoc(s "page" "title" "ui" ui-focus(s.ui "menu"))
+    else: s
+
 defn view(s):
-  log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 24) "size" 1 "color" "#5c6378")
+  log =: hash-map("text" join("   " s.log) "x" 16 "y" (H - 18) "size" 1 "color" ui-theme-color(s.ui "dim"))
+  # High contrast paints the whole screen with the theme's background.
+  back =: if(s.contrast vector(hash-map("rect" [0 0 W H] "color" ui-theme-color(s.ui "bg"))) [])
   # The layout page has its own status bar where the log would go.
-  =>: if((s.page == "layout") ui-view(s.ui) conj(vec(ui-view(s.ui)) log))
+  =>: vec(concat(back ui-view(s.ui) if((s.page == "layout") [] vector(log))))

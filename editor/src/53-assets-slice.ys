@@ -257,9 +257,9 @@ defn ed-slice-saved(s data):
 
 # ---- the panel
 
-defn ed-slice-dim(ui text x y): ui-label(ui text x y {"color" "#7a8197" "size" 13})
+defn ed-slice-dim(ui text x y): ui-label(ui text x y {"color" "dim" "size" 13})
 
-defn ed-slice-label(ui text x y): ui-label(ui text x (y + 6) {"color" "#7a8197"})
+defn ed-slice-label(ui text x y): ui-label(ui text x (y + 6) {"color" "dim"})
 
 # A field row at y: the label on the left, the field's rect to the right.
 defn ed-slice-row(b y): vector((b.0 + LABELW) y (b.2 - LABELW) 28)
@@ -269,7 +269,7 @@ defn ed-slice-panel(ui s sl b):
   grid =: get(sl "grid" {})
   x =: b.0
   head =: str("assets/" get(sl "file") if(size str("   " size.0 " x " size.1 " px") "   reading..."))
-  ui =: ui-label(ui head x (b.1 + 4) {"color" "#e8ebf5"})
+  ui =: ui-label(ui head x (b.1 + 4) {"color" "text"})
   y0 =: b.1 + 30
   row =: \(y0 + (_ * ROWH))
   ints =: hash-map("step" 1 "decimals" 0)
@@ -285,7 +285,7 @@ defn ed-slice-panel(ui s sl b):
   bottom =: (b.1 + b.3) - 74
   fields =: bottom - (5 * ROWH)
   ly =: row(4) + 6
-  ui =: ui-label(ui str("Regions (" count(names) ")") x ly {"color" "#e8ebf5"})
+  ui =: ui-label(ui str("Regions (" count(names) ")") x ly {"color" "text"})
   lr =: vector(x (ly + 24) b.2 max(40 ((fields - ly) - 30)))
   ui =:
     if empty?(names):

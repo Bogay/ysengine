@@ -33,7 +33,7 @@ ED-INPUT-KEY-RE =: re-pattern(str(ED-INPUT-KEY-NAMES ED-INPUT-KEY-MOUSE ED-INPUT
 
 ED-INPUT-KEYS-HELP =: "keys are a-z, 0-9, left, right, up, down, space, enter, escape, tab, backspace, delete, home, end, shift, ctrl, alt, mouse-left (right, middle, back, forward), wheel-up (down, left, right), pad-a (b, x, y, lb, rb, lt, rt, back, start, guide, l3, r3, up, down, left, right, lstick-left ..., rstick-up ...) and touch-<name>"
 
-ED-INPUT-DIM =: "#7a8197"
+ED-INPUT-DIM =: "dim"
 ED-INPUT-KEYH =: 28
 
 defn ed-input(s): get-in(s ["tools" "input"] {})

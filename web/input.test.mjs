@@ -171,5 +171,22 @@ const names = (m) => Object.keys(m).sort().join(' ');
   });
   check('focus loss after a quick press', seen, [['a', 'a', ''], ['', '', 'a'], ['', '', '']]);
 }
+{
+  // content-scale: a resizable game's canvas is the room over the zoom; a
+  // number out of 0.5..4 is refused; integer mode ignores it.
+  const g = newGame({ resizable: true, scale: 'fit', width: 640, height: 400 });
+  g.canvas.style = {};
+  g.render = () => {};
+  g.layout(1200, 720);
+  check('content-scale 1', g.screen, { width: 1200, height: 720 });
+  g.setContentScale(1.5);
+  check('content-scale 1.5', [g.screen, g.resized, g.canvas.style.width], [{ width: 800, height: 480 }, true, '1200px']);
+  g.setContentScale(9);
+  check('content-scale out of range', g.screen, { width: 800, height: 480 });
+  g.config.scale = 'integer';
+  g.layout(1200, 720);
+  check('integer mode ignores content-scale', g.screen, { width: 1200, height: 720 });
+}
+
 console.log(`${cases - failed}/${cases} input checks passed`);
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,46 @@
+# ---- http: GET and POST JSON to a game's own backend (docs/prelude/http.md) ----
+#
+# Requests are off until config() lists the hosts the game may reach:
+#   defn config():: {http: ["scores.example.com" "localhost:8787"]}
+# Each request has an id; an input after the response came back (a few
+# ticks later, or many) answers it in input.http, which http-answer reads:
+#   defn init(env): fx({"top" nil} http-get("top" "https://scores.example.com/top"))
+#   defn update(s in):
+#     got =: http-body(in "top")
+#     =>: if(got assoc(s "top" got) s)
+
+# GET url. headers is an optional map of strings ({"Authorization" "Bearer x"}).
+defn http-get(id url headers=nil):
+  r =: hash-map("http" "get" "id" id "url" url)
+  =>: if(headers assoc(r "headers" headers) r)
+
+# POST body (any JSON-able data) to url, as JSON.
+defn http-post(id url body headers=nil):
+  r =: hash-map("http" "post" "id" id "url" url "body" body)
+  =>: if(headers assoc(r "headers" headers) r)
+
+# The answer to the request with this id, or nil when this input brings no
+# such answer: {"ok" bool "status" n "body" data}, plus "text" when the
+# response was not JSON and "error" when no response came (status 0).
+defn http-answer(in id): get-in(in ["http" id])
+
+# Did that request get a 2xx response? nil while unanswered.
+defn http-ok?(in id):
+  a =: http-answer(in id)
+  when a: get(a "ok") == true
+
+# The response's JSON body, when the request got a 2xx response; nil
+# otherwise.
+defn http-body(in id):
+  a =: http-answer(in id)
+  when a && (get(a "ok") == true): get(a "body")
+
+# What went wrong, or nil: the error when no response came, else
+# "HTTP <status>" for a status that isn't 2xx.
+defn http-error(in id):
+  a =: http-answer(in id)
+  cond:
+    not(a): nil
+    get(a "error"): get(a "error")
+    get(a "ok") == true: nil
+    else: str("HTTP " get(a "status"))

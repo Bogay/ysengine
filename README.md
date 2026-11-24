@@ -249,7 +249,8 @@ building, no window, no GPU, no sound, and the browser.
   and walking off a room's edge into its LDtk neighbour. See [docs/ldtk.md](docs/ldtk.md).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
-  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
+  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)),
+  and its Accessibility page a text size and a high-contrast theme ([accessibility](docs/accessibility.md)).
 - **`games/inspector`**: an entity inspector built from the [ui fields](docs/prelude/ui-fields.md):
   number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
 - **`games/outliner`**: a level outline built from the [ui lists](docs/prelude/ui-lists.md) widgets:
@@ -269,6 +270,8 @@ building, no window, no GPU, no sound, and the browser.
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
   thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
+- **`games/leaderboard`**: the `http` effect. Mash space for five seconds, then send the
+  score to a small server (`scripts/mock-leaderboard.py`) and show its top ten.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
 
@@ -314,6 +317,7 @@ defn config()::
   zoom: 1            # the window starts at width x height times this
   icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
@@ -508,9 +512,11 @@ show its own "leave site?" prompt instead.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
 | `{"ask-close" true}` | there is unsaved work: on the desktop, closing the window doesn't quit but gives the next update `input.close` (ask, then return `quit`); in the browser, leaving the page asks first. `false` turns it off |
@@ -941,6 +947,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
+- [http](docs/prelude/http.md): GET and POST JSON to the game's own backend, such as a leaderboard (`http-get`, `http-post`, `http-body`, `http-error`)
 - [sound](docs/prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
 - [tilemap](docs/prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](docs/prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
@@ -948,7 +955,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [rich](docs/prelude/rich.md): rich text with BBCode-style tags, `[b]`, `[i]`, `[color=gold]`, `[icon coin]`, `[key jump]`, `[wave]`, `[shake]` and the game's own tags, wrapped and with a typewriter (`rich-text`, `rich-layout`, `rich-parse`, `rich-length`, `rich-escape`)
 - [lang](docs/prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
-- [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
+- [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`), with a text scale (`ui-em`) and a high-contrast theme (`ui-theme-high-contrast`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
 - [ui lists](docs/prelude/ui-lists.md): lists, trees and thumbnail grids, context menus, dialogs, tooltips, toasts, drag and drop, undo history (`undo-`) and shortcut tables
@@ -971,7 +978,8 @@ same seed plus the same inputs always gives the same game. That is what makes
 `--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
 work. Saves keep this: a game only sees them through `env` at `init`, and a
 recording carries the slots it started with. Scene file edits arrive as
-input (`input.scene-edit`), so they replay too. Physics keeps it as well: the world only changes
+input (`input.scene-edit`), so they replay too, and so do the answers to `http`
+requests (`input.http`): only a live `run` sends them. Physics keeps it as well: the world only changes
 through effects and `input.dt`, so replaying the inputs rebuilds it.
 
 ## How the engine runs YS
@@ -1051,7 +1059,8 @@ players on the same runtime.
   in `config`), stops the game (see [When something goes
   wrong](#when-something-goes-wrong)).
 - **No interop.** Games can't call Java, Go or the operating system (files go through
-  the `fs` effect, in the game's own folder).
+  the `fs` effect, in the game's own folder, and the network through the `http` effect,
+  to the hosts `config` lists).
 - **Online play** is lockstep through a relay: it fits turn-based and moderately fast
   games. There is no rollback, no authoritative server, and no public relay; run your own
   (`gay-engine serve`, or [on Cloudflare](docs/cloudflare.md)).
@@ -1069,6 +1078,7 @@ players on the same runtime.
 | [docs/getting-started.md](docs/getting-started.md) | A first game from an empty folder: drawing, input, state, sound, tests, sharing |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
 | [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
+| [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
 | [docs/prelude/](docs/prelude/core.md) | The prelude's helpers, one page per module (`gay-engine doc` makes them browsable) |
 | [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
