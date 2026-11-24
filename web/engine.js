@@ -10,6 +10,7 @@ import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { Http, httpList, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
@@ -420,6 +421,7 @@ export class Game {
     this.watches = new Watches(); // fs watch requests (see fs.js)
     this.fsEvents = {};       // watched files that changed, for the next input.fs
     this.lastWatchPoll = 0;
+    this.http = new Http();   // http effects (http.js), answered in a later input
   }
 
   async init() {
@@ -826,6 +828,7 @@ export class Game {
     this.fsRequests = [];
     this.fsEvents = {};
     this.watches.clear();
+    this.http.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     await this.step('engine-start', [env], 'init');
     this.render();
@@ -915,9 +918,19 @@ export class Game {
       else if ('pick' in fx && !('sound' in fx)) { if (what === 'update') this.picks.push(fx); }
       // fs requests, from init too, are answered in the next input.
       else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
+      // http requests go out now; an input after the answer came brings it.
+      else if (isHttpEffect(fx)) this.httpEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
     }
+  }
+
+  /** Send an http effect (http.js). Online games and hosted games drop
+   *  them, as on the desktop: every machine would get its own answer. */
+  httpEffect(fx) {
+    if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
+    if (this.headless) return;
+    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
   }
 
   effect(fx) {
@@ -1334,6 +1347,7 @@ export class Game {
     const places = await this.hostBefore(input);
     this.answerPicks(input);
     await this.answerFs(input);
+    this.http.answer(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -1759,7 +1773,7 @@ export class Game {
       const now = performance.now();
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length;
+      const fsWaiting = this.fsRequests.length || Object.keys(this.fsEvents).length || this.http.waiting();
       if (rate > 0 && !this.paused) {
         await this.exclusive(() => this.update(1 / rate));
         this.render();

@@ -60,6 +60,11 @@ stacker = "0.1"
 mimalloc = { version = "0.1", default-features = false }
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+# The `http` effect (src/http.rs): plain GET/POST with JSON from game code,
+# to hosts the game's config() allows. rustls with ring, like the relay's TLS.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Checking an `http` effect's URL against the allow-list.
+url = "2"
 
 [build-dependencies]
 # build/notices.rs reads `cargo metadata` output.

@@ -35,6 +35,7 @@ mod game;
 mod gamepad;
 mod gpu;
 mod host;
+mod http;
 mod input;
 mod mesh;
 mod movie;
@@ -567,6 +568,7 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.answer_fs(&mut input);
+        self.game.answer_http(&mut input);
         if std::mem::take(&mut self.game.assets_written)
             && let Some(w) = self.win.as_mut() {
             w.gpu.reload_assets();
@@ -618,8 +620,9 @@ impl App {
         }
     }
 
-    fn can_fast_tick(&self) -> bool {
-        self.record.is_none()
+    fn can_fast_tick(&mut self) -> bool {
+        !self.game.http_waiting()
+            && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
             && !self.hosts.used
@@ -856,7 +859,10 @@ impl App {
             // Turn-based: one update per input event, and one to answer picks
             // and fs requests.
             let lobby_moved = self.lobby.as_ref().is_some_and(|l| l.snapshot() != self.last_lobby);
-            let asked = !self.game.picks.is_empty() || self.game.has_fs_requests() || (self.hosts.used && self.hosts.answered());
+            let asked = !self.game.picks.is_empty()
+                || self.game.has_fs_requests()
+                || self.game.http_waiting()
+                || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             if woke || lobby_moved || self.game.has_scene_edit() || asked {
                 self.tick_local(0.0);
@@ -1815,6 +1821,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
+        // Only a plain run sends http requests (src/http.rs): replays bring
+        // the recorded answers, and online games drop them.
+        game.http.live = args.net.is_none();
     }
     if args.profile && !game.profile(true) {
         bail!("--profile needs the ysc runtime (not --runtime libys)");
@@ -2024,6 +2033,7 @@ impl Headless {
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
         game.answer_fs(&mut input);
+        game.answer_http(&mut input);
         if let Some(s) = input_screen(&input).filter(|_| game.config.resizable) {
             self.size = s; // a resizable game renders at the size its input saw
         }

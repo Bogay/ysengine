@@ -1,0 +1,28 @@
+# Leaderboard tests: run with `gay-engine test games/leaderboard`. The
+# server's answers are plain input (input.http), so a test hands them in.
+
+s0 =: test-init(1)
+top =:: [{"name": "bot", "score": 12}]
+shown =: test-step(s0 {"http" {"top" {"ok" true "status" 200 "body" top}}})
+down =: test-step(s0 {"http" {"top" {"ok" false "status" 0 "error" "connection refused"}}})
+
+# Five seconds of mashing (one press in the first update, one more later).
+played =: test-run(test-step(shown {"pressed" ["space"]}) concat([{"pressed" ["space"]}] repeat(300 {})))
+named =: test-run(played [{"text" "ann"} {"text" "e"}])
+sending =: test-update(named {"pressed" ["enter"]})
+placed =: test-update(sending.0 {"http" {"sent" {"ok" true "status" 201 "body" {"rank" 1 "of" 2}}}})
+refused =: test-step(sending.0 {"http" {"sent" {"ok" false "status" 500 "body" nil "text" "oops"}}})
+
+=>: check(
+  expect("init asks for the board" engine-split(init(engine-env)).1 [{"http" "get" "id" "top" "url" "http://localhost:8787/boards/mash?limit=10"}])
+  expect("the board shows" shown.top top)
+  expect("a refused board says why" down.status "no board (is scripts/mock-leaderboard.py running?)")
+  expect("mashing counts" played.count 2)
+  expect("time up asks for a name" played.mode "name")
+  expect("typing names" named.name "anne")
+  expect("enter sends the score" sending.1 [{"http" "post" "id" "sent" "url" "http://localhost:8787/boards/mash/scores" "body" {"name" "anne" "score" 2}}])
+  expect("waits while sending" sending.0.mode "sending")
+  expect("the rank shows" placed.0.rank 1)
+  expect("then the board again" placed.1 [{"http" "get" "id" "top" "url" "http://localhost:8787/boards/mash?limit=10"}])
+  expect("a failed send can be retried" refused.mode "name")
+  expect("and says why" refused.status "not sent (HTTP 500), enter tries again"))

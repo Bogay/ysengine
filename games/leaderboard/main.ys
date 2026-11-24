@@ -1,0 +1,137 @@
+!ys-0
+
+# LEADERBOARD: the http effect against a small score server. Mash space for
+# five seconds, type a name and press enter: the score goes to the server
+# with a POST, and the top ten come back with a GET.
+#
+#   scripts/mock-leaderboard.py           the server, in another terminal
+#   gay-engine run games/leaderboard
+#
+# Requests are off unless config() lists the host (http below). An answer
+# comes in a later input (input.http), so the game keeps running while a
+# request is out, and --record keeps the answers, so a replay plays the same
+# without the server. Without the server the board says it can't reach it.
+
+W =: 480
+H =: 360
+BOARD =: 'http://localhost:8787/boards/mash'
+ROUND =: 5
+
+defn config()::
+  title: Leaderboard
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#141820'
+  http: [localhost:8787]
+
+defn init(env):
+  s =:: {mode: ready, count: 0, left: 0, name: '', top: null, rank: null, status: loading the board...}
+  =>: fx(s http-get("top" str(BOARD "?limit=10")))
+
+# ---- answers
+
+# The board came back (or didn't).
+defn took-top(s in):
+  cond:
+    http-ok?(in "top"): merge(s {"top" http-body(in "top") "status" ""})
+    http-answer(in "top"): assoc(s "status" no-board(http-error(in "top")))
+    else: s
+
+defn no-board(err):
+  if clojure::string/includes?(err "refused"):
+    then: "no board (is scripts/mock-leaderboard.py running?)"
+    else: str("no board (" err ")")
+
+# The score went in: show its rank and fetch the board again.
+defn sent(s in):
+  if http-ok?(in "sent"):
+    then: fx(sent-ok(s in) http-get("top" str(BOARD "?limit=10")))
+    else: merge(s {"mode" "name" "status" str("not sent (" http-error(in "sent") "), enter tries again")})
+
+defn sent-ok(s in):
+  merge s::
+    mode: ready
+    rank:: get(http-body(in "sent") "rank")
+    status: loading the board...
+
+# ---- playing
+
+defn update(s in):
+  s =: took-top(s in)
+  cond:
+    http-answer(in "sent"): sent(s in)
+    s.mode == "ready": start(s in)
+    s.mode == "play": play(s in)
+    s.mode == "name": naming(s in)
+    else: s
+
+defn start(s in):
+  if get-in(in ["pressed" "space"]):
+    then: merge(s {"mode" "play" "count" 1 "left" ROUND "rank" nil})
+    else: s
+
+defn play(s in):
+  left =: s.left - in.dt
+  n =: s.count + if(get-in(in ["pressed" "space"]) 1 0)
+  cond:
+    left > 0: merge(s {"left" left "count" n})
+    else: merge(s {"left" 0 "count" n "mode" "name" "status" ""})
+
+defn naming(s in):
+  name =: subs(type-into(s.name in) 0 min(12 count(type-into(s.name in))))
+  ready =: get-in(in ["pressed" "enter"]) && (count(name) > 0)
+  if ready:
+    then: fx(merge(s {"name" name "mode" "sending" "status" "sending..."}) http-post("sent" str(BOARD "/scores") {"name" name "score" s.count}))
+    else: assoc(s "name" name)
+
+# ---- drawing
+
+defn row(i e y)::
+  text:: str((i + 1) ".  " get(e "name"))
+  x: 150
+  y:: y
+  size: 1.5
+  color: '#dfe6f3'
+
+defn score-of(e y)::
+  text:: str(get(e "score"))
+  x: 330
+  y:: y
+  size: 1.5
+  align: right
+  color: '#ffd166'
+
+defn board-rows(s):
+  rows =: map-indexed(\(vector(row(_1 _2 (96 + (_1 * 18))) score-of(_2 (96 + (_1 * 18))))) (s.top || []))
+  =>: vec(apply(concat rows))
+
+defn prompt(s):
+  cond:
+    s.mode == "play": str("mash space!  " s.count "  (" int(clojure::math/ceil(s.left)) ")")
+    s.mode == "name": str("score " s.count ", your name - " s.name "_")
+    s.mode == "sending": str("score " s.count ", sending...")
+    s.rank: str("you placed " s.rank ", space plays again")
+    else: "space to start"
+
+defn view(s):
+  head =::
+  - text: Top ten
+    x:: W / 2
+    y: 40
+    size: 3
+    align: center
+    color: '#7cc4ff'
+  - text:: prompt(s)
+    x:: W / 2
+    y:: H - 70
+    size: 1.5
+    align: center
+    color: '#ffffff'
+  - text:: s.status
+    x:: W / 2
+    y:: H - 34
+    size: 1.25
+    align: center
+    color: '#8a91a3'
+  =>: concat(head board-rows(s))
