@@ -12,7 +12,7 @@
 //! Positions: the analysis counts lines and columns from 1 in characters;
 //! LSP counts from 0 in UTF-16 units. `to_lsp` and `from_lsp` convert.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -92,28 +92,7 @@ fn prelude_copy() -> Option<PathBuf> {
 /// The next message: None at the end of input, Some(Err) for a body that is
 /// not JSON.
 pub fn read_message(r: &mut impl BufRead) -> Result<Option<Result<Value, String>>> {
-    let mut len = None;
-    loop {
-        let mut line = String::new();
-        if r.read_line(&mut line)? == 0 {
-            return Ok(None);
-        }
-        let line = line.trim_end();
-        if line.is_empty() {
-            if len.is_some() {
-                break;
-            }
-            continue;
-        }
-        if let Some((k, v)) = line.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            len = Some(v.trim().parse::<usize>().context("lsp: bad Content-Length")?);
-        }
-    }
-    let mut body = vec![0; len.unwrap_or(0)];
-    r.read_exact(&mut body)?;
-    Ok(Some(serde_json::from_slice(&body).map_err(|e| format!("parse error: {e}"))))
+    Ok(crate::load::load::<crate::load::LspMessage>(r)?.0)
 }
 
 pub fn write_message(w: &mut impl Write, msg: &Value) -> Result<()> {

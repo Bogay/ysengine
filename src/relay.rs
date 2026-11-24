@@ -45,30 +45,22 @@ pub enum DecodeError {
 }
 
 /// Parse a message (YAML, so JSON works too). Whole-number floats become
-/// integers (see `canon`).
+/// integers (see `canon`). The parsing itself is src/load.rs's
+/// [`NetMessage`](crate::load::NetMessage), so it is fuzzed.
 pub fn decode(text: &str) -> Result<Value, DecodeError> {
-    let v: Value = serde_yaml_ng::from_str(text)?;
-    if !v.is_object() {
-        return Err(DecodeError::NotAMap);
+    match crate::load::NetMessage::decode(text) {
+        Ok(m) => Ok(m.0),
+        Err(crate::load::NetMessageError::Yaml(e)) => Err(DecodeError::Yaml(e)),
+        Err(crate::load::NetMessageError::NotAMap) => Err(DecodeError::NotAMap),
     }
-    Ok(canon(v))
 }
 
 /// The canonical form of a value on the wire: whole-number floats become
 /// integers, as they are in JavaScript. A machine runs its own input through
 /// `encode`/`decode` too, so every machine hands YS exactly the same input,
 /// whether the players are native or in a browser.
-pub fn canon(v: Value) -> Value {
-    match v {
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 9.0e15 => json!(f as i64),
-            _ => Value::Number(n),
-        },
-        Value::Array(a) => Value::Array(a.into_iter().map(canon).collect()),
-        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, canon(v))).collect()),
-        other => other,
-    }
-}
+#[allow(unused_imports)] // relay/cloudflare doesn't use it
+pub use crate::load::canon;
 
 /// An `error` message, sent just before the relay closes a connection.
 pub fn error(message: impl std::fmt::Display) -> Value {

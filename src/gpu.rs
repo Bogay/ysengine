@@ -596,7 +596,7 @@ impl Gpu {
             match self.assets.read(&file) {
                 Ok(None) => return None,
                 Ok(Some(bytes)) => {
-                    found = Some(FontArc::try_from_vec(bytes).map_err(|e| format!("{file}: {e}")));
+                    found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
                     break;
                 }
                 Err(_) => {}
@@ -788,7 +788,7 @@ impl Gpu {
         };
         let file = format!("{name}.png");
         let img = match self.assets.read(&file) {
-            Ok(Some(bytes)) => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok().map(|i| i.to_rgba8()),
+            Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes).ok().map(|p| p.0),
             _ => None,
         };
         let smooth = img.map(|img| {
@@ -1278,9 +1278,9 @@ impl Textures for Gpu {
             let file = format!("{sheet}.atlas.json");
             let parsed = match self.assets.read(&file) {
                 Ok(None) => return Err(format!("{file} is still loading")),
-                Ok(Some(bytes)) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                Ok(Some(bytes)) => crate::load::load::<crate::load::Json>(&bytes)
                     .map_err(|e| e.to_string())
-                    .and_then(|v| draw::parse_atlas(&v))
+                    .and_then(|v| draw::parse_atlas(&v.0))
                     .map_err(|e| format!("assets/{file}: {e}")),
                 Err(e) => Err(e),
             };
@@ -1418,9 +1418,8 @@ impl Textures for Gpu {
         let file = format!("{name}.png");
         let id = match self.assets.read(&file) {
             Ok(None) => return None,
-            Ok(Some(bytes)) => match image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
-                Ok(img) => {
-                    let img = img.to_rgba8();
+            Ok(Some(bytes)) => match crate::load::load::<crate::load_media::Png>(&bytes) {
+                Ok(crate::load_media::Png(img)) => {
                     let id = self.add_texture(img.width(), img.height(), &img);
                     self.textures[id as usize].name = Some(name.to_string());
                     Some(id)

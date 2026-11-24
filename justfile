@@ -71,7 +71,7 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
-# Fuzz ys-front and ysc for panics (nightly + cargo-fuzz): just fuzz [front|reader|eval|code] [secs]
+# Fuzz every kind of outside input (nightly + cargo-fuzz): just fuzz [target] [secs], or just fuzz --all 30 --jobs 4
 fuzz *args:
     scripts/fuzz.sh {{args}}
 

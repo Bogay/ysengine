@@ -134,8 +134,11 @@ defn rich-plain:
 # Text that shows exactly as written, for a player's name or anything else
 # put into markup: every "[" becomes [lb].
 #   rich-text(tr("greet" "name" rich-escape(s.name)) opts)
+# Every bracket gets a backslash: [lb] would let a backslash just before it
+# (a name ending in \) turn the [ of [lb] into an escape.
 defn rich-escape(s):
-  clojure::string/replace: str(s) "[" "[lb]"
+  t =: clojure::string/replace(str(s) "[" "\\[")
+  clojure::string/replace: t "]" "\\]"
 
 # A custom effect: each letter in its own hue, cycling with time. Use it as
 # a tag: rich-tags =: hash-map("rainbow" rich-rainbow), then [rainbow]..[/rainbow].

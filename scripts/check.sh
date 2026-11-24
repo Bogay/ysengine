@@ -6,9 +6,10 @@
 #                               # game tests of what changed since origin/main
 #   scripts/check.sh --full     # the same, with every game's and the editor's
 #                               # tests, Rust tests with debug assertions
-#                               # on, clippy, the browser e2e test, a
-#                               # short desktop + browser physics match and
-#                               # scripts/parity.sh (ysc vs libys)
+#                               # on, clippy, the parse guard, 30 s of
+#                               # fuzzing per input kind, the browser e2e
+#                               # test, a short desktop + browser physics
+#                               # match and scripts/parity.sh (ysc vs libys)
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
@@ -84,7 +85,7 @@ step rust-tests cargo test "${test_profile[@]}"
 crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
-    local name; name=$(basename "$(dirname "$m")")
+    local name; name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)
     local feats=(); [ "$name" = ysc ] && feats=(--features cli)
     echo "== $name"
     cargo test "$@" -p "$name" "${feats[@]}" || rc=1
@@ -108,6 +109,40 @@ fi
 
 if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
+fi
+
+# The parse guard: outside input is parsed only in the loader (src/load.rs,
+# src/load_media.rs), where every kind has a fuzz case. clippy.toml lists the
+# raw parsers as disallowed_methods; this fails on a call anywhere else.
+# An allow attribute would switch the lint off, so only the files below may
+# have one (each says why), and the calls clippy can't see (trait impls) are
+# grepped for.
+parse_guard_allowed=(
+  src/load.rs src/load_media.rs   # the loader
+  crates/ysc/src/core.rs          # ys::json/load; the http fuzz case covers it
+  crates/ysc/src/web.rs           # JSON from the engine's own page
+  crates/ysc/src/main.rs          # the ysc CLI reading its own parity files
+  build/notices.rs                # cargo metadata's output
+)
+parse_guard() {
+  cargo clippy --release --workspace --all-features --quiet -- -A clippy::all -D clippy::disallowed_methods || return 1
+  local rc=0 hits
+  hits=$(grep -rnE '(allow|expect)\([^)]*clippy::(disallowed_methods|all|style)\b' \
+      --include='*.rs' src crates build | grep -v '/tests/' | grep -vF "$(printf '%s:\n' "${parse_guard_allowed[@]}")" || true)
+  if [ -n "$hits" ]; then
+    echo "parse guard: the disallowed_methods lint is switched off outside the loader:"
+    echo "$hits"; rc=1
+  fi
+  hits=$(grep -rnE 'parse::<\s*(serde_json::)?Value\s*>|Decoder::try_from' \
+      --include='*.rs' src crates build | grep -v '/tests/' | grep -vE '^src/load(_media)?\.rs:' || true)
+  if [ -n "$hits" ]; then
+    echo "parse guard: a raw parser clippy can't see; use src/load.rs:"
+    echo "$hits"; rc=1
+  fi
+  return $rc
+}
+if [ $full = 1 ]; then
+  step parse-guard parse_guard
 fi
 
 # --- ysc, the Rust YS runtime (crates/ysc; crate-tests above runs its tests) ---
@@ -175,6 +210,18 @@ elif [ ${#suites[@]} = 0 ]; then
   skip game-tests-libys "no changed game has tests"
 else
   step game-tests-libys game_tests_on libys
+fi
+
+# --- Fuzzing (only with --full) ---------------------------------------------
+# Every kind of outside input (src/load.rs InputKind) for 30 s, a target per
+# core at a time (about 4 minutes on 4 cores, plus the first build). A crash
+# is saved in fuzz/regressions/<target>/ (see fuzz/README.md).
+if [ $full = 1 ]; then
+  if ! rustup run nightly rustc --version >/dev/null 2>&1 || ! cargo fuzz --version >/dev/null 2>&1; then
+    skip fuzz "needs nightly and cargo-fuzz (scripts/fuzz.sh installs them)"
+  else
+    step fuzz scripts/fuzz.sh --all "${FUZZ_SECS:-30}" --jobs "$(nproc 2>/dev/null || echo 2)"
+  fi
 fi
 
 # --- ysc vs libys on every game and test file (only with --full) ---------------

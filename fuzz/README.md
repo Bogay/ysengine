@@ -1,45 +1,118 @@
-# Fuzzing the YS front end and ysc
+# Fuzzing every kind of outside input
 
-The editor's Code tool, the LSP (`gay-engine lsp`), the REPL, plugins and
-hosted games all hand YS to ys-front and ysc, often half-typed. A panic there
-takes the editor or the language server down with it, so they should only
-ever return errors. These cargo-fuzz targets look for inputs that panic:
+Everything the engine reads from outside (YS source, game files, saves, `fs`
+reads, HTTP answers, relay messages, tokens, assets, rich text...) should
+only ever give an error, never a panic, a hang or a wrong answer. Each kind is
+one variant of `InputKind` in `src/load.rs`, and each has a fuzz case:
 
-| target | what it runs |
+| piece | what it does |
 | --- | --- |
-| `front` | `ys_front::read`, `compile` and `compile_blocks_mapped`: YAML scanner and parser, composer, resolver, Clojure output |
-| `reader` | ysc's Clojure reader (`read_all_with_positions`, `read_all_with_offsets`) |
-| `eval` | `ysc_host::Instance::eval_within`: compile and run on a fresh runtime, 20 ms limit |
-| `code` | `ysc_host::code::request` with the prelude: `lint`, `complete`, `def-of`, `refs` |
+| `src/load.rs`, `src/load_media.rs` | the loader: the only code that parses outside input. Each parser is a `Fuzzable` type, read with `load::<T>(input)`. |
+| `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding) are `disallowed_methods`: `scripts/check.sh --full` (the parse-guard step) fails on a call outside the loader, on an `allow` of that lint outside the files it lists, and on the parses clippy can't see (`str::parse::<Value>()`, rodio's `Decoder::try_from`). JSON the engine wrote itself goes through `load::trusted_json`. |
+| `crates/fuzz-cases` | `run(kind, bytes)`: one case per kind, in a `match` with no `_` arm, so a new `InputKind` doesn't compile until it has a case. It runs the engine's own loader and then what the engine does next: the prelude for scenes, prefabs, clips, tilesets, particles, effect files, input maps, lang tables, saves, fs and http answers and rich text; the relay's decoder; the mesh, atlas, font and sound loaders; particle files also through the renderer's `gay-particles`. `seeds(kind)` lists its seed files. |
+| `fuzz/fuzz_targets/<name>.rs` | one cargo-fuzz target per kind, named `InputKind::name()`; each calls `run`. |
+| `fuzz/seeds/<name>/` | hand-written seeds, for kinds the repo has no files of. |
+| `fuzz/regressions/<name>/` | crashes the fuzzer found, kept once fixed. |
+
+`cargo test -p gay-fuzz-cases` (part of `scripts/check.sh`, on stable) checks
+that every kind has a target and seeds, runs a dozen seeds of each through
+its case, and runs every saved crash again.
+
+Besides panics, some cases check answers (a failed check is reported like a
+crash):
+
+- checkers are total: `particle-check`, `anim-check`, `tl-check` and
+  `tileset-check` list problems for any data and never throw, and a file they
+  pass then runs (an emitter steps, a clip samples, a grid resolves);
+- rich text never throws (an unknown tag stays text), and
+  `rich-plain(rich-escape(s))` is `s`;
+- reading an `fs` or `http` answer in YS never throws;
+- a relay message comes back the same through `encode` and `decode`, as every
+  machine's own input does.
 
 ## Running
 
 ```bash
-scripts/fuzz.sh              # every target for 60 s (just fuzz)
-scripts/fuzz.sh eval 600     # one target for 10 minutes
+scripts/fuzz.sh                    # every target for 60 s, one after another (just fuzz)
+scripts/fuzz.sh particles 600      # one target for 10 minutes
+scripts/fuzz.sh --all 30 --jobs 4  # every target 30 s, 4 at a time (check.sh --full does this)
+scripts/fuzz.sh --list             # the targets
+scripts/soak.py --fuzz 2           # the soak test, fuzzing 2 targets at a time all along
 ```
 
 It needs nightly Rust and cargo-fuzz, and installs both when they are
-missing. The first run seeds `fuzz/corpus/<target>/` with the repo's own YS
-(games, prelude, editor, the front end's 945 golden cases; the reader gets
-their Clojure) and `fuzz/ys.dict` gives libFuzzer YS tokens. Corpus, crashes
-(`fuzz/artifacts/`) and builds stay out of git. The engine itself still
-builds on stable: `fuzz/` is its own workspace.
+missing. The first run seeds `fuzz/corpus/<target>/` from `seeds(kind)`
+(games, the prelude, the editor, assets, `fuzz/seeds/`), compiles the repo's
+YS to Clojure for the `reader` target, and adds the front end's golden cases.
+`fuzz/ys.dict` gives libFuzzer YS tokens for the YS targets. Corpus, crashes
+(`fuzz/artifacts/`), coverage and builds stay out of git. The engine itself
+still builds on stable: `fuzz/` is its own workspace.
 
-There is no CI job; run it after changing the front end or the runtime.
+`FUZZ_SECS=120 scripts/check.sh --full` fuzzes longer in the check.
+`FUZZ_CASES_VERBOSE=1 cargo test -p gay-fuzz-cases -- --nocapture` prints
+what each YS call answered, to see that a case gets past the first errors.
 
 ## When it finds a crash
 
+`scripts/fuzz.sh --all` copies the input to `fuzz/regressions/<target>/` and
+fails. Then:
+
 ```bash
 cd fuzz
-cargo +nightly fuzz run eval artifacts/eval/crash-<hash>   # replay it
-cargo +nightly fuzz tmin eval artifacts/eval/crash-<hash>  # make it smaller
+cargo +nightly fuzz run particles regressions/particles/crash-<hash>   # replay it
+cargo +nightly fuzz tmin particles regressions/particles/crash-<hash>  # make it smaller
 ```
 
-Fix it, then add the input as a test beside the code it broke (the
-`no_panic` tests in `crates/ys-front/tests/front.rs`, `crates/ysc/tests/runtime.rs`
-and `crates/ysc-host/tests/`), so `cargo test` keeps it fixed on stable.
+Fix the bug and commit the file: `cargo test -p gay-fuzz-cases` keeps it
+fixed on stable. For a bug in ys-front or ysc, also add the input as a test
+beside the code it broke (the `no_panic` tests in
+`crates/ys-front/tests/front.rs`, `crates/ysc/tests/runtime.rs` and
+`crates/ysc-host/tests/`).
+
+A panic inside a third-party decoder (symphonia, behind rodio) is caught by
+wrapping the call in `load::catching`, which makes it a load error and keeps
+it out of crash.log; prefer a real check before the call where one is easy.
 
 Expected and not bugs: errors, "stack overflow" errors (ysc's stack budget),
-time-limit errors. A libFuzzer timeout or out-of-memory report is worth a
-look: ysc should stop a runaway program with its time limit.
+time-limit errors from code the fuzzer wrote (the `eval` and `code` targets).
+A libFuzzer timeout or out-of-memory report is worth a look: ysc should stop a
+runaway program with its time limit, and a loader should refuse a size it
+can't hold (as the LSP's Content-Length does).
+
+## Adding a kind of input
+
+1. Add a variant to `InputKind` in `src/load.rs`, and read the input with a
+   `Fuzzable` type there (or in `src/load_media.rs`).
+2. `crates/fuzz-cases` no longer compiles: add its case to `run` and its
+   seeds to `seeds`.
+3. Add `fuzz/fuzz_targets/<name>.rs` and its `[[bin]]` in `fuzz/Cargo.toml`
+   (copy another one), and seeds in `fuzz/seeds/<name>/` if the repo has no
+   files of it. `cargo test -p gay-fuzz-cases` says what is missing.
+
+## Coverage
+
+To see which parts of a loader the corpus reaches (and which parsers the
+fuzzer barely touches), build the targets with coverage and run the corpus
+through them. cargo-fuzz does both:
+
+```bash
+rustup component add llvm-tools-preview --toolchain nightly
+cd fuzz
+cargo +nightly fuzz coverage particles corpus/particles
+# The report: per file, then line by line for one file.
+LLVM=$(rustc +nightly --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin
+$LLVM/llvm-cov report target/x86_64-unknown-linux-gnu/coverage/x86_64-unknown-linux-gnu/release/particles \
+    -instr-profile=coverage/particles/coverage.profdata -ignore-filename-regex='/.cargo/|rustc/'
+$LLVM/llvm-cov show target/x86_64-unknown-linux-gnu/coverage/x86_64-unknown-linux-gnu/release/particles \
+    -instr-profile=coverage/particles/coverage.profdata -format=html -output-dir=coverage/particles/html \
+    ../src/load.rs ../crates/fuzz-cases/src/lib.rs
+```
+
+`cargo llvm-cov` gives the same for the stable tests, which run the seeds and
+saved crashes: `cargo install cargo-llvm-cov`, then
+`cargo llvm-cov -p gay-fuzz-cases --html` (report in `target/llvm-cov/html/`).
+Coverage of the YS-side cases shows as lines of ysc's evaluator, not of the
+prelude: for those, a case's `FUZZ_CASES_VERBOSE` output says more.
+
+There is no CI job; run it after changing a loader, the front end, the
+runtime or a prelude module that reads files.

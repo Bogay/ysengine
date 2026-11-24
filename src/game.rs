@@ -869,7 +869,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             && let Value::Object(m) = &mut input {
             // input.physics; the report is JSON text.
             let mut with = Map::new();
-            with.insert("physics".into(), serde_json::from_str(&report).unwrap_or(Value::Null));
+            with.insert("physics".into(), crate::load::trusted_json(&report).unwrap_or(Value::Null));
             with.extend(std::mem::take(m));
             *m = with;
         }
@@ -891,7 +891,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if let Some(report) = self.physics.tick(dt)
             && let YscValue::Map(m) = &mut input
         {
-            let phys_val = serde_json::from_str::<Value>(&report)
+            let phys_val = crate::load::trusted_json(&report)
                 .map(|v| from_json_interned(&v, &mut self.ysc_keys))
                 .unwrap_or(YscValue::Nil);
             std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), phys_val);

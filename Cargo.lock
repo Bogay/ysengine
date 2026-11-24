@@ -1046,6 +1046,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-fuzz-cases"
+version = "0.0.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "base64 0.22.1",
+ "bytemuck",
+ "ed25519-dalek",
+ "gay-particles",
+ "hmac",
+ "image",
+ "rodio",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "stacker",
+ "thiserror 2.0.21",
+ "ys-front",
+ "ysc-host",
+]
+
+[[package]]
 name = "gay-particles"
 version = "0.1.0"
 dependencies = [

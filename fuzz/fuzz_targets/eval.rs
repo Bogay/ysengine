@@ -1,14 +1,11 @@
-//! YS compiled by ys-front and run by ysc, as the REPL and the editor's
-//! Code tool run it: a fresh runtime per input, a short time limit.
-//! Errors (including "stack overflow" and timeouts) are fine; a panic is a bug.
+//! YS compiled and run on ysc, as the REPL and the Code tool run it.
+//! The case itself is gay_fuzz_cases::run (crates/fuzz-cases).
 #![no_main]
+use gay_fuzz_cases::{run, InputKind};
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|src: &str| {
-    // Without big inputs, runs stay fast and crashes small.
-    if src.len() > 4096 {
-        return;
+fuzz_target!(|data: &[u8]| {
+    if let Err(f) = run(InputKind::Eval, data) {
+        panic!("{f}");
     }
-    let mut ys = ysc_host::Instance::new();
-    let _ = ys.eval_within(src, 20.0);
 });

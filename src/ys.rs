@@ -287,7 +287,7 @@ impl Libys {
             s
         };
         let mut resp: Value =
-            serde_json::from_str(&text).map_err(|e| YsError(format!("bad JSON from libys: {e}")))?;
+            crate::load::trusted_json(&text).map_err(|e| YsError(format!("bad JSON from libys: {e}")))?;
         if let Some(err) = resp.get("error") {
             let cause = err.get("cause").and_then(Value::as_str).unwrap_or("unknown error");
             return Err(YsError(cause.trim().to_string()));

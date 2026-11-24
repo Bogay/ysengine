@@ -808,7 +808,7 @@ impl Secrets {
 
     fn read(&self) -> serde_json::Map<String, Value> {
         let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
+        crate::load::load::<crate::load::Json>(text.as_bytes()).ok().and_then(|v| v.0.as_object().cloned()).unwrap_or_default()
     }
 
     fn write(&self, seats: serde_json::Map<String, Value>) {

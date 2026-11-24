@@ -59,9 +59,7 @@ pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
 pub fn load_png(assets: &Path, name: &str) -> Result<(Vec<u8>, u32, u32), String> {
     let path = assets.join(format!("{name}.png"));
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .to_rgba8();
+    let img = crate::load::load::<crate::load_media::Png>(&bytes).map_err(|e| format!("{}: {e}", path.display()))?.0;
     let (w, h) = img.dimensions();
     Ok((img.into_raw(), w, h))
 }

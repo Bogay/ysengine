@@ -776,7 +776,7 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
     } else {
         (bytes, None)
     };
-    let json: Value = serde_json::from_slice(json).map_err(|e| bad(format!("bad glTF JSON: {e}")))?;
+    let json: Value = crate::load::load::<crate::load::Json>(json).map_err(|e| bad(format!("bad glTF JSON: {e}")))?.0;
     if json.get("extensionsRequired").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
         return Err(bad(format!("needs glTF extensions {}", json["extensionsRequired"])));
     }

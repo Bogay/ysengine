@@ -100,6 +100,8 @@ fn metadata(manifest: &Path, target: &str, features: Option<&[String]>) -> Resul
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(err.lines().find(|l| l.starts_with("error")).unwrap_or("cargo metadata failed").to_string());
     }
+    // cargo's own output, not outside input.
+    #[allow(clippy::disallowed_methods)]
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
 

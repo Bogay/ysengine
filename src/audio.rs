@@ -486,7 +486,7 @@ mod backend {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = Decoder::try_from(read(path)?)?.buffered();
+                    let c = crate::load::load::<crate::load_media::Sound<Bytes>>(read(path)?)?.0.buffered();
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }
@@ -540,7 +540,7 @@ mod backend {
         /// Start a track, fading the old one out and this one in over `fade`.
         pub fn play_music(&mut self, path: &Path, name: &str, volume: f32, fade: f32) -> Result<()> {
             // Streamed, not buffered: a long track would take a lot of memory decoded.
-            let src = Decoder::new_looped(read(path)?)?;
+            let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(read(path)?)?.0;
             self.stop_music(fade);
             let h = self.add(Box::new(src), volume, 1.0, 0.0, fade);
             self.music = Some((name.to_string(), h));

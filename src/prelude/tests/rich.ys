@@ -88,6 +88,8 @@ rich-test-layout =: check(
   expect("length counts icons and keys, not breaks" rich-length("ab [icon x]\n[key y]") 5)
   expect("plain text uses key labels" rich-plain("press [key jump] or [key run] [icon c]" {"binds" rich-test-binds}) "press Space or run ")
   expect("escape" rich-plain(rich-escape("[b]x")) "[b]x")
+  expect("escape backslash" rich-plain(rich-escape('a\[b]\')) 'a\[b]\')
+  expect("escape close" rich-plain(rich-escape('x\]y[/b]')) 'x\]y[/b]')
   expect("a map works as spans" rich-test-lines(rich-text([{"text" "hi"} {"text" "!" "b" true}] {"size" 1})) ["hi!"]))
 
 rich-test-draw =: check(
