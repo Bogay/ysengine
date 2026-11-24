@@ -83,7 +83,7 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
         let (name, want_port) = split_port(&entry);
         let port_ok = want_port.is_none() || want_port == port;
         let name_ok = match name.strip_prefix("*.") {
-            Some(domain) => host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
+            Some(domain) => !domain.is_empty() && host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
             None => name.trim_start_matches('[').trim_end_matches(']') == host,
         };
         port_ok && name_ok
@@ -381,6 +381,7 @@ mod tests {
         assert!(err(get("https://api.example.com.evil.com/"), &["api.example.com"]).contains("not in config"));
         assert!(err(get("http://example.com/"), &["example.com:443"]).contains("not in config"));
         assert!(err(get("https://api.example.com/"), &[]).contains("requests are off"));
+        assert!(err(get("https://evil.com./"), &["*."]).contains("not in config"), "an empty wildcard allows nothing");
     }
 
     #[test]
@@ -496,6 +497,18 @@ mod tests {
         h.take(vec![json!({"http": "get", "url": "x"})], &[], false);
         h.reset();
         assert!(!h.waiting(), "a restart forgets the answer");
+    }
+
+    #[test]
+    fn a_redirect_comes_back_as_it_is() {
+        // The Location points at a host that is not on the list: following it
+        // would leave the allowed hosts.
+        let (port, server) = serve_once("HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
+        let a = send(&r);
+        server.join().unwrap();
+        assert_eq!(a["status"], 302, "{a}");
+        assert_eq!(a["ok"], false, "{a}");
     }
 
     #[test]

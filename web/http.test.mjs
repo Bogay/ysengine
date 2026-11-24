@@ -21,6 +21,7 @@ check('host:port', allowed('http://localhost:8787/x', ['localhost:8787']), true)
 check('wrong port', allowed('http://localhost:8788/x', ['localhost:8787']), false);
 check('wildcard', allowed('https://eu.scores.dev/x', ['*.scores.dev']), true);
 check('wildcard not apex', allowed('https://scores.dev/x', ['*.scores.dev']), false);
+check('empty wildcard', allowed('https://evil.com./', ['*.']), false);
 check('default port', allowed('https://example.com/', ['example.com:443']), true);
 check('default port, other scheme', allowed('http://example.com/', ['example.com:443']), false);
 check('ipv6', allowed('http://[::1]:9000/', ['[::1]:9000']), true);

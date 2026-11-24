@@ -60,7 +60,7 @@ export function hostAllowed(allow, url) {
     const [name, want] = splitPort(raw.trim().toLowerCase());
     const portOk = want == null || want === port;
     const nameOk = name.startsWith('*.')
-      ? host.length > name.length - 1 && host.endsWith(name.slice(1))
+      ? name.length > 2 && host.length > name.length - 1 && host.endsWith(name.slice(1))
       : name.replace(/^\[|\]$/g, '') === host;
     return portOk && nameOk;
   });

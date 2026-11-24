@@ -135,7 +135,6 @@ fn apply_memory_limit(v: &Value) {
     set_memory_limit(mb);
 }
 
-/// The names in config `wake`, saying once which ones are unknown.
 /// config `http`: a list of hosts (`api.example.com`, `localhost:8787`,
 /// `*.example.com`), or one host.
 fn http_list(v: Option<&Value>) -> Vec<String> {
@@ -159,6 +158,7 @@ fn http_list(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// The names in config `wake`, saying once which ones are unknown.
 fn wake_list(v: Option<&Value>) -> Vec<&str> {
     let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     for n in &names {
