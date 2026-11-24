@@ -90,10 +90,32 @@ impl Map {
     }
 
     /// Build a small map from pairs whose keys are known to be distinct.
+    /// There must be at most `SMALL` of them; use `from_distinct` otherwise.
     pub fn from_distinct_small(pairs: Vec<(Value, Value)>) -> Map {
         debug_assert!(pairs.len() <= SMALL);
         Map {
             repr: Repr::Small(pairs),
+            hash: Cell::new(None),
+        }
+    }
+
+    /// Build a map from pairs whose keys are known to be distinct, of any
+    /// length: the vector as it is up to `SMALL`, the big form past it.
+    pub fn from_distinct(pairs: Vec<(Value, Value)>) -> Map {
+        if pairs.len() <= SMALL {
+            return Map::from_distinct_small(pairs);
+        }
+        let mut big = Big {
+            index: Index::with_hasher(BuildFx::default()),
+            order: Order::new(),
+            next: 0,
+        };
+        for (k, v) in pairs {
+            debug_assert!(!big.index.contains_key(&k), "from_distinct: duplicate key");
+            big.push(k, v);
+        }
+        Map {
+            repr: Repr::Big(Box::new(big)),
             hash: Cell::new(None),
         }
     }
@@ -473,6 +495,22 @@ mod tests {
         m.remove(&Value::str("y"));
         let ks: Vec<String> = m.keys().map(crate::value::pr_str).collect();
         assert_eq!(ks, ["\"x\"", "\"w\"", "\"h\""]);
+    }
+
+    #[test]
+    fn from_distinct_matches_inserts_at_any_length() {
+        for n in [0, 1, SMALL, SMALL + 1, 11, 40] {
+            let pairs: Vec<_> = (0..n as i64).map(|i| (int(i), int(i * 7))).collect();
+            let m = Map::from_distinct(pairs.clone());
+            let ins: Map = pairs.into_iter().collect();
+            assert_eq!(m.is_small(), n <= SMALL, "n = {n}");
+            assert_eq!(m.len(), n);
+            assert_eq!(m.structural_hash(), ins.structural_hash());
+            assert!(m.iter().eq(ins.iter()), "same order, n = {n}");
+            for i in 0..n as i64 {
+                assert_eq!(m.get(&int(i)), Some(&int(i * 7)));
+            }
+        }
     }
 
     fn uncached_hash(m: &Map) -> u64 {

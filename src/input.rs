@@ -164,32 +164,17 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
 }
 
 pub fn from_json_object_interned(o: &Map<String, Value>, keys: &mut YscKeyCache) -> YscMap {
-    if o.len() <= ysc_host::ysc::map::SMALL {
-        return YscMap::from_distinct_small(
-            o.iter().map(|(k, v)| (keys.intern(k), from_json_interned(v, keys))).collect(),
-        );
-    }
-    let mut m = YscMap::default();
-    for (k, v) in o {
-        m.insert(keys.intern(k), from_json_interned(v, keys));
-    }
-    m
+    // JSON object keys are distinct.
+    YscMap::from_distinct(o.iter().map(|(k, v)| (keys.intern(k), from_json_interned(v, keys))).collect())
 }
 
 fn key_map<S: AsRef<str>>(set: &BTreeSet<S>, keys: &mut YscKeyCache) -> YscValue {
     if set.is_empty() {
         return keys.empty_map.clone();
     }
-    if set.len() <= ysc_host::ysc::map::SMALL {
-        return YscValue::map(YscMap::from_distinct_small(
-            set.iter().map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true))).collect(),
-        ));
-    }
-    let mut m = YscMap::default();
-    for k in set {
-        m.insert(keys.intern(k.as_ref()), YscValue::Bool(true));
-    }
-    YscValue::map(m)
+    YscValue::map(YscMap::from_distinct(
+        set.iter().map(|k| (keys.intern(k.as_ref()), YscValue::Bool(true))).collect(),
+    ))
 }
 
 /// One connected gamepad.
@@ -437,7 +422,8 @@ impl Input {
             if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
         let repeated_val = key_map(&self.repeated, keys);
-        let mouse_val = YscValue::map(YscMap::from_distinct_small(vec![
+        // 11 entries, past map::SMALL: from_distinct builds the big form.
+        let mouse_val = YscValue::map(YscMap::from_distinct(vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
             (keys.down.clone(), YscValue::Bool(self.held.contains("mouse-left"))),
