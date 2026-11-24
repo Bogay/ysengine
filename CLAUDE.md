@@ -23,6 +23,7 @@ cargo test              # just test; the *_on_libys tests skip without ./lib/lib
 scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
+scripts/kani.sh         # just kani: Kani proofs beside the code (`#[cfg(kani)] mod proofs`); scripts/miri.sh: Miri on ysc's allocator
 ```
 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
