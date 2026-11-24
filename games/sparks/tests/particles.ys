@@ -1,0 +1,10 @@
+# Sparks particle files: run with `gay-engine test games/sparks`.
+
+systems =: engine-env.particles
+defn problems(kv): particle-check-with(second(kv) {"animations" engine-env.animations})
+
+=>: check(
+  expect("init gets particles/ as env.particles" sort(keys(systems)) ["boom" "embers" "fire"])
+  expect("every particle file checks out" mapcat(problems systems) [])
+  expect("flat boom reads as stages" get(particle-system(engine-env "boom") "update") [{"gravity" [0 120]} {"drag" 1.5} {"size-over-life" [4 1]} {"color-over-life" ["#ffffff" "#ffd23d" "#ff4fa3" "#7a3dff00"]}])
+  expect("embers glow is a live param" get(particle-params(systems.embers) "glow") {"value" 1 "live" true}))

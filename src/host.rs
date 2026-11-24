@@ -394,10 +394,10 @@ impl Child_ {
     }
 }
 
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `input`), each kind
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`), each kind
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
-    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
+    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}});
     for kind in crate::scenes::KINDS {
         match req.get(kind) {
             Some(v @ Value::Object(_)) => out[kind] = v.clone(),
@@ -1495,8 +1495,8 @@ mod tests {
     #[test]
     fn scene_overrides() {
         let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}}));
-        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}}));
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}, "particles": {}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}}));
         let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
         assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
         assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);
