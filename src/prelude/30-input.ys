@@ -243,9 +243,12 @@ defn input-impl-file(x):
 
 # The bindings a game starts with: default-actions, then input.yaml's
 # actions, then the player's rebinds saved with input-save-binds (save slot
-# "input"). Keep the result in the state:   binds:: input-binds(env)
+# "_input"; before 0.2 it was "input", read while there is no "_input").
+# Keep the result in the state:   binds:: input-binds(env)
 defn input-binds(env):
-  saved =: get-in(env ["saves" "input" "actions"])
+  saves =: get(env "saves") || hash-map()
+  slot =: if(contains?(saves "_input") "_input" "input")
+  saved =: get-in(saves [slot "actions"])
   ok =: into({} input-impl-pairs(saved))
   input-impl-touch-rebound: merge(input-file-binds(env) ok)
 
@@ -255,14 +258,14 @@ defn input-impl-diff(binds base):
     for [a v] input-impl-pairs(binds) :when (v != get(base a)):
       vector: a v
 
-# The save effect that keeps the player's rebinds: only the actions that
-# differ from input.yaml (so later changes to the file still reach the
-# others). With no differences it deletes the slot. file is env (or
-# input.yaml's data, if the game keeps that instead).
+# The save effect that keeps the player's rebinds in the reserved slot
+# "_input": only the actions that differ from input.yaml (so later changes to
+# the file still reach the others); with none it saves no actions. file is
+# env (or input.yaml's data, if the game keeps that instead).
 #   fx(assoc(s "binds" b) input-save-binds(b env))
 defn input-save-binds(binds file):
   d =: input-impl-diff(binds input-file-binds(file))
-  =>: hash-map("save" if(empty?(d) nil hash-map("format" 1 "actions" d)) "slot" "input")
+  =>: hash-map("_save" hash-map("format" 1 "actions" d) "slot" "_input")
 
 # input.yaml changed while the game runs (input.scene-edit's "input"): the
 # new file's bindings with the player's rebinds (their differences from the

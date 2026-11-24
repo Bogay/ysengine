@@ -23,6 +23,10 @@
 //!
 //! Paths are relative and `/`-separated, with no `..`, inside the root: the
 //! game's folder under `run`, the folder given to `gay-engine edit <dir>`.
+//! Paths that start with `user://` are in the player's own folder for the
+//! game instead (`Files::user`): `<game>/user/` under `run`, the player's
+//! data folder (next to the saves) in a bundle, whose own folder takes no
+//! writes.
 //! Writes go to a temp file that is then renamed over the target. YAML is
 //! written by src/yaml_out.rs, the same bytes as in the browser.
 //!
@@ -44,10 +48,21 @@ pub enum Access {
     Read,
 }
 
+/// The prefix of paths in the player's own folder (see `Files::user`).
+pub const USER: &str = "user://";
+
 #[derive(Debug, Clone)]
 pub struct Files {
     pub root: PathBuf,
     pub access: Access,
+    /// Where `user://` paths are: the player's own folder for this game,
+    /// which keeps what the game writes for the player (`<game>/user/`
+    /// under `run`, the player's data folder in a bundle). None where
+    /// there is none (the editor game itself).
+    pub user: Option<PathBuf>,
+    /// The root itself takes no writes (a bundle's game folder, which may be
+    /// read-only or replaced by an update); `user://` paths still do.
+    pub root_read_only: bool,
     /// The `watch` requests in force (see `poll_watches`).
     watches: Vec<Watch>,
 }
@@ -104,7 +119,13 @@ pub fn parse_path(p: &str) -> Result<Vec<&str>, String> {
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, watches: Vec::new() }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, watches: Vec::new() }
+    }
+
+    /// The same, with `user://` paths in `user`.
+    pub fn with_user(mut self, user: PathBuf) -> Files {
+        self.user = Some(user);
+        self
     }
 
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
@@ -168,7 +189,13 @@ impl Files {
                 }
                 let Ok(m) = std::fs::metadata(e.path()) else { continue };
                 if m.is_file() {
-                    let key = if p.is_empty() || p == "." { name } else { format!("{}/{name}", p.trim_end_matches('/')) };
+                    let key = if p.is_empty() || p == "." {
+                        name
+                    } else if p == USER {
+                        format!("{USER}{name}")
+                    } else {
+                        format!("{}/{name}", p.trim_end_matches('/'))
+                    };
                     out.insert(key, (m.modified().ok(), m.len()));
                 }
             }
@@ -222,13 +249,31 @@ impl Files {
         self.watches.clear();
     }
 
-    /// Where a path is on disk. Refuses paths that leave the root, also
+    /// The folder a path is in and the path inside it: `user://` paths are
+    /// in the user folder, the rest in the root.
+    fn split<'a>(&'a self, p: &'a str) -> Result<(&'a Path, &'a str), String> {
+        match p.strip_prefix(USER) {
+            Some(rest) => {
+                let user = self.user.as_deref().ok_or_else(|| format!("{p:?}: there is no user:// folder here"))?;
+                Ok((user, rest))
+            }
+            None => Ok((&self.root, p)),
+        }
+    }
+
+    /// Where a path is on disk. Refuses paths that leave its folder, also
     /// through a symlink.
     fn resolve(&self, p: &str) -> Result<PathBuf, String> {
-        let parts = parse_path(p)?;
-        let full = parts.iter().fold(self.root.clone(), |acc, s| acc.join(s));
-        // The deepest part that exists must be inside the root.
-        let root = self.root.canonicalize().map_err(|e| format!("the folder {}: {e}", self.root.display()))?;
+        let (base, rest) = self.split(p)?;
+        let parts = parse_path(rest)?;
+        let full = parts.iter().fold(base.to_path_buf(), |acc, s| acc.join(s));
+        // The user folder appears with the first write; until then nothing
+        // in it exists, so nothing can lead out of it.
+        if p.starts_with(USER) && !base.exists() {
+            return Ok(full);
+        }
+        // The deepest part that exists must be inside the folder.
+        let root = base.canonicalize().map_err(|e| format!("the folder {}: {e}", base.display()))?;
         let mut probe = full.as_path();
         loop {
             if let Ok(real) = probe.canonicalize() {
@@ -245,10 +290,15 @@ impl Files {
         Ok(full)
     }
 
-    fn writable(&self) -> Result<(), String> {
+    /// May this path be changed? Not in replay, shot or test, and not in a
+    /// bundle's own folder (only under user://).
+    fn writable(&self, p: &str) -> Result<(), String> {
         match self.access {
-            Access::Write => Ok(()),
             Access::Read => Err("files are read-only here (replay, shot or test)".into()),
+            Access::Write if self.root_read_only && !p.starts_with(USER) => {
+                Err(format!("{p:?}: the game's own folder is read-only in a bundle; write under user:// instead"))
+            }
+            Access::Write => Ok(()),
         }
     }
 
@@ -264,6 +314,7 @@ impl Files {
         }
         let at = self.resolve(path)?;
         let shown = if path.is_empty() { "." } else { path };
+        let is_root = parse_path(self.split(path)?.1)?.is_empty();
         let io = |what: &str, e: std::io::Error| match e.kind() {
             std::io::ErrorKind::NotFound => format!("{what} {shown}: not found"),
             _ => format!("{what} {shown}: {e}"),
@@ -271,6 +322,10 @@ impl Files {
         match op {
             "list" => {
                 let mut entries = Vec::new();
+                // A user folder nothing was written to yet is empty.
+                if path == USER && !at.exists() {
+                    return Ok(json!({ "entries": [] }));
+                }
                 for e in std::fs::read_dir(&at).map_err(|e| io("list", e))? {
                     let e = e.map_err(|e| io("list", e))?;
                     let Some(name) = e.file_name().to_str().map(str::to_string) else { continue };
@@ -306,7 +361,7 @@ impl Files {
                 }
             }
             "write" => {
-                self.writable()?;
+                self.writable(path)?;
                 let text = if let Some(t) = r.get("text") {
                     t.as_str().ok_or("write: text must be a string")?.to_string()
                 } else if let Some(d) = r.get("yaml") {
@@ -316,17 +371,21 @@ impl Files {
                 } else {
                     return Err("write needs text, yaml or json".into());
                 };
-                if path.is_empty() {
+                if is_root {
                     return Err("write needs a path".into());
                 }
                 write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
             "rename" => {
-                self.writable()?;
+                self.writable(path)?;
                 let to = r.get("to").and_then(Value::as_str).ok_or("rename needs \"to\"")?;
+                self.writable(to)?;
+                if path.starts_with(USER) != to.starts_with(USER) {
+                    return Err("rename: both paths must be under user://, or neither".into());
+                }
                 let dest = self.resolve(to)?;
-                if path.is_empty() || parse_path(to)?.is_empty() {
+                if is_root || parse_path(self.split(to)?.1)?.is_empty() {
                     return Err("rename can't move the folder itself".into());
                 }
                 if dest.exists() {
@@ -342,8 +401,8 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             "delete" => {
-                self.writable()?;
-                if path.is_empty() {
+                self.writable(path)?;
+                if is_root {
                     return Err("delete can't remove the folder itself".into());
                 }
                 let meta = std::fs::symlink_metadata(&at).map_err(|e| io("delete", e))?;
@@ -359,7 +418,7 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             "mkdir" => {
-                self.writable()?;
+                self.writable(path)?;
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
@@ -680,6 +739,60 @@ mod tests {
         ask(&mut ro, json!([{"fs": "watch", "id": "disk", "paths": ["scenes"]}]));
         std::fs::write(root.join("scenes/a.yaml"), "n: 4444\n").unwrap();
         assert_eq!(ro.poll_watches(), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// user:// paths are in the user folder, which appears with the first
+    /// write; a bundle's own folder takes no writes, user:// still does.
+    #[test]
+    fn user_paths_go_to_the_user_folder() {
+        let root = tmp("user");
+        let user = root.join("player");
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        let mut f = Files::new(&root, Access::Write).with_user(user.clone());
+        let a = ask(&mut f, json!([
+            {"fs": "list", "id": "empty", "path": "user://"},
+            {"fs": "read", "id": "missing", "path": "user://a.json", "as": "json"},
+            {"fs": "write", "id": "w", "path": "user://levels/a.json", "json": {"n": 1}},
+            {"fs": "read", "id": "r", "path": "user://levels/a.json", "as": "json"},
+            {"fs": "list", "id": "list", "path": "user://"},
+            {"fs": "rename", "id": "across", "path": "user://levels/a.json", "to": "a.json"},
+            {"fs": "rename", "id": "mv", "path": "user://levels/a.json", "to": "user://b.json"},
+            {"fs": "write", "id": "up", "path": "user://../main.ys", "text": "x"},
+            {"fs": "write", "id": "root", "path": "user://", "text": "x"},
+            {"fs": "delete", "id": "rmroot", "path": "user://"},
+        ]));
+        assert_eq!(a["empty"], json!({"entries": []}));
+        assert_eq!(a["missing"], json!({"error": "read user://a.json: not found"}));
+        assert_eq!(a["w"], json!({"ok": true}));
+        assert_eq!(a["r"], json!({"data": {"n": 1}}));
+        assert_eq!(a["list"], json!({"entries": [{"name": "levels", "dir": true, "size": 0}]}));
+        assert!(a["across"]["error"].as_str().unwrap().contains("both paths"), "{a}");
+        assert_eq!(a["mv"], json!({"ok": true}));
+        assert!(user.join("b.json").is_file() && !root.join("b.json").exists());
+        assert!(a["up"]["error"].is_string() && a["root"]["error"].is_string() && a["rmroot"]["error"].is_string(), "{a}");
+        assert_eq!(std::fs::read_to_string(root.join("main.ys")).unwrap(), "!ys-0\n");
+
+        // A bundle: the game's folder is read-only, user:// is not.
+        f.root_read_only = true;
+        let a = ask(&mut f, json!([
+            {"fs": "write", "id": "game", "path": "scenes/a.yaml", "yaml": {}},
+            {"fs": "read", "id": "main", "path": "main.ys"},
+            {"fs": "write", "id": "user", "path": "user://c.json", "json": 2},
+        ]));
+        assert!(a["game"]["error"].as_str().unwrap().contains("write under user://"), "{a}");
+        assert_eq!(a["main"], json!({"text": "!ys-0\n"}));
+        assert_eq!(a["user"], json!({"ok": true}));
+
+        // Watches see user:// files, under their user:// names.
+        ask(&mut f, json!([{"fs": "watch", "id": "u", "paths": ["user://"]}]));
+        std::fs::write(user.join("d.json"), "3").unwrap();
+        assert_eq!(Value::Object(f.poll_watches().unwrap()), json!({"u": {"changed": ["user://d.json"]}}));
+
+        // No user folder (the editor game): user:// paths fail.
+        let mut ed = Files::new(&root, Access::Write);
+        let a = ask(&mut ed, json!([{"fs": "list", "id": "l", "path": "user://"}]));
+        assert!(a["l"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

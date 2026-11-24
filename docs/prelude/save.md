@@ -47,14 +47,25 @@ A bundle keeps saves out of its own folder, which may be read-only, shared by
 several players, or replaced by an update. The first time a bundle starts, it
 copies any slots an older bundle left in `game/saves/` (the old files stay).
 
-Slot names may use letters, digits, `-` and `_`. `run --record` stores the
-slots the game started with in the recording, so replays stay deterministic.
+Slot names may use letters, digits, `-` and `_`. **Names that start with `_`
+are kept for the engine and the prelude** (the player's rebinds are `_input`,
+see [input](input.md#the-input-actions-file)): a game's `save` to one of them
+is refused with a message in the log, so a game's slot never collides with
+one of theirs. The prelude writes them with the `_save` effect, the same as
+`save` but only for `_` slots; games read them in `env.saves` like any other.
+`run --record` stores the slots the game started with in the recording, so
+replays stay deterministic.
 `init` may return save effects too (for example to migrate an old save).
 
 A save slot that isn't valid JSON is skipped with a warning, so the game
 starts as if it had no save. Under `run` the file is moved to
 `<slot>.json.bad` first, so the next save doesn't overwrite it. A bad data
 file is an error, like a bad `main.ys`.
+
+For files rather than one value per slot (levels the player built, many
+records, YAML), use the [fs](fs.md#the-players-folder-user) effect's
+`user://` folder, which lives beside the saves.
+
 Data files are read when `main.ys` loads (and on hot reload), and passed to the
 next `init`. Everything in `env.data` you copy into the state is sent across
 the YS boundary every tick, so copy only what you need.

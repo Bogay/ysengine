@@ -157,6 +157,7 @@ fn apply_effects(
                 Err(m) => eprintln!("{m}"),
             }
         } else if e.get("save").is_some()
+            || e.get("_save").is_some()
             || e.get("lobby").is_some()
             || e.get("ask-close").is_some()
             || e.get("content-scale").is_some()
@@ -1864,6 +1865,16 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // Only a plain run sends http requests (src/http.rs): replays bring
         // the recorded answers, and online games drop them.
         game.http.live = args.net.is_none();
+    }
+    // A bundle's game folder may be read-only, shared or replaced by an
+    // update: its fs writes go under user://, in the player's data folder
+    // next to the saves.
+    if is_bundle {
+        game.files.root_read_only = true;
+        if let Some(d) = bundle_data_dir() {
+            eprintln!("user files: {}", d.join("user").display());
+            game.files.user = Some(d.join("user"));
+        }
     }
     if args.profile && !game.profile(true) {
         bail!("--profile needs the ysc runtime (not --runtime libys)");

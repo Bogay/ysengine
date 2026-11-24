@@ -170,8 +170,9 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     };
 
     copy_tree(&o.game, "game", sink, &|rel| {
-        // Save slots belong to whoever plays; don't ship the author's.
-        !(rel == Path::new("saves") || rel.starts_with("saves/"))
+        // Save slots and user:// files belong to whoever plays; don't ship
+        // the author's.
+        !["saves", "user"].iter().any(|d| rel == Path::new(d) || rel.starts_with(d))
     })?;
     let runtime = match &lib_name {
         Some(lib) => format!(
@@ -192,7 +193,8 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         "{name}, made with GAY Engine\n\n\
          Start {exe_name} (double-click it, or run ./{exe_name} from this folder).\n\
          With no arguments it runs the game in game/. Saves go to your user data\n\
-         folder ({saves}); the game prints the exact path when it starts.\n\n\
+         folder ({saves}), and files the game keeps for you to user/ beside\n\
+         saves/; the game prints the exact path when it starts.\n\n\
          {runtime}\
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
@@ -592,6 +594,8 @@ mod tests {
         fs::write(g.join("scenes/start.yaml"), "entities:\n- id: hero\n  pos: [1, 2]\n").unwrap();
         fs::write(g.join("input.yaml"), "format: 1\nactions:\n  jump: [space, pad-a]\n").unwrap();
         fs::write(g.join("saves/main.json"), "{}").unwrap();
+        fs::create_dir_all(g.join("user")).unwrap();
+        fs::write(g.join("user/notes.txt"), "mine").unwrap();
         fs::write(g.join(".hidden"), "x").unwrap();
         g
     }
@@ -740,7 +744,7 @@ mod tests {
                   &format!("{top}/runtime")] {
             assert!(names.iter().any(|x| x == n), "missing {n} in {names:?}");
         }
-        assert!(!names.iter().any(|n| n.contains("/saves/") || n.contains(".hidden")), "{names:?}");
+        assert!(!names.iter().any(|n| n.contains("/saves/") || n.contains("/user/") || n.contains(".hidden")), "{names:?}");
         let exe = std::env::current_exe().unwrap();
         let exe_entry = format!("{top}/{}", exe.file_name().unwrap().to_str().unwrap());
         assert_eq!(z.by_name(&exe_entry).unwrap().unix_mode().map(|m| m & 0o777), Some(0o755));

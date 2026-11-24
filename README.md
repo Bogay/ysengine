@@ -159,7 +159,9 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
 - **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
   double-click plays it. Its saves go to the player's data folder (see
-  [save](docs/prelude/save.md#where-saves-go)), not the bundle. It is for the platform you bundle on. With `--runtime libys` (or
+  [save](docs/prelude/save.md#where-saves-go)), not the bundle, and so do its
+  [`user://` files](docs/prelude/fs.md#the-players-folder-user); its own `game/` folder is
+  read-only to `fs`. It is for the platform you bundle on. With `--runtime libys` (or
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ysc's wasm
   build (`web/ysc/pkg`), the prelude and driver this binary was built with, and the game,
@@ -507,7 +509,7 @@ show its own "leave site?" prompt instead.
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](#physics) |
-| `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it |
+| `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
 | `{"lobby" "list"}` | in a relay's lobby: list, join or leave rooms. See [lobby](docs/prelude/lobby.md) |
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
@@ -515,7 +517,7 @@ show its own "leave site?" prompt instead.
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
-| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
+| `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder, or in the player's own folder for paths that start with `user://`; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
 | `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. See [http](docs/prelude/http.md) |
 | `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](docs/prelude/host.md) |
 | `{"quit" true}` | exit |
@@ -1051,8 +1053,8 @@ players on the same runtime.
   in `config`), stops the game (see [When something goes
   wrong](#when-something-goes-wrong)).
 - **No interop.** Games can't call Java, Go or the operating system (files go through
-  the `fs` effect, in the game's own folder, and the network through the `http` effect,
-  to the hosts `config` lists).
+  the `fs` effect, in the game's own folder or the player's `user://` folder, and the
+  network through the `http` effect, to the hosts `config` lists).
 - **Online play** is lockstep through a relay: it fits turn-based and moderately fast
   games. There is no rollback, no authoritative server, and no public relay; run your own
   (`gay-engine serve`, or [on Cloudflare](docs/cloudflare.md)).
