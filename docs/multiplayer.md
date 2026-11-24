@@ -398,8 +398,12 @@ whether the players are on the desktop or in a browser.
 
 ## Hosting a relay
 
-`gay-engine serve --port 7878 --host 0.0.0.0` listens on every interface. Players
-on other machines connect with `ws://<relay's address>:7878/<room>`.
+`gay-engine serve` listens on every interface (`--host 0.0.0.0`, the default), so
+players on other machines can connect with `ws://<relay's address>:7878/<room>`.
+Without `--token` or `--jwt-key`, anyone who can reach that port can join any room,
+and `serve` prints a warning saying so. That is fine on a LAN you trust. On a
+network you don't, add a token (below), or use `--host 127.0.0.1` to accept only
+players on the same machine (handy for testing).
 
 - **Tokens.** `serve --token T` (or the `GAY_RELAY_TOKEN` environment variable)
   only seats players who send that token: `ws://host:7878/room?token=T`. This is
