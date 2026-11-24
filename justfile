@@ -51,6 +51,12 @@ serve: web
 artifact:
     web/build-artifact.sh
 
+# --- release ---------------------------------------------------------------------
+
+# Prepare a release commit (checks, CHANGELOG, versions, REPL bundle; never tags): just release minor --dry-run
+release *args:
+    scripts/release.sh {{args}}
+
 # --- slower checks ----------------------------------------------------------------
 
 # Time every game against the perf baseline (--update rewrites it; docs/performance.md)
