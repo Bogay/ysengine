@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Rich text:** the new `rich` prelude module draws BBCode-style markup,
+  `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
+  `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width
+  (CJK too), aligned, with outline and shadow, and a typewriter (`"chars"`). Games add their
+  own tags (expansions, styles and per-letter effects) in `rich-tags`. Unknown tags stay as
+  text. The markup goes in `lang/` tables as it is. See docs/prelude/rich.md and
+  `games/dialogue`.
+- **Bold and italic text:** the `text` command takes `bold: true` and `italic: true`, faked
+  from the one font (a second copy a little to the right, and a slant), in TTF fonts and the
+  bitmap font, on desktop and in the browser. Widths don't change.
 - **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
   and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
   browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the

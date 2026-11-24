@@ -1,0 +1,556 @@
+# ---- rich: rich text with BBCode-style tags (see docs/prelude/rich.md) ----
+# Coloured, bold and italic words, inline icons, bound keys and wavy or
+# shaking letters in one string, for dialogue and tutorials:
+#   rich-text("Press [key jump] to [color=gold]jump[/color]!"
+#     {"x" 20 "y" 20 "font" "outfit" "size" 20 "w" 300 "binds" s.binds "t" s.t})
+# Built-in tags: [color=c] [b] [i] [wave] [shake] [icon name] [key action]
+# [lb] [rb] [nomarkup]. A tag the game doesn't know stays as plain text, so
+# a typo shows on screen instead of stopping the game. The markup sits
+# inside lang/ strings as it is, and tr fills {placeholders} first.
+
+# The game's own tags, by name, for every rich-text call (opts "tags" adds
+# more for one call). Define it in main.ys to fill it:
+#   rich-tags =:
+#     hash-map:
+#       "hero" "[color=gold][b]Ana[/b][/color]"     # a string: [hero] becomes this
+#       "npc" "[color=#8cf]{value}[/color]"         # [npc Bo]: {value} is "Bo"
+#       "warn" {"color" "red" "b" true}             # a map: a style, [warn]..[/warn]
+#       "rainbow" rich-rainbow                      # a function: a per-letter effect
+# A map may also hold "glyph" (a per-letter effect, as a function value
+# would) and "text" (a function of the tag's arguments that returns the
+# markup to put in its place). See docs/prelude/rich.md for the effect's
+# glyph map.
+rich-tags =:: {}
+
+# Parse markup into spans, the plain data rich-text draws. Each span is a
+# map: {"text" "..."} or {"icon" name} or {"key" action}, with the style it
+# has: "color", "b", "i", "font", and "fx" (the effects on it, as
+# [{"tag" "wave" "args" {"amp" "4"}} ...]). Code may build spans itself and
+# pass them to rich-text in place of a string.
+#   rich-parse("a [b]bold[/b] word")
+#   => [{"text" "a "} {"text" "bold" "b" true} {"text" " word"}]
+defn rich-parse:
+  (text): rich-parse(text {})
+  (text opts):
+    tags =: rich-impl-tags(opts)
+    st0 =: hash-map("stack" [] "spans" [] "raw" false "budget" 64)
+    loop [toks rich-impl-tokens(text) st st0]:
+      if empty?(toks):
+        then: get(st "spans")
+        else:
+          r =: rich-impl-step(st first(toks) tags)
+          recur: if(empty?(r.1) rest(toks) concat(r.1 rest(toks))) r.0
+
+# Draw rich text: a group command for the view. opts:
+#   "x" "y"      top left of the first line (with "w" and "align", of the box)
+#   "font" "size" "color" "outline" "shadow"   as for a text command
+#   "w"          wrap lines to this many pixels (at spaces, and between
+#                Chinese and Japanese characters, as text-wrap does)
+#   "align"      "left" (default), "center" or "right": each line on its
+#                own, around x, or inside the box x..x+w when "w" is given
+#   "t"          time in seconds for [wave], [shake] and custom effects
+#                (keep it in the state: s.t + dt each update)
+#   "chars"      draw only the first n characters (a typewriter); an icon
+#                or a key counts as one. rich-length gives the total.
+#   "binds"      the input binding map [key action] reads
+#   "icons"      {name sprite-fields}: what [icon name] draws, such as
+#                {"coin" {"sprite" "items" "region" "coin"}}; a name not
+#                in it draws the sprite of that name
+#   "tags"       more tags, as in rich-tags
+#   "bold-font" "italic-font" "bold-italic-font"   real fonts for [b] and
+#                [i]; without them the engine slants and thickens the font
+#   "id"         an id for the group (pick)
+# text is markup or a list of spans from rich-parse.
+defn rich-text:
+  (text): rich-text(text {})
+  (text opts):
+    rich-draw: rich-layout(text opts) opts
+
+# Lay out rich text once (parse, measure and wrap) to draw it many times
+# with rich-draw. The layout is plain data, so a game may keep it in the
+# state while the text and opts stay the same: a long dialogue box then
+# costs only the drawing each frame.
+defn rich-layout:
+  (text): rich-layout(text {})
+  (text opts):
+    spans =: if(sequential?(text) text rich-parse(text opts))
+    base-m =: text-impl-font(opts)
+    size =: text-impl-size(opts base-m)
+    em =: if(base-m size (8 * size))
+    lh =: text-line-height(opts)
+    units =: rich-impl-units(spans opts size em)
+    lines =: rich-impl-number(mapv(rich-impl-place rich-impl-lines(rich-impl-pieces(units) get(opts "w"))))
+    n =: count(lines.0)
+    h =: if(base-m (n * lh) ((size * 8) + ((n - 1) * size * 10)))
+    top =: if(base-m (base-m.ascent * size) (8 * size))
+    box =: if(base-m ((base-m.ascent - base-m.descent) * size) (8 * size))
+    w =: reduce(max 0 map(\(get(_1 "w")) lines.0))
+    =>: hash-map("lines" lines.0 "length" lines.1 "w" w "h" h "lh" lh "em" em "size" size "base" top "box" box "ttf" boolean(base-m))
+
+# Draw a layout from rich-layout. opts as for rich-text; "x", "y", "align",
+# "t", "chars", "color", "outline", "shadow" and "id" may change between
+# frames without laying the text out again.
+defn rich-draw(layout opts):
+  x0 y0 =: vector(get(opts "x" 0) get(opts "y" 0))
+  glyphs =: rich-impl-glyphs(layout opts x0 y0)
+  limit =: get(opts "chars")
+  shown =: if(limit keep(\(rich-impl-cut(_1 limit)) glyphs) glyphs)
+  tags =: rich-impl-tags(opts)
+  moved =: keep(\(rich-impl-apply-fx(_1 tags opts layout)) shown)
+  texts =: mapv(\(rich-impl-text-cmd(_1 opts layout)) filter(rich-impl-ink? moved))
+  extras =: mapcat(\(rich-impl-extra(_1 opts layout)) remove(\(contains?(_1 "c")) moved))
+  boxes =: filterv(\(not(contains?(_1 "text"))) extras)
+  labels =: filterv(\(contains?(_1 "text")) extras)
+  all-texts =: vec(concat(texts map(\(rich-impl-text-cmd(_1 opts layout)) labels)))
+  cmds =: vec(concat(rich-impl-layers(all-texts opts) boxes all-texts))
+  g =: hash-map("group" cmds)
+  if get(opts "id"): assoc(g "id" get(opts "id")) g
+
+# [w h] of the text as rich-text draws it (after wrapping to opts "w").
+defn rich-size:
+  (text): rich-size(text {})
+  (text opts):
+    l =: rich-layout(text opts)
+    vector: l.w l.h
+
+# How many characters rich-text draws with these opts (icons and keys count
+# one each; line breaks, and spaces where a line wraps, none): when "chars"
+# reaches it, a typewriter is done. text may also be a layout from
+# rich-layout, which already knows.
+defn rich-length:
+  (text): rich-length(text {})
+  (text opts):
+    l =: if(map?(text) text rich-layout(text opts))
+    =>: get(l "length")
+
+# The text without its tags: what a screen reader, a log or a text-width
+# check would want. Keys become their label; icons are left out.
+defn rich-plain:
+  (text): rich-plain(text {})
+  (text opts):
+    spans =: if(sequential?(text) text rich-parse(text opts))
+    apply str: map(\(rich-impl-plain-span(_1 get(opts "binds"))) spans)
+
+# Text that shows exactly as written, for a player's name or anything else
+# put into markup: every "[" becomes [lb].
+#   rich-text(tr("greet" "name" rich-escape(s.name)) opts)
+defn rich-escape(s):
+  clojure::string/replace: str(s) "[" "[lb]"
+
+# A custom effect: each letter in its own hue, cycling with time. Use it as
+# a tag: rich-tags =: hash-map("rainbow" rich-rainbow), then [rainbow]..[/rainbow].
+defn rich-rainbow(g):
+  h =: mod(((g.n * 30) + (g.t * 120)) 360)
+  assoc g "color": hsl(h 0.8 0.65)
+
+#---------------------------------------------------------------- internals
+
+# Pieces of markup: an escape (\[ or \]), a tag ([...] on one line), a run
+# of plain text, or one other character (a "[" that never closes).
+rich-impl-token-re =: re-pattern("\\\\[\\[\\]]|\\[[^\\[\\]\\n]*\\]|[^\\[\\\\]+|[\\s\\S]")
+
+# A tag's insides: an optional "/", the name, then its arguments, then an
+# optional "/" (self-closing, as in Yarn Spinner).
+rich-impl-tag-re =: re-pattern("(/?)([A-Za-z_][A-Za-z0-9_.-]*)(.*?)\\s*(/?)")
+
+# One argument: name=value, name="quoted value", "quoted" or bare.
+rich-impl-arg-re =: re-pattern("([^\\s=\"]+)=(\"[^\"]*\"|\\S*)|\"([^\"]*)\"|(\\S+)")
+
+rich-impl-atoms =: set(["icon" "key" "lb" "rb"])
+
+# Colour names beyond the engine's own (white black red green blue yellow
+# gray transparent), as CSS defines them.
+rich-impl-colors =::
+  gold: '#ffd700'
+  orange: '#ffa500'
+  purple: '#800080'
+  violet: '#ee82ee'
+  pink: '#ffc0cb'
+  cyan: '#00ffff'
+  aqua: '#00ffff'
+  magenta: '#ff00ff'
+  lime: '#00ff00'
+  silver: '#c0c0c0'
+  brown: '#a52a2a'
+  teal: '#008080'
+  navy: '#000080'
+  maroon: '#800000'
+  olive: '#808000'
+  coral: '#ff7f50'
+  salmon: '#fa8072'
+  crimson: '#dc143c'
+  turquoise: '#40e0d0'
+  indigo: '#4b0082'
+  orchid: '#da70d6'
+  skyblue: '#87ceeb'
+
+defn rich-impl-plain-span(sp binds):
+  cond:
+    contains?(sp "text"): get(sp "text")
+    contains?(sp "key"): rich-impl-key-label(get(sp "key") binds)
+    else: ""
+
+defn rich-impl-color(c):
+  when c:
+    get: rich-impl-colors str(c) c
+
+defn rich-impl-tags(opts):
+  merge: rich-tags get(opts "tags" {})
+
+defn rich-impl-tokens(text):
+  re-seq: rich-impl-token-re str(text)
+
+defn rich-impl-unquote(v):
+  q =: (count(v) >= 2) && clojure::string/starts-with?(v "\"") && clojure::string/ends-with?(v "\"")
+  if q: subs(v 1 (count(v) - 1)) v
+
+# {"value" ... "name" ...}: [t=v] and [t v w] both give "value" ("v w").
+defn rich-impl-args(rest):
+  r =: if(clojure::string/starts-with?(rest "=") str("value" rest) rest)
+  ms =: re-seq(rich-impl-arg-re r)
+  named =: reduce(fn([a m] if(m.1 assoc(a m.1 rich-impl-unquote(m.2)) a)) {} ms)
+  pos =: keep(fn([m] if(m.1 nil or(m.3 m.4))) ms)
+  if (contains?(named "value") || empty?(pos)): named assoc(named "value" join(" " pos))
+
+# The tag inside [ ], or nil when it isn't one: {"close" "name" "args" "self"}.
+defn rich-impl-tag(inner):
+  if (inner == "/"):
+    then: hash-map("close" true "name" nil "args" {})
+    else:
+      m =: re-matches(rich-impl-tag-re inner)
+      when (m && (empty?(m.3) || re-find(/^[=\s]/ m.3))):
+        hash-map("close" (m.1 == "/") "name" m.2 "args" rich-impl-args(m.3) "self" (m.4 == "/"))
+
+# What a tag does: "expand", "fx", "style", "atom", "nomarkup", "color",
+# "b", "i", or nil for a tag nobody defined. The game's tags come first.
+defn rich-impl-kind(name d):
+  cond:
+    string?(d): "expand"
+    fn?(d): "fx"
+    map?(d): if(get(d "text") "expand" "style")
+    contains?(rich-impl-atoms name): "atom"
+    (name == "nomarkup"): "nomarkup"
+    ((name == "wave") || (name == "shake")): "fx"
+    ((name == "color") || (name == "b") || (name == "i")): name
+    else: nil
+
+defn rich-impl-add-fx(s name args):
+  assoc s "fx": conj(vec(get(s "fx")) hash-map("tag" name "args" args))
+
+defn rich-impl-style-of(s e):
+  k =: e.kind
+  a =: e.args
+  d =: e.def
+  cond:
+    (k == "color"): if(get(a "value") assoc(s "color" rich-impl-color(get(a "value"))) s)
+    (k == "b"): assoc(s "b" true)
+    (k == "i"): assoc(s "i" true)
+    (k == "fx"): rich-impl-add-fx(s e.name a)
+    (k == "style"): rich-impl-style-map(s e.name a d)
+    else: s
+
+defn rich-impl-style-map(s name a d):
+  s1 =: merge(s select-keys(d ["b" "i" "font"]))
+  s2 =: if(contains?(d "color") assoc(s1 "color" rich-impl-color(get(d "color"))) s1)
+  if get(d "glyph"): rich-impl-add-fx(s2 name a) s2
+
+# The style that the open tags give, outermost first.
+defn rich-impl-style(stack):
+  reduce: rich-impl-style-of {} stack
+
+defn rich-impl-emit(st text):
+  style =: rich-impl-style(st.stack)
+  spans =: st.spans
+  l =: peek(spans)
+  same =: l && contains?(l "text") && (dissoc(l "text") == style)
+  assoc st "spans":
+    if same:
+      then: conj(pop(spans) assoc(l "text" str(l.text text)))
+      else: conj(spans assoc(style "text" text))
+
+defn rich-impl-atom(st name args):
+  v =: str(get(args "value" ""))
+  cond:
+    (name == "lb"): rich-impl-emit(st "[")
+    (name == "rb"): rich-impl-emit(st "]")
+    else: assoc(st "spans" conj(st.spans assoc(rich-impl-style(st.stack) name v)))
+
+# The markup an expanding tag puts in its place.
+defn rich-impl-expand(d args):
+  if string?(d):
+    then: lang-impl-fill(d args)
+    else: str(apply(get(d "text") vector(args)))
+
+# The index of the innermost open tag called name, or nil.
+defn rich-impl-open-index(stack name):
+  last: keep-indexed(fn([i e] if((e.name == name) i nil)) stack)
+
+# One token: returns [state tokens-to-read-next].
+defn rich-impl-step(st tok tags):
+  cond:
+    st.raw:
+      if (tok == "[/nomarkup]"): vector(assoc(st "raw" false) []) vector(rich-impl-emit(st tok) [])
+    ((tok == "\\[") || (tok == "\\]")): vector(rich-impl-emit(st subs(tok 1)) [])
+    ((count(tok) >= 2) && clojure::string/starts-with?(tok "[")): rich-impl-bracket(st tok tags)
+    else: vector(rich-impl-emit(st tok) [])
+
+defn rich-impl-bracket(st tok tags):
+  t =: rich-impl-tag(subs(tok 1 (count(tok) - 1)))
+  lit =: vector(rich-impl-emit(st tok) [])
+  if nil?(t):
+    then: lit
+    else:
+      name =: get(t "name")
+      d =: get(tags name)
+      kind =: rich-impl-kind(name d)
+      stack =: st.stack
+      cond:
+        (t.close && nil?(name)): if(empty?(stack) lit vector(assoc(st "stack" []) []))
+        t.close: rich-impl-close(st name lit)
+        nil?(kind): lit
+        (kind == "nomarkup"): vector(assoc(st "raw" true) [])
+        (kind == "expand"): if((st.budget <= 0) lit vector(assoc(st "budget" (st.budget - 1)) rich-impl-tokens(rich-impl-expand(d t.args))))
+        (kind == "atom"): vector(rich-impl-atom(st name t.args) [])
+        t.self: vector(st [])
+        else: vector(assoc(st "stack" conj(st.stack hash-map("name" name "kind" kind "args" t.args "def" d))) [])
+
+defn rich-impl-close(st name lit):
+  stack =: st.stack
+  i =: rich-impl-open-index(stack name)
+  if nil?(i): lit vector(assoc(st "stack" vec(concat(subvec(stack 0 i) subvec(stack (i + 1))))) [])
+
+#---------------------------------------------------------------- layout
+
+# The label of the first key bound to action, or the action itself.
+defn rich-impl-key-label(action binds):
+  b =: get(binds action)
+  ks =: if(b input-impl-keys(b) nil)
+  if empty?(ks): str(action) key-label(first(ks))
+
+# Spans as one unit per character, icon and key, with the span's style,
+# its font ("f"), faux bold and italic ("fb", "fi"), its "look" (what a run
+# of text shares) and its width "w".
+defn rich-impl-units(spans opts size em):
+  vec: mapcat(\(rich-impl-span-units(_1 opts size em)) spans)
+
+defn rich-impl-span-units(sp opts size em):
+  st =: dissoc(sp "text" "icon" "key")
+  fr =: rich-impl-font(st opts)
+  f =: fr.0
+  m =: if(f text-impl-font(hash-map("font" f)) nil)
+  base =: assoc(st "f" f "fb" fr.1 "fi" fr.2 "look" vector(f fr.1 fr.2 get(st "color")))
+  cond:
+    contains?(sp "text"): mapv(fn([ch] assoc(base "c" str(ch) "w" rich-impl-char-w(ch m size))) seq(str(get(sp "text"))))
+    contains?(sp "icon"): vector(assoc(base "icon" get(sp "icon") "w" (get(opts "icon-size" em) + (em * 0.1))))
+    contains?(sp "key"): vector(rich-impl-key-unit(base get(sp "key") opts f size em))
+    else: vector()
+
+defn rich-impl-char-w(ch m size):
+  cond:
+    (str(ch) == "\n"): 0
+    m: size * text-impl-adv(m ch)
+    else: size * 8
+
+defn rich-impl-key-unit(base action opts f size em):
+  label =: rich-impl-key-label(action get(opts "binds"))
+  w =: text-width(label if(f hash-map("font" f "size" size) hash-map("size" size)))
+  =>: assoc(base "key" action "label" label "w" (w + (em * 0.8)))
+
+# The font a unit draws in, and whether the engine fakes bold and italic.
+defn rich-impl-font(u opts):
+  b i =: vector(boolean(get(u "b")) boolean(get(u "i")))
+  own =: get(u "font")
+  bif =: b && i && get(opts "bold-italic-font")
+  bf =: b && get(opts "bold-font")
+  itf =: i && get(opts "italic-font")
+  cond:
+    own: vector(own false false)
+    bif: vector(bif false false)
+    bf: vector(bf false i)
+    itf: vector(itf b false)
+    else: vector(get(opts "font") b i)
+
+# May a line break between units a and b? Spaces and line breaks always
+# split; CJK text splits where text-wrap would; icons and keys stick to
+# their neighbours.
+defn rich-impl-joins?(a b):
+  ca cb =: vector(get(a "c") get(b "c"))
+  cond:
+    ((ca == " ") || (cb == " ") || (ca == "\n") || (cb == "\n")): false
+    (ca && cb): not(text-impl-break?(first(ca) first(cb)))
+    else: true
+
+# Units grouped into pieces a line may not break inside.
+defn rich-impl-pieces(units):
+  reduce _ [] units:
+    fn(ps u):
+      l =: peek(ps)
+      if (l && rich-impl-joins?(peek(l) u)):
+        then: conj(pop(ps) conj(l u))
+        else: conj(ps vector(u))
+
+defn rich-impl-sum(us):
+  reduce: fn([w u] (w + get(u "w"))) 0 us
+
+# Greedy wrapping: a piece goes on the line if it fits (with the spaces
+# before it), else starts the next one, dropping those spaces.
+defn rich-impl-line-step(max-w acc p):
+  u =: first(p)
+  lines =: acc.lines
+  line =: peek(lines)
+  cond:
+    (get(u "c") == "\n"): hash-map("lines" conj(lines []) "w" 0 "sp" [])
+    (get(u "c") == " "): assoc(acc "sp" conj(acc.sp u))
+    else:
+      pw sw =: vector(rich-impl-sum(p) rich-impl-sum(acc.sp))
+      if (empty?(line) || nil?(max-w) || ((acc.w + sw + pw) <= max-w)):
+        then: hash-map("lines" conj(pop(lines) vec(concat(line acc.sp p))) "w" (acc.w + sw + pw) "sp" [])
+        else: hash-map("lines" conj(lines vec(p)) "w" pw "sp" [])
+
+defn rich-impl-lines(pieces max-w):
+  r =: reduce(partial(rich-impl-line-step max-w) hash-map("lines" vector([]) "w" 0 "sp" []) pieces)
+  get: r "lines"
+
+# A line's units with their x from the line's start, and its width.
+defn rich-impl-place(line):
+  r =: reduce(fn([acc u] vector(conj(acc.0 assoc(u "x" acc.1)) (acc.1 + get(u "w")))) vector([] 0) line)
+  hash-map "units" r.0 "w": r.1
+
+# Number every unit ("n", its first character's index in the text, and
+# "len", 1), then join neighbouring letters with the same look and no
+# effects into runs, one text command each. Returns the lines and, last,
+# the count.
+defn rich-impl-number(lines):
+  r =: reduce(rich-impl-number-line vector([] 0) lines)
+  =>: vector(r.0 r.1)
+
+defn rich-impl-number-line(acc line):
+  r =: reduce(rich-impl-run-step vector([] acc.1) line.units)
+  =>: vector(conj(acc.0 assoc(line "units" r.0)) r.1)
+
+defn rich-impl-run-step(acc u0):
+  us n =: acc
+  u =: assoc(u0 "n" n "len" 1)
+  l =: peek(us)
+  join =: l && get(u "c") && get(l "c") && empty?(get(u "fx")) && empty?(get(l "fx")) && (get(l "look") == get(u "look"))
+  if join:
+    then: vector(conj(pop(us) assoc(l "c" str(get(l "c") get(u "c")) "w" (get(l "w") + get(u "w")) "len" (get(l "len") + 1))) (n + 1))
+    else: vector(conj(us u) (n + 1))
+
+#---------------------------------------------------------------- drawing
+
+# Every unit (a run, a letter with effects, an icon or a key) with its
+# place on screen: "x", and "y" the top of its line.
+defn rich-impl-glyphs(layout opts x0 y0):
+  bw =: get(opts "w")
+  align =: get(opts "align" "left")
+  =>: mapcat(fn([row l] rich-impl-row(l (y0 + (row * layout.lh)) rich-impl-line-x(l.w x0 bw align))) range(count(layout.lines)) layout.lines)
+
+defn rich-impl-row(l y lx):
+  map _ l.units:
+    fn(u): assoc(u "x" (lx + get(u "x")) "y" y)
+
+# Where a line of width lw starts.
+defn rich-impl-line-x(lw x0 bw align):
+  cond:
+    (align == "center"): if(bw (x0 + ((bw - lw) / 2)) (x0 - (lw / 2)))
+    (align == "right"): if(bw ((x0 + bw) - lw) (x0 - lw))
+    else: x0
+
+# Number from a tag argument (a string in markup, a number in spans).
+defn rich-impl-num(v d):
+  cond:
+    number?(v): v
+    string?(v): or(parse-double(v) d)
+    else: d
+
+defn rich-impl-wave(g args em):
+  amp =: rich-impl-num(get(args "amp") (em * 0.15))
+  freq =: rich-impl-num(get(args "freq") 2)
+  len =: rich-impl-num(get(args "len") 10)
+  a =: 2 * clojure::math/PI * ((freq * g.t) - (g.n / len))
+  assoc g "y": g.y + (amp * clojure::math/sin(a))
+
+# A number in -1..1 that only i and k decide.
+defn rich-impl-hash(i k):
+  a =: mod(((i * 7919) + (k * 104729) + 12345) 1000003)
+  b =: mod(((a * 7907) + 17) 1000003)
+  =>: ((b / 1000003) * 2) - 1
+
+defn rich-impl-shake(g args em):
+  amp =: rich-impl-num(get(args "amp") (em * 0.08))
+  rate =: rich-impl-num(get(args "rate") 20)
+  k =: int(clojure::math/floor(double(g.t * rate)))
+  =>: assoc(g "x" (g.x + (amp * rich-impl-hash(g.n k))) "y" (g.y + (amp * rich-impl-hash((g.n + 7777) k))))
+
+# One effect on glyph g; a function that returns nil hides the letter.
+defn rich-impl-one-fx(g e tags em):
+  name =: get(e "tag")
+  args =: get(e "args" {})
+  d =: get(tags name)
+  f =: if(fn?(d) d if(map?(d) get(d "glyph") nil))
+  cond:
+    nil?(g): nil
+    f: f(assoc(g "args" args))
+    (name == "wave"): rich-impl-wave(g args em)
+    (name == "shake"): rich-impl-shake(g args em)
+    else: g
+
+defn rich-impl-apply-fx(u tags opts layout):
+  fxs =: get(u "fx")
+  if empty?(fxs):
+    then: u
+    else:
+      g =: assoc(u "char" get(u "c") "color" or(get(u "color") get(opts "color" "white")) "t" get(opts "t" 0))
+      r =: reduce(fn([g e] rich-impl-one-fx(g e tags layout.em)) g fxs)
+      when r: assoc(r "c" get(r "char") "moved" true)
+
+# A unit cut to the first limit characters of the text, or nil when it
+# starts past them.
+defn rich-impl-cut(u limit):
+  n =: get(u "n")
+  cond:
+    (n >= limit): nil
+    ((n + get(u "len")) > limit): assoc(u "c" subs(get(u "c") 0 (limit - n)))
+    else: u
+
+# Does a unit draw letters (not only spaces or a line break)?
+defn rich-impl-ink?(u):
+  c =: get(u "c")
+  =>: c && not(clojure::string/blank?(c))
+
+defn rich-impl-text-cmd(r opts layout):
+  c =: hash-map("text" get(r "c") "x" get(r "x") "y" get(r "y") "size" layout.size "color" or(get(r "color") get(opts "color" "white")))
+  c1 =: if(get(r "f") assoc(c "font" get(r "f")) c)
+  c2 =: if(get(r "fb") assoc(c1 "bold" true) c1)
+  if get(r "fi"): assoc(c2 "italic" true) c2
+
+# Icons and key caps: shape and sprite commands, and the key's label (a
+# glyph-like map, drawn with the text).
+defn rich-impl-extra(u opts layout):
+  em =: layout.em
+  x y =: vector(get(u "x") get(u "y"))
+  if contains?(u "icon"):
+    then:
+      side =: get(opts "icon-size" em)
+      spec =: get(get(opts "icons" {}) get(u "icon"))
+      sp =: if(map?(spec) spec hash-map("sprite" or(spec get(u "icon"))))
+      mid =: if(layout.ttf ((y + layout.base) - (layout.size * 0.35)) (y + (layout.box / 2)))
+      =>: vector(merge(sp hash-map("x" (x + (em * 0.05)) "y" (mid - (side / 2)) "w" side "h" side "fit" true)))
+    else:
+      pad =: em * 0.12
+      col =: or(get(u "color") get(opts "color" "white"))
+      w =: get(u "w") - (em * 0.2)
+      lw =: max(1 (em / 12))
+      cap =: hash-map("rect" vector((x + (em * 0.1)) (y - pad) w (layout.box + (pad * 2))) "color" col "fill" false "line" lw)
+      =>: vector(cap assoc(u "c" get(u "label") "x" (x + (em * 0.4)) "text" true))
+
+# Outline and shadow over several commands: every shadow first, then every
+# outline, then the text (rich-draw adds it), as one text command would.
+defn rich-impl-layers(texts opts):
+  o =: get(opts "outline")
+  sh =: get(opts "shadow")
+  ghost =: if(o vector(first(o) "transparent") nil)
+  shadows =: if(sh mapv(fn([c] assoc(c "color" "transparent" "shadow" sh "outline" ghost)) texts) vector())
+  outlines =: if(o mapv(fn([c] assoc(c "color" "transparent" "outline" o)) texts) vector())
+  vec: concat(shadows outlines)

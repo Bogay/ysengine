@@ -1,0 +1,23 @@
+# Dialogue tests: run with `gay-engine test games/dialogue`.
+
+s0 =: test-init(1)
+# Half a second types 20 characters; space shows the rest, then moves on.
+typing =: test-idle(s0 30)
+full =: test-step(typing {"pressed" ["space"]})
+next =: test-step(full {"pressed" ["space"]})
+# Back to line 1 after the last one.
+wrap =: test-step(assoc(full "line" 6 "shown" 1000) {"pressed" ["space"]})
+# Every line parses into its tags: no tag shows as text except the one the
+# line is about ([sparkle]) and the escaped [b].
+plain =: mapv(\(rich-plain(line-text(_1) {"binds" binds})) range(1 7))
+leftover =: filterv(\(clojure::string/includes?(_1 "[")) plain)
+
+=>: check(
+  expect("starts on line 1" s0.line 1)
+  near("types 40 letters a second" typing.shown 20)
+  expect("space shows the whole line" full.shown rich-length(line-text(1) LINE))
+  expect("then the next line" vector(next.line next.shown) [2 0])
+  expect("after the last line, the first" wrap.line 1)
+  expect("the hero tag expands" first(plain) "Welcome, Ana! Press Space to go on.")
+  expect("only the lines about brackets keep them" leftover ["A tag nobody knows, like [sparkle], stays as text. Write [b] to show a bracket."])
+  expect("L asks for Spanish" test-effects(s0 {"pressed" ["l"]}) [{"locale" "es"}]))

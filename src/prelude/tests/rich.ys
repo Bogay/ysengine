@@ -1,0 +1,123 @@
+# Tests for 77-rich.ys. Made-up metrics for a font named rich-font (and a
+# bold one), as tests/text.ys does.
+
+rich-test-fonts-before =: engine-fonts
+engine-fonts =:: {"rich-font": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, "b": 0.75, " ": 0.25}}, "rich-bold": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.6, "b": 0.8, " ": 0.25}}, "rich-cjk": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, " ": 0.25}}}
+rich-test-tf =:: {"font": "rich-font", "size": 10}
+
+# The text commands of a rich-text group, as [text x y] (rounded).
+defn rich-test-texts(g):
+  keep _ get(g "group"):
+    fn(c):
+      when (contains?(c "text") && (get(c "color") != "transparent")):
+        vector: get(c "text") clojure::math/round(double(get(c "x"))) clojure::math/round(double(get(c "y")))
+
+# The lines a rich-text group draws, as strings by y.
+defn rich-test-lines(g):
+  ts =: rich-test-texts(g)
+  ys =: sort(distinct(map(\(nth(_1 2)) ts)))
+  mapv _ ys:
+    fn(y): apply(str map(first filter(fn([t] (nth(t 2) == y)) ts)))
+
+defn rich-test-shout(g):
+  assoc g "char": clojure::string/upper-case(get(g "char"))
+
+defn rich-test-hide(g):
+  if (g.n == 4): nil g
+
+defn rich-test-day(args):
+  =>: str("day " get(args "value"))
+
+rich-test-tags =: hash-map("me" "[b]{value}[/b]" "warn" {"color" "red" "b" true} "up" rich-test-shout "gone" rich-test-hide "loop" "x[loop]" "date" hash-map("text" rich-test-day))
+rich-test-binds =:: {"jump": ["space", "z"], "run": []}
+
+rich-test-parse =: check(
+  expect("plain text is one span" rich-parse("hello") [{"text" "hello"}])
+  expect("bold" rich-parse("a [b]b[/b] c") [{"text" "a "} {"text" "b" "b" true} {"text" " c"}])
+  expect("nested styles" rich-parse("[color=red]a[i]b[/i][/color]") [{"text" "a" "color" "red"} {"text" "b" "color" "red" "i" true}])
+  expect("a colour name the engine lacks" rich-parse("[color=gold]g") [{"text" "g" "color" "#ffd700"}])
+  expect("[color c] works like [color=c]" rich-parse("[color gold]x") [{"text" "x" "color" "#ffd700"}])
+  expect("tags close out of order" rich-parse("[b]a[i]b[/b]c[/i]d") [{"text" "a" "b" true} {"text" "b" "b" true "i" true} {"text" "c" "i" true} {"text" "d"}])
+  expect("[/] closes every tag" rich-parse("[b][i]a[/]b") [{"text" "a" "b" true "i" true} {"text" "b"}])
+  expect("unknown tags stay as text" rich-parse("[nope]x[/nope] [Press X]") [{"text" "[nope]x[/nope] [Press X]"}])
+  expect("a close with nothing open stays" rich-parse("a[/b] [/]") [{"text" "a[/b] [/]"}])
+  expect("an unclosed bracket stays" rich-parse("a [b c [b]d") [{"text" "a [b c "} {"text" "d" "b" true}])
+  expect("a tag left open runs to the end" rich-parse("[b]a") [{"text" "a" "b" true}])
+  expect("escapes" rich-parse("\\[b\\] [lb]b[rb]") [{"text" "[b] [b]"}])
+  expect("nomarkup" rich-parse("[nomarkup][b]x[/nomarkup][b]y") [{"text" "[b]x"} {"text" "y" "b" true}])
+  expect("a self-closing style tag does nothing" rich-parse("a[b/]b") [{"text" "ab"}])
+  expect("a tag name must end at a space or =" rich-parse("[b!]x") [{"text" "[b!]x"}])
+  expect("icon and key" rich-parse("[icon coin] [b][key jump][/b] [icon gem/]") [{"icon" "coin"} {"text" " "} {"key" "jump" "b" true} {"text" " "} {"icon" "gem"}])
+  expect("wave and shake with arguments" rich-parse("[wave amp=4 freq=\"2\"]w[/wave][shake]s") [{"text" "w" "fx" [{"tag" "wave" "args" {"amp" "4" "freq" "2"}}]} {"text" "s" "fx" [{"tag" "shake" "args" {}}]}])
+  expect("a positional value of several words" get(get(rich-impl-tag("npc Ana Lee") "args") "value") "Ana Lee")
+  expect("no markup" rich-parse("") []))
+
+rich-test-custom =: check(
+  expect("a string tag expands, {value} filled" rich-parse("hi [me Ana]!" {"tags" rich-test-tags}) [{"text" "hi "} {"text" "Ana" "b" true} {"text" "!"}])
+  expect("a map tag is a style" rich-parse("[warn]x[/warn]y" {"tags" rich-test-tags}) [{"text" "x" "color" "red" "b" true} {"text" "y"}])
+  expect("a map with text calls it" rich-plain("[date 3]" {"tags" rich-test-tags}) "day 3")
+  expect("a function tag is an effect" rich-parse("[up]a[/up]" {"tags" rich-test-tags}) [{"text" "a" "fx" [{"tag" "up" "args" {}}]}])
+  expect("a tag that expands into itself stops" count(rich-plain("[loop]" {"tags" rich-test-tags})) 70)
+  expect("the game's tags override built-in ones" rich-parse("[b]x" {"tags" {"b" "B"}}) [{"text" "Bx"}]))
+
+# rich-tags is the game's: a main.ys that defines it changes every call.
+rich-test-tags-before =: rich-tags
+rich-tags =:: {"hero": "[color=gold]Ana[/color]"}
+rich-test-global =: rich-plain("I am [hero].")
+rich-tags =: rich-test-tags-before
+
+rich-test-g1 =: rich-text("aa bb aa" merge(rich-test-tf {"w" 25 "x" 5 "y" 7}))
+rich-test-g2 =: rich-text("a [b]b[/b] [i]a[/i]" merge(rich-test-tf {"bold-font" "rich-bold"}))
+rich-test-g3 =: rich-text("[up]ab[/up] [gone]ab[/gone]" merge(rich-test-tf {"tags" rich-test-tags}))
+rich-test-fx-t =: merge(rich-test-tf {"t" 0.25})
+rich-test-out =: rich-text("a b" {"size" 1 "outline" [1, "black"] "shadow" [1, 2]})
+
+rich-test-layout =: check(
+  expect("wraps at spaces, lines a line height apart" rich-test-lines(rich-test-g1) ["aa" "bb" "aa"])
+  expect("line y" mapv(\(nth(_1 2)) rich-test-texts(rich-test-g1)) [7 20 32])
+  expect("one command per run" rich-test-texts(rich-text("ab [color=red]ab[/color]" rich-test-tf)) [["ab " 0 0] ["ab" 15 0]])
+  expect("no width, no wrap" rich-test-lines(rich-text("aa bb aa" rich-test-tf)) ["aa bb aa"])
+  expect("line breaks stay" rich-test-lines(rich-text("a\n\nb" {"size" 1})) ["a" "b"])
+  expect("bitmap lines 10 x size apart" mapv(\(nth(_1 2)) rich-test-texts(rich-text("a\nb" {"size" 2}))) [0 20])
+  expect("cjk text wraps between characters" rich-test-lines(rich-text("一二三四" {"font" "rich-cjk" "size" 10 "w" 20})) ["一二" "三四"])
+  expect("no line starts with 。" rich-test-lines(rich-text("一二。" {"font" "rich-cjk" "size" 10 "w" 20})) ["一" "二。"])
+  expect("a wrapped tag keeps its style" rich-test-texts(hash-map("group" filterv(\(get(_1 "bold")) get(rich-text("aa [b]aa aa[/b]" merge(rich-test-tf {"w" 25})) "group")))) [["aa" 13 0] ["aa" 0 13]])
+  expect("center around x" rich-test-texts(rich-text("aa\na" merge(rich-test-tf {"x" 100 "align" "center"}))) [["aa" 95 0] ["a" 98 13]])
+  expect("right inside the box" rich-test-texts(rich-text("aa" merge(rich-test-tf {"x" 100 "w" 50 "align" "right"}))) [["aa" 140 0]])
+  near("size" rich-size("aa bb aa" merge(rich-test-tf {"w" 25})) [15 37.5])
+  expect("length counts icons and keys, not breaks" rich-length("ab [icon x]\n[key y]") 5)
+  expect("plain text uses key labels" rich-plain("press [key jump] or [key run] [icon c]" {"binds" rich-test-binds}) "press Space or run ")
+  expect("escape" rich-plain(rich-escape("[b]x")) "[b]x")
+  expect("a map works as spans" rich-test-lines(rich-text([{"text" "hi"} {"text" "!" "b" true}] {"size" 1})) ["hi!"]))
+
+rich-test-draw =: check(
+  expect("faux bold and italic" mapv(\(vector(get(_1 "bold") get(_1 "italic") get(_1 "font"))) get(rich-text("a [b]b[/b] [i]a[/i]" rich-test-tf) "group")) [[nil nil "rich-font"] [true nil "rich-font"] [nil true "rich-font"]])
+  near("a bold font instead of faux bold" mapv(\(vector(get(_1 "text") get(_1 "bold") get(_1 "italic") get(_1 "font") get(_1 "x"))) get(rich-test-g2 "group")) [["a " nil nil "rich-font" 0] ["b" nil nil "rich-bold" 7.5] ["a" nil true "rich-font" 18]])
+  expect("typewriter" rich-test-lines(rich-text("abc [icon x] d" {"size" 1 "chars" 3})) ["abc"])
+  expect("typewriter hides icons past it" count(get(rich-text("a[icon x]" {"size" 1 "chars" 1}) "group")) 1)
+  expect("a function effect changes letters, nil hides one" rich-test-lines(rich-test-g3) ["ABa"])
+  expect("outline and shadow layered over all runs" mapv(\(vector(get(_1 "color") get(_1 "outline") get(_1 "shadow"))) get(rich-test-out "group")) [["transparent" [1 "transparent"] [1 2]] ["transparent" [1 "black"] nil] ["white" nil nil]])
+  expect("a key draws a cap and its label" mapv(\(or(get(_1 "rect") get(_1 "text"))) get(rich-text("[key jump]" {"size" 1 "binds" rich-test-binds}) "group")) [[0.8 -0.96 44.8 9.92] "Space"])
+  expect("an icon draws its sprite" get(rich-text("[icon coin]" {"size" 1 "icons" {"coin" {"sprite" "items" "region" "coin"}}}) "group") [{"sprite" "items" "region" "coin" "x" 0.4 "y" 0 "w" 8 "h" 8 "fit" true}])
+  near("wave moves letters up and down with t" mapv(\(get(_1 "y")) get(rich-text("[wave amp=2 len=4]ab" rich-test-fx-t) "group")) [0 2])
+  expect("shake is the same for the same t" rich-text("[shake]abc" rich-test-fx-t) rich-text("[shake]abc" rich-test-fx-t))
+  expect("shake moves with t" (rich-text("[shake]abc" rich-test-fx-t) == rich-text("[shake]abc" merge(rich-test-tf {"t" 1}))) false)
+  expect("rainbow colours each letter" count(distinct(map(\(get(_1 "color")) get(rich-text("[rainbow]abc" {"tags" {"rainbow" rich-rainbow}}) "group")))) 3)
+  expect("id" get(rich-text("a" {"id" "box"}) "id") "box"))
+
+# Markup in a string table, with a placeholder tr fills first.
+rich-test-lang-before =: engine-lang
+engine-lang =: lang-impl-load(hash-map("files" {"en" {"hi" "Hi [b]{name}[/b]!"}} "want" ["en"] "fallback" "en"))
+rich-test-tr =: rich-parse(tr("hi" "name" "Bo"))
+rich-test-tr-escaped =: rich-plain(tr("hi" "name" rich-escape("[i]Bo")))
+engine-lang =: rich-test-lang-before
+engine-fonts =: rich-test-fonts-before
+
+=>: check(
+  rich-test-parse
+  rich-test-custom
+  expect("rich-tags from main.ys" rich-test-global "I am Ana.")
+  rich-test-layout
+  rich-test-draw
+  expect("tr then markup" rich-test-tr [{"text" "Hi "} {"text" "Bo" "b" true} {"text" "!"}])
+  expect("an escaped name shows its brackets" rich-test-tr-escaped "Hi [i]Bo!"))
