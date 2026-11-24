@@ -167,7 +167,7 @@ fn rotate([x, y]: [f64; 2], a: f64) -> [f64; 2] {
     if a == 0.0 {
         return [x, y];
     }
-    let (s, c) = (libm::sin(a), libm::cos(a));
+    let (s, c) = libm::sincos(a);
     [x * c - y * s, x * s + y * c]
 }
 
@@ -208,11 +208,17 @@ fn start(sys: &Sys, key: u64) -> Start {
                     Pos::Box(w, h) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h],
                     Pos::Circle(r) => {
                         let (r, a) = (r.pick(u(F_C)) * libm::sqrt(u(F_A)), u(F_B) * std::f64::consts::TAU);
-                        [r * libm::cos(a), r * libm::sin(a)]
+                        {
+                            let (s, c) = libm::sincos(a);
+                            [r * c, r * s]
+                        }
                     }
                     Pos::Ring(r) => {
                         let (r, a) = (r.pick(u(F_A)), u(F_B) * std::f64::consts::TAU);
-                        [r * libm::cos(a), r * libm::sin(a)]
+                        {
+                            let (s, c) = libm::sincos(a);
+                            [r * c, r * s]
+                        }
                     }
                     Pos::Line([x1, y1, x2, y2]) => {
                         let f = u(F_A);
@@ -224,7 +230,8 @@ fn start(sys: &Sys, key: u64) -> Start {
             Init::Velocity { angle, spread, speed } => {
                 let a = angle.pick(u(F_A)) + (u(F_B) - 0.5) * spread.pick(u(F_COUNT));
                 let sp = speed.pick(u(F_C));
-                st.vel = [st.vel[0] + libm::cos(a) * sp, st.vel[1] + libm::sin(a) * sp];
+                let (s, c) = libm::sincos(a);
+                st.vel = [st.vel[0] + c * sp, st.vel[1] + s * sp];
             }
             // Out from the emitter, once the position is known.
             Init::Radial(sp) => radial.push((sp.pick(u(F_C)), u(F_B))),
@@ -253,7 +260,8 @@ fn start(sys: &Sys, key: u64) -> Start {
             [st.off[0] / d, st.off[1] / d]
         } else {
             let a = u * std::f64::consts::TAU;
-            [libm::cos(a), libm::sin(a)]
+            let (s, c) = libm::sincos(a);
+            [c, s]
         };
         st.vel = [st.vel[0] + dir[0] * sp, st.vel[1] + dir[1] * sp];
     }
@@ -381,8 +389,15 @@ fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f
 /// Every particle of `sys` alive at `inst.t`, oldest first, at `quality`
 /// (0..1: the share drawn, picked by hash so the rest stay evenly spread).
 pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
-    let born = schedule(sys, inst);
-    let mut live: Vec<(Born, Start, f64)> = Vec::new();
+    let q = quality.clamp(0.0, 1.0);
+    // Which particles quality keeps doesn't depend on the rest, so without a
+    // capacity (which counts every live particle) the rest are never worked out.
+    let kept = |b: &Born| q >= 1.0 || unit(hash(b.key, F_QUALITY)) < q;
+    let mut born = schedule(sys, inst);
+    if sys.capacity.is_none() {
+        born.retain(kept);
+    }
+    let mut live: Vec<(Born, Start, f64)> = Vec::with_capacity(born.len());
     for b in born {
         let st = start(sys, b.key);
         let a = inst.t - b.s;
@@ -396,14 +411,15 @@ pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
     {
         live.drain(..live.len() - cap);
     }
-    let q = quality.clamp(0.0, 1.0);
-    live.into_iter()
-        .filter(|(b, _, _)| q >= 1.0 || unit(hash(b.key, F_QUALITY)) < q)
-        .map(|(b, st, a)| {
-            let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
-            particle(sys, inst, b.key, &st, a, anchor)
-        })
-        .collect()
+    let mut out = Vec::with_capacity(live.len());
+    for (b, st, a) in live {
+        if sys.capacity.is_some() && !kept(&b) {
+            continue;
+        }
+        let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
+        out.push(particle(sys, inst, b.key, &st, a, anchor));
+    }
+    out
 }
 
 /// An output's number for one particle: fixed, keys over its life, or a

@@ -174,9 +174,9 @@ fn rgba(c: [f64; 4]) -> Value {
 pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
     let mut out = Vec::new();
     for o in &sys.outputs {
-        let mut nums = Vec::new();
-        let mut colors = Vec::new();
-        let mut rots = Vec::new();
+        let mut nums = Vec::with_capacity(ps.len() * 4);
+        let mut colors = Vec::with_capacity(ps.len());
+        let mut rots = Vec::with_capacity(ps.len());
         let mut regions = Vec::new();
         for p in ps {
             let size = p.size * o.size.as_ref().map_or(1.0, |n| eval::out_num(n, p));

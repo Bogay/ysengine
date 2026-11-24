@@ -38,10 +38,10 @@
 //!     3D, see src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
-//!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path}
+//!     a hosted game's last view (src/host.rs), fitted into the rect.
+//!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst}
 //!     the live particles of particles/<name>.yaml, `t` seconds after it
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
-//!     a hosted game's last view (src/host.rs), fitted into the rect.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
@@ -1151,9 +1151,6 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// An asset or shader name as the textures know it: inside a viewport,
-    /// with the hosted game's prefix. Outside one, "id:name" names hosted
-    /// game id's asset (the prelude's `host-asset`, for an editor's palette).
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a
     /// particle system's live particles, worked out by the renderer
     /// (crates/gay-particles) and drawn as ordinary batches, one per output
@@ -1177,6 +1174,9 @@ impl<'a> Builder<'a> {
         problem
     }
 
+    /// An asset or shader name as the textures know it: inside a viewport,
+    /// with the hosted game's prefix. Outside one, "id:name" names hosted
+    /// game id's asset (the prelude's `host-asset`, for an editor's palette).
     fn sc<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
         if self.scope.is_empty() {
             match name.split_once(':') {
