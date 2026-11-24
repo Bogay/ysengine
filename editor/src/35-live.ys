@@ -101,7 +101,7 @@ defn ed-live-row(ui x y w row to):
   if (first(row) == "head"):
     then:
       ui =: ui-draw(ui hash-map("rect" vector(x (y + 22) w 1) "color" "#2a2f3d"))
-      ui-label: ui second(row) x (y + 4) {"color" "#c8cddb" "size" 14}
+      ui-label: ui second(row) x (y + 4) {"color" "text" "size" 14}
     else:
       changed =: (nth(row 2) != :none) && not(ed-live-same?(nth(row 1) nth(row 2)))
       ui =: ui-label(ui ed-fit(first(row) (LABELW - 6) to) x (y + 4) {"color" DIM "size" 13})

@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Accessibility basics** ([docs/accessibility.md](docs/accessibility.md)): the ui theme's
+  `text-scale` makes every widget's and label's text bigger, with `ui-em` to size rects
+  to match and `ui-set-theme` to change it from a settings screen. `ui-theme-high-contrast`
+  is a white-on-black theme with borders around widgets and a thick focus ring (new theme
+  keys `border` and `focus-line`), and a label's `"color"` may name a theme color
+  (`"dim"`) so it follows. The `content-scale` effect zooms a resizable game. The editor's
+  toolbar has an **Aa** menu for zoom and high contrast, kept per user (the editor's save
+  slots now live in the user's data folder). `games/widgets` has an Accessibility page.
+
 - **Text outlines and drop shadows:** the `text` command takes `outline: [width color]`
   and `shadow: [dx dy color]`, in TTF fonts and the bitmap font, on desktop and in the
   browser (wgpu and Canvas 2D). Readable HUD text over a busy game no longer needs the

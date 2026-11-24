@@ -246,7 +246,8 @@ building, no window, no GPU, no sound, and the browser.
   and walking off a room's edge into its LDtk neighbour. See [docs/ldtk.md](docs/ldtk.md).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
-  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)).
+  Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)),
+  and its Accessibility page a text size and a high-contrast theme ([accessibility](docs/accessibility.md)).
 - **`games/inspector`**: an entity inspector built from the [ui fields](docs/prelude/ui-fields.md):
   number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
 - **`games/outliner`**: a level outline built from the [ui lists](docs/prelude/ui-lists.md) widgets:
@@ -505,6 +506,7 @@ show its own "leave site?" prompt instead.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](docs/prelude/pick.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
+| `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](docs/accessibility.md#zoom-resizable-games) |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, delete files in the game's folder; the next update gets `input.fs` = `{"lvl" answer}`. See [fs](docs/prelude/fs.md) |
@@ -927,7 +929,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [terrain](docs/prelude/terrain.md): tilesets (`tilesets/<name>.yaml`) and autotiling: grids keep terrain names and drawing picks the edge and corner tiles (`terrain-resolve`, `terrain-resolve-at`, `terrain-mask`, `tileset-check`)
 - [text](docs/prelude/text.md): measure and wrap text in the bitmap font or a TTF font (`text-width`, `text-height`, `text-wrap`)
 - [lang](docs/prelude/lang.md): translations from string tables in `lang/<locale>.yaml`, with placeholders and plural forms, in the player's language (`tr`, `locale`, `locales`, `locale-name`, `set-locale`, `lang-missing`)
-- [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`)
+- [ui](docs/prelude/ui.md): immediate-mode widgets for mouse, keyboard and gamepad (`ui-button`, `ui-toggle`, `ui-slider`, `ui-menu`, `ui-text-field`), with a text scale (`ui-em`) and a high-contrast theme (`ui-theme-high-contrast`)
 - [ui-layout](docs/prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes, panels, tabs, scroll views and a status bar
 - [ui fields](docs/prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`, `ui-color`, `ui-dropdown`, `ui-text-area`)
 - [ui lists](docs/prelude/ui-lists.md): lists, trees and thumbnail grids, context menus, dialogs, tooltips, toasts, drag and drop, undo history (`undo-`) and shortcut tables
@@ -1048,6 +1050,7 @@ players on the same runtime.
 | [docs/getting-started.md](docs/getting-started.md) | A first game from an empty folder: drawing, input, state, sound, tests, sharing |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
 | [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
+| [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
 | [docs/prelude/](docs/prelude/core.md) | The prelude's helpers, one page per module (`gay-engine doc` makes them browsable) |
 | [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |

@@ -366,7 +366,7 @@ defn ed-tiles-panel(ui s r):
   ui =:
     if seq(names):
       then: ui-dropdown(ui "tiles-layer" [x y(0) (w - 88) 28] names min(get(st "layer" 0) (count(names) - 1)))
-      else: ui-label(ui if(s.hist "No tilemap layers yet." "Loading...") x (y(0) + 6) {"color" "#7a8197"})
+      else: ui-label(ui if(s.hist "No tilemap layers yet." "Loading...") x (y(0) + 6) {"color" "dim"})
   ui =: ui-button(ui "tiles-new" [((x + w) - 80) y(0) 80 28] "New layer" {"disabled" nil?(s.hist)})
   if cur:
     then: ed-tiles-layer-panel(ui s cur.1 b)
@@ -385,7 +385,7 @@ defn ed-tiles-layer-panel(ui s layer b):
   grid =: ed-tile-rows(layer)
   sz =: ed-tile-size(layer)
   info =: str("sheet " get(layer "sheet" "?") " - cells of " sz.0 " x " sz.1 " px")
-  ui =: ui-label(ui info x (y(1) + 6) {"color" "#7a8197" "size" 13})
+  ui =: ui-label(ui info x (y(1) + 6) {"color" "dim" "size" 13})
   erase =: boolean(get(st "erase"))
   on =: \(if(_ {"color" "#3d5a9e"} {}))
   ui =: ui-button(ui "tiles-paint" [x y(2) 80 28] "Paint" on(not(erase)))
@@ -400,7 +400,7 @@ defn ed-tiles-layer-panel(ui s layer b):
   ui =:
     cond:
       seq(terrains):
-        u =: ui-label(ui str("Terrains (tileset " get(layer "tileset") ")") x (y(3) + 4) {"color" "#7a8197" "size" 13})
+        u =: ui-label(ui str("Terrains (tileset " get(layer "tileset") ")") x (y(3) + 4) {"color" "dim" "size" 13})
         =>: ui-thumbs(u "tiles-terrains" vector(x (y(3) + 24) w 92) ed-tiles-terrain-items(s layer) tsel {"cell" 64})
       problem: ui-label(ui problem x (y(3) + 6) {"color" "#ff8a8a" "size" 13})
       else: ui
@@ -425,10 +425,10 @@ defn ed-tiles-layer-panel(ui s layer b):
 # The Path section: Diagonal, Clear, the Solid field and what the search found.
 defn ed-tiles-path-panel(ui s layer x y w):
   st =: ed-tiles-st(s)
-  ui =: ui-label(ui "Path" x (y + 6) {"color" "#7a8197"})
+  ui =: ui-label(ui "Path" x (y + 6) {"color" "dim"})
   ui =: ui-toggle(ui "tiles-diag" [(x + 60) y 110 28] "Diagonal" boolean(get(st "diagonal")))
   ui =: ui-button(ui "tiles-path-clear" [((x + w) - 70) y 70 28] "Clear" {"disabled" nil?(get(st "path"))})
-  ui =: ui-label(ui "Solid" x ((y + ROWH) + 6) {"color" "#7a8197"})
+  ui =: ui-label(ui "Solid" x ((y + ROWH) + 6) {"color" "dim"})
   ui =: ui-text-field(ui "tiles-solid" vector((x + 60) (y + ROWH) (w - 60) 28) ed-tiles-solid-field(s layer) {"placeholder" "values that block (wall, water)" "max" 80})
   =>: ui-label(ui ed-tiles-path-text(s) x ((y + (2 * ROWH)) + 6) {"color" ed-tiles-path-color(s) "size" 13})
 
