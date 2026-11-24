@@ -5,7 +5,8 @@
 #   scripts/check.sh            # build, Rust tests, web unit tests, and the
 #                               # game tests of what changed since origin/main
 #   scripts/check.sh --full     # the same, with every game's and the editor's
-#                               # tests, clippy, the browser e2e test, a
+#                               # tests, Rust tests with debug assertions
+#                               # on, clippy, the browser e2e test, a
 #                               # short desktop + browser physics match and
 #                               # scripts/parity.sh (ysc vs libys)
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --full) full=1 ;;
     --base) base="$2"; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -68,23 +69,30 @@ fi
 if [ $have_libys = 0 ]; then
   echo "note: no libys in ./lib (scripts/get-libys.sh): libys tests will skip or fail"
 fi
-step rust-tests cargo test --release
+# With --full, the tests build in the `checked` profile (Cargo.toml): release
+# speed with debug_assert! and overflow checks on, which the plain release
+# build leaves out. It is its own build (target/checked/, about 5 minutes the
+# first time); the tests take as long as in release.
+test_profile=(--release)
+[ $full = 1 ] && test_profile=(--profile checked)
+step rust-tests cargo test "${test_profile[@]}"
 
 # The other crates in the workspace (crates/*), such as the YS front end.
 # ysc runs with its `cli` feature, as its tests always have; one package per
 # cargo call, so no crate's features leak into another's build.
+# crate_tests PROFILE_FLAG: --release, or --profile checked.
 crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
     local name; name=$(basename "$(dirname "$m")")
     local feats=(); [ "$name" = ysc ] && feats=(--features cli)
     echo "== $name"
-    cargo test --release -p "$name" "${feats[@]}" || rc=1
+    cargo test "$@" -p "$name" "${feats[@]}" || rc=1
   done
   return $rc
 }
 if ls crates/*/Cargo.toml >/dev/null 2>&1; then
-  step crate-tests crate_tests
+  step crate-tests crate_tests "${test_profile[@]}"
 fi
 
 # The YS front end against libys on every .ys file in the repo: each stage,

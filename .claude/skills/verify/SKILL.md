@@ -23,7 +23,7 @@ most tests skip or fail.
 
 ```bash
 scripts/check.sh           # build, cargo test, web unit tests, tests of changed games
-scripts/check.sh --full    # also every game and the editor, clippy, browser e2e
+scripts/check.sh --full    # also every game and the editor, debug-checked Rust tests, clippy, browser e2e
 ```
 
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep

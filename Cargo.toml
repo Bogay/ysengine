@@ -95,3 +95,12 @@ opt-level = 2
 
 [profile.dev.package.ysc-host]
 opt-level = 2
+
+# Release speed with the debug checks on: debug_assert! and integer overflow
+# panic as in a debug build. `scripts/check.sh --full` runs the Rust tests
+# with it (target/checked/), so a broken debug_assert can't hide behind
+# release-only test runs.
+[profile.checked]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true
