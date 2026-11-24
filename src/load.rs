@@ -75,6 +75,8 @@ input_kinds! {
     Tileset = "tileset",
     /// `particles/<name>.yaml`: checked, turned into stages and run.
     Particles = "particles",
+    /// `vfx/<name>.yaml`: effect files, checked and played.
+    Vfx = "vfx",
     /// `input.yaml`: the game's input actions.
     InputMap = "input-map",
     /// `lang/<locale>.yaml`: string tables, loaded and looked up by `tr`.
@@ -118,12 +120,13 @@ input_kinds! {
 
 /// The data-file folders, in the order they appear in env and in edits
 /// (src/scenes.rs `KINDS`).
-pub const DATA_FOLDERS: [(InputKind, &str); 5] = [
+pub const DATA_FOLDERS: [(InputKind, &str); 6] = [
     (InputKind::Scene, "scenes"),
     (InputKind::Prefab, "prefabs"),
     (InputKind::Animation, "animations"),
     (InputKind::Tileset, "tilesets"),
     (InputKind::Particles, "particles"),
+    (InputKind::Vfx, "vfx"),
 ];
 
 /// A type the engine parses from outside input. The engine reads such input
@@ -206,6 +209,7 @@ impl Fuzzable for Yaml {
         InputKind::Animation,
         InputKind::Tileset,
         InputKind::Particles,
+        InputKind::Vfx,
         InputKind::InputMap,
         InputKind::Lang,
         InputKind::Fs,

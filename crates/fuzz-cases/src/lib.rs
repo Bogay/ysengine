@@ -156,6 +156,10 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 }
             }
         }
+        InputKind::Vfx => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            checked("fuzz-vfx-check", "fuzz-vfx-run", &d)?;
+        }
         InputKind::InputMap => {
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-input-map", &[d]);
@@ -311,6 +315,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Animation => glob(&["games/*/animations"], &["yaml", "yml"]),
         InputKind::Tileset => glob(&["games/*/tilesets"], &["yaml", "yml"]),
         InputKind::Particles => glob(&["games/*/particles"], &["yaml", "yml"]),
+        InputKind::Vfx => glob(&["games/*/vfx"], &["yaml", "yml"]),
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),

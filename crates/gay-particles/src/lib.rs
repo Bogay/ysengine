@@ -7,7 +7,8 @@
 //!
 //! ```yaml
 //! {particles: fire, t: 1.25, seed: 7, x: 120, y: 200,
-//!  rot: 0, scale: 1, with: {color: '#ff4040'}, path: [t x y ...], burst: n}
+//!  rot: 0, scale: 1, with: {color: '#ff4040'}, path: [t x y ...], burst: n,
+//!  rate: r, until: secs}
 //! ```
 //!
 //! and every live particle is worked out from that alone: its spawn time from
@@ -33,7 +34,7 @@ pub use system::Sys;
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use system::{fill_params, Look};
 
 /// The systems a renderer knows, by name.
@@ -41,7 +42,14 @@ use system::{fill_params, Look};
 pub struct Library {
     source: Value,
     entries: HashMap<String, Entry>,
+    /// Systems read with a command's `with`, `burst` and `rate`, by those
+    /// values: an effect that passes params draws the same command every
+    /// frame, and reading the system again each time is most of the cost.
+    made: Mutex<HashMap<String, Arc<Sys>>>,
 }
+
+/// Past this many systems made for commands, the cache starts over.
+const MADE_MAX: usize = 256;
 
 struct Entry {
     /// The system without its params, `$names` still in it.
@@ -65,6 +73,7 @@ impl Library {
         }
         self.source = systems.clone();
         self.entries.clear();
+        self.made.lock().unwrap_or_else(|e| e.into_inner()).clear();
         if let Some(m) = systems.as_object() {
             for (name, v) in m {
                 let mut raw = v.clone();
@@ -113,17 +122,39 @@ impl Library {
     /// params from `with`, and `burst: n` as n more particles at the start
     /// (for a system without spawn blocks of its own, such as a firework
     /// from flat settings).
+    ///
+    /// `rate: r` streams r more particles a second (until the command's
+    /// `until`, or the system's `for`). Systems made with `with`, `burst` or
+    /// `rate` are kept, so drawing the same command every frame reads the
+    /// system once.
     pub fn system_for(&self, cmd: &Value) -> Result<Arc<Sys>, String> {
         let Some(name) = cmd.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
-        let mut sys = self.system(name, cmd.get("with").and_then(Value::as_object))?;
-        match cmd.get("burst") {
-            None | Some(Value::Null) => {}
-            Some(b) => {
-                let n = b.as_f64().filter(|n| *n >= 0.0).ok_or_else(|| format!("particles burst should be a count, got {b}"))?;
-                let tag = math::hash(math::name_hash("command/burst"), 0);
-                Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Burst { count: system::V::C(n), at: 0.0, repeat: 1, every: 0.0 }));
-            }
+        let with = cmd.get("with").and_then(Value::as_object).filter(|w| !w.is_empty());
+        let burst = cmd.get("burst").filter(|v| !v.is_null());
+        let rate = cmd.get("rate").filter(|v| !v.is_null());
+        if with.is_none() && burst.is_none() && rate.is_none() {
+            return self.system(name, None);
         }
+        let key = format!("{name}\u{0}{}\u{0}{}\u{0}{}", with.map_or(String::new(), |w| Value::Object(w.clone()).to_string()), burst.map_or(String::new(), Value::to_string), rate.map_or(String::new(), Value::to_string));
+        if let Some(s) = self.made.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return Ok(s.clone());
+        }
+        let mut sys = self.system(name, with)?;
+        if let Some(b) = burst {
+            let n = b.as_f64().filter(|n| *n >= 0.0).ok_or_else(|| format!("particles burst should be a count, got {b}"))?;
+            let tag = math::hash(math::name_hash("command/burst"), 0);
+            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Burst { count: system::V::C(n), at: 0.0, repeat: 1, every: 0.0 }));
+        }
+        if let Some(r) = rate {
+            let n = r.as_f64().filter(|n| *n >= 0.0 && n.is_finite()).ok_or_else(|| format!("particles rate should be particles a second, got {r}"))?;
+            let tag = math::hash(math::name_hash("command/rate"), 0);
+            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Rate(system::V::C(n))));
+        }
+        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+        if made.len() >= MADE_MAX {
+            made.clear();
+        }
+        made.insert(key, sys.clone());
         Ok(sys)
     }
 }
@@ -162,7 +193,7 @@ pub fn instance(cmd: &Value) -> Result<Instance, String> {
         }
         Some(v) => return Err(format!("particles path should be a list, got {v}")),
     };
-    Ok(Instance { t: n("t", 0.0)?, seed, x: n("x", 0.0)?, y: n("y", 0.0)?, rot: n("rot", 0.0)?, scale: n("scale", 1.0)?, path })
+    Ok(Instance { t: n("t", 0.0)?, seed, x: n("x", 0.0)?, y: n("y", 0.0)?, rot: n("rot", 0.0)?, scale: n("scale", 1.0)?, path, until: n("until", f64::INFINITY)? })
 }
 
 fn rgba(c: [f64; 4]) -> Value {

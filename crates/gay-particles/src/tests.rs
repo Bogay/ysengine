@@ -255,6 +255,36 @@ fn a_command_can_add_a_burst() {
 }
 
 #[test]
+fn a_command_can_add_a_rate_and_stop_spawning() {
+    let mut lib = Library::new();
+    lib.set(&json!({"puff": {"spawn": [], "init": [{"life": 1}, {"size": 2}], "output": [{"shape": "circle"}]},
+                    "fire": {"spawn": [{"rate": 10}, {"burst": {"count": 5, "at": 0.5}}], "init": [{"life": 10}, {"size": 2}], "output": [{"shape": "circle"}]}}));
+    let n = |cmd: Value| lib.expand(&cmd, 1.0).unwrap().first().map_or(0, |c| c["circles"].as_array().unwrap().len() / 3);
+    // rate: 20 a second for 0.5 s, each living 1 s.
+    assert_eq!(n(json!({"particles": "puff", "t": 0.5, "rate": 20})), 11);
+    // until stops every spawn block: the rate at 0.3 s and the burst at 0.5 never comes.
+    assert_eq!(n(json!({"particles": "fire", "t": 2, "until": 0.3})), 4);
+    assert_eq!(n(json!({"particles": "fire", "t": 2})), 26);
+    assert!(lib.expand(&json!({"particles": "puff", "rate": -1}), 1.0).is_err());
+}
+
+#[test]
+fn systems_made_for_commands_are_kept() {
+    let mut lib = Library::new();
+    lib.set(&json!({"spark": {"params": {"c": "#ff0000"}, "spawn": [{"burst": 1}], "init": [{"color": "$c"}], "output": [{"shape": "circle"}]}}));
+    let cmd = json!({"particles": "spark", "with": {"c": "#00ff00"}, "burst": 3});
+    let a = lib.system_for(&cmd).unwrap();
+    let b = lib.system_for(&cmd).unwrap();
+    assert!(Arc::ptr_eq(&a, &b), "the same command reads the system once");
+    let other = lib.system_for(&json!({"particles": "spark", "with": {"c": "#0000ff"}})).unwrap();
+    assert!(!Arc::ptr_eq(&a, &other));
+    // New systems forget what was made from the old ones.
+    lib.set(&json!({"spark": {"params": {"c": "#ff0000"}, "spawn": [{"burst": 2}], "init": [{"color": "$c"}], "output": [{"shape": "circle"}]}}));
+    assert_eq!(lib.system_for(&cmd).unwrap().spawn.len(), 2);
+    assert!(!Arc::ptr_eq(&a, &lib.system_for(&cmd).unwrap()));
+}
+
+#[test]
 fn the_pinned_command_draws_the_pinned_particles() {
     // The same file web/particles.test.mjs checks through wasm.
     let pin: Value = serde_json::from_str(include_str!("../tests/pinned.json")).unwrap();

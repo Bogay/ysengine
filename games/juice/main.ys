@@ -1,15 +1,19 @@
 !ys-0
 
-# JUICE: screen shake, flash, hitstop, slow-mo and a camera (60-juice.ys).
+# JUICE: screen shake, flash, hitstop, slow-mo and a camera (60-juice.ys),
+# fired as effect files (vfx/*.yaml, 84-vfx.ys).
 # A ball bounces around a world bigger than the screen; the camera follows it.
-# Each wall bounce shakes the screen and stops time for a moment.
-# Space: a big hit (flash, longer shake). Z: slow-mo. Q / E: zoom.
-# Gamepads rumble with the shake: a short buzz on a bounce, a long one on a
-# big hit (input-rumble).
+# Each wall bounce plays vfx/bounce.yaml: sparks off the wall, a shake, a
+# moment of hitstop and a short buzz on gamepads.
+# Space: a big hit (vfx/big-hit.yaml: flash, longer shake, a ring of embers,
+# a swelling glow, a post shader punch and a nested bounce). Z: slow-mo
+# (vfx/slowmo.yaml). Q / E: zoom. The ball's trail is a looping effect that
+# moves with it; slow-mo turns its live glow param up.
 # The HUD moves with tweens (74-tween.ys): the hit counter pops on every
 # bounce, and a big hit drops a banner in, shakes when it lands (a
 # tween-call event) and slides it out again.
 
+PI =: clojure::math/PI
 W =: 480
 H =: 320
 WORLD =: 1200
@@ -22,7 +26,7 @@ defn config()::
   tick-rate: 60
   background: '#14161f'
 
-defn init(env)::
+defn start()::
   ball:
     x: 300
     y: 200
@@ -37,6 +41,24 @@ defn init(env)::
     pop: 1
     banner-y: -40
     banner-color: '#ffd24a00'
+
+# init keeps the effect files in the state (vfx-init) and starts the trail,
+# on a layer of its own so it draws under the ball.
+defn init(env):
+  s =: vfx-init(start() env)
+  vfx-play: s "trail" s.ball.x s.ball.y {"id" "trail" "layer" "under"}
+
+# A shader that pushes the frame's colours apart from the middle, by amount
+# (0 to 1). The big hit's post cue runs it for a moment.
+defshader punch(uv color):
+  c =: uv - [0.5 0.5]
+  d =: c * (amount * 0.04)
+  ur =: uv + d
+  ub =: uv - d
+  r =: sample(ur)
+  g =: sample(uv)
+  b =: sample(ub)
+  =>: vec4(r.r g.g b.b 1)
 
 # Bounce one axis off the world edges. Returns [pos vel bounced?].
 defn bounce(p v dt):
@@ -61,9 +83,13 @@ defn hud-banner(s):
 defn on-tween-event(s ev):
   if (get(ev "name") == "landed"): juice-shake(s 8 0.2) s
 
-defn on-bounce(s):
-  s =: juice-shake(s 6 0.25)
-  s =: juice-hitstop(s 0.05)
+# The big hit's "banner" event drops the banner.
+defn on-vfx-event(s ev):
+  if (get(ev "name") == "banner"): hud-banner(s) s
+
+# Sparks fly off the wall the ball hit: rot is the wall's normal.
+defn on-bounce(s rot):
+  s =: vfx-play(s "bounce" s.ball.x s.ball.y {"rot" rot})
   s =: hud-pop(s)
   =>: update-in(s ["hits"] inc)
 
@@ -81,16 +107,18 @@ defn update(s in):
   zoom =: clamp((s.cam.zoom + dz) 0.5 2)
   cam =: assoc(camera-follow(s.cam ball.x ball.y 4 in.dt) "zoom" zoom)
   s =: assoc(s "ball" ball "cam" cam)
-  bounced =: bx.2 || by.2
-  s =: if(bounced on-bounce(s) s)
-  s =: if(in.pressed.space hud-banner(juice-flash(juice-shake(s 16 0.6) "#ffffff" 0.3)) s)
-  s =: if(in.pressed.z juice-slowmo(s 0.25 1.5) s)
-  rumble =:
+  s =: vfx-move(s "trail" ball.x ball.y)
+  s =: vfx-param(s "trail" "glow" if((get-in(s ["juice" "slow-left"] 0) > 0) 1.2 0.5))
+  s =:
     cond:
-      in.pressed.space: input-rumble("all" 1 0.6 0.5)
-      bounced: input-rumble("all" 0.2 0.5 0.12)
-      else: nil
-  =>: if(rumble fx(s rumble) s)
+      bx.2: on-bounce(s if((ball.vx > 0) 0 PI))
+      by.2: on-bounce(s if((ball.vy > 0) (PI / 2) (PI / -2)))
+      else: s
+  s =: if(in.pressed.space vfx-play(s "big-hit" ball.x ball.y) s)
+  s =: if(in.pressed.z vfx-play(s "slowmo" ball.x ball.y {"layer" "screen"}) s)
+  r =: vfx-step(s in.dt)
+  s =: reduce(on-vfx-event r.0 r.1)
+  =>: apply(fx s r.2)
 
 defn grid():
   lines =: for([i range(0 (WORLD + 1) 100)] vector(vector(i 0 i WORLD) vector(0 i WORLD i)))
@@ -99,7 +127,7 @@ defn grid():
 defn world(s):
   border =: hash-map("rect" vector(0 0 WORLD WORLD) "fill" false "line" 4 "color" "#7cc4ff")
   ball =: hash-map("circle" vector(s.ball.x s.ball.y 20) "color" "#ff6a3d")
-  =>: concat(grid() vector(border ball))
+  =>: concat(grid() vector(border) vfx-view(s "under") vector(ball) vfx-view(s "world"))
 
 defn hud(s):
   hits =: hash-map("text" str("hits " s.hits) "x" 10 "y" 10 "size" (1.5 * s.hud.pop) "color" "#8a91a3")
@@ -107,5 +135,8 @@ defn hud(s):
   help =: hash-map("text" HELP "x" (W / 2) "y" (H - 22) "size" 1.5 "align" "center" "color" "#8a91a3")
   =>: vector(hits help banner)
 
+# Effects in the world draw inside the camera (the trail under the ball, the
+# rest over it), screen-layer ones (and post cues) on top of the HUD.
 defn view(s):
-  juice-view(s W H cons(camera-view(s.cam W H world(s)) hud(s)))
+  scene =: camera-view(s.cam W H world(s))
+  juice-view: s W H concat([scene] hud(s) vfx-view(s "screen"))

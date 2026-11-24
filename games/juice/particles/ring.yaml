@@ -1,0 +1,14 @@
+# A ring of embers thrown out from a big hit.
+format: 1
+init:
+- position: {ring: 8}
+- velocity: {radial: [220, 300]}
+- life: [0.45, 0.7]
+- size: 6
+update:
+- drag: 3
+- size-over-life: [1, 0.3]
+- color-over-life: ['#ffffff', '#ffd24a', '#ff6a3d00']
+output:
+- sprite: {image: glow, blend: add, size: 4, alpha: 0.3}
+- shape: {kind: circle, blend: add}

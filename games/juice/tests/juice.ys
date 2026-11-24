@@ -6,7 +6,7 @@ hit =: test-step(s0 {"pressed" ["space"]})
 dropping =: test-run(hit repeat(5 {}))
 landed =: test-run(hit repeat(24 {}))
 gone =: test-run(landed repeat(60 {}))
-popped =: test-step(on-bounce(s0) {})
+popped =: test-step(on-bounce(s0 0) {})
 settled =: test-run(popped repeat(40 {}))
 big-fx =: test-effects(s0 {"pressed" ["space"]})
 

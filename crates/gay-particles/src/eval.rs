@@ -21,11 +21,14 @@ pub struct Instance {
     /// oldest first. Between samples it moved in a straight line; after the
     /// last it moved straight to (x, y) at t. Empty: it never moved.
     pub path: Vec<[f64; 3]>,
+    /// No particle spawns after this instance time (an effect that was
+    /// stopped, or a cue that streams `for` a while); infinity: no limit.
+    pub until: f64,
 }
 
 impl Default for Instance {
     fn default() -> Self {
-        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, rot: 0.0, scale: 1.0, path: Vec::new() }
+        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, rot: 0.0, scale: 1.0, path: Vec::new(), until: f64::INFINITY }
     }
 }
 
@@ -107,7 +110,7 @@ fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
                     continue;
                 }
                 // Particle i spawns at i / rate, while the rate runs.
-                let mut end = t;
+                let mut end = t.min(inst.until);
                 if let Some(f) = sys.for_secs {
                     end = end.min(f);
                 }
@@ -115,7 +118,7 @@ fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
                 let lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
                 for i in lo..=hi {
                     let s = i as f64 / rate;
-                    let live = s <= t && s > from && sys.for_secs.is_none_or(|f| s < f);
+                    let live = s <= t && s > from && s <= inst.until && sys.for_secs.is_none_or(|f| s < f);
                     if live {
                         out.push(Born { s, block: b, n: i as u64, key: hash(bkey, i as u64) });
                     }
@@ -132,7 +135,7 @@ fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
                 };
                 for k in k_lo..k_hi {
                     let s = at + k as f64 * every;
-                    if !(s <= t && s > from) {
+                    if !(s <= t && s > from && s <= inst.until) {
                         continue;
                     }
                     let kkey = hash(bkey, k);

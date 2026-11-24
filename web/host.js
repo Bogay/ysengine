@@ -14,7 +14,7 @@ const MAX_STEPS = 5;
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
 const IDENTITY = [1, 0, 0, 1, 0, 0];
-const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles'];
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
 // --- the viewport's geometry: the same as src/draw.rs ---
 
@@ -313,7 +313,7 @@ class HostedGame {
   }
 
   setOverrides(effect, old) {
-    const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {} };
+    const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {} };
     for (const k of [...SCENE_KINDS, 'input']) {
       const v = effect[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;

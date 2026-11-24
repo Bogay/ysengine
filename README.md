@@ -221,8 +221,9 @@ building, no window, no GPU, no sound, and the browser.
   image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
   drawn from one small sheet whose regions carry a `slice`.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
-  [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
-  [tweens](docs/prelude/tween.md).
+  [juice](docs/prelude/juice.md) prelude module, fired as [effect files](docs/vfx.md) (`vfx/*.yaml`):
+  sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
+  and a trail that follows the ball. Its HUD pops and slides with [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
@@ -371,13 +372,13 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
 each scene, `prefabs/<name>.yaml` for shared entity defaults,
 `animations/<name>.yaml` for animation clips, `tilesets/<name>.yaml` for
-tilesets with terrains (autotiling) and `particles/<name>.yaml` for particle
-systems (`.yml` works too). They are plain
+tilesets with terrains (autotiling), `particles/<name>.yaml` for particle
+systems and `vfx/<name>.yaml` for effects (`.yml` works too). They are plain
 YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
-`env.scenes`, `env.prefabs`, `env.animations`, `env.tilesets` and `env.particles`, as written (prefabs are not
+`env.scenes`, `env.prefabs`, `env.animations`, `env.tilesets`, `env.particles` and `env.vfx`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
 the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md),
-[terrain](docs/prelude/terrain.md) and [particle file](docs/prelude/particle-file.md) prelude modules read them, and
+[terrain](docs/prelude/terrain.md), [particle file](docs/prelude/particle-file.md) and [vfx](docs/prelude/vfx.md) prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -392,11 +393,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene, prefab, clip, tileset or particle file applies it to the
+While `run` is going, saving a scene, prefab, clip, tileset, particle or effect file applies it to the
 running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}, "particles": {}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. A change to
@@ -560,7 +561,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha; Canvas 2D rounds the tint to 16 levels a channel), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
 | `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
-| `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `path`. Draws as one batch per output block |
+| `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
@@ -946,6 +947,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [particle file](docs/prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`), drawn with `{particles: name, t, seed, x, y}`
+- [vfx](docs/prelude/vfx.md): effect files, `vfx/<name>.yaml`: particles, sprites, sounds, shake, flash, hitstop, slow-mo, rumble and post shaders as one timeline (`vfx-init`, `vfx-play`, `vfx-step`, `vfx-view`, `vfx-move`, `vfx-param`, `vfx-stop`, `particle-play`, `vfx-check`); the whole workflow is in [docs/vfx.md](docs/vfx.md)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)

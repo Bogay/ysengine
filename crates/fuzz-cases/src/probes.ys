@@ -66,6 +66,24 @@ defn fuzz-particle-run(sys):
 defn fuzz-particle-registry(sys):
   particle-registry: hash-map("f" sys) hash-map()
 
+# ---- effect files
+
+# The run below has no particle systems, clips or other effect files, so
+# its check knows that (vfx-init checks each file the same way).
+defn fuzz-vfx-env(file): hash-map("vfx" hash-map("f" file) "particles" hash-map() "animations" hash-map())
+
+defn fuzz-vfx-check(file):
+  env =: fuzz-vfx-env(file)
+  =>: vec(concat(vfx-check(file) vfx-check-with(file hash-map("particles" get(env "particles") "animations" get(env "animations") "vfx" get(env "vfx")))))
+
+# An effect file its check passed: played as a game plays it, stepped past
+# its end and drawn.
+defn fuzz-vfx-run(file):
+  s =: vfx-init(hash-map() fuzz-vfx-env(file))
+  s =: vfx-play(s "f" 10 20 hash-map("rot" 1 "scale" 2))
+  s =: reduce(fn([s _] first(vfx-step(s 0.25))) s range(8))
+  =>: vector(count(vfx-view(s)) vfx-alive?(s "vfx/0") count(vfx-ids(s)) count(vfx-params(file)))
+
 # ---- input.yaml and saved rebinds
 
 defn fuzz-input-map(file):

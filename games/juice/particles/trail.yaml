@@ -1,0 +1,20 @@
+# The ball's trail: a stream that keeps going while the effect plays. The
+# effect moves with the ball (vfx-move), and world-space particles stay
+# where they were born, so they draw the path. glow is live: the game turns
+# it up during slow-mo with vfx-param.
+format: 1
+space: world
+params:
+  glow: {value: 0.5, live: true}
+spawn:
+- rate: 60
+init:
+- position: {circle: 8}
+- velocity: {speed: [4, 18]}
+- life: [0.35, 0.6]
+- size: 18
+update:
+- size-over-life: [1, 0.15]
+- color-over-life: ['#ffb27a', '#ff6a3d', '#7a1d3d00']
+output:
+- sprite: {image: glow, blend: add, alpha: $glow}

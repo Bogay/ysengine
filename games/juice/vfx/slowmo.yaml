@@ -1,0 +1,7 @@
+# Z: slow-mo for a second and a half, with a pale blue flash. On the real
+# clock, so the flash isn't slowed down with the world.
+format: 1
+clock: real
+cues:
+- {t: 0, slowmo: [0.25, 1.5]}
+- {t: 0, flash: '#7cc4ff', secs: 0.25, alpha: 0.35}
