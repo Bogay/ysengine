@@ -14,7 +14,7 @@
 # while a line is being added}. The tool (s.tools.assets) keeps "lt-locale"
 # (the language picked), "lt-key" (the key picked) and "lt-text" (typed).
 
-ED-LT-DIM =: "#7a8197"
+ED-LT-DIM =: "dim"
 ED-LT-WARN =: "#ffb86b"
 
 defn ed-lang(s): get(s "lang") || {}
@@ -121,7 +121,7 @@ defn ed-lt-tables(ui s st r):
   gone =: lang-impl-missing(l)
   n =: count(get-in(l ["tables" base] {}))
   codes =: vec(remove(\(_ == base) sort(keys(get(l "tables" {})))))
-  ui =: ui-label(ui str("Default " base ", " n " strings") r.0 (r.1 + 4) {"color" "#e8ebf5"})
+  ui =: ui-label(ui str("Default " base ", " n " strings") r.0 (r.1 + 4) {"color" "text"})
   items =: mapv(\(hash-map("id" _ "label" ed-lt-row(_ get(gone _)))) codes)
   pick =: get(st "lt-locale")
   lh =: min(124 ((24 * max(1 count(items))) + 4))

@@ -20,7 +20,7 @@ ED-PH-ALIAS =:: {circle: ball, rect: box, polygon: poly, chain: line, static: fi
 ED-PH-COLOR =:: {dynamic: '#5ab0e0', fixed: '#9aa3b8', kinematic: '#c08aff', character: '#5ae0a0'}
 ED-PH-DIMS =:: [size, radius, height, points, round, loop]
 ED-PH-JOINT =: "#ff9e5a"
-ED-PH-DIM =: "#7a8197"
+ED-PH-DIM =: "dim"
 # How near (screen px) a press must be to grab a handle or an anchor.
 ED-PH-NEAR =: 7
 

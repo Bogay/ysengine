@@ -20,7 +20,7 @@
 # being typed in "fc-frames-text" and "fc-dur-text".
 
 ED-FC-BOX =: 112
-ED-FC-DIM =: "#7a8197"
+ED-FC-DIM =: "dim"
 ED-FC-ERR =: "#ff8a8a"
 
 defn ed-fc(s): get(s "fc") || {}
@@ -149,7 +149,7 @@ defn ed-fc-fields(ui s st name b):
   dirty =: ed-fc-dirty?(s name)
   sheet =: ed-fc-sheet(st clip)
   x =: b.0
-  ui =: ui-label(ui str(ed-tl-path(name) if(dirty " *" "")) x (b.1 + 2) {"color" "#e8ebf5"})
+  ui =: ui-label(ui str(ed-tl-path(name) if(dirty " *" "")) x (b.1 + 2) {"color" "text"})
   box =: vector(x (b.1 + 24) b.2 ED-FC-BOX)
   t =: get(st "fc-t" 0)
   at =: ed-fc-at(clip t)

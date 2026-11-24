@@ -1,0 +1,21 @@
+# Tests for 89-http.ys.
+
+http-test-in =:: {"http": {"top": {"ok": true, "status": 200, "body": [{"name": "ann", "score": 9}]}, "gone": {"ok": false, "status": 404, "body": null, "text": "no board"}, "down": {"ok": false, "status": 0, "error": "connection refused"}}}
+
+=>: check(
+  expect("http-get" http-get("top" "https://s.dev/top") {"http" "get" "id" "top" "url" "https://s.dev/top"})
+  expect("http-get headers" get(http-get("top" "https://s.dev/" {"X-Key" "k"}) "headers") {"X-Key" "k"})
+  expect("http-post" http-post("send" "https://s.dev/scores" {"score" 3}) {"http" "post" "id" "send" "url" "https://s.dev/scores" "body" {"score" 3}})
+  expect("http-post headers" get(http-post("send" "u" nil {"A" "b"}) "headers") {"A" "b"})
+  expect("http-answer" get(http-answer(http-test-in "gone") "status") 404)
+  expect("http-answer none" http-answer(http-test-in "other") nil)
+  expect("http-answer no http" http-answer({} "top") nil)
+  expect("http-ok?" http-ok?(http-test-in "top") true)
+  expect("http-ok? 404" http-ok?(http-test-in "gone") false)
+  expect("http-ok? unanswered" http-ok?(http-test-in "other") nil)
+  expect("http-body" http-body(http-test-in "top") [{"name" "ann" "score" 9}])
+  expect("http-body 404" http-body(http-test-in "gone") nil)
+  expect("http-error none" http-error(http-test-in "top") nil)
+  expect("http-error status" http-error(http-test-in "gone") "HTTP 404")
+  expect("http-error refused" http-error(http-test-in "down") "connection refused")
+  expect("http-error unanswered" http-error(http-test-in "other") nil))
