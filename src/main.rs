@@ -146,7 +146,7 @@ fn apply_effects(
                 }
                 Err(m) => eprintln!("{m}"),
             }
-        } else if e.get("save").is_some() || e.get("lobby").is_some() || e.get("ask-close").is_some() || host::Hosts::is_effect(e) {
+        } else if e.get("save").is_some() || e.get("_save").is_some() || e.get("lobby").is_some() || e.get("ask-close").is_some() || host::Hosts::is_effect(e) {
             // Game::update handles saves, App::tick_once the lobby and
             // ask-close, and host_after the hosted games.
         } else if e.get("quit").is_some() {
@@ -1815,6 +1815,16 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
+    }
+    // A bundle's game folder may be read-only, shared or replaced by an
+    // update: its fs writes go under user://, in the player's data folder
+    // next to the saves.
+    if is_bundle {
+        game.files.root_read_only = true;
+        if let Some(d) = bundle_data_dir() {
+            eprintln!("user files: {}", d.join("user").display());
+            game.files.user = Some(d.join("user"));
+        }
     }
     if args.profile && !game.profile(true) {
         bail!("--profile needs the ysc runtime (not --runtime libys)");

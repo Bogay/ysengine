@@ -9,7 +9,7 @@ import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { MemoryFolder, ServerFolder, Watches } from './fs.js';
+import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { codeRequest } from './ysc.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
@@ -555,19 +555,29 @@ export class Game {
     return out;
   }
 
-  /** The "save" effect: write a slot, or delete it when the data is null. */
+  /** The "save" effect: write a slot, or delete it when the data is null.
+   *  Slots that start with _ are the engine's and the prelude's, written
+   *  with "_save" (src/save.rs apply). */
   save(fx) {
-    const slot = fx.slot ?? 'main';
+    const reserved = '_save' in fx;
+    const key = reserved ? '_save' : 'save';
+    const slot = fx.slot ?? (reserved ? null : 'main');
     if (typeof slot !== 'string' || !SLOT_RE.test(slot)) {
-      this.log(`save: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
+      this.log(`${key}: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
       return;
     }
-    const key = `${SAVE_PREFIX}${this.name}:${slot}`;
+    if (reserved !== slot.startsWith('_')) {
+      this.log(reserved
+        ? `_save: slot ${JSON.stringify(slot)} must start with _ (use save for the game's own slots)`
+        : `save: slot ${JSON.stringify(slot)} starts with _, which is kept for the engine; pick another name`);
+      return;
+    }
+    const at = `${SAVE_PREFIX}${this.name}:${slot}`;
     try {
-      if (fx.save == null) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(fx.save));
+      if (fx[key] == null) localStorage.removeItem(at);
+      else localStorage.setItem(at, JSON.stringify(fx[key]));
     } catch (e) {
-      this.log(`save: ${e.message}`);
+      this.log(`${key}: ${e.message}`);
     }
   }
 
@@ -936,7 +946,7 @@ export class Game {
     // page, or change its clipboard or cursor.
     if (this.headless) return;
     if ('title' in fx) document.title = fx.title;
-    if ('save' in fx) this.save(fx);
+    if ('save' in fx || '_save' in fx) this.save(fx);
     if ('quit' in fx) { this.running = false; this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
@@ -1243,11 +1253,36 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.kind === 'ysc' ? this.ys.wasmUrl : undefined);
+    if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }
 
+  /** Where user:// paths are (src/files.rs Files::user): the game's user/
+   *  folder through serve.py, like `gay-engine run`; else the page's
+   *  private storage (OPFS), under gay-engine/<game>/user, which stays
+   *  across visits like the save slots; else memory. The editor game has
+   *  none; a hosted game without serve.py keeps them in memory, like its
+   *  saves. */
+  async userFolder(folder) {
+    if (this.edit) return null;
+    if (folder.kind === 'server') return new ServerFolder(new URL('user/', folder.base));
+    if (!this.headless) {
+      try {
+        // Safari before 26 has OPFS without createWritable on the page.
+        if (!globalThis.FileSystemFileHandle?.prototype?.createWritable) throw new Error('no createWritable');
+        let d = await navigator.storage.getDirectory();
+        for (const p of ['gay-engine', this.name, 'user']) d = await d.getDirectoryHandle(p, { create: true });
+        navigator.storage.persist?.().catch(() => {});
+        return new HandleFolder(d);
+      } catch (e) {
+        this.log(`fs: user:// files are kept in memory here (${e.message ?? e})`);
+      }
+    }
+    return new MemoryFolder();
+  }
+
   /** fs effects work in this folder from now on (see fs.js). */
-  useFolder(folder) { this.folder = folder; }
+  useFolder(folder) { this.folder = folder; }  // getFolder gives it a user:// folder
 
   /** The game's files as the page has them, for an in-memory folder. */
   memoryFiles() {

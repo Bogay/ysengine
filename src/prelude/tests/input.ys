@@ -23,7 +23,7 @@ input-t-menu =: assoc(input-t-menu "binds" input-t-binds)
 
 # ---- input.yaml, strength, repeat, saved rebinds, labels
 input-t-file =:: {"format": 1, "deadzone": 0.5, "actions": {"jump": ["space", "pad-a"], "fire": {"keys": ["x", "pad-rt"], "repeat": 0.25}, "left": ["j"]}}
-input-t-env =:: {"input": {"format": 1, "deadzone": 0.5, "actions": {"jump": ["space", "pad-a"], "fire": {"keys": ["x", "pad-rt"], "repeat": 0.25}, "left": ["j"]}}, "saves": {"input": {"actions": {"jump": ["k"]}}}}
+input-t-env =:: {"input": {"format": 1, "deadzone": 0.5, "actions": {"jump": ["space", "pad-a"], "fire": {"keys": ["x", "pad-rt"], "repeat": 0.25}, "left": ["j"]}}, "saves": {"_input": {"actions": {"jump": ["k"]}}}}
 input-t-fb =: input-file-binds(input-t-file)
 input-t-eb =: input-binds(input-t-env)
 input-t-rb =: bind-key(input-t-eb "fire" "space")
@@ -115,9 +115,11 @@ input-t-ab =: assoc(default-actions "fire" ["pad-rt"] "aim" ["pad-lt"])
   expect("no input at all" input-binds({}) default-actions)
   expect("saved rebinds win" get(input-t-eb "jump") ["k"])
   expect("saved keeps the rest" get(input-t-eb "fire") {"keys" ["x" "pad-rt"] "repeat" 0.25})
-  expect("bad saved entries ignored" get(input-binds(assoc-in(input-t-env ["saves" "input" "actions" "deadzone"] 9)) "deadzone") 0.5)
-  expect("save holds the diff" input-save-binds(input-t-rb input-t-env) {"save" {"format" 1 "actions" {"jump" ["k"] "fire" {"keys" ["x" "pad-rt" "space"] "repeat" 0.25} "confirm" ["enter" "pad-a"]}} "slot" "input"})
-  expect("save nothing deletes" input-save-binds(input-t-fb input-t-file) {"save" nil "slot" "input"})
+  expect("bad saved entries ignored" get(input-binds(assoc-in(input-t-env ["saves" "_input" "actions" "deadzone"] 9)) "deadzone") 0.5)
+  expect("save holds the diff" input-save-binds(input-t-rb input-t-env) {"_save" {"format" 1 "actions" {"jump" ["k"] "fire" {"keys" ["x" "pad-rt" "space"] "repeat" 0.25} "confirm" ["enter" "pad-a"]}} "slot" "_input"})
+  expect("save nothing keeps no actions" input-save-binds(input-t-fb input-t-file) {"_save" {"format" 1 "actions" {}} "slot" "_input"})
+  expect("old input slot read" get(input-binds({"saves" {"input" {"actions" {"left" ["q"]}}}}) "left") ["q"])
+  expect("_input wins over old" get(input-binds({"saves" {"input" {"actions" {"left" ["q"]}} "_input" {"actions" {}}}}) "left") get(default-actions "left"))
   expect("file edited keeps rebinds" get(input-file-edited(input-t-eb input-t-file {"actions" {"jump" ["q"] "left" ["h"]}}) "jump") ["k"])
   expect("file edited takes new keys" get(input-file-edited(input-t-eb input-t-file {"actions" {"jump" ["q"] "left" ["h"]}}) "left") ["h"])
   expect("map binds held" input-actions({"keys" {"x" true}} input-t-fb).held {"fire" true})

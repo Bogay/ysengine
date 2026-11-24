@@ -93,14 +93,16 @@ A `touch:` section places on-screen touch controls; see
 
 - `input-binds(env)` is the binding map to start with: `default-actions`, then
   the file's actions (each replaces the default of the same name), then the
-  player's rebinds saved in the `"input"` save slot. Keep it in the state:
+  player's rebinds saved in the reserved `"_input"` save slot (games saved before
+  0.2 kept them in `"input"`, which is read while there is no `"_input"`). Keep it in the state:
   `binds:: input-binds(env)`. When the file sets `deadzone`, the map holds it as
   `"deadzone"`, a number rather than an action; every function here skips it.
 - `input-file-binds(file)` is the same without the saved rebinds. `file` is the
   file's data or the env.
 - `input-save-binds(binds env)` is the save effect that keeps the player's
   rebinds: only the actions that differ from the file (so a later change to the
-  file still reaches the rest). With no differences it deletes the slot. The
+  file still reaches the rest), as `{"_save" ... "slot" "_input"}`. With no
+  differences it saves no actions. The
   second argument is the env `init` got, or the file's data if the game keeps
   that instead (env isn't around in `update`, so keep `env.input` in the state).
 - `input-file-edited(binds old new)`: while `run` is going, a change to

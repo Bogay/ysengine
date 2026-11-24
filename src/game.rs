@@ -354,6 +354,7 @@ impl Game {
     /// effects work in `root` (writable), and init sees env.edit.
     pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
         let mut game = Game::new(dir, seed, saves, Value::Null)?;
+        // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.edit = json!({ "dir": root.to_string_lossy() });
         game.cache_code = Some("editor".into());
@@ -414,7 +415,7 @@ impl Game {
             starts: 0,
             locale_choice: None,
             lang_set: false,
-            files: crate::files::Files::new(dir, crate::files::Access::Read),
+            files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
             fs_requests: Vec::new(),
             fs_events: Map::new(),
             assets_written: false,
@@ -893,7 +894,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Save effects are handled here, so restarts see the new slots. Returns
     /// the other effects.
     fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some());
+        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some() || e.get("_save").is_some());
         for e in &saves {
             if let Err(err) = self.saves.apply(e) {
                 eprintln!("{err:#}");

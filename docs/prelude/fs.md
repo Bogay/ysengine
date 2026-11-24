@@ -32,6 +32,34 @@ are inside the **root**:
   Edge); or else the game's files kept in memory (static hosts, the artifact),
   where `game.folder.download()` saves what was written.
 
+### The player's folder: `user://`
+
+A path that starts with `user://` is in the **player's own folder** for this
+game instead: the place for what the game keeps for the player, like levels
+they built, replays they saved or a settings file. `user://levels/a.yaml` is a
+file there, and `user://` is the folder itself. It appears with the first
+write; until then a `list` of `user://` is empty.
+
+| | `user://` is |
+|---|---|
+| `gay-engine run` (and `replay`, `shot`, `test`, a game hosted by the editor) | `<game>/user/` (gitignored under `games/`, like `saves/`) |
+| desktop bundle | `user/` beside the saves in the player's data folder: `$XDG_DATA_HOME/<name>/user/` (else `~/.local/share/<name>/user/`) on Linux, `~/Library/Application Support/<name>/user/` on macOS, `%APPDATA%\<name>\user\` on Windows; printed when the game starts |
+| browser, through `web/serve.py` | `<game>/user/`, as under `run` |
+| browser, elsewhere (static hosts, a web bundle, the artifact) | the page's private storage (OPFS), under `gay-engine/<game>/user`; it stays across visits, like the save slots. Where the browser has none (Safari before 26), memory |
+| the editor game under `gay-engine edit` | none: `user://` paths answer an error |
+
+**A bundle's own folder is read-only to `fs`**: it may be read-only, shared by
+several players or replaced by an update, so writes, renames and deletes there
+answer an error, and only `user://` paths take them. Reads work everywhere.
+`bundle` leaves `user/` out, as it does `saves/`.
+
+`rename` keeps a file in its folder: both paths are under `user://`, or neither.
+Watches work on `user://` paths too, and report changes under those names.
+
+Save slots or `user://`? A save slot is one JSON value that `init` gets in
+`env.saves`, with nothing to ask; it suits progress and settings. `user://` is
+for files: many of them, YAML or text, listed, read when the game wants them.
+
 ## Effects and answers
 
 | Effect | Answer |
