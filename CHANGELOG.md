@@ -18,6 +18,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   toolbar has an **Aa** menu for zoom and high contrast, kept per user (the editor's save
   slots now live in the user's data folder). `games/widgets` has an Accessibility page.
 
+- **Rich text:** the new `rich` prelude module draws BBCode-style markup,
+  `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
+  `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width
+  (CJK too), aligned, with outline and shadow, and a typewriter (`"chars"`). Games add their
+  own tags (expansions, styles and per-letter effects) in `rich-tags`. Unknown tags stay as
+  text. The markup goes in `lang/` tables as it is. See docs/prelude/rich.md and
+  `games/dialogue`.
+- **Bold and italic text:** the `text` command takes `bold: true` and `italic: true`, faked
+  from the one font (a second copy a little to the right, and a slant), in TTF fonts and the
+  bitmap font, on desktop and in the browser. Widths don't change.
+
 - **Open relay warning:** `gay-engine serve` still listens on every interface by
   default, for LAN play, but now warns when it has no `--token` or `--jwt-key`, since
   anyone who can reach the port can join. The warning names `--token` and
