@@ -1368,6 +1368,9 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         let kinds: Vec<&str> = v.keys.iter().map(auth::Key::alg).collect();
         println!("[relay] accounts: login tokens signed with {} key(s) ({})", kinds.len(), kinds.join(", "));
     }
+    if let Some(w) = open_relay_warning(&host, token.is_some() || accounts.is_some()) {
+        eprintln!("{w}");
+    }
     let wt = if no_wt {
         None
     } else {
@@ -1386,6 +1389,24 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         }
     };
     serve_limited(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits)
+}
+
+/// The warning `serve` prints when it listens beyond this machine and
+/// anyone who can reach the port gets a seat: no `--token` and no
+/// `--jwt-key`. `None` on a loopback host or with either check on.
+fn open_relay_warning(host: &str, gated: bool) -> Option<String> {
+    let host_ip = host.trim_start_matches('[').trim_end_matches(']');
+    let ip = host_ip.parse::<std::net::IpAddr>().ok();
+    let local = host_ip.eq_ignore_ascii_case("localhost") || ip.is_some_and(|ip| ip.is_loopback());
+    if gated || local {
+        return None;
+    }
+    let reach = if ip.is_some_and(|ip| ip.is_unspecified()) { "every network interface" } else { host };
+    Some(format!(
+        "[relay] warning: listening on {reach} with no --token or --jwt-key, so anyone who can reach this port \
+         can join any room. Fine on a trusted LAN; otherwise add --token T (or GAY_RELAY_TOKEN), \
+         or --host 127.0.0.1 to accept only this machine."
+    ))
 }
 
 const TOKEN_USAGE: &str = "usage:
@@ -1828,6 +1849,20 @@ fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_relay_warns_only_when_reachable_and_ungated() {
+        let w = open_relay_warning("0.0.0.0", false).expect("0.0.0.0 with no token warns");
+        assert!(w.contains("every network interface") && w.contains("--token") && w.contains("--host 127.0.0.1"), "{w}");
+        assert!(open_relay_warning("192.168.1.5", false).unwrap().contains("192.168.1.5"));
+        for any in ["::", "[::]", "0:0:0:0:0:0:0:0"] {
+            assert!(open_relay_warning(any, false).unwrap().contains("every network interface"), "{any}");
+        }
+        for local in ["127.0.0.1", "::1", "[::1]", "localhost", "127.0.0.2"] {
+            assert_eq!(open_relay_warning(local, false), None, "{local}");
+        }
+        assert_eq!(open_relay_warning("0.0.0.0", true), None);
+    }
 
     #[test]
     fn desync_check_compares_hashes_as_they_meet() {
