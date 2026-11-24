@@ -8,7 +8,7 @@ one variant of `InputKind` in `src/load.rs`, and each has a fuzz case:
 | piece | what it does |
 | --- | --- |
 | `src/load.rs`, `src/load_media.rs` | the loader: the only code that parses outside input. Each parser is a `Fuzzable` type, read with `load::<T>(input)`. |
-| `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding) are `disallowed_methods`: `scripts/check.sh --full` (the parse-guard step) fails on a call outside the loader. JSON the engine wrote itself goes through `load::trusted_json`. |
+| `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding) are `disallowed_methods`: `scripts/check.sh --full` (the parse-guard step) fails on a call outside the loader, on an `allow` of that lint outside the files it lists, and on the parses clippy can't see (`str::parse::<Value>()`, rodio's `Decoder::try_from`). JSON the engine wrote itself goes through `load::trusted_json`. |
 | `crates/fuzz-cases` | `run(kind, bytes)`: one case per kind, in a `match` with no `_` arm, so a new `InputKind` doesn't compile until it has a case. It runs the engine's own loader and then what the engine does next: the prelude for scenes, prefabs, clips, tilesets, particles, input maps, lang tables, saves, fs and http answers and rich text; the relay's decoder; the mesh, atlas, font and sound loaders; particle files also through the renderer's `gay-particles`. `seeds(kind)` lists its seed files. |
 | `fuzz/fuzz_targets/<name>.rs` | one cargo-fuzz target per kind, named `InputKind::name()`; each calls `run`. |
 | `fuzz/seeds/<name>/` | hand-written seeds, for kinds the repo has no files of. |

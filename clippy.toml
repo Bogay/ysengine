@@ -3,6 +3,10 @@
 # a parser anywhere else fails `scripts/check.sh --full` (the parse-guard step).
 # JSON the engine wrote itself goes through load::trusted_json. Tests may parse
 # freely: clippy doesn't lint them here.
+#
+# clippy can't see `str::parse::<serde_json::Value>()` or rodio's
+# `Decoder::try_from` (trait impls), and an `allow` attribute switches the
+# lint off: the parse-guard step greps for those too (scripts/check.sh).
 disallowed-methods = [
     { path = "serde_json::from_str", reason = "parse outside input with src/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },
     { path = "serde_json::from_slice", reason = "parse outside input with src/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },
@@ -21,4 +25,20 @@ disallowed-methods = [
     { path = "ab_glyph::FontVec::try_from_vec", reason = "load fonts with src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::Decoder::new", reason = "decode sounds with src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::Decoder::new_looped", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "serde_json::Deserializer::from_str", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_json::Deserializer::from_slice", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_json::Deserializer::from_reader", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::Deserializer::from_str", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::Deserializer::from_slice", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "serde_yaml_ng::Deserializer::from_reader", reason = "parse outside input with src/load.rs (fuzzed)" },
+    { path = "image::load", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "image::ImageReader::decode", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "image::ImageReader::into_decoder", reason = "decode images with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontRef::try_from_slice_and_index", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "ab_glyph::FontVec::try_from_vec_and_index", reason = "load fonts with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::Decoder::new_wav", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::Decoder::new_vorbis", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::Decoder::new_mp3", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::DecoderBuilder::build", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "rodio::decoder::DecoderBuilder::build_looped", reason = "decode sounds with src/load_media.rs (fuzzed)" },
 ]
