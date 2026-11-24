@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Additive blending:** any draw command (or a whole `group`) takes `blend: add`, which
+  adds its colour instead of covering what is under it: glows, fire, sparks, light. It
+  works with `defshader` shaders, inside clipped groups, on desktop and in the browser
+  (WebGPU, WebGL2, and Canvas 2D as `lighter`). Particle emitters take `blend` too.
+- **`sprites` batch:** `{sprites: [x y w h ...], sprite: name}` draws many copies of one
+  image in one command, with `colors`, `rots` and `regions` per sprite. Particle emitters
+  take `sprite: name` to draw their particles as that image. `games/sparks` uses both for a
+  soft glow under its fire and fireworks.
+- **Canvas 2D sprite colour:** sprites and tilemaps now fade and tint by `color` in the
+  Canvas 2D fallback too, as on the GPU (the tint is rounded to 16 levels a channel).
+  Before, they drew opaque and untinted there.
 - **Rich text:** the new `rich` prelude module draws BBCode-style markup,
   `"Press [key jump] to [color=gold]jump[/color]"`: `[b]`, `[i]`, `[color]`, `[icon name]`,
   `[key action]`, `[wave]`, `[shake]`, `[lb]`/`[rb]` and `[nomarkup]`, wrapped to a width

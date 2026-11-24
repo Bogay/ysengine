@@ -1,6 +1,7 @@
 // node web/sprite.test.mjs: nine-slice and repeat layout in web/engine.js
-// (the Canvas 2D renderer), the same cases as src/draw.rs's tests.
-import { spriteLayout, spritePieces } from './engine.js';
+// (the Canvas 2D renderer), the same cases as src/draw.rs's tests; blend,
+// and the tinted copies Canvas 2D draws tinted sprites with.
+import { spriteLayout, spritePieces, blendOp, colorRgba, quantizeTint, TintCache, TINT_LEVELS } from './engine.js';
 
 let failed = 0, cases = 0;
 const check = (what, ok) => {
@@ -38,5 +39,46 @@ check('bad slice', throws(() => spriteLayout({ sprite: 'a', slice: [1, 2] }, nul
 check('bad slice-mode', throws(() => spriteLayout({ sprite: 'a', slice: [1, 1, 1, 1], 'slice-mode': 'wrap' }, null)));
 check('slice-mode not a string', throws(() => spriteLayout({ sprite: 'a', slice: [1, 1, 1, 1], 'slice-mode': 1 }, null)));
 
-console.log(`${cases - failed}/${cases} sprite layout cases pass`);
+check('no blend', blendOp({ rect: [0, 0, 1, 1] }) === null && blendOp({ blend: null }) === null);
+check('blend alpha', blendOp({ blend: 'alpha' }) === 'source-over');
+check('blend add is lighter', blendOp({ blend: 'add' }) === 'lighter');
+check('bad blend', throws(() => blendOp({ blend: 'multiply' })));
+
+check('rgba from hex', same(colorRgba('#ff000080'), [1, 0, 0, 128 / 255]));
+check('rgba from list', same(colorRgba([0.5, 0.25, 1]), [0.5, 0.25, 1, 1]));
+check('rgba of junk', colorRgba('nope') === null && colorRgba(null) === null);
+
+check('white needs no tint', quantizeTint([1, 1, 1]) === null && quantizeTint([0.99, 1, 1]) === null);
+check('tint levels', TINT_LEVELS === 16 && same(quantizeTint([1, 0.5, 0]), [15, 8, 0]));
+check('near colors share a tint', same(quantizeTint([0.51, 0.2, 0.9]), quantizeTint([0.52, 0.21, 0.91])));
+
+// A stand-in canvas that records what is drawn on it.
+const fake = (w, h) => {
+  const ops = [];
+  const ctx = new Proxy({ ops }, {
+    get: (t, k) => (k in t ? t[k] : (...a) => ops.push([k, ...a])),
+    set: (t, k, v) => { ops.push([k, v]); return true; },
+  });
+  return { width: w, height: h, ops, getContext: () => ctx };
+};
+let made = 0;
+const tints = new TintCache({ max: 3, pixels: 1000, make: (w, h) => { made++; return fake(w, h); } });
+const img = {};
+const c1 = tints.get(img, 'a', [0, 0, 10, 10], [15, 0, 0]);
+check('tinted copy is the region size', c1.width === 10 && c1.height === 10);
+check('multiply then destination-in', same(c1.ops.filter((o) => o[0] === 'globalCompositeOperation').map((o) => o[1]), ['multiply', 'destination-in']));
+check('tint fill color', c1.ops.some((o) => o[0] === 'fillStyle' && o[1] === 'rgb(255,0,0)'));
+check('cached', tints.get(img, 'a', [0, 0, 10, 10], [15, 0, 0]) === c1 && made === 1);
+check('another region is another copy', tints.get(img, 'a', [10, 0, 10, 10], [15, 0, 0]) !== c1 && made === 2);
+check('a reloaded image is copied again', tints.get({}, 'a', [0, 0, 10, 10], [15, 0, 0]) !== c1 && made === 3);
+tints.get(img, 'b', [0, 0, 1, 1], [0, 0, 0]);
+tints.get(img, 'c', [0, 0, 1, 1], [0, 0, 0]);
+check('capped by count', tints.map.size === 3);
+tints.get(img, 'big', [0, 0, 30, 30], [0, 0, 0]);
+check('capped by pixels', tints.used <= 1000 && tints.map.size >= 1);
+check('empty region has no copy', tints.get(img, 'a', [0, 0, 0, 5], [0, 0, 0]) === null);
+tints.clear();
+check('cleared', tints.map.size === 0 && tints.used === 0);
+
+console.log(`${cases - failed}/${cases} sprite layout, blend and tint cases pass`);
 process.exit(failed ? 1 : 0);
