@@ -66,7 +66,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
-| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
@@ -328,7 +328,13 @@ defn config()::
   requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
 ```
+
+A key the engine doesn't know, or a value of the wrong type, gives one warning when the
+game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
+otherwise ignored, so a game made for a newer engine still runs. `zoom` and `relay` are read
+when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a

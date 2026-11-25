@@ -240,6 +240,29 @@ which is what makes those differ. Run it yourself with
 `scripts/net-physics.sh` (two to twelve minutes a match, as the crates pile up; `GAMES`, `PEERS` and
 `--ticks` pick fewer).
 
+### Testing on a slow network
+
+`serve --lag MS --jitter MS` makes a local relay act like a slow one: everything
+it sends a player waits `MS` milliseconds, give or take up to the jitter
+(`--lag-seed N` repeats the same delays). WebSocket messages keep their order, as
+on a real connection, so a message with a short delay waits for the one before
+it; WebTransport datagrams each wait on their own, so jitter can reorder them.
+The lag is added once per hop, from the relay to each player, so the round trip
+between two players grows by about twice it. It is off by default and is a test
+option only.
+
+```bash
+gay-engine serve --host 127.0.0.1 --lag 100 --jitter 30
+gay-engine run games/pong --net ws://127.0.0.1:7878/pong   # twice
+# or the same, scripted, with the desync check on both machines:
+node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
+```
+
+Lockstep stays in sync under lag; it just plays slower, since every tick waits
+for the others' input (pong through 100 ± 30 ms runs at about 35 ticks a
+second instead of 60). The Cloudflare Worker takes the same setting as
+variables under `wrangler dev`; see [Trying it locally](cloudflare.md#trying-it-locally).
+
 While online, F2 (pause and time travel) is off, since rewinding one machine would
 put it out of step. F1 still shows the overlay. Hot reload still works, but only
 on the machine whose file changed, so the games can drift apart.

@@ -12,10 +12,7 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::{Duration, Instant};
-use winit::event::MouseButton;
-use winit::keyboard::KeyCode;
-use winit::window::CursorIcon;
+use std::time::Duration;
 use ysc_host::ysc::{map::Map as YscMap, value::Value as YscValue};
 
 /// A stick past this far in one direction holds `pad-lstick-left` and friends.
@@ -323,7 +320,7 @@ pub struct Input {
     /// the last update (a single, double or triple click), else 0.
     pub clicks: u8,
     /// The last mouse press: button, when, where, and its click count.
-    last_click: Option<(String, Instant, (f32, f32), u8)>,
+    last_click: Option<(String, Duration, (f32, f32), u8)>,
     /// Fingers on the screen by their small id (`input.touches`).
     pub touches: BTreeMap<u32, Touch>,
     /// The OS's touch ids (winit's) to our small ones.
@@ -549,12 +546,12 @@ impl Input {
     /// A mouse button went down or up at `now`. A press counts its clicks:
     /// a press of the same button within CLICK_TIME and CLICK_SLOP of the
     /// last is the next click of a double or triple click.
-    pub fn mouse_button(&mut self, name: &str, down: bool, now: Instant) {
+    pub fn mouse_button(&mut self, name: &str, down: bool, now: Duration) {
         if down && !self.held.contains(name) {
             let n = match &self.last_click {
                 Some((b, t, (x, y), n))
                     if b == name
-                        && now.duration_since(*t) <= CLICK_TIME
+                        && now.saturating_sub(*t) <= CLICK_TIME
                         && (self.mouse.0 - x).abs() <= CLICK_SLOP
                         && (self.mouse.1 - y).abs() <= CLICK_SLOP =>
                 {
@@ -574,7 +571,7 @@ impl Input {
     /// instead: the lowest one not in use, kept until the touch is gone.
     /// The first finger down while no other is also moves the mouse and
     /// holds `mouse-left`.
-    pub fn touch(&mut self, os_id: u64, phase: &str, x: f32, y: f32, now: Instant) {
+    pub fn touch(&mut self, os_id: u64, phase: &str, x: f32, y: f32, now: Duration) {
         let id = match (phase, self.touch_ids.get(&os_id)) {
             ("start", None) => {
                 let id = (0..).find(|i| !self.touches.contains_key(i)).unwrap_or(0);
@@ -714,66 +711,6 @@ impl Input {
     }
 }
 
-/// The cursor shapes of the `cursor` effect (CSS cursor names).
-pub fn cursor_icon(name: &str) -> Option<CursorIcon> {
-    Some(match name {
-        "default" => CursorIcon::Default,
-        "pointer" => CursorIcon::Pointer,
-        "text" => CursorIcon::Text,
-        "move" => CursorIcon::Move,
-        "grab" => CursorIcon::Grab,
-        "grabbing" => CursorIcon::Grabbing,
-        "crosshair" => CursorIcon::Crosshair,
-        "ew-resize" => CursorIcon::EwResize,
-        "ns-resize" => CursorIcon::NsResize,
-        "not-allowed" => CursorIcon::NotAllowed,
-        _ => return None,
-    })
-}
-
-pub fn mouse_button_name(b: MouseButton) -> Option<&'static str> {
-    Some(match b {
-        MouseButton::Left => "mouse-left",
-        MouseButton::Right => "mouse-right",
-        MouseButton::Middle => "mouse-middle",
-        MouseButton::Back => "mouse-back",
-        MouseButton::Forward => "mouse-forward",
-        MouseButton::Other(_) => return None,
-    })
-}
-
-pub fn key_name(code: KeyCode) -> Option<String> {
-    use KeyCode::*;
-    let s = match code {
-        ArrowLeft => "left",
-        ArrowRight => "right",
-        ArrowUp => "up",
-        ArrowDown => "down",
-        Space => "space",
-        Enter | NumpadEnter => "enter",
-        Escape => "escape",
-        Tab => "tab",
-        Backspace => "backspace",
-        Delete => "delete",
-        Home => "home",
-        End => "end",
-        ShiftLeft | ShiftRight => "shift",
-        ControlLeft | ControlRight => "ctrl",
-        AltLeft | AltRight => "alt",
-        _ => {
-            let dbg = format!("{code:?}");
-            if let Some(k) = dbg.strip_prefix("Key") {
-                return Some(k.to_lowercase());
-            }
-            if let Some(d) = dbg.strip_prefix("Digit") {
-                return Some(d.to_string());
-            }
-            return None;
-        }
-    };
-    Some(s.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -830,7 +767,7 @@ mod tests {
     #[test]
     fn focus_loss_releases_everything() {
         let mut i = Input::default();
-        let now = Instant::now();
+        let now = Duration::ZERO;
         i.key("alt".into(), true);
         i.key("right".into(), true);
         i.touch(7, "start", 5.0, 6.0, now);
@@ -889,7 +826,7 @@ mod tests {
 
     #[test]
     fn clicks_count_double_and_triple() {
-        let t0 = Instant::now();
+        let t0 = Duration::from_secs(5);
         let ms = |n| t0 + Duration::from_millis(n);
         let mut i = Input::default();
         let click = |i: &mut Input, b: &str, at| {
@@ -937,7 +874,7 @@ mod tests {
 
     #[test]
     fn touches_to_input() {
-        let now = Instant::now();
+        let now = Duration::ZERO;
         let mut i = Input::default();
         assert_eq!(i.to_json(0.0, 0)["touches"], json!([]));
         // Two fingers: OS ids become 0 and 1, and the first drives the mouse.
@@ -998,14 +935,6 @@ mod tests {
     }
 
     #[test]
-    fn cursor_names() {
-        for n in ["default", "pointer", "text", "move", "grab", "grabbing", "crosshair", "ew-resize", "ns-resize", "not-allowed"] {
-            assert!(cursor_icon(n).is_some(), "{n}");
-        }
-        assert!(cursor_icon("wait").is_none());
-    }
-
-    #[test]
     fn pads_become_keys() {
         let mut i = Input::default();
         let mut p = Pad { name: "Test Pad".into(), ..Pad::default() };
@@ -1048,7 +977,7 @@ mod tests {
         );
 
         let mut inp = Input::default();
-        let now = Instant::now();
+        let now = Duration::ZERO;
         inp.key("w".into(), true);
         inp.key("space".into(), true);
         inp.key("space".into(), false);

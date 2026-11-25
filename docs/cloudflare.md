@@ -244,6 +244,13 @@ To test `wss://` locally, give `wrangler dev` a certificate
   per seat change, which is far below what a single Durable Object can take for a
   hobby relay. A very busy relay could shard it by game.
 
+For a slow network, `npx wrangler dev --var LAG_MS:100 --var JITTER_MS:30`
+holds what the Worker passes on to each player, like `gay-engine serve --lag 100
+--jitter 30` (`LAG_SEED` repeats the delays; see [Testing on a slow
+network](multiplayer.md#testing-on-a-slow-network)). Use it locally only: a
+held message keeps the room's Durable Object awake. `node web/net-physics.e2e.mjs
+--game pong --peers dd --relay ws://localhost:8787` plays a match through it.
+
 ### Rejoin timeout (optional)
 
 A started room holds a dropped player's seat for 30 seconds. To change that,

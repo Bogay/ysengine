@@ -139,7 +139,11 @@ pub struct WtRelay {
     hashes: Arc<Mutex<Vec<String>>>,
     /// Listening on IPv6 and IPv4 together.
     dual: bool,
+    /// Test lag on forwarded datagrams (`serve --lag`; off by default).
+    lag: Lag,
 }
+
+type Lag = Arc<Mutex<crate::relay::Lag>>;
 
 /// Where the relay's certificate comes from.
 pub enum Cert {
@@ -178,9 +182,9 @@ impl WtRelay {
                 loop {
                     tokio::select! {
                         incoming = endpoint.accept() => {
-                            let (seats, on_inputs) = (relay.seats.clone(), relay.on_inputs.clone());
+                            let (seats, on_inputs, lag) = (relay.seats.clone(), relay.on_inputs.clone(), *relay.lag.lock().unwrap());
                             tokio::spawn(async move {
-                                if let Err(e) = session(incoming, seats, on_inputs).await {
+                                if let Err(e) = session(incoming, seats, on_inputs, lag).await {
                                     eprintln!("[relay] WebTransport: {e:#}");
                                 }
                             });
@@ -204,6 +208,12 @@ impl WtRelay {
     /// The UDP port sessions open on.
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Hold each forwarded datagram for `lag` (each on its own, so jitter
+    /// may reorder them, as on a real network).
+    pub fn set_lag(&self, lag: crate::relay::Lag) {
+        *self.lag.lock().unwrap() = lag;
     }
 
     /// Hand the inputs of every datagram to `f` too (the relay passes them
@@ -310,12 +320,12 @@ async fn listen(host: &str, port: u16, cert: &Cert) -> Result<(Endpoint<wtranspo
     };
     let dual = wildcard && endpoint.local_addr()?.is_ipv6();
     let port = endpoint.local_addr()?.port();
-    Ok((endpoint, WtRelay { seats: Arc::default(), on_inputs: Arc::default(), port, hashes: Arc::new(Mutex::new(hashes)), dual }))
+    Ok((endpoint, WtRelay { seats: Arc::default(), on_inputs: Arc::default(), port, hashes: Arc::new(Mutex::new(hashes)), dual, lag: Arc::default() }))
 }
 
 /// One WebTransport session: check its `attach`, then forward its datagrams
 /// to the room's other sessions.
-async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -> Result<()> {
+async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs, lag: crate::relay::Lag) -> Result<()> {
     let request = incoming.await?;
     let conn = request.accept().await?;
     let (room, me) = match tokio::time::timeout(ATTACH_TIMEOUT, attach_seat(&conn, &seats)).await {
@@ -330,6 +340,7 @@ async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -
         }
     };
     let id = conn.stable_id();
+    let mut jitter = (!lag.is_off()).then(|| lag.rng(id as u64 ^ 0x5741_4954));
     let mut rate = crate::relay::Rate::default();
     loop {
         let datagram = match conn.receive_datagram().await {
@@ -356,8 +367,21 @@ async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs) -
             let others: Vec<&Connection> = r.iter().filter(|&(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
             let max = others.iter().filter_map(|c| c.max_datagram_size()).min().unwrap_or(DATAGRAM_BYTES);
             if let Some(out) = pack(&inputs, Some(me), max) {
-                for c in others {
-                    let _ = c.send_datagram(out.as_bytes());
+                match &mut jitter {
+                    Some(rng) => {
+                        let (wait, others) = (rng.delay(), others.into_iter().cloned().collect::<Vec<Connection>>());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                            for c in others {
+                                let _ = c.send_datagram(out.as_bytes());
+                            }
+                        });
+                    }
+                    None => {
+                        for c in others {
+                            let _ = c.send_datagram(out.as_bytes());
+                        }
+                    }
                 }
             }
             seat.ws

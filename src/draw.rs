@@ -53,6 +53,30 @@ use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// How the logical canvas fills the window (`scale` in config).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scaling {
+    /// As large as fits, aspect kept, letterboxed.
+    #[default]
+    Fit,
+    /// The largest whole multiple that fits (pixel-perfect), letterboxed.
+    /// Falls back to `Fit` when the window is smaller than the canvas.
+    Integer,
+    /// Fills the window, aspect not kept.
+    Stretch,
+}
+
+impl Scaling {
+    pub fn parse(s: &str) -> Option<Scaling> {
+        match s {
+            "fit" => Some(Scaling::Fit),
+            "integer" | "pixel" | "pixel-perfect" => Some(Scaling::Integer),
+            "stretch" => Some(Scaling::Stretch),
+            _ => None,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Vertex {
@@ -75,6 +99,26 @@ pub struct Batch {
     pub linear: bool,
     /// How the batch mixes with what is under it (`blend:`).
     pub blend: Blend,
+    /// Particles the GPU works out (src/particles_gpu.rs) instead of
+    /// `verts`, which is then empty.
+    pub particles: Option<Box<ParticleDraw>>,
+}
+
+/// One output block of a `{particles ...}` command, drawn on the GPU: its
+/// program (`gay_particles::gpu::program`) and how many quad instances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParticleDraw {
+    pub words: Vec<u32>,
+    pub count: u32,
+}
+
+/// What the renderer gives `Builder` to draw a `{particles ...}` command on
+/// the GPU (`Textures::particle_plan`).
+pub struct ParticlePlan {
+    pub sys: std::sync::Arc<gay_particles::Sys>,
+    pub inst: gay_particles::Instance,
+    pub runs: Vec<gay_particles::eval::Run>,
+    pub quality: f64,
 }
 
 /// How a draw command mixes with what is already drawn: `blend: alpha` (the
@@ -275,6 +319,12 @@ pub trait Textures {
     /// (`gay_particles::Library::expand`) at the renderer's `vfx-quality`.
     fn particles(&mut self, _cmd: &Value) -> Result<Vec<Value>, String> {
         Ok(Vec::new())
+    }
+    /// The plan for drawing a `{particles ...}` command (its name already
+    /// scoped) on the GPU, or None to draw it with `particles` on the CPU
+    /// (no GPU particles here, or a system the shader can't take).
+    fn particle_plan(&mut self, _cmd: &Value) -> Option<Result<ParticlePlan, String>> {
+        None
     }
     /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
     /// `assets/<name>.glb|.gltf|.obj`.
@@ -595,10 +645,10 @@ impl<'a> Builder<'a> {
         let key = (texture, self.shader, self.params, self.clip, linear, self.blend);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend)) != Some(key)
+            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend)) != Some(key)
         {
             let (shader, params, clip, blend) = (self.shader, self.params, self.clip, self.blend);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend });
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -1121,9 +1171,27 @@ impl<'a> Builder<'a> {
         let Some(name) = v.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
         let scoped = self.sc(name).into_owned();
         v["particles"] = Value::String(scoped);
-        let cmds = self.textures.particles(&v)?;
         let outer = self.blend;
         self.blend = Blend::of(cmd)?.unwrap_or(outer);
+        // Picking needs the particles' vertices: a command with an id is
+        // worked out on the CPU.
+        let picked = self.ids.is_some() && !self.no_ids && cmd.get("id").is_some();
+        let r = match self.textures.particle_plan(&v).filter(|_| !picked) {
+            Some(Err(e)) => Err(e),
+            Some(Ok(plan)) => match self.gpu_particles(&plan) {
+                Some(r) => r,
+                None => self.cpu_particles(&v),
+            },
+            None => self.cpu_particles(&v),
+        };
+        self.blend = outer;
+        r
+    }
+
+    /// The particles of command `v`, worked out on the CPU and drawn as
+    /// ordinary batches, one per output block.
+    fn cpu_particles(&mut self, v: &Value) -> Result<(), String> {
+        let cmds = self.textures.particles(v)?;
         let mut problem = Ok(());
         for c in &cmds {
             if let Err(e) = self.draw_command(c)
@@ -1131,8 +1199,66 @@ impl<'a> Builder<'a> {
                 problem = Err(e);
             }
         }
-        self.blend = outer;
         problem
+    }
+
+    /// One GPU batch per output block of a planned `{particles ...}`
+    /// command, or None when it has to be drawn on the CPU after all (draw
+    /// order would show, or a sprite isn't loaded).
+    fn gpu_particles(&mut self, plan: &ParticlePlan) -> Option<Result<(), String>> {
+        use gay_particles::system::Look;
+        let sys = &plan.sys;
+        let mut draws = Vec::new();
+        for (i, o) in sys.outputs.iter().enumerate() {
+            let blend = match o.blend.as_deref() {
+                Some("add") => Blend::Add,
+                Some("alpha") => Blend::Alpha,
+                _ => self.blend,
+            };
+            // Several spawn blocks interleave by spawn time on the CPU,
+            // block by block on the GPU: only additive blending hides that.
+            if blend == Blend::Alpha && gay_particles::gpu::order_differs(sys) {
+                return None;
+            }
+            let (texture, linear, uvs) = match &o.look {
+                Look::Sprite { image, region, clip, .. } => {
+                    let sheet = self.sc(image).into_owned();
+                    let (tex, tw, th) = self.textures.sprite(&sheet)?;
+                    let uv = |b: &mut Self, r: Option<&str>| -> Option<[f32; 4]> {
+                        let [x, y, w, h] = match r {
+                            Some(r) => b.textures.region(&sheet, r).ok()?.rect,
+                            None => [0.0, 0.0, tw, th],
+                        };
+                        Some([x / tw, y / th, (x + w) / tw, (y + h) / th])
+                    };
+                    let uvs: Option<Vec<[f32; 4]>> = match clip.as_ref().filter(|c| !c.frames.is_empty()) {
+                        Some(c) => c.frames.iter().map(|f| uv(self, Some(f))).collect(),
+                        None => uv(self, region.as_deref()).map(|u| vec![u]),
+                    };
+                    (tex, self.linear, uvs?)
+                }
+                _ => (WHITE_TEXTURE, false, Vec::new()),
+            };
+            let p = gay_particles::gpu::program(sys, &plan.runs, &plan.inst, plan.quality, self.xf, i, &uvs).ok()?;
+            draws.push((texture, linear, blend, p));
+        }
+        for (texture, linear, blend, p) in draws {
+            if p.count == 0 {
+                continue;
+            }
+            self.cut = false;
+            self.batches.push(Batch {
+                texture,
+                shader: 0,
+                params: [0.0; MAX_PARAMS],
+                verts: Vec::new(),
+                clip: self.clip,
+                linear,
+                blend,
+                particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
+            });
+        }
+        Some(Ok(()))
     }
 
     /// An asset or shader name as the textures know it: inside a viewport,
