@@ -15,9 +15,9 @@
 //! - A request that never got a response (refused, timed out, a host not in
 //!   the list) answers `{"ok" false "status" 0 "error" "..."}`.
 //!
-//! Requests run on their own threads, so a game keeps ticking while one is
-//! out; the answer comes with the first input after it finished (it also wakes
-//! a turn-based game). Redirects are not followed (a 3xx comes back as it is),
+//! Requests go out through the platform's [`Transport`] (natively, a thread
+//! each), so a game keeps ticking while one is out; the answer comes with the
+//! first input after it finished (it also wakes a turn-based game). Redirects are not followed (a 3xx comes back as it is),
 //! so a request never leaves the allowed hosts.
 //!
 //! Determinism: the answers are part of the input, so `--record` writes them
@@ -183,7 +183,33 @@ pub fn answer(status: u16, text: &str) -> Value {
     crate::load::load::<crate::load::HttpAnswer>((status, text)).map(|a| a.0).unwrap_or(Value::Null)
 }
 
+/// How requests go out: [`Threads`] natively; `fetch` in the browser
+/// (src/platform.rs). `send` starts one and returns; `reply` gets its answer
+/// (an [`answer`], or a [`failed`] one) once, from any thread.
+pub trait Transport {
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>);
+}
+
+/// Each request on its own thread, through ureq.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Threads;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Transport for Threads {
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>) {
+        std::thread::spawn(move || reply(send(&req)));
+    }
+}
+
+fn default_transport() -> Option<Box<dyn Transport>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(Box::new(Threads));
+    #[cfg(target_arch = "wasm32")]
+    return None;
+}
+
 /// Send one request and wait for its answer (on a request's own thread).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Value {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -233,12 +259,14 @@ pub struct Http {
     generation: u64,
     tx: Sender<(u64, String, Value)>,
     rx: Receiver<(u64, String, Value)>,
+    /// How requests go out (None: they fail).
+    pub transport: Option<Box<dyn Transport>>,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx, transport: default_transport() }
     }
 }
 
@@ -296,12 +324,15 @@ impl Http {
                 self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
                 continue;
             }
+            let Some(transport) = &self.transport else {
+                self.now.insert(r.id.clone(), failed("no network here"));
+                continue;
+            };
             self.out += 1;
-            let (tx, generation) = (self.tx.clone(), self.generation);
-            std::thread::spawn(move || {
-                let a = send(&r);
-                let _ = tx.send((generation, r.id, a));
-            });
+            let (tx, generation, id) = (self.tx.clone(), self.generation, r.id.clone());
+            transport.send(r, Box::new(move |a| {
+                let _ = tx.send((generation, id, a));
+            }));
         }
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);

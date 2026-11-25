@@ -1,0 +1,5 @@
+# Unknown keys are warnings: this effect still plays.
+loop: true
+cues:
+- {t: 0, flash: '#fff', speed: 1}
+- {t: 0.1, shake: {px: 3, axis: x}}

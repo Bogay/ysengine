@@ -503,7 +503,7 @@ export class Game {
     this.sceneOverrides = null;     // a hosted game's scenes from its editor
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
-    this.particleEdits = {};        // particles/ and animations/ live edits since the start
+    this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
     this.particlesVersion = 0;
     this.memorySaves = {};          // a hosted game's saves (never stored)
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
@@ -1660,7 +1660,7 @@ export class Game {
    *  (src/game.rs refresh_particles). */
   async refreshParticles() {
     const from = {};
-    for (const kind of ['particles', 'animations']) {
+    for (const kind of ['particles', 'animations', 'vfx']) {
       const files = { ...this.scenes[kind], ...this.sceneOverrides?.[kind] };
       for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
         if (v == null) delete files[k]; else files[k] = v;
@@ -1671,21 +1671,30 @@ export class Game {
     if (json === this.particlesFrom) return;
     this.particlesFrom = json;
     let systems = {};
-    if (Object.keys(from.particles).length) {
-      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: particle-registry(get(engine-particles-in "particles") get(engine-particles-in "animations"))\n`);
+    if (Object.keys(from.particles).length || Object.keys(from.vfx).length) {
+      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: engine-particle-files(engine-particles-in)\n`);
       if (r.error) {
         for (const k of Object.keys(from.particles)) systems[k] = { error: `particle-registry: ${r.error}` };
-      } else systems = r.data ?? {};
+      } else {
+        systems = r.data?.systems ?? {};
+        // Warnings (unknown keys, which the files ignore) go to the console, once per change.
+        const say = (dir, name, w) => console.warn(`warning: ${dir}/${name}.yaml: ${String(w).replace(/^warning: /, '')}`);
+        for (const [name, ws] of Object.entries(r.data?.['vfx-warnings'] ?? {})) for (const w of ws) say('vfx', name, w);
+        for (const [name, sys] of Object.entries(systems)) {
+          for (const w of sys?.warnings ?? []) say('particles', name, w);
+          if (sys) delete sys.warnings;
+        }
+      }
     }
     this.particles = systems;
     this.particlesVersion++;
   }
 
-  /** Note particles/ and animations/ files an input.scene-edit changes. */
+  /** Note particles/, animations/ and vfx/ files an input.scene-edit changes. */
   async noteParticleEdit(edit) {
     if (!edit) return;
     let changed = false;
-    for (const kind of ['particles', 'animations']) {
+    for (const kind of ['particles', 'animations', 'vfx']) {
       const m = edit[kind];
       if (m && Object.keys(m).length) {
         this.particleEdits[kind] = { ...this.particleEdits[kind], ...m };

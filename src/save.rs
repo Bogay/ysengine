@@ -10,6 +10,7 @@
 //! slots stored in the recording (or `--saves DIR`) and never write, so they
 //! stay deterministic.
 
+use crate::platform::Disk;
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ impl Saves {
     /// Read every `<dir>/<slot>.json`. Missing dir means no saves yet. A slot
     /// that can't be read or parsed is skipped with a warning, so one corrupt
     /// save never stops the game from starting.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_dir(dir: &Path) -> Result<Map<String, Value>> {
         Ok(read_slots(dir, false))
     }
@@ -39,13 +41,14 @@ impl Saves {
     /// Slots from `dir`, with later `save` effects written back there. A
     /// corrupt slot is moved aside to `<slot>.json.bad` so the next save of
     /// that slot doesn't overwrite what might still be recovered by hand.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(dir: &Path) -> Result<Saves> {
         Ok(Saves { dir: Some(dir.to_path_buf()), slots: read_slots(dir, true) })
     }
 
-    /// Apply one `save` effect: update the slot in memory, then on disk.
-    /// A null value deletes the slot.
-    pub fn apply(&mut self, effect: &Value) -> Result<()> {
+    /// Apply one `save` effect: update the slot in memory, then on disk
+    /// (when `dir` is set). A null value deletes the slot. Returns the slot.
+    pub fn apply(&mut self, effect: &Value) -> Result<String> {
         // Slots that start with `_` are the engine's and the prelude's (the
         // player's rebinds are `_input`): they are written with `_save`, and
         // a game's `save` can't reach them by mistake.
@@ -79,7 +82,7 @@ impl Saves {
             }
             self.slots.insert(slot.to_string(), data);
         }
-        Ok(())
+        Ok(slot.to_string())
     }
 }
 
@@ -118,11 +121,13 @@ fn folder_name(name: &str) -> String {
 /// Copy the slots in `old` (a bundle's `game/saves/`, where bundles made
 /// before 0.2 kept them) to `new` once, when `new` has none yet. The old
 /// files stay, so going back to an older engine still finds them.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
-    if !json_files(new).is_empty() {
+    let disk = &crate::platform::Native;
+    if !json_files(disk, new).is_empty() {
         return Ok(0);
     }
-    let files = json_files(old);
+    let files = json_files(disk, old);
     if files.is_empty() {
         return Ok(0);
     }
@@ -135,8 +140,8 @@ pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
 }
 
 /// Every `data/<name>.json` in the game folder, as `{name: data}`.
-pub fn read_data(game_dir: &Path) -> Result<Map<String, Value>> {
-    read_json_dir(&game_dir.join("data"))
+pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>> {
+    read_json_dir(disk, &game_dir.join("data"))
 }
 
 fn valid_slot(s: &str) -> bool {
@@ -144,9 +149,8 @@ fn valid_slot(s: &str) -> bool {
 }
 
 /// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.
-fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(mut files) = disk.list(dir) else { return Vec::new() };
     files.sort();
     files
         .into_iter()
@@ -155,26 +159,28 @@ fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn read_json(p: &Path) -> Result<Value> {
-    let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+fn read_json(disk: &dyn Disk, p: &Path) -> Result<Value> {
+    let text = disk.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
     Ok(crate::load::load::<crate::load::Json>(text.as_bytes()).with_context(|| format!("parsing {}", p.display()))?.0)
 }
 
 /// Data files are part of the game, so a bad one is an error the game shows.
-fn read_json_dir(dir: &Path) -> Result<Map<String, Value>> {
+fn read_json_dir(disk: &dyn Disk, dir: &Path) -> Result<Map<String, Value>> {
     let mut out = Map::new();
-    for (name, p) in json_files(dir) {
-        out.insert(name, read_json(&p)?);
+    for (name, p) in json_files(disk, dir) {
+        out.insert(name, read_json(disk, &p)?);
     }
     Ok(out)
 }
 
 /// Save slots are the player's, so a bad one is skipped (and moved aside
 /// when `quarantine` is set) instead of keeping the game from starting.
+#[cfg(not(target_arch = "wasm32"))]
 fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
+    let disk = &crate::platform::Native;
     let mut out = Map::new();
-    for (name, p) in json_files(dir) {
-        match read_json(&p) {
+    for (name, p) in json_files(disk, dir) {
+        match read_json(disk, &p) {
             Ok(v) => {
                 out.insert(name, v);
             }
