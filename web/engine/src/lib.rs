@@ -4,7 +4,9 @@
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged;
-//! - [`particles`]: the particle evaluator for the Canvas 2D renderer.
+//! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
+//! - [`audio`]: the rules of the sound and music effects (src/audio_rules.rs),
+//!   which web/audio.js plays with Web Audio.
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -12,6 +14,9 @@
 
 #[path = "../../../src/atlas.rs"]
 mod atlas;
+#[path = "../../../src/audio_rules.rs"]
+#[allow(dead_code)]
+mod audio_rules;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/fonts.rs"]
@@ -35,6 +40,7 @@ mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
 
+mod audio;
 mod particles;
 mod render;
 mod runtime;

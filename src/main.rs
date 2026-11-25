@@ -19,6 +19,9 @@
 
 mod atlas;
 mod audio;
+// Shared with web/engine, which uses the parts the desktop doesn't (to_json, mute, ...).
+#[allow(dead_code)]
+mod audio_rules;
 mod auth;
 mod bench;
 mod bundle;

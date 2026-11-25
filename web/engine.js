@@ -5,7 +5,7 @@
 // Drawing goes to the engine's own wgpu renderer when the page has one (see
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
-import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
+import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
@@ -1122,11 +1122,9 @@ export class Game {
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    // Catching up plays no one-shots from the past; voices still follow.
-    if ('sound' in fx && !(this.quiet && isOneShot(fx)) && !this.muted) this.audio.sound(fx);
-    if ('sound-stop' in fx) this.audio.stop(fx);
-    if ('music' in fx && !this.muted) this.audio.music(fx);
-    if (isVolumeEffect(fx)) this.audio.volume(fx);
+    // sound, sound-stop, music and volume. Catching up plays no one-shots
+    // from the past (voices still follow); a muted hosted game plays nothing.
+    this.audio.effect(fx, this.quiet, !!this.muted);
     if ('tick-rate' in fx) {
       const n = fx['tick-rate'];
       if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
