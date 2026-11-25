@@ -1,0 +1,61 @@
+//! GAY Engine's game core, compiled from src/ as it is, for
+//! `wasm32-unknown-unknown` (web-unify G1). Nothing uses this crate yet: it
+//! keeps src/game.rs and the modules it needs building for the browser, so
+//! the browser can later run the same game loop as the desktop (G2).
+//!
+//! The core does no IO of its own: files, the clock and the network are the
+//! platform's (src/platform.rs). Natively that is `platform::Native`; here
+//! nothing provides one yet.
+
+#![allow(dead_code, unused_imports)]
+
+#[path = "../../../src/atlas.rs"]
+mod atlas;
+#[path = "../../../src/audio.rs"]
+mod audio;
+#[path = "../../../src/capabilities.rs"]
+mod capabilities;
+#[path = "../../../src/draw.rs"]
+mod draw;
+#[path = "../../../src/files.rs"]
+mod files;
+#[path = "../../../src/fonts.rs"]
+mod fonts;
+#[path = "../../../src/game.rs"]
+pub mod game;
+#[path = "../../../src/http.rs"]
+mod http;
+#[path = "../../../src/input.rs"]
+pub mod input;
+#[path = "../../../src/load.rs"]
+mod load;
+#[path = "../../../src/load_media.rs"]
+mod load_media;
+#[path = "../../../src/mesh.rs"]
+mod mesh;
+#[path = "../../../src/node.rs"]
+mod node;
+#[path = "../../../src/physics/mod.rs"]
+mod physics;
+#[path = "../../../src/platform.rs"]
+pub mod platform;
+#[path = "../../../src/profiler.rs"]
+mod profiler;
+#[path = "../../../src/save.rs"]
+mod save;
+#[path = "../../../src/save_slot.rs"]
+mod save_slot;
+#[path = "../../../src/scenes.rs"]
+mod scenes;
+#[path = "../../../src/sources.rs"]
+mod sources;
+#[path = "../../../src/version.rs"]
+mod version;
+#[path = "../../../src/view.rs"]
+mod view;
+#[path = "../../../src/yaml_out.rs"]
+mod yaml_out;
+#[path = "../../../src/ys.rs"]
+mod ys;
+#[path = "../../../src/ysc_backend.rs"]
+mod ysc_backend;

@@ -1,5 +1,6 @@
 //! Concatenates the prelude modules in `src/prelude/*.ys` (in file-name
-//! order) into one `prelude.ys` that `src/game.rs` embeds, and lists the
+//! order) into one `prelude.ys` that `src/game.rs` embeds (`build/prelude.rs`,
+//! shared with crates/game-core), and lists the
 //! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
 //! `gay-engine edit` to embed (`editor_files.rs`). It also writes the
 //! third-party notices for this build (`notices.txt`, see `build/notices.rs`).
@@ -7,60 +8,16 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    let dir = Path::new("src/prelude");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut files: Vec<_> = fs::read_dir(dir)
-        .expect("reading src/prelude")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
-        .collect();
-    files.sort();
-    let mut out = String::new();
-    for f in &files {
-        println!("cargo:rerun-if-changed={}", f.display());
-        let text = fs::read_to_string(f).unwrap();
-        out.push_str(&text);
-        if !text.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
-    fs::write(dest, out).unwrap();
-
-    prelude_docs(&files);
+    let root = std::path::PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    prelude::write(&root, true);
     editor_files();
     notices::write();
 }
 
 #[path = "build/notices.rs"]
 mod notices;
-
-/// For `gay-engine doc`: each prelude module's file name, source and user
-/// guide (`docs/prelude/<name>.md`, if there is one), in file-name order.
-fn prelude_docs(files: &[std::path::PathBuf]) {
-    let root = std::path::PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let guides = root.join("docs/prelude");
-    println!("cargo:rerun-if-changed={}", guides.display());
-    let mut out = String::from("&[\n");
-    for f in files {
-        let file = f.file_name().unwrap().to_str().unwrap();
-        let stem = file.trim_end_matches(".ys");
-        let name = stem.split_once('-').map_or(stem, |(n, rest)| if n.chars().all(|c| c.is_ascii_digit()) { rest } else { stem });
-        let guide = guides.join(format!("{name}.md"));
-        println!("cargo:rerun-if-changed={}", guide.display());
-        let guide = if guide.exists() {
-            format!("Some(include_str!({:?}))", guide.display().to_string())
-        } else {
-            "None".to_string()
-        };
-        out.push_str(&format!(
-            "    ({file:?}, include_str!({:?}), {guide}),\n",
-            root.join(f).display().to_string()
-        ));
-    }
-    out.push_str("]\n");
-    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_docs.rs"), out).unwrap();
-}
+#[path = "build/prelude.rs"]
+mod prelude;
 
 /// `&[("main.ys", include_bytes!(...).as_slice()), ("src/10-doc.ys", ...), ...]`.
 fn editor_files() {

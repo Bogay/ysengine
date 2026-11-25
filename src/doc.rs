@@ -27,8 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// (file name, source, guide) for each prelude module, in file-name order.
-pub(crate) const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
+use crate::game::PRELUDE_DOCS;
 
 const USAGE: &str = "usage: gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
   Writes an HTML reference for the prelude and the given games (default: out/doc).
@@ -180,7 +179,7 @@ fn game_package(dir: &Path) -> Result<Package> {
     // src/*.ys and the plugins' files, in load order; a plugin's module is
     // named after the plugin too, so it can't clash with a src file's.
     let plugins = dir.join("plugins");
-    for f in crate::game::sources(dir).into_iter().filter(|f| *f != main) {
+    for f in crate::game::sources(&crate::platform::Native, dir).into_iter().filter(|f| *f != main) {
         let text = std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
         let stem = f.file_stem().unwrap().to_string_lossy().into_owned();
         let key = match f.strip_prefix(&plugins).ok().and_then(|r| r.components().next()) {
