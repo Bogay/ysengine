@@ -1,0 +1,417 @@
+//! Every key a game's `config()` may return: its type, the release it
+//! arrived in, whether it may change on a hot reload, and what it does.
+//!
+//! [`check`] reads a config map against the table and returns warnings:
+//! keys it doesn't know (with "did you mean" for near names), values of the
+//! wrong type, and keys newer than the game's `engine:`. Warnings never stop
+//! a game: a game made for a newer engine may use keys this one doesn't
+//! know, and the README promises old engines ignore them.
+//!
+//! Adding a key: add a row with [`UNRELEASED`] as its version
+//! (scripts/release.sh writes the version in at the next release), read it in
+//! `game::Config::read` or wherever it is used, and list it in the README's
+//! config block (a test checks both ways). The browser's reader is
+//! `web/engine.js` until web-unify moves it into Rust; a test checks it reads
+//! only keys listed here.
+
+use serde_json::Value;
+
+/// `since` for a key added after the last release. scripts/release.sh
+/// writes the new version in its place in each row of [`KEYS`].
+pub const UNRELEASED: &str = "unreleased";
+
+/// The shape a key's value should have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Type {
+    Text,
+    /// A whole number, 0 or more.
+    Whole,
+    Number,
+    Bool,
+    /// A colour: a name or `#rrggbb[aa]`, or a list of numbers.
+    Color,
+    /// A list of names.
+    Names,
+    /// One name, or a list of them.
+    NameOrNames,
+}
+
+impl Type {
+    fn fits(self, v: &Value) -> bool {
+        let names = |a: &Vec<Value>| a.iter().all(Value::is_string);
+        match self {
+            Type::Text => v.is_string(),
+            Type::Whole => v.as_u64().is_some(),
+            Type::Number => v.as_f64().is_some_and(f64::is_finite),
+            Type::Bool => v.is_boolean(),
+            Type::Color => v.is_string() || v.as_array().is_some_and(|a| a.iter().all(Value::is_number)),
+            Type::Names => v.as_array().is_some_and(names),
+            Type::NameOrNames => v.is_string() || v.as_array().is_some_and(names),
+        }
+    }
+
+    fn wants(self) -> &'static str {
+        match self {
+            Type::Text => "text",
+            Type::Whole => "a whole number",
+            Type::Number => "a number",
+            Type::Bool => "true or false",
+            Type::Color => "a colour like '#101018'",
+            Type::Names => "a list like [a, b]",
+            Type::NameOrNames => "a name or a list of names",
+        }
+    }
+}
+
+/// One config key.
+#[derive(Clone, Copy, Debug)]
+pub struct Key {
+    pub name: &'static str,
+    pub ty: Type,
+    /// The first release that reads it, or [`UNRELEASED`].
+    pub since: &'static str,
+    /// Read once when the game starts: a hot reload that changes it keeps
+    /// the first value and says a restart is needed.
+    pub start_only: bool,
+    /// An older engine that ignores this key would play the game wrongly
+    /// (not just look different), so a game using it should say `engine:`
+    /// even when it says nothing else.
+    pub needs_engine: bool,
+    /// One line on what it does (for tools; the README says more).
+    #[allow(dead_code)]
+    pub doc: &'static str,
+}
+
+const fn key(name: &'static str, ty: Type, since: &'static str, doc: &'static str) -> Key {
+    Key { name, ty, since, start_only: false, needs_engine: false, doc }
+}
+
+const fn start_only(k: Key) -> Key {
+    Key { start_only: true, ..k }
+}
+
+/// Every key, in the README's order.
+pub const KEYS: &[Key] = &[
+    key("title", Type::Text, "0.1.0", "the window title; online, players of the same title meet"),
+    key("width", Type::Whole, "0.1.0", "logical canvas width (800)"),
+    key("height", Type::Whole, "0.1.0", "logical canvas height (600)"),
+    key("tick-rate", Type::Whole, "0.1.0", "updates per second (60); 0 is turn-based"),
+    key("wake", Type::Names, "0.1.0", "what else wakes a turn-based game: mouse-move, resize"),
+    key("background", Type::Color, "0.1.0", "the clear colour"),
+    key("fonts", Type::Names, "0.1.0", "TTF fonts the browser loads"),
+    key("scale", Type::Text, "0.1.0", "fit, integer or stretch"),
+    key("filter", Type::Text, UNRELEASED, "nearest or linear sprite sampling"),
+    key("resizable", Type::Bool, "0.1.0", "the logical size follows the window"),
+    key("fullscreen", Type::Bool, "0.1.0", "start in borderless fullscreen"),
+    start_only(key("zoom", Type::Number, "0.1.0", "the window starts at width x height times this")),
+    key("icon", Type::Text, UNRELEASED, "assets/<name>.png is the window icon"),
+    start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
+    key("http", Type::NameOrNames, UNRELEASED, "hosts the http effect may reach"),
+    key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
+    key("memory-limit", Type::Whole, UNRELEASED, "MB the game may use (ysc)"),
+    key("default-locale", Type::Text, UNRELEASED, "the language of lang/*.yaml every key has"),
+    key("vfx-quality", Type::Number, UNRELEASED, "the share of cosmetic particles drawn, 0 to 1"),
+    // Not start-only: a fixed list on hot reload lets a refused game start.
+    // needs_engine: an older engine ignores it and starts a game it can't run.
+    Key { needs_engine: true, ..key("requires", Type::Names, UNRELEASED, "capabilities the game can't run without (README config section)") },
+];
+
+#[cfg(test)]
+fn find(name: &str) -> Option<&'static Key> {
+    KEYS.iter().find(|k| k.name == name)
+}
+
+/// What is wrong with a config map, one message each, worded for the game's
+/// author. `engine` is this engine's version (for the `since` check).
+pub fn check(v: &Value) -> Vec<String> {
+    check_against(v, crate::version::VERSION)
+}
+
+fn check_against(v: &Value, have: &str) -> Vec<String> {
+    check_with(v, have, KEYS)
+}
+
+fn check_with(v: &Value, have: &str, keys: &'static [Key]) -> Vec<String> {
+    let map = match v {
+        Value::Null => return Vec::new(),
+        Value::Object(m) => m,
+        other => return vec![format!("config() should return a map of settings, not {}", short(other))],
+    };
+    let game_engine = v.get("engine").and_then(Value::as_str).and_then(crate::version::parse);
+    let have = crate::version::parse(have);
+    let mut out = Vec::new();
+    for (name, value) in map {
+        let Some(k) = keys.iter().find(|k| k.name == name) else {
+            out.push(match near(name) {
+                Some(n) => format!("unknown key {name:?}: did you mean {n:?}?"),
+                None => format!("unknown key {name:?}: this engine ignores it (a newer engine may know it)"),
+            });
+            continue;
+        };
+        if !value.is_null() && !k.ty.fits(value) {
+            out.push(format!("{name} wants {}, got {}: using the default", k.ty.wants(), short(value)));
+        }
+        let Some(since) = crate::version::parse(k.since) else { continue };
+        // A key this engine has but its own release predates can't happen,
+        // except in a build between releases; say nothing then.
+        if have.is_some_and(|h| since > h) {
+            continue;
+        }
+        match game_engine {
+            Some(e) if e < since => out.push(format!(
+                "{name} arrived in GAY Engine {}, but engine: says {}: set engine: \"{}\" so older engines refuse the game instead of ignoring {name}",
+                k.since,
+                v["engine"].as_str().unwrap_or_default(),
+                short_version(k.since)
+            )),
+            None if k.needs_engine => out.push(format!(
+                "{name} needs GAY Engine {}: add engine: \"{}\" so older engines refuse the game instead of ignoring {name}",
+                k.since,
+                short_version(k.since)
+            )),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The start-only keys whose value differs between the config the game
+/// started with and a reloaded one: put the first value back in `new` and
+/// say so.
+pub fn keep_start_only(first: &Value, new: &mut Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(m) = new.as_object_mut() else { return out };
+    for k in KEYS.iter().filter(|k| k.start_only) {
+        let was = first.get(k.name).cloned().unwrap_or(Value::Null);
+        let now = m.get(k.name).cloned().unwrap_or(Value::Null);
+        if was != now {
+            out.push(format!("{} changed: it takes effect when the game restarts", k.name));
+            if was.is_null() {
+                m.remove(k.name);
+            } else {
+                m.insert(k.name.to_string(), was);
+            }
+        }
+    }
+    out
+}
+
+/// A known key close to `name`: the same once `_`/`-` and case are set
+/// aside, or at most two edits away (one for short names).
+fn near(name: &str) -> Option<&'static str> {
+    let plain = |s: &str| s.to_lowercase().replace(['-', '_', ' '], "");
+    let p = plain(name);
+    if let Some(k) = KEYS.iter().find(|k| plain(k.name) == p) {
+        return Some(k.name);
+    }
+    let most = if name.chars().count() <= 4 { 1 } else { 2 };
+    KEYS.iter()
+        .map(|k| (edits(&p, &plain(k.name)), k.name))
+        .filter(|(d, _)| *d <= most)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n)
+}
+
+/// Levenshtein distance.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+fn short(v: &Value) -> String {
+    let s = v.to_string();
+    if s.chars().count() > 40 {
+        format!("{}...", s.chars().take(40).collect::<String>())
+    } else {
+        s
+    }
+}
+
+/// "0.1.0" -> "0.1", "0.1.2" -> "0.1.2": what to write in `engine:`.
+fn short_version(v: &str) -> String {
+    v.strip_suffix(".0").filter(|s| s.matches('.').count() == 1).unwrap_or(v).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn warn(v: Value) -> Vec<String> {
+        check_against(&v, "0.3.0")
+    }
+
+    #[test]
+    fn a_plain_config_is_fine() {
+        assert!(warn(json!(null)).is_empty());
+        assert!(warn(json!({})).is_empty());
+        let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
+            "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "http": "a.example.com",
+            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"]});
+        assert_eq!(warn(all.clone()), Vec::<String>::new());
+        // Every key in the table is in that config.
+        for k in KEYS {
+            assert!(all.get(k.name).is_some(), "{} missing from the test config", k.name);
+        }
+        assert!(warn(json!({"background": [0.1, 0.2, 0.3]})).is_empty());
+        assert!(warn(json!({"http": ["a", "b"]})).is_empty());
+        assert!(warn(json!({"icon": null})).is_empty());
+    }
+
+    #[test]
+    fn unknown_keys_and_near_names() {
+        assert_eq!(warn(json!({"tick_rate": 30})), vec!["unknown key \"tick_rate\": did you mean \"tick-rate\"?"]);
+        assert_eq!(warn(json!({"tickrate": 30})), vec!["unknown key \"tickrate\": did you mean \"tick-rate\"?"]);
+        assert_eq!(warn(json!({"Title": "x"})), vec!["unknown key \"Title\": did you mean \"title\"?"]);
+        assert_eq!(warn(json!({"widht": 3})), vec!["unknown key \"widht\": did you mean \"width\"?"]);
+        assert_eq!(warn(json!({"fullscren": true})), vec!["unknown key \"fullscren\": did you mean \"fullscreen\"?"]);
+        let e = warn(json!({"netcode": "rollback"}));
+        assert_eq!(e, vec!["unknown key \"netcode\": this engine ignores it (a newer engine may know it)"]);
+        // Short names need a closer match: "zom" is zoom, "foo" is nothing.
+        assert_eq!(warn(json!({"zom": 2})), vec!["unknown key \"zom\": did you mean \"zoom\"?"]);
+        assert!(warn(json!({"foo": 1}))[0].contains("ignores it"));
+    }
+
+    #[test]
+    fn wrong_types() {
+        assert_eq!(warn(json!({"width": "640"})), vec!["width wants a whole number, got \"640\": using the default"]);
+        assert_eq!(warn(json!({"zoom": "2"})), vec!["zoom wants a number, got \"2\": using the default"]);
+        assert!(warn(json!({"width": -5}))[0].contains("whole number"));
+        assert!(warn(json!({"width": 1.5}))[0].contains("whole number"));
+        assert!(warn(json!({"fullscreen": "yes"}))[0].contains("true or false"));
+        assert!(warn(json!({"fonts": "outfit"}))[0].contains("a list like"));
+        assert!(warn(json!({"http": [1]}))[0].contains("a name or a list"));
+        assert!(warn(json!({"background": {"r": 1}}))[0].contains("colour"));
+        assert_eq!(warn(json!([1, 2])), vec!["config() should return a map of settings, not [1,2]"]);
+    }
+
+    #[test]
+    fn keys_newer_than_engine() {
+        const T: Type = Type::Text;
+        static ROWS: [Key; 4] = [
+            key("engine", T, "0.1.0", "e"),
+            key("a", T, "0.1.0", "a"),
+            key("b", T, "0.2.0", "b"),
+            Key { needs_engine: true, ..key("c", T, "0.2.1", "c") },
+        ];
+        let run = |v: Value| check_with(&v, "0.3.0", &ROWS);
+        assert!(run(json!({"a": "", "b": ""})).is_empty());
+        assert_eq!(
+            run(json!({"engine": "0.1", "a": "", "b": ""})),
+            vec!["b arrived in GAY Engine 0.2.0, but engine: says 0.1: set engine: \"0.2\" so older engines refuse the game instead of ignoring b"]
+        );
+        assert!(run(json!({"engine": "0.2", "b": ""})).is_empty());
+        assert_eq!(
+            run(json!({"c": ""})),
+            vec!["c needs GAY Engine 0.2.1: add engine: \"0.2.1\" so older engines refuse the game instead of ignoring c"]
+        );
+        assert!(run(json!({"engine": "0.2", "c": ""}))[0].contains("set engine: \"0.2.1\""));
+        assert!(run(json!({"engine": "0.2.1", "c": ""})).is_empty());
+        // A key from after this engine's own release (a build between releases) says nothing.
+        assert!(check_with(&json!({"engine": "0.1", "b": ""}), "0.1.5", &ROWS).is_empty());
+        // The real table: every released key is in 0.1.0, so engine "0.1" is fine.
+        assert!(warn(json!({"engine": "0.1", "title": "x", "relay": "wss://r"})).is_empty());
+        assert_eq!(short_version("0.2.0"), "0.2");
+        assert_eq!(short_version("0.2.1"), "0.2.1");
+        assert_eq!(short_version("1.0.0"), "1.0");
+    }
+
+    #[test]
+    fn start_only_keys_keep_their_first_value() {
+        let first = json!({"relay": "wss://a", "title": "x"});
+        let mut new = json!({"relay": "wss://b", "title": "y", "zoom": 2});
+        let w = keep_start_only(&first, &mut new);
+        assert_eq!(new, json!({"relay": "wss://a", "title": "y"}));
+        assert_eq!(w, vec!["zoom changed: it takes effect when the game restarts", "relay changed: it takes effect when the game restarts"]);
+        let mut same = first.clone();
+        assert!(keep_start_only(&first, &mut same).is_empty());
+    }
+
+    #[test]
+    fn table_is_sane() {
+        let mut names: Vec<&str> = KEYS.iter().map(|k| k.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), KEYS.len(), "a key is listed twice");
+        for k in KEYS {
+            assert!(k.since == UNRELEASED || crate::version::parse(k.since).is_some(), "{}: since {}", k.name, k.since);
+            assert!(!k.doc.is_empty(), "{} has no doc", k.name);
+        }
+    }
+
+    /// scripts/release.sh finds each unreleased row by a one-line pattern
+    /// (`key("name", Type::X, UNRELEASED`), so keep every row on one line.
+    #[test]
+    fn unreleased_rows_match_release_script() {
+        let src = include_str!("config_keys.rs");
+        for k in KEYS.iter().filter(|k| k.since == UNRELEASED) {
+            let row = format!("key(\"{}\", Type::{:?}, UNRELEASED", k.name, k.ty);
+            assert!(src.contains(&row), "{}: scripts/release.sh won't find `{row}`", k.name);
+        }
+    }
+
+    /// README's config block lists every key, and nothing else.
+    #[test]
+    fn readme_lists_every_key() {
+        let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
+        let start = readme.find("### `config()` (optional)").expect("README config section");
+        let block = &readme[start..];
+        let block = &block[block.find("```yaml").unwrap()..];
+        let block = &block[..block[7..].find("```").unwrap() + 7];
+        let listed: Vec<&str> = block
+            .lines()
+            .filter(|l| l.starts_with("  ") && !l.trim_start().starts_with('#'))
+            .filter_map(|l| l.trim().split(':').next())
+            .collect();
+        for k in KEYS {
+            assert!(listed.contains(&k.name), "README's config block doesn't list {}", k.name);
+        }
+        for n in &listed {
+            assert!(find(n).is_some(), "README's config block lists {n}, which config_keys.rs doesn't know");
+        }
+    }
+
+    /// The browser reads only keys in the table (until web-unify moves its
+    /// reader into Rust).
+    #[test]
+    fn web_reads_only_known_keys() {
+        let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine.js")).unwrap();
+        let mut seen = Vec::new();
+        for (i, _) in js.match_indices("config") {
+            let rest = &js[i + "config".len()..];
+            let rest = rest.strip_prefix('?').unwrap_or(rest);
+            let name = if let Some(r) = rest.strip_prefix('.') {
+                r.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("")
+            } else if let Some(r) = rest.strip_prefix("['") {
+                r.split('\'').next().unwrap_or("")
+            } else {
+                continue;
+            };
+            if !name.is_empty() {
+                seen.push(name.to_string());
+            }
+        }
+        assert!(seen.iter().any(|n| n == "title"), "found no config reads in web/engine.js: {seen:?}");
+        for n in seen {
+            assert!(find(&n).is_some(), "web/engine.js reads config.{n}, which config_keys.rs doesn't list");
+        }
+    }
+
+    #[test]
+    fn edit_distance() {
+        assert_eq!(edits("kitten", "sitting"), 3);
+        assert_eq!(edits("", "abc"), 3);
+        assert_eq!(edits("abc", "abc"), 0);
+    }
+}

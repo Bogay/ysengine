@@ -5,6 +5,12 @@
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged;
 //! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
+//! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
+//!   src/host_input.rs) for web/host.js;
+//! - [`rules`]: versions, formats, `requires:`, joined sources and their
+//!   errors, save slots;
+//! - [`http`]: the checks and answers of `http` effects (web/http.js sends
+//!   them with fetch);
 //! - [`audio`]: the rules of the sound and music effects (src/audio_rules.rs),
 //!   which web/audio.js plays with Web Audio.
 //!
@@ -19,6 +25,8 @@ mod atlas;
 mod audio_rules;
 #[path = "../../../src/draw.rs"]
 mod draw;
+#[path = "../../../src/host_input.rs"]
+mod host_input;
 #[path = "../../../src/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
@@ -39,8 +47,27 @@ mod yaml_out;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+#[path = "../../../src/version.rs"]
+#[allow(dead_code)]
+mod version;
+// Its desktop half (cargo features) is the desktop's.
+#[path = "../../../src/capabilities.rs"]
+#[allow(dead_code, unexpected_cfgs)]
+mod capabilities;
+#[path = "../../../src/sources.rs"]
+#[allow(dead_code)]
+mod sources;
+#[path = "../../../src/save_slot.rs"]
+mod save_slot;
 
 mod audio;
+mod host;
+// The http effect's checks; `Http` and `send` are the desktop's.
+#[path = "../../../src/http.rs"]
+#[allow(dead_code)]
+mod engine_http;
+mod http;
 mod particles;
 mod render;
+mod rules;
 mod runtime;
