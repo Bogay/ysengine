@@ -18,6 +18,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#14161f'
+  netcode: rollback  # online: run ahead on guesses, re-run when wrong (docs/multiplayer.md#rollback)
 
 # --- the level lives in scenes/level.yaml (with prefabs/*.yaml): every
 # body, its look and the joints. scene-spawn adds the bodies and joints;

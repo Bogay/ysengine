@@ -30,9 +30,9 @@
 // lockstep shares whatever was pressed, and the check is that every machine
 // computed the same game from it.
 //
-// Needs: target/release/gay-engine; for browser peers web/ys.wasm.gz
-// (scripts/get-libys.sh --wasm; not with --runtime ysc), web/physics/pkg
-// (scripts/build-web.sh physics) and Playwright with Chromium
+// Needs: target/release/gay-engine; for browser peers web/engine/pkg and
+// web/physics/pkg (scripts/build-web.sh), plus web/ys.wasm.gz with
+// --runtime libys (scripts/get-libys.sh --wasm) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)); for desktop peers Xvfb and xdotool.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -91,7 +91,9 @@ const lines = (stream, f) => {
 const bin = `${root}target/release/gay-engine`;
 const needs = [[bin, 'cargo build --release']];
 if (opts.peers.includes('b')) {
-  if (opts.runtime !== 'ysc') needs.push([`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm']);
+  // Both ends run ysc unless --runtime says libys.
+  if (opts.runtime === 'libys') needs.push([`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm']);
+  needs.push([`${root}web/engine/pkg`, 'scripts/build-web.sh engine']);
   needs.push([`${root}web/physics/pkg`, 'scripts/build-web.sh physics']);
 }
 for (const [need, what] of needs) {
@@ -207,6 +209,8 @@ async function desktopPeer(n, rand) {
       win = xdo('search', '--onlyvisible', '--name', '.').split('\n')[0];
       // No window manager: keys go to the window under the pointer.
       if (win) xdo('mousemove', '--window', win, '100', '100');
+      // Without focus the window gets clicks but not keys.
+      if (win) xdo('windowfocus', '--sync', win);
     }
     return win;
   };

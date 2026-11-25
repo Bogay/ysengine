@@ -7,10 +7,15 @@
 #   scripts/net-physics.sh                 # tumble and dominoes: dd, bb, db; 5000 ticks
 #   scripts/net-physics.sh --ticks 600     # quicker
 #   GAMES="tumble" PEERS="db" scripts/net-physics.sh --seed 7
+#   scripts/net-physics.sh --netcode rollback --lag 80 --jitter 30   # rollback on a slow network
 #
-# Needs a release build, web/ys.wasm.gz (scripts/get-libys.sh --wasm),
-# web/physics/pkg (scripts/build-web.sh physics), Playwright with Chromium,
-# Xvfb and xdotool. Extra arguments go to every match.
+# tumble plays by rollback (its config says `netcode: rollback`) and dominoes
+# by lockstep; --netcode rollback|lockstep plays both one way. With --lag a
+# rollback match also fails unless some machine rolled back.
+#
+# Needs a release build, web/engine/pkg and web/physics/pkg
+# (scripts/build-web.sh), Playwright with Chromium, Xvfb and xdotool, and
+# web/ys.wasm.gz with --runtime libys. Extra arguments go to every match.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 GAMES=${GAMES:-"tumble dominoes"}

@@ -26,6 +26,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#0f1420'
+  netcode: rollback  # online: run ahead on guesses, re-run when wrong (docs/multiplayer.md#rollback)
 
 # Online, net holds {"me" n "players" 2} (see the net prelude module);
 # init(s) on a restart keeps it, since the state has it too. With a relay,

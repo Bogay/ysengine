@@ -293,10 +293,12 @@ if [ $full = 1 ]; then
     elif ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
       skip net-physics "no Xvfb or xdotool"
     else
-      step net-physics env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200
-      # Rollback netcode in the browser: two pages under relay lag, in sync
-      # on every settled tick, and they did roll back.
-      step net-rollback env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers bb --ticks 1200 \
+      # Lockstep, desktop and browser in one room.
+      step net-physics env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200 \
+        --netcode lockstep
+      # Rollback netcode (tumble's own), desktop and browser under relay lag:
+      # in sync on every settled tick, and they did roll back.
+      step net-rollback env NODE_PATH="$(npm root -g)" node web/net-physics.e2e.mjs --game tumble --peers db --ticks 1200 \
         --netcode rollback --lag 80 --jitter 30
     fi
   fi

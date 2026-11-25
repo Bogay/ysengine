@@ -249,7 +249,7 @@ list) are done.
 
 ## What rollback costs: `bench --rollback`
 
-Rollback netcode (planned; online play is lockstep today) runs a tick with a guess for
+[Rollback netcode](multiplayer.md#rollback) (`netcode: rollback`) runs a tick with a guess for
 inputs that have not arrived, and when the guess was wrong goes back and runs the ticks
 again. `gay-engine bench --rollback` times the pieces for each game on ysc: an update without
 `view` (`advance`), keeping a frame (`snap`: the state, which shares structure, plus a copy of
