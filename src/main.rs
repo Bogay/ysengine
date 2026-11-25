@@ -41,6 +41,7 @@ mod game;
 mod gamepad;
 mod gpu;
 mod host;
+mod host_input;
 mod http;
 mod input;
 mod keys;
@@ -80,6 +81,7 @@ static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc:
 use anyhow::{bail, Context, Result};
 use audio::Audio;
 use game::Game;
+pub(crate) use host_input::fill_input;
 use input::Input;
 use save::Saves;
 use serde_json::{json, Value};
@@ -2048,32 +2050,6 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
 }
 
-/// Fill in what a recorded or hand-written input leaves out (`dt`, the key
-/// sets, every mouse field, `text`, `pads`, `touches`), so it has the shape of a live
-/// run's input. `tick` is always set to the game's.
-pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
-    if let Value::Object(m) = input {
-        m.entry("dt").or_insert(json!(dt));
-        m.insert("tick".into(), json!(tick));
-        for k in ["keys", "pressed", "released", "repeated"] {
-            m.entry(k).or_insert(json!({}));
-        }
-        // Fill each missing mouse field, so hand-written and older input
-        // files have the same shape as a live run.
-        let mouse = m.entry("mouse").or_insert(json!({}));
-        if let Value::Object(mm) = mouse {
-            for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
-                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0)),
-                ("dx", json!(0)), ("dy", json!(0)), ("locked", json!(false))]
-            {
-                mm.entry(k).or_insert(v);
-            }
-        }
-        m.entry("text").or_insert(json!(""));
-        m.entry("pads").or_insert(json!([]));
-        m.entry("touches").or_insert(json!([]));
-    }
-}
 
 /// A game running headless on recorded (or empty) input, for `shot` and
 /// `movie`: one update per `step`, pixels on demand from `render`.
