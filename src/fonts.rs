@@ -15,17 +15,21 @@ use std::path::{Path, PathBuf};
 /// stay short because ideographs, kana and hangul are mostly one width.
 const MAX_METRIC_CHARS: usize = 1024;
 
-pub fn load(path: &Path) -> Result<FontArc, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+/// The font at `path`, read by `read`.
+pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<FontArc, String> {
+    let bytes = read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Every font in `assets/` by name (file stem), sorted.
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
-    let mut out: Vec<(String, PathBuf)> = std::fs::read_dir(assets)
+    font_files(std::fs::read_dir(assets).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())))
+}
+
+/// The fonts among `paths` (the entries of `assets/`) by name, sorted.
+pub fn font_files(paths: impl IntoIterator<Item = PathBuf>) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = paths
         .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf") || x.eq_ignore_ascii_case("otf")))
         .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
         .collect();
@@ -112,9 +116,14 @@ fn runs(chars: impl Iterator<Item = (u32, f64)>) -> Vec<(u32, u32, f64)> {
 /// Metrics for every font in `assets/`, keyed by name. Fonts that fail to
 /// load are reported and left out.
 pub fn all_metrics(assets: &Path) -> (Value, Vec<String>) {
+    metrics_of(find(assets), |p| std::fs::read(p))
+}
+
+/// `all_metrics` of `fonts` (from [`font_files`]), each read by `read`.
+pub fn metrics_of(fonts: Vec<(String, PathBuf)>, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> (Value, Vec<String>) {
     let (mut out, mut problems) = (Map::new(), Vec::new());
-    for (name, path) in find(assets) {
-        match load(&path) {
+    for (name, path) in fonts {
+        match load_with(&path, &read) {
             Ok(f) => {
                 out.insert(name, metrics(&f));
             }
@@ -207,7 +216,7 @@ mod tests {
     use super::*;
 
     fn outfit() -> FontArc {
-        load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets/outfit.ttf")).unwrap()
+        load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
     }
 
     #[test]
@@ -250,7 +259,7 @@ mod tests {
     /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).
     #[test]
     fn big_fonts_measure_every_character() {
-        let f = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf")).unwrap();
+        let f = load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf"), |p| std::fs::read(p)).unwrap();
         let m = metrics(&f);
         let adv = m["adv"].as_object().unwrap();
         assert_eq!(adv.len(), 3, "only characters below U+0100 in adv: {adv:?}");
