@@ -89,7 +89,7 @@ clipboard = ["dep:arboard"]
 [workspace]
 members = ["crates/fuzz-cases", "crates/gay-particles", "crates/loom-tests", "crates/ys-front", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
-exclude = ["fuzz"]
+exclude = ["fuzz", "crates/game-core"]
 
 # Dependencies build optimised in dev builds too: games are slow otherwise.
 [profile.dev.package."*"]
