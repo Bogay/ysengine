@@ -3294,34 +3294,42 @@ defn view(s): vector()
                 .collect()
         }
 
+        /// Mirrors the debugger (devtools.rs): the state after init is kept
+        /// with keep(), each update keeps its own (so physics is kept as
+        /// steps from a full copy every 30 ids), and resuming from a past
+        /// tick forgets the states after it before replaying.
         fn check(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize, b: usize) -> Result<(), TestCaseError> {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
             let inputs = inputs(t, dt);
             let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
             prop_assert!(game.error.is_none(), "{:?}", game.error);
-            // update() keeps a state of its own each tick too.
-            game.history = 6 * inputs.len() + 4;
-            // A straight run, keeping the state before every tick.
-            let mut kept = Vec::new();
+            game.history = 2 * inputs.len() + 4;
+            // A straight run; kept[i] is the state before tick i.
+            let mut kept = vec![(game.keep().unwrap(), game.tick, game.state().clone())];
             for inp in &inputs {
-                kept.push((game.keep().unwrap(), game.tick, game.state().clone()));
                 game.update(inp);
                 prop_assert!(game.error.is_none(), "{:?}", game.error);
+                kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
             }
             let end = game.state().clone();
             let end_hash = game.state_hash(u64::MAX - 1, None);
             prop_assert!(end_hash.is_some());
-            for at in [a % inputs.len(), b % inputs.len()] {
-                let (id, tick, state) = &kept[at];
-                game.restore(*id, *tick);
+            // The second rewind goes back into history made by the first replay.
+            for (n, at) in [a % inputs.len(), b % inputs.len()].into_iter().enumerate() {
+                let (id, tick, state) = kept[at].clone();
+                game.restore(id, tick);
                 prop_assert!(game.error.is_none(), "{:?}", game.error);
-                prop_assert_eq!(game.tick, *tick);
-                prop_assert_eq!(game.state(), state, "the state kept before tick {}", at);
+                prop_assert_eq!(game.tick, tick);
+                prop_assert_eq!(game.state(), &state, "the state kept before tick {}", at);
+                game.forget_after(id);
+                kept.truncate(at + 1);
                 for inp in &inputs[at..] {
                     game.update(inp);
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
                 }
                 prop_assert_eq!(game.state(), &end, "replayed from tick {}", at);
-                prop_assert_eq!(game.state_hash(u64::MAX - 2 - at as u64, None), end_hash);
+                prop_assert_eq!(game.state_hash(u64::MAX - 2 - n as u64, None), end_hash);
             }
             Ok(())
         }
