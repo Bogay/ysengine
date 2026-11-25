@@ -36,6 +36,7 @@ mod doc;
 mod draw;
 mod editcmd;
 mod files;
+mod fs_check;
 mod fonts;
 mod game;
 mod gamepad;
@@ -51,6 +52,7 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod particles_gpu;
 mod relay;
 mod wt;
 mod physics;

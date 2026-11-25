@@ -75,14 +75,14 @@ pub struct Particle {
 pub const MAX_WINDOW: u64 = 200_000;
 
 // Field tags: which random number of a block a pick is.
-const F_A: u64 = 1;
-const F_B: u64 = 2;
-const F_C: u64 = 3;
-const F_COUNT: u64 = 4;
+pub const F_A: u64 = 1;
+pub const F_B: u64 = 2;
+pub const F_C: u64 = 3;
+pub const F_COUNT: u64 = 4;
 const F_RATE: u64 = 5;
-const F_QUALITY: u64 = 6;
-const F_X: u64 = 7;
-const F_Y: u64 = 8;
+pub const F_QUALITY: u64 = 6;
+pub const F_X: u64 = 7;
+pub const F_Y: u64 = 8;
 
 /// A would-be particle: when it spawned and who it is.
 #[derive(Clone, Copy)]
@@ -93,8 +93,32 @@ struct Born {
     key: u64,
 }
 
-/// The particles spawned in (t - max_life, t], in spawn order.
-fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
+/// A run of would-be particles of one spawn block, in spawn order: particle
+/// `j` (of `count`) is `hash(base, first + j)`, spawned at `s0` (a burst) or
+/// at `(first + j) / rate` (a rate). The CPU expands these into particles;
+/// the GPU (crate::gpu) draws one instance per particle of a run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Run {
+    pub block: usize,
+    pub base: u64,
+    pub first: u64,
+    pub count: u64,
+    /// Particles a second (a rate), or 0 (a burst: all at `s0`).
+    pub rate: f64,
+    pub s0: f64,
+    /// A burst's index, for spawn order (`Born::n`).
+    pub k: u64,
+}
+
+impl Run {
+    /// When particle `j` of the run spawned.
+    pub fn s(&self, j: u64) -> f64 {
+        if self.rate > 0.0 { (self.first + j) as f64 / self.rate } else { self.s0 }
+    }
+}
+
+/// The runs of particles spawned in (t - max_life, t], block by block.
+pub fn runs(sys: &Sys, inst: &Instance) -> Vec<Run> {
     let t = inst.t;
     let mut out = Vec::new();
     if !(t >= 0.0) {
@@ -114,14 +138,21 @@ fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
                 if let Some(f) = sys.for_secs {
                     end = end.min(f);
                 }
-                let hi = libm::floor(end * rate).max(-1.0) as i64;
-                let lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
-                for i in lo..=hi {
+                let mut hi = libm::floor(end * rate).max(-1.0) as i64;
+                let mut lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
+                // Every bound is monotone in s, so only the ends can fall outside.
+                let live = |i: i64| {
                     let s = i as f64 / rate;
-                    let live = s <= t && s > from && s <= inst.until && sys.for_secs.is_none_or(|f| s < f);
-                    if live {
-                        out.push(Born { s, block: b, n: i as u64, key: hash(bkey, i as u64) });
-                    }
+                    s <= t && s > from && s <= inst.until && sys.for_secs.is_none_or(|f| s < f)
+                };
+                while lo <= hi && !live(lo) {
+                    lo += 1;
+                }
+                while hi >= lo && !live(hi) {
+                    hi -= 1;
+                }
+                if lo <= hi {
+                    out.push(Run { block: b, base: bkey, first: lo as u64, count: (hi - lo + 1) as u64, rate, s0: 0.0, k: 0 });
                 }
             }
             Spawn::Burst { count, at, repeat, every } => {
@@ -139,12 +170,24 @@ fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
                         continue;
                     }
                     let kkey = hash(bkey, k);
-                    let n = count_of(*count, unit(hash(kkey, F_COUNT)));
-                    for i in 0..n.min(MAX_WINDOW) {
-                        out.push(Born { s, block: b, n: (k << 32) | i, key: hash(kkey, i) });
+                    let n = count_of(*count, unit(hash(kkey, F_COUNT))).min(MAX_WINDOW);
+                    if n > 0 {
+                        out.push(Run { block: b, base: kkey, first: 0, count: n, rate: 0.0, s0: s, k });
                     }
                 }
             }
+        }
+    }
+    out
+}
+
+/// The particles spawned in (t - max_life, t], in spawn order.
+fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
+    let mut out = Vec::new();
+    for r in runs(sys, inst) {
+        for j in 0..r.count {
+            let i = r.first + j;
+            out.push(Born { s: r.s(j), block: r.block, n: (r.k << 32) | i, key: hash(r.base, i) });
         }
     }
     if sys.spawn.len() > 1 {
@@ -423,6 +466,25 @@ pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
         out.push(particle(sys, inst, b.key, &st, a, anchor));
     }
     out
+}
+
+/// Would-be particle `j` of run `r`, worked out as `particles` does (but
+/// without `capacity`): None when quality leaves it out or it is dead. The
+/// GPU draws instance by instance like this; the cross-check compares them.
+pub fn one(sys: &Sys, inst: &Instance, r: &Run, j: u64, quality: f64) -> Option<Particle> {
+    let q = quality.clamp(0.0, 1.0);
+    let key = hash(r.base, r.first + j);
+    if !(q >= 1.0 || unit(hash(key, F_QUALITY)) < q) {
+        return None;
+    }
+    let st = start(sys, key);
+    let s = r.s(j);
+    let a = inst.t - s;
+    if !(a < death(sys, &st)) {
+        return None;
+    }
+    let anchor = if sys.local { [0.0, 0.0] } else { inst.at(s) };
+    Some(particle(sys, inst, key, &st, a, anchor))
 }
 
 /// An output's number for one particle: fixed, keys over its life, or a
