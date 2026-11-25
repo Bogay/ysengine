@@ -79,7 +79,7 @@ defn vfx-play(s name x y opts={}):
 defn particle-play(s name x y n opts={}):
   v =: vfx-impl-of(s)
   own =: hash-map("cues" vector(merge(get(opts "params" {}) hash-map("t" 0 "particles" name "burst" n))))
-  bad =: vfx-check-with(own vfx-impl-known(v))
+  bad =: check-errors(vfx-check-with(own vfx-impl-known(v)))
   when seq(bad):
     throw: ex-info(str("particle-play " pr-str(name) ":" " " apply(str interpose("; " bad))) {})
   vfx-impl-add: s v name own own x y dissoc(opts "params")
@@ -191,6 +191,17 @@ defn vfx-check-with(file known):
 # The declared params of an effect file: {name {"value" v "live" bool}}.
 defn vfx-params(file): particle-params(file)
 
+# What the engine hands its renderer and prints, from the particle, effect
+# and clip files in `from` ({"particles" "vfx" "animations"}): {"systems"
+# particle-registry (nil without particle files) "vfx-warnings" {name
+# [messages]}}. The engine calls it when those files change.
+defn engine-particle-files(from):
+  ps =: get(from "particles" {})
+  anims =: get(from "animations" {})
+  known =: hash-map("particles" ps "animations" anims "vfx" get(from "vfx" {}))
+  warns =: keep(\(vfx-impl-warn-entry(vector(first(_) vfx-check-with(second(_) known)))) get(from "vfx" {}))
+  =>: hash-map("systems" if(seq(ps) particle-registry(ps anims) nil) "vfx-warnings" into({} warns))
+
 #---------------------------------------------------------------- internals
 
 defn vfx-impl-of(s): merge(hash-map("files" {} "particles" {} "animations" {} "n" 0 "playing" [] "bad" {}) get(s "vfx" {}))
@@ -207,16 +218,26 @@ defn vfx-impl-set-param(v key value inst):
 defn vfx-impl-known(v):
   hash-map("particles" get(v "particles") "animations" get(v "animations") "vfx" get(v "files"))
 
-# Check every file again: s["vfx"]["bad"] is {name why} for the wrong ones.
+# Check every file again: s["vfx"]["bad"] is {name why} for the wrong ones
+# and s["vfx"]["warnings"] {name [messages]} for files with warnings (the
+# engine prints those itself, see engine-particle-files).
 defn vfx-impl-recheck(v):
   known =: vfx-impl-known(v)
-  bad =: keep(partial(vfx-impl-bad-entry known) get(v "files" {}))
-  assoc: v "bad" into({} bad)
+  checked =: map(\(vector(first(_) vfx-check-with(second(_) known))) get(v "files" {}))
+  bad =: keep(vfx-impl-bad-entry checked)
+  warns =: into({} keep(vfx-impl-warn-entry checked))
+  assoc: v "bad" into({} bad) "warnings" warns
 
-defn vfx-impl-bad-entry(known kv):
-  b =: vfx-check-with(second(kv) known)
-  when seq(b):
-    vector: first(kv) apply(str interpose("; " b))
+defn vfx-impl-bad-entry(kv):
+  errs =: check-errors(second(kv))
+  when seq(errs):
+    vector: first(kv) apply(str interpose("; " errs))
+
+defn vfx-impl-warn-entry(kv):
+  ws =: check-warnings(second(kv))
+  when seq(ws):
+    vector: first(kv) ws
+
 
 defn vfx-impl-file(v name):
   files =: get(v "files")
@@ -564,7 +585,8 @@ defn vfx-impl-shake(s inst i cue):
       juice-shake: s (20 * trauma) vfx-impl-num-or(inst i "secs" get(cue "secs") 0 trauma)
 
 # A nested effect: a new instance of the cue's file at the cue's place,
-# with the cue's other keys as its params.
+# with the cue's other keys as its params (keys the file doesn't declare
+# are warnings, left out).
 defn vfx-impl-nest(s inst i cue pos effects born):
   v =: get(s "vfx")
   name =: get(cue "vfx")
@@ -574,6 +596,7 @@ defn vfx-impl-nest(s inst i cue pos effects born):
       n =: get(v "n") + 1
       ps =: get(inst "params")
       params =: into({} map(\(vector(first(_) vfx-impl-deref(ps second(_)))) remove(\(vfx-impl-in?(first(_) ["t" "vfx" "at"])) cue)))
+      params =: select-keys(params keys(particle-params(file)))
       opts =: hash-map("params" params "rot" get(inst "rot") "scale" get(inst "scale") "layer" get(inst "layer") "z" get(inst "z" 0) "parent" get(inst "id"))
       opts =: if(get(inst "clock") assoc(opts "clock" get(inst "clock")) opts)
       child =: vfx-impl-new(v name nil file n str(get(inst "id") "/" i) pos.0 pos.1 opts)
@@ -669,7 +692,7 @@ defn vfx-impl-check(file known):
       when (contains?(file "clock") && not(vfx-impl-in?(get(file "clock") ["game" "real"]))): str("clock should be game or real, got " pr-str(get(file "clock")))
       when (contains?(file "cues") && not(sequential?(get(file "cues")))): "cues should be a list, each cue on its own - line"
       when (contains?(file "events") && not(sequential?(get(file "events")))): "events should be a list of {t, name}"
-  extra =: mapv(\(str("unknown key " pr-str(_) " (an effect has " apply(str interpose(", " vfx-impl-top-keys)) ")")) remove(\(vfx-impl-in?(_ vfx-impl-top-keys)) sort(keys(file))))
+  extra =: mapv(\(particle-impl-warn(str("unknown key " pr-str(_) " (an effect has " apply(str interpose(", " vfx-impl-top-keys)) ")"))) remove(\(vfx-impl-in?(_ vfx-impl-top-keys)) sort(keys(file))))
   cues =: vfx-impl-cues(file)
   cue-bad =: mapcat(partial(vfx-impl-check-cue ctx) range(count(cues)) cues)
   evs =: if(sequential?(get(file "events")) get(file "events") [])
@@ -718,7 +741,7 @@ defn vfx-impl-check-cue(ctx i cue):
       extra =:
         if vfx-impl-in?(kind ["particles" "vfx"]):
           then: vector()
-          else: mapv(\(str("doesn't take " pr-str(_) " (a " kind " cue takes " apply(str interpose(", " own)) ")")) remove(\(vfx-impl-in?(_ own)) sort(keys(cue))))
+          else: mapv(\(particle-impl-warn(str("doesn't take " pr-str(_) " (a " kind " cue takes " apply(str interpose(", " own)) ")"))) remove(\(vfx-impl-in?(_ own)) sort(keys(cue))))
       refs =: keep(\(vfx-impl-check-ref(ctx _)) distinct(particle-impl-refs(cue)))
       body =: if(contains?(vfx-impl-later kind) vector(get(vfx-impl-later kind)) vfx-impl-check-kind(ctx kind cue))
       mapv: partial(particle-impl-said at) remove(nil? concat(tb extra refs body))
@@ -822,7 +845,7 @@ defn vfx-impl-check-sprite(known cue):
 
 # Params a cue passes to a file: each must be one it declares.
 defn vfx-impl-check-params-of(what declared passed):
-  keep: \(when-not(contains?(declared _) str("passes " pr-str(_) ", which " what " has no param for (it has " apply(str interpose(", " sort(keys(declared)))) ")"))) sort(keys(passed))
+  keep: \(when-not(contains?(declared _) particle-impl-warn(str("passes " pr-str(_) ", which " what " has no param for (it has " apply(str interpose(", " sort(keys(declared)))) ")")))) sort(keys(passed))
 
 # The param a cue passes ([name value]) when its value reads a live param.
 defn vfx-impl-live-fed(live kv):
