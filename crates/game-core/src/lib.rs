@@ -13,6 +13,10 @@
 mod atlas;
 #[path = "../../../src/audio.rs"]
 mod audio;
+#[path = "../../../src/audio_rules.rs"]
+mod audio_rules;
+#[path = "../../../src/capabilities.rs"]
+mod capabilities;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]
