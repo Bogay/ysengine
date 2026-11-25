@@ -58,6 +58,8 @@ left =: test-net-update(on-lobby [{} {"pressed" ["escape"]}])
   near("online, player 2 moves the right paddle" test-net-step(on [{} {"keys" ["up"]}]).p2 248)
   near("online, player 1 moves the left paddle" test-net-step(on [{"keys" ["down"]} {}]).p1 262)
   near("online, nobody drives an idle paddle" test-net-run(on repeat(30 [{} {}])).p2 255)
+  near("on a rollback guess, a held key still moves" test-net-step(on [{} test-net-guess({"keys" ["up"] "pressed" ["up"]})]).p2 248)
+  expect("a rollback guess never serves" test-net-step(on [{} test-net-guess({"pressed" ["space"]})]).mode "serve")
   expect("online, either player serves" test-net-step(on [{} {"pressed" ["space"]}]).mode "play")
   expect("online, a restart stays online" net-me(init(on)) 1)
   expect("online view marks your paddle"

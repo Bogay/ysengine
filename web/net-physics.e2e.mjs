@@ -14,7 +14,7 @@
 // through a relay already running (the Worker under `wrangler dev`, say)
 // instead of starting `gay-engine serve`.
 // --netcode rollback plays with rollback netcode whatever the game's config
-// says (play.html?netcode=rollback; browser peers only for now, on ysc): the
+// says (`run --netcode`, play.html?netcode=; on ysc): the
 // machines guess late inputs, go back when a guess was wrong, and must still
 // agree on every settled tick. With --lag it also checks that rollbacks
 // happened, and prints how many.
@@ -50,7 +50,6 @@ for (let a = process.argv.slice(2); a.length;) {
   opts[k] = typeof opts[k] === 'number' ? Number(a.shift()) : a.shift();
 }
 if (opts.netcode === 'rollback') {
-  if (opts.peers.includes('d')) { console.error('--netcode rollback: browser peers only for now'); process.exit(2); }
   opts.runtime ||= 'ysc';
   if (opts.runtime !== 'ysc') { console.error('--netcode rollback needs --runtime ysc'); process.exit(2); }
 }
@@ -182,11 +181,14 @@ async function desktopPeer(n, rand) {
   start('Xvfb', [display, '-screen', '0', '1280x720x24', '-nolisten', 'tcp']);
   for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
   const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1', ...(opts.runtime ? { GAY_ENGINE_RUNTIME: opts.runtime } : {}) };
-  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute'], { env });
-  const st = { tick: 0, matched: null, desync: null, gone: null, error: null };
+  const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
+  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
+  const st = { tick: 0, matched: null, desync: null, gone: null, error: null, rollback: null };
   const seen = (t) => {
     let m;
     if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { st.matched = Number(m[1]); st.tick = Math.max(st.tick, st.matched); return; }
+    // GAY_NET_SYNC_LOG prints the F1 overlay's rollback line once a second.
+    if ((m = /\[net\] rollback: .*misses (\d+)/.exec(t))) { st.rollback = { total: Number(m[1]) }; return; }
     if (/out of sync/.test(t)) st.desync ??= t;
     else if (/left the game|lost the relay|relay:/.test(t)) st.gone ??= t;
     else if (/^error|panicked/i.test(t)) st.error ??= t;
@@ -238,7 +240,7 @@ async function desktopPeer(n, rand) {
 }
 
 /** A rollback peer's numbers, for the progress lines. */
-const rolled = (s) => (s.rollback ? ` (${s.rollback.total} rollbacks, ${s.rollback.skips} skips, rtt ${s.rollback.rttMs?.toFixed(0) ?? '-'} ms)` : '');
+const rolled = (s) => (s.rollback ? ` (${s.rollback.total} rollbacks${s.rollback.skips != null ? `, ${s.rollback.skips} skips, rtt ${s.rollback.rttMs?.toFixed(0) ?? '-'} ms` : ''})` : '');
 
 let code = 1;
 const t0 = Date.now();
@@ -266,9 +268,9 @@ try {
     sts = await Promise.all(peers.map((p) => p.status()));
     const bad = sts.find((s) => s.desync || s.error || s.gone);
     if (bad) { console.log(`${tag}: FAIL ${JSON.stringify(bad)}`); break; }
-    if (opts.netcode === 'rollback' && sts.some((s) => s.rollback === null)) { console.log(`${tag}: FAIL a peer plays lockstep: ${JSON.stringify(sts)}`); break; }
     if (sts.every((s) => (s.matched ?? 0) >= target)) {
-      if (opts.netcode === 'rollback' && opts.lag && !sts.some((s) => s.rollback.total > 0)) {
+      if (opts.netcode === 'rollback' && sts.some((s) => s.rollback === null)) { console.log(`${tag}: FAIL a peer plays lockstep: ${JSON.stringify(sts)}`); break; }
+      if (opts.netcode === 'rollback' && (opts.lag || opts.jitter) && !sts.some((s) => s.rollback.total > 0)) {
         console.log(`${tag}: FAIL in sync, but no peer ever rolled back under ${opts.lag} ms of lag`);
         break;
       }

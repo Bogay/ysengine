@@ -110,8 +110,8 @@ pub const KEYS: &[Key] = &[
     start_only(key("zoom", Type::Number, "0.1.0", "the window starts at width x height times this")),
     key("icon", Type::Text, UNRELEASED, "assets/<name>.png is the window icon"),
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
-    key("netcode", Type::Text, UNRELEASED, "lockstep (the default) or rollback for online play (ysc)"),
-    key("rollback-window", Type::Whole, UNRELEASED, "ticks rollback may run on guessed inputs (8)"),
+    start_only(key("netcode", Type::Text, UNRELEASED, "online: lockstep (default) or rollback (ysc)")),
+    start_only(key("rollback-window", Type::Whole, UNRELEASED, "ticks a rollback game may run on guessed inputs (8)")),
     key("http", Type::NameOrNames, UNRELEASED, "hosts the http effect may reach"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
     key("memory-limit", Type::Whole, UNRELEASED, "MB the game may use (ysc)"),
@@ -264,9 +264,8 @@ mod tests {
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
-            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "http": "a.example.com",
-            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"],
-            "plugins": {"trail": {"length": 3}}, "netcode": "rollback", "rollback-window": 8});
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com",
+            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.
         for k in KEYS {
@@ -284,8 +283,10 @@ mod tests {
         assert_eq!(warn(json!({"Title": "x"})), vec!["unknown key \"Title\": did you mean \"title\"?"]);
         assert_eq!(warn(json!({"widht": 3})), vec!["unknown key \"widht\": did you mean \"width\"?"]);
         assert_eq!(warn(json!({"fullscren": true})), vec!["unknown key \"fullscren\": did you mean \"fullscreen\"?"]);
-        let e = warn(json!({"lagcomp": "on"}));
-        assert_eq!(e, vec!["unknown key \"lagcomp\": this engine ignores it (a newer engine may know it)"]);
+        let e = warn(json!({"netcode2": "rollback"}));
+        assert_eq!(e, vec!["unknown key \"netcode2\": did you mean \"netcode\"?"]);
+        let e = warn(json!({"lockstep": true}));
+        assert_eq!(e, vec!["unknown key \"lockstep\": this engine ignores it (a newer engine may know it)"]);
         // Short names need a closer match: "zom" is zoom, "foo" is nothing.
         assert_eq!(warn(json!({"zom": 2})), vec!["unknown key \"zom\": did you mean \"zoom\"?"]);
         assert!(warn(json!({"foo": 1}))[0].contains("ignores it"));

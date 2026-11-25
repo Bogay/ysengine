@@ -76,9 +76,9 @@ runs the whole game and the players only exchange inputs:
 
 The delay hides the network: as long as an input arrives within `delay` ticks,
 nobody waits. Raise it (`--delay 6`) for players far apart; lower it on a LAN.
-Nothing is ever rolled back, so each tick runs exactly once. (Rollback netcode
-would rerun several ticks every frame, and a tick costs a few milliseconds in YS.)
-Everyone plays at the pace of the slowest machine.
+In lockstep nothing is ever rolled back, so each tick runs exactly once, and
+everyone plays at the pace of the slowest machine. A real-time game on ysc can
+opt into [rollback](#rollback) instead.
 
 The relay (`gay-engine serve`) pairs players into rooms and forwards inputs. It
 never runs the game, so one small relay serves any number of games and rooms.
@@ -93,6 +93,58 @@ never runs the game, so one small relay serves any number of games and rooms.
 | leaving | when a player does not come back in time (or leaves before the start), the others stop and show "player N left the game" |
 | full rooms | a room that is full or already playing turns new players away; use another name |
 | same game | every player in a room must run a game with the same `config().title` |
+| netcode | lockstep, or rollback when the game says `netcode: rollback`; set by the first player, and the relay turns away a player whose game differs |
+
+## Rollback
+
+A game opts in from `config()`:
+
+```yaml
+defn config()::
+  title: My Game
+  netcode: rollback   # online: rollback instead of lockstep
+  rollback-window: 8  # optional: ticks it may run on guesses (8)
+```
+
+Then a machine does not wait for the others' inputs. It runs the next tick at
+once, guessing what a missing player does: their last input with every edge
+cleared (keys stay held; `pressed`, `released`, clicks, the wheel, typed text and
+touches that begin or end are gone). It keeps a snapshot of every tick (the YS
+state, the tick, the physics world, a `tick-rate` change and the locale), and
+when a real input turns out different from the guess, it loads the snapshot from
+before that tick and runs every tick since again, without sound and without
+`view`, before it draws the frame. The input delay is 2 ticks (33 ms) instead of
+4, and past `rollback-window` ticks ahead of the inputs it has, the game waits
+as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
+
+- **Only on ysc, real-time games.** A game on libys, or with `tick-rate: 0`, plays
+  lockstep and says so. `run --netcode rollback|lockstep` overrides `config()`,
+  to try a game both ways (`&netcode=` in the browser).
+- **Keep `update` cheap.** Up to `rollback-window` ticks run again in one frame
+  when a guess was wrong. `gay-engine bench --rollback` shows what a re-run of 8
+  ticks costs each sample game ([performance](performance.md)).
+- **Effects of ticks that run twice.** One-shot sounds and rumbles play the
+  first time a tick runs, and never again on a re-run (a sound from a wrong
+  guess is not taken back). Voices (a sound with an `id` or a loop, music,
+  volume) follow every run, so the last one wins. Effects that must not happen
+  on a guess (`save`, `lobby`, `copy`, the window and cursor, `quit`) wait
+  until every machine has every input for the tick, and come from its last run.
+  `physics`, `tick-rate` and `locale` are part of the snapshot.
+- **The desync check, `--record` and rejoining** see only ticks that ran on real
+  inputs (settled ticks). A player who rejoins replays the log without guessing.
+- **Time sync.** A machine that runs ahead of the others guesses all the time,
+  so one that is more than a tick ahead on average lets a tick go by. The round
+  trip comes from `ack` in the `hash` messages (see [Messages](#messages)).
+- **F1** shows a line like `[net] rollback: 3/s, re-run 12 ticks/s, misses 40,
+  advantage 0.4`: rollbacks and re-run ticks in the last second, rollbacks
+  since the start, and how many ticks this machine runs ahead of the others.
+
+Under `serve --lag 80 --jitter 30`, pong between two desktops runs at about 58
+ticks a second by rollback (lockstep: about 44) and tumble stays in sync with its
+physics world past tick 3,000, rolling back a few times a second while both
+players press keys. In game tests, `test-net-guess(opts)` builds the guess
+from a player's input, to check what `update` does with it
+([testing](testing.md)).
 
 ### What a game sees
 
@@ -290,6 +342,8 @@ private: true          # optional, for the first player: leave the room out of t
 password: hunter2      # optional: the first player sets it, the others must send it
 rejoin: 9f2c...        # optional: a seat's secret (or a list of them), to take it back
 from: 1200             # optional, with rejoin: replay only inputs from this tick on
+netcode: rollback      # only from a game with netcode: rollback; left out means
+                       # lockstep. The first player's is the room's; others must match.
 ---
 type: input            # my input for a tick
 tick: 120
@@ -300,6 +354,8 @@ tick: 120              #   for the desync check (every 60 ticks on libys)
 hash: 2113240371
 every: 1               # on ysc: every tick is hashed, ten go together, and
 earlier: [...]         #   these are ticks 111 to 119 (oldest first)
+ack: 118               # rollback only: the newest tick I have every player's input
+                       #   for; its sender takes the round trip from it
 ---
 type: state            # my state at tick 120, sent once if the hashes differ
 tick: 120
@@ -325,6 +381,7 @@ type: start            # the room is full: the shared settings
 seed: 12345
 players: 2
 delay: 4
+netcode: rollback      # only in a rollback room
 accounts:              # with accounts: every player's, by player number
 - {id: test:bob, name: Bob}
 - {id: test:ann, name: Ann}

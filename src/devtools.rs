@@ -64,6 +64,8 @@ pub struct Devtools {
     lines_key: Option<(u64, u64)>,
     lines_at: Option<Instant>,
     restores: u64,
+    /// A line about online play (rollback's numbers), shown under the stats.
+    pub net: Option<String>,
 }
 
 fn ema(avg: &mut f64, x: f64) {
@@ -178,7 +180,7 @@ impl Devtools {
         let bar_h = if self.paused { 3.0 * line_h + 8.0 * px } else { 0.0 };
         if self.overlay {
             let fps = if self.frame_time > 0.0 { 1.0 / self.frame_time } else { 0.0 };
-            let stats = [
+            let mut stats = vec![
                 format!("FPS {fps:5.1}   frame {:6.2} ms", self.frame_time * 1000.0),
                 format!("tick {:6.2} ms  ys {:6.2} ms", self.tick_time * 1000.0, self.ys_time * 1000.0),
                 match self.gpu_time {
@@ -189,7 +191,9 @@ impl Devtools {
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
                 format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
             ];
-            let w = 34.0 * 8.0 * px;
+            stats.extend(self.net.clone());
+            let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
+            let w = widest as f32 * 8.0 * px;
             out.push(json!({"rect": [0, 0, w + 8.0 * px, stats.len() as f32 * line_h + 8.0 * px], "color": "#000000c0"}));
             for (i, l) in stats.iter().enumerate() {
                 text(&mut out, l, 4.0 * px, 4.0 * px + i as f32 * line_h, "#9effa0");

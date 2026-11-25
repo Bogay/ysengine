@@ -2118,7 +2118,7 @@ export class Game {
       this.saidLockstep = true;
       this.log(`[net] netcode: rollback needs the ysc runtime and a tick-rate; this game plays lockstep`);
     }
-    return start.netcode === 'rollback' && wanted;
+    return net.startsRollback(start) && wanted;
   }
 
   /** How many ticks may run on guessed inputs (config rollback-window). */

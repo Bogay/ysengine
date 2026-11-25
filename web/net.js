@@ -76,17 +76,16 @@ export function setRuntime(f) { runtimeOf = f; }
 // and echoes it in `start` (src/netcode.rs with_netcode, plan D7).
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
+const rollback = () => netcodeOf() === 'rollback';
 /** The input delay a room gets when nobody chose one. */
-export const defaultDelay = () => (netcodeOf() === 'rollback' ? ROLLBACK_DELAY : DEFAULT_DELAY);
-const withNetcode = (msg) => {
-  if (netcodeOf()) msg.netcode = netcodeOf();
-  return msg;
-};
+export const defaultDelay = () => (rollback() ? ROLLBACK_DELAY : DEFAULT_DELAY);
+/** Whether a room's `start` says it plays by rollback (none from an old relay). */
+export const startsRollback = (start) => wasm.netStartsRollback(json(start ?? {}));
 
 /** A hello for `room` at the relay `url`, with our runtime, the relay's
  *  token, our login token and the netcode. */
 const hello = (room, game, players, delay, url) =>
-  withNetcode(JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin)));
+  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback()));
 
 /** What init sees as env.net: me, players, and with accounts, every
  *  player's {id, name} from the start message. */
@@ -349,7 +348,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
  *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
-  return withNetcode(JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin)));
+  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback()));
 }
 
 /** The rejoin secrets this browser holds for a room (src/net.rs Secrets),

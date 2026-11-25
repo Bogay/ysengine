@@ -690,6 +690,20 @@ pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &s
     credentials(msg, url, runtime, login)
 }
 
+/// A hello for a rollback game says so (plan D7); a lockstep game's says
+/// nothing, as before rollback.
+pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
+    if rollback {
+        hello["netcode"] = json!("rollback");
+    }
+    hello
+}
+
+/// Whether a room's `start` says it plays by rollback.
+pub fn starts_rollback(start: &Value) -> bool {
+    start.get("netcode").and_then(Value::as_str) == Some("rollback")
+}
+
 /// The `hello` that takes our seat back over a new connection, after the
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
