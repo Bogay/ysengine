@@ -4,9 +4,9 @@
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged, with the helpers the page needs from src/ (font
-//!   metrics, packed views, the YAML writer);
-//! - [`fs`]: what `fs` effects decide (src/fs_check.rs); web/fs.js only
-//!   stores the files;
+//!   metrics, packed views);
+//! - [`fs`]: what `fs` effects decide (src/fs_check.rs) and the YAML
+//!   writer; web/fs.js only stores the files;
 //! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
 //!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their

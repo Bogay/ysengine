@@ -774,9 +774,9 @@ export class Game {
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
-   *  (hosted games); the wgpu renderer and viewports() read the bytes. The
-   *  engine's module unpacks it (src/packed.rs): a packed view only comes
-   *  with the renderer, so the module is loaded. */
+   *  (the page's own code); the wgpu renderer and viewports() read the
+   *  bytes. The engine's module unpacks it (src/packed.rs): a packed view
+   *  only comes with the renderer, so the module is loaded. */
   get view() {
     this._view ??= this.packed?.length ? JSON.parse(loadedEngine().unpackView(this.packed)) : [];
     return this._view;

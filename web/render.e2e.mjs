@@ -63,7 +63,7 @@ async function frameOf(game, renderer) {
     await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
     const got = await p.evaluate(async () => {
       const g = window.game;
-      if (!g.renderer) return { backend: 'canvas' };
+      if (!g.renderer) return { backend: 'none' };   // can't happen: no renderer, no game
       g.paused = true;
       await g.start(1);
       // Two ticks with no input (some games lay out on their first update).
