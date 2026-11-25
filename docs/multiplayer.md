@@ -270,8 +270,9 @@ on the machine whose file changed, so the games can drift apart.
 ## Messages
 
 Each WebSocket text frame holds one YAML document. YAML is a superset of JSON, so
-a client that sends JSON works too. The desktop engine uses `serde_yaml_ng`, and
-the browser uses js-yaml (`web/vendor/`).
+a client that sends JSON works too. The desktop engine and the browser both use
+`serde_yaml_ng`, through the same code (`src/wire.rs`; the browser compiles it
+into its wasm module), as do the relays.
 
 ```yaml
 # client -> relay

@@ -56,6 +56,9 @@ use worker::*;
 
 #[path = "../../../src/relay.rs"]
 mod relay;
+// The wire format relay.rs speaks (YAML messages, the protocol version).
+#[path = "../../../src/wire.rs"]
+mod wire;
 #[path = "../../../src/auth.rs"]
 mod auth;
 // relay.rs reads messages and auth.rs token parts with the loader.
