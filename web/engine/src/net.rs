@@ -107,16 +107,26 @@ pub fn clean_room(name: &str) -> String {
 }
 
 /// A `hello` for `room` at the relay `url` (JSON). `login`: the login
-/// token to send when the URL has none.
+/// token to send when the URL has none. `rollback`: the game plays by
+/// rollback (netcode::with_netcode).
 #[wasm_bindgen(js_name = netHello)]
-pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>) -> String {
-    netcode::hello_message(room, game, players as usize, tick(delay), url, runtime, login.as_deref()).to_string()
+#[allow(clippy::too_many_arguments)]
+pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool) -> String {
+    let h = netcode::hello_message(room, game, players as usize, tick(delay), url, runtime, login.as_deref());
+    netcode::with_netcode(h, rollback).to_string()
 }
 
 /// The `hello` that takes our seat back (JSON).
 #[wasm_bindgen(js_name = netRejoinHello)]
-pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>) -> String {
-    netcode::rejoin_message(url, game, secret, tick(from), runtime, login.as_deref()).to_string()
+pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool) -> String {
+    let h = netcode::rejoin_message(url, game, secret, tick(from), runtime, login.as_deref());
+    netcode::with_netcode(h, rollback).to_string()
+}
+
+/// Whether a room's `start` (JSON) says it plays by rollback.
+#[wasm_bindgen(js_name = netStartsRollback)]
+pub fn starts_rollback(start: &str) -> Result<bool, JsError> {
+    Ok(netcode::starts_rollback(&value(start)?))
 }
 
 /// The lobby's `list` (JSON).

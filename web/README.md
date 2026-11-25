@@ -38,7 +38,8 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay-engine serve` relay with
-  `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room).
+  `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room; `&netcode=rollback` plays rollback whatever the
+  game's `netcode` config says, for tests).
   The protocol is the desktop's own code: `src/netcode.rs` and `src/wire.rs`, compiled into the
   engine's module (`web/engine/src/net.rs`); `web/net.js` only holds the sockets and localStorage,
   so browser and desktop players can share a room. See `docs/multiplayer.md`.

@@ -178,6 +178,82 @@ export function isLocaleEffect(fx) {
   return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
 }
 
+//------------------------------------------------------------ rollback
+
+/** A one-shot `sound` (no id, not looping), as src/audio_rules.rs
+ *  is_one_shot: a string or number id, or loop: true, makes it a voice. */
+const isOneShot = (fx) => typeof fx.sound === 'string'
+  && !(typeof fx.id === 'string' || typeof fx.id === 'number') && fx.loop !== true;
+
+/** A `volume` effect, not a sound or music with a volume (is_volume_effect). */
+const isVolumeEffect = (fx) => 'volume' in fx && !('sound' in fx) && !('music' in fx);
+
+/** How an effect is handled when ticks may run more than once (src/net.rs
+ *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. */
+export function fxClass(fx) {
+  if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (isOneShot(fx) || 'rumble' in fx || 'log' in fx) return 'one-shot';
+  if (typeof fx.sound === 'string' || 'sound-stop' in fx || 'music' in fx || isVolumeEffect(fx)) return 'voice';
+  return 'commit';
+}
+
+/** What a rollback game keeps besides net.Rollback. */
+function newRollbackPlay() {
+  return {
+    frames: new Map(),    // id (network tick) -> what the YS frame doesn't hold
+    commits: new Map(),   // tick -> its last run's effects held until it settles
+    ranTo: 0,             // ticks below it ran at least once
+    committed: 0,         // ticks below it had their held effects carried out
+    hashed: 0,            // frames up to it were hashed
+    heard: [],            // the newest tick heard from each player
+    sentAt: new Map(),    // our input's tick -> when it went out
+    rtt: [],              // recent round trips (ms), from `ack` in hash messages
+    stats: { rollbacks: [], skips: 0, advantage: 0 },
+  };
+}
+
+/** The first tick a rejoin asks the relay's log for. */
+function netFrom(n) {
+  return n.rollback ? n.lock.confirmed() : n.lock.next;
+}
+
+function rollbackHeard(n, player, tick) {
+  const h = n.rollback.heard;
+  if (Number.isInteger(tick) && !(h[player] >= tick)) h[player] = tick;
+}
+
+/** A hash message's `ack`: the sender had every input up to that tick,
+ *  ours included, so our input went there and theirs came back since we
+ *  sent it: a round trip (at most a tick long too). */
+function rollbackAck(n, ack) {
+  const sent = n.rollback.sentAt.get(ack);
+  if (sent == null) return;
+  const r = n.rollback;
+  r.rtt.push(performance.now() - sent);
+  if (r.rtt.length > 16) r.rtt.shift();
+}
+
+/** The round trip (ms): the median of the recent samples (their minimum
+ *  is the luckiest jitter both ways, too short), or null before any. */
+function rollbackRtt(n) {
+  const a = [...n.rollback.rtt].sort((x, y) => x - y);
+  return a.length ? a[a.length >> 1] : null;
+}
+
+function rollbackRttTicks(n, rate) {
+  const rtt = rollbackRtt(n);
+  return rtt != null && rate > 0 ? rtt * rate / 1000 : 0;
+}
+
+/** How many ticks we run ahead of the slowest other player, about. */
+function rollbackAdvantage(n, rate) {
+  const lock = n.lock;
+  const others = [...Array(lock.players).keys()].filter((p) => p !== lock.me).map((p) => n.rollback.heard[p]);
+  if (!others.length || others.some((h) => h == null)) return 0;
+  return lock.next - (Math.min(...others) - lock.delay + rollbackRttTicks(n, rate) / 2);
+}
+
 // Save slots live in localStorage under "gay-engine:<game>:<slot>", the
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
@@ -187,6 +263,8 @@ export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
     if (!headless) net.setRuntime(() => (ys.kind === 'ysc' ? ys.version ?? 'ysc' : 'libys'));
+    // A game with `netcode: rollback` asks rooms for it (src/net.rs, D7).
+    if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
@@ -1447,10 +1525,10 @@ export class Game {
 
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
-   *  env.net. run() then plays in lockstep. */
+   *  env.net. run() then plays in lockstep, or rollback (rollbackTick). */
   async goOnline(url, { players = 2, delay = null, say = () => {} } = {}) {
     await net.ready();
-    delay ??= net.DEFAULT_DELAY;
+    delay ??= net.defaultDelay();
     const title = this.config.title ?? 'GAY Engine';
     // A seat this browser held in the room (the tab closed or reloaded
     // mid-game) is taken back.
@@ -1460,7 +1538,7 @@ export class Game {
     this.seed = joined.start.seed;
     const n = this.net.lock;
     if (this.catchingUp()) this.log(`back online as player ${n.me + 1}: catching up to tick ${this.net.catchUp}`);
-    else this.log(`online: player ${n.me + 1} of ${n.players}, ${n.delay} ticks of input delay`);
+    else this.log(`online: player ${n.me + 1} of ${n.players}, ${n.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
     await this.start(joined.start.seed);
   }
 
@@ -1468,8 +1546,17 @@ export class Game {
   netPlay({ client, start, me, welcome }, { url, room = null, secrets = null }) {
     const secret = typeof welcome?.rejoin === 'string' ? welcome.rejoin : null;
     if (secret && secrets) secrets.keep(me, secret);
+    const players = start.players ?? 2;
+    const delay = start.delay ?? net.DEFAULT_DELAY;
+    const rollback = this.rollbackRoom(start);
     return {
-      client, lock: new net.Lockstep(me, start.players ?? 2, start.delay ?? net.DEFAULT_DELAY, net.NEUTRAL),
+      // `lock` is the bookkeeping: net.Lockstep, or net.Rollback in a
+      // rollback room (both have me, players, delay, next, waitingFor).
+      lock: rollback ? new net.Rollback(me, players, delay, this.rollbackWindow(), net.NEUTRAL)
+        : new net.Lockstep(me, players, delay, net.NEUTRAL),
+      rollback: rollback ? newRollbackPlay() : null,
+      misses: 0,   // rollbacks since the start (a guessed input was wrong)
+      client,
       gone: null, stalledAt: null, room, check: new net.DesyncCheck(), hashes: new net.HashBatch(), desync: null, start,
       // To come back after a drop: the room, our seat's secret, and our
       // recent inputs (to send again whatever the old connection lost).
@@ -1506,7 +1593,7 @@ export class Game {
     n.reconnect = { since, next: now + 1000 };
     n.client.close();
     n.client = net.openClient(n.url);
-    n.client.send(net.rejoinHello(n.url, n.title, n.secret, n.lock.next));
+    n.client.send(net.rejoinHello(n.url, n.title, n.secret, netFrom(n)));
   }
 
   /** Back in our seat: send again the inputs the relay never got. */
@@ -1544,13 +1631,14 @@ export class Game {
     this.lobbyEnv = this.lobby.env(room);
     this.net = this.netPlay(joined, { url: net.roomUrl(this.lobby.relay, room), room });
     this.seed = start.seed;
-    this.log(`room ${room} started: player ${me + 1} of ${this.net.lock.players}, ${this.net.lock.delay} ticks of input delay`);
+    this.log(`room ${room} started: player ${me + 1} of ${this.net.lock.players}, ${this.net.lock.delay} ticks of input delay${this.net.rollback ? ', rollback' : ''}`);
     await this.startNow(start.seed);
   }
 
   /** Leave the online game and restart in the lobby, saying why. */
   async backToLobby(notice = null) {
     this.net?.client.close();
+    if (this.net?.rollback) await this.rollbackForget();
     this.net = null;
     this.lobby.notice = notice;
     this.lobbyEnv = this.lobby.env();
@@ -1583,8 +1671,11 @@ export class Game {
   async netTick() {
     const n = this.net;
     for (const m of n.client.drain()) {
-      if (m.type === 'input' && m.input) n.lock.receive(m.player, m.tick, m.input);
-      else if (m.type === 'hash') {
+      if (m.type === 'input' && m.input) {
+        n.lock.receive(m.player, m.tick, m.input);
+        if (n.rollback) rollbackHeard(n, m.player, m.tick);
+      } else if (m.type === 'hash') {
+        if (n.rollback) rollbackAck(n, m.ack);
         for (const [t, h] of net.hashesIn(m)) {
           const d = n.check.theirs(m.player, t, h);
           if (d) await this.desyncFound(d);
@@ -1614,6 +1705,7 @@ export class Game {
       else if (!n.reconnect || performance.now() >= n.reconnect.next) this.netReconnect();
     }
     if (this.error || !this.hasState) return false;
+    if (n.rollback) return this.rollbackTick();
     // After a player leaves, the ticks whose inputs are all here still run,
     // so every machine sees the same last ticks (one of them may be
     // everybody going back to the lobby).
@@ -1680,6 +1772,290 @@ export class Game {
       }
     }
     return true;
+  }
+
+  //------------------------------------------------------------ rollback
+  // A game with `netcode: rollback` (ysc, tick-rate > 0) runs the next tick
+  // at once, guessing the inputs that are not here yet, keeps a frame of
+  // every tick, and when a real input turns out different, loads the frame
+  // of the first wrong tick and runs the ticks again, quietly and without
+  // view (the plan in docs/multiplayer.md; src/main.rs does the same on the
+  // desktop). The bookkeeping is net.Rollback.
+
+  /** Does this game ask for rollback netcode? It needs ysc and a tick-rate
+   *  (plan D1, D2); otherwise it plays lockstep. */
+  rollbackWanted() {
+    return this.netcode() === 'rollback' && this.ys.kind === 'ysc' && (this.configRate ?? this.config['tick-rate']) > 0;
+  }
+
+  /** The netcode the game asks for: play.html's ?netcode= (for tests), or
+   *  config's `netcode`. */
+  netcode() {
+    return this.netcodeOverride ?? this.config?.netcode ?? 'lockstep';
+  }
+
+  /** Does the room that just started play rollback? The relay says so in
+   *  `start` (the first player's choice, plan D7). A relay from before
+   *  rollback says nothing, and then everyone plays lockstep, as the
+   *  desktop does (src/rollplay.rs), so a mixed room never splits. */
+  rollbackRoom(start) {
+    const wanted = this.rollbackWanted();
+    if (this.netcode() === 'rollback' && !wanted && !this.saidLockstep) {
+      this.saidLockstep = true;
+      this.log(`[net] netcode: rollback needs the ysc runtime and a tick-rate; this game plays lockstep`);
+    }
+    return net.startsRollback(start) && wanted;
+  }
+
+  /** How many ticks may run on guessed inputs (config rollback-window). */
+  rollbackWindow() {
+    const w = this.config?.['rollback-window'];
+    if (w == null) return net.ROLLBACK_WINDOW;
+    if (Number.isInteger(w) && w >= 0 && w <= 60) return w;
+    this.log(`rollback-window wants a whole number from 0 to 60, not ${JSON.stringify(w)}`);
+    return net.ROLLBACK_WINDOW;
+  }
+
+  /** One network tick of a rollback game: correct the past if an input
+   *  came that differs from the guess, then run the next tick unless it
+   *  would get too far ahead of the inputs that are here. Returns false
+   *  while waiting. */
+  async rollbackTick() {
+    const n = this.net;
+    const out = await this.exclusive(() => this.rollbackStep()).catch((e) => {
+      this.error = `rollback: ${e.message ?? e}`;
+      return { ran: false, stalled: false, desyncs: [] };
+    });
+    for (const d of out.desyncs) await this.desyncFound(d);
+    if (out.stalled) {
+      if (!n.gone) n.stalledAt ??= performance.now();
+      else if (n.room) {
+        n.goneAt ??= performance.now();
+        if (performance.now() - n.goneAt > 3000) await this.exclusive(() => this.backToLobby(n.gone));
+      }
+      return false;
+    }
+    n.stalledAt = null;
+    if (n.leaving && this.net === n) await this.exclusive(() => this.backToLobby());
+    return out.ran;
+  }
+
+  async rollbackStep() {
+    const n = this.net;
+    const r = n.rollback;
+    const lock = n.lock;
+    const out = { ran: false, stalled: false, desyncs: [] };
+    if (!r.frames.size && lock.next === 0) await this.rollbackSnap(0);
+    // A real input differs from the guess a tick ran on: go back to the
+    // first such tick and run up to now again.
+    const back = lock.rollbackTo();
+    if (back != null && back < lock.next && !this.error) {
+      const to = lock.next;
+      await this.rollbackLoad(back);
+      for (let t = back; t < to && !this.error; t++) await this.rollbackRun(t, true);
+      const now = performance.now();
+      r.stats.rollbacks.push([now, to - back]);
+      // Only the last second is shown (rollbackStats); a page that never
+      // shows it doesn't keep them all.
+      while (now - r.stats.rollbacks[0][0] > 1000) r.stats.rollbacks.shift();
+      n.misses++;
+      out.redraw = true;
+    }
+    if (this.error) return out;
+    // Catching up after rejoining runs only ticks with every input (no
+    // guesses about the past); otherwise stall past the window.
+    const catching = this.catchingUp();
+    if (catching ? lock.confirmed() <= lock.next : !lock.canAdvance()) {
+      out.stalled = true;
+      await this.rollbackSettle(out);
+      if (out.redraw) await this.step('engine-redraw', [], 'view');
+      return out;
+    }
+    out.ran = true;
+    // Ahead of the others on average: let them catch up by a tick.
+    if (!catching && lock.shouldSkip(rollbackRttTicks(n, this.config['tick-rate']))) {
+      r.stats.skips++;
+      return out;
+    }
+    const mine = net.playerInput(this.takeInput(0));
+    const tick = lock.local(mine);
+    if (tick != null) {
+      if (!n.reconnect) n.client.send({ type: 'input', tick, input: mine });
+      n.sent.push([tick, mine]);
+      if (n.sent.length > 600) n.sent.shift();
+      r.sentAt.set(tick, performance.now());
+      if (r.sentAt.size > 600) r.sentAt.delete(r.sentAt.keys().next().value);
+    }
+    // Online, picks go unanswered and files are off (as in lockstep).
+    this.picks = [];
+    if (this.fsRequests.length) {
+      this.log(`fs: files are off in online games: ${this.fsRequests.length} request(s) dropped`);
+      this.fsRequests = [];
+    }
+    // A game catching up after rejoining plays no sounds from the past.
+    await this.rollbackRun(lock.next, catching);
+    if (!this.error) await this.rollbackSettle(out);
+    r.stats.advantage = rollbackAdvantage(n, this.config['tick-rate']);
+    // The ticks ran without view: draw the newest state once (not while
+    // the log replays, which draws once at the end of each burst).
+    if (!this.error && (!catching || !this.catchingUp())) await this.step('engine-redraw', [], 'view');
+    return out;
+  }
+
+  /** Run tick `t` without view and take its effects by kind (net::fx_class
+   *  in src/net.rs): state ones (physics, tick-rate, locale) at once, as
+   *  they roll back with the frame; one-shots (sounds, rumble, log) only the
+   *  first time the tick runs; voices every run, so they follow the last;
+   *  the rest (save, lobby, copy, window...) once the tick is settled, from
+   *  its last run. Then keep the frame after it, as t + 1. */
+  async rollbackRun(t, quiet = false) {
+    const n = this.net;
+    const r = n.rollback;
+    const step = n.lock.run(t);
+    const rate = this.config['tick-rate'];
+    const dt = rate > 0 ? 1 / rate : 0;
+    const input = { dt, players: step.inputs, tick: this.tick };
+    const report = this.physics?.tick(dt);
+    if (report) input.physics = JSON.parse(report);
+    const t0 = performance.now();
+    const res = await this.ys.call('engine-advance', input);
+    this.stats.lastMs = performance.now() - t0;
+    if (res.error) {
+      this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
+      return;
+    }
+    const first = t >= r.ranTo;
+    if (first) r.ranTo = t + 1;
+    const commit = [];
+    for (const fx of res.data?.fx ?? []) {
+      switch (fxClass(fx)) {
+        case 'state':
+          if (typeof fx.physics === 'string') this.physicsFx.push(fx);
+          else if (isLocaleEffect(fx)) this.localeFx.push(fx);
+          else this.effect(fx);
+          break;
+        case 'one-shot': if (first && !quiet) this.effect(fx); break;
+        case 'voice': this.effect(fx); break;
+        case 'commit': commit.push(fx); break;
+        default: break; // files, http, hosted games and picks are off online
+      }
+    }
+    r.commits.set(t, commit);
+    await this.applyPhysics();
+    await this.applyLocaleFx();
+    if (this.error) return;
+    this.tick++;
+    await this.rollbackSnap(t + 1);
+  }
+
+  /** Keep the current state as frame `id`, with what the next update
+   *  depends on outside YS (src/game.rs Game::snap). */
+  async rollbackSnap(id) {
+    const r = this.net.rollback;
+    const res = await this.ys.call('engine-snap', id);
+    if (res.error) { this.error = `rollback: ${res.error}`; return; }
+    r.frames.get(id)?.physics?.free?.();
+    r.frames.set(id, {
+      tick: this.tick, physics: this.physics?.copy() ?? null, rateOverride: this.rateOverride,
+      tickRate: this.config['tick-rate'], localeChoice: this.localeChoice,
+    });
+  }
+
+  /** Make frame `id` current again, without drawing it (Game::load). */
+  async rollbackLoad(id) {
+    const f = this.net.rollback.frames.get(id);
+    if (!f) { this.error = `rollback: frame ${id} is not kept`; return; }
+    const res = await this.ys.call('engine-load', id);
+    if (res.error) { this.error = `rollback: ${res.error}`; return; }
+    this.tick = f.tick;
+    this.physics?.free?.();
+    this.physics = f.physics?.copy() ?? null;
+    this.physicsFx = [];
+    this.rateOverride = f.rateOverride;
+    this.config['tick-rate'] = f.tickRate;
+    if (f.localeChoice !== this.localeChoice) {
+      this.localeChoice = f.localeChoice;
+      await this.applyLang();
+    }
+  }
+
+  /** The ticks below Rollback.settled() ran on every real input and never
+   *  run again: carry out their held effects, hash them for the desync
+   *  check (the state after tick u as u + 1, as lockstep does), and forget
+   *  the frames before them. */
+  async rollbackSettle(out) {
+    const n = this.net;
+    const r = n.rollback;
+    const lock = n.lock;
+    const s = lock.settled();
+    for (; r.committed < s; r.committed++) {
+      for (const fx of r.commits.get(r.committed) ?? []) this.effect(fx);
+      r.commits.delete(r.committed);
+    }
+    // While the log replays, only the ticks the others still remember.
+    const recent = n.catchUp - net.HASH_EVERY * net.HASHES_KEPT;
+    for (; r.hashed < s; r.hashed++) {
+      const k = r.hashed + 1;
+      if (n.desync || this.error || k < recent || n.leaving) continue;
+      const h = await this.ys.call('engine-hash-frame', k, k, net.DesyncCheck.forget(k));
+      if (typeof h.data === 'number') {
+        for (const msg of n.hashes.push(k, h.data, 1, net.HASH_BATCH)) {
+          // `ack`: the newest tick with everyone's input here, which tells
+          // the others how long ours took to come back (their rtt).
+          if (lock.confirmed() > 0) msg.ack = lock.confirmed() - 1;
+          if (!n.reconnect) n.client.send(msg);
+        }
+        const d = n.check.mine(k, h.data);
+        if (d) out.desyncs.push(d);
+      } else if (h.error && !n.hashFailed) {
+        n.hashFailed = true;
+        this.log(`hashing the state: ${h.error}`);
+      }
+    }
+    const drop = [...r.frames.keys()].filter((id) => id < s);
+    if (drop.length) {
+      for (const id of drop) {
+        r.frames.get(id).physics?.free?.();
+        r.frames.delete(id);
+      }
+      const res = await this.ys.call('engine-drop-frames', drop);
+      if (res.error) this.log(`forgetting rollback frames: ${res.error}`);
+    }
+  }
+
+  /** Forget every frame (the online game is over). */
+  async rollbackForget() {
+    const r = this.net.rollback;
+    for (const f of r.frames.values()) f.physics?.free?.();
+    const ids = [...r.frames.keys()];
+    r.frames.clear();
+    if (ids.length) await this.ys.call('engine-drop-frames', ids);
+  }
+
+  /** Rollback's numbers over the last second, for the status line:
+   *  {rollbacks, rerun, misses, skips, advantage, rttMs}, or null when not
+   *  playing rollback. */
+  rollbackStats() {
+    const r = this.net?.rollback;
+    if (!r) return null;
+    const now = performance.now();
+    while (r.stats.rollbacks.length && now - r.stats.rollbacks[0][0] > 1000) r.stats.rollbacks.shift();
+    return {
+      rollbacks: r.stats.rollbacks.length,
+      rerun: r.stats.rollbacks.reduce((a, [, k]) => a + k, 0),
+      misses: this.net.misses,
+      skips: r.stats.skips,
+      advantage: r.stats.advantage,
+      rttMs: rollbackRtt(this.net),
+    };
+  }
+
+  /** The same as one line, as the desktop's F1 overlay shows it. */
+  rollbackText() {
+    const s = this.rollbackStats();
+    if (!s) return null;
+    return `rollback: ${s.rollbacks}/s, re-run ${s.rerun} ticks/s, misses ${s.misses}, advantage ${s.advantage.toFixed(1)}` +
+      (s.rttMs != null ? `, rtt ${s.rttMs.toFixed(0)} ms` : '');
   }
 
   /** The state hashed at `tick` (see engine-hash in src/driver.ys). */

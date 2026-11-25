@@ -65,6 +65,7 @@ function status() {
     rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,
     s.gpuMs != null && `gpu ${s.gpuMs.toFixed(2)} ms`,
     game.paused && 'paused',
+    game.rollbackText?.(),
   ].filter(Boolean).join(' · ');
 }
 setInterval(status, 250);

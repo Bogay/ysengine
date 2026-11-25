@@ -70,10 +70,22 @@ let runtimeOf = () => 'libys';
  *  "ysc <version>" (web/engine.js sets it from its Ys). */
 export function setRuntime(f) { runtimeOf = f; }
 
+// The netcode this page's game asks for: 'rollback', or null for lockstep
+// (which sends nothing, so relays and engines from before rollback see the
+// hello they always did). The relay keeps the first player's for the room
+// and echoes it in `start` (src/netcode.rs with_netcode, plan D7).
+let netcodeOf = () => null;
+export function setNetcode(f) { netcodeOf = f; }
+const rollback = () => netcodeOf() === 'rollback';
+/** The input delay a room gets when nobody chose one. */
+export const defaultDelay = () => (rollback() ? ROLLBACK_DELAY : DEFAULT_DELAY);
+/** Whether a room's `start` says it plays by rollback (none from an old relay). */
+export const startsRollback = (start) => wasm.netStartsRollback(json(start ?? {}));
+
 /** A hello for `room` at the relay `url`, with our runtime, the relay's
- *  token and our login token. */
+ *  token, our login token and the netcode. */
 const hello = (room, game, players, delay, url) =>
-  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin));
+  JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin, rollback()));
 
 /** What init sees as env.net: me, players, and with accounts, every
  *  player's {id, name} from the start message. */
@@ -336,7 +348,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
  *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
-  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin));
+  return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback()));
 }
 
 /** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
@@ -395,7 +407,7 @@ export class Lobby {
     if (what === 'list') this.list();
     else if (what === 'join') {
       const room = cleanRoom(fx.room) || this.madeUpName();
-      this.join(room, fx.players ?? 2, fx.delay ?? DEFAULT_DELAY, !!fx.private, String(fx.password ?? ''));
+      this.join(room, fx.players ?? 2, fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''));
     } else if (what === 'leave') this.leave();
     else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
   }

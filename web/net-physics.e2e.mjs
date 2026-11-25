@@ -12,9 +12,12 @@
 // MS): lockstep plays slower, and the machines still agree. Any game works,
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
-// instead of starting `gay-engine serve`. --netcode rollback plays by
-// rollback whatever the game's config says (`run --netcode`, ?netcode=);
-// with --lag it also fails unless some peer had to roll back.
+// instead of starting `gay-engine serve`.
+// --netcode rollback plays with rollback netcode whatever the game's config
+// says (`run --netcode`, play.html?netcode=; on ysc): the
+// machines guess late inputs, go back when a guess was wrong, and must still
+// agree on every settled tick. With --lag it also checks that rollbacks
+// happened, and prints how many.
 //
 // --peers names the machines, one letter each: d = desktop (gay-engine run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
@@ -46,9 +49,13 @@ for (let a = process.argv.slice(2); a.length;) {
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
   opts[k] = typeof opts[k] === 'number' ? Number(a.shift()) : a.shift();
 }
+if (opts.netcode === 'rollback') {
+  opts.runtime ||= 'ysc';
+  if (opts.runtime !== 'ysc') { console.error('--netcode rollback needs --runtime ysc'); process.exit(2); }
+}
 // The check runs every 60 ticks: the first one at or past --ticks.
 const target = Math.ceil(opts.ticks / 60) * 60;
-const tag = `${opts.game} ${opts.peers}`;
+const tag = `${opts.game} ${opts.peers}${opts.netcode ? ` ${opts.netcode}` : ''}`;
 
 // A small PRNG (mulberry32), so a run's inputs follow from --seed.
 function rng(seed) {
@@ -135,7 +142,8 @@ async function browserPeer(n, rand) {
     async status() {
       return page.evaluate(() => {
         const n = window.game.net;
-        return n ? { tick: n.lock.next, matched: n.check.matched, desync: n.desync ?? null, gone: n.gone ?? null, error: window.game.error ?? null, misses: n.misses ?? null }
+        return n ? { tick: n.lock.next, matched: n.check.matched, desync: n.desync ?? null, gone: n.gone ?? null, error: window.game.error ?? null,
+          rollback: n.rollback ? { ...window.game.rollbackStats(), total: n.misses } : null }
           : { tick: 0, matched: null, desync: null, gone: null, error: window.game.error ?? null };
       });
     },
@@ -175,11 +183,12 @@ async function desktopPeer(n, rand) {
   const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1', ...(opts.runtime ? { GAY_ENGINE_RUNTIME: opts.runtime } : {}) };
   const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
   const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
-  const st = { tick: 0, matched: null, desync: null, gone: null, error: null, misses: null };
+  const st = { tick: 0, matched: null, desync: null, gone: null, error: null, rollback: null };
   const seen = (t) => {
     let m;
     if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { st.matched = Number(m[1]); st.tick = Math.max(st.tick, st.matched); return; }
-    if ((m = /\[net\] rollback: .*misses (\d+)/.exec(t))) { st.misses = Number(m[1]); return; }
+    // GAY_NET_SYNC_LOG prints the F1 overlay's rollback line once a second.
+    if ((m = /\[net\] rollback: .*misses (\d+)/.exec(t))) { st.rollback = { total: Number(m[1]) }; return; }
     if (/out of sync/.test(t)) st.desync ??= t;
     else if (/left the game|lost the relay|relay:/.test(t)) st.gone ??= t;
     else if (/^error|panicked/i.test(t)) st.error ??= t;
@@ -230,6 +239,9 @@ async function desktopPeer(n, rand) {
   };
 }
 
+/** A rollback peer's numbers, for the progress lines. */
+const rolled = (s) => (s.rollback ? ` (${s.rollback.total} rollbacks${s.rollback.skips != null ? `, ${s.rollback.skips} skips, rtt ${s.rollback.rttMs?.toFixed(0) ?? '-'} ms` : ''})` : '');
+
 let code = 1;
 const t0 = Date.now();
 try {
@@ -251,23 +263,28 @@ try {
       await sleep(100 + rand() * 400);
     }
   });
-  let last = 0, sts = [];
+  let last = 0, sts = [], lastTicks = [];
   for (;;) {
     sts = await Promise.all(peers.map((p) => p.status()));
     const bad = sts.find((s) => s.desync || s.error || s.gone);
     if (bad) { console.log(`${tag}: FAIL ${JSON.stringify(bad)}`); break; }
     if (sts.every((s) => (s.matched ?? 0) >= target)) {
-      const misses = sts.reduce((a, s) => a + (s.misses ?? 0), 0);
-      if (opts.netcode === 'rollback') console.log(`${tag}: ${misses} rollbacks in all`);
-      if (opts.netcode === 'rollback' && (opts.lag || opts.jitter) && !misses) console.log(`${tag}: FAIL no peer rolled back under lag`);
-      else code = 0;
+      if (opts.netcode === 'rollback' && sts.some((s) => s.rollback === null)) { console.log(`${tag}: FAIL a peer plays lockstep: ${JSON.stringify(sts)}`); break; }
+      if (opts.netcode === 'rollback' && (opts.lag || opts.jitter) && !sts.some((s) => s.rollback.total > 0)) {
+        console.log(`${tag}: FAIL in sync, but no peer ever rolled back under ${opts.lag} ms of lag`);
+        break;
+      }
+      code = 0;
       break;
     }
     const secs = (Date.now() - t0) / 1000;
     if (secs > opts.timeout) { console.log(`${tag}: FAIL timed out after ${opts.timeout} s`); break; }
     if (secs - last >= 15) {
+      // Ticks a second since the last line (once every peer is playing).
+      const rate = (i) => (lastTicks[i] ? `, ${((sts[i].tick - lastTicks[i]) / (secs - last)).toFixed(0)} ticks/s` : '');
+      console.log(`  ${Math.round(secs)} s: ${peers.map((p, i) => `${p.name} tick ${sts[i].tick}${rate(i)}, in sync at ${sts[i].matched ?? '-'}${rolled(sts[i])}`).join('; ')}`);
       last = secs;
-      console.log(`  ${Math.round(secs)} s: ${peers.map((p, i) => `${p.name} tick ${sts[i].tick}, in sync at ${sts[i].matched ?? '-'}`).join('; ')}`);
+      lastTicks = sts.map((s) => s.tick);
     }
     await sleep(500);
   }
@@ -275,7 +292,7 @@ try {
   await Promise.all(actors);
   const secs = Math.round((Date.now() - t0) / 1000);
   const bodies = await peers.find((p) => p.bodies)?.bodies().catch(() => null);
-  console.log(`${tag}: ${code ? 'FAIL' : 'ok'} after ${secs} s; ${peers.map((p, i) => `${p.name} in sync at tick ${sts[i].matched ?? '-'}`).join(', ')}` +
+  console.log(`${tag}: ${code ? 'FAIL' : 'ok'} after ${secs} s; ${peers.map((p, i) => `${p.name} in sync at tick ${sts[i].matched ?? '-'}${rolled(sts[i])}`).join(', ')}` +
     `${bodies == null ? '' : `; ${bodies} bodies at the end`}`);
   for (const p of peers) await p.stop();
 } catch (e) {
