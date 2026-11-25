@@ -1,0 +1,27 @@
+!ys-0
+
+# ---- trail: a fading line of points behind something that moves ----
+# The example game plugin (docs/plugins.md). Numbered 05 so the game's own
+# files and main.ys can use it. Its settings come from the game's config:
+#   plugins: {trail: {length: 16, color: '#ffd38a', size: 6}}
+
+# A new, empty trail, with the game's settings (read once, here).
+defn trail-new():
+  cfg =: plugin-config("trail")
+  =>: hash-map("points" vector() "length" get(cfg "length" 12) "color" get(cfg "color" "#ffffff") "size" get(cfg "size" 4))
+
+# The trail with point [x y] added at its head; the oldest drop off.
+defn trail-push(t x y):
+  pts =: conj(t.points vector(x y))
+  extra =: max((count(pts) - t.length) 0)
+  assoc: t "points" vec(drop(extra pts))
+
+# One dot of the trail: point i of n, smaller and fainter toward the tail.
+defn trail-impl-dot(t n i p):
+  k =: (i + 1) / n
+  a =: int(k * 255)
+  =>: hash-map("circle" vector(p.0 p.1 max((t.size * k) 1)) "color" str(t.color format("%02x" a)))
+
+# Draw commands: a dot per point, the newest brightest.
+defn trail-view(t):
+  map-indexed: partial(trail-impl-dot t count(t.points)) t.points

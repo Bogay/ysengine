@@ -1,32 +1,27 @@
-// The "sound", "sound-stop" and "music" effects in the browser, with
-// WebAudio. Same behaviour as src/audio.rs: assets/<name>.(wav|ogg|mp3),
-// volume, pitch and pan for sounds; voices (a sound with an id, or a loop)
-// that the same id steers live and sound-stop stops; a looping music track
-// that a nil track stops; fades; the "volume" effect's master, music and
-// sound levels.
+// The "sound", "sound-stop", "music" and "volume" effects in the browser.
+// The rules are the engine's own (src/audio_rules.rs's Mixer, the one the
+// desktop plays from, as AudioRules in the engine's wasm module): which
+// voice an effect steers, what replaces what, fades, crossfades, levels,
+// what waits for audio. This file only carries out what they decide with
+// Web Audio: fetching and decoding assets/<name>.(wav|ogg|mp3), the nodes
+// and the ramps. It tells the rules when a voice ends, when a file is
+// missing and when a sound loaded while audio could not play.
 //
 // Browsers only start audio after a user gesture, so the AudioContext is
 // created and resumed from unlock(), which the engine calls on key and mouse
-// presses. Effects that arrive before that are dropped, except music, which
-// starts once audio is unlocked, and looping voices, which do too.
+// presses. Until then the rules drop one-shots and keep the music and the
+// loops waiting.
+//
+// The engine's module is loaded on the first audio effect (on ysc it is
+// already loaded, for the runtime); effects that come before it are kept
+// in order.
 
-const EXTENSIONS = ['wav', 'ogg', 'mp3'];
+import { loadEngine } from './wasm.js';
+
 let ctx = null; // one AudioContext for every game on the page
-
-const num = (v, def, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
-
-const GROUPS = ['master', 'music', 'sound'];
-const MAX_FADE = 600;
 const MIN_RAMP = 0.01; // seconds: a live change this fast doesn't click
 
-/** An id from a string or a number, as src/audio.rs id_of. */
-const idOf = (v) => (typeof v === 'string' ? v : Number.isFinite(v) ? String(v) : null);
-
-/** The voice a sound effect is: its id, or its name when it loops without one. */
-export const voiceId = (fx) => idOf(fx.id) ?? (fx.loop === true ? fx.sound : null);
-
-/** Is this a one-shot sound effect (not a voice)? A game catching up skips these. */
-export const isOneShot = (fx) => typeof fx.sound === 'string' && voiceId(fx) == null;
+const running = () => ctx?.state === 'running';
 
 /** Ramp an AudioParam from where it is now to value over secs. */
 function ramp(param, value, secs) {
@@ -36,51 +31,55 @@ function ramp(param, value, secs) {
   param.linearRampToValueAtTime(value, t + Math.max(secs, MIN_RAMP));
 }
 
-/** Is this a `volume` effect (and not a sound or music with a volume)? */
-export const isVolumeEffect = (fx) => 'volume' in fx && !('sound' in fx) && !('music' in fx);
-
-/**
- * The levels after a `volume` effect's map (src/audio.rs Levels::with): the
- * groups it names change, clamped to 0..1, the rest stay. Returns
- * { levels, note }, with a note for anything it could not use.
- */
-export function withLevels(levels, m) {
-  if (m == null || typeof m !== 'object' || Array.isArray(m)) {
-    return { levels, note: `volume wants a map of levels, like {"music" 0.5}: ${JSON.stringify(m)}` };
-  }
-  const out = { ...levels };
-  const bad = [];
-  for (const [k, v] of Object.entries(m)) {
-    if (!GROUPS.includes(k)) bad.push(`"${k}" (use master, music or sound)`);
-    else if (!Number.isFinite(v)) bad.push(`"${k}" wants a number from 0 to 1, not ${JSON.stringify(v)}`);
-    else out[k] = Math.min(1, Math.max(0, v));
-  }
-  return { levels: out, note: bad.length ? `volume: ${bad.join('; ')}` : null };
-}
-
 export class GameAudio {
   constructor({ gameUrl, log }) {
     Object.assign(this, { gameUrl, log });
-    this.buffers = new Map(); // name -> Promise<AudioBuffer|null>
-    this.track = null;        // { name, volume, fade, source?, gain? }
-    this.voices = new Map();  // id -> { name, loop, volume, pitch, pan, src?, gain?, panner?, ended }
+    this.rules = null;        // AudioRules, once the module is loaded
+    this.queue = [];          // calls waiting for it
+    this.loading = false;
+    this.off = false;         // the module could not load
     this.muted = false;
     this.closed = false;
-    this.levels = { master: 1, music: 1, sound: 1 }; // the volume effect's
-    this.warned = new Set(); // volume notes already logged
+    this.wasRunning = false;  // what the rules were last told
+    this.buffers = new Map(); // name -> Promise<AudioBuffer|null>
+    this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
   }
 
-  musicGain(volume) { return volume * this.levels.music * this.levels.master; }
+  /** Run fn(rules) and carry out the commands it returns, now or once the
+   *  module has loaded. */
+  with(fn) {
+    if (this.rules) return this.call(fn);
+    if (this.off || this.closed) return;
+    this.queue.push(fn);
+    if (this.loading) return;
+    this.loading = true;
+    loadEngine().then((m) => {
+      if (this.closed) return;
+      this.rules = new m.AudioRules();
+      if (this.muted) this.apply(this.rules.setMuted(true));
+      for (const f of this.queue.splice(0)) this.call(f);
+    }, (e) => {
+      this.off = true;
+      this.queue = [];
+      this.log(`[audio] off: ${e.message ?? e}`);
+    });
+  }
 
-  soundGain(volume) { return volume * this.levels.sound * this.levels.master; }
+  call(fn) {
+    const r = this.rules;
+    if (running() !== this.wasRunning) {
+      this.wasRunning = running();
+      this.apply(r.setRunning(this.wasRunning));
+    }
+    this.apply(fn(r));
+  }
 
-  /** The `volume` effect: change the levels; the music follows at once. */
-  volume(fx) {
-    const { levels, note } = withLevels(this.levels, fx.volume);
-    if (note && !this.warned.has(note)) { this.warned.add(note); this.log(note); }
-    this.levels = levels;
-    if (this.track?.gain) this.track.gain.gain.value = this.musicGain(this.track.volume);
-    for (const v of this.voices.values()) if (v.gain) ramp(v.gain.gain, this.soundGain(v.volume), 0);
+  /** One effect; any that isn't about audio is ignored. `quiet`: catching
+   *  up on past ticks (no one-shots). `muted`: a hosted game its host muted. */
+  effect(fx, quiet = false, muted = false) {
+    if (!('sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx)) return;
+    const text = JSON.stringify(fx);
+    this.with((r) => r.effect(text, quiet, muted));
   }
 
   /** Call from a user gesture (key or mouse press). */
@@ -91,225 +90,134 @@ export class GameAudio {
       if (!AC) return;
       try { ctx = new AC(); } catch { return; }
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    if (this.track && !this.track.source) this.startMusic();
-    this.startLoops();
+    const sync = () => { if (this.rules) this.call(() => '[]'); };
+    if (ctx.state === 'suspended') ctx.resume().then(sync, () => {});
+    sync();
   }
 
-  ready() { return ctx && ctx.state === 'running' && !this.muted && !this.closed; }
+  /** Mute or unmute (the REPL's :mute). */
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.rules) this.call((r) => r.setMuted(muted));
+  }
+
+  /** Stop every voice at once (the game restarts). */
+  stopVoices() {
+    if (this.rules || this.queue.length) this.with((r) => r.stopVoices());
+  }
+
+  /** The game is going away: stop its music and voices for good. */
+  close() {
+    if (this.rules) this.call((r) => r.close());
+    this.closed = true;
+    this.queue = [];
+  }
+
+  /** Can a sound that has just loaded play? */
+  audible() { return running() && this.rules.audible(); }
+
+  /** Carry out the rules' commands (JSON text). */
+  apply(text) {
+    for (const c of JSON.parse(text)) {
+      if (c.op === 'note') this.log(c.text);
+      else if (c.op === 'play') this.play(c);
+      else if (c.op === 'start') this.start(c);
+      else if (c.op === 'set') this.set(c);
+      else if (c.op === 'stop') this.stop(c);
+    }
+  }
 
   /** Fetch and decode a sound once; null when it is missing or can't be decoded. */
-  buffer(name) {
-    let p = this.buffers.get(name);
+  buffer(c) {
+    let p = this.buffers.get(c.name);
     if (!p) {
-      const ext = name.split('.').pop();
-      const names = EXTENSIONS.includes(ext) ? [name] : EXTENSIONS.map((x) => `${name}.${x}`);
       p = (async () => {
-        for (const file of names) {
+        for (const file of c.files) {
           try {
             const r = await fetch(new URL(`assets/${file}`, this.gameUrl));
             if (!r.ok) continue;
             return await ctx.decodeAudioData(await r.arrayBuffer());
           } catch (e) {
-            this.log(`sound ${name}: ${e.message ?? e}`);
+            this.log(`sound ${c.name}: ${e.message ?? e}`);
             return null;
           }
         }
-        this.log(`sound ${name}: no assets/${name}.(wav|ogg|mp3)`);
+        this.log(c.missing);
         return null;
       })();
-      this.buffers.set(name, p);
+      this.buffers.set(c.name, p);
     }
     return p;
   }
 
-  async sound(fx) {
-    if (typeof fx.sound !== 'string') return;
-    const id = voiceId(fx);
-    if (id != null) return this.voice(id, fx);
-    if (!this.ready()) return;
-    const buf = await this.buffer(fx.sound);
-    if (!buf || !this.ready()) return;
+  /** The nodes for one sound: source, gain and (unless 0 for good) panner. */
+  connect(buf, { gain, pitch, pan }, loop, panner) {
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = num(fx.pitch, 1, 0.05, 8);
-    const gain = ctx.createGain();
-    gain.gain.value = num(fx.volume, 1, 0, 4) * this.levels.sound * this.levels.master;
-    const pan = num(fx.pan, 0, -1, 1);
-    let node = src.connect(gain);
-    if (pan !== 0 && ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
+    src.loop = loop;
+    src.playbackRate.value = pitch;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    let node = src.connect(g);
+    let p = null;
+    if (panner && ctx.createStereoPanner) {
+      p = ctx.createStereoPanner();
       p.pan.value = pan;
       node = node.connect(p);
     }
     node.connect(ctx.destination);
-    src.start();
+    return { src, gain: g, panner: p };
   }
 
-  /** Start a voice, or steer the one playing under this id. */
-  voice(id, fx) {
-    for (const [k, v] of this.voices) if (v.ended) this.voices.delete(k);
-    const want = {
-      name: fx.sound,
-      loop: fx.loop === true,
-      volume: num(fx.volume, 1, 0, 4),
-      pitch: num(fx.pitch, 1, 0.05, 8),
-      pan: num(fx.pan, 0, -1, 1),
+  /** A one-shot. */
+  async play(c) {
+    const buf = await this.buffer(c);
+    if (!buf || !this.audible()) return;
+    this.connect(buf, c, false, c.pan !== 0).src.start();
+  }
+
+  /** A voice or the music: the rules hear when it ends. */
+  async start(c) {
+    const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan } };
+    this.nodes.set(c.key, entry);
+    const buf = await this.buffer(c);
+    if (this.nodes.get(c.key) !== entry) return; // stopped while loading
+    if (!buf || !this.audible()) {
+      this.nodes.delete(c.key);
+      if (buf) this.rules.unstarted(c.key);
+      else this.rules.ended(c.key);
+      return;
+    }
+    // Steered while loading: the latest wishes count.
+    const n = this.connect(buf, entry.want, c.loop, !c.music);
+    if (c.fade > 0) {
+      n.gain.gain.setValueAtTime(0, ctx.currentTime);
+      n.gain.gain.linearRampToValueAtTime(entry.want.gain, ctx.currentTime + c.fade);
+    }
+    n.src.onended = () => {
+      if (this.nodes.get(c.key) !== entry) return;
+      this.nodes.delete(c.key);
+      this.rules.ended(c.key);
     };
-    const fade = num(fx.fade, 0, 0, MAX_FADE);
-    const v = this.voices.get(id);
-    if (v && v.name === want.name && v.loop === want.loop) {
-      Object.assign(v, want);
-      if (v.gain) {
-        ramp(v.gain.gain, this.soundGain(v.volume), fade);
-        v.src.playbackRate.value = v.pitch;
-        if (v.panner) v.panner.pan.value = v.pan;
-      }
-      return;
-    }
-    if (v) this.stopVoice(v, 0); // another sound under this id replaces it
-    const nv = { ...want, fade, ended: false, src: null, gain: null, panner: null };
-    this.voices.set(id, nv);
-    this.startVoice(nv);
+    Object.assign(entry, n);
+    n.src.start();
   }
 
-  async startVoice(v) {
-    if (v.src || v.ended) return;
-    // Not ready yet: a loop starts on unlock (or unmute), a one-shot is dropped.
-    if (!this.ready()) { if (!v.loop) v.ended = true; return; }
-    v.src = 'loading';
-    const buf = await this.buffer(v.name);
-    if (v.ended) return; // stopped while loading
-    if (!buf || !this.ready()) { v.src = null; if (!buf || !v.loop) v.ended = true; return; }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = v.loop;
-    src.playbackRate.value = v.pitch;
-    const gain = ctx.createGain();
-    const target = this.soundGain(v.volume);
-    if (v.fade > 0) {
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(target, ctx.currentTime + v.fade);
-    } else {
-      gain.gain.value = target;
-    }
-    let node = src.connect(gain);
-    if (ctx.createStereoPanner) {
-      v.panner = ctx.createStereoPanner();
-      v.panner.pan.value = v.pan;
-      node = node.connect(v.panner);
-    }
-    node.connect(ctx.destination);
-    src.onended = () => { if (v.src === src) v.ended = true; };
-    Object.assign(v, { src, gain });
-    src.start();
+  set(c) {
+    const e = this.nodes.get(c.key);
+    if (!e) return;
+    e.want = { gain: c.gain, pitch: c.pitch, pan: c.pan };
+    if (!e.src) return;
+    ramp(e.gain.gain, c.gain, c.fade);
+    e.src.playbackRate.value = c.pitch;
+    if (e.panner) e.panner.pan.value = c.pan;
   }
 
-  /** Looping voices waiting for audio (locked or muted) start now. */
-  startLoops() {
-    for (const v of this.voices.values()) if (v.loop && !v.src) this.startVoice(v);
+  stop(c) {
+    const e = this.nodes.get(c.key);
+    this.nodes.delete(c.key);
+    if (!e?.src) return;
+    ramp(e.gain.gain, 0, c.fade);
+    try { e.src.stop(ctx.currentTime + Math.max(c.fade, MIN_RAMP)); } catch {}
   }
-
-  stopVoice(v, fade) {
-    v.ended = true;
-    const src = v.src;
-    if (!src || src === 'loading') return;
-    ramp(v.gain.gain, 0, fade);
-    try { src.stop(ctx.currentTime + Math.max(fade, MIN_RAMP)); } catch {}
-  }
-
-  /** The `sound-stop` effect: stop a voice, or every voice for nil. */
-  stop(fx) {
-    const which = fx['sound-stop'];
-    const id = which == null ? null : idOf(which);
-    if (which != null && id == null) {
-      this.log(`bad sound-stop effect ${JSON.stringify(fx)} (use a voice id, or nil for every voice)`);
-      return;
-    }
-    const fade = num(fx.fade, 0, 0, MAX_FADE);
-    for (const [k, v] of this.voices) {
-      if (id == null || k === id) { this.stopVoice(v, fade); this.voices.delete(k); }
-    }
-  }
-
-  /** Stop every voice at once (the game restarts or goes away). */
-  stopVoices() {
-    for (const v of this.voices.values()) this.stopVoice(v, 0);
-    this.voices.clear();
-  }
-
-  music(fx) {
-    if (fx.music != null && typeof fx.music !== 'string') {
-      this.log(`bad music effect ${JSON.stringify(fx)} (use a track name, or nil to stop)`);
-      return;
-    }
-    const volume = num(fx.volume, 1, 0, 4);
-    const fade = num(fx.fade, 0, 0, MAX_FADE);
-    if (fx.music != null && this.track?.name === fx.music) {
-      this.track.volume = volume;
-      if (this.track.gain) ramp(this.track.gain.gain, this.musicGain(volume), fade);
-      return;
-    }
-    // A fade crossfades: the old track fades out while the new one fades in.
-    this.stopMusic(fade);
-    if (fx.music != null) {
-      this.track = { name: fx.music, volume, fade };
-      this.startMusic();
-    }
-  }
-
-  async startMusic() {
-    const m = this.track;
-    if (!m || m.source || !this.ready()) return;
-    m.source = 'loading';
-    const buf = await this.buffer(m.name);
-    if (this.track !== m) return; // changed while loading
-    if (!buf || !this.ready()) { m.source = null; return; }
-    m.source = ctx.createBufferSource();
-    m.source.buffer = buf;
-    m.source.loop = true;
-    m.gain = ctx.createGain();
-    if (m.fade > 0) {
-      m.gain.gain.setValueAtTime(0, ctx.currentTime);
-      m.gain.gain.linearRampToValueAtTime(this.musicGain(m.volume), ctx.currentTime + m.fade);
-    } else {
-      m.gain.gain.value = this.musicGain(m.volume);
-    }
-    m.source.connect(m.gain).connect(ctx.destination);
-    m.source.start();
-  }
-
-  stopMusic(fade = 0) {
-    const s = this.track?.source;
-    if (s && s !== 'loading') {
-      if (fade > 0 && this.track.gain) {
-        ramp(this.track.gain.gain, 0, fade);
-        try { s.stop(ctx.currentTime + fade); } catch {}
-      } else {
-        try { s.stop(); } catch {}
-      }
-    }
-    this.track = null;
-  }
-
-  setMuted(muted) {
-    this.muted = muted;
-    for (const v of this.voices.values()) {
-      if (!muted || !v.src || v.src === 'loading') continue;
-      if (v.loop) { try { v.src.stop(); } catch {} v.src = v.gain = v.panner = null; }
-      else this.stopVoice(v, 0);
-    }
-    if (!muted) this.startLoops();
-    if (!this.track) return;
-    if (muted) {
-      const s = this.track.source;
-      if (s && s !== 'loading') { try { s.stop(); } catch {} }
-      this.track.source = null;
-    } else {
-      this.startMusic();
-    }
-  }
-
-  /** The game is going away: stop its music for good. */
-  close() { this.stopMusic(); this.stopVoices(); this.closed = true; }
 }

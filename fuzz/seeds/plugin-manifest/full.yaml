@@ -1,0 +1,7 @@
+name: f
+version: "1.0"
+engine: "0.1"
+kind: ys
+requires: [f]
+description: A plugin
+format: 1

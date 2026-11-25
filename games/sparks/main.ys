@@ -8,6 +8,8 @@
 # particle from the system, the seed and the time since it started, so the
 # state keeps only a few numbers per effect, whatever the particle count.
 # Click (or press space) for a burst at the mouse. F: fountain on/off.
+# The mouse leaves a trail: plugins/trail, the example game plugin, set up
+# by the plugins: section of config (docs/plugins.md).
 
 W =: 480
 H =: 320
@@ -19,6 +21,8 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#0d0f17'
+  plugins:
+    trail: {length: 16, color: '#ffd38a', size: 5}
 
 fountain-settings =::
   x: 120
@@ -46,6 +50,8 @@ defn init(env)::
   # Particle seeds come from this counter, not from roll, so effects never
   # change the game's own random numbers.
   next-seed: 1
+  # The mouse's path (plugins/trail).
+  trail:: trail-new()
 
 defn boom(s system x y n):
   b =: hash-map("system" system "x" x "y" y "at" s.clock "seed" s.next-seed "n" n)
@@ -72,6 +78,7 @@ defn update(s in):
   merge s::
     fountain:: particle-step(s.fountain in.dt)
     booms:: filterv(partial(alive? s) s.booms)
+    trail:: trail-push(s.trail m.x m.y)
 
 defn burst-view(s b):
   cmd =: hash-map("particles" b.system "t" (s.clock - b.at) "seed" b.seed "x" b.x "y" b.y)
@@ -87,4 +94,4 @@ defn view(s):
   info =: hash-map("text" str(n " fountain particles in the state") "x" 10 "y" 10 "size" 1.5 "color" "#8a91a3")
   info2 =: hash-map("text" "fire and fireworks from particles/" "x" 10 "y" 28 "size" 1.5 "color" "#8a91a3")
   help =: hash-map("text" HELP "x" (W / 2) "y" (H - 20) "size" 1.5 "align" "center" "color" "#8a91a3")
-  =>: concat([ground] particle-view(s.fountain) [embers fire] map(partial(burst-view s) s.booms) [info info2 help])
+  =>: concat([ground] particle-view(s.fountain) [embers fire] map(partial(burst-view s) s.booms) trail-view(s.trail) [info info2 help])

@@ -3,7 +3,8 @@
 //! all, and any url an `http` effect gets past the allow-list goes to a host
 //! on the list, as the HTTP client itself reads the url.
 
-use crate::files::{parse_path, Access, Files};
+use crate::files::{Access, Files};
+use crate::fs_check::parse_path;
 use proptest::prelude::*;
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};

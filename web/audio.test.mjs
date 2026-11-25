@@ -1,6 +1,13 @@
-// node web/audio.test.mjs: the volume effect's levels in web/audio.js, the
-// same cases as src/audio.rs (volume_levels, volume_effect_keeps_levels).
-import { GameAudio, isOneShot, isVolumeEffect, voiceId, withLevels } from './audio.js';
+// node web/audio.test.mjs: what web/audio.js still does itself, carrying out
+// the rules' commands with Web Audio (a fake one here): voices that wait for
+// a key press, fades, live steering, stops, crossfades, missing files. The
+// rules are src/audio_rules.rs's (tested there); here they come from the
+// engine's module, so this is skipped when web/engine/pkg is not built
+// (scripts/build-web.sh).
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { GameAudio } from './audio.js';
+import { loadEngine } from './wasm.js';
 
 let failed = 0, cases = 0;
 const check = (what, ok) => {
@@ -9,41 +16,14 @@ const check = (what, ok) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-const start = { master: 1, music: 1, sound: 1 };
-let r = withLevels(start, { master: 0.5, music: 0.25 });
-check('named groups change', same(r.levels, { master: 0.5, music: 0.25, sound: 1 }) && r.note === null);
-r = withLevels(r.levels, { sound: 7, master: -1 });
-check('left-out groups stay, levels clamp', same(r.levels, { master: 0, music: 0.25, sound: 1 }));
-const l = r.levels;
-r = withLevels(l, { sfx: 0.5, music: 'loud', sound: 0.5 });
-check('bad entries are reported', r.note.includes('"sfx"') && r.note.includes('"music"'));
-check('the rest still apply', same(r.levels, { ...l, sound: 0.5 }));
-r = withLevels(l, 0.5);
-check('not a map: unchanged, with a note', same(r.levels, l) && r.note !== null);
-check('start levels unchanged', same(start, { master: 1, music: 1, sound: 1 }));
+const pkg = new URL('engine/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
+  console.log('skip: web/engine/pkg is not built');
+  process.exit(0);
+}
 
-check('volume effect', isVolumeEffect({ volume: { music: 0.5 } }));
-check('a sound with a volume is not', !isVolumeEffect({ sound: 'hit', volume: 0.5 }));
-check('a music with a volume is not', !isVolumeEffect({ music: 'theme', volume: 0.5 }));
-
-const logs = [];
-const a = new GameAudio({ gameUrl: 'http://x/', log: (m) => logs.push(m) });
-a.volume({ volume: { music: 0.5 } });
-a.volume({ volume: { master: 0.8 } });
-check('levels add up', same(a.levels, { master: 0.8, music: 0.5, sound: 1 }));
-check('music gain uses music and master', Math.abs(a.musicGain(0.5) - 0.2) < 1e-9);
-a.volume({ volume: { sfx: 1 } });
-a.volume({ volume: { sfx: 1 } });
-check('a bad volume effect is logged once', logs.length === 1);
-
-// Voices (src/audio.rs parse_voices, voices_by_id).
-check('a loop is its own voice', voiceId({ sound: 'rain', loop: true }) === 'rain');
-check('an id names the voice', voiceId({ sound: 'engine', id: 'car', loop: true }) === 'car');
-check('a number is an id', voiceId({ sound: 'hit', id: 3 }) === '3');
-check('a plain sound is a one-shot', isOneShot({ sound: 'hit' }) && !isOneShot({ sound: 'hit', id: 'x' }));
-
-// A fake WebAudio, enough to follow what the voices do.
-const params = () => ({
+// A fake Web Audio, enough to follow what the voices do.
+const param = () => ({
   value: 0, events: [],
   setValueAtTime(v) { this.value = v; this.events.push(['set', v]); },
   linearRampToValueAtTime(v, t) { this.events.push(['ramp', v, t]); this.value = v; },
@@ -52,58 +32,103 @@ const params = () => ({
 const started = [];
 const node = (extra) => ({ connect(n) { return n; }, ...extra });
 globalThis.AudioContext = class {
-  constructor() { this.state = 'running'; this.currentTime = 10; this.destination = node({}); }
-  resume() { return Promise.resolve(); }
+  constructor() { this.state = 'suspended'; this.currentTime = 10; this.destination = node({}); }
+  resume() { this.state = 'running'; return Promise.resolve(); }
   createBufferSource() {
-    const src = node({ playbackRate: params(), loop: false, stopped: null });
+    const src = node({ playbackRate: param(), loop: false, stopped: null });
     src.start = () => started.push(src);
     src.stop = (t) => { src.stopped = t ?? 0; };
     return src;
   }
-  createGain() { return node({ gain: params() }); }
-  createStereoPanner() { return node({ pan: params() }); }
-  decodeAudioData() { return Promise.resolve({ fake: true }); }
+  createGain() { return node({ gain: param() }); }
+  createStereoPanner() { return node({ pan: param() }); }
+  decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength }); }
 };
-globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) });
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// The engine's module from disk; game assets: every name but "gone" is there.
+const fetched = [];
+globalThis.fetch = async (url) => {
+  const u = new URL(url);
+  if (u.protocol === 'file:') {
+    const bytes = await readFile(u);
+    return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+  }
+  fetched.push(u.pathname);
+  return { ok: !u.pathname.includes('/gone.'), arrayBuffer: async () => new ArrayBuffer(4) };
+};
+await loadEngine(); // so the waits below need not wait for it
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-const b = new GameAudio({ gameUrl: 'http://x/', log: (m) => logs.push(m) });
-b.sound({ sound: 'rain', loop: true }); // before unlock: waits
-await tick();
-check('a loop waits for unlock', started.length === 0 && b.voices.has('rain'));
-b.sound({ sound: 'hit', id: 'h' }); // a one-shot voice before unlock is dropped
-b.unlock();
-await tick();
-check('unlock starts the waiting loop', started.length === 1 && started[0].loop === true);
-check('the dropped one-shot voice is gone', !b.voices.has('h') || b.voices.get('h').ended);
-b.sound({ sound: 'engine', id: 'car', loop: true, fade: 0.5 });
-await tick();
-const car = b.voices.get('car');
+const logs = [];
+const a = new GameAudio({ gameUrl: 'http://x/', log: (m) => logs.push(m) });
+const live = (key) => a.nodes.get(key);
+
+a.effect({ music: 'theme' }); // before a key press: waits
+a.effect({ sound: 'rain', loop: true }); // waits too
+a.effect({ sound: 'hit' }); // a one-shot is dropped
+a.effect({ sound: 'hit', id: 'h' }); // so is a one-shot voice
+await settle();
+check('nothing plays before a key press', started.length === 0 && fetched.length === 0);
+a.unlock();
+await settle();
+check('a key press starts the music and the loop', started.length === 2 && started.every((s) => s.loop));
+check('only their files are fetched', same(fetched.sort(), ['/assets/rain.wav', '/assets/theme.wav']));
+
+a.effect({ sound: 'engine', id: 'car', loop: true, fade: 0.5 });
+await settle();
+const carKey = [...a.nodes.keys()].at(-1);
+const car = live(carKey);
 check('a fade starts at silence', same(car.gain.gain.events[0], ['set', 0]) && car.gain.gain.events[1][2] === 10.5);
-b.sound({ sound: 'engine', id: 'car', loop: true, pitch: 1.5, pan: -0.5, volume: 0.5 });
-check('the same id steers it live', started.length === 2 && car.src.playbackRate.value === 1.5 && car.panner.pan.value === -0.5 && car.gain.gain.value === 0.5);
-b.volume({ volume: { sound: 0.5 } });
+a.effect({ sound: 'engine', id: 'car', loop: true, pitch: 1.5, pan: -0.5, volume: 0.5 });
+check('the same id steers it live', started.length === 3 && car.src.playbackRate.value === 1.5
+  && car.panner.pan.value === -0.5 && car.gain.gain.value === 0.5);
+a.effect({ volume: { sound: 0.5 } });
 check('the levels reach live voices', car.gain.gain.value === 0.25);
-b.stop({ 'sound-stop': 'car', fade: 0.3 });
-check('sound-stop fades it out', car.src.stopped === 10.3 && car.gain.gain.value === 0 && !b.voices.has('car'));
-b.sound({ sound: 'horn', id: 'x' });
-await tick();
-const horn = b.voices.get('x').src;
-b.sound({ sound: 'bell', id: 'x' });
-check('another sound under an id replaces it', horn.stopped != null && b.voices.get('x').name === 'bell');
-b.stopVoices();
-check('a restart stops every voice', b.voices.size === 0 && started[0].stopped != null);
-b.stop({ 'sound-stop': [1] });
-check('a bad sound-stop is logged', logs.at(-1).includes('bad sound-stop'));
+a.effect({ 'sound-stop': 'car', fade: 0.3 });
+check('sound-stop fades it out', near(car.src.stopped, 10.3) && car.gain.gain.value === 0 && !a.nodes.has(carKey));
 
-// Music crossfade.
-b.music({ music: 'theme' });
-await tick();
-const theme = b.track;
-b.music({ music: 'boss', fade: 1.5 });
-await tick();
-check('the old track fades out', theme.source.stopped === 11.5 && theme.gain.gain.value === 0);
-check('the new one fades in', same(b.track.gain.gain.events[0], ['set', 0]) && b.track.gain.gain.events[1][2] === 11.5);
+a.effect({ sound: 'horn', id: 'x' });
+a.effect({ sound: 'horn', id: 'x', volume: 0.25 }); // steered while it loads
+await settle();
+const hornKey = [...a.nodes.keys()].at(-1);
+const horn = live(hornKey);
+check('a change while loading counts', horn.gain.gain.value === 0.125);
+a.effect({ sound: 'bell', id: 'x' });
+await settle();
+check('another sound under an id replaces it', horn.src.stopped != null && !a.nodes.has(hornKey));
+horn.src.onended?.();
+check('the replaced voice ending changes nothing', a.nodes.size === 3);
+
+a.effect({ sound: 'gone', loop: true });
+a.effect({ sound: 'gone', loop: true });
+await settle();
+check('a missing file is noted once', logs.filter((l) => l.includes('no assets/gone')).length === 1);
+
+a.stopVoices();
+check('a restart stops every voice, the music plays on', a.nodes.size === 1 && started[1].stopped != null && started[0].stopped == null);
+
+const theme = live([...a.nodes.keys()][0]);
+a.effect({ music: 'boss', fade: 1.5 });
+await settle();
+check('the old track fades out', theme.src.stopped === 11.5 && theme.gain.gain.value === 0);
+const boss = live([...a.nodes.keys()][0]);
+check('the new one fades in', same(boss.gain.gain.events[0], ['set', 0]) && boss.gain.gain.events[1][2] === 11.5);
+
+a.setMuted(true);
+check('mute stops the music', boss.src.stopped != null && a.nodes.size === 0);
+a.setMuted(false);
+await settle();
+check('unmute starts it again', a.nodes.size === 1 && started.at(-1).loop);
+
+a.effect({ 'sound-stop': [1] });
+a.effect({ 'sound-stop': [1] });
+check('a bad effect is noted once', logs.filter((l) => l.includes('bad sound-stop')).length === 1);
+
+a.close();
+a.effect({ music: 'theme' });
+await settle();
+check('closed for good', a.nodes.size === 0);
+
 
 console.log(`audio: ${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);
