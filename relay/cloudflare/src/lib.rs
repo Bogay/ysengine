@@ -33,6 +33,11 @@
 //!   --jwt-key`: players must send a login token signed by one of these keys
 //!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
 //!   are the `iss` and `aud` those tokens must name.
+//! - `LAG_MS`, `JITTER_MS` and `LAG_SEED` (variables, optional; for
+//!   `wrangler dev` only): test lag, like `gay-engine serve --lag MS --jitter
+//!   MS`. What the room passes on to a player waits LAG_MS give or take
+//!   JITTER_MS, in order (`relay::Delayed`). A waiting message keeps the
+//!   Durable Object awake, so leave these unset on a deployed relay.
 //!
 //! Limits (the same as `gay-engine serve` where they apply, from
 //! `src/relay.rs`): messages over `relay::MAX_MESSAGE_BYTES`, or faster than
@@ -45,6 +50,7 @@
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use worker::wasm_bindgen::JsCast;
 use worker::*;
 
@@ -122,6 +128,11 @@ pub struct Room {
     /// How fast each seat is sending (see `relay::Rate`). Kept in memory
     /// only: a socket that floods never hibernates.
     rates: RefCell<HashMap<usize, relay::Rate>>,
+    /// Test lag (`LAG_MS`, `JITTER_MS`): None when off.
+    lag: RefCell<Option<relay::LagRng>>,
+    /// What each seat is waiting for under test lag, with the socket it
+    /// goes to (a rejoin starts a new queue; a dropped socket's is lost).
+    held: Held,
 }
 
 /// Sockets one room takes at once: its seats (at most 16) plus players who
@@ -149,6 +160,17 @@ const NAME: &str = "name";
 const LOG_PREFIX: &str = "log:";
 /// About how big a part of the log may be (a stored value is at most 128 KiB).
 const PART_BYTES: usize = 96 << 10;
+
+type Held = Rc<RefCell<HashMap<usize, (WebSocket, relay::Delayed<String>)>>>;
+
+/// Test lag from `LAG_MS`, `JITTER_MS` and `LAG_SEED` (None when off).
+fn test_lag(env: &Env) -> Option<relay::LagRng> {
+    let var = |k: &str| env.var(k).ok().and_then(|v| v.to_string().trim().parse::<u64>().ok());
+    let seed = var("LAG_SEED").unwrap_or_else(|| (js_sys::Math::random() * 4294967296.0) as u64);
+    let lag = relay::Lag { ms: var("LAG_MS").unwrap_or(0), jitter: var("JITTER_MS").unwrap_or(0), seed };
+    let lag = lag.capped();
+    (!lag.is_off()).then(|| lag.rng(0))
+}
 
 fn now_ms() -> u64 {
     Date::now().as_millis()
@@ -330,6 +352,36 @@ impl Room {
         let _ = ws.send_with_str(relay::encode(v));
     }
 
+    /// Pass `text` on to player `p`: now, or under test lag after its
+    /// delay and after everything sent to them before it.
+    fn deliver(&self, p: usize, ws: &WebSocket, text: String) {
+        let Some(wait) = self.lag.borrow_mut().as_mut().map(relay::LagRng::delay) else {
+            let _ = ws.send_with_str(&text);
+            return;
+        };
+        let now = now_ms();
+        {
+            let mut held = self.held.borrow_mut();
+            // A new socket for this seat (a rejoin) starts a new queue.
+            if held.get(&p).is_none_or(|(to, _)| to != ws) {
+                held.insert(p, (ws.clone(), relay::Delayed::default()));
+            }
+            held.get_mut(&p).expect("just put there").1.push(now, wait, text);
+        }
+        let held = self.held.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            Delay::from(std::time::Duration::from_millis(wait)).await;
+            // The clock may lag the timer; a message held behind an earlier
+            // one goes when that one's timer fires.
+            let now = now_ms().max(now + wait);
+            let mut held = held.borrow_mut();
+            let Some((ws, q)) = held.get_mut(&p) else { return };
+            while let Some(text) = q.pop_due(now) {
+                let _ = ws.send_with_str(&text);
+            }
+        });
+    }
+
     /// Say why not, and hang up.
     fn refuse(ws: &WebSocket, refusal: &Value) -> Result<()> {
         Self::send(ws, refusal);
@@ -386,7 +438,7 @@ impl Room {
             if let Some(back) = &r.back {
                 for (p, other) in self.seated() {
                     if p != me {
-                        Self::send(&other, back);
+                        self.deliver(p, &other, relay::encode(back));
                     }
                 }
             }
@@ -395,8 +447,8 @@ impl Room {
             Self::send(ws, &welcome);
         }
         if let Some(start) = &seated.start {
-            for (_, other) in self.seated() {
-                Self::send(&other, start);
+            for (p, other) in self.seated() {
+                self.deliver(p, &other, relay::encode(start));
             }
             console_log!("room {name} started");
         }
@@ -417,7 +469,7 @@ impl Room {
         let Some(out) = relay::forward(text, me) else { return Ok(()) };
         for (p, other) in self.seated() {
             if p != me {
-                let _ = other.send_with_str(&out.text);
+                self.deliver(p, &other, out.text.clone());
             }
         }
         let Some(tick) = out.input_tick else { return Ok(()) };
@@ -443,12 +495,16 @@ impl Room {
         let Some(me) = ws.deserialize_attachment::<usize>().ok().flatten() else { return Ok(()) };
         // Only once per socket, whether it closed or failed.
         ws.serialize_attachment(Option::<usize>::None)?;
+        // What was still on its way to this socket is lost with it.
+        if self.held.borrow().get(&me).is_some_and(|(to, _)| to == ws) {
+            self.held.borrow_mut().remove(&me);
+        }
         let Some(mut room) = self.load().await? else { return Ok(()) };
         self.load_log().await?;
         if let Some(msg) = room.disconnect(me, now_ms(), self.grace_ms()) {
             for (p, other) in self.seated() {
                 if p != me {
-                    Self::send(&other, &msg);
+                    self.deliver(p, &other, relay::encode(&msg));
                 }
             }
         }
@@ -466,6 +522,7 @@ impl Room {
 
 impl DurableObject for Room {
     fn new(state: State, env: Env) -> Self {
+        let lag = test_lag(&env);
         Room {
             state,
             env,
@@ -474,6 +531,8 @@ impl DurableObject for Room {
             stored: Cell::new((0, 0)),
             flush_due: Cell::new(false),
             rates: RefCell::new(HashMap::new()),
+            lag: RefCell::new(lag),
+            held: Rc::default(),
         }
     }
 
@@ -521,9 +580,9 @@ impl DurableObject for Room {
             self.flush().await?;
             let leaves = room.expire(now_ms());
             if !leaves.is_empty() {
-                for (_, other) in self.seated() {
+                for (p, other) in self.seated() {
                     for leave in &leaves {
-                        Self::send(&other, leave);
+                        self.deliver(p, &other, relay::encode(leave));
                     }
                 }
                 let empty = room.is_empty();

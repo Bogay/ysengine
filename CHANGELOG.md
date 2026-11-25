@@ -18,6 +18,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
   has a `trail` plugin that shows both, and the editor's ruler a manifest. See
   docs/plugins.md.
+- **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
+  relay sends each player, WebSocket messages in order and datagrams each on its own, to try
+  online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and
+  `JITTER_MS` under `wrangler dev`. `web/net-physics.e2e.mjs` takes `--lag`, `--jitter` and
+  `--relay`, and runs any game. Off by default. See docs/multiplayer.md.
 - **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
   one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
   `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build
