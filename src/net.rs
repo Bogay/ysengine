@@ -497,6 +497,52 @@ pub fn merged_input(dt: f64, tick: u64, players: Vec<Value>) -> Value {
     canon(json!({"dt": dt, "tick": tick, "players": players}))
 }
 
+//------------------------------------------------------------------ rollback
+
+/// What rollback does with an effect from a tick it may run more than once
+/// (a predicted tick, then again with the real inputs): see
+/// /mnt/project-files/rollback/plan.md, decisions D4 and D5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // the rollback wiring (plan R3) uses it
+pub enum FxClass {
+    /// Part of the simulation (`physics`, `tick-rate`, `locale`): applied on
+    /// every run and rolled back with the frame (`Game::advance` does it).
+    State,
+    /// A one-shot sound, a rumble, a log line: carried out the first time
+    /// the tick runs, never again when it is re-simulated, never taken back.
+    OneShot,
+    /// A voice (a sound with an id or a loop, `sound-stop`), music, volume:
+    /// carried out on every run, so the last run of the tick wins, as when
+    /// a rejoining player catches up.
+    Voice,
+    /// Anything that must not happen on a guess (`save`, `lobby`, `copy`,
+    /// the window and cursor, `quit`, and effects rollback doesn't know):
+    /// carried out once every machine has confirmed the tick, from its last run.
+    Commit,
+    /// Off in online games anyway (`fs`, `http`, hosted `game`s, picks).
+    Offline,
+}
+
+/// Sort an effect for rollback.
+#[allow(dead_code)] // the rollback wiring (plan R3) uses it
+pub fn fx_class(e: &Value) -> FxClass {
+    if crate::physics::Physics::is_effect(e) || crate::game::tick_rate_effect(e).is_some() || crate::game::is_locale_effect(e) {
+        FxClass::State
+    } else if crate::files::is_effect(e) || crate::http::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) {
+        FxClass::Offline
+    } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
+        FxClass::OneShot
+    } else if e.get("sound").is_some_and(Value::is_string)
+        || e.get("sound-stop").is_some()
+        || e.get("music").is_some()
+        || crate::audio::is_volume_effect(e)
+    {
+        FxClass::Voice
+    } else {
+        FxClass::Commit
+    }
+}
+
 //-------------------------------------------------------------------- client
 
 /// Something the relay told us.
@@ -1853,6 +1899,46 @@ fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every effect the engine knows has a place in rollback (plan D4/D5).
+    /// A new effect lands in Commit until it is put somewhere else here.
+    #[test]
+    fn every_effect_has_a_rollback_class() {
+        use FxClass::*;
+        let cases = [
+            (json!({"physics": "add", "id": 1}), State),
+            (json!({"tick-rate": 30}), State),
+            (json!({"locale": "fr"}), State),
+            (json!({"locale": null}), State),
+            (json!({"sound": "hit"}), OneShot),
+            (json!({"sound": "hit", "volume": 0.5}), OneShot),
+            (json!({"rumble": 0, "strong": 1, "ms": 100}), OneShot),
+            (json!({"log": "hi"}), OneShot),
+            (json!({"sound": "engine", "id": "car"}), Voice),
+            (json!({"sound": "wind", "loop": true}), Voice),
+            (json!({"sound-stop": "car"}), Voice),
+            (json!({"music": "theme"}), Voice),
+            (json!({"volume": {"music": 0.5}}), Voice),
+            (json!({"save": "slot1", "data": {}}), Commit),
+            (json!({"_save": "_x", "data": {}}), Commit),
+            (json!({"lobby": "leave"}), Commit),
+            (json!({"copy": "text"}), Commit),
+            (json!({"ask-close": true}), Commit),
+            (json!({"content-scale": 2}), Commit),
+            (json!({"title": "t"}), Commit),
+            (json!({"fullscreen": true}), Commit),
+            (json!({"cursor": "none"}), Commit),
+            (json!({"quit": true}), Commit),
+            (json!({"something-new": 1}), Commit),
+            (json!({"fs": "read", "path": "a"}), Offline),
+            (json!({"http": "get", "url": "https://x"}), Offline),
+            (json!({"game": "start", "id": "g"}), Offline),
+            (json!({"pick": [1, 2], "id": "p"}), Offline),
+        ];
+        for (e, want) in cases {
+            assert_eq!(fx_class(&e), want, "{e}");
+        }
+    }
 
     #[test]
     fn open_relay_warns_only_when_reachable_and_ungated() {
