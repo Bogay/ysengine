@@ -246,6 +246,31 @@ fn posix_to_bcp47(raw: &str) -> Option<String> {
     Some(base.replace('_', "-"))
 }
 
+/// The files `refresh_particles` reads.
+const PARTICLE_KINDS: [&str; 3] = ["particles", "animations", "vfx"];
+
+/// Print the warnings `vfx-check` found in effect files (`{name [messages]}`).
+fn print_vfx_warnings(warnings: &Value) {
+    for (name, list) in warnings.as_object().into_iter().flatten() {
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            eprintln!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
+        }
+    }
+}
+
+/// Print the warnings `particle-registry` found in particle files (unknown
+/// keys, which the systems ignore) and take them out of the registry.
+fn print_particle_warnings(registry: &mut Value) {
+    let Some(m) = registry.as_object_mut() else { return };
+    for (name, sys) in m.iter_mut() {
+        let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else { continue };
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let w = w.strip_prefix("warning: ").unwrap_or(w);
+            eprintln!("warning: particles/{name}.yaml: {w}");
+        }
+    }
+}
+
 /// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
@@ -663,11 +688,12 @@ impl Game {
 
     /// Hand particles/ (with the editor's overrides and live edits, and the
     /// frame clips in animations/ its sprites play) to the prelude's
-    /// `particle-registry`, for the renderer. Only when they changed, and
-    /// never for a game without particle files.
+    /// `particle-registry`, for the renderer, and print the warnings in
+    /// particles/ and vfx/ (unknown keys, which they ignore). Only when they
+    /// changed, and never for a game without particle or effect files.
     pub fn refresh_particles(&mut self) {
-        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations")});
-        for kind in ["particles", "animations"] {
+        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations"), "vfx": self.env_scenes("vfx")});
+        for kind in PARTICLE_KINDS {
             if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
                 for (name, v) in edits {
                     if v.is_null() {
@@ -681,31 +707,37 @@ impl Game {
         if from == self.particles_from {
             return;
         }
-        let none = from["particles"].as_object().is_none_or(|m| m.is_empty());
-        self.particles = if none {
+        let empty = |k: &str| from[k].as_object().is_none_or(|m| m.is_empty());
+        self.particles = if empty("particles") && empty("vfx") {
             json!({})
         } else {
             match self.ys.eval(&format!("!ys-0
 engine-particles-in =:: {from}
-=>: particle-registry(get(engine-particles-in \"particles\") get(engine-particles-in \"animations\"))
+=>: engine-particle-files(engine-particles-in)
 ")) {
-                Ok(v) => v,
+                Ok(mut v) => {
+                    print_vfx_warnings(&v["vfx-warnings"]);
+                    let mut systems = v["systems"].take();
+                    print_particle_warnings(&mut systems);
+                    if systems.is_object() { systems } else { json!({}) }
+                }
                 Err(e) => {
                     // Every system draws as this error.
                     let why = json!({"error": format!("particle-registry: {}", e.0)});
-                    Value::Object(from["particles"].as_object().unwrap().keys().map(|k| (k.clone(), why.clone())).collect())
+                    let names = from["particles"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+                    Value::Object(names.into_iter().map(|k| (k, why.clone())).collect())
                 }
             }
         };
         self.particles_from = from;
     }
 
-    /// Note particles/ and animations/ files that an input.scene-edit
-    /// changes, so the renderer draws the edited systems.
+    /// Note particles/, animations/ and vfx/ files that an input.scene-edit
+    /// changes, so the renderer draws the edited systems and new warnings print.
     fn note_particle_edit(&mut self, input: &Value) {
         let Some(edit) = input.get("scene-edit") else { return };
         let mut changed = false;
-        for kind in ["particles", "animations"] {
+        for kind in PARTICLE_KINDS {
             if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
                 if !self.particle_edits[kind].is_object() {
                     self.particle_edits[kind] = json!({});
@@ -2388,6 +2420,13 @@ impl SourceMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_warnings_leave_the_registry() {
+        let mut r = json!({"fire": {"spawn": [], "warnings": ["warning: unknown key \"glow\""]}, "bad": {"error": "x"}});
+        print_particle_warnings(&mut r);
+        assert_eq!(r, json!({"fire": {"spawn": []}, "bad": {"error": "x"}}));
+    }
 
     #[test]
     fn header_and_lines() {
