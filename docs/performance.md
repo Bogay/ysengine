@@ -77,6 +77,12 @@ where each becomes a many-sided polygon. Cutting the JSON alone would leave
 100k sprites at about 20 ms a frame plus 19 MB of vertices to upload, so
 past a few thousand particles the maths itself has to move to the GPU.
 
+`perf.sh` prints the stages and the 50k/100k probes marked `info` but never
+fails on them: stages under a millisecond are mostly noise, and the big probes
+are bound by memory more than the floor is, so they read 15-25% apart between
+cloud boxes of the same size. The `circles-2000` and `sprites-5000` totals
+still fail the check as before.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 
