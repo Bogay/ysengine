@@ -1,0 +1,18 @@
+# The trail plugin and its settings: run with `gay-engine test games/sparks trail`.
+
+s0 =: test-init(7)
+moves =: map(\(hash-map("mouse" hash-map("x" (_ * 10) "y" 50))) range(1 21))
+moved =: test-run(s0 moves)
+dots =: filter(\(get(_ "circle")) trail-view(moved.trail))
+
+=>: check(
+  expect("the game has the plugin" plugins() ["trail"])
+  expect("its manifest" select-keys(plugin-info("trail") ["name" "version" "kind" "requires"]) {"name" "trail" "version" "1.0" "kind" "ys" "requires" []})
+  expect("no manifest is nil" plugin-info("nope") nil)
+  expect("its settings come from config plugins:" plugin-config("trail") {"length" 16 "color" "#ffd38a" "size" 5})
+  expect("a plugin without settings gets {}" plugin-config("nope") {})
+  expect("the trail starts empty" s0.trail.points [])
+  expect("it keeps the configured length" count(moved.trail.points) 16)
+  expect("the newest point is the mouse" last(moved.trail.points) [200 50])
+  expect("a dot per point" count(dots) 16)
+  expect("the newest dot is solid" get(last(dots) "color") "#ffd38aff"))
