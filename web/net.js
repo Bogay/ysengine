@@ -261,6 +261,128 @@ export class Lockstep {
   }
 }
 
+//------------------------------------------------------------------ rollback
+// The same bookkeeping as src/net.rs Rollback (see there); the web-unify
+// plan moves it into the wasm core, so this mirror stays as small as it can.
+// tests/net/rollback-vectors.yaml holds both to the same behaviour.
+
+export const ROLLBACK_DELAY = 2;
+export const ROLLBACK_WINDOW = 8;
+export const SKIP_SAMPLES = 16;
+
+/** A player's last input with every edge cleared (src/net.rs without_edges). */
+export function withoutEdges(input) {
+  const v = structuredClone(input);
+  if (!isMap(v)) return canon(v);
+  const set = (m, keys, to) => { for (const k of keys) if (k in m) m[k] = structuredClone(to); };
+  set(v, ['pressed', 'released', 'repeated'], {});
+  set(v, ['text'], '');
+  delete v.paste;
+  if (isMap(v.mouse)) {
+    set(v.mouse, ['pressed', 'released'], false);
+    set(v.mouse, ['wheel', 'wheel-x', 'clicks', 'dx', 'dy'], 0);
+  }
+  if (Array.isArray(v.pads)) for (const pad of v.pads.filter(isMap)) set(pad, ['pressed', 'released'], {});
+  if (Array.isArray(v.touches)) {
+    v.touches = v.touches.filter((t) => t?.released !== true);
+    for (const t of v.touches.filter(isMap)) set(t, ['pressed'], false);
+  }
+  return canon(v);
+}
+
+// Key order does not matter, as for serde_json values: a real input that
+// equals the guess must not roll back just because its keys came in another order.
+const sameValue = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+export class Rollback {
+  constructor(me, players, delay, window, neutral) {
+    Object.assign(this, { me, players, delay, window, next: 0, base: 0 });
+    this.last = Array(players).fill(neutral);
+    this.inputs = new Map(); // tick -> [input | undefined] by player, from base on
+    this.ran = new Map(); // tick -> what it last ran on, base..next
+    this.heard = Array(players).fill(null);
+    this.samples = [];
+    for (let t = 0; t < delay; t++) this.inputs.set(t, Array(players).fill(neutral));
+  }
+  receive(player, tick, input) {
+    if (player >= this.players || tick < this.base) return;
+    this.heard[player] = Math.max(this.heard[player] ?? tick, tick);
+    if (!this.inputs.has(tick)) this.inputs.set(tick, Array(this.players).fill(undefined));
+    const slot = this.inputs.get(tick);
+    if (slot[player] === undefined) slot[player] = input;
+    this.forget();
+  }
+  has(player, tick) { return this.inputs.get(tick)?.[player] !== undefined; }
+  local(input) {
+    const tick = this.next + this.delay;
+    if (this.has(this.me, tick)) return null;
+    this.receive(this.me, tick, input);
+    return tick;
+  }
+  predicted(player, tick) {
+    // Ticks below `tick`, newest first (keys of `inputs` are in insertion order, not sorted).
+    let best = null;
+    for (const [t, s] of this.inputs) {
+      if (t < tick && s[player] !== undefined && (best === null || t > best)) best = t;
+    }
+    return withoutEdges(best === null ? this.last[player] : this.inputs.get(best)[player]);
+  }
+  inputsFor(tick) {
+    const inputs = [], predicted = [];
+    for (let p = 0; p < this.players; p++) {
+      const real = this.inputs.get(tick)?.[p];
+      inputs.push(real !== undefined ? real : this.predicted(p, tick));
+      predicted.push(real === undefined);
+    }
+    return { inputs, predicted };
+  }
+  run(tick) {
+    if (tick < this.base || tick > this.next) throw new Error(`run(${tick}) outside ${this.base}..=${this.next}`);
+    const { inputs, predicted } = this.inputsFor(tick);
+    this.ran.set(tick, inputs);
+    if (tick === this.next) this.next++;
+    this.forget();
+    return { tick, inputs, predicted };
+  }
+  rollbackTo() {
+    for (let t = this.base; t < this.next; t++) {
+      if (!sameValue(this.inputsFor(t).inputs, this.ran.get(t))) return t;
+    }
+    return null;
+  }
+  confirmed() {
+    let t = this.base;
+    while (this.inputs.get(t)?.every((i) => i !== undefined)) t++;
+    return t;
+  }
+  settled() { return this.base; }
+  waitingFor() {
+    const t = this.confirmed();
+    return [...Array(this.players).keys()].filter((p) => !this.has(p, t));
+  }
+  canAdvance() { return this.next < this.confirmed() + this.window; }
+  shouldSkip(rttTicks) {
+    const others = this.heard.filter((_, p) => p !== this.me);
+    if (!others.length || others.some((h) => h === null)) return false;
+    const theirs = Math.min(...others) - this.delay + rttTicks / 2;
+    this.samples.push(this.next - theirs);
+    if (this.samples.length > SKIP_SAMPLES) this.samples.shift();
+    const ahead = this.samples.length === SKIP_SAMPLES &&
+      this.samples.reduce((a, b) => a + b, 0) / SKIP_SAMPLES > 1;
+    if (ahead) this.samples = [];
+    return ahead;
+  }
+  forget() {
+    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity);
+    for (; this.base < settle; this.base++) {
+      const slot = this.inputs.get(this.base);
+      if (slot) slot.forEach((i, p) => { if (i !== undefined) this.last[p] = i; });
+      this.inputs.delete(this.base);
+      this.ran.delete(this.base);
+    }
+  }
+}
+
 //-------------------------------------------------------------- WebTransport
 
 // When the relay offers WebTransport in `welcome`, inputs also go out as
