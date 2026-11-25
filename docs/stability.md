@@ -31,6 +31,14 @@ defn config()::
 
 Without `engine`, nothing is checked.
 
+Every config key records the release it arrived in (`src/config_keys.rs`). When a game
+uses a key newer than its `engine:`, it gets a warning telling it to raise `engine:`, so an
+older engine refuses the game instead of quietly ignoring the key. A key that an older engine
+can't ignore without playing the game wrongly warns even when the game has no `engine:`.
+
+A config key the engine doesn't know, or a value of the wrong type, is a warning, never an
+error: a game made for a newer engine keeps running on an older one, without what it can't do.
+
 A game can also list the capabilities it can't run without, so it is refused with a
 clear message where one is missing instead of running without it:
 
