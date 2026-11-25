@@ -1,6 +1,11 @@
-// node web/http.test.mjs: http effects in the browser (web/http.js), the
-// same checks and answers as src/http.rs's tests on the desktop.
-import { checkRequest, hostAllowed, answerOf, httpList, send, Http, MAX_REQUEST } from './http.js';
+// node web/http.test.mjs: what web/http.js still does itself, sending
+// requests with fetch and keeping their answers for the next input. The
+// checks and answers are src/http.rs's (tested there, and by the sandbox
+// property tests); here they come from the engine's module, so this is
+// skipped when web/engine/pkg is not built (scripts/build-web.sh).
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { send, Http } from './http.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -14,42 +19,22 @@ const has = (what, got, part) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want something with ${JSON.stringify(part)}`);
 };
 
-const allowed = (u, list) => hostAllowed(list, new URL(u));
-check('host', allowed('https://api.example.com/top', ['api.example.com']), true);
-check('host any port, any case', allowed('https://API.Example.com:8443/top', ['api.example.com']), true);
-check('host:port', allowed('http://localhost:8787/x', ['localhost:8787']), true);
-check('wrong port', allowed('http://localhost:8788/x', ['localhost:8787']), false);
-check('wildcard', allowed('https://eu.scores.dev/x', ['*.scores.dev']), true);
-check('wildcard not apex', allowed('https://scores.dev/x', ['*.scores.dev']), false);
-check('empty wildcard', allowed('https://evil.com./', ['*.']), false);
-check('default port', allowed('https://example.com/', ['example.com:443']), true);
-check('default port, other scheme', allowed('http://example.com/', ['example.com:443']), false);
-check('ipv6', allowed('http://[::1]:9000/', ['[::1]:9000']), true);
-check('host in the query', allowed('https://evil.com/?api.example.com', ['api.example.com']), false);
-check('suffix', allowed('https://api.example.com.evil.com/', ['api.example.com']), false);
+const pkg = new URL('engine/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
+  console.log('skip: web/engine/pkg is not built');
+  process.exit(0);
+}
+const m = await import(new URL('gay_engine_web.js', pkg).href);
+await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm', pkg)) });
 
-const err = (e, list) => checkRequest(e, list).answer?.error;
-const a = ['h.dev'];
-check('post request', checkRequest({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { name: 'ann', score: 3 }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, a),
-  { request: { id: 'send', post: true, url: 'https://h.dev/s', body: '{"name":"ann","score":3}', headers: { Authorization: 'Bearer x' }, timeout: 2 } });
-check('default id', checkRequest({ http: 'get', url: 'https://h.dev/' }, a).request.id, 'http');
-has('off', err({ http: 'get', url: 'https://h.dev/' }, []), 'requests are off');
-has('not listed', err({ http: 'get', url: 'http://localhost:8788/x' }, ['localhost:8787']), 'localhost:8788 is not in config() http');
-has('method', err({ http: 'put', url: 'https://h.dev/' }, a), 'unknown method');
-has('no url', err({ http: 'get' }, a), 'needs a "url"');
-has('scheme', err({ http: 'get', url: 'file:///etc/passwd' }, a), 'only http and https');
-has('user', err({ http: 'get', url: 'https://u:p@h.dev/' }, a), 'no user');
-has('get body', err({ http: 'get', url: 'https://h.dev/', body: 1 }, a), 'has no body');
-has('host header', err({ http: 'get', url: 'https://h.dev/', headers: { Host: 'x' } }, a), 'itself');
-has('bad header', err({ http: 'get', url: 'https://h.dev/', headers: { 'a b': 'x' } }, a), 'bad header');
-has('header newline', err({ http: 'get', url: 'https://h.dev/', headers: { x: 'a\r\nb: c' } }, a), 'bad header');
-has('timeout', err({ http: 'get', url: 'https://h.dev/', timeout: 600 }, a), 'timeout');
-has('big body', err({ http: 'post', url: 'https://h.dev/', body: 'x'.repeat(MAX_REQUEST) }, a), 'more than 64 KB');
-
-check('json answer', answerOf(200, '{"a":1}'), { ok: true, status: 200, body: { a: 1 } });
-check('text answer', answerOf(404, 'nope'), { ok: false, status: 404, body: null, text: 'nope' });
-check('config list', httpList(['a.dev', ' b.dev:80 ', 'https://c.dev/', 3]), ['a.dev', 'b.dev:80']);
-check('config one', httpList('a.dev'), ['a.dev']);
+// The module's side, as the page sees it.
+const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
+check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
+  { request: { body: '{"name":"ann","score":3}', headers: [['Authorization', 'Bearer x']], id: 'send', post: true, timeout: 2, url: 'https://h.dev/s' } });
+check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev']),
+  { answer: { error: 'http: x.dev is not in config() http', ok: false, status: 0 }, id: '7' });
+check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
+check('answer', JSON.parse(m.httpAnswer(404, 'nope')), { body: null, ok: false, status: 404, text: 'nope' });
 
 // A fake fetch: what was asked, and a canned response.
 const asked = [];
@@ -58,32 +43,39 @@ const fakeFetch = (reply) => async (url, init) => {
   if (reply instanceof Error) throw reply;
   return { status: reply.status, headers: new Map(), text: async () => reply.text };
 };
-const sent = await send({ id: 's', post: true, url: 'https://h.dev/s', body: '{"score":7}', headers: { 'X-Key': 'k' }, timeout: 1 },
+const sent = await send(m, { id: 's', post: true, url: 'https://h.dev/s', body: '{"score":7}', headers: [['X-Key', 'k']], timeout: 1 },
   fakeFetch({ status: 201, text: '{"rank":3}' }));
-check('send answer', sent, { ok: true, status: 201, body: { rank: 3 } });
+check('send answer', sent, { body: { rank: 3 }, ok: true, status: 201 });
 check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
   headers: { accept: 'application/json', 'X-Key': 'k', 'content-type': 'application/json' }, body: '{"score":7}',
   credentials: 'omit', redirect: 'error', cache: 'no-store' });
-has('send refused', (await send({ id: 'x', post: false, url: 'https://h.dev/', headers: {}, timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
+has('send refused', (await send(m, { id: 'x', post: false, url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
 
 // The game's requests: a refused one answers in the next input, a sent one
 // in the first input after its response, and a restart forgets them.
-const h = new Http(fakeFetch({ status: 200, text: '[1,2]' }));
-const p = h.request({ http: 'get', id: 'top', url: 'https://h.dev/top' }, a);
-h.request({ http: 'get', id: 'bad', url: 'https://x.dev/' }, a);
+const logged = [];
+const h = new Http(fakeFetch({ status: 200, text: '[1,2]' }), async () => m);
+const p = h.request({ http: 'get', id: 'top', url: 'https://h.dev/top' }, ['h.dev', 'https://bad/'], (l) => logged.push(l));
+await h.request({ http: 'get', id: 'bad', url: 'https://x.dev/' }, ['h.dev', 'https://bad/'], (l) => logged.push(l));
 const first = {};
 h.answer(first);
 check('refused at once', Object.keys(first.http), ['bad']);
+check('logged: the config once, the refusal', logged.length, 2);
 await p;
 check('answer waits', h.waiting(), true);
 const later = {};
 h.answer(later);
-check('answered later', later.http, { top: { ok: true, status: 200, body: [1, 2] } });
+check('answered later', later.http, { top: { body: [1, 2], ok: true, status: 200 } });
 check('answered once', h.waiting(), false);
-const p2 = h.request({ http: 'get', id: 'old', url: 'https://h.dev/' }, a);
+const p2 = h.request({ http: 'get', id: 'old', url: 'https://h.dev/' }, ['h.dev']);
 h.reset();
 await p2;
 check('a restart forgets', h.waiting(), false);
+const off = new Http(fakeFetch({ status: 200, text: '1' }), async () => m);
+await off.request({ http: 'get', id: 'x', url: 'https://h.dev/' }, undefined);
+const none = {};
+off.answer(none);
+has('off without config http', none.http.x.error, 'requests are off');
 
 if (failed) {
   console.log(`${failed} failed`);

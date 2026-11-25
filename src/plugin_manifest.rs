@@ -14,7 +14,8 @@
 //! [`check`] reads one manifest, [`check_all`] a game's and checks that
 //! the plugins each one requires are there, and [`line`] is what the game
 //! sees: `plugins()` and `plugin-info(name)` (src/prelude/00-core.ys).
-//! web/engine.js `pluginSetup` does the same in the browser.
+//! [`setup`] puts them together; the browser calls it through
+//! web/engine/src/rules.rs.
 //!
 //! This file depends on src/load.rs and src/version.rs only, so
 //! crates/fuzz-cases includes it with `#[path]`.
@@ -130,6 +131,32 @@ pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(V
     Ok((Value::Object(info), warnings))
 }
 
+/// What a game's plugins add before its files: the lines that tell the
+/// prelude's `plugins()` and `plugin-info` about them ([`line`]), the
+/// plugins' names and the warnings their manifests gave.
+pub struct Setup {
+    pub line: String,
+    pub names: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// A game's plugins from its source files (`sources`, relative to the game
+/// folder: `plugins/<name>/<file>.ys`) and the manifests of the plugins
+/// that have one (`manifests`, (folder name, text)). A plugin is a folder
+/// with .ys files or a manifest. A bad manifest is the error. src/game.rs
+/// `plugin_setup` and the browser (web/engine/src/rules.rs) both use it.
+pub fn setup(sources: &[String], manifests: &[(String, String)]) -> Result<Setup, String> {
+    let mut files = sources.to_vec();
+    let mut parsed = Vec::new();
+    for (name, text) in manifests {
+        parsed.push((name.clone(), parse(name, text)?));
+        files.push(format!("plugins/{name}/{FILE}"));
+    }
+    let names = names(files.iter().map(String::as_str));
+    let (info, warnings) = check_all(&parsed, &names)?;
+    Ok(Setup { line: line(&names, &info), names, warnings })
+}
+
 /// The plugin folders among a game's files (paths relative to the game
 /// folder: `plugins/<name>/<file>`), sorted, each once.
 pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
@@ -146,8 +173,7 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 }
 
 /// The lines right after the prelude that tell `plugins()` which plugins
-/// the game has and `plugin-info` their manifests (web/engine.js
-/// `pluginsLine` writes the same).
+/// the game has and `plugin-info` their manifests.
 pub fn line(names: &[String], info: &Value) -> String {
     let info = if info.is_object() { info.clone() } else { json!({}) };
     format!(
