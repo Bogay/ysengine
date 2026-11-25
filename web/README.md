@@ -179,7 +179,12 @@ a game that is loading or stuck in a loop only stops itself (closing it ends it;
 restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
-name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the
+name into the URL. Where each `viewport` lands and what a hosted game gets of
+its host's input (keys, the mouse in its own canvas, touches, input gathered
+while it was busy) is the desktop's code, `src/draw.rs` and `src/host_input.rs`,
+in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
+is. Hosted games therefore need that module even on Canvas 2D: the first `game`
+effect loads it. Canvas 2D draws a `viewport` itself, clipped, with the
 hosted game's own sprites and fonts (no 3D, as always there). Folders in
 `open` effects start at the folder that holds `games/`. `games/studio` is the
 sample.

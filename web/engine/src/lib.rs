@@ -7,8 +7,12 @@
 //! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
 //! - [`fs`]: what `fs` effects decide (src/fs_check.rs); web/fs.js only
 //!   stores the files;
+//! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
+//!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
-//!   errors, save slots.
+//!   errors, save slots;
+//! - [`http`]: the checks and answers of `http` effects (web/http.js sends
+//!   them with fetch).
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -18,6 +22,8 @@
 mod atlas;
 #[path = "../../../src/draw.rs"]
 mod draw;
+#[path = "../../../src/host_input.rs"]
+mod host_input;
 #[path = "../../../src/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
@@ -55,6 +61,12 @@ mod sources;
 mod save_slot;
 
 mod fs;
+mod host;
+// The http effect's checks; `Http` and `send` are the desktop's.
+#[path = "../../../src/http.rs"]
+#[allow(dead_code)]
+mod engine_http;
+mod http;
 mod particles;
 mod render;
 mod rules;

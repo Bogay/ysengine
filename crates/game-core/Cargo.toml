@@ -15,8 +15,8 @@ build = "build.rs"
 [lib]
 path = "src/lib.rs"
 
-# The engine's optional features, off: no sound output, gamepads or clipboard here (the
-# browser has its own).
+# The engine's optional features, off: no sound output, gamepads or clipboard
+# here (the browser has its own).
 [features]
 audio = []
 gamepad = []

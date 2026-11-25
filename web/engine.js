@@ -10,7 +10,7 @@ import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
-import { Http, httpList, isHttpEffect } from './http.js';
+import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine } from './wasm.js';
 import { evalCached } from './codecache.js';
@@ -994,10 +994,10 @@ export class Game {
   async step(fn, args, what) {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
-    // reads the bytes as they are. Canvas 2D and hosted games' viewports
-    // read the view in JS, where the browser's own JSON.parse is quicker
-    // than unpacking it (web/packed.js).
-    const packed = this.ys.callView && this.renderer && !this.hosts.used;
+    // and hosted games' viewports (web/host.js) read the bytes as they are.
+    // Canvas 2D reads the view in JS, where the browser's own JSON.parse is
+    // quicker than unpacking it (web/packed.js).
+    const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
@@ -1021,7 +1021,7 @@ export class Game {
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
-   *  (Canvas 2D, viewports, hosted games); the wgpu renderer reads the bytes. */
+   *  (Canvas 2D, hosted games); the wgpu renderer and viewports() read the bytes. */
   get view() {
     this._view ??= unpackView(this.packed);
     return this._view;
@@ -1067,12 +1067,12 @@ export class Game {
     }
   }
 
-  /** Send an http effect (http.js). Online games and hosted games drop
+  /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
    *  them, as on the desktop: every machine would get its own answer. */
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
+    this.http.request(fx, this.config.http, (m) => this.log(m));
   }
 
   effect(fx) {
@@ -1386,7 +1386,7 @@ export class Game {
     const through = picks.filter((e) => typeof e.viewport === 'string');
     input.picks = answerPicks(this.idShapes(), picks.filter((e) => typeof e.viewport !== 'string'));
     if (!through.length) return;
-    const places = viewports(this.view, this.hosts.shapes());
+    const places = this.viewports();
     for (const e of through) {
       const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
       const place = [...places].reverse().find((p) => p.id === e.viewport);
@@ -1395,6 +1395,13 @@ export class Game {
       input.picks[tag] = place && g && at && placementContains(place, at)
         ? answerPicks(g.idShapes(), [{ pick: toGame(place, at) }]).pick ?? [] : [];
     }
+  }
+
+  /** Where the view's viewport commands show its hosted games (web/host.js). */
+  viewports() {
+    if (!this.hosts.used) return [];   // no hosted game, nothing shown
+    const shapes = this.hosts.shapes();
+    return this.packed ? viewports(null, shapes, this.packed) : viewports(this.view, shapes);
   }
 
   /** Where fs effects work: the folder given to the constructor or to
@@ -1557,7 +1564,7 @@ export class Game {
     }
     if (!this.hosts.used) return [];
     input.games ??= this.hosts.status();
-    return viewports(this.view, this.hosts.shapes());
+    return this.viewports();
   }
 
   /** After it: its game effects, then the playing games advance by dt. */
