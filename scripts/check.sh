@@ -262,8 +262,8 @@ fi
 # --- Browser e2e (only with --full) ----------------------------------------------
 has_playwright() { NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; }
 if [ $full = 1 ]; then
-  if [ ! -f web/ysc/pkg/gay_ysc_web_bg.wasm ]; then
-    skip web-e2e "no web/ysc/pkg (scripts/build-web.sh)"
+  if [ ! -f web/engine/pkg/gay_engine_web_bg.wasm ]; then
+    skip web-e2e "no web/engine/pkg (scripts/build-web.sh)"
   elif ! has_playwright; then
     skip web-e2e "no Playwright"
   else

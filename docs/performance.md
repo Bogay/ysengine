@@ -163,7 +163,7 @@ process, so none of the costs above apply in the same way:
   about 1.4 ms to 0.95 ms. `games_draw_the_same_from_ysc_values_as_from_json` checks
   that every game draws the same triangles both ways.
 - **No JSON for the view in the browser either.** web/ysc and the wgpu renderer
-  (web/render) are two wasm modules, and the view used to cross four times: JSON text
+  (web/render) were two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
   out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now
   `callView` hands it over as packed bytes (src/packed.rs, written by
   crates/ysc-host/src/pack.rs) that the renderer reads in place through the same
@@ -379,7 +379,7 @@ Judged over the remaining 40 minutes, a simulated editor leak of 100 MB/h on top
 of the same ±80 MB swings still fails nearly every time (46 of 50 seeds), and
 one of 60 MB/h about half the time.
 
-The browser on ysc wasm (`web/ysc/pkg`): one headless Chromium per page, driven by
+The browser on ysc wasm (`web/engine/pkg`): one headless Chromium per page, driven by
 Playwright for 60 minutes with random keys, clicks and drags. Wasm memory is the
 sum of the pages' `WebAssembly.Memory` buffers; RSS is the renderer process's.
 

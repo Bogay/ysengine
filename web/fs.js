@@ -15,11 +15,12 @@
 // (OPFS), the game's user/ folder through serve.py, or memory.
 //
 // YAML and JSON are written by the engine's Rust writer (src/yaml_out.rs)
-// when web/render is built, else by its copy in yaml-out.js: the same bytes
+// when web/engine is built, else by its copy in yaml-out.js: the same bytes
 // on the desktop and in the browser either way.
 
 import { toYaml, toJson, cmpCodePoints } from './yaml-out.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
+import { loadEngine } from './wasm.js';
 
 /** The parts of a relative, /-separated path, as src/files.rs checks it. */
 export function parsePath(p) {
@@ -56,12 +57,11 @@ export function yamlHeader(h) {
 }
 
 let rustWriters = null;
-/** {yaml, json}: the Rust writer from web/render when it loads, else the JS copy. */
+/** {yaml, json}: the Rust writer from the engine's module when it loads, else the JS copy. */
 export async function writers() {
   if (rustWriters === null) {
     try {
-      const m = await import('./render/pkg/gay_render_web.js');
-      await m.default();
+      const m = await loadEngine();
       rustWriters = m.yamlDump && m.jsonDump ? { yaml: (v) => m.yamlDump(JSON.stringify(v)), json: (v) => m.jsonDump(JSON.stringify(v)) } : false;
     } catch {
       rustWriters = false;

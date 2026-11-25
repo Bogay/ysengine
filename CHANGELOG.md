@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
+  one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
+  `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build
+  it too). Web exports ship `engine/pkg/` instead of `ysc/pkg/`, `render/pkg/` and
+  `particles/pkg/`. Physics stays a module of its own.
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,

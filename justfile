@@ -39,7 +39,7 @@ edit game *args: build
 
 # --- browser --------------------------------------------------------------------
 
-# Build the browser's wasm packages: just web [render|physics|ysc] [--libys] [--no-install]
+# Build the browser's wasm packages: just web [engine|physics] [--libys] [--no-install]
 web *args:
     scripts/build-web.sh {{args}}
 
