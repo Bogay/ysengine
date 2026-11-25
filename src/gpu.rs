@@ -210,15 +210,22 @@ pub struct Gpu {
     last_scale: f32,
 }
 
+/// Whether the adapter rasterises on the CPU (lavapipe, llvmpipe,
+/// SwiftShader). Browsers don't always say so in the device type (WebGPU
+/// reports only "fallback adapter"), so the name counts too.
+pub fn software_adapter(info: &wgpu::AdapterInfo) -> bool {
+    let name = info.name.to_lowercase();
+    info.device_type == wgpu::DeviceType::Cpu || ["swiftshader", "llvmpipe", "lavapipe"].iter().any(|s| name.contains(s))
+}
+
 /// Whether `{particles ...}` is worked out on the GPU: yes on a real GPU. A
-/// software adapter (lavapipe, SwiftShader) runs the vertex shader on the
-/// CPU, where the CPU evaluator is faster. `GAY_PARTICLES=cpu|gpu` decides
-/// instead.
+/// software adapter runs the vertex shader on the CPU, where the CPU
+/// evaluator is faster. `GAY_PARTICLES=cpu|gpu` decides instead.
 fn gpu_particles_default(adapter: &wgpu::Adapter) -> bool {
     match std::env::var("GAY_PARTICLES").as_deref() {
         Ok("cpu") => false,
         Ok("gpu") => true,
-        _ => adapter.get_info().device_type != wgpu::DeviceType::Cpu,
+        _ => !software_adapter(&adapter.get_info()),
     }
 }
 
