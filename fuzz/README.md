@@ -106,6 +106,11 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
 - **Model test** (`crates/ysc/tests/map_model.rs`, proptest, in the normal
   tests): any run of inserts and removes on ysc's map, across the switch from
   the small form to the big one (#252), gives what a vector of pairs gives.
+- **Sandbox properties** (`src/sandbox_tests.rs`, proptest, in the normal
+  tests): any path a game sends to `fs` (plain or `user://`, with dots,
+  backslashes, drive letters, NULs, encodings and a symlink leading out)
+  changes and shows nothing outside its folder, and any url the `http` check
+  lets through reaches a listed host as ureq's own `http::Uri` reads it.
 - **Miri** (`scripts/miri.sh`, `just miri`, in `--full`, about a minute): the
   only `unsafe` we own is ysc's counting allocator; `crates/ysc/tests/miri.rs`
   runs it and a small program in Miri, which stops on undefined behaviour.

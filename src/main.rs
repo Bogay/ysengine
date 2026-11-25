@@ -52,6 +52,8 @@ mod wt;
 mod physics;
 mod profiler;
 mod save;
+#[cfg(test)]
+mod sandbox_tests;
 mod scenes;
 mod testrun;
 mod version;
