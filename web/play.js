@@ -142,11 +142,14 @@ try {
     const q = clean.toString();
     history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
   }
+  // &netcode=rollback (or lockstep) plays with that netcode whatever the
+  // game's config says (for tests; the relay keeps the room's first one).
+  if (params.get('netcode')) game.netcodeOverride = params.get('netcode');
   const relay = params.get('net');
   if (relay && !game.error) {
     say(`connecting to ${relay.split(/[?#]/)[0]}…`);
     await game.goOnline(relay, {
-      players: Number(params.get('players') ?? 2), delay: Number(params.get('delay') ?? 4), say,
+      players: Number(params.get('players') ?? 2), delay: params.has('delay') ? Number(params.get('delay')) : null, say,
     });
   }
   // ?relay=ws://host:7878 (or relay in the game's config) starts in that
@@ -154,7 +157,12 @@ try {
   const lobby = !relay && (params.get('relay') || game.config.relay);
   if (lobby && !game.error) await game.openLobby(lobby);
   if (game.error) say(game.error, true);
-  else if (relay) say(`online as player ${game.net.lock.me + 1}: click the game if keys do nothing`);
+  else if (relay) {
+    const online = `online as player ${game.net.lock.me + 1}${game.net.rollback ? ' (rollback)' : ''}: click the game if keys do nothing`;
+    say(online);
+    // Rollback's numbers, as the desktop's F1 overlay shows them.
+    if (game.net.rollback) setInterval(() => { if (!game.error && game.rollbackText()) say(`${online} · ${game.rollbackText()}`); }, 500);
+  }
   else say(lobby ? `lobby at ${game.lobby.shownRelay()}: click the game if keys do nothing` : 'click the game if keys do nothing');
   game.run().catch((e) => {
     say(String(e?.message ?? e), true);

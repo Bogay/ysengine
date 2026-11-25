@@ -68,10 +68,19 @@ let runtimeOf = () => 'libys';
  *  "ysc <version>" (web/engine.js sets it from its Ys). */
 export function setRuntime(f) { runtimeOf = f; }
 
+// The netcode this page's game asks for: 'rollback', or null for lockstep
+// (which sends nothing, so relays and engines from before rollback see the
+// hello they always did). The relay keeps the first player's for the room.
+let netcodeOf = () => null;
+export function setNetcode(f) { netcodeOf = f; }
+/** The input delay a room gets when nobody chose one. */
+export const defaultDelay = () => (netcodeOf() === 'rollback' ? ROLLBACK_DELAY : DEFAULT_DELAY);
+
 /** A hello or list with our YS runtime, the relay's token and our login
  *  token, if any. */
 function credentials(msg, url) {
   msg.runtime = runtimeOf();
+  if (msg.type === 'hello' && netcodeOf()) msg.netcode = netcodeOf();
   const token = tokenOf(url);
   if (token) msg.token = token;
   const login = loginOf(url);
@@ -341,7 +350,9 @@ export class Rollback {
     const { inputs, predicted } = this.inputsFor(tick);
     this.ran.set(tick, inputs);
     if (tick === this.next) this.next++;
-    this.forget();
+    // A re-run (tick + 1 < next) goes on to every later tick, whose state
+    // follows from this one, so none of those settles yet.
+    this.forget(tick + 1 < this.next ? tick + 1 : Infinity);
     return { tick, inputs, predicted };
   }
   rollbackTo() {
@@ -372,8 +383,8 @@ export class Rollback {
     if (ahead) this.samples = [];
     return ahead;
   }
-  forget() {
-    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity);
+  forget(limit = Infinity) {
+    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity, limit);
     for (; this.base < settle; this.base++) {
       const slot = this.inputs.get(this.base);
       if (slot) slot.forEach((i, p) => { if (i !== undefined) this.last[p] = i; });
@@ -667,7 +678,7 @@ export class Lobby {
     if (what === 'list') this.list();
     else if (what === 'join') {
       const room = cleanRoom(fx.room) || this.madeUpName();
-      this.join(room, fx.players ?? 2, fx.delay ?? DEFAULT_DELAY, !!fx.private, String(fx.password ?? ''));
+      this.join(room, fx.players ?? 2, fx.delay ?? defaultDelay(), !!fx.private, String(fx.password ?? ''));
     } else if (what === 'leave') this.leave();
     else console.warn(`[lobby] unknown lobby effect ${JSON.stringify(what)} (use list, join or leave)`);
   }

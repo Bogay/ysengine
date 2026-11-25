@@ -323,6 +323,8 @@ defn config()::
   zoom: 1            # the window starts at width x height times this
   icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  netcode: rollback  # optional: online play with rollback instead of lockstep (ysc; see docs/multiplayer.md)
+  rollback-window: 8 # optional: how many ticks rollback may run on guessed inputs
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below

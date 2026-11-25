@@ -1,0 +1,49 @@
+// node web/rollback-fx.test.mjs: rollback sorts effects the way the desktop
+// does (src/net.rs fx_class, test every_effect_has_a_rollback_class, which
+// has the same cases): state effects roll back with the frame, one-shots
+// play on a tick's first run, voices follow every run, and the rest wait
+// for the tick to settle.
+import { fxClass } from './engine.js';
+
+let failed = 0, cases = 0;
+const check = (fx, want) => {
+  cases++;
+  const got = fxClass(fx);
+  if (got === want) return;
+  failed++;
+  console.log(`FAIL ${JSON.stringify(fx)}: ${got}, want ${want}`);
+};
+
+for (const [fx, want] of [
+  [{ physics: 'add', id: 1 }, 'state'],
+  [{ 'tick-rate': 30 }, 'state'],
+  [{ locale: 'fr' }, 'state'],
+  [{ locale: null }, 'state'],
+  [{ sound: 'hit' }, 'one-shot'],
+  [{ sound: 'hit', volume: 0.5 }, 'one-shot'],
+  [{ rumble: 0, strong: 1, ms: 100 }, 'one-shot'],
+  [{ log: 'hi' }, 'one-shot'],
+  [{ sound: 'engine', id: 'car' }, 'voice'],
+  [{ sound: 'wind', loop: true }, 'voice'],
+  [{ 'sound-stop': 'car' }, 'voice'],
+  [{ music: 'theme' }, 'voice'],
+  [{ volume: { music: 0.5 } }, 'voice'],
+  [{ save: 'slot1', data: {} }, 'commit'],
+  [{ _save: '_x', data: {} }, 'commit'],
+  [{ lobby: 'leave' }, 'commit'],
+  [{ copy: 'text' }, 'commit'],
+  [{ 'ask-close': true }, 'commit'],
+  [{ 'content-scale': 2 }, 'commit'],
+  [{ title: 't' }, 'commit'],
+  [{ fullscreen: true }, 'commit'],
+  [{ cursor: 'none' }, 'commit'],
+  [{ quit: true }, 'commit'],
+  [{ 'something-new': 1 }, 'commit'],
+  [{ fs: 'read', path: 'a' }, 'offline'],
+  [{ http: 'get', url: 'https://x' }, 'offline'],
+  [{ game: 'start', id: 'g' }, 'offline'],
+  [{ pick: [1, 2], id: 'p' }, 'offline'],
+]) check(fx, want);
+
+console.log(`${cases - failed}/${cases} rollback effect checks passed`);
+process.exit(failed ? 1 : 0);
