@@ -41,7 +41,7 @@ pub fn check_format(what: &str, v: &Value, newest: u64) -> Result<u64> {
 }
 
 /// `major.minor[.patch]`, each a whole number.
-fn parse(v: &str) -> Option<(u64, u64, u64)> {
+pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
     let v = v.trim();
     let mut it = v.strip_prefix('v').unwrap_or(v).split('.');
     let major = it.next()?.parse().ok()?;
