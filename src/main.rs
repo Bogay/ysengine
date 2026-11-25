@@ -374,6 +374,15 @@ impl Sync {
     fn rollback(&self) -> bool {
         matches!(self, Sync::Roll(_))
     }
+    /// The first tick whose inputs we still need from the relay's log after
+    /// a drop: rollback has run past ticks it lacks others' inputs for, so
+    /// it asks from its confirmed frontier, not `next` (as web/engine.js).
+    fn rejoin_from(&self) -> u64 {
+        match self {
+            Sync::Lock(l) => l.next,
+            Sync::Roll(r) => r.r.confirmed(),
+        }
+    }
 }
 
 /// The rollback window of a game whose `config()` says `netcode: rollback`
@@ -487,7 +496,7 @@ impl NetPlay {
         }
         self.reconnect = Some((since, now + Duration::from_secs(1)));
         self.client = net::Client::open(&self.url);
-        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.sync.next(), self.sync.rollback()));
+        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.sync.rejoin_from(), self.sync.rollback()));
     }
 
     /// Back in our seat over the new connection: send again the inputs the
@@ -2514,6 +2523,25 @@ const PROFILE_ROWS: usize = 30;
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    /// After a drop, rollback asks the relay's log from the first tick it
+    /// lacks someone's input for, not from the next tick it runs: the
+    /// ticks between ran on guesses and still need the real inputs.
+    #[test]
+    fn rollback_rejoins_from_its_confirmed_frontier() {
+        let n = json!({});
+        let mut r = net::Rollback::new(0, 2, 2, 8, &n);
+        for _ in 0..5 {
+            r.local(json!({}));
+            let t = r.next;
+            r.run(t);
+        }
+        assert_eq!((r.next, r.confirmed()), (5, 2));
+        assert_eq!(Sync::Roll(Box::new(rollplay::RollPlay::new(r))).rejoin_from(), 2);
+        let mut l = net::Lockstep::new(0, 2, 2, &n);
+        l.take();
+        assert_eq!(Sync::Lock(l).rejoin_from(), 1);
+    }
 
     #[test]
     fn content_scale_range() {
