@@ -811,9 +811,21 @@ pub struct Lag {
     pub seed: u64,
 }
 
+/// The most `Lag::ms` and `Lag::jitter` may each be: a held message stays in
+/// the relay's memory, so a typo like `--lag 100000` should not hold a
+/// minute and a half of a room's traffic.
+pub const MAX_LAG_MS: u64 = 10_000;
+
 impl Lag {
     pub fn is_off(&self) -> bool {
         self.ms == 0 && self.jitter == 0
+    }
+
+    /// This lag with `ms` and `jitter` each at most `MAX_LAG_MS` (the
+    /// Worker's; `serve` refuses a bigger one instead).
+    #[allow(dead_code)]
+    pub fn capped(self) -> Lag {
+        Lag { ms: self.ms.min(MAX_LAG_MS), jitter: self.jitter.min(MAX_LAG_MS), ..self }
     }
 
     /// The jitter for one stream of messages (a connection, or a room's
@@ -1310,5 +1322,8 @@ mod tests {
         let mut r = Lag { ms: 40, jitter: 0, seed: 1 }.rng(0);
         assert_eq!(r.delay(), 40);
         assert!(Lag::default().is_off() && !Lag { ms: 0, jitter: 1, seed: 0 }.is_off());
+        let big = Lag { ms: u64::MAX, jitter: u64::MAX, seed: 1 }.capped();
+        assert_eq!((big.ms, big.jitter), (MAX_LAG_MS, MAX_LAG_MS));
+        assert!((0..100).map({ let mut r = big.rng(0); move |_| r.delay() }).all(|d| d <= 2 * MAX_LAG_MS));
     }
 }

@@ -1311,6 +1311,9 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
     }
+    if lag.ms > relay::MAX_LAG_MS || lag.jitter > relay::MAX_LAG_MS {
+        bail!("--lag and --jitter are each at most {} ms (a test option)\n{SERVE_USAGE}", relay::MAX_LAG_MS);
+    }
     let accounts = match keys {
         Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience)?),
         None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
