@@ -11,8 +11,9 @@ games/mygame/
   src/10-world.ys
   plugins/
     trail/
+      plugin.yaml      # optional: the manifest (see below)
       05-trail.ys      # a library the game uses
-      README.md        # anything that is not .ys is left alone
+      README.md        # anything else is left alone
 ```
 
 To share a plugin between games, copy its folder into each game's
@@ -51,6 +52,69 @@ plugins()          # ["ruler" "trail"], sorted
 plugin?("trail")   # true
 ```
 
+## The manifest
+
+A plugin can say what it is in `plugins/<name>/plugin.yaml`. Every key is
+optional, and a plugin without the file works as before:
+
+```yaml
+# games/sparks/plugins/trail/plugin.yaml
+name: trail          # the folder's name; anything else is an error
+version: "1.0"       # the plugin's own version, as text
+engine: "0.1"        # the GAY Engine it needs, the same rule as config engine:
+kind: ys             # ys (the default): YAMLScript files, as described here
+requires: [math]     # other plugins it needs, by folder name
+description: A fading trail of points, such as the mouse's path.
+```
+
+The engine reads it everywhere plugins load (desktop, browser, `test`, `shot`,
+`bench`, `bundle`, hot reload, the editor's plugins), and stops the game with an
+error that names the file when:
+
+- `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
+  or newer, but this is 0.1.0`). One from an older release line warns.
+- a plugin in `requires` is not in the game's `plugins/` folder.
+- `kind` is not `ys`. `kind: component` is kept for WebAssembly component
+  plugins ([#101](https://github.com/Bogay/ysengine/issues/101)), which this
+  engine can't run yet; any other kind may need a newer engine.
+- `format:` is newer than the engine reads, as for scene files
+  ([stability rules](stability.md#file-formats)).
+
+Keys the engine doesn't know are kept, so a manifest written for a newer engine
+still loads. `plugin-info(name)` gives the manifest with `name`, `kind` and
+`requires` filled in, or nil for a plugin without one:
+
+```yaml
+plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" [] ...}
+```
+
+A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
+
+## Settings
+
+A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
+Plugin settings never share a name with an engine key that way:
+
+```yaml
+defn config()::
+  title: Sparks
+  plugins:
+    trail: {length: 16, color: '#ffd38a', size: 5}
+```
+
+The plugin reads its own with `plugin-config(name)`: the map, or `{}` when the
+game gave none. It calls `config()`, so read it once (in `init`, or when making
+the plugin's state) rather than on every update:
+
+```yaml
+defn trail-new():
+  cfg =: plugin-config("trail")
+  =>: hash-map("points" vector() "length" get(cfg "length" 12))
+```
+
+Settings for a plugin the game doesn't have give a warning (a misspelled name,
+most often); they never stop the game.
+
 ## Editor tools
 
 The [editor](editor.md) is a GAY Engine game too, so its plugins are the
@@ -61,7 +125,8 @@ A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
 tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
-is the example: drag in the view to measure a distance in game units.
+is the example (with a manifest): drag in the view to measure a distance in
+game units.
 
 ```yaml
 !ys-0
@@ -82,10 +147,15 @@ run with `gay-engine test editor ruler`.
 A plugin's own assets don't load yet: images and sounds still go in the
 game's `assets/` folder.
 
+`games/sparks/plugins/trail/` is the example game plugin: a library with a
+manifest and settings, which the game uses for the mouse's trail.
+
 ## Native plugins
 
 Plugins can't add native code yet (tracked in
-[#101](https://github.com/Bogay/ysengine/issues/101)): a new effect, input field, asset type or
+[#101](https://github.com/Bogay/ysengine/issues/101); if they become
+WebAssembly components, their manifest says `kind: component`, with the
+interface version and the capabilities it asks for as more keys): a new effect, input field, asset type or
 Rust library still goes into the engine itself, once in Rust
 (`src/main.rs`, `src/game.rs`) and once in JavaScript (`web/engine.js`), the
 way physics does with one Rust crate built natively and to wasm.

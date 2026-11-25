@@ -95,6 +95,9 @@ input_kinds! {
     Sound = "sound",
     /// An LDtk project through the editor's ldtk-import plugin.
     Ldtk = "ldtk",
+    /// `plugins/<name>/plugin.yaml`: a plugin's manifest
+    /// (src/plugin_manifest.rs).
+    PluginManifest = "plugin-manifest",
 
     // ---- What the player and the world hand a running game
     /// Save slots, `saves/<slot>.json` and the player's data folder.
@@ -212,6 +215,7 @@ impl Fuzzable for Yaml {
         InputKind::Vfx,
         InputKind::InputMap,
         InputKind::Lang,
+        InputKind::PluginManifest,
         InputKind::Fs,
     ];
     type Input<'a> = &'a str;

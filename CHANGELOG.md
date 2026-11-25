@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Plugin manifests:** a plugin can have a `plugins/<name>/plugin.yaml` with its `name`,
+  `version`, `engine` (refused on an older engine, as config `engine:` is), `kind`,
+  `requires` (other plugins; a missing one stops the game by name) and `description`.
+  `plugin-info(name)` returns it. Only `kind: ys` runs; `kind: component` is kept for
+  WebAssembly component plugins (#101) and is refused with a clear message for now.
+  Config `plugins: {<name>: {...}}` holds each plugin's settings, read with
+  `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
+  has a `trail` plugin that shows both, and the editor's ruler a manifest. See
+  docs/plugins.md.
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,

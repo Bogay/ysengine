@@ -63,6 +63,7 @@ version, so a file can stay readable across many engine releases.
 | Files | Format now | Where the number is |
 |---|---|---|
 | `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`, `tilesets/*.yaml`, `particles/*.yaml`, `vfx/*.yaml` | 1 | an optional top-level `format:` key |
+| plugin manifests (`plugins/<name>/plugin.yaml`, see [plugins](plugins.md#the-manifest)) | 1 | an optional top-level `format:` key |
 | recordings (`run --record`, read by `replay` and `shot`) | 1 | `"format"` in the header line |
 | save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
 | `data/*.json` | the game's own | the engine doesn't look inside |

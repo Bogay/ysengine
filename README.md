@@ -298,8 +298,11 @@ from a `sources.json` list that `web/serve.py`, `web/build-artifact.sh` and
 
 Folders in a game's `plugins/` are plugins: their `*.ys` files load with
 `src/*.ys`, by file name, so a library plugin numbered `05-` is there for
-`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game has. The
-editor's own plugins (`editor/plugins/`) can add tools to it. See
+`src/10-world.ys`. `plugins()` and `plugin?(name)` say which a game has. An
+optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
+and other plugins it needs (`plugin-info(name)` reads it), and config's
+`plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
+own plugins (`editor/plugins/`) can add tools to it. See
 [docs/plugins.md](docs/plugins.md).
 
 ### `config()` (optional)
@@ -325,6 +328,7 @@ defn config()::
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
 ```
 
 `engine` makes a game fail with a clear error on an engine older than it needs

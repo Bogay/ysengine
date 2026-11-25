@@ -41,17 +41,17 @@ const parseVersion = (v) => {
 /** Config `engine:` against this engine, as src/version.rs check_engine:
  *  null when it fits, {warning} for an older release line, {error} for a
  *  newer engine or a bad value. */
-export function checkEngine(need, have = ENGINE_VERSION) {
+export function checkEngine(need, have = ENGINE_VERSION, who = 'this game', key = 'config engine') {
   if (need == null) return null;
   const short = have.split('.').slice(0, 2).join('.');
-  if (typeof need !== 'string') return { error: `config engine: want a version string like "${short}", got ${JSON.stringify(need)}` };
+  if (typeof need !== 'string') return { error: `${key}: want a version string like "${short}", got ${JSON.stringify(need)}` };
   const n = parseVersion(need), h = parseVersion(have);
-  if (!n) return { error: `config engine: want a version like "${short}", got ${JSON.stringify(need)}` };
+  if (!n) return { error: `${key}: want a version like "${short}", got ${JSON.stringify(need)}` };
   const cmp = n[0] - h[0] || n[1] - h[1] || n[2] - h[2];
-  if (cmp > 0) return { error: `this game needs GAY Engine ${need} or newer, but this is ${have}: update the engine to play it` };
+  if (cmp > 0) return { error: `${who} needs GAY Engine ${need} or newer, but this is ${have}: update the engine to play it` };
   const line = (v) => v[0] === 0 ? `0.${v[1]}` : `${v[0]}`;
   if (line(n) !== line(h)) {
-    return { warning: `this game was made for GAY Engine ${need}; this is ${have}, which may have changed what it uses (see CHANGELOG.md)` };
+    return { warning: `${who} was made for GAY Engine ${need}; this is ${have}, which may have changed what it uses (see CHANGELOG.md)` };
   }
   return null;
 }
@@ -560,6 +560,7 @@ export class Game {
    */
   async loadSources() {
     this.sources = [];
+    this.pluginManifests = [];
     try {
       // no-cache: a hot reload (web/host.js) must see the files as saved.
       const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
@@ -568,13 +569,17 @@ export class Game {
         return;
       }
       const names = await r.json();
-      this.sources = await Promise.all(names.map(async (name) => {
+      const files = await Promise.all(names.map(async (name) => {
         const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
       }));
+      // The plugins' manifests come last; they are read apart from the code.
+      this.sources = files.filter((f) => !isManifest(f.name));
+      this.pluginManifests = files.filter((f) => isManifest(f.name));
     } catch (e) {
       this.sources = [];
+      this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
     }
   }
@@ -724,6 +729,8 @@ export class Game {
   // and the game must start over.
   async tryIncrementalReload(files) {
     if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return { reload: true };
+    // A changed plugin manifest changes what the whole game sees.
+    if (JSON.stringify(this.pluginManifests ?? []) !== this.loadedManifests) return { reload: true };
     if (files.length !== this.loadedFiles.size) return { reload: true };
     for (const f of files) {
       if (!this.loadedFiles.has(f.name)) return { reload: true };
@@ -829,7 +836,19 @@ export class Game {
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
     this.langSet = false;   // the prelude's engine-lang starts empty again
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
-    const pre = pluginsLine(files);
+    let plugins;
+    try {
+      plugins = pluginSetup(files, this.pluginManifests ?? []);
+    } catch (e) {
+      this.error = e.message;
+      this.loadFailed = true;   // as a bad scene file: the game doesn't start
+      this.render();
+      return false;
+    }
+    for (const w of plugins.warnings) this.log(`warning: ${w}`);
+    this.plugins = plugins.names;
+    this.loadedManifests = JSON.stringify(this.pluginManifests ?? []);
+    const pre = plugins.line;
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
     const { body, map } = joinSources(first, files);
     const src = `!ys-0\n${pre}${body}${this.driver}\n=>: nil\n`;
@@ -882,6 +901,7 @@ export class Game {
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else if (need?.error) this.error = `config(): ${need.error}`;
     if (need?.warning) this.log(`warning: ${need.warning}`);
+    if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
@@ -1442,7 +1462,7 @@ export class Game {
   /** The game's files as the page has them, for an in-memory folder. */
   memoryFiles() {
     const files = {};
-    for (const { name, text } of this.sources ?? []) files[name] = text;
+    for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
     for (const kind of SCENE_KINDS) {
@@ -3404,11 +3424,92 @@ function cmap(v, at) {
   return out;
 }
 
-// The line after the prelude that names the game's plugins, the folders
-// its plugins/<name>/*.ys files are in (src/game.rs plugins_line).
-export function pluginsLine(files) {
-  const names = [...new Set(files.map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))].sort();
-  return `engine-plugins =:: ${JSON.stringify(names)}\n`;
+const MANIFEST = 'plugin.yaml';
+const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
+const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+/** A plugin's manifest, plugins/<name>/plugin.yaml, checked as
+ *  src/plugin_manifest.rs `check` does: {manifest, warnings}, or throws. */
+export function checkPluginManifest(name, v, have = ENGINE_VERSION) {
+  const file = `plugins/${name}/${MANIFEST}`;
+  if (v != null && !isMap(v)) throw new Error(`${file}: a plugin manifest must be a map (name, version, engine, kind, requires, description)`);
+  const m = { ...(v ?? {}) };
+  const warnings = [];
+  checkFormat(file, m);
+  if (m.name != null && m.name !== name) {
+    throw new Error(`${file}: name is ${JSON.stringify(m.name)}, but the plugin's folder is plugins/${name}: the two must match`);
+  }
+  m.name = name;
+  for (const key of ['version', 'description']) {
+    if (m[key] != null && typeof m[key] !== 'string') {
+      throw new Error(`${file}: ${key} should be text (in quotes, like "1.0"), got ${JSON.stringify(m[key])}`);
+    }
+  }
+  const need = checkEngine(m.engine, have, `plugin ${name}`, `${file} engine`);
+  if (need?.error) throw new Error(`${file}: ${need.error}`);
+  if (need?.warning) warnings.push(need.warning);
+  const kind = m.kind ?? 'ys';
+  if (typeof kind !== 'string') throw new Error(`${file}: kind should be text, like kind: ys, got ${JSON.stringify(kind)}`);
+  if (kind === 'component') {
+    throw new Error(`${file}: plugin ${name} is a WebAssembly component (kind: component), which GAY Engine ${have} can't run yet: ` +
+      'only kind: ys plugins run (see https://github.com/Bogay/ysengine/issues/101)');
+  }
+  if (kind !== 'ys') {
+    throw new Error(`${file}: plugin ${name} is kind ${JSON.stringify(kind)}, which GAY Engine ${have} doesn't know (it runs kind: ys): a newer engine may run it`);
+  }
+  m.kind = kind;
+  const req = m.requires ?? [];
+  if (!Array.isArray(req)) throw new Error(`${file}: requires should be a list of plugin names, like [trail], got ${JSON.stringify(req)}`);
+  for (const r of req) {
+    if (typeof r !== 'string' || r === '' || /[/\\]/.test(r)) {
+      throw new Error(`${file}: requires should list plugin names, like [trail], got ${JSON.stringify(r)}`);
+    }
+  }
+  m.requires = req;
+  return { manifest: m, warnings };
+}
+
+/** The game's plugins from its source files and manifests ({name, text}),
+ *  checked as src/game.rs plugin_setup does: {line, names, warnings}, or
+ *  throws on a bad manifest. */
+export function pluginSetup(files, manifests = []) {
+  const all = [...files.map((f) => f.name), ...manifests.map((f) => f.name)];
+  const names = [...new Set(all.map((n) => /^plugins\/([^/]+)\//.exec(n)?.[1]).filter(Boolean))].sort();
+  const info = {};
+  const warnings = [];
+  for (const { name: path, text } of manifests) {
+    const name = path.split('/')[1];
+    let v;
+    try {
+      v = loadYaml(text) ?? null;
+    } catch (e) {
+      throw new Error(`${path}: ${e.message}`);
+    }
+    const { manifest, warnings: w } = checkPluginManifest(name, v);
+    warnings.push(...w);
+    for (const r of manifest.requires) {
+      if (!names.includes(r)) {
+        throw new Error(`${path}: plugin ${name} needs the plugin ${r}, which this game doesn't have: add its folder as plugins/${r}`);
+      }
+    }
+    info[name] = manifest;
+  }
+  return { line: pluginsLine(names, info), names, warnings };
+}
+
+// The lines after the prelude that name the game's plugins and hold their
+// manifests (src/plugin_manifest.rs line).
+export function pluginsLine(names, info = {}) {
+  return `engine-plugins =:: ${JSON.stringify(names)}\nengine-plugin-info =:: ${JSON.stringify(info)}\n`;
+}
+
+/** The warnings for config plugins: (src/plugin_manifest.rs config_warnings). */
+export function pluginConfigWarnings(config, names) {
+  const p = config?.plugins;
+  if (p == null) return [];
+  if (!isMap(p)) return [`config plugins: should be a map of plugin names to their settings, got ${JSON.stringify(p)}`];
+  return Object.keys(p).filter((k) => !names.includes(k))
+    .map((k) => `config plugins: ${JSON.stringify(k)} has settings, but this game has no plugin ${k} (no plugins/${k} folder)`);
 }
 
 // The game's files joined without their `!ys` headers, the first body line

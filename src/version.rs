@@ -70,22 +70,33 @@ pub fn check_engine(need: Option<&Value>) -> Result<Option<String>> {
     check_engine_against(need, VERSION)
 }
 
+/// The same check for something other than the game: `who` is what the
+/// messages call it ("plugin trail"), `key` names the setting in errors
+/// ("plugins/trail/plugin.yaml engine").
+pub fn check_engine_for(need: Option<&Value>, who: &str, key: &str) -> Result<Option<String>> {
+    check_engine_named(need, VERSION, who, key)
+}
+
 fn check_engine_against(need: Option<&Value>, have: &str) -> Result<Option<String>> {
+    check_engine_named(need, have, "this game", "config engine")
+}
+
+fn check_engine_named(need: Option<&Value>, have: &str, who: &str, key: &str) -> Result<Option<String>> {
     let need = match need {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::String(s)) => s.as_str(),
-        Some(other) => bail!("config engine: want a version string like \"{}\", got {other}", short(have)),
+        Some(other) => bail!("{key}: want a version string like \"{}\", got {other}", short(have)),
     };
     let Some(n) = parse(need) else {
-        bail!("config engine: want a version like \"{}\", got {need:?}", short(have));
+        bail!("{key}: want a version like \"{}\", got {need:?}", short(have));
     };
     let h = parse(have).expect("the crate version parses");
     if n > h {
-        bail!("this game needs GAY Engine {need} or newer, but this is {have}: update the engine to play it");
+        bail!("{who} needs GAY Engine {need} or newer, but this is {have}: update the engine to play it");
     }
     if line(n) != line(h) {
         return Ok(Some(format!(
-            "this game was made for GAY Engine {need}; this is {have}, which may have changed what it uses (see CHANGELOG.md)"
+            "{who} was made for GAY Engine {need}; this is {have}, which may have changed what it uses (see CHANGELOG.md)"
         )));
     }
     Ok(None)

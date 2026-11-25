@@ -61,6 +61,24 @@ defn plugins(): engine-plugins
 # Does the game have the plugin called name?   plugin?("trail")
 defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))
 
+# Each plugin's manifest (plugins/<name>/plugin.yaml), by name; the engine
+# sets it with engine-plugins.
+engine-plugin-info =: hash-map()
+
+# A plugin's manifest, with name, kind and requires filled in, or nil when
+# it has none:   plugin-info("trail") => {"name" "trail" "version" "1.0" ...}
+defn plugin-info(name): get(engine-plugin-info name)
+
+# A plugin's settings: config()'s plugins: entry for it, {} when there is
+# none. config:: {plugins: {trail: {length: 12}}} gives
+# plugin-config("trail") => {"length" 12}. It calls config(), so read it in
+# init (or once into a def) rather than on every update.
+defn plugin-config(name):
+  config-var =: resolve(symbol("config"))
+  cfg =: if(config-var config-var() {})
+  all =: get(cfg "plugins")
+  get: if(map?(all) all {}) name {}
+
 
 # ---- no quitting from game code
 # System/exit (and YS's exit, which calls it) would end the whole engine:

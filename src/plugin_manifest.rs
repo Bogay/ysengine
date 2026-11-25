@@ -1,0 +1,241 @@
+//! Plugin manifests: the optional `plugins/<name>/plugin.yaml` beside a
+//! plugin's files (docs/plugins.md).
+//!
+//! A manifest says what the plugin is: its `name` (the folder's), a
+//! `version`, the GAY Engine it needs (`engine`, the rule config `engine:`
+//! follows), its `kind`, the other plugins it `requires` and a
+//! `description`. Only `kind: ys` (plain YAMLScript, the default) runs
+//! today; `kind: component` is kept for WebAssembly component plugins
+//! (#101) and is refused by name, as is a kind this engine doesn't know.
+//! Other keys are kept and handed to the game as they are, so a newer
+//! manifest still loads here (docs/stability.md rule 4); a component's
+//! `interface` and `capabilities` will be such keys.
+//!
+//! [`check`] reads one manifest, [`check_all`] a game's and checks that
+//! the plugins each one requires are there, and [`line`] is what the game
+//! sees: `plugins()` and `plugin-info(name)` (src/prelude/00-core.ys).
+//! web/engine.js `checkPlugins` does the same in the browser.
+//!
+//! This file depends on src/load.rs and src/version.rs only, so
+//! crates/fuzz-cases includes it with `#[path]`.
+
+use crate::load::{load, Yaml};
+use serde_json::{json, Map, Value};
+
+/// The manifest's file name in a plugin's folder.
+pub const FILE: &str = "plugin.yaml";
+
+/// The kinds of plugin this engine runs.
+pub const KINDS: &[&str] = &["ys"];
+
+/// The manifest file as the errors name it.
+fn shown(name: &str) -> String {
+    format!("plugins/{name}/{FILE}")
+}
+
+/// Parse a manifest's text (an empty file is an empty manifest).
+pub fn parse(name: &str, text: &str) -> Result<Value, String> {
+    load::<Yaml>(text).map(|y| y.0).map_err(|e| format!("{}: {e}", shown(name)))
+}
+
+/// Check the manifest of the plugin in `plugins/<name>/`. Gives the manifest
+/// as the game sees it, with `name`, `kind` and `requires` filled in, and the
+/// warnings to show; an error stops the game, the way a bad scene file does.
+pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
+    let file = shown(name);
+    let mut m = match v {
+        Value::Null => Map::new(),
+        Value::Object(m) => m.clone(),
+        _ => return Err(format!("{file}: a plugin manifest must be a map (name, version, engine, kind, requires, description)")),
+    };
+    let mut warnings = Vec::new();
+    crate::version::check_format(&file, v, crate::version::FILE_FORMAT).map_err(|e| e.to_string())?;
+    match m.get("name") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) if s == name => {}
+        Some(other) => {
+            return Err(format!("{file}: name is {other}, but the plugin's folder is plugins/{name}: the two must match"));
+        }
+    }
+    m.insert("name".into(), json!(name));
+    for key in ["version", "description"] {
+        match m.get(key) {
+            None | Some(Value::Null) | Some(Value::String(_)) => {}
+            Some(other) => return Err(format!("{file}: {key} should be text (in quotes, like \"1.0\"), got {other}")),
+        }
+    }
+    let who = format!("plugin {name}");
+    match crate::version::check_engine_for(m.get("engine"), &who, &format!("{file} engine")) {
+        Ok(None) => {}
+        Ok(Some(w)) => warnings.push(w),
+        Err(e) => return Err(format!("{file}: {e}")),
+    }
+    let kind = match m.get("kind") {
+        None | Some(Value::Null) => "ys".to_string(),
+        Some(Value::String(k)) => k.clone(),
+        Some(other) => return Err(format!("{file}: kind should be text, like kind: ys, got {other}")),
+    };
+    if kind == "component" {
+        return Err(format!(
+            "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
+             only kind: ys plugins run (see https://github.com/Bogay/ysengine/issues/101)",
+            crate::version::VERSION
+        ));
+    }
+    if !KINDS.contains(&kind.as_str()) {
+        return Err(format!(
+            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys): \
+             a newer engine may run it",
+            crate::version::VERSION
+        ));
+    }
+    m.insert("kind".into(), json!(kind));
+    let requires = match m.get("requires") {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(a)) => {
+            let mut out = Vec::new();
+            for r in a {
+                match r.as_str() {
+                    Some(s) if !s.is_empty() && !s.contains(['/', '\\']) => out.push(json!(s)),
+                    _ => return Err(format!("{file}: requires should list plugin names, like [trail], got {r}")),
+                }
+            }
+            out
+        }
+        Some(other) => return Err(format!("{file}: requires should be a list of plugin names, like [trail], got {other}")),
+    };
+    m.insert("requires".into(), Value::Array(requires));
+    Ok((Value::Object(m), warnings))
+}
+
+/// Check a game's manifests, each `(folder, parsed manifest)`, against the
+/// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
+/// for [`line`] and the warnings; the first problem is the error.
+pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(Value, Vec<String>), String> {
+    let mut info = Map::new();
+    let mut warnings = Vec::new();
+    for (name, v) in manifests {
+        let (m, w) = check(name, v)?;
+        warnings.extend(w);
+        for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if !plugins.iter().any(|p| p == r) {
+                return Err(format!(
+                    "{}: plugin {name} needs the plugin {r}, which this game doesn't have: add its folder as plugins/{r}",
+                    shown(name)
+                ));
+            }
+        }
+        info.insert(name.clone(), m);
+    }
+    Ok((Value::Object(info), warnings))
+}
+
+/// The plugin folders among a game's files (paths relative to the game
+/// folder: `plugins/<name>/<file>`), sorted, each once.
+pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = files
+        .into_iter()
+        .filter_map(|n| {
+            let mut parts = n.split('/');
+            (parts.next() == Some("plugins")).then(|| parts.next()).flatten().map(str::to_string)
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The lines right after the prelude that tell `plugins()` which plugins
+/// the game has and `plugin-info` their manifests (web/engine.js
+/// `pluginsLine` writes the same).
+pub fn line(names: &[String], info: &Value) -> String {
+    let info = if info.is_object() { info.clone() } else { json!({}) };
+    format!(
+        "engine-plugins =:: {}\nengine-plugin-info =:: {}\n",
+        serde_json::to_string(names).unwrap_or_else(|_| "[]".into()),
+        serde_json::to_string(&info).unwrap_or_else(|_| "{}".into())
+    )
+}
+
+/// The warnings for config `plugins:`: settings for a plugin the game
+/// doesn't have, or a `plugins:` that isn't a map of them.
+pub fn config_warnings(config: &Value, plugins: &[String]) -> Vec<String> {
+    match config.get("plugins") {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Object(m)) => m
+            .keys()
+            .filter(|k| !plugins.contains(k))
+            .map(|k| format!("config plugins: {k:?} has settings, but this game has no plugin {k} (no plugins/{k} folder)"))
+            .collect(),
+        Some(other) => vec![format!("config plugins: should be a map of plugin names to their settings, got {other}")],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn yaml(s: &str) -> Value {
+        parse("t", s).unwrap()
+    }
+
+    #[test]
+    fn a_manifest_gets_its_defaults() {
+        let (m, w) = check("trail", &Value::Null).unwrap();
+        assert_eq!(m, json!({"name": "trail", "kind": "ys", "requires": []}));
+        assert!(w.is_empty());
+        let (m, _) = check("trail", &yaml("name: trail\nversion: \"1.2\"\ndescription: Fading trails\nrequires: [math]\nextra: {a: 1}\n")).unwrap();
+        assert_eq!(m["version"], "1.2");
+        assert_eq!(m["requires"], json!(["math"]));
+        // A key this engine doesn't know is kept (stability rule 4).
+        assert_eq!(m["extra"], json!({"a": 1}));
+    }
+
+    #[test]
+    fn bad_manifests_say_what_is_wrong() {
+        let e = |s: &str| check("trail", &yaml(s)).unwrap_err();
+        assert!(e("[1, 2]").contains("must be a map"), "{}", e("[1, 2]"));
+        assert!(e("name: other").contains("plugins/trail"));
+        assert!(e("version: 1.2").contains("in quotes"));
+        assert!(e("requires: trail").contains("list of plugin names"));
+        assert!(e("requires: [\"a/b\"]").contains("plugin names"));
+        assert!(e("format: 99").contains("format 99"));
+        assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
+        assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml engine"));
+        let c = e("kind: component");
+        assert!(c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"), "{c}");
+        let u = e("kind: native");
+        assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
+        assert!(e("kind: 3").contains("kind should be text"));
+    }
+
+    #[test]
+    fn required_plugins_must_be_there() {
+        let have = ["math".to_string(), "trail".to_string()];
+        let ms = [("trail".to_string(), yaml("requires: [math]"))];
+        let (info, _) = check_all(&ms, &have).unwrap();
+        assert_eq!(info["trail"]["requires"], json!(["math"]));
+        let ms = [("trail".to_string(), yaml("requires: [math, noise]"))];
+        let e = check_all(&ms, &have).unwrap_err();
+        assert!(e.contains("needs the plugin noise") && e.contains("plugins/noise"), "{e}");
+    }
+
+    #[test]
+    fn the_line_names_plugins_and_manifests() {
+        let names = names(["src/a.ys", "plugins/b/x.ys", "plugins/a/plugin.yaml", "plugins/b/y.ys"]);
+        assert_eq!(names, ["a", "b"]);
+        let l = line(&names, &json!({"a": {"name": "a"}}));
+        assert_eq!(l, "engine-plugins =:: [\"a\",\"b\"]\nengine-plugin-info =:: {\"a\":{\"name\":\"a\"}}\n");
+    }
+
+    #[test]
+    fn config_settings_for_a_missing_plugin_warn() {
+        let have = ["trail".to_string()];
+        assert!(config_warnings(&json!({"width": 3}), &have).is_empty());
+        assert!(config_warnings(&json!({"plugins": {"trail": {"len": 3}}}), &have).is_empty());
+        let w = config_warnings(&json!({"plugins": {"trail": {}, "trial": {}}}), &have);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("no plugin trial"), "{w:?}");
+        assert_eq!(config_warnings(&json!({"plugins": [1]}), &have).len(), 1);
+    }
+}
