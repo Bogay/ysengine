@@ -1,0 +1,1131 @@
+//! The client side of the multiplayer protocol, with no networking: the
+//! messages a client builds and reads, `Lockstep` and `Rollback` (which
+//! inputs are here and which tick may run), the desync check, rejoin
+//! secrets, the lobby's room names and the WebTransport datagrams' packing.
+//! It is pure bookkeeping, so it is tested without a network, and the
+//! browser compiles this same file into its wasm module (web/engine, used
+//! by web/net.js), so a desktop and a browser player follow one
+//! implementation. The sockets are src/net.rs's on the desktop (which
+//! re-exports all of this as `net::...`) and the browser's own in web/net.js.
+//!
+//! The messages are listed at the top of src/net.rs; the wire format is
+//! src/wire.rs.
+
+use crate::wire::{canon, encode, room_of_path, VERSION};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// Turn-based games (tick-rate 0) exchange input at this rate, and update
+/// only on the network ticks where some player pressed something.
+pub const TURN_RATE: u32 = 20;
+
+//------------------------------------------------------------------ messages
+
+/// The room named by a relay URL's path: `ws://host:7878/pong-1` is `pong-1`
+/// (`lobby` when there is no path).
+pub fn room_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    room_of_path(rest.split_once('/').map_or("", |(_, p)| p))
+}
+
+/// The `token` query parameter of a relay URL (`ws://host/room?token=X`),
+/// sent in `hello` for relays started with `--token`.
+pub fn token_of(url: &str) -> Option<String> {
+    let query = url.split_once('?')?.1.split('#').next()?;
+    query.split('&').find_map(|kv| kv.strip_prefix("token=")).map(str::to_string)
+}
+
+/// The `login` query parameter of a relay URL (`ws://host/room?login=JWT`):
+/// the login token for relays with accounts. Without one, the desktop
+/// takes `GAY_LOGIN` (`net::env_login`) and the browser its page's `?login=`.
+pub fn login_param(url: &str) -> Option<String> {
+    let query = url.split_once('?').and_then(|(_, q)| q.split('#').next())?;
+    query.split('&').find_map(|kv| kv.strip_prefix("login=")).filter(|t| !t.is_empty()).map(str::to_string)
+}
+
+/// What init sees as env.net: `{"me" n "players" n}`, plus `accounts`
+/// (`[{"id" "name"} ...]` by player number) when the relay has accounts.
+/// Every machine gets the same `accounts` from `start`.
+pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
+    let mut env = json!({"me": me, "players": players});
+    if let Some(a) = start.get("accounts").filter(|a| a.is_array()) {
+        env["accounts"] = a.clone();
+    }
+    env
+}
+
+/// One player's input as it travels: the input map without `dt` and `tick`,
+/// which the merged input carries once for everybody.
+pub fn player_input(mut input: Value) -> Value {
+    if let Value::Object(m) = &mut input {
+        m.remove("dt");
+        m.remove("tick");
+    }
+    canon(input)
+}
+
+/// What a turn-based game updates on, in one player's input map (the same
+/// rule as `Input::has_edge`).
+pub fn has_edge(p: &Value) -> bool {
+    let nonempty = |k: &str| p.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
+    nonempty("pressed")
+        || nonempty("repeated")
+        || p.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+        || p.get("pads").and_then(Value::as_array).is_some_and(|ps| {
+            ps.iter().any(|pad| pad.get("pressed").and_then(Value::as_object).is_some_and(|m| !m.is_empty()))
+        })
+        || touch_edge(p)
+}
+
+// A touch went down or came up (src/host_input.rs, which the browser shares).
+pub use crate::host_input::touch_edge;
+
+//------------------------------------------------------------------- desync
+
+/// How often (in network ticks) the players compare state hashes: once a
+/// second at 60 ticks/s.
+pub const HASH_EVERY: u64 = 60;
+/// How many hashes (and hashed states) to keep while the others' arrive.
+pub const HASHES_KEPT: u64 = 10;
+/// A `state` message bigger than this is not sent (the Cloudflare relay
+/// takes messages up to 1 MiB).
+pub const MAX_STATE_BYTES: usize = 512 * 1024;
+
+/// Two machines that disagree: their states after `tick` hash differently.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Desync {
+    pub tick: u64,
+    pub player: usize,
+    pub mine: i64,
+    pub theirs: i64,
+}
+
+impl std::fmt::Display for Desync {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "out of sync with player {} since tick {} or earlier", self.player + 1, self.tick)
+    }
+}
+
+/// The desync check: our state hashes and the others', compared as they
+/// meet. Pure bookkeeping, so it is tested without a network.
+#[derive(Default)]
+pub struct DesyncCheck {
+    mine: BTreeMap<u64, i64>,
+    theirs: BTreeMap<u64, Vec<(usize, i64)>>,
+    /// The first mismatch; later ones are not reported again.
+    pub found: Option<Desync>,
+    /// The last tick whose hash matched another player's.
+    pub matched: Option<u64>,
+}
+
+impl DesyncCheck {
+    /// Whether to hash after running up to network tick `next` (exclusive).
+    #[allow(dead_code)]
+    pub fn due(next: u64) -> bool {
+        Self::due_every(next, HASH_EVERY)
+    }
+
+    /// Whether to hash at `next` when hashing every `every` ticks.
+    pub fn due_every(next: u64, every: u64) -> bool {
+        every > 0 && next > 0 && next.is_multiple_of(every)
+    }
+
+    /// The hashed tick to forget when `tick` is hashed.
+    pub fn forget(tick: u64) -> Option<u64> {
+        tick.checked_sub(HASH_EVERY * HASHES_KEPT)
+    }
+
+    /// Our hash for `tick`. Returns the mismatch if this finds the first one.
+    pub fn mine(&mut self, tick: u64, hash: i64) -> Option<Desync> {
+        self.mine.insert(tick, hash);
+        if let Some(old) = Self::forget(tick) {
+            self.mine = self.mine.split_off(&(old + 1));
+            self.theirs = self.theirs.split_off(&(old + 1));
+        }
+        let theirs = self.theirs.get(&tick).cloned().unwrap_or_default();
+        theirs.into_iter().find_map(|(p, h)| self.compare(tick, p, h))
+    }
+
+    /// Another player's hash for `tick`.
+    pub fn theirs(&mut self, player: usize, tick: u64, hash: i64) -> Option<Desync> {
+        if self.mine.contains_key(&tick) {
+            return self.compare(tick, player, hash);
+        }
+        // Not hashed here yet (they are ahead), or long gone (too old).
+        if self.mine.keys().next().is_none_or(|&first| tick > first) {
+            self.theirs.entry(tick).or_default().push((player, hash));
+        }
+        None
+    }
+
+    fn compare(&mut self, tick: u64, player: usize, theirs: i64) -> Option<Desync> {
+        let mine = *self.mine.get(&tick)?;
+        if mine == theirs {
+            self.matched = self.matched.max(Some(tick));
+        }
+        if mine == theirs || self.found.is_some() {
+            return None;
+        }
+        self.found = Some(Desync { tick, player, mine, theirs });
+        self.found.clone()
+    }
+}
+
+/// On ysc the state is hashed after every network tick, but the hashes go
+/// out this many at a time, in one `hash` message: a message per tick would
+/// double what the relay carries (the inputs are one per tick already). A
+/// desync is still pinned to its tick, and found at most this many ticks
+/// later (a sixth of a second at 60 ticks/s).
+pub const HASH_BATCH: usize = 10;
+
+/// Our hashes waiting to go out together. The message is a plain `hash` for
+/// the newest tick, so clients from before batches still compare that one;
+/// `earlier` holds the ones before it, oldest first, `every` ticks apart:
+///
+/// ```yaml
+/// type: hash
+/// tick: 120
+/// hash: 2113240371
+/// every: 1
+/// earlier: [-81630917, 1180934411, ...]   # ticks 111 to 119
+/// ```
+#[derive(Default)]
+pub struct HashBatch {
+    pending: Vec<(u64, i64)>,
+    every: u64,
+}
+
+impl HashBatch {
+    /// Our hash for `tick`, hashed every `every` ticks and sent `batch` at a
+    /// time. Returns the messages to send now: the batch once it is full,
+    /// and the one before when `tick` does not follow on from it.
+    pub fn push(&mut self, tick: u64, hash: i64, every: u64, batch: usize) -> Vec<Value> {
+        let mut out = vec![];
+        let follows = self.pending.last().is_none_or(|&(t, _)| t + every == tick && every == self.every);
+        if !follows {
+            out.extend(self.flush());
+        }
+        self.every = every;
+        self.pending.push((tick, hash));
+        if self.pending.len() >= batch.max(1) {
+            out.extend(self.flush());
+        }
+        out
+    }
+
+    /// The message for the hashes still waiting, if any.
+    pub fn flush(&mut self) -> Option<Value> {
+        let (&(tick, hash), earlier) = self.pending.split_last()?;
+        let mut msg = json!({"type": "hash", "tick": tick, "hash": hash});
+        if !earlier.is_empty() {
+            msg["every"] = json!(self.every);
+            msg["earlier"] = json!(earlier.iter().map(|&(_, h)| h).collect::<Vec<_>>());
+        }
+        self.pending.clear();
+        Some(msg)
+    }
+}
+
+/// The (tick, hash) pairs in a `hash` message, oldest first: the newest one
+/// and, from a batch, the `earlier` ones.
+pub fn hashes_in(m: &Value) -> Vec<(u64, i64)> {
+    let (Some(tick), Some(hash)) = (m.get("tick").and_then(Value::as_u64), m.get("hash").and_then(Value::as_i64)) else {
+        return vec![];
+    };
+    let earlier: Vec<i64> = m.get("earlier").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect());
+    let every = m.get("every").and_then(Value::as_u64).unwrap_or(0);
+    if every == 0 || earlier.len() as u64 * every > tick {
+        return vec![(tick, hash)];
+    }
+    let n = earlier.len() as u64;
+    earlier.into_iter().enumerate().map(|(i, h)| (tick - (n - i as u64) * every, h)).chain([(tick, hash)]).collect()
+}
+
+/// Where two states differ, as paths like `ball.x: 1.5 vs 1.5000000000000002`,
+/// at most `max` of them, to say what drifted.
+pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
+    fn walk(a: &Value, b: &Value, path: &str, out: &mut Vec<String>, max: usize) {
+        if out.len() >= max {
+            return;
+        }
+        let at = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+                for k in keys {
+                    match (x.get(k), y.get(k)) {
+                        (Some(p), Some(q)) => walk(p, q, &at(k), out, max),
+                        (p, q) => out.push(format!("{}: {} vs {}", at(k), show(p), show(q))),
+                    }
+                    if out.len() >= max {
+                        return;
+                    }
+                }
+            }
+            (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+                for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                    walk(p, q, &at(&i.to_string()), out, max);
+                }
+            }
+            _ if a == b => {}
+            // A browser cannot tell 2 from 2.0 in JSON, so neither can this.
+            (Value::Number(x), Value::Number(y)) if x.as_f64() == y.as_f64() => {}
+            _ => out.push(format!("{}: {} vs {}", if path.is_empty() { "(the state)" } else { path }, short(a), short(b))),
+        }
+    }
+    fn short(v: &Value) -> String {
+        let s = v.to_string();
+        if s.len() > 60 { format!("{}...", &s[..s.floor_char_boundary(57)]) } else { s }
+    }
+    fn show(v: Option<&Value>) -> String {
+        v.map_or("(missing)".into(), short)
+    }
+    let mut out = Vec::new();
+    walk(a, b, "", &mut out, max);
+    out
+}
+
+//------------------------------------------------------------------ lockstep
+
+/// Which inputs have arrived and which tick may run next. Pure bookkeeping,
+/// so it is tested without a network.
+pub struct Lockstep {
+    pub me: usize,
+    pub players: usize,
+    pub delay: u64,
+    /// The next network tick to run.
+    pub next: u64,
+    inputs: BTreeMap<u64, Vec<Option<Value>>>,
+}
+
+impl Lockstep {
+    /// The first `delay` ticks run on `neutral` (nothing pressed) for
+    /// everybody, since nobody's input can be there yet.
+    pub fn new(me: usize, players: usize, delay: u64, neutral: &Value) -> Lockstep {
+        let mut l = Lockstep { me, players, delay, next: 0, inputs: BTreeMap::new() };
+        for t in 0..delay {
+            l.inputs.insert(t, vec![Some(neutral.clone()); players]);
+        }
+        l
+    }
+
+    /// Store a player's input for a tick (another player's from the relay,
+    /// or our own from `local`). Inputs for ticks already run are dropped.
+    pub fn receive(&mut self, player: usize, tick: u64, input: Value) {
+        if player >= self.players || tick < self.next {
+            return;
+        }
+        let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
+        slot[player] = Some(input);
+    }
+
+    /// Every player's input for the next tick is here.
+    pub fn ready(&self) -> bool {
+        self.inputs.get(&self.next).is_some_and(|s| s.iter().all(Option::is_some))
+    }
+
+    /// The players whose input for the next tick has not arrived.
+    pub fn waiting_for(&self) -> Vec<usize> {
+        let slot = self.inputs.get(&self.next);
+        (0..self.players).filter(|&p| slot.is_none_or(|s| s[p].is_none())).collect()
+    }
+
+    /// Whether `player`'s input for `tick` is here.
+    pub fn has(&self, player: usize, tick: u64) -> bool {
+        self.inputs.get(&tick).is_some_and(|s| s.get(player).is_some_and(Option::is_some))
+    }
+
+    /// Our own input, sampled now: it is for the tick `delay` ahead of the
+    /// next one. Returns that tick, to send with it, or None when our input
+    /// for it is already here (a player who rejoined replays their own
+    /// inputs from the relay's log until they reach the present).
+    pub fn local(&mut self, input: Value) -> Option<u64> {
+        let tick = self.next + self.delay;
+        if self.has(self.me, tick) {
+            return None;
+        }
+        self.receive(self.me, tick, input);
+        Some(tick)
+    }
+
+    /// Take every player's input for the next tick and move on. Call only
+    /// when `ready()`.
+    pub fn take(&mut self) -> Vec<Value> {
+        let slot = self.inputs.remove(&self.next).unwrap_or_default();
+        self.next += 1;
+        slot.into_iter().map(|i| i.unwrap_or(Value::Null)).collect()
+    }
+}
+
+//------------------------------------------------------------------ rollback
+
+/// The input delay of a rollback game (plan D3): 2 ticks, 33 ms at 60/s.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const ROLLBACK_DELAY: u64 = 2;
+/// How many ticks a rollback game may run on predicted inputs before it
+/// stalls as lockstep does (plan D3): 8, 133 ms at 60/s.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const ROLLBACK_WINDOW: u64 = 8;
+/// How many frame-advantage samples `Rollback::should_skip` averages.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const SKIP_SAMPLES: usize = 16;
+
+/// What a player probably does next: their last input with every edge
+/// cleared (plan D6). Held keys, buttons, sticks, the pointer and touches
+/// that stay down are kept; `pressed`, `released`, `repeated`, typed and
+/// pasted text, clicks, the wheel, mouse motion, and touches that begin or
+/// end are not, because an edge is exactly what can't be guessed. The
+/// result is canonical, like every input on the wire.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub fn without_edges(input: &Value) -> Value {
+    fn set(m: &mut serde_json::Map<String, Value>, keys: &[&str], to: Value) {
+        for k in keys {
+            if let Some(v) = m.get_mut(*k) {
+                *v = to.clone();
+            }
+        }
+    }
+    let mut v = input.clone();
+    let Value::Object(m) = &mut v else { return canon(v) };
+    set(m, &["pressed", "released", "repeated"], json!({}));
+    set(m, &["text"], json!(""));
+    m.remove("paste");
+    if let Some(Value::Object(mouse)) = m.get_mut("mouse") {
+        set(mouse, &["pressed", "released"], json!(false));
+        set(mouse, &["wheel", "wheel-x", "clicks", "dx", "dy"], json!(0));
+    }
+    if let Some(Value::Array(pads)) = m.get_mut("pads") {
+        for pad in pads.iter_mut().filter_map(Value::as_object_mut) {
+            set(pad, &["pressed", "released"], json!({}));
+        }
+    }
+    if let Some(Value::Array(touches)) = m.get_mut("touches") {
+        touches.retain(|t| t.get("released") != Some(&Value::Bool(true)));
+        for t in touches.iter_mut().filter_map(Value::as_object_mut) {
+            set(t, &["pressed"], json!(false));
+        }
+    }
+    canon(v)
+}
+
+/// The inputs one tick runs on, by player, and which of them are guesses.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub tick: u64,
+    pub inputs: Vec<Value>,
+    pub predicted: Vec<bool>,
+}
+
+/// Rollback bookkeeping (GGRS-style): which
+/// inputs are real, what each tick ran on, the earliest tick that ran on a
+/// wrong guess, and how far ahead of the others we may run. Pure, like
+/// `Lockstep`: the caller keeps the snapshots and runs the ticks.
+///
+/// A frame goes: `receive` what arrived; if `rollback_to()` is `Some(t)`,
+/// load the snapshot taken before `t` and `run(u)` every `u` in
+/// `t..next` again (quietly); then, unless `should_skip`, when
+/// `can_advance()` snapshot, `run(next)`, and send `local`'s tick.
+/// Ticks below `settled()` ran on real inputs only and never run again:
+/// they are the ones to hash and record. tests/net/rollback-vectors.yaml
+/// pins the behaviour (the browser runs this same code, through web/engine).
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub struct Rollback {
+    pub me: usize,
+    pub players: usize,
+    pub delay: u64,
+    /// At most this many ticks run ahead of the confirmed frontier.
+    pub window: u64,
+    /// The next tick to run for the first time.
+    pub next: u64,
+    /// Ticks below this are settled and forgotten.
+    base: u64,
+    /// Each player's last real input below `base`: where predictions start.
+    last: Vec<Value>,
+    /// Real inputs by tick, from `base` on.
+    inputs: BTreeMap<u64, Vec<Option<Value>>>,
+    /// What each tick in `base..next` last ran on.
+    ran: BTreeMap<u64, Vec<Value>>,
+    /// The latest tick each player's input was for.
+    heard: Vec<Option<u64>>,
+    /// Recent frame advantages, for `should_skip`.
+    samples: std::collections::VecDeque<f64>,
+}
+
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+impl Rollback {
+    /// As `Lockstep::new`, the first `delay` ticks run on `neutral` for
+    /// everybody. `window` 0 never guesses, so it plays lockstep.
+    pub fn new(me: usize, players: usize, delay: u64, window: u64, neutral: &Value) -> Rollback {
+        let mut r = Rollback {
+            me,
+            players,
+            delay,
+            window,
+            next: 0,
+            base: 0,
+            last: vec![neutral.clone(); players],
+            inputs: BTreeMap::new(),
+            ran: BTreeMap::new(),
+            heard: vec![None; players],
+            samples: Default::default(),
+        };
+        for t in 0..delay {
+            r.inputs.insert(t, vec![Some(neutral.clone()); players]);
+        }
+        r
+    }
+
+    /// Store a player's real input for a tick. The first copy wins (an
+    /// input may come both as a datagram and on the WebSocket); inputs for
+    /// settled ticks are dropped.
+    pub fn receive(&mut self, player: usize, tick: u64, input: Value) {
+        if player >= self.players || tick < self.base {
+            return;
+        }
+        self.heard[player] = Some(self.heard[player].map_or(tick, |h| h.max(tick)));
+        let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
+        if slot[player].is_none() {
+            slot[player] = Some(input);
+        }
+        self.forget();
+    }
+
+    /// Whether `player`'s real input for `tick` is here.
+    pub fn has(&self, player: usize, tick: u64) -> bool {
+        self.real(player, tick).is_some()
+    }
+
+    fn real(&self, player: usize, tick: u64) -> Option<&Value> {
+        self.inputs.get(&tick)?.get(player)?.as_ref()
+    }
+
+    /// Our own input, sampled now, for the tick `delay` after the next one.
+    /// Returns that tick, or None when our input for it is already here
+    /// (replayed from the relay's log after a rejoin), as `Lockstep::local`.
+    pub fn local(&mut self, input: Value) -> Option<u64> {
+        let tick = self.next + self.delay;
+        if self.has(self.me, tick) {
+            return None;
+        }
+        self.receive(self.me, tick, input);
+        Some(tick)
+    }
+
+    /// The guess for `player`'s input at `tick`: their latest real input
+    /// before it, without edges.
+    pub fn predicted(&self, player: usize, tick: u64) -> Value {
+        let latest = self.inputs.range(..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
+        without_edges(latest.unwrap_or(&self.last[player]))
+    }
+
+    fn inputs_for(&self, tick: u64) -> (Vec<Value>, Vec<bool>) {
+        (0..self.players)
+            .map(|p| match self.real(p, tick) {
+                Some(i) => (i.clone(), false),
+                None => (self.predicted(p, tick), true),
+            })
+            .unzip()
+    }
+
+    /// The inputs to run `tick` on (`tick <= next`, and not settled), real
+    /// or predicted, noted as what that tick ran on. Running `next` moves
+    /// `next` on; running an earlier tick is a re-run after `rollback_to`.
+    pub fn run(&mut self, tick: u64) -> Step {
+        assert!(tick >= self.base && tick <= self.next, "run({tick}) outside {}..={}", self.base, self.next);
+        let (inputs, predicted) = self.inputs_for(tick);
+        self.ran.insert(tick, inputs.clone());
+        if tick == self.next {
+            self.next += 1;
+        }
+        // In the middle of a re-run, the ticks after this one still run
+        // again (their state follows from this one's), even when their
+        // inputs were guessed right: they don't settle before that.
+        self.forget_below(if tick + 1 < self.next { tick + 1 } else { u64::MAX });
+        Step { tick, inputs, predicted }
+    }
+
+    /// The earliest tick that ran on inputs other than the ones it would
+    /// run on now (a guess that turned out wrong, or a guess built from an
+    /// input that has since changed): reload the state from before it and
+    /// run it and every later tick again.
+    pub fn rollback_to(&self) -> Option<u64> {
+        self.ran.iter().find(|(t, ran)| self.inputs_for(**t).0 != **ran).map(|(t, _)| *t)
+    }
+
+    /// The confirmed frontier: the first tick some player's real input for
+    /// is still missing. Every tick below it has every real input.
+    pub fn confirmed(&self) -> u64 {
+        let mut t = self.base;
+        while self.inputs.get(&t).is_some_and(|s| s.iter().all(Option::is_some)) {
+            t += 1;
+        }
+        t
+    }
+
+    /// Ticks below this ran on real inputs only and are done with: hash
+    /// them, record them, apply their deferred effects, drop their snapshots.
+    pub fn settled(&self) -> u64 {
+        self.base
+    }
+
+    /// The players whose real input for the confirmed frontier is missing
+    /// (whom a stalled game waits for).
+    pub fn waiting_for(&self) -> Vec<usize> {
+        let t = self.confirmed();
+        (0..self.players).filter(|&p| !self.has(p, t)).collect()
+    }
+
+    /// Whether `next` may run: it is fewer than `window` ticks past the
+    /// confirmed frontier. Otherwise the game stalls, as lockstep does.
+    pub fn can_advance(&self) -> bool {
+        self.next < self.confirmed() + self.window
+    }
+
+    /// Frame advantage (GGRS's time sync): call once a frame, with the
+    /// round trip in ticks. Each input says its tick, which was the
+    /// sender's `next + delay`, half a round trip ago; so the furthest
+    /// behind of the others is at about `heard - delay + rtt / 2` now.
+    /// When we run more than a tick ahead of that on average over the last
+    /// `SKIP_SAMPLES` frames, this says to skip one tick (run nothing this
+    /// frame), and starts averaging afresh.
+    pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
+        let others: Option<Vec<u64>> = (0..self.players).filter(|&p| p != self.me).map(|p| self.heard[p]).collect();
+        let Some(theirs) = others.and_then(|h| h.into_iter().min()) else { return false };
+        let theirs = theirs as f64 - self.delay as f64 + rtt_ticks / 2.0;
+        self.samples.push_back(self.next as f64 - theirs);
+        if self.samples.len() > SKIP_SAMPLES {
+            self.samples.pop_front();
+        }
+        let ahead = self.samples.len() == SKIP_SAMPLES && self.samples.iter().sum::<f64>() / SKIP_SAMPLES as f64 > 1.0;
+        if ahead {
+            self.samples.clear();
+        }
+        ahead
+    }
+
+    /// Move `base` up to the first tick that may still change, forgetting
+    /// the inputs below it (keeping each player's latest for predictions).
+    fn forget(&mut self) {
+        self.forget_below(u64::MAX);
+    }
+
+    /// `forget`, settling nothing at or past `limit`.
+    fn forget_below(&mut self, limit: u64) {
+        let settle = self.confirmed().min(self.next).min(self.rollback_to().unwrap_or(u64::MAX)).min(limit);
+        while self.base < settle {
+            // A confirmed tick has every input.
+            for (last, i) in self.last.iter_mut().zip(self.inputs.remove(&self.base).unwrap_or_default()) {
+                if let Some(i) = i {
+                    *last = i;
+                }
+            }
+            self.ran.remove(&self.base);
+            self.base += 1;
+        }
+    }
+}
+
+/// The input `update` gets in an online game: one input per player, in
+/// player order, the same on every machine.
+/// `dt` goes through `canon` like everything else (a whole dt, such as the
+/// 0 of a turn-based game, is an integer in the browser too).
+pub fn merged_input(dt: f64, tick: u64, players: Vec<Value>) -> Value {
+    canon(json!({"dt": dt, "tick": tick, "players": players}))
+}
+
+//------------------------------------------------------------------ relay URLs
+
+/// A relay URL without its query and fragment. The `token` and `login` in a
+/// URL's query go to the relay in `hello`, never in the WebSocket request
+/// line, where proxies and hosts (Cloudflare's request logs) would see them.
+pub fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
+/// A relay URL with a room as its path: `ws://host:7878?token=T` with room
+/// `pong-1` is `ws://host:7878/pong-1?token=T`. The relay's own path, if it
+/// has one, is replaced.
+pub fn room_url(relay: &str, room: &str) -> String {
+    let (base, query) = match relay.split_once('?') {
+        Some((b, q)) => (b, format!("?{q}")),
+        None => (relay, String::new()),
+    };
+    let base = base.split('#').next().unwrap_or(base);
+    let (scheme, rest) = base.split_once("://").unwrap_or(("ws", base));
+    let host = rest.split('/').next().unwrap_or(rest);
+    format!("{scheme}://{host}/{room}{query}")
+}
+
+/// A room name as the lobby uses it in a URL path: letters, digits, `-` and
+/// `_`, at most 40 of them (anything else becomes `-`).
+pub fn clean_room(name: &str) -> String {
+    let s: String = name
+        .trim()
+        .chars()
+        .take(40)
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    s.trim_matches('-').to_string()
+}
+
+/// What a `hello` or `list` for the relay at `url` carries besides itself:
+/// our YS runtime (the relay keeps players on other runtimes out of a
+/// room), the relay's `token` from the URL, and our login token: the URL's
+/// `login`, or else `login`.
+pub fn credentials(mut msg: Value, url: &str, runtime: &str, login: Option<&str>) -> Value {
+    msg["runtime"] = json!(runtime);
+    if let Some(t) = token_of(url) {
+        msg["token"] = json!(t);
+    }
+    if let Some(l) = login_param(url).or_else(|| login.filter(|l| !l.is_empty()).map(str::to_string)) {
+        msg["login"] = json!(l);
+    }
+    msg
+}
+
+/// A `hello` for a room, for the relay at `url` (see `credentials`).
+pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &str, runtime: &str, login: Option<&str>) -> Value {
+    let msg = json!({"type": "hello", "room": room, "players": players, "delay": delay, "game": game, "version": VERSION});
+    credentials(msg, url, runtime, login)
+}
+
+/// A hello for a rollback game says so (plan D7); a lockstep game's says
+/// nothing, as before rollback.
+pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
+    if rollback {
+        hello["netcode"] = json!("rollback");
+    }
+    hello
+}
+
+/// Whether a room's `start` says it plays by rollback.
+pub fn starts_rollback(start: &Value) -> bool {
+    start.get("netcode").and_then(Value::as_str) == Some("rollback")
+}
+
+/// The `hello` that takes our seat back over a new connection, after the
+/// old one dropped mid-game. `from` is the first tick we still need inputs
+/// for.
+pub fn rejoin_message(url: &str, game: &str, secret: &str, from: u64, runtime: &str, login: Option<&str>) -> Value {
+    let mut h = hello_message(&room_of(url), game, 0, 0, url, runtime, login);
+    h["rejoin"] = json!(secret);
+    h["from"] = json!(from);
+    h
+}
+
+/// The lobby's `list`: which rooms of `game` are open.
+pub fn list_message(game: &str, url: &str, runtime: &str, login: Option<&str>) -> Value {
+    credentials(json!({"type": "list", "game": game, "version": VERSION}), url, runtime, login)
+}
+
+//------------------------------------------------------------------- rejoin
+
+/// What the rejoin secrets of a room are kept under: the room's URL without
+/// its token, and the game. The desktop hashes it into a file name in the
+/// temporary directory (`net::Secrets`), the browser uses it in localStorage.
+pub fn secrets_key(url: &str, game: &str) -> String {
+    format!("{}\n{game}", without_query(url))
+}
+
+/// The rejoin secrets kept for one room, by seat: `{"0": secret, ...}` as
+/// stored (several when more than one player on this machine sat in it).
+#[derive(Default)]
+pub struct Seats(serde_json::Map<String, Value>);
+
+impl Seats {
+    /// The seats in stored text (none when it is empty or unreadable).
+    pub fn read(text: &str) -> Seats {
+        Seats(crate::load::load::<crate::load::Json>(text.as_bytes()).ok().and_then(|v| v.0.as_object().cloned()).unwrap_or_default())
+    }
+
+    /// The text to store, or None when no seat is left (remove it then).
+    pub fn text(&self) -> Option<String> {
+        (!self.0.is_empty()).then(|| Value::Object(self.0.clone()).to_string())
+    }
+
+    /// Every secret kept.
+    pub fn all(&self) -> Vec<String> {
+        self.0.values().filter_map(Value::as_str).map(str::to_string).collect()
+    }
+
+    /// Keep our seat's secret.
+    pub fn keep(&mut self, me: usize, secret: &str) {
+        self.0.insert(me.to_string(), json!(secret));
+    }
+
+    /// Forget our seat (the game is over). Whether it was kept.
+    pub fn forget(&mut self, me: usize) -> bool {
+        self.0.remove(&me.to_string()).is_some()
+    }
+}
+
+//------------------------------------------------------------------ datagrams
+
+/// At most this many inputs go in one datagram (fewer when they do not fit).
+pub const REPEAT: usize = 8;
+/// The datagram size to assume when the connection does not say.
+pub const DATAGRAM_BYTES: usize = 1150;
+
+/// The `inputs` datagram for `entries` (tick and input, newest first),
+/// holding as many of them as fit in `max` bytes. None when not even the
+/// newest fits (that input then goes over the WebSocket only).
+///
+/// Inputs change little from one tick to the next, so only the newest is
+/// sent whole; each older one holds just the top-level fields in which it
+/// differs from the one after it (`changed`), and nothing when it is the
+/// same. An input with other fields altogether is sent whole again.
+pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Option<String> {
+    let mut list: Vec<Value> = vec![];
+    for (i, (tick, input)) in entries.iter().take(REPEAT).enumerate() {
+        let newer = i.checked_sub(1).map(|j| &entries[j].1);
+        list.push(match (input.as_object(), newer.and_then(Value::as_object)) {
+            (Some(old), Some(new)) if old.keys().eq(new.keys()) => {
+                let changed: serde_json::Map<String, Value> =
+                    old.iter().filter(|(k, v)| new.get(*k) != Some(v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                if changed.is_empty() {
+                    json!({"tick": tick})
+                } else {
+                    json!({"tick": tick, "changed": changed})
+                }
+            }
+            _ => json!({"tick": tick, "input": input}),
+        });
+    }
+    while !list.is_empty() {
+        let mut msg = json!({"type": "inputs", "inputs": list});
+        if let Some(p) = player {
+            msg["player"] = json!(p);
+        }
+        let text = encode(&msg);
+        if text.len() <= max {
+            return Some(text);
+        }
+        list.pop();
+    }
+    None
+}
+
+/// The entries of an `inputs` datagram, each input whole again: (tick,
+/// input), newest first. Stops at an entry it cannot read.
+pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
+    let Some(list) = msg.get("inputs").and_then(Value::as_array) else { return vec![] };
+    let mut out: Vec<(u64, Value)> = vec![];
+    for e in list {
+        let Some(tick) = e.get("tick").and_then(Value::as_u64) else { break };
+        let input = match (e.get("input"), out.last()) {
+            (Some(i), _) => i.clone(),
+            (None, Some((_, newer))) => {
+                let mut i = newer.clone();
+                if let (Some(i), Some(changed)) = (i.as_object_mut(), e.get("changed").and_then(Value::as_object)) {
+                    for (k, v) in changed {
+                        i.insert(k.clone(), v.clone());
+                    }
+                }
+                i
+            }
+            (None, None) => break,
+        };
+        out.push((tick, input));
+    }
+    out
+}
+
+/// An `inputs` datagram from the relay as the `input` messages a WebSocket
+/// would have brought, so the game loop handles both the same way.
+pub fn unpack(msg: &Value) -> Vec<Value> {
+    let Some(player) = msg.get("player").and_then(Value::as_u64) else { return vec![] };
+    if msg.get("type").and_then(Value::as_str) != Some("inputs") {
+        return vec![];
+    }
+    entries(msg)
+        .into_iter()
+        .map(|(tick, input)| json!({"type": "input", "player": player, "tick": tick, "input": input}))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::decode;
+
+    #[test]
+    fn desync_check_compares_hashes_as_they_meet() {
+        assert!(!DesyncCheck::due(0) && DesyncCheck::due(HASH_EVERY) && !DesyncCheck::due(HASH_EVERY + 1));
+        let mut c = DesyncCheck::default();
+        // Theirs before ours, then ours: equal, nothing to say.
+        assert_eq!(c.theirs(1, 60, 7), None);
+        assert_eq!(c.mine(60, 7), None);
+        assert_eq!(c.matched, Some(60));
+        // Ours first, then a different one of theirs: found, once.
+        assert_eq!(c.mine(120, 8), None);
+        let d = c.theirs(1, 120, 9).unwrap();
+        assert_eq!(d, Desync { tick: 120, player: 1, mine: 8, theirs: 9 });
+        assert!(d.to_string().contains("player 2 since tick 120"));
+        assert_eq!(c.theirs(2, 120, 10), None, "only the first mismatch is reported");
+        // A mismatch found when ours arrives last.
+        let mut c = DesyncCheck::default();
+        c.theirs(0, 60, 1);
+        assert_eq!(c.mine(60, 2).map(|d| d.player), Some(0));
+        // Old hashes are forgotten.
+        let mut c = DesyncCheck::default();
+        for i in 1..=20 {
+            c.mine(i * HASH_EVERY, 5);
+        }
+        assert_eq!(c.mine.len() as u64, HASHES_KEPT);
+        assert_eq!(c.theirs(1, HASH_EVERY, 6), None, "too old to compare");
+
+        // Per-tick cadence (`every = 1` on ysc) keeps the 600-tick retention window.
+        assert!(!DesyncCheck::due_every(0, 1));
+        assert!(DesyncCheck::due_every(1, 1) && DesyncCheck::due_every(2, 1));
+        assert!(!DesyncCheck::due_every(60, 0));
+        assert_eq!(DesyncCheck::forget(650), Some(50));
+
+        let mut c = DesyncCheck::default();
+        for t in 1..=650 {
+            assert_eq!(c.mine(t, t as i64 * 10), None);
+        }
+        assert_eq!(c.mine.len() as u64, HASH_EVERY * HASHES_KEPT);
+        assert_eq!(c.theirs(1, 50, 999), None, "tick 50 forgotten at tick 650");
+        assert_eq!(
+            c.theirs(1, 51, 999),
+            Some(Desync { tick: 51, player: 1, mine: 510, theirs: 999 }),
+            "tick 51 still retained within 600-tick window"
+        );
+    }
+
+    /// On ysc, hashes go out HASH_BATCH at a time, and every one of them
+    /// arrives with its own tick, so a desync is still pinned to its tick.
+    #[test]
+    fn hashes_go_out_in_batches() {
+        let mut b = HashBatch::default();
+        let mut sent = vec![];
+        for t in 1..=25 {
+            sent.extend(b.push(t, t as i64 * 3, 1, HASH_BATCH));
+        }
+        assert_eq!(sent.len(), 2, "25 ticks are two full batches so far");
+        assert_eq!(sent[0]["tick"], json!(10));
+        assert_eq!(sent[0]["hash"], json!(30), "the newest is a plain hash, for older clients");
+        assert_eq!(sent[0]["earlier"].as_array().unwrap().len(), HASH_BATCH - 1);
+        let got: Vec<(u64, i64)> = sent.iter().flat_map(hashes_in).collect();
+        assert_eq!(got, (1..=20).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
+        // A gap sends what was waiting first, so ticks never shift.
+        let gap = b.push(30, 90, 1, HASH_BATCH);
+        assert_eq!(gap.len(), 1);
+        assert_eq!(hashes_in(&gap[0]), (21..=25).map(|t| (t, t as i64 * 3)).collect::<Vec<_>>());
+        let last = b.flush().unwrap();
+        assert_eq!(last, json!({"type": "hash", "tick": 30, "hash": 90}), "a lone hash is the old message");
+        assert_eq!(b.flush(), None);
+        // libys: every 60 ticks, one at a time, as before.
+        assert_eq!(b.push(60, 1, HASH_EVERY, 1), vec![json!({"type": "hash", "tick": 60, "hash": 1})]);
+        // Batches from players compare like single hashes.
+        let mut c = DesyncCheck::default();
+        for t in 1..=10 {
+            c.mine(t, t as i64);
+        }
+        let theirs = json!({"type": "hash", "tick": 10, "hash": 10, "every": 1, "earlier": [1, 2, 3, 4, 5, 6, 77, 8, 9]});
+        let found: Vec<Desync> = hashes_in(&theirs).into_iter().filter_map(|(t, h)| c.theirs(1, t, h)).collect();
+        assert_eq!(found, vec![Desync { tick: 7, player: 1, mine: 7, theirs: 77 }]);
+        // Nonsense batches fall back to the newest hash alone.
+        assert_eq!(hashes_in(&json!({"tick": 2, "hash": 5, "every": 1, "earlier": [1, 2, 3]})), vec![(2, 5)]);
+        assert_eq!(hashes_in(&json!({"tick": 2})), vec![]);
+    }
+
+    #[test]
+    fn state_diff_names_the_paths_that_differ() {
+        let a = json!({"ball": {"x": 1.5, "y": 2}, "score": [1, 2], "mode": "play"});
+        let b = json!({"ball": {"x": 1.5000000000000002, "y": 2}, "score": [1, 3], "extra": true, "mode": "play"});
+        assert_eq!(
+            state_diff(&a, &b, 10),
+            vec!["ball.x: 1.5 vs 1.5000000000000002", "extra: (missing) vs true", "score.1: 2 vs 3"]
+        );
+        assert_eq!(state_diff(&a, &b, 1).len(), 1);
+        assert!(state_diff(&a, &a, 10).is_empty());
+        assert!(state_diff(&json!({"p": 255.0}), &json!({"p": 255}), 10).is_empty());
+    }
+
+    #[test]
+    fn messages_are_yaml_and_json_is_accepted() {
+        let m = json!({"type": "input", "tick": 3, "input": {"keys": {"up": true}, "mouse": {"x": 12.0, "y": 0.5}}});
+        let text = encode(&m);
+        assert!(text.contains("type: input"), "not block YAML: {text}");
+        let back = decode(&text).unwrap();
+        assert_eq!(back["input"]["mouse"]["x"], json!(12), "whole floats become integers");
+        assert_eq!(back["input"]["mouse"]["y"], json!(0.5));
+        assert_eq!(decode(r#"{"type": "leave", "player": 1}"#).unwrap()["player"], json!(1));
+        assert!(decode("- not a map").is_err());
+    }
+
+    #[test]
+    fn room_names_come_from_the_path() {
+        assert_eq!(room_of("ws://localhost:7878/pong-1"), "pong-1");
+        assert_eq!(room_of("ws://localhost:7878/a/b?x=1"), "a/b");
+        assert_eq!(room_of("ws://localhost:7878"), "lobby");
+        assert_eq!(room_of("ws://localhost:7878/"), "lobby");
+    }
+
+    #[test]
+    fn lockstep_waits_for_every_player() {
+        let neutral = json!({"keys": {}});
+        let mut l = Lockstep::new(0, 2, 2, &neutral);
+        // The first `delay` ticks are neutral for everyone.
+        for t in 0..2 {
+            assert!(l.ready());
+            assert_eq!(l.local(json!({"me": t})), Some(t + 2));
+            assert_eq!(l.take(), vec![neutral.clone(), neutral.clone()]);
+        }
+        // Tick 2 has our input but not player 1's.
+        assert!(!l.ready());
+        assert_eq!(l.waiting_for(), vec![1]);
+        l.receive(1, 3, json!({"them": 3}));
+        assert!(!l.ready());
+        l.receive(1, 2, json!({"them": 2}));
+        assert!(l.ready());
+        assert_eq!(l.take(), vec![json!({"me": 0}), json!({"them": 2})]);
+        l.receive(1, 0, json!("late")); // already run: dropped
+        assert_eq!(l.take(), vec![json!({"me": 1}), json!({"them": 3})]);
+        // Our input for a tick that is already here (replayed from the
+        // relay's log) is not sampled again.
+        l.receive(0, 6, json!({"me": "logged"}));
+        assert_eq!(l.local(json!({"me": "now"})), None);
+        assert!(l.has(0, 6) && !l.has(1, 6));
+    }
+
+    /// tests/net/rollback-vectors.yaml.
+    #[test]
+    fn rollback_vectors() {
+        let v = decode(include_str!("../tests/net/rollback-vectors.yaml")).unwrap();
+        let cases = v["without-edges"].as_array().unwrap();
+        for c in cases {
+            assert_eq!(without_edges(&c["in"]), c["out"], "without_edges({})", c["in"]);
+        }
+        let mut checked = cases.len();
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let n = |k: &str| case[k].as_u64().unwrap();
+            let mut r = Rollback::new(n("me") as usize, n("players") as usize, n("delay"), n("window"), &case["neutral"]);
+            for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+                let at = format!("{name}, step {i}: {step}");
+                let tick = |v: &Value| v.as_u64().unwrap();
+                if let Some(input) = step.get("local") {
+                    assert_eq!(json!(r.local(input.clone())), step["tick"], "{at}");
+                } else if let Some(m) = step.get("receive") {
+                    r.receive(m["player"].as_u64().unwrap() as usize, tick(&m["tick"]), m["input"].clone());
+                } else if let Some(t) = step.get("run") {
+                    let s = r.run(tick(t));
+                    assert_eq!(s.tick, tick(t), "{at}");
+                    if let Some(want) = step.get("inputs") {
+                        assert_eq!(&json!(s.inputs), want, "{at}");
+                    }
+                    if let Some(want) = step.get("predicted") {
+                        assert_eq!(&json!(s.predicted), want, "{at}");
+                    }
+                } else if let Some(times) = step.get("advance") {
+                    for _ in 0..tick(times) {
+                        r.run(r.next);
+                    }
+                } else if let Some(m) = step.get("predicted") {
+                    assert_eq!(r.predicted(m["player"].as_u64().unwrap() as usize, tick(&m["tick"])), step["input"], "{at}");
+                } else if let Some(m) = step.get("skip") {
+                    let rtt = m["rtt"].as_f64().unwrap();
+                    let said: Vec<u64> = (0..tick(&m["times"])).filter(|_| r.should_skip(rtt)).collect();
+                    assert_eq!(json!(said), step["skipped"], "{at}");
+                } else if let Some(want) = step.get("expect").and_then(Value::as_object) {
+                    let got = json!({
+                        "next": r.next,
+                        "confirmed": r.confirmed(),
+                        "settled": r.settled(),
+                        "rollback_to": r.rollback_to(),
+                        "can_advance": r.can_advance(),
+                        "waiting_for": r.waiting_for(),
+                    });
+                    for (k, w) in want {
+                        assert_eq!(&got[k], w, "{at}: {k}");
+                    }
+                } else {
+                    panic!("{at}: unknown step");
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 50, "only {checked} checks ran");
+    }
+
+    #[test]
+    fn rollback_forgets_settled_inputs() {
+        let n = json!({"keys": {}});
+        let mut r = Rollback::new(0, 2, 2, ROLLBACK_WINDOW, &n);
+        for t in 0..1000u64 {
+            r.local(n.clone());
+            if t >= 2 {
+                r.receive(1, t, n.clone());
+            }
+            r.run(r.next);
+            assert!(r.inputs.len() <= 4 && r.ran.len() <= 1, "tick {t}: {} inputs, {} ran", r.inputs.len(), r.ran.len());
+        }
+        assert_eq!(r.settled(), 1000);
+    }
+
+    #[test]
+    fn merged_dt_is_canonical() {
+        assert_eq!(merged_input(0.0, 5, vec![])["dt"], json!(0));
+        assert_eq!(merged_input(1.0 / 60.0, 5, vec![])["dt"], json!(1.0 / 60.0));
+    }
+
+    #[test]
+    fn edges() {
+        assert!(!has_edge(&json!({"pressed": {}, "text": "", "pads": []})));
+        assert!(has_edge(&json!({"pressed": {"space": true}})));
+        assert!(has_edge(&json!({"text": "a"})));
+        assert!(has_edge(&json!({"pads": [{"pressed": {"a": true}}]})));
+        assert!(!has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": false}]})));
+        assert!(has_edge(&json!({"touches": [{"id": 0, "pressed": false, "released": true}]})));
+    }
+
+    #[test]
+    fn relay_urls() {
+        assert_eq!(token_of("ws://h:1/room?token=abc&x=1").as_deref(), Some("abc"));
+        assert_eq!(token_of("ws://h:1/room"), None);
+        assert_eq!(login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(), Some("abc.def.ghi"));
+        assert_eq!(login_param("ws://h:1/room?login=#x"), None);
+        assert_eq!(room_url("ws://h:7878", "pong-1"), "ws://h:7878/pong-1");
+        assert_eq!(room_url("wss://h/old/?token=t", "r"), "wss://h/r?token=t");
+        assert_eq!(clean_room("  My room #2! "), "My-room--2");
+        assert_eq!(without_query("wss://h/r?token=t&login=a.b.c#x"), "wss://h/r");
+    }
+
+    #[test]
+    fn hellos_carry_the_runtime_token_and_login() {
+        let h = hello_message("r", "G", 2, 4, "ws://h/r?token=t", "ysc 1", Some("from-env"));
+        assert_eq!(
+            h,
+            json!({"type": "hello", "room": "r", "game": "G", "players": 2, "delay": 4, "version": VERSION,
+                "runtime": "ysc 1", "token": "t", "login": "from-env"})
+        );
+        // The URL's login wins; no login, no key.
+        assert_eq!(hello_message("r", "G", 2, 4, "ws://h/r?login=url", "ysc", Some("env"))["login"], json!("url"));
+        assert!(hello_message("r", "G", 2, 4, "ws://h/r", "ysc", Some("")).get("login").is_none());
+        let r = rejoin_message("ws://h/room-1?token=t", "G", "s3cret", 120, "libys", None);
+        assert_eq!((&r["room"], &r["rejoin"], &r["from"], &r["players"]), (&json!("room-1"), &json!("s3cret"), &json!(120), &json!(0)));
+        let l = list_message("G", "ws://h?token=t", "ysc", None);
+        assert_eq!(l, json!({"type": "list", "game": "G", "version": VERSION, "runtime": "ysc", "token": "t"}));
+    }
+
+    #[test]
+    fn seats_keep_their_secrets() {
+        assert_eq!(secrets_key("ws://h:1/r?token=x", "G"), "ws://h:1/r\nG");
+        let mut s = Seats::read("");
+        assert_eq!(s.text(), None);
+        s.keep(0, "a");
+        s.keep(1, "b");
+        let text = s.text().unwrap();
+        let mut back = Seats::read(&text);
+        assert_eq!(back.all(), vec!["a", "b"]);
+        assert!(back.forget(0) && !back.forget(0));
+        assert_eq!(back.all(), vec!["b"]);
+        assert!(back.forget(1));
+        assert_eq!(back.text(), None);
+        assert!(Seats::read("not json").all().is_empty());
+        assert!(Seats::read("[1, 2]").all().is_empty());
+    }
+}
