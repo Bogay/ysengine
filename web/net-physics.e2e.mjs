@@ -1,4 +1,5 @@
 // node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N] [--runtime ysc]
+//                              [--lag MS] [--jitter MS] [--relay ws://HOST:PORT]
 //
 // Plays a physics game online, two machines in one room, and checks that they
 // stay in sync: the engine's desync check (docs/multiplayer.md) compares the
@@ -7,6 +8,11 @@
 // first mismatch. scripts/net-physics.sh runs the usual combinations.
 // --runtime ysc runs every peer on ysc, the engine's own YS runtime
 // (GAY_ENGINE_RUNTIME on the desktop, ?runtime=ysc in the browser).
+// --lag and --jitter start the relay with test lag (serve --lag MS --jitter
+// MS): lockstep plays slower, and the machines still agree. Any game works,
+// for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
+// through a relay already running (the Worker under `wrangler dev`, say)
+// instead of starting `gay-engine serve`.
 //
 // --peers names the machines, one letter each: d = desktop (gay-engine run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
@@ -19,9 +25,10 @@
 // lockstep shares whatever was pressed, and the check is that every machine
 // computed the same game from it.
 //
-// Needs: target/release/gay-engine, web/ys.wasm.gz (scripts/get-libys.sh --wasm),
-// web/physics/pkg (scripts/build-web.sh physics), Playwright with Chromium
-// (NODE_PATH=$(npm root -g)), and for desktop peers Xvfb and xdotool.
+// Needs: target/release/gay-engine; for browser peers web/ys.wasm.gz
+// (scripts/get-libys.sh --wasm; not with --runtime ysc), web/physics/pkg
+// (scripts/build-web.sh physics) and Playwright with Chromium
+// (NODE_PATH=$(npm root -g)); for desktop peers Xvfb and xdotool.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -31,7 +38,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '' };
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '', lag: 0, jitter: 0, relay: '' };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
@@ -73,18 +80,28 @@ const lines = (stream, f) => {
 };
 
 const bin = `${root}target/release/gay-engine`;
-for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm'],
-  [`${root}web/physics/pkg`, 'scripts/build-web.sh physics']]) {
+const needs = [[bin, 'cargo build --release']];
+if (opts.peers.includes('b')) {
+  if (opts.runtime !== 'ysc') needs.push([`${root}web/ys.wasm.gz`, 'scripts/get-libys.sh --wasm']);
+  needs.push([`${root}web/physics/pkg`, 'scripts/build-web.sh physics']);
+}
+for (const [need, what] of needs) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
 }
 
 const relayPort = await freePort();
 const webPort = await freePort();
-const relay = start(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1']);
-lines(relay.stderr, () => {});
-lines(relay.stdout, () => {});
+const lag = opts.lag || opts.jitter ? ['--lag', String(opts.lag), '--jitter', String(opts.jitter), '--lag-seed', String(opts.seed)] : [];
+if (!opts.relay) {
+  const relay = start(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1', ...lag]);
+  lines(relay.stderr, () => {});
+  lines(relay.stdout, () => {});
+} else if (lag.length) {
+  console.error('--lag and --jitter set up the relay this starts; give a --relay its own lag');
+  process.exit(2);
+}
 const web = start('python3', ['web/serve.py', String(webPort)]);
-const room = `ws://127.0.0.1:${relayPort}/physics-${opts.seed}`;
+const room = `${opts.relay.replace(/\/$/, '') || `ws://127.0.0.1:${relayPort}`}/physics-${opts.seed}`;
 const base = `http://localhost:${webPort}/web/`;
 for (let i = 0; i < 100; i++) {   // the relay and the web server are up
   try { if ((await fetch(base)).ok) break; } catch { /* not yet */ }
@@ -212,7 +229,8 @@ async function desktopPeer(n, rand) {
 let code = 1;
 const t0 = Date.now();
 try {
-  console.log(`${tag}: ${opts.peers.length} peers, ${target} ticks, seed ${opts.seed}, room ${room}`);
+  const lagged = lag.length ? `, relay lag ${opts.lag} ± ${opts.jitter} ms` : '';
+  console.log(`${tag}: ${opts.peers.length} peers, ${target} ticks, seed ${opts.seed}${lagged}, room ${room}`);
   const peers = [];
   for (const [i, kind] of [...opts.peers].entries()) {
     const rand = rng(opts.seed * 31 + i);

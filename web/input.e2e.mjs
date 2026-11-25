@@ -16,7 +16,7 @@
 //     sent together.
 // The editor part takes about a minute while the hosted game opens.
 // `--runtime ysc` runs the pages on the engine's own YS runtime (web/ysc.js;
-// needs web/ysc/pkg from scripts/build-web.sh ysc) instead of ys.wasm.
+// needs web/engine/pkg from scripts/build-web.sh) instead of ys.wasm.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';

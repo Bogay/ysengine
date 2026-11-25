@@ -2,6 +2,9 @@
 //! every game it hosts get their own). It answers in the shape web/ys.js's
 //! worker protocol used, `{"ok": value}` or `{"err": message}` (plus the error's `kind`), as JSON
 //! text, so web/ysc.js can stand in for the ys.wasm worker.
+//!
+//! The counting allocator below is the whole module's, as on the desktop:
+//! the memory limit counts what the renderer holds too.
 
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;

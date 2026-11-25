@@ -2,14 +2,10 @@
 /lib
 /out
 /web/ys.wasm*
-/web/render/target
-/web/render/pkg
+/web/engine/target
+/web/engine/pkg
 /web/physics/target
 /web/physics/pkg
-/web/particles/target
-/web/particles/pkg
-/web/ysc/target
-/web/ysc/pkg
 /crates/*/target
 __pycache__/
 crash.log

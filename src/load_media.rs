@@ -1,7 +1,7 @@
 //! The loader for binary assets: PNG images, fonts and sounds. The other
 //! half of src/load.rs (see there), kept apart so the relay
 //! (relay/cloudflare), which includes load.rs, doesn't need image, font or
-//! sound decoders. web/render includes this file too, without the `audio`
+//! sound decoders. web/engine includes this file too, without the `audio`
 //! feature.
 #![allow(clippy::disallowed_methods)]
 #![allow(dead_code)]

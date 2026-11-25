@@ -14,6 +14,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   one warning when the game loads, instead of nothing. `zoom` and `relay` are read when the
   game starts, and a hot reload that changes them says a restart is needed. `vfx-quality` is
   now listed in the README's config block. The browser doesn't warn yet.
+- **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
+  relay sends each player, WebSocket messages in order and datagrams each on its own, to try
+  online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and
+  `JITTER_MS` under `wrangler dev`. `web/net-physics.e2e.mjs` takes `--lag`, `--jitter` and
+  `--relay`, and runs any game. Off by default. See docs/multiplayer.md.
+- **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
+  one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
+  `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build
+  it too). Web exports ship `engine/pkg/` instead of `ysc/pkg/`, `render/pkg/` and
+  `particles/pkg/`. Physics stays a module of its own.
 - **`requires:` in config:** `requires: [webgpu, physics]` lists the capabilities a game
   can't run without (`webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`,
   `gamepad`, `clipboard`). The desktop engine and the browser check it before the game

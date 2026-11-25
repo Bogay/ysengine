@@ -12,6 +12,7 @@ import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, httpList, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
+import { loadEngine } from './wasm.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
@@ -441,17 +442,14 @@ async function newPhysicsWorld() {
   return new (await loadPhysics()).World();
 }
 
-// The particle evaluator for Canvas 2D (crates/gay-particles compiled to wasm
-// by scripts/build-web.sh particles), loaded the first time a game drawn with
+// The particle evaluator for Canvas 2D (crates/gay-particles, in the
+// engine's module, web/wasm.js), used the first time a game drawn with
 // Canvas 2D has particle files. The wgpu renderer has it built in.
-let particlesModule = null;
 async function newParticles() {
-  particlesModule ??= import('./particles/pkg/gay_particles_web.js').then(async (m) => { await m.default(); return m; });
   try {
-    return new (await particlesModule).Particles();
+    return new (await loadEngine()).Particles();
   } catch (e) {
-    particlesModule = null;
-    throw new Error('web/particles is not built (scripts/build-web.sh particles)');
+    throw new Error('web/engine is not built (scripts/build-web.sh)');
   }
 }
 
@@ -2350,7 +2348,7 @@ export class Game {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const cmd of this.view) {
       if (cmd && typeof cmd === 'object' && ('mesh' in cmd || 'camera3d' in cmd || 'light3d' in cmd)) {
-        // 3D needs the wgpu renderer (web/render); Canvas 2D draws only the 2D layers.
+        // 3D needs the wgpu renderer (web/engine); Canvas 2D draws only the 2D layers.
         if (!this.warned3d) this.log('draw: 3D commands need the wgpu renderer (WebGPU or WebGL2); Canvas 2D skips them');
         this.warned3d = true;
         continue;

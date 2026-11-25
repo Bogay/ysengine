@@ -22,7 +22,7 @@
 //!   game, a prelude function.
 //! - `duplicate`: two files of the game define the same name.
 //!
-//! The desktop (src/files.rs) and the browser (web/ysc) both answer the
+//! The desktop (src/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
 //! same results. Analyses are cached by file text.
 
