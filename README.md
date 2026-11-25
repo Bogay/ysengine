@@ -328,7 +328,13 @@ defn config()::
   requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
 ```
+
+A key the engine doesn't know, or a value of the wrong type, gives one warning when the
+game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
+otherwise ignored, so a game made for a newer engine still runs. `zoom` and `relay` are read
+when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a

@@ -29,6 +29,7 @@ mod load_media;
 mod lsp;
 mod clipboard;
 mod codecache;
+mod config_keys;
 mod crash;
 mod devtools;
 mod doc;
@@ -56,7 +57,9 @@ mod physics;
 mod platform;
 mod profiler;
 mod save;
+mod save_slot;
 mod slots;
+mod sources;
 #[cfg(test)]
 mod sandbox_tests;
 mod scenes;

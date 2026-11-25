@@ -15,8 +15,6 @@ use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_SLOT: &str = "main";
-
 #[derive(Debug, Clone, Default)]
 pub struct Saves {
     /// Where `save` effects are written. None keeps them in memory only.
@@ -48,23 +46,10 @@ impl Saves {
 
     /// Apply one `save` effect: update the slot in memory, then on disk
     /// (when `dir` is set). A null value deletes the slot. Returns the slot.
+    /// src/save_slot.rs checks the effect.
     pub fn apply(&mut self, effect: &Value) -> Result<String> {
-        // Slots that start with `_` are the engine's and the prelude's (the
-        // player's rebinds are `_input`): they are written with `_save`, and
-        // a game's `save` can't reach them by mistake.
-        let (key, reserved) = if effect.get("_save").is_some() { ("_save", true) } else { ("save", false) };
-        let slot = match effect.get("slot") {
-            None | Some(Value::Null) if !reserved => DEFAULT_SLOT,
-            Some(Value::String(s)) => s.as_str(),
-            other => anyhow::bail!("{key}: slot must be a string, got {}", other.unwrap_or(&Value::Null)),
-        };
-        anyhow::ensure!(valid_slot(slot), "{key}: bad slot name {slot:?} (use letters, digits, - and _)");
-        if reserved {
-            anyhow::ensure!(slot.starts_with('_'), "_save: slot {slot:?} must start with _ (use save for the game's own slots)");
-        } else {
-            anyhow::ensure!(!slot.starts_with('_'), "save: slot {slot:?} starts with _, which is kept for the engine; pick another name");
-        }
-        let data = effect.get(key).cloned().unwrap_or(Value::Null);
+        let crate::save_slot::SaveEffect { slot, data, .. } = crate::save_slot::parse(effect)?;
+        let data = data.clone();
         let path = self.dir.as_ref().map(|d| d.join(format!("{slot}.json")));
         if data.is_null() {
             self.slots.remove(slot);
@@ -142,10 +127,6 @@ pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
 /// Every `data/<name>.json` in the game folder, as `{name: data}`.
 pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>> {
     read_json_dir(disk, &game_dir.join("data"))
-}
-
-fn valid_slot(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.

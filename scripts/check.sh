@@ -280,6 +280,8 @@ if [ $full = 1 ]; then
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
+    # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
+    step web-render env NODE_PATH="$(npm root -g)" node web/render.e2e.mjs
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
     if [ ! -d web/physics/pkg ]; then
