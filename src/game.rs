@@ -268,8 +268,10 @@ pub struct Game {
     /// Cache the compiled Clojure of the game's own code too, under this
     /// label: the editor, whose code is big and fixed (src/codecache.rs).
     cache_code: Option<String>,
-    /// The game's source files and their modification times when last
-    /// loaded (see `sources`), to notice edits for hot reload.
+    /// The game's plugins (folder names), from the last load.
+    plugins: Vec<String>,
+    /// The game's source files and plugin manifests and their modification
+    /// times when last loaded (see `watched`), to notice edits for hot reload.
     stamp: Vec<(PathBuf, Option<SystemTime>)>,
     /// The stamp of the last load that compiled, to tell which files an
     /// error without a line number may be in.
@@ -493,6 +495,7 @@ impl Game {
             ysc_keys: YscKeyCache::default(),
             dir: dir.to_path_buf(),
             cache_code: None,
+            plugins: Vec::new(),
             stamp: Vec::new(),
             good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
@@ -556,7 +559,7 @@ impl Game {
     /// persistent YS runtime.
     fn load_source(&mut self) -> Result<()> {
         let files = sources(&*self.platform, &self.dir);
-        self.stamp = stamp(&*self.platform, &files);
+        self.stamp = stamp(&*self.platform, &watched(&*self.platform, &self.dir));
         let mut texts = Vec::new();
         for p in &files {
             let text = self.platform.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
@@ -584,7 +587,18 @@ impl Game {
             self.error = Some(format!("prelude: {e}"));
             return Ok(());
         }
-        let pre = plugins_line(&plugin_names(texts.iter().map(|(n, _)| n.as_str())));
+        let plugins = match plugin_setup(&*self.platform, &self.dir, texts.iter().map(|(n, _)| n.as_str())) {
+            Ok(p) => p,
+            Err(e) => {
+                self.error = Some(e);
+                return Ok(());
+            }
+        };
+        for w in &plugins.warnings {
+            eprintln!("warning: {w}");
+        }
+        self.plugins = plugins.names;
+        let pre = plugins.line;
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
         let loaded = match &self.cache_code {
@@ -641,6 +655,9 @@ impl Game {
                     Ok(None) => {}
                     Ok(Some(warning)) => eprintln!("warning: {warning}"),
                     Err(e) => self.error = Some(format!("config(): {e}")),
+                }
+                for w in crate::plugin_manifest::config_warnings(&v, &self.plugins) {
+                    eprintln!("warning: {w}");
                 }
                 if self.error.is_none()
                     && let Err(e) = crate::capabilities::check_requires(v.get("requires"))
@@ -1366,6 +1383,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut changed = Vec::new();
         for (i, p) in new_files.iter().enumerate() {
             if new_stamp[i] != self.stamp[i] {
+                // A plugin manifest changes what the whole game sees.
+                if p.file_name().is_some_and(|n| n == crate::plugin_manifest::FILE) {
+                    return Incremental::Reload;
+                }
                 let name = p
                     .strip_prefix(&self.dir)
                     .unwrap_or(p)
@@ -1491,7 +1512,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// added or removed), recompile and keep the current state. Returns true
     /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
-        let new_files = sources(&*self.platform, &self.dir);
+        let new_files = watched(&*self.platform, &self.dir);
         let new_stamp = stamp(&*self.platform, &new_files);
         if new_stamp == self.stamp {
             return false;
@@ -2145,25 +2166,38 @@ pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The names of the plugins among a game's source files (as paths relative
-/// to the game folder, `plugins/<name>/<file>.ys`), sorted, each once.
-pub fn plugin_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut out: Vec<String> = names
-        .into_iter()
-        .filter_map(|n| {
-            let mut parts = n.split('/');
-            (parts.next() == Some("plugins")).then(|| parts.next()).flatten().map(str::to_string)
-        })
-        .collect();
+/// Each plugin's manifest, `plugins/<name>/plugin.yaml`, for the plugins
+/// that have one, sorted (src/plugin_manifest.rs).
+pub fn plugin_manifests(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = disk.list(&dir.join("plugins")).unwrap_or_default();
+    out.retain(|p| disk.is_dir(p));
+    let mut out: Vec<PathBuf> = out.into_iter().map(|p| p.join(crate::plugin_manifest::FILE)).filter(|p| disk.is_file(p)).collect();
     out.sort();
-    out.dedup();
     out
 }
 
-/// The line that tells the prelude's `plugins()` which plugins the game
-/// has; it goes right after the prelude (web/engine.js does the same).
-pub fn plugins_line(names: &[String]) -> String {
-    format!("engine-plugins =:: {}\n", serde_json::to_string(names).unwrap_or_else(|_| "[]".into()))
+pub use crate::plugin_manifest::Setup as PluginSetup;
+
+/// Read and check the game's plugin manifests. `sources` are its source
+/// files relative to the game folder (`plugins/<name>/<file>.ys`); a plugin
+/// is a folder with .ys files or a manifest. A bad manifest is the error.
+pub fn plugin_setup<'a>(disk: &dyn Disk, dir: &Path, sources: impl IntoIterator<Item = &'a str>) -> Result<PluginSetup, String> {
+    let sources: Vec<String> = sources.into_iter().map(str::to_string).collect();
+    let mut manifests = Vec::new();
+    for p in plugin_manifests(disk, dir) {
+        let Some(name) = p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let text = disk.read_to_string(&p).map_err(|e| format!("reading plugins/{name}/{}: {e}", crate::plugin_manifest::FILE))?;
+        manifests.push((name, text));
+    }
+    crate::plugin_manifest::setup(&sources, &manifests)
+}
+
+/// The files a hot reload watches: the sources (`sources`), then the
+/// plugins' manifests.
+fn watched(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
+    let mut files = sources(disk, dir);
+    files.extend(plugin_manifests(disk, dir));
+    files
 }
 
 fn stamp(disk: &dyn Disk, files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
@@ -2377,6 +2411,54 @@ mod tests {
         game.update(&json!({"dt": 0.0}));
         assert_eq!(game.state()["plugins"], json!(["extra", "later", "twice"]));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plugin's plugin.yaml reaches plugin-info, config plugins: reaches
+    /// plugin-config, a missing required plugin or a component plugin stops
+    /// the game by name, and a manifest edit is a hot reload.
+    #[test]
+    fn plugin_manifests_and_settings_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-plugin-manifests-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("plugins/a")).unwrap();
+            std::fs::write(dir.join("plugins/a/05-a.ys"), "!ys-0\ndefn a-speed(): get(plugin-config(\"a\") \"speed\" 1)\n").unwrap();
+            std::fs::write(dir.join("plugins/a/plugin.yaml"), "version: \"1.2\"\nrequires: [b]\n").unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn config():: {plugins: {a: {speed: 3}}}\ndefn init(env):: {n: 0}\n\
+                 defn update(s in): merge(s {\"speed\" a-speed() \"plugins\" plugins() \"a\" plugin-info(\"a\") \"b\" plugin-info(\"b\")})\n\
+                 defn view(s): vector()\n",
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            let e = game.error.clone().unwrap_or_default();
+            assert!(e.contains("plugins/a/plugin.yaml") && e.contains("needs the plugin b"), "{e}");
+
+            // A plugin can be only a manifest; then a has what it requires.
+            std::fs::create_dir_all(dir.join("plugins/b")).unwrap();
+            std::fs::write(dir.join("plugins/b/plugin.yaml"), "description: Just a manifest\n").unwrap();
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            let s = game.state().clone();
+            assert_eq!(s["speed"], 3);
+            assert_eq!(s["plugins"], json!(["a", "b"]));
+            assert_eq!(s["a"], json!({"name": "a", "version": "1.2", "kind": "ys", "requires": ["b"]}));
+            assert_eq!(s["b"]["description"], "Just a manifest");
+
+            // A component plugin is refused by name, and a fix reloads.
+            std::fs::write(dir.join("plugins/b/plugin.yaml"), "kind: component\n").unwrap();
+            assert!(game.poll_reload());
+            let e = game.error.clone().unwrap_or_default();
+            assert!(e.contains("plugins/b/plugin.yaml") && e.contains("WebAssembly component"), "{e}");
+            std::fs::write(dir.join("plugins/b/plugin.yaml"), "description: Back again\n").unwrap();
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert_eq!(game.state()["b"]["description"], "Back again");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     /// Scene files reach init as env.scenes, and a change while the game
