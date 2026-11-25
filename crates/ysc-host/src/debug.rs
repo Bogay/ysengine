@@ -9,7 +9,7 @@
 //! continue) also stops at the start of the next tick, so stepping goes on
 //! from one tick to the next.
 //!
-//! Everything is JSON, so the desktop engine and the browser (web/ysc) do
+//! Everything is JSON, so the desktop engine and the browser (web/engine) do
 //! the same thing. The engine passes `places`, which tells runtime lines
 //! (the joined program "ys", the "prelude") from the game's own files.
 

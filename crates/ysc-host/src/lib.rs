@@ -2,7 +2,7 @@
 //!
 //! The Rust YS front end (`ys-front`) compiles the YS to Clojure and ysc
 //! runs it. The desktop engine (src/ysc_backend.rs) and the browser
-//! (web/ysc) both go through [`Instance`], so they compile, run and report
+//! (web/engine) both go through [`Instance`], so they compile, run and report
 //! errors alike.
 
 pub mod code;

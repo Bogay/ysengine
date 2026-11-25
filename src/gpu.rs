@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use wgpu::util::DeviceExt;
 
 /// Where the renderer reads `assets/<file>` from: the game folder natively,
-/// files the page fetched in the browser (web/render).
+/// files the page fetched in the browser (web/engine).
 pub trait Assets {
     /// The bytes of `assets/<file>`, `Err` when it does not exist, or
     /// `Ok(None)` while it is still loading (nothing is cached then, so the

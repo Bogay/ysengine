@@ -1,5 +1,5 @@
 // The YAML and JSON writer of `fs` write effects, for pages without the
-// web/render build. It is a line-by-line copy of src/yaml_out.rs (read that
+// web/engine build. It is a line-by-line copy of src/yaml_out.rs (read that
 // file for the rules), and writes the same bytes: both are checked against
 // src/testdata/yaml/ (cargo test yaml_out; node web/yaml-out.test.mjs).
 
