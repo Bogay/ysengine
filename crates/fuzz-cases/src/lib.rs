@@ -35,6 +35,9 @@ mod auth;
 #[path = "../../../src/relay.rs"]
 #[allow(dead_code, unused_imports)]
 mod relay;
+#[path = "../../../src/wire.rs"]
+#[allow(dead_code)]
+mod wire;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 mod version;

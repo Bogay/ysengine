@@ -1756,7 +1756,9 @@ export class Game {
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep. */
-  async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
+  async goOnline(url, { players = 2, delay = null, say = () => {} } = {}) {
+    await net.ready();
+    delay ??= net.DEFAULT_DELAY;
     const title = this.config.title ?? 'GAY Engine';
     // A seat this browser held in the room (the tab closed or reloaded
     // mid-game) is taken back.
@@ -1826,6 +1828,7 @@ export class Game {
   /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
    *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
   async openLobby(url) {
+    await net.ready();
     this.lobby = new net.Lobby(url, this.config.title ?? 'GAY Engine');
     this.lobbyEnv = this.lobby.env();
     this.log(`lobby: relay ${this.lobby.shownRelay()}`);

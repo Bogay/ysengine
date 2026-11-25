@@ -67,94 +67,15 @@ use wtransport::endpoint::IncomingSession;
 use wtransport::tls::Sha256Digest;
 use wtransport::{ClientConfig, Connection, Endpoint, Identity, ServerConfig};
 
-/// At most this many inputs go in one datagram (fewer when they do not fit).
-pub const REPEAT: usize = 8;
-/// The datagram size to assume when the connection does not say.
-pub const DATAGRAM_BYTES: usize = 1150;
+// The datagrams themselves (packing inputs, reading them back) are
+// src/netcode.rs's, which the browser shares.
+pub use crate::netcode::{entries, pack, unpack, DATAGRAM_BYTES, REPEAT};
+
 /// How long opening a session and attaching may take.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(5);
 /// A self-signed certificate is valid for 14 days (the most browsers take
 /// with `serverCertificateHashes`); the relay makes a new one this often.
 const RENEW_EVERY: Duration = Duration::from_secs(12 * 24 * 3600);
-
-//------------------------------------------------------------------ datagrams
-
-/// The `inputs` datagram for `entries` (tick and input, newest first),
-/// holding as many of them as fit in `max` bytes. None when not even the
-/// newest fits (that input then goes over the WebSocket only).
-///
-/// Inputs change little from one tick to the next, so only the newest is
-/// sent whole; each older one holds just the top-level fields in which it
-/// differs from the one after it (`changed`), and nothing when it is the
-/// same. An input with other fields altogether is sent whole again.
-pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Option<String> {
-    let mut list: Vec<Value> = vec![];
-    for (i, (tick, input)) in entries.iter().take(REPEAT).enumerate() {
-        let newer = i.checked_sub(1).map(|j| &entries[j].1);
-        list.push(match (input.as_object(), newer.and_then(Value::as_object)) {
-            (Some(old), Some(new)) if old.keys().eq(new.keys()) => {
-                let changed: serde_json::Map<String, Value> =
-                    old.iter().filter(|(k, v)| new.get(*k) != Some(v)).map(|(k, v)| (k.clone(), v.clone())).collect();
-                if changed.is_empty() {
-                    json!({"tick": tick})
-                } else {
-                    json!({"tick": tick, "changed": changed})
-                }
-            }
-            _ => json!({"tick": tick, "input": input}),
-        });
-    }
-    while !list.is_empty() {
-        let mut msg = json!({"type": "inputs", "inputs": list});
-        if let Some(p) = player {
-            msg["player"] = json!(p);
-        }
-        let text = encode(&msg);
-        if text.len() <= max {
-            return Some(text);
-        }
-        list.pop();
-    }
-    None
-}
-
-/// The entries of an `inputs` datagram, each input whole again: (tick,
-/// input), newest first. Stops at an entry it cannot read.
-pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
-    let Some(list) = msg.get("inputs").and_then(Value::as_array) else { return vec![] };
-    let mut out: Vec<(u64, Value)> = vec![];
-    for e in list {
-        let Some(tick) = e.get("tick").and_then(Value::as_u64) else { break };
-        let input = match (e.get("input"), out.last()) {
-            (Some(i), _) => i.clone(),
-            (None, Some((_, newer))) => {
-                let mut i = newer.clone();
-                if let (Some(i), Some(changed)) = (i.as_object_mut(), e.get("changed").and_then(Value::as_object)) {
-                    for (k, v) in changed {
-                        i.insert(k.clone(), v.clone());
-                    }
-                }
-                i
-            }
-            (None, None) => break,
-        };
-        out.push((tick, input));
-    }
-    out
-}
-
-/// An `inputs` datagram from the relay as the `input` messages a WebSocket
-/// would have brought, so the game loop handles both the same way.
-pub fn unpack(msg: &Value) -> Vec<Value> {
-    let Some(player) = msg.get("player").and_then(Value::as_u64) else { return vec![] };
-    if msg.get("type").and_then(Value::as_str) != Some("inputs") {
-        return vec![];
-    }
-    entries(msg)
-        .into_iter()
-        .map(|(tick, input)| json!({"type": "input", "player": player, "tick": tick, "input": input}))
-        .collect()
-}
 
 /// The inputs a client sent last, newest first: each datagram repeats them.
 #[derive(Default)]

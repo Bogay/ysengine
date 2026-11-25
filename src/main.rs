@@ -48,7 +48,9 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod netcode;
 mod relay;
+mod wire;
 mod wt;
 mod physics;
 mod profiler;
