@@ -32,7 +32,7 @@ for a in "$@"; do
     --libys) libys=1 ;;
     engine|physics) pkgs+=("$a") ;;
     ysc|render|particles) pkgs+=(engine) ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $a (packages: engine physics)" >&2; exit 2 ;;
   esac
 done
