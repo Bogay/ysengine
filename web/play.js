@@ -2,7 +2,7 @@
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
 import { openYs, runtimeName } from './ys.js';
 import { Game, attachInput } from './engine.js';
-import { makeRenderer } from './gpu.js';
+import { makeRenderer, showNoRenderer } from './gpu.js';
 import { setLogin } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -76,9 +76,19 @@ ys.onProgress = (got, total) => {
   say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
 };
 
-// The engine's wgpu renderer (shaders and all) when there is one; ys.wasm
-// keeps downloading meanwhile.
-const { renderer, canvas, note } = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+// The engine's wgpu renderer (shaders and all); ys.wasm keeps downloading
+// meanwhile. A browser with neither WebGPU nor WebGL2 gets a message instead
+// of the game.
+let made;
+try {
+  made = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+} catch (e) {
+  ys.onProgress = () => {};
+  say(e.message, true);
+  showNoRenderer($('screen'), e);
+  throw e;
+}
+const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
 const game = new Game({

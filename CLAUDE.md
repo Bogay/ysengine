@@ -64,8 +64,8 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 `scripts/build-web.sh` (`just web`) builds the browser's wasm packages, installing the wasm32 target and
 `wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
-to build only those: `engine` (`web/engine/pkg`: one wasm module with the pages' YS runtime, the wgpu
-renderer and the particle evaluator, loaded by `web/wasm.js`) and `physics` (`web/physics/pkg`; games that
+to build only those: `engine` (`web/engine/pkg`: one wasm module with the pages' YS runtime and the
+wgpu renderer, the pages' only renderer, loaded by `web/wasm.js`) and `physics` (`web/physics/pkg`; games that
 use physics need it in the browser). `scripts/get-libys.sh --wasm` (or `build-web.sh --libys`) fetches `web/ys.wasm.gz`
 (gitignored) for `?runtime=libys`. Headless Chromium has WebGL2; for WebGPU launch it with
 `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan`. Serve with `python3 web/serve.py`

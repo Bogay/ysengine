@@ -1,5 +1,5 @@
 {
-  "about": "One particle system and command, and what Library::expand gives for them, pinned by an FNV-1a hash of its JSON text. src/tests.rs checks it natively and web/particles.test.mjs through the browser's wasm package, so the desktop and the browser must draw the very same particles.",
+  "about": "One particle system and command, and what Library::expand gives for them, pinned by an FNV-1a hash of its JSON text. src/tests.rs checks it, so a change to the particles is a deliberate one. The browser's wgpu renderer compiles the same crate, so it draws the very same particles as the desktop.",
   "systems": {
     "fire": {
       "capacity": 300, "space": "world",

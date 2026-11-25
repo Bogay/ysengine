@@ -58,9 +58,8 @@ The same id on several commands is listed once, at its topmost.
 ## Notes
 
 - Picks are answered by the engine from `src/draw.rs` on the CPU, the same
-  code on the desktop, in `shot` and in the browser's wgpu renderer; the
-  browser's Canvas 2D fallback has a JavaScript copy (and draws no 3D, so it
-  picks no meshes). `input.picks` is part of the input, so `--record` writes it
+  code on the desktop, in `shot` and in the browser's wgpu renderer.
+  `input.picks` is part of the input, so `--record` writes it
   and `replay` and `shot` play it back.
 - A sprite or font that has not loaded yet has no bounds until it has.
 - Turn-based games (`tick-rate: 0`) get an extra update to answer a pick. A

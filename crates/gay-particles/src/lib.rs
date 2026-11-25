@@ -16,8 +16,8 @@
 //! `(seed, block, index)`, its place from the solved motion, then the offsets
 //! and attribute blocks in list order. Nothing is kept between frames, so a
 //! replay, a `shot` from a state, F2 and rejoin draw the same particles. The
-//! maths is software maths (`libm`), so the desktop, WebGPU, WebGL2 and the
-//! Canvas 2D path (through `web/engine`) give the same numbers.
+//! maths is software maths (`libm`), so the desktop, WebGPU and WebGL2 (the
+//! browser's renderer, through `web/engine`) give the same numbers.
 //!
 //! [`Library::expand`] turns the command into ordinary draw commands
 //! (`circles`, `rects` with `rots`, `sprites`), one per output block.

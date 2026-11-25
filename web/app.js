@@ -1,6 +1,6 @@
 import { openYs, runtimeName } from './ys.js';
 import { Game, attachInput } from './engine.js';
-import { makeRenderer } from './gpu.js';
+import { makeRenderer, showNoRenderer } from './gpu.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
@@ -37,9 +37,17 @@ ys.onProgress = (got, total) => {
   const mb = (n) => (n / 1e6).toFixed(1);
   $('status').textContent = total ? `loading ${rtName}: ${mb(got)} of ${mb(total)} MB…` : `loading ${rtName}: ${mb(got)} MB…`;
 };
-// The renderer loads while ys.wasm does; games wait for it.
+// The renderer loads while ys.wasm does; games wait for it. Without one
+// (no WebGPU or WebGL2) no game can run: the page says so instead.
 const rendering = makeRenderer(canvas, new URLSearchParams(location.search).get('renderer') || 'auto')
-  .then((r) => { canvas = r.canvas; print(`drawing with ${r.note}`, 'log'); return r.renderer; });
+  .then((r) => { canvas = r.canvas; print(`drawing with ${r.note}`, 'log'); return r.renderer; }, (e) => {
+    showNoRenderer(canvas, e);
+    print(e.message, 'err');
+    if (e.detail) print(e.detail, 'err');
+    $('status').textContent = e.message;
+    ys.onProgress = () => {};
+    return null;
+  });
 let game = null;
 let loading = Promise.resolve();
 let muted = new URLSearchParams(location.search).has('mute');
@@ -110,6 +118,7 @@ async function openGame(name) {
   const gameUrl = new URL(`games/${name}/`, ROOT);
   src.value = await fetch(new URL('main.ys', gameUrl)).then((r) => r.text());
   const renderer = await rendering;
+  if (!renderer) return;
   game = new Game({
     ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log'),
     res: new URLSearchParams(location.search).get('res') ?? 'auto',
@@ -210,7 +219,7 @@ document.addEventListener('keydown', (e) => {
 
 // ---- game input ----
 // After gpu.js has settled which canvas the page draws on (it may swap it).
-rendering.then(() => attachInput(canvas, () => game));
+rendering.then((r) => r && attachInput(canvas, () => game));
 
 $('reload').onclick = reload;
 $('restart').onclick = () => game?.start();

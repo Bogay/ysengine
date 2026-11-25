@@ -79,7 +79,7 @@ pub struct Batch {
 
 /// How a draw command mixes with what is already drawn: `blend: alpha` (the
 /// default, normal see-through) or `blend: add` (adds its colour, scaled by
-/// its alpha: glows, sparks, light). Canvas 2D draws `add` as `lighter`.
+/// its alpha: glows, sparks, light).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Blend {
     #[default]
@@ -1670,8 +1670,7 @@ pub type SpritePiece = ([f32; 4], [f32; 4]);
 /// its top left at 0 0. `src` is the region in the sheet and `size` the box.
 /// Nine-slice keeps the corners at their pixel size, stretches (or with
 /// `tile` repeats) the edges and middle; repeat tiles the whole region from
-/// `offset`. The web's Canvas 2D renderer has the same function
-/// (`spritePieces` in web/engine.js).
+/// `offset`.
 pub fn sprite_pieces(
     src: [f32; 4],
     size: [f32; 2],
@@ -1855,8 +1854,7 @@ pub enum Cap {
     Round,
 }
 
-/// A miter longer than this many half widths is cut to a bevel (Canvas 2D
-/// gets the same `miterLimit`).
+/// A miter longer than this many half widths is cut to a bevel.
 pub const MITER_LIMIT: f32 = 4.0;
 
 /// The pieces of a thick polyline: each a convex polygon (filled as a fan

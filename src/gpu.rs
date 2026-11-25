@@ -1409,7 +1409,7 @@ fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32;
 
 /// How each `draw::Blend` mixes a fragment into the target. Colours are
 /// straight (not premultiplied) alpha. `Add` adds the colour scaled by its
-/// alpha, as Canvas 2D's `lighter` does.
+/// alpha.
 pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
     match blend {
         draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,

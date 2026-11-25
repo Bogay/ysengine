@@ -284,11 +284,10 @@ class HostedGame {
       name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
     });
     // `requires:` checks the renderer that draws it: the page's, through any
-    // hosts in between (null is Canvas 2D).
+    // hosts in between.
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
-    this.game.onAsset = () => parent.render();
     this.setOverrides(effect, {});
     try {
       await this.game.init();
@@ -357,7 +356,7 @@ class HostedGame {
     return s;
   }
 
-  /** For Renderer.setHosted and the Canvas 2D viewport. */
+  /** For Renderer.setHosted. */
   hostedView() {
     const c = this.game?.config ?? {};
     return {

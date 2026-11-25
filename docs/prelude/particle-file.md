@@ -218,7 +218,7 @@ alone: when it spawned (from the `spawn` blocks), its random numbers (a counter
 hash of the seed, the block and its index), where it is (the solved motion,
 then `orbit` and `noise`), then the attribute blocks in list order. Nothing is
 stored between frames, so a replay, a `shot` of a state, rewind and a rejoin
-draw the same particles, and the desktop, WebGPU, WebGL2 and Canvas 2D work out
+draw the same particles, and the desktop, WebGPU and WebGL2 work out
 the same numbers (software maths, `libm`). Each output block becomes one
 ordinary batch (`circles`, `rects` with `rots`, or `sprites`), oldest particles
 first, so a command costs a few draw calls however many particles it has.

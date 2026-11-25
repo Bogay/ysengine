@@ -90,8 +90,8 @@ post shader's params); a cue that fires once reads them at its start.
 **Post stacking.** Two `post` cues of the same shader running at once: the one
 that started later wins (by when the cue started, not when its effect was
 played). Different shaders run in the order their cues started,
-after any `post` the game draws itself. Canvas 2D and hosted games (the editor's
-game view) skip `post`, as they do for the game's own.
+after any `post` the game draws itself. Hosted games (the editor's game view) skip
+`post`, as they do for the game's own.
 
 **Time and order.** A cue at `t` fires in the step that passes `t` (cues at 0
 fire on the first step, even when that step has no time in it). Shake, flash,

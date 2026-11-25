@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Browser: Canvas 2D is gone (Breaking for very old browsers).** The page draws only with
+  the engine's own wgpu renderer, on WebGPU or WebGL2, so every browser draws what the
+  desktop draws (shaders, 3D, `post`, TTF outlines, particles). A browser with neither now
+  shows a message saying so instead of a game drawn without shaders; `?renderer=canvas` is
+  gone. `requires: [shaders]` and `requires: [3d]` always hold in the browser now.
+  `bundle --web` always needs `web/engine/pkg` (`scripts/build-web.sh`), libys exports too.
 - **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
   one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
   `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build

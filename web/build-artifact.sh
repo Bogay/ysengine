@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
 # scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
-# wgpu renderer; the particle evaluator), the physics (web/physics/pkg),
+# wgpu renderer), the physics (web/physics/pkg),
 # src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,yaml-out.js,codecache.js,packed.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,yaml-out.js,codecache.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"

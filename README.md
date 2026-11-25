@@ -134,14 +134,14 @@ scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 ```
 
 The browser engine runs the same games, on ysc built to wasm, in any current browser: it
-draws with the engine's own wgpu renderer on WebGPU or WebGL2 (Canvas 2D when neither is
-there, without shaders), plays sound with WebAudio, saves to `localStorage` and plays
+draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
+gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
 online with desktop players. Three pages: `web/index.html` (an editor with hot reload and
 a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/edit.html` (the [scene editor](docs/editor.md)).
 
-`scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc, the wgpu renderer
-and the particle evaluator in one) and the physics (name one, as in `scripts/build-web.sh
+`scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
+in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
 engine`, to build only that), installing
 the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. With `--libys`
 it also fetches ys.wasm (`scripts/get-libys.sh --wasm`, 9 MB) for `?runtime=libys`. The
@@ -167,16 +167,16 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   read-only to `fs`. It is for the platform you bundle on. With `--runtime libys` (or
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
-  module (`web/engine/pkg`: ysc, the wgpu renderer and the particle evaluator), the prelude and driver this binary was built with, and the game,
+  module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` joined into one `data.json`. Any static host works, in current
   browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
   Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
   that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
   Run `scripts/build-web.sh` first: it builds the engine's module (`web/engine/pkg`)
-  and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
-  physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
-  it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
-  A libys export without the engine's module draws with Canvas 2D.
+  and the physics (`web/physics/pkg`). Every web export needs the engine's module, which
+  draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`) is
+  not bundled when the physics is missing, rather than exported without it;
+  `--allow-missing` bundles it anyway.
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
 (see [Third-party notices](#third-party-notices)).
@@ -345,9 +345,9 @@ without their cargo features); a browser may not:
 
 | Capability | What it is | In the browser |
 |---|---|---|
-| `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 or Canvas 2D |
-| `shaders` | `defshader` effects | the wgpu renderer (WebGPU or WebGL2) |
-| `3d` | meshes, `camera3d`, `light3d` | the wgpu renderer (WebGPU or WebGL2) |
+| `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 |
+| `shaders` | `defshader` effects | always (WebGPU or WebGL2) |
+| `3d` | meshes, `camera3d`, `light3d` | always (WebGPU or WebGL2) |
 | `physics` | the `physics` effect | `web/physics` built |
 | `net` | online multiplayer | always |
 | `http` | the `http` effect | always |
@@ -584,7 +584,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
 | `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha; Canvas 2D rounds the tint to 16 levels a channel), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
 | `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
@@ -595,9 +595,9 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
 alpha) instead of covering it, for glows, fire, sparks and light. `blend: alpha` is the
 default. On a `group` it is the blend of every command inside that doesn't name its own.
-Shapes, text, sprites, tilemaps and `defshader` shaders all take it. Canvas 2D draws it as
-`lighter`; the GPU renderers add in linear light, so a stack of dim adds is a little brighter
-there.
+Shapes, text, sprites, tilemaps and `defshader` shaders all take it. The renderer adds in
+linear light, so a stack of dim adds is a little brighter than the same adds done in sRGB
+(as CSS's `lighter` does).
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
 uses it to say what is under a point (see [pick](docs/prelude/pick.md)). On a
@@ -615,9 +615,7 @@ that crosses itself still fills, though not by the even-odd or nonzero rule.
 `polyline` is for paths, ropes, graphs and outlines with clean corners: a
 `line` per segment leaves gaps or overlaps at the joints. A translucent polyline
 can still darken where a sharp corner's segments overlap on its inside. In the
-browser the wgpu renderer draws both as on the desktop; Canvas 2D fills `poly`
-itself and draws a one-color `polyline` with its own stroke (same joints, caps
-and miter limit), and a `colors` one piece by piece, where faint seams can show.
+browser the wgpu renderer draws both as on the desktop.
 
 `clip: [x y w h]` on a group draws its commands only inside that rect, given in
 the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
@@ -670,9 +668,7 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
   colour in the smooth copy, so edges don't get a dark fringe. In a sheet,
   smooth sampling can pick up a little of the next region at a region's edge,
   more so when drawn much smaller; leave a pixel or two of space between
-  regions that are drawn smooth. Text and shapes are not affected. In the
-  browser, Canvas 2D uses its own image smoothing (`imageSmoothingQuality:
-  high`), which looks close to but not exactly like the GPU renderers.
+  regions that are drawn smooth. Text and shapes are not affected.
 - The desktop engine reads changed PNG and atlas files again when `main.ys`
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](docs/prelude/sprite.md) module plays frame animations
@@ -780,10 +776,8 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   shadow is drawn first, then the whole outline, then the text, so outlines don't cover
   the next letter. They don't change `text-width` or where the text goes, and they
   don't widen the box `pick` uses. In a TTF font the outline is the glyph grown by
-  `width` (anti-aliased, at most 32 screen pixels); the bitmap font, and the browser's
-  Canvas 2D fallback for it, draw it as copies of the text offset around it, and Canvas 2D
-  strokes TTF glyphs (`strokeText` twice as wide, round joins), so its outlines look a
-  little different at corners. A translucent outline colour shows darker where two
+  `width` (anti-aliased, at most 32 screen pixels); the bitmap font draws it as copies of
+  the text offset around it. A translucent outline colour shows darker where two
   letters' outlines overlap.
 
   ```yaml
@@ -806,7 +800,7 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - **Rich text.** For several colours, styles, icons or effects in one string, the
   [rich](docs/prelude/rich.md) prelude module reads BBCode-style tags,
   `"Press [key jump] to [color=gold]jump[/color]"`, and builds the text commands.
-- In the browser the wgpu renderer draws TTF text as natively; the Canvas 2D fallback draws the glyphs itself, at the same positions. A page can't list a folder, so the
+- In the browser the wgpu renderer draws TTF text as natively. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
 
@@ -864,7 +858,7 @@ draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame 
 runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
 everything else is drawn, in view order, each one reading the previous one's output. The F1
 overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
-browser the wgpu renderer runs `post` too; the Canvas 2D fallback skips it.
+browser the wgpu renderer runs `post` too.
 
 ### 3D
 
@@ -917,8 +911,7 @@ once from `assets/` and stay on the GPU, so each frame the view only sends where
   the 2D before and after it, like the view's own scene. 3D commands outside any clipped
   group make up the view's own scene as before. This is how thumbnails and several 3D
   views in one frame work.
-- In the browser the wgpu renderer draws 3D on WebGPU and WebGL2; the Canvas 2D fallback
-  skips 3D commands and says so once in the log.
+- In the browser the wgpu renderer draws 3D on WebGPU and WebGL2, as on the desktop.
 
 ### Physics
 

@@ -194,9 +194,9 @@ process, so none of the costs above apply in the same way:
   crates/ysc-host/src/pack.rs) that the renderer reads in place through the same
   `Node` trait. With the swarm probe (1000 entities, a `{rect color}` map each,
   headless Chromium on WebGL2, median ms) a step went from 3.1-3.3 to 2.0-2.1 and a
-  draw from 1.5-1.6 to 1.4-1.5. Canvas 2D and editors that show hosted games still
-  take JSON, since they read the view in JS, where `JSON.parse` beats unpacking it
-  (web/packed.js does that when something asks for `game.view`).
+  draw from 1.5-1.6 to 1.4-1.5. Editors that show hosted games still take JSON,
+  since they read the view in JS, where `JSON.parse` beats unpacking it (the engine's
+  `unpackView` does that when something asks for `game.view`).
 - **The allocator.** ysc makes and frees many small values per tick, and glibc's malloc
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
@@ -493,8 +493,7 @@ Wasm memory stays far below the 4 GB wasm cap, so `GOMEMLIMIT` and the libys
 browser leaks don't come into play on ysc. A wasm memory never shrinks, so
 tumble's +2.5 MB is its high-water mark creeping up, about 60 MB a day.
 
-The editor page's renderer grows about 3 MB a minute, even when idle and on
-Canvas 2D, and none of it is in wasm or the JS heap. It comes from the test
+The editor page's renderer grows about 3 MB a minute, even when idle, and none of it is in wasm or the JS heap. It comes from the test
 harness: the idle editor polls its watched files with about 14 `fetch` calls a
 second (`Watches.poll` in `web/fs.js`), and the DevTools Network domain that
 Playwright turns on keeps their response bodies. In headless Chromium with no

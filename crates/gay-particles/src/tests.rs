@@ -286,7 +286,6 @@ fn systems_made_for_commands_are_kept() {
 
 #[test]
 fn the_pinned_command_draws_the_pinned_particles() {
-    // The same file web/particles.test.mjs checks through wasm.
     let pin: Value = serde_json::from_str(include_str!("../tests/pinned.json")).unwrap();
     let mut lib = Library::new();
     lib.set(&pin["systems"]);

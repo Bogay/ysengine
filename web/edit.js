@@ -5,7 +5,7 @@
 // endpoints, or stay in this tab (with a download button) on a static host.
 import { openYs, runtimeName } from './ys.js';
 import { Game, attachInput } from './engine.js';
-import { makeRenderer } from './gpu.js';
+import { makeRenderer, showNoRenderer } from './gpu.js';
 import { MemoryFolder, ServerFolder } from './fs.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,7 +33,18 @@ ys.onProgress = (got, total) => {
   say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
 };
 
-const { renderer, canvas, note } = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+// The engine's wgpu renderer; without WebGPU or WebGL2 the page says so
+// instead of opening the editor.
+let made;
+try {
+  made = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
+} catch (e) {
+  ys.onProgress = () => {};
+  say(e.message, true);
+  showNoRenderer($('screen'), e);
+  throw e;
+}
+const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
 /** The edited game's folder: games/<name>/ through serve.py, else its code

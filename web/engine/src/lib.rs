@@ -3,8 +3,8 @@
 //! - [`runtime`]: the YS runtime (ys-front + ysc through crates/ysc-host), one
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
-//!   compiled unchanged;
-//! - [`particles`]: the particle evaluator for the Canvas 2D renderer.
+//!   compiled unchanged, with the helpers the page needs from src/ (font
+//!   metrics, packed views, the YAML writer).
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -35,6 +35,5 @@ mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
 
-mod particles;
 mod render;
 mod runtime;
