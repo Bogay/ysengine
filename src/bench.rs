@@ -236,6 +236,14 @@ const PARTICLES: [(&str, f64, bool); 4] = [
 /// program, whatever the particle count.
 const PARTICLE_STAGES: [&str; 4] = ["maths", "commands", "batch", "gpu"];
 
+/// Cases printed but never failed: the stage splits (a stage under a
+/// millisecond is mostly noise) and the 50k/100k probes, which are bound by
+/// memory more than the floor is, so they drift 15-25% between cloud boxes.
+/// They are there to read, for the GPU particle work.
+fn informational(name: &str) -> bool {
+    PARTICLES.iter().any(|&(case, rate, _)| name.strip_prefix(case).is_some_and(|r| r.starts_with('/') || (r.is_empty() && rate > 10_000.0)))
+}
+
 /// What one particle case measured: the whole, then each of PARTICLE_STAGES.
 struct ParticleTimes {
     total: f64,
@@ -354,9 +362,9 @@ fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: 
         for (name, rate, sprites) in PARTICLES {
             if names.iter().any(|x| x == name || x.strip_prefix(name).is_some_and(|r| r.starts_with('/'))) {
                 let m = run_particles(rate, sprites, o, floor)?;
-                out.entry(name.to_string()).or_default().runs.push(m.total);
-                for (stage, ms) in PARTICLE_STAGES.iter().zip(m.stages) {
-                    out.entry(format!("{name}/{stage}")).or_default().runs.push(ms);
+                let all = std::iter::once((name.to_string(), m.total)).chain(PARTICLE_STAGES.iter().zip(m.stages).map(|(s, ms)| (format!("{name}/{s}"), ms)));
+                for (case, ms) in all.filter(|(case, _)| names.contains(case)) {
+                    out.entry(case).or_default().runs.push(ms);
                 }
             }
         }
@@ -440,6 +448,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     if !o.update {
         let suspects: Vec<String> = measured
             .iter()
+            .filter(|(n, _)| !informational(n))
             .filter(|(n, m)| verdict(value(m, floor_ms), base_value(&base, n, o.absolute), o.tolerance).0 == Verdict::Slower)
             .map(|(n, _)| n.clone())
             .collect();
@@ -468,12 +477,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let b = base_value(&base, name, o.absolute);
         let (v, change) = verdict(now, b, o.tolerance);
         let note = match v {
+            _ if informational(name) && b.is_some() => "info",
             Verdict::Ok => "",
             Verdict::Slower => "SLOWER",
             Verdict::Faster => "faster",
             Verdict::New => "new",
         };
-        if v == Verdict::Slower {
+        if v == Verdict::Slower && !informational(name) {
             slower.push(name.clone());
         }
         println!(
@@ -542,6 +552,13 @@ mod tests {
         assert_eq!(verdict(1.0, None, 0.25).0, Verdict::New);
         let (_, c) = verdict(1.5, Some(1.0), 0.25);
         assert!((c.unwrap() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn informational_cases() {
+        assert!(!informational("particles/circles-2000") && !informational("particles/sprites-5000"));
+        assert!(informational("particles/circles-2000/batch") && informational("particles/sprites-100k"));
+        assert!(informational("particles/circles-50k/maths") && !informational("pong/tick"));
     }
 
     #[test]
