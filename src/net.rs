@@ -434,15 +434,16 @@ impl Joined {
 /// Join a room and wait until it starts.
 #[allow(dead_code)]
 pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<Joined> {
-    join_with(url, game, players, delay, &[])
+    join_with(url, game, players, delay, false, &[])
 }
 
 /// `join`, offering rejoin secrets: if one of them holds a seat in the
 /// room's game, we take it back and the game replays from the relay's log.
-pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rejoin: &[String]) -> Result<Joined> {
+/// `rollback`: the game's `config()` says `netcode: rollback`.
+pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rollback: bool, rejoin: &[String]) -> Result<Joined> {
     let client = Client::connect(url)?;
     let room = room_of(url);
-    let mut h = hello(&room, game, players, delay, url);
+    let mut h = with_netcode(hello(&room, game, players, delay, url), rollback);
     if !rejoin.is_empty() {
         h["rejoin"] = json!(rejoin);
     }
@@ -479,8 +480,8 @@ pub fn join_with(url: &str, game: &str, players: usize, delay: u64, rejoin: &[St
 /// The `hello` that takes our seat back over a new connection, after the
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
-pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64) -> Value {
-    rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref())
+pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64, rollback: bool) -> Value {
+    with_netcode(rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref()), rollback)
 }
 
 //------------------------------------------------------------------- rejoin
@@ -570,6 +571,9 @@ pub struct Lobby {
     pub notice: Option<String>,
     /// Counts up for made-up room names.
     made: u64,
+    /// The game plays by rollback (`netcode: rollback`): its hellos say so,
+    /// and its rooms default to the rollback input delay.
+    pub rollback: bool,
 }
 
 struct Joining {
@@ -583,7 +587,7 @@ struct Joining {
 
 impl Lobby {
     pub fn new(relay: &str, game: &str) -> Lobby {
-        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0 }
+        Lobby { relay: relay.into(), game: game.into(), lister: None, rooms: Value::Null, account: None, joining: None, error: None, notice: None, made: 0, rollback: false }
     }
 
     /// The relay URL without its token, for the game to show.
@@ -601,7 +605,8 @@ impl Lobby {
                 let room = clean_room(&s("room"));
                 let room = if room.is_empty() { self.made_up_name() } else { room };
                 let private = e.get("private").and_then(Value::as_bool).unwrap_or(false);
-                self.join(&room, n("players", 2) as usize, n("delay", DEFAULT_DELAY), private, &s("password"));
+                let delay = n("delay", if self.rollback { ROLLBACK_DELAY } else { DEFAULT_DELAY });
+                self.join(&room, n("players", 2) as usize, delay, private, &s("password"));
             }
             "leave" => self.joining = None,
             other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join or leave)"),
@@ -625,7 +630,7 @@ impl Lobby {
     /// Sit in a room (leaving any other one).
     pub fn join(&mut self, room: &str, players: usize, delay: u64, private: bool, password: &str) {
         let client = Client::open(&room_url(&self.relay, room));
-        let mut h = hello(room, &self.game, players, delay, &self.relay);
+        let mut h = with_netcode(hello(room, &self.game, players, delay, &self.relay), self.rollback);
         if private {
             h["private"] = json!(true);
         }
@@ -1747,12 +1752,12 @@ mod tests {
         assert!(!b.lock.ready(), "B should be waiting for A");
 
         // Without the secret, the seat stays held.
-        let stranger = join_with(url, "Test", 2, 3, &["not-the-secret".into()]);
+        let stranger = join_with(url, "Test", 2, 3, false, &["not-the-secret".into()]);
         assert!(stranger.is_err_and(|e| e.to_string().contains("full")));
 
         // With it, A is back in its seat, with the room's seed, and the log
         // brings a fresh machine back to where B is.
-        let back = join_with(url, "Test", 2, 3, &[secret.clone()]).unwrap();
+        let back = join_with(url, "Test", 2, 3, false, &[secret.clone()]).unwrap();
         assert_eq!((back.me, back.secret(), &back.start["seed"]), (me_a, Some(secret.clone()), &start["seed"]));
         let resume = back.resume().expect("welcome says where to resume");
         assert!(resume as usize >= stuck, "resume {resume} is behind B at {stuck}");
@@ -1769,7 +1774,7 @@ mod tests {
         // only for what the new connection lacks.
         let from = a.lock.next;
         let client = Client::connect(url).unwrap();
-        client.send(rejoin_hello(url, "Test", &secret, from));
+        client.send(rejoin_hello(url, "Test", &secret, from, false));
         let w = expect(&client, "welcome");
         assert_eq!((w["player"].clone(), w["rejoined"].clone()), (json!(me_a), json!(true)));
         expect(&client, "start");
@@ -1936,7 +1941,7 @@ mod tests {
         assert_eq!(expect(&b.client, "leave")["player"], json!(1 - b.me));
         assert!(started.elapsed() < Duration::from_secs(2));
         // Too late: the seat is gone.
-        assert!(join_with(&url, "Test", 2, 3, &[secret]).is_err_and(|e| e.to_string().contains("full")));
+        assert!(join_with(&url, "Test", 2, 3, false, &[secret]).is_err_and(|e| e.to_string().contains("full")));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // node web/net-physics.e2e.mjs [--game tumble] [--peers db] [--ticks 5000] [--seed N] [--runtime ysc]
-//                              [--lag MS] [--jitter MS] [--relay ws://HOST:PORT]
+//                              [--lag MS] [--jitter MS] [--relay ws://HOST:PORT] [--netcode rollback]
 //
 // Plays a physics game online, two machines in one room, and checks that they
 // stay in sync: the engine's desync check (docs/multiplayer.md) compares the
@@ -12,7 +12,9 @@
 // MS): lockstep plays slower, and the machines still agree. Any game works,
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
-// instead of starting `gay-engine serve`.
+// instead of starting `gay-engine serve`. --netcode rollback plays by
+// rollback whatever the game's config says (`run --netcode`, ?netcode=);
+// with --lag it also fails unless some peer had to roll back.
 //
 // --peers names the machines, one letter each: d = desktop (gay-engine run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
@@ -38,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '', lag: 0, jitter: 0, relay: '' };
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, runtime: '', lag: 0, jitter: 0, relay: '', netcode: '' };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
@@ -124,7 +126,7 @@ async function browserPeer(n, rand) {
     if (/\[net\]|desync|error/i.test(t)) console.log(`  [p${n} browser] ${t}`);
   });
   page.on('pageerror', (e) => console.log(`  [p${n} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.runtime ? `&runtime=${opts.runtime}` : ''}#${opts.game}`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.runtime ? `&runtime=${opts.runtime}` : ''}${opts.netcode ? `&netcode=${opts.netcode}` : ''}#${opts.game}`);
   await page.waitForFunction(() => window.game?.hasState, null, { timeout: 180000 });
   const box = async () => page.locator('canvas').boundingBox();
   await page.click('canvas');   // the keys go to the game
@@ -133,7 +135,7 @@ async function browserPeer(n, rand) {
     async status() {
       return page.evaluate(() => {
         const n = window.game.net;
-        return n ? { tick: n.lock.next, matched: n.check.matched, desync: n.desync ?? null, gone: n.gone ?? null, error: window.game.error ?? null }
+        return n ? { tick: n.lock.next, matched: n.check.matched, desync: n.desync ?? null, gone: n.gone ?? null, error: window.game.error ?? null, misses: n.misses ?? null }
           : { tick: 0, matched: null, desync: null, gone: null, error: window.game.error ?? null };
       });
     },
@@ -171,11 +173,13 @@ async function desktopPeer(n, rand) {
   start('Xvfb', [display, '-screen', '0', '1280x720x24', '-nolisten', 'tcp']);
   for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
   const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1', ...(opts.runtime ? { GAY_ENGINE_RUNTIME: opts.runtime } : {}) };
-  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute'], { env });
-  const st = { tick: 0, matched: null, desync: null, gone: null, error: null };
+  const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
+  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
+  const st = { tick: 0, matched: null, desync: null, gone: null, error: null, misses: null };
   const seen = (t) => {
     let m;
     if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { st.matched = Number(m[1]); st.tick = Math.max(st.tick, st.matched); return; }
+    if ((m = /\[net\] rollback: .*misses (\d+)/.exec(t))) { st.misses = Number(m[1]); return; }
     if (/out of sync/.test(t)) st.desync ??= t;
     else if (/left the game|lost the relay|relay:/.test(t)) st.gone ??= t;
     else if (/^error|panicked/i.test(t)) st.error ??= t;
@@ -252,7 +256,13 @@ try {
     sts = await Promise.all(peers.map((p) => p.status()));
     const bad = sts.find((s) => s.desync || s.error || s.gone);
     if (bad) { console.log(`${tag}: FAIL ${JSON.stringify(bad)}`); break; }
-    if (sts.every((s) => (s.matched ?? 0) >= target)) { code = 0; break; }
+    if (sts.every((s) => (s.matched ?? 0) >= target)) {
+      const misses = sts.reduce((a, s) => a + (s.misses ?? 0), 0);
+      if (opts.netcode === 'rollback') console.log(`${tag}: ${misses} rollbacks in all`);
+      if (opts.netcode === 'rollback' && (opts.lag || opts.jitter) && !misses) console.log(`${tag}: FAIL no peer rolled back under lag`);
+      else code = 0;
+      break;
+    }
     const secs = (Date.now() - t0) / 1000;
     if (secs > opts.timeout) { console.log(`${tag}: FAIL timed out after ${opts.timeout} s`); break; }
     if (secs - last >= 15) {

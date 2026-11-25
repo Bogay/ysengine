@@ -65,6 +65,7 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-net-update(state list-of-opts)` | `[new-state effects]` after one online update: one `test-input` opts per player, in player order |
 | `test-net-step(state list-of-opts)` | the new state only: `test-net-step(s [{"keys" ["up"]} {}])` |
 | `test-net-run(state ticks)` | the state after one online update per entry of `ticks` |
+| `test-net-guess(opts)` | the guess `netcode: rollback` makes for a player whose input has not arrived (held keys stay, edges go), as opts: `test-net-step(s [{} test-net-guess({"pressed" ["space"]})])` |
 
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.

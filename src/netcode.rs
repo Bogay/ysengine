@@ -538,7 +538,10 @@ impl Rollback {
         if tick == self.next {
             self.next += 1;
         }
-        self.forget();
+        // In the middle of a re-run, the ticks after this one still run
+        // again (their state follows from this one's), even when their
+        // inputs were guessed right: they don't settle before that.
+        self.forget_below(if tick + 1 < self.next { tick + 1 } else { u64::MAX });
         Step { tick, inputs, predicted }
     }
 
@@ -604,7 +607,12 @@ impl Rollback {
     /// Move `base` up to the first tick that may still change, forgetting
     /// the inputs below it (keeping each player's latest for predictions).
     fn forget(&mut self) {
-        let settle = self.confirmed().min(self.next).min(self.rollback_to().unwrap_or(u64::MAX));
+        self.forget_below(u64::MAX);
+    }
+
+    /// `forget`, settling nothing at or past `limit`.
+    fn forget_below(&mut self, limit: u64) {
+        let settle = self.confirmed().min(self.next).min(self.rollback_to().unwrap_or(u64::MAX)).min(limit);
         while self.base < settle {
             // A confirmed tick has every input.
             for (last, i) in self.last.iter_mut().zip(self.inputs.remove(&self.base).unwrap_or_default()) {
@@ -680,6 +688,20 @@ pub fn credentials(mut msg: Value, url: &str, runtime: &str, login: Option<&str>
 pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &str, runtime: &str, login: Option<&str>) -> Value {
     let msg = json!({"type": "hello", "room": room, "players": players, "delay": delay, "game": game, "version": VERSION});
     credentials(msg, url, runtime, login)
+}
+
+/// A hello for a rollback game says so (plan D7); a lockstep game's says
+/// nothing, as before rollback.
+pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
+    if rollback {
+        hello["netcode"] = json!("rollback");
+    }
+    hello
+}
+
+/// Whether a room's `start` says it plays by rollback.
+pub fn starts_rollback(start: &Value) -> bool {
+    start.get("netcode").and_then(Value::as_str) == Some("rollback")
 }
 
 /// The `hello` that takes our seat back over a new connection, after the
