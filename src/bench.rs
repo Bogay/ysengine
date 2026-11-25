@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const USAGE: &str = "usage: gay-engine bench [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute]";
+const USAGE: &str = "usage: gay-engine bench [--rollback] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute]";
 
 struct Opts {
     games: PathBuf,
@@ -342,7 +342,11 @@ fn round(x: f64, places: i32) -> f64 {
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
-    let o = parse(args)?;
+    let args: Vec<String> = args.collect();
+    if args.iter().any(|a| a == "--rollback") {
+        return rollback(args.into_iter().filter(|a| a != "--rollback"));
+    }
+    let o = parse(args.into_iter())?;
     let base: Value = match std::fs::read_to_string(&o.baseline) {
         Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
@@ -464,6 +468,161 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     println!("no regressions");
     Ok(())
+}
+
+//--------------------------------------------------------------- rollback
+
+/// Ticks rolled back in `bench --rollback`'s cycle: the default prediction
+/// window (/mnt/project-files/rollback/plan.md, D3).
+const WINDOW: usize = 8;
+
+/// What rollback costs a game, in median milliseconds.
+struct RollbackCost {
+    /// A tick as now: update with view.
+    update: f64,
+    /// A tick without view (Game::advance).
+    advance: f64,
+    /// Keeping a frame (Game::snap), of which copying the physics world:
+    snap: f64,
+    physics_copy: f64,
+    /// Going back to a frame (Game::load).
+    load: f64,
+    /// Drawing the state once (Game::render).
+    render: f64,
+    /// A whole rollback of WINDOW ticks: load, then WINDOW x (advance + snap), then render.
+    rollback: f64,
+}
+
+/// `gay-engine bench --rollback`: for each game, what the pieces of a
+/// rollback cost. Not compared against a baseline; it prints a table.
+fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
+    let o = parse(args)?;
+    let dirs = game_dirs(&o.games)?;
+    println!("ms per tick, median of {} runs x {} ticks; rollback = load + {WINDOW} x (advance + snap) + render", o.runs, o.ticks);
+    println!("| game | update (with view) | advance (no view) | snap | of it physics copy | load | render | rollback of {WINDOW} |");
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|");
+    for dir in dirs {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !wanted(&o, &name) {
+            continue;
+        }
+        let mut runs = Vec::new();
+        for _ in 0..o.runs {
+            match rollback_game(&dir, &o) {
+                Ok(c) => runs.push(c),
+                Err(e) => {
+                    eprintln!("{name}: {e:#}");
+                    break;
+                }
+            }
+        }
+        if runs.is_empty() {
+            continue;
+        }
+        let m = |f: fn(&RollbackCost) -> f64| round(median(&mut runs.iter().map(f).collect::<Vec<_>>()), 3);
+        println!(
+            "| {name} | {} | {} | {} | {} | {} | {} | {} |",
+            m(|c| c.update),
+            m(|c| c.advance),
+            m(|c| c.snap),
+            m(|c| c.physics_copy),
+            m(|c| c.load),
+            m(|c| c.render),
+            m(|c| c.rollback)
+        );
+    }
+    Ok(())
+}
+
+fn rollback_game(dir: &Path, o: &Opts) -> Result<RollbackCost> {
+    let (Recording { seed, saves, net, inputs, .. }, _) = recording(dir)?;
+    let mut game = Game::open_net(dir, seed, saves, net)?;
+    if let Some(e) = &game.error {
+        bail!("{e}");
+    }
+    let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
+    let inputs: Vec<Value> = inputs.into_iter().collect();
+    let input_at = |i: usize, tick: u64| {
+        let mut input = inputs.get(i).cloned().unwrap_or_else(|| crate::input::Input::default().to_json(dt, tick));
+        crate::fill_input(&mut input, dt, tick);
+        input
+    };
+    let fail = |game: &Game| game.error.as_ref().map(|e| anyhow::anyhow!("tick {}: {e}", game.tick));
+    let mut c = RollbackCost { update: 0.0, advance: 0.0, snap: 0.0, physics_copy: 0.0, load: 0.0, render: 0.0, rollback: 0.0 };
+    let (mut update, mut advance, mut snap, mut copy, mut load, mut render, mut rollback) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    let total = (o.warmup + o.ticks) as usize;
+    // Warm up, and time update with its view as it runs today.
+    for i in 0..total {
+        let input = input_at(i, game.tick);
+        let t = Instant::now();
+        game.update(&input);
+        if i >= o.warmup as usize {
+            update.push(ms_since(t));
+        }
+        if let Some(e) = fail(&game) {
+            return Err(e);
+        }
+    }
+    // Then the rollback cycle: each tick keeps a frame and advances; every
+    // WINDOW ticks it goes back WINDOW ticks and runs them again.
+    let mut window: VecDeque<(u64, Value)> = VecDeque::new();
+    for i in 0..total {
+        let id = game.tick;
+        let t = Instant::now();
+        game.snap(id).map_err(|e| anyhow::anyhow!("snap: {e}"))?;
+        let s = ms_since(t);
+        let t = Instant::now();
+        std::hint::black_box(game.physics.clone());
+        let pc = ms_since(t);
+        let input = input_at(total + i, game.tick);
+        let t = Instant::now();
+        game.advance(&input);
+        let a = ms_since(t);
+        if let Some(e) = fail(&game) {
+            return Err(e);
+        }
+        window.push_back((id, input));
+        if window.len() > WINDOW {
+            let (old, _) = window.pop_front().expect("not empty");
+            game.drop_frames(&[old]);
+        }
+        let t = Instant::now();
+        game.render();
+        let r = ms_since(t);
+        if i >= o.warmup as usize {
+            snap.push(s);
+            copy.push(pc);
+            advance.push(a);
+            render.push(r);
+        }
+        if window.len() == WINDOW && i % WINDOW == WINDOW - 1 {
+            let began = Instant::now();
+            let first = window[0].0;
+            let t = Instant::now();
+            game.load(first).map_err(|e| anyhow::anyhow!("load: {e}"))?;
+            let l = ms_since(t);
+            for (id, input) in window.iter() {
+                game.snap(*id).map_err(|e| anyhow::anyhow!("snap: {e}"))?;
+                game.advance(input);
+            }
+            game.render();
+            if let Some(e) = fail(&game) {
+                return Err(e);
+            }
+            if i >= o.warmup as usize {
+                load.push(l);
+                rollback.push(ms_since(began));
+            }
+        }
+    }
+    c.update = median(&mut update);
+    c.advance = median(&mut advance);
+    c.snap = median(&mut snap);
+    c.physics_copy = median(&mut copy);
+    c.load = median(&mut load);
+    c.render = median(&mut render);
+    c.rollback = median(&mut rollback);
+    Ok(c)
 }
 
 #[cfg(test)]
