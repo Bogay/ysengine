@@ -439,6 +439,14 @@ export function isLocaleEffect(fx) {
 
 //------------------------------------------------------------ rollback
 
+/** A one-shot `sound` (no id, not looping), as src/audio_rules.rs
+ *  is_one_shot: a string or number id, or loop: true, makes it a voice. */
+const isOneShot = (fx) => typeof fx.sound === 'string'
+  && !(typeof fx.id === 'string' || typeof fx.id === 'number') && fx.loop !== true;
+
+/** A `volume` effect, not a sound or music with a volume (is_volume_effect). */
+const isVolumeEffect = (fx) => 'volume' in fx && !('sound' in fx) && !('music' in fx);
+
 /** How an effect is handled when ticks may run more than once (src/net.rs
  *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. */
 export function fxClass(fx) {
@@ -2095,15 +2103,16 @@ export class Game {
   }
 
   /** Does the room that just started play rollback? The relay says so in
-   *  `start` (the first player's choice); a relay from before rollback says
-   *  nothing, and every player runs the same config. */
+   *  `start` (the first player's choice, plan D7). A relay from before
+   *  rollback says nothing, and then everyone plays lockstep, as the
+   *  desktop does (src/rollplay.rs), so a mixed room never splits. */
   rollbackRoom(start) {
     const wanted = this.rollbackWanted();
     if (this.netcode() === 'rollback' && !wanted && !this.saidLockstep) {
       this.saidLockstep = true;
       this.log(`[net] netcode: rollback needs the ysc runtime and a tick-rate; this game plays lockstep`);
     }
-    return (start.netcode ?? (wanted ? 'rollback' : 'lockstep')) === 'rollback' && wanted;
+    return start.netcode === 'rollback' && wanted;
   }
 
   /** How many ticks may run on guessed inputs (config rollback-window). */
@@ -2154,6 +2163,9 @@ export class Game {
       for (let t = back; t < to && !this.error; t++) await this.rollbackRun(t, true);
       const now = performance.now();
       r.stats.rollbacks.push([now, to - back]);
+      // Only the last second is shown (rollbackStats); a page that never
+      // shows it doesn't keep them all.
+      while (now - r.stats.rollbacks[0][0] > 1000) r.stats.rollbacks.shift();
       n.misses++;
       out.redraw = true;
     }
