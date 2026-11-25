@@ -3,12 +3,26 @@
 // has the same cases): state effects roll back with the frame, one-shots
 // play on a tick's first run, voices follow every run, and the rest wait
 // for the tick to settle.
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { fxClass } from './engine.js';
+import { loadEngine } from './wasm.js';
+
+// Which sounds are voices is the engine module's to say (src/audio_rules.rs).
+if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
+  console.log('skip: web/engine/pkg is not built');
+  process.exit(0);
+}
+globalThis.fetch = async (url) => {
+  const bytes = await readFile(new URL(url));
+  return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+};
+const engine = await loadEngine();
 
 let failed = 0, cases = 0;
 const check = (fx, want) => {
   cases++;
-  const got = fxClass(fx);
+  const got = fxClass(fx, engine);
   if (got === want) return;
   failed++;
   console.log(`FAIL ${JSON.stringify(fx)}: ${got}, want ${want}`);
