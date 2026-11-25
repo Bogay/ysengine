@@ -210,6 +210,18 @@ pub struct Gpu {
     last_scale: f32,
 }
 
+/// Whether `{particles ...}` is worked out on the GPU: yes on a real GPU. A
+/// software adapter (lavapipe, SwiftShader) runs the vertex shader on the
+/// CPU, where the CPU evaluator is faster. `GAY_PARTICLES=cpu|gpu` decides
+/// instead.
+fn gpu_particles_default(adapter: &wgpu::Adapter) -> bool {
+    match std::env::var("GAY_PARTICLES").as_deref() {
+        Ok("cpu") => false,
+        Ok("gpu") => true,
+        _ => adapter.get_info().device_type != wgpu::DeviceType::Cpu,
+    }
+}
+
 /// What drawing GPU particles needs (src/particles_gpu.rs).
 struct ParticleGpu {
     pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
@@ -493,8 +505,7 @@ impl Gpu {
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
-            // P3 turns this on by default; until then GAY_GPU_PARTICLES=1.
-            gpu_particles: std::env::var("GAY_GPU_PARTICLES").is_ok_and(|v| v == "1"),
+            gpu_particles: gpu_particles_default(&adapter),
             particle_gpu: None,
             uniform_layout,
             time: 0.0,

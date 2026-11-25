@@ -218,10 +218,14 @@ alone: when it spawned (from the `spawn` blocks), its random numbers (a counter
 hash of the seed, the block and its index), where it is (the solved motion,
 then `orbit` and `noise`), then the attribute blocks in list order. Nothing is
 stored between frames, so a replay, a `shot` of a state, rewind and a rejoin
-draw the same particles, and the desktop, WebGPU, WebGL2 and Canvas 2D work out
-the same numbers (software maths, `libm`). Each output block becomes one
-ordinary batch (`circles`, `rects` with `rots`, or `sprites`), oldest particles
-first, so a command costs a few draw calls however many particles it has.
+draw the same particles. On a GPU the renderer does this work in a vertex
+shader, one quad instance per particle, so tens of thousands of particles cost
+the CPU next to nothing; the CPU evaluator (software maths, `libm`, the same
+numbers everywhere) is the reference, and draws on software adapters, on
+Canvas 2D and for the few systems the shader can't take (see
+docs/performance.md, "Particles on the GPU"). The two agree to a small fraction
+of a pixel. Either way each output block is one draw, oldest particles first,
+so a command costs a few draw calls however many particles it has.
 
 `space: world` (the default) keeps particles where they were born when the
 emitter moves; `space: local` moves them with it. `capacity` keeps the newest

@@ -226,17 +226,20 @@ const PARTICLES: [(&str, f64, bool); 4] = [
     ("particles/sprites-100k", 100_000.0, true),
 ];
 
-/// Where a particle case's time goes, each a case of its own under the
-/// case's name: `maths` works the particles out (`gay_particles::particles`),
-/// `commands` turns them into draw commands (JSON values), `batch` reads
-/// those back into vertices (`Builder`). Their sum is about the case's own
-/// number, which times the three together as a game's frame runs them.
-const PARTICLE_STAGES: [&str; 3] = ["maths", "commands", "batch"];
+/// Where a particle case's time goes on the CPU path, each a case of its
+/// own under the case's name: `maths` works the particles out
+/// (`gay_particles::particles`), `commands` turns them into draw commands
+/// (JSON values), `batch` reads those back into vertices (`Builder`). Their
+/// sum is about the case's own number, which times the three together as a
+/// game's frame runs them. `gpu` is what the CPU does for the same frame when
+/// the GPU works the particles out (src/particles_gpu.rs): the plan and the
+/// program, whatever the particle count.
+const PARTICLE_STAGES: [&str; 4] = ["maths", "commands", "batch", "gpu"];
 
 /// What one particle case measured: the whole, then each of PARTICLE_STAGES.
 struct ParticleTimes {
     total: f64,
-    stages: [f64; 3],
+    stages: [f64; 4],
 }
 
 fn particle_probe(rate: f64, sprites: bool) -> gay_particles::Library {
@@ -266,7 +269,7 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     // A 100k frame takes a while: fewer ticks keep a run short.
     let ticks = if rate > 10_000.0 { o.ticks.min(20) } else { o.ticks.min(60) };
     let warmup = if rate > 10_000.0 { o.warmup.min(3) } else { o.warmup };
-    let (mut total, mut stages) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
+    let (mut total, mut stages) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
     for i in 0..warmup + ticks {
         let cmd = json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 200, "y": 200});
         let t = Instant::now();
@@ -292,9 +295,17 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
         std::hint::black_box(&b.batches);
         drop(b);
         let batch = ms_since(t);
+        // The GPU path's CPU side: a plan and one program per output.
+        let t = Instant::now();
+        let runs = gay_particles::gpu::plan(&sys, &inst).map_err(anyhow::Error::msg)?;
+        for o in 0..sys.outputs.len() {
+            let uvs = [[0.0, 0.0, 1.0, 1.0]];
+            std::hint::black_box(gay_particles::gpu::program(&sys, &runs, &inst, 1.0, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], o, &uvs).map_err(anyhow::Error::msg)?);
+        }
+        let gpu = ms_since(t);
         if i >= warmup {
             total.push(whole);
-            for (v, x) in stages.iter_mut().zip([maths, commands, batch]) {
+            for (v, x) in stages.iter_mut().zip([maths, commands, batch, gpu]) {
                 v.push(x);
             }
         }
