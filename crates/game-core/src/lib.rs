@@ -15,6 +15,8 @@ mod atlas;
 mod audio;
 #[path = "../../../src/capabilities.rs"]
 mod capabilities;
+#[path = "../../../src/config_keys.rs"]
+mod config_keys;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]

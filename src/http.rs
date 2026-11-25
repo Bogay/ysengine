@@ -55,8 +55,10 @@ pub fn request_id(e: &Value) -> String {
     }
 }
 
-/// config `http`: a list of hosts, or one host. Each entry that isn't a host
-/// name (or `host:port`, `*.domain`) is dropped, and `warn` hears why.
+/// config `http`: a list of hosts (`api.example.com`, `localhost:8787`,
+/// `*.example.com`), or one host. An entry that isn't a host name is
+/// dropped, and `warn` hears why; a value of the wrong type (no list, an
+/// entry that isn't text) is config_keys::check's warning.
 pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String> {
     match v {
         None | Some(Value::Null) => Vec::new(),
@@ -65,16 +67,14 @@ pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String>
             .iter()
             .filter_map(|h| match h.as_str() {
                 Some(s) if !s.trim().is_empty() && !s.contains('/') => Some(s.trim().to_string()),
-                _ => {
-                    warn(format!("config: http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}"));
+                Some(_) => {
+                    warn(format!("http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}"));
                     None
                 }
+                None => None,
             })
             .collect(),
-        Some(other) => {
-            warn(format!("config: http wants a list of hosts, not {other}"));
-            Vec::new()
-        }
+        Some(_) => Vec::new(),
     }
 }
 
@@ -463,8 +463,9 @@ mod tests {
         assert_eq!(host_list(Some(&json!("a.dev")), &mut warn), allow(&["a.dev"]));
         assert!(host_list(None, &mut warn).is_empty());
         assert!(host_list(Some(&json!({"a": 1})), &mut warn).is_empty());
-        assert_eq!(warned.len(), 3, "{warned:?}");
-        assert!(warned[2].contains("wants a list of hosts"), "{warned:?}");
+        // Wrong types (3, the map) are config_keys::check's warnings.
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("https://c.dev/"), "{warned:?}");
     }
 
     #[test]

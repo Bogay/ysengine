@@ -27,7 +27,7 @@ pub fn http_limits() -> String {
 pub fn http_hosts(config: &str) -> Result<String, JsError> {
     let v = parse("config http", config)?;
     let mut warnings = Vec::new();
-    let hosts = http::host_list(Some(&v), &mut |w| warnings.push(w));
+    let hosts = http::host_list(Some(&v), &mut |w| warnings.push(format!("config: {w}")));
     Ok(json!({"hosts": hosts, "warnings": warnings}).to_string())
 }
 

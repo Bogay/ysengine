@@ -86,6 +86,12 @@ pub struct Config {
 
 impl Config {
     fn from_json(v: &Value) -> Config {
+        Config::read(v, &mut Vec::new())
+    }
+
+    /// Read config() as returned, adding to `warn` what is wrong with a
+    /// key's value. Unknown keys and wrong types are `config_keys::check`'s.
+    fn read(v: &Value, warn: &mut Vec<String>) -> Config {
         let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
         Config {
             title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
@@ -100,26 +106,27 @@ impl Config {
             scale: match v.get("scale").and_then(Value::as_str) {
                 None => crate::draw::Scaling::Fit,
                 Some(s) => crate::draw::Scaling::parse(s).unwrap_or_else(|| {
-                    eprintln!("config: unknown scale {s:?} (use fit, integer or stretch)");
+                    warn.push(format!("unknown scale {s:?} (use fit, integer or stretch)"));
                     crate::draw::Scaling::Fit
                 }),
             },
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
             zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
-            wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
+            wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
-            http: crate::http::host_list(v.get("http"), &mut |w| eprintln!("{w}")),
+            http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
                     Some("nearest") => false,
                     Some("linear") => true,
-                    _ => {
-                        eprintln!("config: unknown filter {f} (use nearest or linear)");
+                    Some(f) => {
+                        warn.push(format!("unknown filter {f:?} (use nearest or linear)"));
                         false
                     }
+                    None => false,
                 },
             },
         }
@@ -136,8 +143,9 @@ pub fn set_memory_limit(mb: Option<usize>) {
 }
 
 /// Config `memory-limit` (MB): a game that needs more than the default.
-/// Only where the engine set a limit (not in tests).
-fn apply_memory_limit(v: &Value) {
+/// Only where the engine set a limit (not in tests). A bad value is
+/// added to `warn`.
+fn apply_memory_limit(v: &Value, warn: &mut Vec<String>) {
     if ysc_host::ysc::mem::limit().is_none() {
         return;
     }
@@ -146,7 +154,10 @@ fn apply_memory_limit(v: &Value) {
         Some(n) => match n.as_u64().filter(|&n| n > 0 && n <= 1 << 30) {
             Some(n) => Some(n as usize),
             None => {
-                eprintln!("config: memory-limit wants a whole number of MB, more than 0: {n}");
+                // A value of the wrong type is config_keys::check's warning.
+                if n.is_u64() {
+                    warn.push(format!("memory-limit wants a whole number of MB, more than 0: {n}"));
+                }
                 None
             }
         },
@@ -154,12 +165,12 @@ fn apply_memory_limit(v: &Value) {
     set_memory_limit(mb);
 }
 
-/// The names in config `wake`, saying once which ones are unknown.
-fn wake_list(v: Option<&Value>) -> Vec<&str> {
+/// The names in config `wake`, adding the unknown ones to `warn`.
+fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
     let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     for n in &names {
         if !matches!(*n, "mouse-move" | "resize") {
-            eprintln!("config: unknown wake {n:?} (use mouse-move or resize)");
+            warn.push(format!("unknown wake {n:?} (use mouse-move or resize)"));
         }
     }
     names
@@ -214,6 +225,31 @@ fn posix_to_bcp47(raw: &str) -> Option<String> {
     Some(base.replace('_', "-"))
 }
 
+/// The files `refresh_particles` reads.
+const PARTICLE_KINDS: [&str; 3] = ["particles", "animations", "vfx"];
+
+/// Print the warnings `vfx-check` found in effect files (`{name [messages]}`).
+fn print_vfx_warnings(warnings: &Value) {
+    for (name, list) in warnings.as_object().into_iter().flatten() {
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            eprintln!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
+        }
+    }
+}
+
+/// Print the warnings `particle-registry` found in particle files (unknown
+/// keys, which the systems ignore) and take them out of the registry.
+fn print_particle_warnings(registry: &mut Value) {
+    let Some(m) = registry.as_object_mut() else { return };
+    for (name, sys) in m.iter_mut() {
+        let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else { continue };
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let w = w.strip_prefix("warning: ").unwrap_or(w);
+            eprintln!("warning: particles/{name}.yaml: {w}");
+        }
+    }
+}
+
 /// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
@@ -248,8 +284,13 @@ pub struct Game {
     profiling: bool,
     profile_kept: Vec<crate::profiler::Row>,
     pub config: Config,
-    /// What config() returned, as it returned it.
+    /// What config() returned, as it returned it (start-only keys as the
+    /// game started).
     pub raw_config: Value,
+    /// The first config() this game loaded: start-only keys keep its values.
+    first_config: Option<Value>,
+    /// The config warnings already printed.
+    config_warned: std::collections::HashSet<String>,
     /// Scene and prefab files that init sees in place of the ones on disk:
     /// `{"scenes": {name: scene}, "prefabs": {name: prefab}}` or null.
     pub scene_overrides: Value,
@@ -455,6 +496,8 @@ impl Game {
             good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
             raw_config: json!({}),
+            first_config: None,
+            config_warned: Default::default(),
             scene_overrides: Value::Null,
             state_cache: None,
             has_state: false,
@@ -580,9 +623,15 @@ impl Game {
     fn refresh_config_and_shaders(&mut self) {
         let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
         match cfg {
-            Ok(v) => {
-                self.config = Config::from_json(&v);
-                apply_memory_limit(&v);
+            Ok(mut v) => {
+                let mut warn = crate::config_keys::check(&v);
+                match &self.first_config {
+                    Some(first) => warn.extend(crate::config_keys::keep_start_only(first, &mut v)),
+                    None if v.is_object() => self.first_config = Some(v.clone()),
+                    None => {}
+                }
+                self.config = Config::read(&v, &mut warn);
+                apply_memory_limit(&v, &mut warn);
                 self.config_rate = self.config.tick_rate;
                 if let Some(r) = self.rate_override {
                     self.config.tick_rate = r;
@@ -596,6 +645,12 @@ impl Game {
                     && let Err(e) = crate::capabilities::check_requires(v.get("requires"))
                 {
                     self.error = Some(format!("config(): {e}"));
+                }
+                // Each warning once a game, not on every hot reload.
+                for w in warn {
+                    if self.config_warned.insert(w.clone()) {
+                        eprintln!("warning: config: {w}");
+                    }
                 }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
@@ -612,11 +667,12 @@ impl Game {
 
     /// Hand particles/ (with the editor's overrides and live edits, and the
     /// frame clips in animations/ its sprites play) to the prelude's
-    /// `particle-registry`, for the renderer. Only when they changed, and
-    /// never for a game without particle files.
+    /// `particle-registry`, for the renderer, and print the warnings in
+    /// particles/ and vfx/ (unknown keys, which they ignore). Only when they
+    /// changed, and never for a game without particle or effect files.
     pub fn refresh_particles(&mut self) {
-        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations")});
-        for kind in ["particles", "animations"] {
+        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations"), "vfx": self.env_scenes("vfx")});
+        for kind in PARTICLE_KINDS {
             if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
                 for (name, v) in edits {
                     if v.is_null() {
@@ -630,31 +686,37 @@ impl Game {
         if from == self.particles_from {
             return;
         }
-        let none = from["particles"].as_object().is_none_or(|m| m.is_empty());
-        self.particles = if none {
+        let empty = |k: &str| from[k].as_object().is_none_or(|m| m.is_empty());
+        self.particles = if empty("particles") && empty("vfx") {
             json!({})
         } else {
             match self.ys.eval(&format!("!ys-0
 engine-particles-in =:: {from}
-=>: particle-registry(get(engine-particles-in \"particles\") get(engine-particles-in \"animations\"))
+=>: engine-particle-files(engine-particles-in)
 ")) {
-                Ok(v) => v,
+                Ok(mut v) => {
+                    print_vfx_warnings(&v["vfx-warnings"]);
+                    let mut systems = v["systems"].take();
+                    print_particle_warnings(&mut systems);
+                    if systems.is_object() { systems } else { json!({}) }
+                }
                 Err(e) => {
                     // Every system draws as this error.
                     let why = json!({"error": format!("particle-registry: {}", e.0)});
-                    Value::Object(from["particles"].as_object().unwrap().keys().map(|k| (k.clone(), why.clone())).collect())
+                    let names = from["particles"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+                    Value::Object(names.into_iter().map(|k| (k, why.clone())).collect())
                 }
             }
         };
         self.particles_from = from;
     }
 
-    /// Note particles/ and animations/ files that an input.scene-edit
-    /// changes, so the renderer draws the edited systems.
+    /// Note particles/, animations/ and vfx/ files that an input.scene-edit
+    /// changes, so the renderer draws the edited systems and new warnings print.
     fn note_particle_edit(&mut self, input: &Value) {
         let Some(edit) = input.get("scene-edit") else { return };
         let mut changed = false;
-        for kind in ["particles", "animations"] {
+        for kind in PARTICLE_KINDS {
             if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
                 if !self.particle_edits[kind].is_object() {
                     self.particle_edits[kind] = json!({});
@@ -2339,6 +2401,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn particle_warnings_leave_the_registry() {
+        let mut r = json!({"fire": {"spawn": [], "warnings": ["warning: unknown key \"glow\""]}, "bad": {"error": "x"}});
+        print_particle_warnings(&mut r);
+        assert_eq!(r, json!({"fire": {"spawn": []}, "bad": {"error": "x"}}));
+    }
+
+    #[test]
     fn header_and_lines() {
         assert_eq!(strip_header("!ys-0\na: 1\n"), "a: 1\n");
         assert_eq!(strip_header("a: 1\n"), "a: 1\n");
@@ -2944,6 +3013,36 @@ bx-walk =: \(_ != "#")
             return;
         }
         crate::ys::with_runtime(crate::ys::Runtime::Libys, tick_rate_effect_and_wake_body);
+    }
+
+    /// A hot reload takes new config values, except start-only keys
+    /// (config_keys.rs), which keep the ones the game started with.
+    #[test]
+    fn start_only_config_keys_outlast_a_hot_reload() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-cfg-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = |title: &str, relay: &str| {
+            format!(
+                "!ys-0\ndefn config()::\n  title: {title}\n  relay: {relay}\n  tick_rate: 5\n\
+                 defn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n"
+            )
+        };
+        std::fs::write(dir.join("main.ys"), src("One", "wss://a")).unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.relay.as_deref(), Some("wss://a"));
+        assert!(game.config_warned.iter().any(|w| w.contains("did you mean \"tick-rate\"")), "{:?}", game.config_warned);
+        std::fs::write(dir.join("main.ys"), src("Two", "wss://b")).unwrap();
+        game.stamp.clear();
+        assert!(game.poll_reload());
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.config.title, "Two", "a live key changes");
+        assert_eq!(game.config.relay.as_deref(), Some("wss://a"), "relay is start-only");
+        assert_eq!(game.raw_config["relay"], "wss://a");
+        assert!(game.config_warned.contains("relay changed: it takes effect when the game restarts"), "{:?}", game.config_warned);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Config `requires:`: a game whose capabilities this engine has starts;
