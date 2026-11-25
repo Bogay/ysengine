@@ -9,9 +9,7 @@ description = "The relay's shared state under loom, which runs every interleavin
 test = false
 doctest = false
 
-[dev-dependencies]
-loom = "0.7"
-
+# Only under --cfg loom; without it everything builds on std.
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"
 
