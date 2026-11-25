@@ -57,3 +57,8 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.png]
 opt-level = "s"
+# The multiplayer messages' YAML (src/wire.rs): a few small messages a tick.
+[profile.release.package.unsafe-libyaml]
+opt-level = "s"
+[profile.release.package.serde_yaml_ng]
+opt-level = "s"

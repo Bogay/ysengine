@@ -1,63 +1,65 @@
-// Online multiplayer in the browser: the same lockstep protocol as
-// src/net.rs, over the browser's WebSocket (and WebTransport datagrams for
-// inputs, when the relay offers them; see src/wt.rs). Messages are YAML documents,
-// one per text frame (js-yaml in web/vendor); see src/net.rs for the list.
-import { load, dump } from './vendor/js-yaml.mjs';
+// Online multiplayer in the browser. The protocol is the desktop's own:
+// src/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
+// secrets, datagram packing) and src/wire.rs (YAML messages), compiled
+// into the engine's wasm module (web/engine/src/net.rs). This file only does
+// the browser's IO: the WebSocket, WebTransport datagrams (when the relay
+// offers them; see src/wt.rs) and localStorage. See src/net.rs for the
+// messages.
+//
+// Call `await ready()` before anything else here (it loads the module, if
+// nothing has yet); values cross into it as JSON.
+import { loadEngine } from './wasm.js';
 
-export const VERSION = 1;
-export const DEFAULT_DELAY = 4;
-/** Turn-based games exchange input at this rate (as src/net.rs). */
-export const TURN_RATE = 20;
+let wasm = null;
+
+export let VERSION, DEFAULT_DELAY, TURN_RATE, HASH_EVERY, HASHES_KEPT, HASH_BATCH, MAX_STATE_BYTES,
+  REPEAT, DATAGRAM_BYTES, LOBBY_PATH, ROLLBACK_DELAY, ROLLBACK_WINDOW;
+
+/** Load the protocol: the engine's wasm module, or `module` when given (an
+ *  already loaded one, as in web/net.test.mjs under node). */
+export async function ready(module = null) {
+  if (wasm) return;
+  const m = module ?? await loadEngine();
+  const c = JSON.parse(m.netConstants());
+  VERSION = m.netVersion();
+  DEFAULT_DELAY = m.netDefaultDelay();
+  TURN_RATE = m.netTurnRate();
+  HASH_EVERY = c['hash-every'];
+  HASHES_KEPT = c['hashes-kept'];
+  HASH_BATCH = c['hash-batch'];
+  MAX_STATE_BYTES = c['max-state-bytes'];
+  REPEAT = c.repeat;
+  DATAGRAM_BYTES = c['datagram-bytes'];
+  LOBBY_PATH = c['lobby-path'];
+  ROLLBACK_DELAY = c['rollback-delay'];
+  ROLLBACK_WINDOW = c['rollback-window'];
+  wasm = m;
+}
+
+const json = (v) => JSON.stringify(v);
+const parse = (text) => (text == null ? null : JSON.parse(text));
 
 /** A message as one YAML document. */
-export const encode = (v) => dump(v, { noRefs: true });
+export const encode = (v) => wasm.netEncode(json(v));
 
-/** Parse a message (YAML, so JSON works too). Keys come back sorted, as
- *  the desktop engine's maps are, so YS sees every input's keys in the same
- *  order on every machine. */
-export function decode(text) {
-  const v = load(text);
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('a message must be a map');
-  return canon(v);
-}
+/** Parse a message (YAML, so JSON works too), canonical: keys sorted, as
+ *  the desktop engine's maps are. Throws on anything but a map. */
+export const decode = (text) => JSON.parse(wasm.netDecode(text));
 
-/** Objects with their keys sorted (by code unit, which for the ASCII key
- *  names of an input is the byte order serde_json's maps use). */
-export function canon(v) {
-  if (Array.isArray(v)) return v.map(canon);
-  if (v && typeof v === 'object') {
-    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
-  }
-  return v;
-}
+/** A value with its keys sorted (src/wire.rs canon). */
+export const canon = (v) => JSON.parse(wasm.netCanon(json(v)));
 
 /** The room named by a relay URL's path (`lobby` when there is none). */
-export function roomOf(url) {
-  const rest = url.includes('://') ? url.split('://')[1] : url;
-  const i = rest.indexOf('/');
-  const path = (i < 0 ? '' : rest.slice(i + 1)).split(/[?#]/)[0].replace(/^\/+|\/+$/g, '');
-  return path || 'lobby';
-}
+export const roomOf = (url) => wasm.netRoomOf(url);
 
-/** The `token` query parameter of a relay URL, for relays started with --token. */
 /** A relay URL without its query and fragment: the token and login token go
  *  in hello, not in the WebSocket request line where hosts and proxies log it. */
-export function withoutQuery(url) { return url.split(/[?#]/)[0]; }
+export const withoutQuery = (url) => wasm.netWithoutQuery(url);
 
-export function tokenOf(url) {
-  const q = url.split('?')[1]?.split('#')[0];
-  return q?.split('&').find((kv) => kv.startsWith('token='))?.slice(6) ?? null;
-}
-
-/** The login token for a relay with accounts (src/auth.rs): the `login`
- *  query parameter of its URL, or else the one given to setLogin (the play
- *  page takes it from its own ?login=). */
+/** The login token for a relay with accounts when its URL has no `login`:
+ *  the one given here (the play page takes it from its own ?login=). */
 let defaultLogin = null;
 export function setLogin(token) { defaultLogin = token || null; }
-export function loginOf(url) {
-  const q = url.split('?')[1]?.split('#')[0];
-  return q?.split('&').find((kv) => kv.startsWith('login='))?.slice(6) || defaultLogin;
-}
 
 // The YS runtime this page runs games on, for the relay's runtime gate:
 // players on different runtimes (libys/ys.wasm vs ysc) can't share a room,
@@ -70,328 +72,113 @@ export function setRuntime(f) { runtimeOf = f; }
 
 // The netcode this page's game asks for: 'rollback', or null for lockstep
 // (which sends nothing, so relays and engines from before rollback see the
-// hello they always did). The relay keeps the first player's for the room.
+// hello they always did). The relay keeps the first player's for the room
+// and echoes it in `start` (src/netcode.rs with_netcode, plan D7).
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
 /** The input delay a room gets when nobody chose one. */
 export const defaultDelay = () => (netcodeOf() === 'rollback' ? ROLLBACK_DELAY : DEFAULT_DELAY);
-
-/** A hello or list with our YS runtime, the relay's token and our login
- *  token, if any. */
-function credentials(msg, url) {
-  msg.runtime = runtimeOf();
-  if (msg.type === 'hello' && netcodeOf()) msg.netcode = netcodeOf();
-  const token = tokenOf(url);
-  if (token) msg.token = token;
-  const login = loginOf(url);
-  if (login) msg.login = login;
+const withNetcode = (msg) => {
+  if (netcodeOf()) msg.netcode = netcodeOf();
   return msg;
-}
+};
 
-/** What init sees as env.net (src/net.rs net_env): me, players, and with
- *  accounts, every player's {id, name} from the start message. */
-export function netEnv(me, players, start) {
-  const env = { me, players };
-  if (Array.isArray(start?.accounts)) env.accounts = start.accounts;
-  return env;
-}
+/** A hello for `room` at the relay `url`, with our runtime, the relay's
+ *  token, our login token and the netcode. */
+const hello = (room, game, players, delay, url) =>
+  withNetcode(JSON.parse(wasm.netHello(room, game, players, delay, url, runtimeOf(), defaultLogin)));
 
-/** One player's input as it travels: without dt and tick, and through the
- *  wire format, so every machine hands YS exactly the same values. */
-export function playerInput(input) {
-  const { dt, tick, ...rest } = input;
-  return decode(encode(rest));
-}
+/** What init sees as env.net: me, players, and with accounts, every
+ *  player's {id, name} from the start message. */
+export const netEnv = (me, players, start) => JSON.parse(wasm.netEnv(me, players, json(start ?? {})));
+
+/** One player's input as it travels: without dt and tick, canonical, so
+ *  every machine hands YS exactly the same values. */
+export const playerInput = (input) => JSON.parse(wasm.netPlayerInput(json(input)));
 
 /** The input of the first `delay` ticks, for everybody: nothing held or
  *  pressed. Every machine must build exactly this (src/input.rs's
- *  Input::default() through player_input on the desktop). */
-export const NEUTRAL = Object.freeze(canon({
-  keys: {}, pressed: {}, released: {}, repeated: {},
-  mouse: { x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0 },
-  text: '', pads: [], touches: [],
-}));
+ *  Input::default() through player_input on the desktop; it moves to Rust
+ *  with the input model, web-unify G2). */
+export const NEUTRAL = Object.freeze({
+  keys: {}, mouse: { down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0, x: 0, y: 0 },
+  pads: [], pressed: {}, released: {}, repeated: {}, text: '', touches: [],
+});
 
 /** What a turn-based game updates on, in one player's input. */
-export function hasEdge(p) {
-  const some = (m) => m && Object.keys(m).length > 0;
-  return some(p?.pressed) || some(p?.repeated) || !!p?.text ||
-    (p?.pads ?? []).some((pad) => some(pad.pressed)) ||
-    (p?.touches ?? []).some((t) => t.pressed === true || t.released === true);
-}
+export const hasEdge = (p) => wasm.netHasEdge(json(p ?? {}));
 
-/** The desync check (src/net.rs DesyncCheck): every HASH_EVERY network
- *  ticks (every tick on ysc, sent in batches) each machine hashes its state and sends the hash; the first
- *  mismatch is kept in `found` ({tick, player, mine, theirs}). */
-export const HASH_EVERY = 60;
-export const HASHES_KEPT = 10;
-export const MAX_STATE_BYTES = 512 * 1024;
+/** A player's last input with every edge cleared: rollback's guess. */
+export const withoutEdges = (input) => JSON.parse(wasm.netWithoutEdges(json(input)));
 
-export class DesyncCheck {
-  constructor() { this.mineAt = new Map(); this.theirsAt = new Map(); this.found = null; this.matched = null; }
-  static due(next) { return DesyncCheck.dueEvery(next, HASH_EVERY); }
-  static dueEvery(next, every) { return every > 0 && next > 0 && next % every === 0; }
-  static forget(tick) { const old = tick - HASH_EVERY * HASHES_KEPT; return old >= 0 ? old : null; }
-  mine(tick, hash) {
-    this.mineAt.set(tick, hash);
-    const old = DesyncCheck.forget(tick);
-    if (old != null) {
-      for (const m of [this.mineAt, this.theirsAt]) for (const t of m.keys()) if (t <= old) m.delete(t);
-    }
-    for (const [p, h] of this.theirsAt.get(tick) ?? []) {
-      const d = this.compare(tick, p, h);
-      if (d) return d;
-    }
-    return null;
-  }
-  theirs(player, tick, hash) {
-    if (this.mineAt.has(tick)) return this.compare(tick, player, hash);
-    const first = Math.min(...this.mineAt.keys());
-    if (!this.mineAt.size || tick > first) {
-      if (!this.theirsAt.has(tick)) this.theirsAt.set(tick, []);
-      this.theirsAt.get(tick).push([player, hash]);
-    }
-    return null;
-  }
-  compare(tick, player, theirs) {
-    const mine = this.mineAt.get(tick);
-    if (mine !== undefined && mine === theirs) this.matched = Math.max(this.matched ?? 0, tick);
-    if (mine === undefined || mine === theirs || this.found) return null;
-    this.found = { tick, player, mine, theirs };
-    return this.found;
-  }
-}
+/** What to say about a desync. */
+export const desyncText = (d) => d.text;
 
-/** On ysc every tick is hashed, but the hashes go out HASH_BATCH at a time
- *  in one `hash` message (src/net.rs HashBatch): the newest as a plain
- *  `hash`, the ones before it in `earlier`, oldest first, `every` apart. */
-export const HASH_BATCH = 10;
-
-export class HashBatch {
-  constructor() { this.pending = []; this.every = 0; }
-  /** Our hash for `tick`; returns the messages to send now. */
-  push(tick, hash, every, batch) {
-    const out = [];
-    const last = this.pending[this.pending.length - 1];
-    if (last && (last[0] + every !== tick || every !== this.every)) {
-      const m = this.flush();
-      if (m) out.push(m);
-    }
-    this.every = every;
-    this.pending.push([tick, hash]);
-    if (this.pending.length >= Math.max(batch, 1)) out.push(this.flush());
-    return out;
-  }
-  flush() {
-    if (!this.pending.length) return null;
-    const [tick, hash] = this.pending[this.pending.length - 1];
-    const msg = { type: 'hash', tick, hash };
-    if (this.pending.length > 1) {
-      msg.every = this.every;
-      msg.earlier = this.pending.slice(0, -1).map(([, h]) => h);
-    }
-    this.pending = [];
-    return msg;
-  }
-}
+/** Where two states differ, as `path: a vs b` lines. */
+export const stateDiff = (a, b, max = 10) => JSON.parse(wasm.netStateDiff(json(a), json(b), max));
 
 /** The [tick, hash] pairs in a `hash` message, oldest first. */
-export function hashesIn(m) {
-  if (!Number.isInteger(m?.tick) || typeof m?.hash !== 'number') return [];
-  const earlier = Array.isArray(m.earlier) ? m.earlier.filter((h) => typeof h === 'number') : [];
-  const every = Number.isInteger(m.every) ? m.every : 0;
-  if (every <= 0 || earlier.length * every > m.tick) return [[m.tick, m.hash]];
-  const n = earlier.length;
-  return [...earlier.map((h, i) => [m.tick - (n - i) * every, h]), [m.tick, m.hash]];
+export const hashesIn = (m) => JSON.parse(wasm.netHashesIn(json(m ?? {})));
+
+/** The desync check (src/netcode.rs DesyncCheck). A desync found is
+ *  {tick, player, mine, theirs, text}. */
+export class DesyncCheck {
+  constructor() { this.w = new wasm.NetDesyncCheck(); }
+  static dueEvery(next, every) { return wasm.netHashDue(next, every); }
+  static forget(tick) { return wasm.netHashForget(tick) ?? null; }
+  mine(tick, hash) { return parse(this.w.mine(tick, hash)); }
+  theirs(player, tick, hash) { return parse(this.w.theirs(player, tick, hash)); }
+  get matched() { return this.w.matched ?? null; }
+  get found() { return parse(this.w.found); }
 }
 
-/** What to say about a desync (as src/net.rs's Display for Desync). */
-export const desyncText = (d) => `out of sync with player ${d.player + 1} since tick ${d.tick} or earlier`;
-
-/** Where two states differ, as `path: a vs b` lines (src/net.rs state_diff). */
-export function stateDiff(a, b, max = 10) {
-  const out = [];
-  const short = (v) => { const s = v === undefined ? '(missing)' : JSON.stringify(v); return s.length > 60 ? `${s.slice(0, 57)}...` : s; };
-  const walk = (x, y, path) => {
-    if (out.length >= max) return;
-    const at = (k) => (path ? `${path}.${k}` : `${k}`);
-    const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
-    if (isMap(x) && isMap(y)) {
-      for (const k of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
-        if (k in x && k in y) walk(x[k], y[k], at(k));
-        else out.push(`${at(k)}: ${short(x[k])} vs ${short(y[k])}`);
-        if (out.length >= max) return;
-      }
-    } else if (Array.isArray(x) && Array.isArray(y) && x.length === y.length) {
-      x.forEach((v, i) => walk(v, y[i], at(i)));
-    } else if (JSON.stringify(x) !== JSON.stringify(y)) {
-      out.push(`${path || '(the state)'}: ${short(x)} vs ${short(y)}`);
-    }
-  };
-  walk(a, b, '');
-  return out;
+/** Our hashes waiting to go out together (src/netcode.rs HashBatch). */
+export class HashBatch {
+  constructor() { this.w = new wasm.NetHashBatch(); }
+  /** Our hash for `tick`; returns the messages to send now. */
+  push(tick, hash, every, batch) { return JSON.parse(this.w.push(tick, hash, every, batch)); }
+  flush() { return parse(this.w.flush()); }
 }
 
-/** Which inputs are here and which tick may run next (src/net.rs Lockstep). */
+/** Which inputs are here and which tick may run next (src/netcode.rs Lockstep). */
 export class Lockstep {
-  constructor(me, players, delay, neutral) {
-    Object.assign(this, { me, players, delay, next: 0 });
-    this.inputs = new Map();
-    for (let t = 0; t < delay; t++) this.inputs.set(t, Array(players).fill(neutral));
-  }
-  receive(player, tick, input) {
-    if (player >= this.players || tick < this.next) return;
-    if (!this.inputs.has(tick)) this.inputs.set(tick, Array(this.players).fill(undefined));
-    this.inputs.get(tick)[player] = input;
-  }
-  ready() {
-    const s = this.inputs.get(this.next);
-    return !!s && s.every((i) => i !== undefined);
-  }
-  waitingFor() {
-    const s = this.inputs.get(this.next);
-    return [...Array(this.players).keys()].filter((p) => !s || s[p] === undefined);
-  }
-  has(player, tick) { return this.inputs.get(tick)?.[player] !== undefined; }
-  /** Our input, sampled now, is for the tick `delay` ahead. Returns that
-   *  tick, or null when our input for it is already here (after rejoining,
-   *  our own inputs replay from the relay's log until we reach the present). */
-  local(input) {
-    const tick = this.next + this.delay;
-    if (this.has(this.me, tick)) return null;
-    this.receive(this.me, tick, input);
-    return tick;
-  }
-  take() {
-    const s = this.inputs.get(this.next) ?? [];
-    this.inputs.delete(this.next);
-    this.next++;
-    return s.map((i) => i ?? null);
-  }
+  constructor(me, players, delay, neutral) { this.w = new wasm.NetLockstep(me, players, delay, json(neutral)); }
+  get me() { return this.w.me; }
+  get players() { return this.w.players; }
+  get delay() { return this.w.delay; }
+  get next() { return this.w.next; }
+  receive(player, tick, input) { this.w.receive(player, tick, json(input)); }
+  ready() { return this.w.ready(); }
+  waitingFor() { return Array.from(this.w.waitingFor()); }
+  has(player, tick) { return this.w.has(player, tick); }
+  /** Our input, sampled now: the tick it is for, or null when ours for it
+   *  is already here (replayed from the relay's log after rejoining). */
+  local(input) { return this.w.local(json(input)) ?? null; }
+  take() { return JSON.parse(this.w.take()); }
 }
 
-//------------------------------------------------------------------ rollback
-// The same bookkeeping as src/net.rs Rollback (see there); the web-unify
-// plan moves it into the wasm core, so this mirror stays as small as it can.
-// tests/net/rollback-vectors.yaml holds both to the same behaviour.
-
-export const ROLLBACK_DELAY = 2;
-export const ROLLBACK_WINDOW = 8;
-export const SKIP_SAMPLES = 16;
-
-/** A player's last input with every edge cleared (src/net.rs without_edges). */
-export function withoutEdges(input) {
-  const v = structuredClone(input);
-  if (!isMap(v)) return canon(v);
-  const set = (m, keys, to) => { for (const k of keys) if (k in m) m[k] = structuredClone(to); };
-  set(v, ['pressed', 'released', 'repeated'], {});
-  set(v, ['text'], '');
-  delete v.paste;
-  if (isMap(v.mouse)) {
-    set(v.mouse, ['pressed', 'released'], false);
-    set(v.mouse, ['wheel', 'wheel-x', 'clicks', 'dx', 'dy'], 0);
-  }
-  if (Array.isArray(v.pads)) for (const pad of v.pads.filter(isMap)) set(pad, ['pressed', 'released'], {});
-  if (Array.isArray(v.touches)) {
-    v.touches = v.touches.filter((t) => t?.released !== true);
-    for (const t of v.touches.filter(isMap)) set(t, ['pressed'], false);
-  }
-  return canon(v);
-}
-
-// Key order does not matter, as for serde_json values: a real input that
-// equals the guess must not roll back just because its keys came in another order.
-const sameValue = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-
+/** Rollback bookkeeping (src/netcode.rs Rollback; see there). */
 export class Rollback {
   constructor(me, players, delay, window, neutral) {
-    Object.assign(this, { me, players, delay, window, next: 0, base: 0 });
-    this.last = Array(players).fill(neutral);
-    this.inputs = new Map(); // tick -> [input | undefined] by player, from base on
-    this.ran = new Map(); // tick -> what it last ran on, base..next
-    this.heard = Array(players).fill(null);
-    this.samples = [];
-    for (let t = 0; t < delay; t++) this.inputs.set(t, Array(players).fill(neutral));
+    this.w = new wasm.NetRollback(me, players, delay, window, json(neutral));
   }
-  receive(player, tick, input) {
-    if (player >= this.players || tick < this.base) return;
-    this.heard[player] = Math.max(this.heard[player] ?? tick, tick);
-    if (!this.inputs.has(tick)) this.inputs.set(tick, Array(this.players).fill(undefined));
-    const slot = this.inputs.get(tick);
-    if (slot[player] === undefined) slot[player] = input;
-    this.forget();
-  }
-  has(player, tick) { return this.inputs.get(tick)?.[player] !== undefined; }
-  local(input) {
-    const tick = this.next + this.delay;
-    if (this.has(this.me, tick)) return null;
-    this.receive(this.me, tick, input);
-    return tick;
-  }
-  predicted(player, tick) {
-    // Ticks below `tick`, newest first (keys of `inputs` are in insertion order, not sorted).
-    let best = null;
-    for (const [t, s] of this.inputs) {
-      if (t < tick && s[player] !== undefined && (best === null || t > best)) best = t;
-    }
-    return withoutEdges(best === null ? this.last[player] : this.inputs.get(best)[player]);
-  }
-  inputsFor(tick) {
-    const inputs = [], predicted = [];
-    for (let p = 0; p < this.players; p++) {
-      const real = this.inputs.get(tick)?.[p];
-      inputs.push(real !== undefined ? real : this.predicted(p, tick));
-      predicted.push(real === undefined);
-    }
-    return { inputs, predicted };
-  }
-  run(tick) {
-    if (tick < this.base || tick > this.next) throw new Error(`run(${tick}) outside ${this.base}..=${this.next}`);
-    const { inputs, predicted } = this.inputsFor(tick);
-    this.ran.set(tick, inputs);
-    if (tick === this.next) this.next++;
-    // A re-run (tick + 1 < next) goes on to every later tick, whose state
-    // follows from this one, so none of those settles yet.
-    this.forget(tick + 1 < this.next ? tick + 1 : Infinity);
-    return { tick, inputs, predicted };
-  }
-  rollbackTo() {
-    for (let t = this.base; t < this.next; t++) {
-      if (!sameValue(this.inputsFor(t).inputs, this.ran.get(t))) return t;
-    }
-    return null;
-  }
-  confirmed() {
-    let t = this.base;
-    while (this.inputs.get(t)?.every((i) => i !== undefined)) t++;
-    return t;
-  }
-  settled() { return this.base; }
-  waitingFor() {
-    const t = this.confirmed();
-    return [...Array(this.players).keys()].filter((p) => !this.has(p, t));
-  }
-  canAdvance() { return this.next < this.confirmed() + this.window; }
-  shouldSkip(rttTicks) {
-    const others = this.heard.filter((_, p) => p !== this.me);
-    if (!others.length || others.some((h) => h === null)) return false;
-    const theirs = Math.min(...others) - this.delay + rttTicks / 2;
-    this.samples.push(this.next - theirs);
-    if (this.samples.length > SKIP_SAMPLES) this.samples.shift();
-    const ahead = this.samples.length === SKIP_SAMPLES &&
-      this.samples.reduce((a, b) => a + b, 0) / SKIP_SAMPLES > 1;
-    if (ahead) this.samples = [];
-    return ahead;
-  }
-  forget(limit = Infinity) {
-    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity, limit);
-    for (; this.base < settle; this.base++) {
-      const slot = this.inputs.get(this.base);
-      if (slot) slot.forEach((i, p) => { if (i !== undefined) this.last[p] = i; });
-      this.inputs.delete(this.base);
-      this.ran.delete(this.base);
-    }
-  }
+  get me() { return this.w.me; }
+  get players() { return this.w.players; }
+  get delay() { return this.w.delay; }
+  get window() { return this.w.window; }
+  get next() { return this.w.next; }
+  receive(player, tick, input) { this.w.receive(player, tick, json(input)); }
+  has(player, tick) { return this.w.has(player, tick); }
+  local(input) { return this.w.local(json(input)) ?? null; }
+  predicted(player, tick) { return JSON.parse(this.w.predicted(player, tick)); }
+  /** {tick, inputs, predicted} */
+  run(tick) { return JSON.parse(this.w.run(tick)); }
+  rollbackTo() { return this.w.rollbackTo() ?? null; }
+  confirmed() { return this.w.confirmed(); }
+  settled() { return this.w.settled(); }
+  waitingFor() { return Array.from(this.w.waitingFor()); }
+  canAdvance() { return this.w.canAdvance(); }
+  shouldSkip(rttTicks) { return this.w.shouldSkip(rttTicks); }
 }
 
 //-------------------------------------------------------------- WebTransport
@@ -402,59 +189,12 @@ export class Rollback {
 // inputs included, so a browser without WebTransport, or a network that
 // blocks UDP, plays exactly as before. `?wt=0` in the page URL turns it off.
 
-/** At most this many inputs go in one datagram (src/wt.rs REPEAT). */
-export const REPEAT = 8;
-/** The datagram size to assume when the browser does not say. */
-export const DATAGRAM_BYTES = 1150;
-
-const sameKeys = (a, b) => {
-  const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
-  return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
-};
-const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
-
 /** The `inputs` datagram for [tick, input] entries (newest first), with as
- *  many as fit in `max` bytes; null when not even the newest fits. Older
- *  inputs hold only the fields that differ from the next one (src/wt.rs pack). */
-export function packInputs(entries, player, max) {
-  const list = entries.slice(0, REPEAT).map(([tick, input], i) => {
-    const newer = i > 0 ? entries[i - 1][1] : null;
-    if (!isMap(input) || !isMap(newer) || !sameKeys(input, newer)) return { tick, input };
-    const changed = {};
-    for (const k of Object.keys(input).sort()) {
-      if (JSON.stringify(input[k]) !== JSON.stringify(newer[k])) changed[k] = input[k];
-    }
-    return Object.keys(changed).length ? { tick, changed } : { tick };
-  });
-  while (list.length) {
-    const msg = { type: 'inputs', inputs: list };
-    if (player != null) msg.player = player;
-    const text = encode(msg);
-    if (new TextEncoder().encode(text).length <= max) return text;
-    list.pop();
-  }
-  return null;
-}
-
-/** The [tick, input] entries of an `inputs` datagram, each input whole again. */
-export function inputEntries(msg) {
-  const out = [];
-  for (const e of Array.isArray(msg?.inputs) ? msg.inputs : []) {
-    if (!Number.isInteger(e?.tick)) break;
-    let input;
-    if (e.input !== undefined) input = e.input;
-    else if (out.length) input = canon({ ...out[out.length - 1][1], ...(isMap(e.changed) ? e.changed : {}) });
-    else break;
-    out.push([e.tick, input]);
-  }
-  return out;
-}
+ *  many as fit in `max` bytes; null when not even the newest fits. */
+export const packInputs = (entries, player, max) => wasm.netPackInputs(json(entries), player, max) ?? null;
 
 /** An `inputs` datagram from the relay as the `input` messages a WebSocket brings. */
-export function unpackInputs(msg) {
-  if (msg?.type !== 'inputs' || !Number.isInteger(msg.player)) return [];
-  return inputEntries(msg).map(([tick, input]) => ({ type: 'input', player: msg.player, tick, input }));
-}
+export const unpackInputs = (msg) => JSON.parse(wasm.netUnpackInputs(json(msg)));
 
 /** Take the relay's WebTransport offer (unless the page says ?wt=0). */
 const wantWebTransport = () => typeof WebTransport !== 'undefined' &&
@@ -584,9 +324,9 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
     ws.addEventListener('close', () => fail(new Error(`could not reach the relay at ${withoutQuery(url)}`)), { once: true });
   });
   const room = roomOf(url);
-  const hello = credentials({ type: 'hello', room, players, delay, game, version: VERSION }, url);
-  if (rejoin.length) hello.rejoin = rejoin;
-  client.send(hello);
+  const msg = hello(room, game, players, delay, url);
+  if (rejoin.length) msg.rejoin = rejoin;
+  client.send(msg);
   let welcome = null;
   for (;;) {
     const m = await client.next();
@@ -609,45 +349,35 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
  *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
-  return credentials({ type: 'hello', room: roomOf(url), players: 0, delay: 0, game, version: VERSION, rejoin: secret, from }, url);
+  return withNetcode(JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin)));
 }
 
 /** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
- *  in localStorage, so reloading the page takes the seat back. */
+ *  in localStorage, so reloading the page takes the seat back. What is kept
+ *  and how is src/netcode.rs's (Seats); this only reads and writes it. */
 export class Secrets {
-  constructor(url, game) { this.key = `gay-engine-rejoin:${url.split(/[?#]/)[0]}\n${game}`; }
+  constructor(url, game) { this.key = wasm.netSecretsKey(url, game); }
   read() {
-    try { return JSON.parse(localStorage.getItem(this.key)) ?? {}; } catch { return {}; }
+    try { return localStorage.getItem(this.key) ?? ''; } catch { return ''; }
   }
-  write(seats) {
+  write(text) {
     try {
-      if (Object.keys(seats).length) localStorage.setItem(this.key, JSON.stringify(seats));
+      if (text != null) localStorage.setItem(this.key, text);
       else localStorage.removeItem(this.key);
     } catch { /* storage off: no rejoining after a reload */ }
   }
-  all() { return Object.values(this.read()).filter((s) => typeof s === 'string'); }
-  keep(me, secret) { this.write({ ...this.read(), [me]: secret }); }
-  forget(me) { const seats = this.read(); delete seats[me]; this.write(seats); }
+  all() { return JSON.parse(wasm.netSecretsAll(this.read())); }
+  keep(me, secret) { this.write(wasm.netSecretsKeep(this.read(), me, secret)); }
+  forget(me) { this.write(wasm.netSecretsForget(this.read(), me)); }
 }
 
 //--------------------------------------------------------------------- lobby
 
-/** The path of the relay's lobby (src/relay.rs LOBBY_PATH). */
-export const LOBBY_PATH = '_rooms';
-
 /** A relay URL with a room as its path, keeping the relay's ?token=. */
-export function roomUrl(relay, room) {
-  const [base, query] = relay.split('?');
-  const [scheme, rest] = base.split('#')[0].includes('://') ? base.split('#')[0].split('://') : ['ws', base];
-  const host = rest.split('/')[0];
-  return `${scheme}://${host}/${room}${query !== undefined ? `?${query}` : ''}`;
-}
+export const roomUrl = (relay, room) => wasm.netRoomUrl(relay, room);
 
-/** A room name as it can go in a URL path (src/net.rs clean_room). */
-export function cleanRoom(name) {
-  return [...String(name ?? '').trim()].slice(0, 40)
-    .map((c) => (/[A-Za-z0-9_-]/.test(c) ? c : '-')).join('').replace(/^-+|-+$/g, '');
-}
+/** A room name as it can go in a URL path (src/netcode.rs clean_room). */
+export const cleanRoom = (name) => wasm.netCleanRoom(String(name ?? ''));
 
 /** Open a socket that never throws: failures arrive as client.closed. */
 export function openClient(url) {
@@ -689,15 +419,15 @@ export class Lobby {
   }
   list() {
     if (!this.lister || this.lister.closed) this.lister = openClient(roomUrl(this.relay, LOBBY_PATH));
-    this.lister.send(credentials({ type: 'list', game: this.game, version: VERSION }, this.relay));
+    this.lister.send(JSON.parse(wasm.netList(this.game, this.relay, runtimeOf(), defaultLogin)));
   }
   join(room, players, delay, priv, password) {
     this.leave();
     const client = openClient(roomUrl(this.relay, room));
-    const hello = credentials({ type: 'hello', room, players, delay, game: this.game, version: VERSION }, this.relay);
-    if (priv) hello.private = true;
-    if (password) hello.password = password;
-    client.send(hello);
+    const msg = hello(room, this.game, players, delay, this.relay);
+    if (priv) msg.private = true;
+    if (password) msg.password = password;
+    client.send(msg);
     this.error = null;
     this.notice = null;
     this.joining = { client, room, players, delay, me: null };
