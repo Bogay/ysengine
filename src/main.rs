@@ -41,6 +41,7 @@ mod gpu;
 mod host;
 mod http;
 mod input;
+mod keys;
 mod mesh;
 mod movie;
 mod net;
@@ -50,6 +51,7 @@ mod packed;
 mod relay;
 mod wt;
 mod physics;
+mod platform;
 mod profiler;
 mod save;
 mod slots;
@@ -1295,7 +1297,7 @@ impl App {
                     }
                 }
                 if let Some(k) = match event.physical_key {
-                    PhysicalKey::Code(code) => input::key_name(code),
+                    PhysicalKey::Code(code) => keys::key_name(code),
                     _ => None,
                 } {
                     match event.state {
@@ -1319,12 +1321,12 @@ impl App {
                     TouchPhase::Ended | TouchPhase::Cancelled => Some("end"),
                 };
                 if let (Some(phase), Some((x, y))) = (phase, self.to_canvas(t.location)) {
-                    self.input.touch(t.id, phase, x, y, Instant::now());
+                    self.input.touch(t.id, phase, x, y, platform::native_now());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
-                if let Some(b) = input::mouse_button_name(button) {
-                    self.input.mouse_button(b, state == ElementState::Pressed, Instant::now());
+                if let Some(b) = keys::mouse_button_name(button) {
+                    self.input.mouse_button(b, state == ElementState::Pressed, platform::native_now());
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if !self.dev.paused => {
@@ -1605,7 +1607,7 @@ fn dump(args: Args) -> Result<()> {
         bail!("{e}");
     }
     let mut texts = Vec::new();
-    for p in game::sources(&args.dir) {
+    for p in game::sources(&platform::Native, &args.dir) {
         let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
         let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         texts.push((name, text));

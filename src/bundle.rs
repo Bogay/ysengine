@@ -214,7 +214,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // silently draws without shaders or stops at its first physics call.
     let render_pkg = find_render_pkg();
     let physics_pkg = find_physics_pkg();
-    let scenes = crate::scenes::Scenes::read(&o.game)?;
+    let scenes = crate::scenes::Scenes::read(&crate::platform::Native, &o.game)?;
     let uses = Uses::of(&o.game, &scenes)?;
     check_packages(name, &uses, render_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
 
@@ -320,7 +320,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // can't list a folder, so sources.json says which, in load order.
     let mut names = Vec::new();
     let main = o.game.join("main.ys");
-    for p in crate::game::sources(&o.game).into_iter().filter(|p| *p != main) {
+    for p in crate::game::sources(&crate::platform::Native, &o.game).into_iter().filter(|p| *p != main) {
         let rel = p.strip_prefix(&o.game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
@@ -332,7 +332,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     }
     // The browser can't list a folder, so data/*.json goes as one data.json,
     // the way web/serve.py serves it.
-    let data = crate::save::read_data(&o.game)?;
+    let data = crate::save::read_data(&crate::platform::Native, &o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
     // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
@@ -382,7 +382,7 @@ struct Uses {
 impl Uses {
     fn of(game: &Path, scenes: &crate::scenes::Scenes) -> Result<Uses> {
         let mut u = Uses::default();
-        for p in crate::game::sources(game) {
+        for p in crate::game::sources(&crate::platform::Native, game) {
             let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
             for line in text.lines() {
                 let code = strip_comment(line);
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn what_a_game_uses() {
         let g = sample_game("uses");
-        let scenes = |g: &Path| crate::scenes::Scenes::read(g).unwrap();
+        let scenes = |g: &Path| crate::scenes::Scenes::read(&crate::platform::Native, g).unwrap();
         assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
         // Comments and longer names don't count.
         fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and defshader, \"physics\"\ndefn my-phys-x(): 1 # defshader\n").unwrap();

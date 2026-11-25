@@ -1,0 +1,39 @@
+[package]
+name = "gay-game-core"
+version = "0.1.0"
+edition = "2024"
+description = "GAY Engine's game core (src/game.rs and what it needs) built for wasm32-unknown-unknown, to keep it building there"
+license = "MIT"
+publish = false
+build = "build.rs"
+
+# Its own workspace, built only for wasm32 (scripts/check-core-wasm.sh): the
+# engine's modules compile here with the browser's cfg, which the desktop
+# workspace never sees.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+# The engine's optional features, off: no sound output or gamepads here (the
+# browser has its own).
+[features]
+audio = []
+gamepad = []
+
+[dependencies]
+ab_glyph = "0.2"
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+font8x8 = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+stacker = "0.1"
+thiserror = "2"
+url = "2"
+gay-particles = { path = "../gay-particles" }
+ysc-host = { path = "../ysc-host" }

@@ -73,7 +73,7 @@ pub fn merge(rows: impl IntoIterator<Item = Row>) -> Vec<Row> {
 pub fn prelude_place(line: u32) -> Option<(String, u32)> {
     // Line 1 is the `!ys-0` header.
     let mut n = line.checked_sub(1)?;
-    for (file, src, _) in crate::doc::PRELUDE_DOCS {
+    for (file, src, _) in crate::game::PRELUDE_DOCS {
         let lines = src.lines().count() as u32;
         if n >= 1 && n <= lines {
             return Some((format!("prelude/{file}"), n));
@@ -145,10 +145,10 @@ mod tests {
 
     #[test]
     fn prelude_lines_name_modules() {
-        let (first, src, _) = crate::doc::PRELUDE_DOCS[0];
+        let (first, src, _) = crate::game::PRELUDE_DOCS[0];
         assert_eq!(prelude_place(2), Some((format!("prelude/{first}"), 1)));
         let n = src.lines().count() as u32;
-        let (second, _, _) = crate::doc::PRELUDE_DOCS[1];
+        let (second, _, _) = crate::game::PRELUDE_DOCS[1];
         assert_eq!(prelude_place(n + 2), Some((format!("prelude/{second}"), 1)));
         assert_eq!(prelude_place(1), None);
     }

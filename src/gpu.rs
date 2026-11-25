@@ -305,29 +305,7 @@ impl GlyphAtlas {
     }
 }
 
-/// How the logical canvas fills the window (`scale` in config).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Scaling {
-    /// As large as fits, aspect kept, letterboxed.
-    #[default]
-    Fit,
-    /// The largest whole multiple that fits (pixel-perfect), letterboxed.
-    /// Falls back to `Fit` when the window is smaller than the canvas.
-    Integer,
-    /// Fills the window, aspect not kept.
-    Stretch,
-}
-
-impl Scaling {
-    pub fn parse(s: &str) -> Option<Scaling> {
-        match s {
-            "fit" => Some(Scaling::Fit),
-            "integer" | "pixel" | "pixel-perfect" => Some(Scaling::Integer),
-            "stretch" => Some(Scaling::Stretch),
-            _ => None,
-        }
-    }
-}
+pub use crate::draw::Scaling;
 
 /// Where in the target the logical canvas is drawn: [x y w h] in target pixels.
 pub fn viewport(target: (u32, u32), logical: (u32, u32), mode: Scaling) -> [f32; 4] {
