@@ -79,6 +79,10 @@ fuzz *args:
 kani *args:
     scripts/kani.sh {{args}}
 
+# loom on the relay's shared connection count
+loom:
+    scripts/loom.sh
+
 # Miri (nightly) on ysc's unsafe allocator and a small program on it
 miri:
     scripts/miri.sh
