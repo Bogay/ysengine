@@ -1,6 +1,6 @@
 //! The ysc runtime (crates/ysc) behind the same `eval(YS) -> JSON` call the
 //! engine makes on libys, through crates/ysc-host (shared with the browser,
-//! web/ysc). Each `Ys` gets its own instance, so games (and the games an
+//! web/engine). Each `Ys` gets its own instance, so games (and the games an
 //! editor hosts) never see each other's names, which libys can't do.
 //!
 //! See the project's `ys-compiler/design.md`, and `--runtime` in the README.

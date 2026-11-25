@@ -1,7 +1,7 @@
 //! 3D meshes and the math the 3D pass needs: loading OBJ and glTF files
 //! into one indexed triangle list, built-in shapes, and the camera and
 //! model matrices. Pure Rust, no GPU: src/gpu.rs uploads what this makes,
-//! and web/render compiles this file unchanged.
+//! and web/engine compiles this file unchanged.
 //!
 //! Conventions (the prelude's `68-3d.ys` follows the same ones):
 //! - right-handed, +Y up; a camera looks down its -Z; depth runs 0..1.

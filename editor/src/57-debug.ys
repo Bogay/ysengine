@@ -95,6 +95,8 @@ defn ed-dbg-edits(st ui in lay):
   st =: assoc(st "dbg" d)
   st =: if(v assoc(st "dbg-value" v) st)
   st =: if(pr assoc-in(st ["prof" "rows"] ed-prof-add(get-in(st ["prof" "rows"]) pr)) st)
+  gpu =: host-gpu-ms-of(in GAME)
+  st =: if((nil?(gpu) || not(get-in(st ["prof" "on"]))) st assoc-in(st ["prof" "gpu"] gpu))
   st =: if(ui-changed?(ui "code-tabs") assoc(st "tab" ui-value(ui "code-tabs" 0)) st)
   # Breakpoints: the line numbers, and Clear.
   # (The layout has no code part on the update the tool is picked.)
@@ -256,6 +258,14 @@ defn ed-dbg-value(ui st r):
       ui-label: ui clojure::string/join("\n" lines) (r.0 + 4) (r.1 + 4) {"font" "mono" "size" 12}
     else: ui
 
+# The GPU time per frame beside the profiler's buttons: the window's whole
+# frame (the game draws inside it), as host-gpu-ms-of has it.
+defn ed-prof-gpu-label(gpu):
+  cond:
+    number?(gpu): str("GPU " format("%.2f" double(gpu)) " ms")
+    (gpu == false): "no GPU time"
+    else: ""
+
 # The Profile tab, in r.
 defn ed-prof-panel(ui st r):
   on =: boolean(get-in(st ["prof" "on"]))
@@ -271,6 +281,7 @@ defn ed-prof-panel(ui st r):
       empty?(rows): "Start, then play the game."
       else: "stopped (ms while it counted)"
   ui =: ui-label(ui note r.0 (r.1 + 68) {"color" "dim" "size" 12})
+  ui =: ui-label(ui ed-prof-gpu-label(get-in(st ["prof" "gpu"])) (r.0 + 196) (r.1 + 7) {"color" "dim" "size" 12})
   ui =: ui-label(ui "   self   total  calls function" r.0 (r.1 + 88) {"font" "mono" "size" 12 "color" "dim"})
   items =: mapv(ed-prof-item take(200 rows))
   =>: ui-list(ui "prof-rows" vector(r.0 (r.1 + 106) r.2 max(40 (r.3 - 106))) items [] {"font" "mono" "size" 12})
