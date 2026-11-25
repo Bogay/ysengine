@@ -3260,6 +3260,94 @@ defn view(s): vector()
         assert_eq!(*game.state(), end);
     }
 
+    /// Time travel against a straight run: for any run of key and mouse
+    /// input on a grid game (delve) and a physics game (tumble), going back
+    /// to any kept tick gives exactly the state that tick had, and playing
+    /// the same input on from there ends in the same state and the same
+    /// desync hash; and so again after going back a second time.
+    mod snapshot_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        const KEYS: [&str; 6] = ["left", "right", "up", "down", "space", "z"];
+
+        /// One tick's input per entry: keys held (bit set), mouse x, y, down.
+        fn ticks() -> impl Strategy<Value = Vec<(u8, u16, u16, bool)>> {
+            prop::collection::vec((0u8..64, 0u16..640, 0u16..480, any::<bool>()), 4..40)
+        }
+
+        /// The inputs as the engine's input maps, pressed and released from
+        /// one tick to the next.
+        fn inputs(t: &[(u8, u16, u16, bool)], dt: f64) -> Vec<Value> {
+            let mut prev = (0u8, false);
+            t.iter()
+                .enumerate()
+                .map(|(i, &(k, x, y, down))| {
+                    let set = |bits: u8| -> Value {
+                        Value::Object(KEYS.iter().enumerate().filter(|(j, _)| bits & (1 << j) != 0).map(|(_, n)| (n.to_string(), json!(true))).collect())
+                    };
+                    let v = json!({"dt": dt, "tick": i, "keys": set(k), "pressed": set(k & !prev.0), "released": set(prev.0 & !k),
+                        "mouse": {"x": x, "y": y, "down": down, "pressed": down && !prev.1, "released": !down && prev.1, "wheel": 0, "wheel-x": 0}});
+                    prev = (k, down);
+                    v
+                })
+                .collect()
+        }
+
+        /// Mirrors the debugger (devtools.rs): the state after init is kept
+        /// with keep(), each update keeps its own (so physics is kept as
+        /// steps from a full copy every 30 ids), and resuming from a past
+        /// tick forgets the states after it before replaying.
+        fn check(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize, b: usize) -> Result<(), TestCaseError> {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
+            let inputs = inputs(t, dt);
+            let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
+            prop_assert!(game.error.is_none(), "{:?}", game.error);
+            game.history = 2 * inputs.len() + 4;
+            // A straight run; kept[i] is the state before tick i.
+            let mut kept = vec![(game.keep().unwrap(), game.tick, game.state().clone())];
+            for inp in &inputs {
+                game.update(inp);
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+                kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
+            }
+            let end = game.state().clone();
+            let end_hash = game.state_hash(u64::MAX - 1, None);
+            prop_assert!(end_hash.is_some());
+            // The second rewind goes back into history made by the first replay.
+            for (n, at) in [a % inputs.len(), b % inputs.len()].into_iter().enumerate() {
+                let (id, tick, state) = kept[at].clone();
+                game.restore(id, tick);
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+                prop_assert_eq!(game.tick, tick);
+                prop_assert_eq!(game.state(), &state, "the state kept before tick {}", at);
+                game.forget_after(id);
+                kept.truncate(at + 1);
+                for inp in &inputs[at..] {
+                    game.update(inp);
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
+                }
+                prop_assert_eq!(game.state(), &end, "replayed from tick {}", at);
+                prop_assert_eq!(game.state_hash(u64::MAX - 2 - n as u64, None), end_hash);
+            }
+            Ok(())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(24))]
+            #[test]
+            fn going_back_and_replaying_matches_a_straight_run_on_delve(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check("games/delve", 0.0, &t, a, b))?;
+            }
+
+            #[test]
+            fn going_back_and_replaying_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check("games/tumble", 1.0 / 60.0, &t, a, b))?;
+            }
+        }
+    }
+
     fn write_and_bump_mtime(path: &Path, content: &str, secs_ahead: u64) {
         std::fs::write(path, content).unwrap();
         let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
