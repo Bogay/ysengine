@@ -6,7 +6,7 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
-use crate::{draw, gpu, node, packed};
+use crate::{draw, fonts, gpu, node, packed};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -37,6 +37,22 @@ impl gpu::Assets for WebAssets {
             }
         }
     }
+}
+
+/// A font file's metrics per 1px em (src/fonts.rs `metrics`), as JSON
+/// text: what the page hands the prelude as `engine-fonts`, the same numbers
+/// the desktop gives it.
+#[wasm_bindgen(js_name = fontMetrics)]
+pub fn font_metrics(bytes: Vec<u8>) -> Result<String, JsError> {
+    let font = crate::load::load::<crate::load_media::Font>(bytes).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(fonts::metrics(&font.0).to_string())
+}
+
+/// A packed view's commands (src/packed.rs) as the JSON text of a list,
+/// for the page's code that reads a view (hosted games' viewports).
+#[wasm_bindgen(js_name = unpackView)]
+pub fn unpack_view(bytes: &[u8]) -> String {
+    Value::Array(packed::commands(bytes).map(|c| node::Node::to_json(c)).collect()).to_string()
 }
 
 #[wasm_bindgen]

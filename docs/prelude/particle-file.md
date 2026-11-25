@@ -228,8 +228,8 @@ stored between frames, so a replay, a `shot` of a state, rewind and a rejoin
 draw the same particles. On a GPU the renderer does this work in a vertex
 shader, one quad instance per particle, so tens of thousands of particles cost
 the CPU next to nothing; the CPU evaluator (software maths, `libm`, the same
-numbers everywhere) is the reference, and draws on software adapters, on
-Canvas 2D and for the few systems the shader can't take (see
+numbers everywhere) is the reference, and draws on software adapters and for
+the few systems the shader can't take (see
 docs/performance.md, "Particles on the GPU"). The two agree to a small fraction
 of a pixel. Either way each output block is one draw, oldest particles first,
 so a command costs a few draw calls however many particles it has.

@@ -1,11 +1,12 @@
 // Starts the engine's own wgpu renderer (in the engine's module, web/wasm.js,
 // built by scripts/build-web.sh), so the page draws exactly what the
 // desktop engine draws, shaders included. It runs on WebGPU where the
-// browser has it and on WebGL2 otherwise. Without a build, or when neither
-// works, the page keeps its Canvas 2D renderer (no shaders).
+// browser has it and on WebGL2 otherwise. A browser with neither can't run
+// GAY Engine games: makeRenderer rejects with a NoRenderer error, and the
+// page shows its message (showNoRenderer) instead of a game.
 //
-// ?renderer=webgpu|webgl|canvas in the page URL picks one by hand
-// (webgpu fails instead of falling back), and ?res=native|game whether wgpu
+// ?renderer=webgpu|webgl in the page URL picks one by hand (webgpu says
+// it can't draw instead of falling back), and ?res=native|game whether wgpu
 // draws at the screen's resolution or the game's.
 // ?offscreen draws into a texture instead of the canvas, so nothing shows: for
 // tests in containers whose Chromium loses the WebGPU device on the first
@@ -17,6 +18,18 @@
 // tab, so a reload starts on WebGL2.
 
 import { loadEngine } from './wasm.js';
+
+/** Why the page can't draw: the module isn't built, or the browser has
+ *  neither WebGPU nor WebGL2. `message` is for the player; `canvas` is the
+ *  page's canvas as it now is (a failed attempt may have swapped it). */
+export class NoRenderer extends Error {
+  constructor(message, detail, canvas) {
+    super(message);
+    this.name = 'NoRenderer';
+    this.detail = detail;
+    this.canvas = canvas;
+  }
+}
 
 const REMEMBER = 'gay-engine-renderer';
 
@@ -43,15 +56,14 @@ function freshCanvas(canvas) {
   return fresh;
 }
 
-/** Resolves to {renderer, canvas, note}. renderer is null for Canvas 2D.
+/** Resolves to {renderer, canvas, note}, or rejects with NoRenderer.
  *  canvas may be a fresh element (see freshCanvas). */
 export async function makeRenderer(canvas, choice = 'auto') {
-  if (choice === 'canvas') return { renderer: null, canvas, note: 'Canvas 2D (picked)' };
   let mod;
   try {
     mod = await loadEngine();
   } catch (e) {
-    return { renderer: null, canvas, note: 'Canvas 2D (web/engine is not built, so no shaders)' };
+    throw new NoRenderer('The engine\'s module (web/engine/pkg) is not built: run scripts/build-web.sh.', e?.message ?? String(e), canvas);
   }
   const params = new URLSearchParams(globalThis.location?.search ?? '');
   const offscreen = params.has('offscreen');
@@ -71,13 +83,18 @@ export async function makeRenderer(canvas, choice = 'auto') {
   if (choice === 'webgpu' && (why || !renderer)) {
     // A WebGL2 renderer made by the attempt holds the canvas: drop both.
     if (renderer) { renderer.free?.(); canvas = freshCanvas(canvas); }
-    return { renderer: null, canvas, note: `Canvas 2D (?renderer=webgpu, but no WebGPU: ${why})` };
+    throw new NoRenderer('This page was asked to draw with WebGPU (?renderer=webgpu), and WebGPU '
+      + 'doesn\'t work here. Leave ?renderer out to fall back to WebGL2.', why ?? 'no WebGPU renderer', canvas);
   }
   if (!renderer) {
     try {
       renderer = await mod.createRenderer(canvas, false, offscreen);
     } catch (e) {
-      return { renderer: null, canvas: freshCanvas(canvas), note: `Canvas 2D (no WebGPU or WebGL2: ${e?.message ?? e})` };
+      throw new NoRenderer(
+        'This browser can\'t draw GAY Engine games: it has neither WebGPU nor WebGL2 '
+        + '(or they are turned off). Try a current Chrome, Edge, Firefox or Safari, '
+        + 'and check that hardware acceleration is on.',
+        [why && `WebGPU: ${why}`, `WebGL2: ${e?.message ?? e}`].filter(Boolean).join('\n'), canvas);
     }
   }
   const api = renderer.backend === 'Gl' ? 'wgpu on WebGL2' : 'wgpu on WebGPU';
@@ -92,4 +109,28 @@ export async function makeRenderer(canvas, choice = 'auto') {
     why && `WebGPU: ${why}`,
   ].filter(Boolean);
   return { renderer, canvas, note: notes.length ? `${api} (${notes.join(', ')})` : api };
+}
+
+/** Put `e`'s message where the game would have been: a box in place of
+ *  `canvas` (or the one `e` names), with the browser's own reason
+ *  underneath. Returns the box. */
+export function showNoRenderer(canvas, e) {
+  canvas = e?.canvas?.isConnected ? e.canvas : canvas;
+  const box = document.createElement('div');
+  box.className = 'no-renderer';
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'max-width: 40em; margin: 2em auto; padding: 1em 1.25em; border: 1px solid #a33; '
+    + 'border-radius: 6px; background: #200; color: #fcc; font: 15px/1.5 system-ui, sans-serif; text-align: left';
+  const head = document.createElement('p');
+  head.textContent = e?.message ?? String(e);
+  box.append(head);
+  if (e?.detail) {
+    const why = document.createElement('p');
+    why.className = 'no-renderer-detail';
+    why.style.cssText = 'margin-top: 0.75em; opacity: 0.75; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap';
+    why.textContent = e.detail;
+    box.append(why);
+  }
+  canvas.replaceWith(box);
+  return box;
 }

@@ -57,7 +57,7 @@ Tests passing isn't the same as the feature working. Pick what fits the change:
 | Drawing, shaders, 3D, UI kit | `./target/release/gay-engine shot games/<g> --out out/<g>.png --ticks 30` (add `--input FILE` for recorded input) and look at the PNG. |
 | Input, window, hot reload, audio | Run in a window under Xvfb and drive it with `xdotool`, capture with `import` (the commands are in CLAUDE.md). |
 | Scene editor | `gay-engine edit <game> --cmd '...'` with a `{cmd: shot, out: out/x.png}` at the end (see `docs/editor.md`), or Xvfb for mouse work. |
-| Browser (`web/`) | Build what the browser needs with `scripts/build-web.sh`, serve with `python3 web/serve.py`, and drive the page with the preinstalled Playwright Chromium. Check both WebGL2 and Canvas 2D when drawing changed. |
+| Browser (`web/`) | Build what the browser needs with `scripts/build-web.sh`, serve with `python3 web/serve.py`, and drive the page with the preinstalled Playwright Chromium. Check WebGL2 (and WebGPU by readback) when drawing changed. |
 | Multiplayer | `gay-engine serve` plus two clients (two desktop `run --net`, or desktop and a browser page), and compare their states. |
 
 Look at every screenshot you take before you describe it. Screenshots for the person go

@@ -3,10 +3,10 @@
 //! - [`runtime`]: the YS runtime (ys-front + ysc through crates/ysc-host), one
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
-//!   compiled unchanged;
-//! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
-//! - [`fs`]: what `fs` effects decide (src/fs_check.rs); web/fs.js only
-//!   stores the files;
+//!   compiled unchanged, with the helpers the page needs from src/ (font
+//!   metrics, packed views);
+//! - [`fs`]: what `fs` effects decide (src/fs_check.rs) and the YAML
+//!   writer; web/fs.js only stores the files;
 //! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
 //!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
@@ -87,7 +87,6 @@ mod host;
 #[allow(dead_code)]
 mod engine_http;
 mod http;
-mod particles;
 mod render;
 mod rules;
 mod runtime;

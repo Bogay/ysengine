@@ -144,16 +144,13 @@ params and seed. Seeds come from a counter there, not from `roll`, so effects
 never shift the game's own random numbers. Everything else is worked out from
 the state when drawn, so recordings, `shot`, `movie`, F2 rewind, rejoins and
 the desync check all see the same effects. `vfx-quality` (fewer particles on
-slow machines; Canvas 2D draws half) changes only pixels.
+slow machines) changes only pixels.
 
 ## Renderers
 
 Desktop, WebGPU and WebGL2 draw everything, and work particles out on the GPU
 (docs/performance.md, "Particles on the GPU"); pixels may differ between GPUs
-by a fraction of a pixel, the state never does. Canvas 2D draws the particles
-(through the same Rust code compiled to wasm), sprites with their tint and
-alpha, and additive blending, but skips `post` cues, as it skips the game's own
-post shaders.
+by a fraction of a pixel, the state never does.
 
 ## Not yet
 

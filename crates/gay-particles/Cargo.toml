@@ -2,7 +2,7 @@
 name = "gay-particles"
 version = "0.1.0"
 edition = "2024"
-description = "GAY Engine's cosmetic particles: every particle of a particle system worked out in closed form from the system, an instance's seed and its age. Shared by the desktop renderer, the browser's wgpu renderer and its Canvas 2D path."
+description = "GAY Engine's cosmetic particles: every particle of a particle system worked out in closed form from the system, an instance's seed and its age. Shared by the desktop renderer and the browser's wgpu renderer."
 license = "MIT"
 publish = false
 

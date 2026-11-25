@@ -2,8 +2,8 @@
 # Build what the browser needs (`just web`):
 #   web/engine/pkg/    engine:  the engine as one wasm module: its own YS runtime
 #                               (crates/ys-front + crates/ysc), the wgpu renderer
-#                               (src/gpu.rs + src/draw.rs) and the particle evaluator
-#                               (crates/gay-particles). `ysc`, `render` and `particles`,
+#                               (src/gpu.rs + src/draw.rs, with crates/gay-particles),
+#                               which every page needs to draw. `ysc`, `render` and `particles`,
 #                               the separate modules it replaced, build it too.
 #   web/physics/pkg/   physics: Rapier (src/physics), loaded by games that use it;
 #                               without it physics games stop

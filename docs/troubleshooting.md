@@ -124,12 +124,17 @@ bundles; `serve.py` also lets the editor write files under `games/`.
 The game uses physics (`phys-` calls, or scene entities with a `body`), which runs as a
 separate wasm package in the browser. Build it with `scripts/build-web.sh physics`.
 
-**Shaders don't show, or text looks different from the desktop**
+**"This browser can't draw GAY Engine games"**
 
-The page fell back to its Canvas 2D renderer, which has no shaders and draws bitmap text
-in a monospace web font. The REPL log says which renderer is in use. The engine's own
-renderer needs `scripts/build-web.sh` and a browser with WebGPU or WebGL2.
-`?renderer=webgpu`, `?renderer=webgl` or `?renderer=canvas` in the URL forces one.
+The page draws only with the engine's own renderer, which needs WebGPU or WebGL2, and
+this browser offers neither (or has them turned off: check that hardware acceleration is
+on). The line under the message is the browser's own reason. Every current Chrome, Edge,
+Firefox and Safari has WebGL2. The REPL log says which renderer is in use;
+`?renderer=webgpu` or `?renderer=webgl` in the URL picks one.
+
+**"The engine's module (web/engine/pkg) is not built"**
+
+Run `scripts/build-web.sh`: every page needs the engine's module to draw.
 
 **The log says "wgpu on WebGL2 (WebGPU: ...)"**
 

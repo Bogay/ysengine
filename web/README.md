@@ -80,7 +80,7 @@ using it load.
   joining the game's files and naming the file and line of an error, save slots, and
   plugin manifests with config `plugins:`.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
-  place; Canvas 2D and editors that read the view in JS get JSON instead.
+  place; editors that read the view in JS (hosted games' viewports) get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
@@ -136,15 +136,17 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web
 scripts/build-web.sh engine                                 # writes web/engine/pkg/ (7.6 MB, 2.3 MB gzipped)
 ```
 
-In a browser with neither WebGPU nor WebGL2 (or on libys without web/engine built), the page falls
-back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
-monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
-The REPL log says which renderer is in use and, on WebGL2, why WebGPU isn't: the browser
-has none, offers no adapter (a blocked GPU or driver), or its device was lost while the
-renderer showed its first two frames (it checks before settling on WebGPU). A device lost
-later in a game stops the drawing with a log line, and the tab's next load starts on
-WebGL2. `?renderer=webgpu`, `webgl` or `canvas` in the URL picks one; `webgpu` fails
-rather than falling back.
+It is the page's only renderer, on ysc and libys alike: a browser with neither WebGPU
+nor WebGL2 (or a page whose `web/engine` isn't built) shows a message saying so
+(`gpu.js` `showNoRenderer`) instead of a game. The REPL log says which renderer is in
+use and, on WebGL2, why WebGPU isn't: the browser has none, offers no adapter (a blocked
+GPU or driver), or its device was lost while the renderer showed its first two frames (it
+checks before settling on WebGPU). A device lost later in a game stops the drawing with a
+log line, and the tab's next load starts on WebGL2. `?renderer=webgpu` or `webgl` in the
+URL picks one; `webgpu` shows the message rather than falling back. Picks
+(`src/draw.rs`), font metrics (`fontMetrics`, from `src/fonts.rs`) and packed views
+(`unpackView`) also come from the module, so the page has no JS copy of them. A page
+can't list a folder, so it loads only the TTF fonts listed in `config()` under `fonts:`.
 `?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
 nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
 Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
@@ -161,8 +163,7 @@ still arrive in game coordinates. When the browser draws on the CPU (SwiftShader
 llvmpipe: no GPU, or a blocked one, as in headless Chromium in a container), every
 extra pixel costs frame rate (typeset at 2x: 57 fps at game size, 13 at screen size),
 so the page draws at the game's size there and lets the browser scale it up.
-`?res=native` or `?res=game` in the URL overrides that. Canvas 2D always draws at the
-game's size.
+`?res=native` or `?res=game` in the URL overrides that.
 
 ## Physics
 
@@ -191,14 +192,11 @@ name into the URL. Where each `viewport` lands and what a hosted game gets of
 its host's input (keys, the mouse in its own canvas, touches, input gathered
 while it was busy) is the desktop's code, `src/draw.rs` and `src/host_input.rs`,
 in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
-is. Hosted games therefore need that module even on Canvas 2D: the first `game`
-effect loads it. Canvas 2D draws a `viewport` itself, clipped, with the
-hosted game's own sprites and fonts (no 3D, as always there). Folders in
+is. Folders in
 `open` effects start at the folder that holds `games/`. `games/studio` is the
 sample.
 
 ## Not done yet
 
-- Bitmap text in the Canvas 2D fallback uses a monospace web font, not the engine's bitmap font.
 - No recording or replay.
 - Error positions are only remapped for YAML parse errors, as natively.

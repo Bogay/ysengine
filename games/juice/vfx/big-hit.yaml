@@ -1,6 +1,6 @@
 # Space: a big hit. A flash, a long shake and rumble, a ring of embers, a
 # glow that swells and fades, a short punch of the post shader (main.ys
-# defshader punch; Canvas 2D skips it), and an event that drops the banner.
+# defshader punch), and an event that drops the banner.
 format: 1
 cues:
 - {t: 0, flash: '#ffffff', secs: 0.3}

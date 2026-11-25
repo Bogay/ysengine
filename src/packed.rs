@@ -2,7 +2,8 @@
 //!
 //! In the browser the view goes from the YS runtime to the renderer (both in
 //! web/engine's wasm module) as these bytes instead of JSON text (ysc perf F1). crates/ysc-host/src/pack.rs writes
-//! them; web/packed.js reads them in JS for Canvas 2D.
+//! them; the page's code that reads a view in JS unpacks them through
+//! web/engine's `unpackView`.
 //!
 //! A value is a tag byte and its body, little endian:
 //!

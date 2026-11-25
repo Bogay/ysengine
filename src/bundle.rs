@@ -10,11 +10,13 @@
 //! also holds libys in `lib/` and a `runtime` file that says to use it.
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
-//! engine, its wasm module (web/engine: ysc, the wgpu renderer and the particle
-//! evaluator), the prelude and driver this binary was built with, and the
-//! game. The page and scripts are compiled in; the engine's module and the
-//! physics (scripts/build-web.sh builds both) are read from disk. A game that uses shaders or physics is refused when the package it
-//! needs is not built, unless `--allow-missing` says to bundle it anyway. On
+//! engine, its wasm module (web/engine: ysc and the wgpu renderer), the
+//! prelude and driver this binary was built with, and the game. The page and
+//! scripts are compiled in; the engine's module and the physics
+//! (scripts/build-web.sh builds both) are read from disk. Every export needs
+//! the engine's module, which draws it; a game that uses physics is refused
+//! when the physics is not built, unless `--allow-missing` says to bundle it
+//! anyway. On
 //! libys (`--runtime libys`, or `--wasm FILE`) the export ships ys.wasm and
 //! runs on it instead.
 
@@ -40,7 +42,6 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("fs.js", include_str!("../web/fs.js")),
     ("http.js", include_str!("../web/http.js")),
     ("codecache.js", include_str!("../web/codecache.js")),
-    ("packed.js", include_str!("../web/packed.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
@@ -210,20 +211,19 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 
 fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // Check the wasm packages before anything else, so a game that needs one
-    // that is not built fails at once instead of exporting a page that
-    // silently draws without shaders or stops at its first physics call.
-    let engine_pkg = find_engine_pkg();
+    // that is not built fails at once instead of exporting a page that can't
+    // draw or stops at its first physics call. The engine's module draws
+    // every game (its wgpu renderer; the page has no other), and on ysc runs
+    // it too.
+    let Some(engine_pkg) = find_engine_pkg() else {
+        bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)");
+    };
     let physics_pkg = find_physics_pkg();
     let scenes = crate::scenes::Scenes::read(&crate::platform::Native, &o.game)?;
     let uses = Uses::of(&o.game, &scenes)?;
-    check_packages(name, &uses, engine_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
+    check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
 
     let libys = ships_libys(o.wasm.is_some());
-    // The engine's module (ysc in it) runs the game, unless this export is
-    // for libys; check it first too.
-    if !libys && engine_pkg.is_none() {
-        bail!("web/engine/pkg is not built: run scripts/build-web.sh (or bundle for ys.wasm with --runtime libys)");
-    }
     if libys {
         let wasm = match &o.wasm {
             Some(p) => p.clone(),
@@ -237,16 +237,10 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         // the worker gunzips it when it starts with the gzip header.
         sink.file("ys-gz.wasm", &bytes, false)?;
     }
-    // The engine's module: ysc, the wgpu renderer and the particle evaluator.
-    // A libys export can do without it, drawing with Canvas 2D.
-    match &engine_pkg {
-        Some(pkg) => {
-            for f in ["gay_engine_web.js", "gay_engine_web_bg.wasm"] {
-                let p = pkg.join(f);
-                sink.file(&format!("engine/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
-            }
-        }
-        None => eprintln!("note: web/engine/pkg is not built (scripts/build-web.sh), so the export draws with Canvas 2D"),
+    // The engine's module: ysc and the wgpu renderer.
+    for f in ["gay_engine_web.js", "gay_engine_web_bg.wasm"] {
+        let p = engine_pkg.join(f);
+        sink.file(&format!("engine/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
     }
     // The physics (scripts/build-web.sh physics), when it is built; games
     // that use physics need it.
@@ -345,12 +339,10 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 }
 
 /// Which optional browser packages a game's code and scene files ask for.
-/// It reads the source text, so it can be fooled (a shader made with `eval`,
-/// say), but it catches every way the prelude and the docs show.
+/// It reads the source text, so it can be fooled (a physics effect made with
+/// `eval`, say), but it catches every way the prelude and the docs show.
 #[derive(Debug, Default, PartialEq)]
 struct Uses {
-    /// `defshader` anywhere in the game's .ys files.
-    shaders: bool,
     /// A `phys-` call or a `"physics"` effect in its .ys files, or an entity
     /// with a `body` in its scenes or prefabs (scene-load adds those).
     physics: bool,
@@ -363,7 +355,6 @@ impl Uses {
             let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
             for line in text.lines() {
                 let code = strip_comment(line);
-                u.shaders |= has_word(code, "defshader");
                 u.physics |= has_word(code, "phys-") || code.contains("\"physics\"");
             }
         }
@@ -374,11 +365,8 @@ impl Uses {
 
 /// Fails (or with `allow_missing`, warns) when the game uses a package that
 /// is not built.
-fn check_packages(name: &str, uses: &Uses, have_engine: bool, have_physics: bool, allow_missing: bool) -> Result<()> {
+fn check_packages(name: &str, uses: &Uses, have_physics: bool, allow_missing: bool) -> Result<()> {
     let mut missing = Vec::new();
-    if uses.shaders && !have_engine {
-        missing.push("it uses shaders (defshader), and web/engine/pkg is not built, so the export would draw without them");
-    }
     if uses.physics && !have_physics {
         missing.push("it uses physics, and web/physics/pkg is not built, so the export would stop at the first physics call");
     }
@@ -600,9 +588,16 @@ mod tests {
         let wasm = tmp("ys.wasm.gz");
         fs::write(&wasm, [0x1f, 0x8b, 0]).unwrap();
         let out = tmp("web");
-        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]))
-            .unwrap();
-        for f in ["index.html", "play.js", "engine.js", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
+        let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap(), "--wasm", wasm.to_str().unwrap()]));
+        // Every web export needs the engine's module, which draws it.
+        if find_engine_pkg().is_none() {
+            let e = made.unwrap_err().to_string();
+            assert!(e.contains("web/engine/pkg is not built") && e.contains("scripts/build-web.sh"), "{e}");
+            eprintln!("web/engine/pkg not built; skipping the rest");
+            return;
+        }
+        made.unwrap();
+        for f in ["index.html", "play.js", "engine.js", "engine/pkg/gay_engine_web_bg.wasm", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "ys-gz.wasm", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }
@@ -664,10 +659,11 @@ mod tests {
         let scenes = |g: &Path| crate::scenes::Scenes::read(&crate::platform::Native, g).unwrap();
         assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
         // Comments and longer names don't count.
-        fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and defshader, \"physics\"\ndefn my-phys-x(): 1 # defshader\n").unwrap();
+        fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and \"physics\"\ndefn my-phys-x(): 1 # phys-world\n").unwrap();
         assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
+        // Shaders need nothing optional: the engine's module draws them.
         fs::write(g.join("src/fx.ys"), "!YS-v0\ndefshader glow(uv color): color\n").unwrap();
-        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses { shaders: true, physics: false });
+        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
         fs::write(g.join("main.ys"), "!YS-v0\ndefn init(): phys-world({})\n").unwrap();
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
         fs::write(g.join("main.ys"), "!YS-v0\ndefn push(): hash-map(\"physics\" \"push\")\n").unwrap();
@@ -679,23 +675,21 @@ mod tests {
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
         // The real games.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
-        for (game, shaders, physics) in [("glow", true, false), ("tumble", false, true), ("dominoes", false, true), ("pong", false, false)] {
+        for (game, physics) in [("glow", false), ("tumble", true), ("dominoes", true), ("pong", false)] {
             let d = root.join(game);
-            assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { shaders, physics }, "{game}");
+            assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { physics }, "{game}");
         }
         let _ = fs::remove_dir_all(&g);
     }
 
     #[test]
     fn missing_packages_refuse_the_web_export() {
-        let both = Uses { shaders: true, physics: true };
-        let e = check_packages("g", &both, false, false, false).unwrap_err().to_string();
-        assert!(e.contains("shaders") && e.contains("physics") && e.contains("scripts/build-web.sh"), "{e}");
-        let e = check_packages("g", &both, true, false, false).unwrap_err().to_string();
-        assert!(!e.contains("shaders") && e.contains("physics"), "{e}");
-        assert!(check_packages("g", &both, true, true, false).is_ok());
-        assert!(check_packages("g", &both, false, false, true).is_ok());
-        assert!(check_packages("g", &Uses::default(), false, false, false).is_ok());
+        let physics = Uses { physics: true };
+        let e = check_packages("g", &physics, false, false).unwrap_err().to_string();
+        assert!(e.contains("physics") && e.contains("scripts/build-web.sh"), "{e}");
+        assert!(check_packages("g", &physics, true, false).is_ok());
+        assert!(check_packages("g", &physics, false, true).is_ok());
+        assert!(check_packages("g", &Uses::default(), false, false).is_ok());
     }
 
     #[test]

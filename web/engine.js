@@ -1,21 +1,19 @@
 // The browser side of GAY Engine: the same protocol as src/game.rs (prelude +
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
-// the driver's engine-start/engine-tick), with a Canvas 2D renderer instead
-// of wgpu. The state stays in the runtime between ticks, as in src/game.rs.
-// Drawing goes to the engine's own wgpu renderer when the page has one (see
-// gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
+// the driver's engine-start/engine-tick). The state stays in the runtime
+// between ticks, as in src/game.rs. Drawing goes to the engine's own wgpu
+// renderer (gpu.js) on WebGPU or WebGL2, which draws what the desktop draws.
 
 import { GameAudio } from './audio.js';
 import * as net from './net.js';
-import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
+import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
-import { loadEngine } from './wasm.js';
+import { loadEngine, loadedEngine } from './wasm.js';
 import { rememberWebGpuLost } from './gpu.js';
 import { evalCached } from './codecache.js';
-import { unpackView } from './packed.js';
 
 // The engine's rules for versions, file formats, config requires:, joined
 // sources and their errors, and save slots are src/ code in the engine's wasm
@@ -129,253 +127,6 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('paste', (e) => { if (game()?.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); });
 }
 
-const NAMED = {
-  white: [1, 1, 1, 1], black: [0, 0, 0, 1], red: [0.9, 0.2, 0.2, 1],
-  green: [0.2, 0.8, 0.3, 1], blue: [0.25, 0.45, 0.95, 1], yellow: [0.95, 0.85, 0.2, 1],
-  gray: [0.5, 0.5, 0.5, 1], grey: [0.5, 0.5, 0.5, 1], transparent: [0, 0, 0, 0],
-};
-/** A sprite's [x y w h] before its pivot: w h default to the image's (or
- *  region's) size sw sh; with fit, the image keeps its shape inside the
- *  w x h box, centred, as in src/draw.rs. */
-export function fitSprite(cmd, sw, sh) {
-  let [x, y, w, h] = [cmd.x ?? 0, cmd.y ?? 0, cmd.w ?? sw, cmd.h ?? sh];
-  if (cmd.fit && sw > 0 && sh > 0) {
-    const k = Math.min(w / sw, h / sh);
-    [x, y, w, h] = [x + (w - sw * k) / 2, y + (h - sh * k) / 2, sw * k, sh * k];
-  }
-  return [x, y, w, h];
-}
-
-const MAX_SPRITE_PIECES = 16384;
-
-/** One axis of a sliced or repeated sprite, as axis_runs in src/draw.rs:
- *  [box start, box length, sheet start, sheet length] runs. */
-function tileRuns(out, start, span, src, len, off) {
-  if (span <= 0) return;
-  if (!(len > 0) || !Number.isFinite(len) || !Number.isFinite(off)) { out.push([start, span, src, Math.max(len, 0)]); return; }
-  if (span / len > MAX_SPRITE_PIECES) throw new Error(`${Math.ceil(span / len)} repeats of a ${len} px image is too many (at most ${MAX_SPRITE_PIECES})`);
-  let pos = -(((off % len) + len) % len);
-  for (; pos < span; pos += len) {
-    const [a, b] = [Math.max(pos, 0), Math.min(pos + len, span)];
-    if (b > a) out.push([start + a, b - a, src + (a - pos), b - a]);
-  }
-}
-
-function axisRuns(boxLen, src, len, border, tile, repeat, off) {
-  const out = [];
-  if (!border) {
-    if (repeat) tileRuns(out, 0, boxLen, src, len, off);
-    else out.push([0, boxLen, src, len]);
-    return out;
-  }
-  const [lead, trail] = border;
-  if (lead < 0 || trail < 0 || lead + trail > len) throw new Error(`slice borders ${lead} + ${trail} don't fit in ${len} px`);
-  const k = lead + trail > boxLen ? boxLen / (lead + trail) : 1;
-  const [dl, dt] = [lead * k, trail * k];
-  const mid = Math.max(boxLen - dl - dt, 0);
-  if (dl > 0) out.push([0, dl, src, lead]);
-  if (mid > 0) {
-    if (tile) tileRuns(out, dl, mid, src + lead, len - lead - trail, 0);
-    else out.push([dl, mid, src + lead, len - lead - trail]);
-  }
-  if (dt > 0) out.push([boxLen - dt, dt, src + len - trail, trail]);
-  return out;
-}
-
-/** The pieces a sprite with `slice` or `repeat` draws, as sprite_pieces in
- *  src/draw.rs: [[x y w h] in the w x h box (before flips), [x y w h] in the
- *  sheet] pairs. Throws for borders that don't fit or too many pieces. */
-export function spritePieces(src, [w, h], slice, tile, repeat, offset) {
-  const [sx, sy, sw, sh] = src;
-  if (!(w > 0 && h > 0)) return [];
-  const xs = axisRuns(w, sx, sw, slice && [slice[0], slice[2]], tile, repeat[0], offset[0]);
-  const ys = axisRuns(h, sy, sh, slice && [slice[1], slice[3]], tile, repeat[1], offset[1]);
-  if (xs.length * ys.length > MAX_SPRITE_PIECES) throw new Error(`${xs.length * ys.length} pieces is too many (at most ${MAX_SPRITE_PIECES})`);
-  return ys.flatMap((y) => xs.map((x) => [[x[0], y[0], x[1], y[1]], [x[2], y[2], x[3], y[3]]]));
-}
-
-/** A sprite command's slice, repeat axes, tiling and offset, or null for a
- *  plain sprite. Throws for bad values, like src/draw.rs. */
-export function spriteLayout(cmd, region) {
-  const slice = cmd.slice ?? region?.slice ?? null;
-  if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error('sprite slice needs [left top right bottom]');
-  const r = cmd.repeat;
-  let repeat;
-  if (r == null || r === false) repeat = [false, false];
-  else if (r === true) repeat = [true, true];
-  else if (r === 'x') repeat = [true, false];
-  else if (r === 'y') repeat = [false, true];
-  else throw new Error('sprite repeat needs true, false, "x" or "y"');
-  if (!slice && !repeat[0] && !repeat[1]) return null;
-  const offset = cmd.offset ?? [0, 0];
-  if (!(Array.isArray(offset) && offset.length === 2)) throw new Error('sprite offset needs [u v]');
-  const mode = cmd['slice-mode'] ?? 'stretch';
-  if (mode !== 'stretch' && mode !== 'tile') throw new Error(`sprite slice-mode "${mode}": use stretch or tile`);
-  return { slice, repeat, tile: mode === 'tile', offset };
-}
-
-/** A color as [r g b a] in 0..1 (sRGB, as written), or null: the colors
- *  src/draw.rs reads. */
-export function colorRgba(v) {
-  let c = null;
-  if (Array.isArray(v)) c = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
-  else if (typeof v === 'string') {
-    c = NAMED[v];
-    const h = v.startsWith('#') ? v.slice(1) : null;
-    if (!c && h && /^[0-9a-f]+$/i.test(h)) {
-      const d = h.length <= 4 ? [...h].map((x) => x + x) : h.match(/../g);
-      if ([3, 4, 6, 8].includes(h.length)) {
-        c = d.map((x) => parseInt(x, 16) / 255);
-        if (c.length === 3) c.push(1);
-      }
-    }
-  }
-  return c ?? null;
-}
-
-export function cssColor(v, fallback = 'white') {
-  const c = colorRgba(v);
-  if (!c) return fallback;
-  const [r, g, b, a] = c;
-  return `rgba(${r * 255},${g * 255},${b * 255},${a})`;
-}
-
-/** A command's `blend:` as a Canvas 2D composite operation (`add` is
- *  `lighter`), or null when it has none. Throws for a bad one, like
- *  Blend::of in src/draw.rs. */
-export function blendOp(cmd) {
-  const b = cmd.blend;
-  if (b == null) return null;
-  if (b === 'alpha') return 'source-over';
-  if (b === 'add') return 'lighter';
-  throw new Error(`blend is alpha or add, not ${JSON.stringify(b)}`);
-}
-
-/** Tint levels per channel for Canvas 2D sprites: a tint is rounded to one
- *  of 16 levels a channel, so a fading color reuses a few cached copies. */
-export const TINT_LEVELS = 16;
-
-/** A sprite color's tint rounded to TINT_LEVELS a channel, or null for
- *  white (no tint needed). */
-export function quantizeTint([r, g, b]) {
-  const k = TINT_LEVELS - 1;
-  const q = [r, g, b].map((c) => Math.round(Math.min(1, Math.max(0, c)) * k));
-  return q.every((c) => c === k) ? null : q;
-}
-
-/** Tinted copies of sprite images for Canvas 2D, which can't tint a
- *  drawImage: least recently used first out, past `max` copies or `pixels`
- *  pixels in all (8M pixels is 32 MB). `max` is every tint of one image
- *  (TINT_LEVELS cubed): a frame that draws more tints than the cache holds
- *  misses on every one of them, as least-recently-used goes round in a
- *  circle, so small images are held back by `pixels` alone.
- *  `make(w, h)` returns a canvas (a test passes its own). */
-export class TintCache {
-  constructor({ max = TINT_LEVELS ** 3, pixels = 8 << 20, make = null } = {}) {
-    this.max = max;
-    this.pixels = pixels;
-    this.used = 0;
-    this.map = new Map();
-    this.make = make ?? ((w, h) => {
-      if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      return c;
-    });
-  }
-
-  /** The `rect` [x y w h] of `img`, multiplied by tint `q` (from
-   *  quantizeTint), as a canvas of that size; null when it is empty. */
-  get(img, name, rect, q) {
-    const [sx, sy, sw, sh] = rect.map((v) => Math.round(v));
-    if (!(sw > 0 && sh > 0)) return null;
-    const key = `${name}|${sx},${sy},${sw},${sh}|${q.join(',')}`;
-    const hit = this.map.get(key);
-    if (hit && hit.img === img) {
-      this.map.delete(key);
-      this.map.set(key, hit);
-      return hit.canvas;
-    }
-    if (hit) this.drop(key);
-    const canvas = this.make(sw, sh);
-    const t = canvas.getContext('2d');
-    t.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-    t.globalCompositeOperation = 'multiply';
-    const k = TINT_LEVELS - 1;
-    t.fillStyle = `rgb(${q.map((c) => Math.round((c / k) * 255)).join(',')})`;
-    t.fillRect(0, 0, sw, sh);
-    // multiply filled the see-through parts too: keep the image's alpha.
-    t.globalCompositeOperation = 'destination-in';
-    t.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-    this.map.set(key, { img, canvas, size: sw * sh });
-    this.used += sw * sh;
-    while (this.map.size > 1 && (this.map.size > this.max || this.used > this.pixels)) this.drop(this.map.keys().next().value);
-    return canvas;
-  }
-
-  drop(key) {
-    const e = this.map.get(key);
-    if (!e) return;
-    this.used -= e.size;
-    this.map.delete(key);
-  }
-
-  clear() {
-    this.map.clear();
-    this.used = 0;
-  }
-}
-
-const NO_TEXT_FX = { outline: null, shadow: null, bold: false, italic: false };
-
-/** src/draw.rs ITALIC_SLANT: `italic` moves x this much right per pixel above the baseline. */
-export const ITALIC_SLANT = 0.2;
-
-/** A text command's `outline: [width color]` and `shadow: [dx dy color]`
- *  (colour black when left out), as src/draw.rs reads them; a bad one is
- *  left out here, where desktop reports it. Also its faux `bold` and `italic`. */
-export function textFx(cmd) {
-  const part = (v, n) => {
-    if (!Array.isArray(v) || v.length < n || v.length > n + 1) return null;
-    const nums = v.slice(0, n);
-    if (!nums.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
-    const c = v.length > n ? cssColor(v[n], null) : 'rgba(0,0,0,1)';
-    return c == null ? null : [...nums, c];
-  };
-  const outline = part(cmd.outline, 1);
-  return { outline: outline && outline[0] > 0 ? outline : null, shadow: part(cmd.shadow, 2), bold: cmd.bold === true, italic: cmd.italic === true };
-}
-
-/** Offsets of a bitmap-font outline's copies: Builder's bitmap_ring in src/draw.rs. */
-export function bitmapRing(w, size) {
-  const n = Math.min(4, Math.max(1, Math.ceil(w / Math.max(size, 0.01))));
-  const step = w / n;
-  const out = [];
-  for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (i || j) out.push([i * step, j * step]);
-  return out;
-}
-
-/** A batch command's flat numbers (`rects`, `circles`), checked as src/draw.rs does. */
-export function batchNums(a, per, what) {
-  if (!Array.isArray(a)) throw new Error(`${what} needs a flat list of numbers`);
-  if (a.length % per) throw new Error(`${what} needs ${per} numbers per item, got ${a.length} numbers`);
-  for (const x of a) if (typeof x !== 'number') throw new Error(`${what}: ${JSON.stringify(x)} is not a number`);
-  return a;
-}
-
-/** A batch command's `colors` as CSS colors, one per item, or null to use `color`. */
-export function batchColors(cmd, n, what) {
-  if (cmd.colors == null) return null;
-  if (!Array.isArray(cmd.colors)) throw new Error(`${what}: colors needs a list`);
-  if (cmd.colors.length !== n) throw new Error(`${what}: ${n} items but ${cmd.colors.length} colors`);
-  return cmd.colors.map((c) => {
-    const css = cssColor(c, null);
-    if (css == null) throw new Error(`${what}: bad color ${JSON.stringify(c)}`);
-    return css;
-  });
-}
-
 // Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
@@ -392,25 +143,12 @@ async function newPhysicsWorld() {
   return new (await loadPhysics()).World();
 }
 
-// The particle evaluator for Canvas 2D (crates/gay-particles, in the
-// engine's module, web/wasm.js), used the first time a game drawn with
-// Canvas 2D has particle files. The wgpu renderer has it built in.
-async function newParticles() {
-  try {
-    return new (await loadEngine()).Particles();
-  } catch (e) {
-    throw new Error('web/engine is not built (scripts/build-web.sh)');
-  }
-}
-
 /** The share of cosmetic particles drawn (`vfx-quality`, 0..1): `?vfx-quality=`
- *  on the page, else the game's config. Canvas 2D draws at most half (the
- *  VFX design's D10); the wgpu renderers draw them all. */
-export function vfxQuality(config, canvas2d, search = globalThis.location?.search ?? '') {
+ *  on the page, else the game's config. */
+export function vfxQuality(config, search = globalThis.location?.search ?? '') {
   const q = new URLSearchParams(search).get('vfx-quality');
   if (q != null && q !== '' && Number.isFinite(Number(q))) return Math.min(1, Math.max(0, Number(q)));
-  const c = Number.isFinite(config?.['vfx-quality']) ? Math.min(1, Math.max(0, config['vfx-quality'])) : 1;
-  return canvas2d ? Math.min(c, 0.5) : c;
+  return Number.isFinite(config?.['vfx-quality']) ? Math.min(1, Math.max(0, config['vfx-quality'])) : 1;
 }
 
 /** `?particles=cpu` or `?particles=gpu`: where particle files are worked
@@ -470,7 +208,6 @@ export class Game {
     this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {} };   // see loadScenes
     this.localeChoice = null;   // the last locale effect's code (outlasts a reload, as on the desktop)
     this.localeFx = [];         // locale effects the last step returned
-    this.ctx = renderer || headless ? null : canvas.getContext('2d');
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
@@ -478,9 +215,6 @@ export class Game {
     this.view = [];
     this.tick = 0;
     this.error = null;
-    this.sprites = new Map();
-    this.tints = new TintCache();
-    this.atlases = new Map();
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log });
     this.held = {}; this.pressed = {}; this.released = {};
@@ -881,8 +615,8 @@ export class Game {
     const wants = (n) => Array.isArray(need) && need.includes(n);
     if (!this.headless || this.hostRenderer !== undefined) {
       const r = this.headless ? this.hostRenderer : this.renderer;
-      if (!r) for (const n of ['webgpu', 'shaders', '3d']) why[n] = 'drawing with Canvas 2D';
-      else if (r.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
+      // The wgpu renderer has shaders and 3D on WebGPU and WebGL2 alike.
+      if (r?.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
     }
     if (wants('physics')) {
       try { await loadPhysics(); } catch { why.physics = 'web/physics is not built'; }
@@ -922,7 +656,6 @@ export class Game {
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
     }
     const sh = await this.ys.eval('=>: deref(engine-shaders)');
-    const shaders = sh.data && Object.keys(sh.data).length ? sh.data : null;
     this.shaders = sh.data ?? {};
     this.sentShaders = null;
     if (!this.error) await this.refreshParticles();
@@ -940,11 +673,8 @@ export class Game {
       if (mb != null && !(Number.isInteger(mb) && mb > 0)) this.log(`config: memory-limit wants a whole number of MB, more than 0: ${JSON.stringify(mb)}`);
       await this.ys.setMemoryLimit?.(mb);
     }
-    if (this.renderer) {
-      this.syncShaders();
-    } else if (shaders) {
-      this.log(`note: shaders (${Object.keys(shaders).join(', ')}) need the wgpu renderer; drawing without them`);
-    }
+    // A hosted game's shaders reach the renderer through its host's (hosts.shaders).
+    this.syncShaders();
     if (!this.error) await this.loadFonts();
     if (!this.error) await this.applyLang();
     this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
@@ -1023,8 +753,6 @@ export class Game {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
     // and hosted games' viewports (web/host.js) read the bytes as they are.
-    // Canvas 2D reads the view in JS, where the browser's own JSON.parse is
-    // quicker than unpacking it (web/packed.js).
     const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
@@ -1049,9 +777,11 @@ export class Game {
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
-   *  (Canvas 2D, hosted games); the wgpu renderer and viewports() read the bytes. */
+   *  (the page's own code); the wgpu renderer and viewports() read the
+   *  bytes. The engine's module unpacks it (src/packed.rs): a packed view
+   *  only comes with the renderer, so the module is loaded. */
   get view() {
-    this._view ??= unpackView(this.packed);
+    this._view ??= this.packed?.length ? JSON.parse(loadedEngine().unpackView(this.packed)) : [];
     return this._view;
   }
 
@@ -1230,9 +960,9 @@ export class Game {
    *
    *  The wgpu renderer draws into a buffer of the canvas's size in device
    *  pixels, as the desktop engine draws into its window, so text, CRT
-   *  scanlines and shapes stay sharp at any zoom (nativeRes). Canvas 2D,
-   *  and wgpu with ?res=game, draw at the game's size and let the browser
-   *  scale it up. */
+   *  scanlines and shapes stay sharp at any zoom (nativeRes). With ?res=game
+   *  (or software rendering) it draws at the game's size and lets the
+   *  browser scale it up. */
   layout(aw = this.room?.[0], ah = this.room?.[1]) {
     if (aw === undefined) return;
     this.room = [aw, ah];
@@ -1390,36 +1120,25 @@ export class Game {
   }
 
   /** Answer the last update's pick effects as input.picks: which draw ids
-   *  are under each point, topmost first. The wgpu renderer runs the
-   *  desktop's code (src/draw.rs); Canvas 2D has its own copy (pick2d). */
+   *  are under each point, topmost first, by the desktop's code
+   *  (src/draw.rs) in the wgpu renderer. */
   answerPicks(input) {
     if (!this.picks.length) return;
     const picks = this.picks;
     this.picks = [];
-    if (this.renderer) {
-      const { width, height } = this.logical();
-      if (this.hosts.used) this.hosts.syncRenderer(this.renderer);
-      try {
-        input.picks = JSON.parse(this.packed
-          ? this.renderer.pickPacked(this.packed, width, height, JSON.stringify(picks))
-          : this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
-        return;
-      } catch (e) {
-        this.log(`pick: ${e.message ?? e}`);
-      }
-    }
-    // Canvas 2D: picks through a viewport ask the hosted game's own shapes.
-    const through = picks.filter((e) => typeof e.viewport === 'string');
-    input.picks = answerPicks(this.idShapes(), picks.filter((e) => typeof e.viewport !== 'string'));
-    if (!through.length) return;
-    const places = this.viewports();
-    for (const e of through) {
-      const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
-      const place = [...places].reverse().find((p) => p.id === e.viewport);
-      const g = this.hosts.games.get(e.viewport)?.game;
-      const at = Array.isArray(e.pick) && e.pick.length === 2 ? e.pick : null;
-      input.picks[tag] = place && g && at && placementContains(place, at)
-        ? answerPicks(g.idShapes(), [{ pick: toGame(place, at) }]).pick ?? [] : [];
+    // Answered by the renderer (src/draw.rs answer_picks), as on the
+    // desktop; picks through a viewport ask the hosted game's view.
+    // Without a renderer (a headless game) nothing is drawn, so nothing is hit.
+    input.picks = {};
+    if (!this.renderer) return;
+    const { width, height } = this.logical();
+    if (this.hosts.used) this.hosts.syncRenderer(this.renderer);
+    try {
+      input.picks = JSON.parse(this.packed
+        ? this.renderer.pickPacked(this.packed, width, height, JSON.stringify(picks))
+        : this.renderer.pick(JSON.stringify(this.view), width, height, JSON.stringify(picks)));
+    } catch (e) {
+      this.log(`pick: ${e.message ?? e}`);
     }
   }
 
@@ -1523,23 +1242,17 @@ export class Game {
     const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
       && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
-    // An asset written (the editor sliced a sheet): sprites and atlases are
-    // loaded again, as the desktop's renderer forgets them.
+    // An asset written (the editor sliced a sheet): the renderer loads
+    // sprites and atlases again, as the desktop's renderer forgets them.
     const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
       && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }
 
-  /** Forget the loaded sprites and atlases, this game's and its hosted
-   *  games', so changed files are fetched again. */
+  /** Forget the renderer's loaded assets (this game's and its hosted
+   *  games'), so changed files are fetched again. */
   assetsChanged() {
-    for (const g of [this, ...[...(this.hosts?.games.values() ?? [])].map((h) => h.game)]) {
-      if (!g) continue;
-      g.sprites = new Map();
-      g.atlases = new Map();
-      g.tints?.clear();
-    }
     this.fetching = new Set();
     this.renderer?.clearAssets();
   }
@@ -1702,41 +1415,16 @@ export class Game {
   }
 
   /** The renderer's particle systems (this game's and its hosted games',
-   *  scoped) and quality; for Canvas 2D, the wasm evaluator's. */
+   *  scoped) and quality. */
   syncParticles() {
+    if (!this.renderer) return;
     const all = this.hosts.used ? this.hosts.particles(this.particles) : this.particles;
     const key = this.hosts.used ? JSON.stringify(all) : this.particlesVersion;
-    const q = vfxQuality(this.config, !this.renderer);
-    if (this.renderer) {
-      if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
-      this.renderer.setVfxQuality?.(q);
-      const gp = gpuParticles();
-      if (gp != null) this.renderer.setGpuParticles?.(gp);
-    } else if (Object.keys(all).length) {
-      if (!this.particlesEval && !this.particlesLoading) {
-        this.particlesLoading = newParticles()
-          .then((p) => { this.particlesEval = p; this.sentParticles = null; this.render(); })
-          .catch((e) => this.log(`note: ${e.message}; Canvas 2D draws no particle files`));
-      }
-      if (this.particlesEval && key !== this.sentParticles) this.particlesEval.setSystems(JSON.stringify(all));
-      if (!this.particlesEval) return;
-    }
+    if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
+    this.renderer.setVfxQuality?.(vfxQuality(this.config));
+    const gp = gpuParticles();
+    if (gp != null) this.renderer.setGpuParticles?.(gp);
     this.sentParticles = key;
-    this.particleQuality = q;
-  }
-
-  /** `{particles ...}` with Canvas 2D: the same evaluator, through wasm. */
-  drawParticles(cmd) {
-    // A hosted game in a Canvas 2D viewport draws with its own systems.
-    if (this.headless) this.syncParticles();
-    if (!this.particlesEval) return;
-    const cmds = JSON.parse(this.particlesEval.expand(JSON.stringify(cmd), this.particleQuality ?? 0.5));
-    const op = blendOp(cmd);
-    this.ctx.save();
-    try {
-      if (op) this.ctx.globalCompositeOperation = op;
-      for (const c of cmds) this.draw(c);
-    } finally { this.ctx.restore(); }
   }
 
   /** The renderer's shaders: this game's and its hosted games' (scoped). */
@@ -1751,12 +1439,10 @@ export class Game {
 
   /** A hosted game's own picks, against its view (draw::pick_hosted). */
   pickHosted(id, picks) {
-    if (this.renderer) {
-      this.hosts.syncRenderer(this.renderer);
-      try { return JSON.parse(this.renderer.pickHosted(id, JSON.stringify(picks))); } catch (e) { this.log(`pick: ${e.message ?? e}`); }
-    }
-    const g = this.hosts.games.get(id)?.game;
-    return g ? answerPicks(g.idShapes(), picks) : {};
+    if (!this.renderer) return {};
+    this.hosts.syncRenderer(this.renderer);
+    try { return JSON.parse(this.renderer.pickHosted(id, JSON.stringify(picks))); } catch (e) { this.log(`pick: ${e.message ?? e}`); }
+    return {};
   }
 
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
@@ -2235,57 +1921,6 @@ export class Game {
     return true;
   }
 
-  /** A host's own command may name a hosted game's asset as "id:name"
-   *  (prelude host-asset, Builder::sc in src/draw.rs): [that game, name]. */
-  hostedAsset(name) {
-    const i = typeof name === 'string' ? name.indexOf(':') : -1;
-    const g = i > 0 ? this.hosts?.games.get(name.slice(0, i))?.game : null;
-    return g ? [g, name.slice(i + 1)] : null;
-  }
-
-  sprite(name) {
-    const h = this.hostedAsset(name);
-    if (h) return h[0].sprite(h[1]);
-    let s = this.sprites.get(name);
-    if (!s) {
-      s = new Image();
-      s.onload = () => (this.onAsset ? this.onAsset() : this.render());
-      s.src = new URL(`assets/${name}.png`, this.gameUrl).href;
-      this.sprites.set(name, s);
-    }
-    return s.complete && s.naturalWidth ? s : null;
-  }
-
-  /** The parsed regions of assets/<name>.atlas.json: a Map, null while
-   *  loading, or an Error. Same format as parse_atlas in src/draw.rs. */
-  atlas(name) {
-    const h = this.hostedAsset(name);
-    if (h) return h[0].atlas(h[1]);
-    if (!this.atlases.has(name)) {
-      // Set into this map: after assetsChanged a late answer is dropped.
-      const atlases = this.atlases;
-      atlases.set(name, null);
-      fetch(new URL(`assets/${name}.atlas.json`, this.gameUrl))
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`assets/${name}.atlas.json: ${r.status}`))))
-        .then((a) => {
-          if (!a || typeof a.regions !== 'object') throw new Error(`${name}.atlas.json needs a "regions" map`);
-          const m = new Map();
-          for (const [k, r] of Object.entries(a.regions)) {
-            const rect = Array.isArray(r) ? r : r.rect;
-            if (!Array.isArray(rect) || rect.length !== 4) throw new Error(`region ${k} needs [x y w h]`);
-            const slice = Array.isArray(r) ? null : r.slice ?? null;
-            if (slice != null && !(Array.isArray(slice) && slice.length === 4)) throw new Error(`region ${k}: slice needs [left top right bottom]`);
-            m.set(k, { rect, pivot: Array.isArray(r) ? null : r.pivot ?? null, slice });
-          }
-          return m;
-        })
-        .catch((e) => { this.log?.(`sprite ${name}: ${e.message}`); return e; })
-        .then((v) => { atlases.set(name, v); this.onAsset ? this.onAsset() : this.render(); });
-    }
-    const a = this.atlases.get(name);
-    return a instanceof Map ? a : null;
-  }
-
   /** Load the fonts listed in config().fonts from assets/<name>.ttf (or
    *  .otf) and hand their metrics to the prelude as engine-fonts, like
    *  src/game.rs does for every font in assets/. A page can't list a folder,
@@ -2301,10 +1936,10 @@ export class Game {
           if (r.ok) { bytes = await r.arrayBuffer(); break; }
         }
         if (!bytes) throw new Error(`no assets/${name}.ttf`);
-        const face = new FontFace(fontFamily(name), bytes);
-        await face.load();
-        document.fonts.add(face);
-        this.fonts.set(name, fontMetrics(bytes));
+        // src/fonts.rs's metrics, through the engine's module: the same
+        // numbers the desktop hands the prelude. The renderer loads the
+        // font itself when text uses it.
+        this.fonts.set(name, JSON.parse((await loadEngine()).fontMetrics(new Uint8Array(bytes))));
       } catch (e) {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
@@ -2344,32 +1979,14 @@ export class Game {
   }
 
   render() {
-    if (this.headless) return;
+    if (this.headless || !this.renderer) return;
     this.hosts.dirty = false;
-    if (this.renderer) {
-      this.syncParticles();
-      return this.renderGpu();
-    }
     this.syncParticles();
-    const { ctx, canvas } = this;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = cssColor(this.config.background, '#0d0d14');
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (const cmd of this.view) {
-      if (cmd && typeof cmd === 'object' && ('mesh' in cmd || 'camera3d' in cmd || 'light3d' in cmd)) {
-        // 3D needs the wgpu renderer (web/engine); Canvas 2D draws only the 2D layers.
-        if (!this.warned3d) this.log('draw: 3D commands need the wgpu renderer (WebGPU or WebGL2); Canvas 2D skips them');
-        this.warned3d = true;
-        continue;
-      }
-      try { this.draw(cmd); } catch (e) { /* skip a bad command */ }
-    }
-    const problem = this.error ?? this.netProblem();
-    if (problem) this.overlay(problem);
+    this.renderGpu();
   }
 
   /** GPU ms per frame: a number, null when the renderer can't time frames
-   * (WebGL2, Canvas 2D), undefined before the first timed frame. */
+   * (WebGL2), undefined before the first timed frame. */
   gpuMs() {
     if (!this.renderer?.gpuTiming) return null;
     return this.stats.gpuMs;
@@ -2434,1058 +2051,6 @@ export class Game {
         .finally(() => { fetching.delete(file); this.render(); });
     }
   }
-
-  // save/restore around every command, even one that throws: inside a
-  // group, a leaked save would make the group's restore pop the wrong state.
-  draw(cmd) {
-    if ('group' in cmd) return this.group(cmd);
-    if ('viewport' in cmd) return this.viewport(cmd);
-    if ('particles' in cmd) return this.drawParticles(cmd);
-    this.ctx.save();
-    try {
-      const op = blendOp(cmd);
-      if (op) this.ctx.globalCompositeOperation = op;
-      this.shape(cmd);
-    } finally { this.ctx.restore(); }
-  }
-
-  /** Draw the `rect` [x y w h] of sprite `name` (image `img`) into the box
-   *  at dx dy dw dh, tinted and faded by `rgba` ([r g b a] in 0..1, sRGB)
-   *  as the GPU renderers do: alpha through globalAlpha, the tint through a
-   *  cached tinted copy (quantized, see quantizeTint). */
-  drawTinted(img, name, rect, rgba, dx, dy, dw, dh) {
-    const { ctx } = this;
-    const [sx, sy, sw, sh] = rect;
-    const [r, g, b, a] = rgba ?? [1, 1, 1, 1];
-    if (!(a > 0)) return;
-    const q = quantizeTint([r, g, b]);
-    const tinted = q && this.tints.get(img, name, rect, q);
-    const alpha = ctx.globalAlpha;
-    if (a < 1) ctx.globalAlpha = alpha * a;
-    if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, dx, dy, dw, dh);
-    else ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-    ctx.globalAlpha = alpha;
-  }
-
-  /** `{sprites: [x y w h ...], sprite: name}` (Builder::sprites in
-   *  src/draw.rs): each placed like a plain sprite, with its own `rots`,
-   *  `regions` and `colors` if given. */
-  spriteBatch(cmd) {
-    const { ctx } = this;
-    const a = batchNums(cmd.sprites, 4, 'sprites');
-    const n = a.length / 4;
-    if (typeof cmd.sprite !== 'string') throw new Error('sprites needs sprite: name');
-    const colors = cmd.colors == null ? null : batchColors(cmd, n, 'sprites') && cmd.colors.map(colorRgba);
-    const each = (k, what) => {
-      const v = cmd[k];
-      if (v == null) return null;
-      if (!Array.isArray(v)) throw new Error(`sprites: ${k} needs a list`);
-      if (v.length !== n) throw new Error(`sprites: ${n} items but ${v.length} ${what}`);
-      return v;
-    };
-    const rots = each('rots', 'rots');
-    const regions = each('regions', 'regions');
-    const img = this.sprite(cmd.sprite);
-    if (!img) return;
-    const atlas = cmd.region != null || regions ? this.atlas(cmd.sprite) : null;
-    const whole = { rect: [0, 0, img.naturalWidth, img.naturalHeight], pivot: null };
-    const shared = cmd.region != null ? atlas?.get?.(cmd.region) : whole;
-    const color = colorRgba(cmd.color) ?? [1, 1, 1, 1];
-    const [fx, fy] = [!!cmd['flip-x'], !!cmd['flip-y']];
-    this.smoothing(cmd);
-    for (let i = 0; i < n; i++) {
-      const region = regions ? atlas?.get?.(regions[i]) : shared;
-      if (!region) continue;
-      let [x, y, w, h] = [a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]];
-      const pivot = cmd.pivot ?? region.pivot;
-      let [px, py] = pivot ?? [0.5, 0.5];
-      if (!pivot) { x += w / 2; y += h / 2; }
-      if (fx) px = 1 - px;
-      if (fy) py = 1 - py;
-      const rot = rots ? rots[i] : cmd.rot;
-      ctx.save();
-      ctx.translate(x, y);
-      if (rot) ctx.rotate(rot);
-      ctx.translate(-px * w + w / 2, -py * h + h / 2);
-      if (fx || fy) ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
-      this.drawTinted(img, cmd.sprite, region.rect, colors ? colors[i] : color, -w / 2, -h / 2, w, h);
-      ctx.restore();
-    }
-  }
-
-  shape(cmd) {
-    const { ctx } = this;
-    const color = cssColor(cmd.color);
-    const fill = cmd.fill ?? true;
-    const lw = cmd.line ?? 2;
-    ctx.fillStyle = ctx.strokeStyle = color;
-    ctx.lineWidth = lw;
-    const rotate = (x, y, w, h) => {
-      if (cmd.rot) {
-        ctx.translate(x + w / 2, y + h / 2);
-        ctx.rotate(cmd.rot);
-        ctx.translate(-(x + w / 2), -(y + h / 2));
-      }
-    };
-    if (cmd.rect) {
-      const [x, y, w, h] = cmd.rect;
-      rotate(x, y, w, h);
-      fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
-    } else if (cmd.rects || cmd.circles) {
-      // Batches, as src/draw.rs: [x y w h ...] or [x y r ...], each item in
-      // its own `colors` entry if given.
-      const rects = !!cmd.rects;
-      const per = rects ? 4 : 3;
-      const a = batchNums(rects ? cmd.rects : cmd.circles, per, rects ? 'rects' : 'circles');
-      const colors = batchColors(cmd, a.length / per, rects ? 'rects' : 'circles');
-      const rots = rects && cmd.rots != null ? batchNums(cmd.rots, 1, 'rects rots') : null;
-      if (rots && rots.length !== a.length / 4) throw new Error(`rects: ${a.length / 4} items but ${rots.length} rots`);
-      for (let i = 0; i < a.length; i += per) {
-        if (colors) ctx.fillStyle = ctx.strokeStyle = colors[i / per];
-        if (rects) {
-          const [x, y, w, h] = [a[i], a[i + 1], a[i + 2], a[i + 3]];
-          const rot = rots ? rots[i / 4] : cmd.rot;
-          if (rot) {
-            ctx.save();
-            ctx.translate(x + w / 2, y + h / 2);
-            ctx.rotate(rot);
-            ctx.translate(-(x + w / 2), -(y + h / 2));
-          }
-          fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
-          if (rot) ctx.restore();
-        } else {
-          ctx.beginPath();
-          ctx.arc(a[i], a[i + 1], a[i + 2], 0, Math.PI * 2);
-          fill ? ctx.fill() : ctx.stroke();
-        }
-      }
-    } else if (cmd.circle) {
-      const [x, y, r] = cmd.circle;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      fill ? ctx.fill() : ctx.stroke();
-    } else if (Array.isArray(cmd.line)) {
-      // (A number is the outline width of a `poly`, below.)
-      const [x1, y1, x2, y2] = cmd.line;
-      ctx.lineWidth = cmd.width ?? 2;
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    } else if (cmd.sprites) {
-      this.spriteBatch(cmd);
-    } else if (cmd.poly) {
-      ctx.beginPath();
-      cmd.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.closePath();
-      fill ? ctx.fill() : ctx.stroke();
-    } else if (cmd.polyline) {
-      this.polyline(cmd);
-    } else if ('text' in cmd) {
-      const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
-      const fx = textFx(cmd);
-      if (cmd.font != null) this.fontText(s, String(cmd.font), cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 16, cmd.align, fx);
-      else this.text(s, cmd.x ?? 0, cmd.y ?? 0, cmd.size ?? 2, cmd.align, fx);
-    } else if (cmd.tilemap) {
-      this.tilemap(cmd);
-    } else if (cmd.sprite) {
-      const img = this.sprite(cmd.sprite);
-      let region = { rect: [0, 0, img?.naturalWidth, img?.naturalHeight], pivot: null };
-      if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
-      if (img && region) {
-        const [sx, sy, sw, sh] = region.rect;
-        const [fx, fy] = [!!cmd['flip-x'], !!cmd['flip-y']];
-        let [x, y, w, h] = fitSprite(cmd, sw, sh);
-        // Same placement as src/draw.rs: x y is where the pivot lands, and
-        // flipping mirrors around the pivot. No pivot (or fit): x y is the
-        // top-left corner and rot turns around the centre.
-        const pivot = cmd.fit ? null : cmd.pivot ?? region.pivot;
-        let [px, py] = pivot ?? [0.5, 0.5];
-        if (!pivot) { x += w / 2; y += h / 2; }
-        if (fx) px = 1 - px;
-        if (fy) py = 1 - py;
-        ctx.translate(x, y);
-        if (cmd.rot) ctx.rotate(cmd.rot);
-        ctx.translate(-px * w + w / 2, -py * h + h / 2);
-        ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
-        this.smoothing(cmd);
-        const rgba = colorRgba(cmd.color);
-        const layout = spriteLayout(cmd, region);
-        if (!layout) this.drawTinted(img, cmd.sprite, [sx, sy, sw, sh], rgba, -w / 2, -h / 2, w, h);
-        else {
-          for (const [[dx, dy, dw, dh], [px0, py0, pw, ph]] of spritePieces(region.rect, [w, h], layout.slice, layout.tile, layout.repeat, layout.offset)) {
-            if (pw > 0 && ph > 0) this.drawTinted(img, cmd.sprite, [px0, py0, pw, ph], rgba, -w / 2 + dx, -h / 2 + dy, dw, dh);
-          }
-        }
-      }
-    }
-  }
-
-  // A sprite or tilemap's `filter:` (nearest or linear), else the game's
-  // `config: filter`: linear turns on the browser's image smoothing (at high
-  // quality, which also averages when an image is drawn much smaller).
-  smoothing(cmd) {
-    const smooth = (cmd.filter ?? this.config.filter) === 'linear';
-    this.ctx.imageSmoothingEnabled = smooth;
-    if (smooth) this.ctx.imageSmoothingQuality = 'high';
-  }
-
-  // Same as Builder::tilemap in src/draw.rs: a cell is a sheet index (rows
-  // of tile-sized cells), [col row] in sheet tiles, an atlas region name, or
-  // nil / negative / "" for none. [col row flip] and {region, flip} mirror
-  // the cell: bit 1 in X, bit 2 in Y.
-  /** A `polyline` in Canvas 2D: one color is the browser's own stroke (with
-   *  the same joints, caps and miter limit); a color per point fills the
-   *  pieces src/draw.rs draws, each segment with a gradient along it (their
-   *  edges can show faint seams). */
-  polyline(cmd) {
-    const { ctx } = this;
-    const t = ctx.getTransform();
-    const line = polylineOf(cmd, Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)));
-    if (!line.pieces.length) return;
-    if (!line.colors) {
-      ctx.lineWidth = Math.abs(line.width);
-      ctx.lineJoin = line.joint;
-      ctx.lineCap = line.cap;
-      ctx.miterLimit = MITER_LIMIT;
-      ctx.beginPath();
-      line.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      if (line.closed) ctx.closePath();
-      ctx.stroke();
-      return;
-    }
-    const colors = line.colors.map((c) => cssColor(c));
-    for (const piece of line.pieces) {
-      const a = piece[0][1];
-      const b = piece.find(([, i]) => i !== a)?.[1];
-      if (b == null) ctx.fillStyle = colors[a];
-      else {
-        const [p, q] = [line.pts[a], line.pts[b]];
-        const g = ctx.createLinearGradient(p[0], p[1], q[0], q[1]);
-        g.addColorStop(0, colors[a]);
-        g.addColorStop(1, colors[b]);
-        ctx.fillStyle = g;
-      }
-      ctx.beginPath();
-      piece.forEach(([[x, y]], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  tilemap(cmd) {
-    const { ctx } = this;
-    const img = this.sprite(cmd.sheet);
-    if (!img || !Array.isArray(cmd.tilemap)) return;
-    const pair = (v) => (Array.isArray(v) ? v : v == null ? null : [v, v]);
-    const tile = pair(cmd.tile);
-    const cell = pair(cmd.size) ?? tile;
-    if (!cell) return;
-    const [cw, ch] = cell;
-    const cols = tile ? Math.max(1, Math.floor(img.naturalWidth / tile[0])) : 1;
-    const named = (c) => (typeof c === 'string' && c) || (c && typeof c === 'object' && !Array.isArray(c) && c.region);
-    const atlas = cmd.tilemap.some((r) => Array.isArray(r) && r.some(named)) ? this.atlas(cmd.sheet) : null;
-    const [x0, y0] = [cmd.x ?? 0, cmd.y ?? 0];
-    this.smoothing(cmd);
-    // `color` tints and fades every cell, as on the GPU: one tinted copy of
-    // the whole sheet (see drawTinted).
-    const [cr, cg, cb, ca] = colorRgba(cmd.color) ?? [1, 1, 1, 1];
-    if (!(ca > 0)) return;
-    if (ca < 1) ctx.globalAlpha *= ca;
-    const q = quantizeTint([cr, cg, cb]);
-    const sheet = (q && this.tints.get(img, cmd.sheet, [0, 0, img.naturalWidth, img.naturalHeight], q)) || img;
-    cmd.tilemap.forEach((row, r) => {
-      if (!Array.isArray(row)) return;
-      row.forEach((cell, c) => {
-        let src = null;
-        let flip = 0;
-        if (typeof cell === 'number' && cell >= 0 && tile) {
-          const i = Math.trunc(cell);
-          src = [(i % cols) * tile[0], Math.floor(i / cols) * tile[1], tile[0], tile[1]];
-        } else if (Array.isArray(cell) && (cell.length === 2 || cell.length === 3) && tile) {
-          src = [Math.floor(cell[0]) * tile[0], Math.floor(cell[1]) * tile[1], tile[0], tile[1]];
-          flip = cell[2] ?? 0;
-        } else if (typeof cell === 'string' && cell) src = atlas?.get(cell)?.rect;
-        else if (named(cell)) {
-          src = atlas?.get(cell.region)?.rect;
-          flip = cell.flip ?? 0;
-        }
-        if (!src) return;
-        const [x, y] = [x0 + c * cw, y0 + r * ch];
-        if (!(flip & 3)) {
-          ctx.drawImage(sheet, ...src, x, y, cw, ch);
-          return;
-        }
-        const [fx, fy] = [flip & 1 ? -1 : 1, flip & 2 ? -1 : 1];
-        ctx.save();
-        ctx.translate(x + cw / 2, y + ch / 2);
-        ctx.scale(fx, fy);
-        ctx.drawImage(sheet, ...src, -cw / 2, -ch / 2, cw, ch);
-        ctx.restore();
-      });
-    });
-  }
-
-  // Same transform as src/draw.rs: p -> (x, y) + origin + R*S*(p - origin).
-  // `clip: [x y w h]` (parent coordinates) clips to that rect's screen box.
-  group(cmd) {
-    const { ctx } = this;
-    if (!Array.isArray(cmd.group)) return;
-    const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
-    const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
-    // A group's blend is its children's, unless they name their own.
-    const op = blendOp(cmd);
-    ctx.save();
-    if (op) ctx.globalCompositeOperation = op;
-    if (Array.isArray(cmd.clip) && cmd.clip.length === 4) {
-      const m = ctx.getTransform();
-      const [x0, y0, x1, y1] = clipBox([m.a, m.b, m.c, m.d, m.e, m.f], cmd.clip, null);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.beginPath();
-      ctx.rect(x0, y0, x1 - x0, y1 - y0);
-      ctx.clip();
-      ctx.setTransform(m);
-    }
-    ctx.translate((cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy);
-    ctx.rotate(cmd.rot ?? 0);
-    ctx.scale(sx, sy);
-    ctx.translate(-ox, -oy);
-    for (const c of cmd.group) {
-      try { this.draw(c); } catch (e) { /* skip a bad command */ }
-    }
-    ctx.restore();
-  }
-
-  // A hosted game's last view in a rect, clipped to it (Builder::viewport in
-  // src/draw.rs). The hosted game draws with its own sprites and fonts.
-  viewport(cmd) {
-    const { ctx } = this;
-    const h = this.hosts.games.get(cmd.viewport);
-    if (!h || !Array.isArray(cmd.rect) || cmd.rect.length !== 4) return;
-    const v = h.hostedView();
-    const [x, y, w, hh] = cmd.rect;
-    const m = viewportTransform(cmd.rect, v.size, v.scale, cmd.camera);
-    ctx.save();
-    // The hosted game draws as in its own window: normal blending.
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.beginPath();
-    ctx.rect(x, y, w, hh);
-    ctx.clip();
-    ctx.transform(...m);
-    ctx.fillStyle = cssColor(v.background, '#0d0d14');
-    ctx.fillRect(0, 0, v.size[0], v.size[1]);
-    const g = h.game;
-    if (g) {
-      const own = g.ctx;
-      g.ctx = ctx;
-      try {
-        for (const c of v.view) {
-          if (!c || typeof c !== 'object' || 'mesh' in c || 'camera3d' in c || 'light3d' in c || 'post' in c) continue;
-          try { g.draw(c); } catch { /* skip a bad command */ }
-        }
-      } finally { g.ctx = own; }
-    }
-    ctx.restore();
-    if (v.error) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(153,5,5,0.9)';
-      ctx.fillRect(x, y, w, 14);
-      ctx.restore();
-      ctx.save();
-      ctx.fillStyle = 'white';
-      this.text(String(v.error).split('\n')[0].slice(0, Math.max(0, Math.floor((w - 8) / 8))), x + 4, y + 3, 1);
-      ctx.restore();
-    }
-  }
-
-  // Same metrics as the 8x8 bitmap font in src/draw.rs: 8*size px per glyph.
-  // An outline and a shadow are offset copies, as on desktop (textFx).
-  text(s, x, y, size, align, fx = NO_TEXT_FX) {
-    const { ctx } = this;
-    const g = 8 * size;
-    const lines = s.split('\n');
-    const width = Math.max(...lines.map((l) => l.length)) * g;
-    if (align === 'center') x -= width / 2;
-    else if (align === 'right') x -= width;
-    ctx.font = `bold ${g}px ui-monospace, Menlo, Consolas, monospace`;
-    ctx.textBaseline = 'top';
-    // Bold draws each glyph again one font pixel right; italic slants the
-    // line about the cells' bottom (as styled_text in src/draw.rs).
-    const copies = fx.bold ? [0, size] : [0];
-    const draw = (ox, oy) => lines.forEach((line, row) => {
-      const top = y + oy + row * g * 1.25;
-      ctx.save();
-      if (fx.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * (top + g), 0);
-      [...line].forEach((ch, i) => {
-        for (const b of copies) ctx.fillText(ch, x + ox + b + i * g + g * 0.1, top, g);
-      });
-      ctx.restore();
-    });
-    const ink = ctx.fillStyle;
-    const ring = fx.outline ? bitmapRing(fx.outline[0], size) : [];
-    if (fx.shadow) {
-      const [dx, dy, c] = fx.shadow;
-      ctx.fillStyle = c;
-      for (const [ox, oy] of [...ring, [0, 0]]) draw(dx + ox, dy + oy);
-    }
-    if (fx.outline) {
-      ctx.fillStyle = fx.outline[1];
-      for (const [ox, oy] of ring) draw(ox, oy);
-    }
-    ctx.fillStyle = ink;
-    draw(0, 0);
-  }
-
-  // A TTF font: size is the em size in px, y the top of the first line.
-  // Same layout as Builder::font_text in src/draw.rs: each character at the
-  // pen, which moves by its advance (no kerning or ligatures), lines the
-  // font's line height apart, the block aligned by its widest line. Placing
-  // characters one by one keeps the canvas from shaping "fi" into a ligature
-  // and drawing narrower than text-width measures. An outline is strokeText
-  // twice its width with round joins; the whole shadow, then the whole
-  // outline, then the text, as on desktop.
-  fontText(s, name, x, y, size, align, fx = NO_TEXT_FX) {
-    const { ctx } = this;
-    const m = this.fonts.get(name);
-    if (!m) return;
-    ctx.font = `${size}px "${fontFamily(name)}"`;
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    const adv = (c) => fontAdvance(m, c) * size;
-    const lines = s.split('\n').map((l) => [...l]);
-    const width = Math.max(...lines.map((l) => l.reduce((w, c) => w + adv(c), 0)));
-    if (align === 'center') x -= width / 2;
-    else if (align === 'right') x -= width;
-    // Bold draws each glyph again size/16 px right; italic slants the line
-    // about its baseline (as font_text in src/draw.rs).
-    const copies = fx.bold ? [0, size / 16] : [0];
-    const draw = (ox, oy, stroke) => lines.forEach((line, row) => {
-      let pen = x + ox;
-      const base = y + oy + (m.ascent + row * m.line) * size;
-      ctx.save();
-      if (fx.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * base, 0);
-      for (const c of line) {
-        if (c !== ' ') {
-          for (const b of copies) {
-            if (stroke) ctx.strokeText(c, pen + b, base);
-            ctx.fillText(c, pen + b, base);
-          }
-        }
-        pen += adv(c);
-      }
-      ctx.restore();
-    });
-    const ink = ctx.fillStyle;
-    if (fx.outline) {
-      ctx.lineWidth = 2 * fx.outline[0];
-      ctx.lineJoin = 'round';
-    }
-    if (fx.shadow) {
-      const [dx, dy, c] = fx.shadow;
-      ctx.fillStyle = ctx.strokeStyle = c;
-      draw(dx, dy, !!fx.outline);
-    }
-    if (fx.outline) {
-      ctx.fillStyle = ctx.strokeStyle = fx.outline[1];
-      draw(0, 0, true);
-    }
-    ctx.fillStyle = ink;
-    draw(0, 0, false);
-  }
-
-  /** Where the view's commands with an `id` land, bottom first, as
-   *  [{id, hull}] in logical pixels: the same shapes as Builder in
-   *  src/draw.rs makes, for Canvas 2D (which draws no 3D, so no meshes). */
-  idShapes() {
-    const out = [];
-    // clip: the enclosing groups' clip box [x0 y0 x1 y1], or null.
-    const top = (cmd, m, clip) => {
-      if (!cmd || typeof cmd !== 'object') return [];
-      const id = typeof cmd.id === 'string' ? cmd.id : null;
-      const slot = id == null ? -1 : out.push(null) - 1;   // a group comes below its children
-      let pts = [];
-      try { pts = this.cmdPoints(cmd, m, top, clip); } catch { pts = []; }
-      if (slot >= 0) out[slot] = { id, hull: clipHull(convexHull(pts), clip), tris: pickTris(cmd, m) };
-      return pts;
-    };
-    for (const cmd of this.view) top(cmd, [1, 0, 0, 1, 0, 0], null);
-    return out.filter((s) => s.hull.length);
-  }
-
-  /** The points a command draws (after the transform m), as src/draw.rs;
-   *  a group's children go through `top`, which records their ids. */
-  cmdPoints(cmd, m, top, clip) {
-    const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-    const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(ap);
-    const quad = (a, b, w) => {
-      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-      const len = Math.max(Math.hypot(dx, dy), 1e-6);
-      const [nx, ny] = [-dy / len * w / 2, dx / len * w / 2];
-      return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
-    };
-    const outline = (pts, w) => pts.flatMap((p, i) => quad(p, pts[(i + 1) % pts.length], w));
-    const pivoted = ([ax, ay], [w, h], [px, py], rot) => {
-      const [s, c] = [Math.sin(rot), Math.cos(rot)];
-      const [l, t] = [-px * w, -py * h];
-      return [[l, t], [l + w, t], [l + w, t + h], [l, t + h]].map(([dx, dy]) => [ax + dx * c - dy * s, ay + dx * s + dy * c]);
-    };
-    const fill = cmd.fill ?? true;
-    const lw = cmd.line ?? 2;
-    const rot = cmd.rot ?? 0;
-    if ('group' in cmd) {
-      if (!Array.isArray(cmd.group)) return [];
-      const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
-      const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
-      const [s, c] = [Math.sin(rot), Math.cos(rot)];
-      const [a, b, cc, d] = [c * sx, s * sx, -s * sy, c * sy];
-      const [tx, ty] = [(cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy];
-      const g = [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)];
-      const mm = [m[0] * g[0] + m[2] * g[1], m[1] * g[0] + m[3] * g[1], m[0] * g[2] + m[2] * g[3],
-        m[1] * g[2] + m[3] * g[3], m[0] * g[4] + m[2] * g[5] + m[4], m[1] * g[4] + m[3] * g[5] + m[5]];
-      if (Array.isArray(cmd.clip) && cmd.clip.length === 4) {
-        // What a clipped group draws is cut to its clip box.
-        const inner = clipBox(m, cmd.clip, clip);
-        return clipHull(convexHull(cmd.group.flatMap((c) => top(c, mm, inner))), inner);
-      }
-      return cmd.group.flatMap((c) => top(c, mm, clip));
-    }
-    if (typeof cmd.viewport === 'string') {
-      // Its own id covers the rect, if the game is open (src/draw.rs).
-      if (!this.hosts.games.has(cmd.viewport) || !Array.isArray(cmd.rect)) return [];
-      const [x, y, w, h] = cmd.rect;
-      return box(x, y, w, h);
-    }
-    if (cmd.rect) {
-      const [x, y, w, h] = cmd.rect;
-      const pts = pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot);
-      return (fill ? pts : outline(pts, lw)).map(ap);
-    }
-    if (cmd.rects) {
-      const a = cmd.rects;
-      const out = [];
-      for (let i = 0; i + 3 < a.length; i += 4) {
-        const pts = pivoted([a[i] + a[i + 2] / 2, a[i + 1] + a[i + 3] / 2], [a[i + 2], a[i + 3]], [0.5, 0.5], rot);
-        out.push(...(fill ? pts : outline(pts, lw)).map(ap));
-      }
-      return out;
-    }
-    if (cmd.circles) {
-      const a = cmd.circles;
-      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-      const out = [];
-      for (let j = 0; j + 2 < a.length; j += 3) {
-        const [x, y, r] = [a[j], a[j + 1], a[j + 2]];
-        const n = Math.min(64, Math.max(12, Math.trunc(r * k * 0.8)));
-        const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
-        out.push(...(fill ? pts : outline(pts, lw)).map(ap));
-      }
-      return out;
-    }
-    if (cmd.circle) {
-      const [x, y, r] = cmd.circle;
-      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-      const n = Math.min(64, Math.max(12, Math.trunc(r * k * 0.8)));
-      const pts = [...Array(n)].map((_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
-      return (fill ? pts : outline(pts, lw)).map(ap);
-    }
-    if (Array.isArray(cmd.line)) {
-      const [x1, y1, x2, y2] = cmd.line;
-      return quad([x1, y1], [x2, y2], cmd.width ?? 2).map(ap);
-    }
-    if (cmd.poly) {
-      const pts = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
-      if (pts.length < 2) return [];
-      return (fill && pts.length >= 3 ? pts : outline(pts, lw)).map(ap);
-    }
-    if (cmd.polyline) {
-      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-      return polylineOf(cmd, k).pieces.flat().map(([p]) => ap(p));
-    }
-    if ('text' in cmd) {
-      const s = typeof cmd.text === 'string' ? cmd.text : JSON.stringify(cmd.text);
-      const lines = s.split('\n');
-      let [x, y] = [cmd.x ?? 0, cmd.y ?? 0];
-      let width, height;
-      if (cmd.font != null) {
-        const f = this.fonts.get(String(cmd.font));
-        if (!f) return [];
-        const size = cmd.size ?? 16;
-        width = Math.max(...lines.map((l) => [...l].reduce((w, c) => w + fontAdvance(f, c) * size, 0)));
-        height = lines.length * f.line * size;
-      } else {
-        const g = 8 * (cmd.size ?? 2);
-        width = Math.max(...lines.map((l) => [...l].length)) * g;
-        height = g * (1 + 1.25 * (lines.length - 1));
-      }
-      if (cmd.align === 'center') x -= width / 2;
-      else if (cmd.align === 'right') x -= width;
-      return box(x, y, width, height);
-    }
-    if (cmd.tilemap) {
-      if (!this.sprite(cmd.sheet) || !Array.isArray(cmd.tilemap)) return [];
-      const pair = (v) => (Array.isArray(v) ? v : v == null ? null : [v, v]);
-      const cell = pair(cmd.size) ?? pair(cmd.tile);
-      if (!cell) return [];
-      const cols = Math.max(0, ...cmd.tilemap.map((r) => (Array.isArray(r) ? r.length : 0)));
-      return box(cmd.x ?? 0, cmd.y ?? 0, cols * cell[0], cmd.tilemap.length * cell[1]);
-    }
-    if (cmd.sprites) {
-      // Each sprite's corners, as the plain sprite below (no fit).
-      const img = this.sprite(cmd.sprite);
-      const a = cmd.sprites;
-      if (!img || !Array.isArray(a)) return [];
-      const atlas = cmd.region != null || Array.isArray(cmd.regions) ? this.atlas(cmd.sprite) : null;
-      const out = [];
-      for (let i = 0; i + 3 < a.length; i += 4) {
-        const name = Array.isArray(cmd.regions) ? cmd.regions[i / 4] : cmd.region;
-        const region = name != null ? atlas?.get?.(name) : { pivot: null };
-        if (!region) continue;
-        const [x, y, w, h] = [a[i], a[i + 1], a[i + 2], a[i + 3]];
-        const r = Array.isArray(cmd.rots) ? cmd.rots[i / 4] ?? 0 : rot;
-        const pivot = cmd.pivot ?? region.pivot;
-        if (!pivot) out.push(...pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], r).map(ap));
-        else {
-          const px = cmd['flip-x'] ? 1 - pivot[0] : pivot[0];
-          const py = cmd['flip-y'] ? 1 - pivot[1] : pivot[1];
-          out.push(...pivoted([x, y], [w, h], [px, py], r).map(ap));
-        }
-      }
-      return out;
-    }
-    if (cmd.sprite) {
-      const img = this.sprite(cmd.sprite);
-      if (!img) return [];
-      let region = { rect: [0, 0, img.naturalWidth, img.naturalHeight], pivot: null };
-      if (cmd.region != null) region = this.atlas(cmd.sprite)?.get(cmd.region);
-      if (!region) return [];
-      const [x, y, w, h] = fitSprite(cmd, region.rect[2], region.rect[3]);
-      const pivot = cmd.fit ? null : cmd.pivot ?? region.pivot;
-      if (!pivot) return pivoted([x + w / 2, y + h / 2], [w, h], [0.5, 0.5], rot).map(ap);
-      const px = cmd['flip-x'] ? 1 - pivot[0] : pivot[0];
-      const py = cmd['flip-y'] ? 1 - pivot[1] : pivot[1];
-      return pivoted([x, y], [w, h], [px, py], rot).map(ap);
-    }
-    return [];
-  }
-
-  overlay(msg) {
-    const { ctx, canvas } = this;
-    ctx.fillStyle = 'rgba(20,0,0,0.85)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#ff8080';
-    ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
-    ctx.textBaseline = 'top';
-    const lines = msg.replace(/^\[net\] /, '').split('\n').flatMap((l) => l.match(/.{1,80}/g) || ['']);
-    lines.slice(0, 30).forEach((l, i) => ctx.fillText(l, 12, 12 + i * 16));
-  }
-}
-
-const fontFamily = (name) => `gay-font-${name}`;
-
-/** The clip box [x0 y0 x1 y1] of a group's `clip: [x y w h]` under the
- *  parent transform m, within `outer` (a box or null), as src/draw.rs. */
-export function clipBox(m, [x, y, w, h], outer) {
-  const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
-    .map(([px, py]) => [m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5]]);
-  let b = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])),
-    Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
-  if (outer) b = [Math.max(b[0], outer[0]), Math.max(b[1], outer[1]), Math.min(b[2], outer[2]), Math.min(b[3], outer[3])];
-  return [b[0], b[1], Math.max(b[0], b[2]), Math.max(b[1], b[3])];
-}
-
-/** A convex hull cut to a clip box (null: as it is), as clip_hull in src/draw.rs. */
-export function clipHull(hull, clip) {
-  if (!clip) return hull;
-  const [x0, y0, x1, y1] = clip;
-  if (x1 <= x0 || y1 <= y0) return [];
-  let pts = hull;
-  for (const [axis, bound, below] of [[0, x0, false], [0, x1, true], [1, y0, false], [1, y1, true]]) {
-    if (!pts.length) break;
-    const inside = (p) => (below ? p[axis] <= bound : p[axis] >= bound);
-    const cut = (a, b) => {
-      const t = (bound - a[axis]) / (b[axis] - a[axis]);
-      const p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-      p[axis] = bound;
-      return p;
-    };
-    const out = [];
-    pts.forEach((cur, i) => {
-      const prev = pts[(i + pts.length - 1) % pts.length];
-      if (inside(prev) && inside(cur)) out.push(cur);
-      else if (inside(prev)) out.push(cut(prev, cur));
-      else if (inside(cur)) out.push(cut(prev, cur), cur);
-    });
-    pts = out;
-  }
-  return convexHull(pts);
-}
-
-// Picking, the same as src/draw.rs: convex hulls of what each id drew.
-export function convexHull(pts) {
-  pts = pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-    .filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
-  if (pts.length < 3) return pts;
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const hull = [];
-  for (const seq of [pts, [...pts].reverse()]) {
-    const start = hull.length;
-    for (const p of seq) {
-      while (hull.length >= start + 2 && cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) hull.pop();
-      hull.push(p);
-    }
-    hull.pop();
-  }
-  return hull;
-}
-
-export function hullContains(hull, [px, py]) {
-  const near = (a, b) => {
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const len2 = dx * dx + dy * dy;
-    const t = len2 > 0 ? Math.min(1, Math.max(0, ((px - a[0]) * dx + (py - a[1]) * dy) / len2)) : 0;
-    return (a[0] + t * dx - px) ** 2 + (a[1] + t * dy - py) ** 2 <= 0.25;
-  };
-  if (hull.length === 0) return false;
-  if (hull.length === 1) return near(hull[0], hull[0]);
-  if (hull.length === 2) return near(hull[0], hull[1]);
-  return hull.every((a, i) => {
-    const b = hull[(i + 1) % hull.length];
-    return (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]) >= -1e-3;
-  });
-}
-
-/** Triangles (index triples into pts) that fill a polygon, as triangulate in
- *  src/draw.rs: the fan from the first point when every corner turns the
- *  same way, else ear clipping. */
-export function triangulate(pts) {
-  const n = pts.length;
-  if (n < 3) return [];
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-  let pos = false, neg = false;
-  for (let i = 0; i < n; i++) {
-    const c = cross(pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
-    pos ||= c > 0;
-    neg ||= c < 0;
-  }
-  if (!(pos && neg)) return [...Array(n - 2)].map((_, i) => [0, i + 1, i + 2]);
-  let idx = [...Array(n).keys()].filter((i) => !same(pts[i], pts[(i + n - 1) % n]));
-  let area = 0;
-  idx.forEach((a, i) => {
-    const [p, q] = [pts[a], pts[idx[(i + 1) % idx.length]]];
-    area += p[0] * q[1] - q[0] * p[1];
-  });
-  if (area < 0) idx.reverse();
-  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
-  const out = [];
-  let i = 0, misses = 0;
-  while (idx.length > 3) {
-    const m = idx.length;
-    const [a, b, c] = [idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]];
-    const [pa, pb, pc] = [pts[a], pts[b], pts[c]];
-    const ear = cross(pa, pb, pc) > 0 && !idx.some((j) => {
-      const p = pts[j];
-      return !same(p, pa) && !same(p, pb) && !same(p, pc) && inside(p, pa, pb, pc);
-    });
-    if (ear || misses >= m) {
-      out.push([a, b, c]);
-      idx.splice(i, 1);
-      if (i >= idx.length) i = 0;
-      misses = 0;
-    } else {
-      i = (i + 1) % m;
-      misses++;
-    }
-  }
-  if (idx.length === 3) out.push([idx[0], idx[1], idx[2]]);
-  return out;
-}
-
-/** A miter longer than this many half widths is cut to a bevel (MITER_LIMIT in src/draw.rs). */
-export const MITER_LIMIT = 4;
-
-/** The pieces of a thick polyline, as polyline_pieces in src/draw.rs: convex
- *  polygons (fans from their first corner) of [[x, y], point index] corners. */
-export function polylinePieces(pts, width, joint, cap, closed, k) {
-  const keep = [];
-  pts.forEach((p, i) => {
-    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
-    const last = keep.length ? pts[keep[keep.length - 1]] : null;
-    if (!last || last[0] !== p[0] || last[1] !== p[1]) keep.push(i);
-  });
-  if (closed && keep.length > 1) {
-    const [f, l] = [pts[keep[0]], pts[keep[keep.length - 1]]];
-    if (f[0] === l[0] && f[1] === l[1]) keep.pop();
-  }
-  const n = keep.length;
-  const hw = Math.abs(width) / 2;
-  if (n < 2 || !(hw > 0)) return [];
-  closed = closed && n >= 3;
-  const at = (i) => pts[keep[i % n]];
-  const add = (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s];
-  const seg = (s) => {
-    const [a, b] = [at(s), at(s + 1)];
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const len = Math.hypot(dx, dy);
-    return [[dx / len, dy / len], len];
-  };
-  const normal = (d) => [-d[1] * hw, d[0] * hw];
-  const full = Math.min(64, Math.max(12, Math.trunc(hw * k * 0.8)));
-  const fan = (c, v0, sweep) => {
-    const m = Math.max(1, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)));
-    return [...Array(m + 1)].map((_, j) => {
-      const [s, co] = [Math.sin(sweep * j / m), Math.cos(sweep * j / m)];
-      return [c[0] + v0[0] * co - v0[1] * s, c[1] + v0[0] * s + v0[1] * co];
-    });
-  };
-  const ends = [], starts = [], extra = [];
-  for (let v = 0; v < n; v++) {
-    const c = at(v);
-    const tag = (q) => q.map((p) => [p, keep[v]]);
-    if (closed || (v > 0 && v < n - 1)) {
-      const [d0, l0] = seg((v + n - 1) % n);
-      const [d1, l1] = seg(v);
-      const [n0, n1] = [normal(d0), normal(d1)];
-      const cr = d0[0] * d1[1] - d0[1] * d1[0];
-      const dt = d0[0] * d1[0] + d0[1] * d1[1];
-      if (Math.abs(cr) < 1e-6 && dt > 0) {
-        ends[v] = [add(c, n0, 1), add(c, n0, -1)];
-        starts[v] = [add(c, n1, 1), add(c, n1, -1)];
-        continue;
-      }
-      const s = Math.abs(cr) < 1e-6 || cr < 0 ? 1 : -1;
-      const [o0, o1] = [add(c, n0, s), add(c, n1, s)];
-      const along = 1 + dt > 1e-6 ? hw * Math.abs(cr) / (1 + dt) : Infinity;
-      const [ux, uy] = [n0[0] + n1[0], n0[1] + n1[1]];
-      const ul = Math.hypot(ux, uy);
-      const u = [ux / ul, uy / ul];
-      const dist = 1 + dt > 1e-6 ? hw / Math.sqrt((1 + dt) / 2) : Infinity;
-      const inner = along <= Math.min(l0, l1) / 2 ? add(c, u, -s * dist) : null;
-      const hub = inner ?? c;
-      const [a0, a1] = [inner ?? add(c, n0, -s), inner ?? add(c, n1, -s)];
-      if (s > 0) [ends[v], starts[v]] = [[o0, a0], [o1, a1]];
-      else [ends[v], starts[v]] = [[a0, o0], [a1, o1]];
-      let piece;
-      if (joint === 'miter' && dist <= MITER_LIMIT * hw) piece = [hub, o0, add(c, u, s * dist), o1];
-      else if (joint === 'round') {
-        const [v0, v1] = [[o0[0] - c[0], o0[1] - c[1]], [o1[0] - c[0], o1[1] - c[1]]];
-        const sweep = Math.abs(cr) < 1e-6 ? -Math.PI * s
-          : Math.atan2(v0[0] * v1[1] - v0[1] * v1[0], v0[0] * v1[0] + v0[1] * v1[1]);
-        piece = [hub, ...fan(c, v0, sweep)];
-      } else piece = [hub, o0, o1];
-      extra.push(tag(piece));
-    } else {
-      const first = v === 0;
-      const [d] = seg(first ? 0 : n - 2);
-      const nn = normal(d);
-      const e = first ? [-d[0] * hw, -d[1] * hw] : [d[0] * hw, d[1] * hw];
-      const base = cap === 'square' ? add(c, e, 1) : c;
-      const side = [add(base, nn, 1), add(base, nn, -1)];
-      [ends[v], starts[v]] = [side, side];
-      if (cap === 'round') extra.push(tag([c, ...fan(c, nn, first ? Math.PI : -Math.PI)]));
-    }
-  }
-  const out = [];
-  for (let s = 0; s < (closed ? n : n - 1); s++) {
-    const [a, b] = [s, (s + 1) % n];
-    out.push([[starts[a][0], keep[a]], [ends[b][0], keep[b]], [ends[b][1], keep[b]], [starts[a][1], keep[a]]]);
-  }
-  return out.concat(extra);
-}
-
-/** Is p inside (or on the edge of) a triangle, either way round (tri_contains in src/draw.rs)? */
-export function triContains([a, b, c], [px, py]) {
-  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  if (area === 0) return false;
-  const s = Math.sign(area);
-  return [[a, b], [b, c], [c, a]].every(([o, q]) => ((q[0] - o[0]) * (py - o[1]) - (q[1] - o[1]) * (px - o[0])) * s >= -1e-3);
-}
-
-/** A `polyline` command checked as src/draw.rs checks it, with its pieces
- *  (polylinePieces; k is how much a transform scales it up). */
-export function polylineOf(cmd, k = 1) {
-  if (!Array.isArray(cmd.polyline)) throw new Error('polyline needs [[x y] ...]');
-  const pts = cmd.polyline.map((q) => {
-    if (!Array.isArray(q) || q.length !== 2 || !q.every((v) => typeof v === 'number')) {
-      throw new Error(`polyline: ${JSON.stringify(q)} is not [x y]`);
-    }
-    return q;
-  });
-  let colors = null;
-  if (cmd.colors != null) {
-    if (!Array.isArray(cmd.colors)) throw new Error('polyline: colors needs a list');
-    if (cmd.colors.length !== pts.length) throw new Error(`polyline: ${pts.length} points but ${cmd.colors.length} colors`);
-    colors = cmd.colors;
-  }
-  const joint = cmd.joint ?? 'miter';
-  if (!['miter', 'round', 'bevel'].includes(joint)) throw new Error(`polyline joint is miter, round or bevel, not ${JSON.stringify(joint)}`);
-  const cap = cmd.cap ?? 'butt';
-  if (!['butt', 'square', 'round'].includes(cap)) throw new Error(`polyline cap is butt, square or round, not ${JSON.stringify(cap)}`);
-  const closed = cmd.closed === true;
-  const width = typeof cmd.width === 'number' ? cmd.width : 2;
-  return { pts, colors, joint, cap, closed, width, pieces: polylinePieces(pts, width, joint, cap, closed, k) };
-}
-
-/** The triangles a `poly` or `polyline` covers after the transform m, for
- *  picking (pick_tris in src/draw.rs); [] for any other command. */
-export function pickTris(cmd, m) {
-  const keys = ['group', 'viewport', 'camera3d', 'light3d', 'mesh', 'post', 'rect', 'circle', 'rects', 'circles', 'sprites', 'line', 'poly', 'polyline'];
-  const first = keys.find((k) => cmd[k] !== undefined && (k !== 'line' || Array.isArray(cmd.line)));
-  if (first !== 'poly' && first !== 'polyline') return [];
-  const ap = ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-  const fans = (pieces) => pieces.flatMap((q) => q.slice(1, -1).map((_, i) => [q[0], q[i + 1], q[i + 2]]));
-  if (first === 'polyline') {
-    try {
-      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-      return fans(polylineOf(cmd, k).pieces.map((q) => q.map(([p]) => ap(p))));
-    } catch { return []; }
-  }
-  if (!Array.isArray(cmd.poly)) return [];
-  const local = cmd.poly.filter((p) => Array.isArray(p) && p.length === 2);
-  if (local.length < 2) return [];
-  const pts = local.map(ap);
-  const inside = triangulate(pts).map((t) => t.map((i) => pts[i]));
-  if ((cmd.fill ?? true) && pts.length >= 3) return inside;
-  // An outline: its edges (as wide as `line`), and the inside too.
-  const w = cmd.line ?? 2;
-  const edges = local.map((a, i) => {
-    const b = local[(i + 1) % local.length];
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const len = Math.max(Math.hypot(dx, dy), 1e-6);
-    const [nx, ny] = [-dy / len * w / 2, dx / len * w / 2];
-    return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]].map(ap);
-  });
-  return fans(edges).concat(inside);
-}
-
-/** {tag: [id ...]} for pick effects, topmost first, each id once. */
-export function answerPicks(shapes, picks) {
-  const out = {};
-  for (const e of picks) {
-    const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
-    const ids = [];
-    const p = e.pick;
-    if (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number')) {
-      for (let i = shapes.length - 1; i >= 0; i--) {
-        const s = shapes[i];
-        if (!ids.includes(s.id) && hullContains(s.hull, p)
-          && (!s.tris?.length || s.tris.some((t) => triContains(t, p)))) ids.push(s.id);
-      }
-    }
-    out[tag] = ids;
-  }
-  return out;
-}
-
-// Per-em metrics in the shape src/fonts.rs gives the prelude, read from the
-// font file the way ab_glyph reads it: vertical metrics from hhea (or OS/2
-// when the font sets USE_TYPO_METRICS), advances from cmap and hmtx. So
-// text-width measures the same characters with the same widths as natively.
-const MAX_METRIC_CHARS = 1024;   // as in src/fonts.rs
-
-export function fontMetrics(bytes) {
-  const v = new DataView(bytes);
-  const tables = {};
-  for (let i = 0, n = v.getUint16(4); i < n; i++) {
-    const at = 12 + i * 16;
-    const tag = String.fromCharCode(...new Uint8Array(bytes, at, 4));
-    tables[tag] = v.getUint32(at + 8);
-  }
-  const upem = tables.head != null ? v.getUint16(tables.head + 18) : 1000;
-  const hh = tables.hhea, os2 = tables['OS/2'];
-  let [asc, desc, gap] = hh != null ? [v.getInt16(hh + 4), v.getInt16(hh + 6), v.getInt16(hh + 8)] : [0, 0, 0];
-  if (os2 != null && v.getUint16(os2) >= 1 && ((v.getUint16(os2 + 62) & 0x80) || (!asc && !desc))) {
-    [asc, desc, gap] = [v.getInt16(os2 + 68), v.getInt16(os2 + 70), v.getInt16(os2 + 72)];
-  }
-  // Advance of glyph g: hmtx lists numberOfHMetrics advances, and glyphs
-  // past the list repeat the last one.
-  const nh = hh != null ? v.getUint16(hh + 34) : 0;
-  const advance = (g) => (tables.hmtx != null && nh ? v.getUint16(tables.hmtx + 4 * Math.min(g, nh - 1)) : upem / 2) / upem;
-  const chars = [...cmap(v, tables.cmap)].filter(([c]) => !(c < 32 || (c >= 127 && c < 160)));
-  chars.sort((a, b) => a[0] - b[0]);
-  const big = chars.length > MAX_METRIC_CHARS;
-  const adv = {};
-  const runs = [];
-  for (const [c, g] of chars) {
-    const a = round6(advance(g));
-    if (!big || c < 256) adv[String.fromCodePoint(c)] = a;
-    else {
-      const r = runs[runs.length - 1];
-      if (r && r[1] + 1 === c && r[2] === a) r[1] = c;
-      else runs.push([c, c, a]);
-    }
-  }
-  const out = { ascent: asc / upem, descent: desc / upem, line: (asc - desc + gap) / upem, missing: advance(0), adv };
-  if (big) {
-    // As blocks() in src/fonts.rs: entry k is the first run that ends at or
-    // after code point k * 256.
-    const n = runs.length ? (runs[runs.length - 1][1] >> 8) + 1 : 0;
-    out.blocks = [];
-    for (let k = 0, i = 0; k < n; k++) {
-      while (runs[i][1] < k * 256) i++;
-      out.blocks.push(i);
-    }
-    out.runs = runs;
-  }
-  return out;
-}
-
-// Rounded like src/fonts.rs, so neighbouring characters with the same
-// advance join one run the same way.
-const round6 = (x) => Math.round(Math.fround(x) * 1e6) / 1e6;
-
-/** The advance per em of character c (a one-character string) in font
- *  metrics m: from adv, else from the runs of a big font (binary search
- *  in the runs its block can hold), else the missing glyph's. The prelude's text-impl-adv does the same. */
-export function fontAdvance(m, c) {
-  const a = m.adv[c];
-  if (a !== undefined) return a;
-  const { runs, blocks } = m;
-  const n = c.codePointAt(0);
-  const k = n >> 8;
-  if (runs && k < blocks.length) {
-    // Only runs blocks[k] up to blocks[k + 1] can hold n.
-    let [lo, hi] = [blocks[k], Math.min(k + 1 < blocks.length ? blocks[k + 1] : runs.length, runs.length - 1)];
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const r = runs[mid];
-      if (n < r[0]) hi = mid - 1;
-      else if (n > r[1]) lo = mid + 1;
-      else return r[2];
-    }
-  }
-  return m.missing;
-}
-
-// Code point -> glyph id from the font's Unicode cmap (format 4 or 12).
-function cmap(v, at) {
-  const out = new Map();
-  if (at == null) return out;
-  let best = null;
-  for (let i = 0, n = v.getUint16(at + 2); i < n; i++) {
-    const [pid, eid, off] = [v.getUint16(at + 4 + i * 8), v.getUint16(at + 6 + i * 8), v.getUint32(at + 8 + i * 8)];
-    const fmt = v.getUint16(at + off);
-    const unicode = pid === 0 || (pid === 3 && (eid === 1 || eid === 10));
-    if (unicode && (fmt === 12 || (fmt === 4 && best?.fmt !== 12))) best = { fmt, t: at + off };
-  }
-  if (best?.fmt === 4) {
-    const t = best.t, segs = v.getUint16(t + 6) / 2;
-    const ends = t + 14, starts = ends + segs * 2 + 2, deltas = starts + segs * 2, ranges = deltas + segs * 2;
-    for (let s = 0; s < segs; s++) {
-      const [end, start, delta, ro] = [v.getUint16(ends + s * 2), v.getUint16(starts + s * 2), v.getInt16(deltas + s * 2), v.getUint16(ranges + s * 2)];
-      for (let c = start; c <= end && c !== 0xffff; c++) {
-        let g = ro ? v.getUint16(ranges + s * 2 + ro + (c - start) * 2) : c;
-        if (ro && !g) continue;
-        g = (g + delta) & 0xffff;
-        if (g) out.set(c, g);
-      }
-    }
-  } else if (best?.fmt === 12) {
-    const t = best.t;
-    for (let i = 0, n = v.getUint32(t + 12); i < n; i++) {
-      const [start, end, g0] = [v.getUint32(t + 16 + i * 12), v.getUint32(t + 20 + i * 12), v.getUint32(t + 24 + i * 12)];
-      for (let c = start; c <= end; c++) out.set(c, g0 + c - start);
-    }
-  }
-  return out;
 }
 
 const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
