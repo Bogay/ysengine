@@ -11,8 +11,11 @@
 //! - `RECORDING_FORMAT` is the format of `--record` files (the `format` key
 //!   of their header line; older recordings have none and are format 1).
 //!
-//! web/engine.js and the scene prelude (`scene-format`) have the same
-//! numbers; a test below keeps them in step.
+//! The browser runs this file too: web/engine compiles it with `#[path]`
+//! (`engineVersion`, `checkFormat`, `checkEngine` there), so its `VERSION`
+//! is web/engine's crate version, which scripts/release.sh raises with the
+//! rest. The scene prelude (`scene-format`) has its own copy of the format;
+//! a test below keeps them in step.
 
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -41,7 +44,7 @@ pub fn check_format(what: &str, v: &Value, newest: u64) -> Result<u64> {
 }
 
 /// `major.minor[.patch]`, each a whole number.
-fn parse(v: &str) -> Option<(u64, u64, u64)> {
+pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
     let v = v.trim();
     let mut it = v.strip_prefix('v').unwrap_or(v).split('.');
     let major = it.next()?.parse().ok()?;
@@ -137,12 +140,12 @@ mod tests {
         assert!(need1("1.5").is_err());
     }
 
-    /// The browser engine has the same numbers (web/engine.js).
+    /// The browser's module has the same version (its VERSION is its own
+    /// crate's), and the scene prelude the same format.
     #[test]
     fn web_engine_matches() {
-        let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine.js")).unwrap();
-        assert!(js.contains(&format!("export const ENGINE_VERSION = '{VERSION}';")), "web/engine.js ENGINE_VERSION");
-        assert!(js.contains(&format!("export const FILE_FORMAT = {FILE_FORMAT};")), "web/engine.js FILE_FORMAT");
+        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine/Cargo.toml")).unwrap();
+        assert!(toml.contains(&format!("\nversion = \"{VERSION}\"\n")), "web/engine/Cargo.toml version");
         let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/prelude/45-scene.ys")).unwrap();
         assert!(ys.contains(&format!("\nscene-format =: {FILE_FORMAT}\n")), "45-scene.ys scene-format");
     }

@@ -6,7 +6,9 @@
 //!   compiled unchanged;
 //! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
 //! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
-//!   src/host_input.rs) for web/host.js.
+//!   src/host_input.rs) for web/host.js;
+//! - [`rules`]: versions, formats, `requires:`, joined sources and their
+//!   errors, save slots.
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -38,8 +40,21 @@ mod yaml_out;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+#[path = "../../../src/version.rs"]
+#[allow(dead_code)]
+mod version;
+// Its desktop half (cargo features) is the desktop's.
+#[path = "../../../src/capabilities.rs"]
+#[allow(dead_code, unexpected_cfgs)]
+mod capabilities;
+#[path = "../../../src/sources.rs"]
+#[allow(dead_code)]
+mod sources;
+#[path = "../../../src/save_slot.rs"]
+mod save_slot;
 
 mod host;
 mod particles;
 mod render;
+mod rules;
 mod runtime;
