@@ -42,8 +42,11 @@ fn game(tag: &str, phase: &str, body: &str) -> PathBuf {
         "update" => ("hash-map(\"n\" 0)", "if((s.n == 1) bad() assoc(s \"n\" inc(s.n)))", "vector()"),
         _ => ("hash-map(\"n\" 0)", "assoc(s \"n\" inc(s.n))", "if((s.n == 1) bad() vector())"),
     };
+    // A 256 MB memory limit (not the default 1 GB): filling 1 GB takes about
+    // 4 s alone, so under a loaded full test run the 5 s time limit could
+    // stop an allocation first and the test would see the wrong reason.
     let main = format!(
-        "!ys-0\ndefn bad(): !clj {body}\ndefn init(env): {init}\ndefn update(s in): {update}\ndefn view(s): {view}\n"
+        "!ys-0\ndefn config(): hash-map(\"memory-limit\" 256)\ndefn bad(): !clj {body}\ndefn init(env): {init}\ndefn update(s in): {update}\ndefn view(s): {view}\n"
     );
     std::fs::write(dir.join("main.ys"), main).unwrap();
     dir

@@ -86,7 +86,7 @@ never runs the game, so one small relay serves any number of games and rooms.
 | | |
 |---|---|
 | room | the URL's path: `ws://host:7878/pong-1` is room `pong-1` |
-| players, delay | set by the first player to join (`--players N`, `--delay N`; `&players=N&delay=N` in the browser); default 2 and 4 |
+| players, delay | set by the first player to join (`--players N`, `--delay N`; `&players=N&delay=N` in the browser); default 2 players, and a delay of 4 (2 for [rollback](#rollback)) |
 | seed | picked by the relay when the room fills, so every machine starts the same |
 | who is who | players are numbered in the order they joined (a seat left before the start goes to the next to join); `env.net.me` |
 | dropping out | the relay holds a started game's seat for 30 s and the others wait ("waiting for player N to come back"); see [Rejoining](#rejoining) |
@@ -121,8 +121,23 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   lockstep and says so. `run --netcode rollback|lockstep` overrides `config()`,
   to try a game both ways (`&netcode=` in the browser).
 - **Keep `update` cheap.** Up to `rollback-window` ticks run again in one frame
-  when a guess was wrong. `gay-engine bench --rollback` shows what a re-run of 8
-  ticks costs each sample game ([performance](performance.md)).
+  when a guess was wrong, so a rollback costs about `window` times an update
+  without `view`, plus a snapshot per tick. `gay-engine bench --rollback` times it
+  for each sample game ([performance](performance.md#what-rollback-costs-bench---rollback)):
+  8 ticks take 0.6 ms for pong, 2.8 ms for tumble (2D physics) and at most 8.4 ms
+  for any game in `games/` on the desktop, and the browser's ysc is 1.0 to 1.3
+  times that. A game whose 8-tick rollback nears a frame (16 ms) should lower
+  `rollback-window` or stay on lockstep. `view` runs once a frame either way.
+- **Keep everything `update` needs in the state.** A re-run must compute exactly
+  what the first run did, so `update` may depend only on the state and its input,
+  as lockstep already requires. Engine-side state is in the snapshot (the
+  physics world, `tick-rate`, the locale); anything else, such as an answer that
+  came back for an `fs` or `http` request, is off online anyway.
+- **Design for guesses.** A guess keeps held keys and drops edges, so a player
+  holding a direction is predicted right, and a press (a jump, a serve, a shot)
+  shows up a few ticks late and pulls the others' screens back. Games where
+  presses matter more than holds roll back more often; that is fine, it costs
+  only the re-run.
 - **Effects of ticks that run twice.** One-shot sounds and rumbles play the
   first time a tick runs, and never again on a re-run (a sound from a wrong
   guess is not taken back). Voices (a sound with an `id` or a loop, music,
@@ -136,8 +151,17 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   so one that is more than a tick ahead on average lets a tick go by. The round
   trip comes from `ack` in the `hash` messages (see [Messages](#messages)).
 - **F1** shows a line like `[net] rollback: 3/s, re-run 12 ticks/s, misses 40,
-  advantage 0.4`: rollbacks and re-run ticks in the last second, rollbacks
-  since the start, and how many ticks this machine runs ahead of the others.
+  advantage 0.4` (the browser's overlay too). `3/s` is rollbacks in the last
+  second and `re-run 12 ticks/s` the ticks they ran again: 12 a second at 60
+  ticks a second is a fifth of the work again on top. `misses` counts rollbacks
+  since the start. `advantage` is how many ticks this machine runs ahead of the
+  furthest-behind player; it hovers within a tick or two of 0, and a machine
+  that stays more than a tick ahead lets ticks go by. A game that waits instead
+  ("waiting for player 2") ran out of window: the others' inputs are more than
+  `rollback-window` ticks late.
+- **Which games use it.** `pong` and `tumble` opt in. `dominoes` (3D) stays on
+  lockstep as an example of the default; `--netcode rollback` plays it by
+  rollback too.
 
 Under `serve --lag 80 --jitter 30`, pong between two desktops runs at about 58
 ticks a second by rollback (lockstep: about 44) and tumble stays in sync with its
@@ -284,6 +308,21 @@ state hashes past tick 5,000.
 |---|---|---|---|
 | `tumble` (2D: a character, joints, rays, areas, crates from both players) | in sync | in sync | in sync |
 | `dominoes` (3D: balls thrown along the camera ray) | in sync | in sync | in sync |
+
+By rollback, through `serve --lag 80 --jitter 30` (`scripts/net-physics.sh --netcode
+rollback --lag 80 --jitter 30`), every match stayed in sync past tick 5,000 (pong past
+3,000), with rollbacks on both sides:
+
+| by rollback, lag 80 ± 30 ms | desktop + desktop | browser + browser | desktop + browser |
+|---|---|---|---|
+| `tumble` | in sync, about 300 rollbacks each | in sync, about 315 each | in sync, 346 desktop / 92 browser |
+| `dominoes` (`--netcode rollback`) | in sync | not run | in sync |
+| `pong` | in sync | not run | in sync |
+
+In a desktop + browser room in the cloud container, the headless browser (drawing
+with SwiftShader) is the slower machine. So the desktop runs a little ahead and does
+most of the guessing, and the browser mostly has the real inputs by the time it
+needs them. The rollback counts follow from that and are not a netcode difference.
 
 That is Linux x86-64 desktops and headless Chromium. Macs (ARM) and other
 browsers are not run by the script; the prelude and these games use the
