@@ -26,6 +26,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod eval;
+pub mod gpu;
 pub mod math;
 pub mod system;
 

@@ -75,15 +75,18 @@ using it load.
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
-  joining the game's files and naming the file and line of an error, and save slots.
+  joining the game's files and naming the file and line of an error, save slots, and
+  plugin manifests with config `plugins:`.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; editors that read the view in JS (hosted games' viewports) get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
-  memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
-  `web/engine` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
-  `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
+  memory when neither is there. What they do is decided by the desktop's own code,
+  `src/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
+  `user://` routing, the YAML and JSON a write puts down, answers, errors, watches);
+  `fs.js` only stores the files. `node web/fs.test.mjs` runs an in-memory folder
+  through it.
 - Input: an update can take longer here than a click or a key tap, so `engine.js`
   holds a release back until an update has seen its press (`Game.edge`): each press
   gets an update with the button down, and quick presses of one key (four
