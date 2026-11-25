@@ -5,7 +5,7 @@
 //!                                fullscreen, scale, resizable, zoom, engine, memory-limit)
 //!   init(env)           -> state           (env has "seed", "engine", "width", "height", "saves", "data",
 //!                                             "scenes", "prefabs", "animations",
-//!                                             "tilesets", "input"; "edit" for the editor)
+//!                                             "tilesets", "particles", "vfx", "input"; "edit" for the editor)
 //!   update(state input) -> state | fx(state effect...)
 //!   view(state)         -> list of draw commands
 //!
@@ -64,6 +64,9 @@ pub struct Config {
     /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
     /// Empty: requests are off.
     pub http: Vec<String>,
+    /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
+    /// when `--vfx-quality` doesn't say. Only pixels depend on it.
+    pub vfx_quality: Option<f64>,
 }
 
 impl Config {
@@ -92,6 +95,7 @@ impl Config {
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: http_list(v.get("http")),
+            vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -275,6 +279,14 @@ pub struct Game {
     pub view: View,
     /// Shaders registered by `defshader`: {name: {wgsl, params}}.
     pub shaders: Value,
+    /// The particle systems for the renderer: particles/ through the
+    /// prelude's `particle-registry` (see `refresh_particles`).
+    pub particles: Value,
+    /// What `particles` was made from: {"particles" .., "animations" ..}.
+    particles_from: Value,
+    /// particles/ and animations/ changes that reached the game as
+    /// input.scene-edit (an editor's live edits), since it started.
+    particle_edits: Value,
     /// A YS error that has paused the game until the source is fixed.
     pub error: Option<String>,
     pub tick: u64,
@@ -283,9 +295,9 @@ pub struct Game {
     pub saves: Saves,
     /// `data/*.json`, passed to init as env.data.
     pub data: Map<String, Value>,
-    /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml` and
-    /// `tilesets/*.yaml`, passed to init as env.scenes, env.prefabs,
-    /// env.animations and env.tilesets (see src/scenes.rs).
+    /// `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`,
+    /// `tilesets/*.yaml` and `particles/*.yaml`, passed to init as env.scenes,
+    /// env.prefabs, env.animations, env.tilesets and env.particles (see src/scenes.rs).
     pub scenes: Scenes,
     scenes_stamp: Vec<(PathBuf, Option<SystemTime>, u64)>,
     /// The error came from a scene file (so fixing the file clears it).
@@ -419,6 +431,9 @@ impl Game {
             last_kept: None,
             view: View::default(),
             shaders: Value::Null,
+            particles: json!({}),
+            particles_from: Value::Null,
+            particle_edits: json!({}),
             error: None,
             source_map: SourceMap(Vec::new()),
             file_defs: HashMap::new(),
@@ -550,6 +565,67 @@ impl Game {
         }
         self.load_font_metrics();
         self.apply_lang();
+        self.refresh_particles();
+    }
+
+    /// Hand particles/ (with the editor's overrides and live edits, and the
+    /// frame clips in animations/ its sprites play) to the prelude's
+    /// `particle-registry`, for the renderer. Only when they changed, and
+    /// never for a game without particle files.
+    pub fn refresh_particles(&mut self) {
+        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations")});
+        for kind in ["particles", "animations"] {
+            if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
+                for (name, v) in edits {
+                    if v.is_null() {
+                        files.remove(name);
+                    } else {
+                        files.insert(name.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        if from == self.particles_from {
+            return;
+        }
+        let none = from["particles"].as_object().is_none_or(|m| m.is_empty());
+        self.particles = if none {
+            json!({})
+        } else {
+            match self.ys.eval(&format!("!ys-0
+engine-particles-in =:: {from}
+=>: particle-registry(get(engine-particles-in \"particles\") get(engine-particles-in \"animations\"))
+")) {
+                Ok(v) => v,
+                Err(e) => {
+                    // Every system draws as this error.
+                    let why = json!({"error": format!("particle-registry: {}", e.0)});
+                    Value::Object(from["particles"].as_object().unwrap().keys().map(|k| (k.clone(), why.clone())).collect())
+                }
+            }
+        };
+        self.particles_from = from;
+    }
+
+    /// Note particles/ and animations/ files that an input.scene-edit
+    /// changes, so the renderer draws the edited systems.
+    fn note_particle_edit(&mut self, input: &Value) {
+        let Some(edit) = input.get("scene-edit") else { return };
+        let mut changed = false;
+        for kind in ["particles", "animations"] {
+            if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
+                if !self.particle_edits[kind].is_object() {
+                    self.particle_edits[kind] = json!({});
+                }
+                for (k, v) in m {
+                    self.particle_edits[kind][k] = v.clone();
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.refresh_particles();
+        }
     }
 
     /// Hand lang/*.yaml, the wanted languages and config's default-locale
@@ -660,6 +736,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
             "prefabs": self.env_scenes("prefabs"),
             "animations": self.env_scenes("animations"),
             "tilesets": self.env_scenes("tilesets"),
+            "particles": self.env_scenes("particles"),
+            "vfx": self.env_scenes("vfx"),
             "input": self.env_input(),
         });
         if !self.net.is_null() {
@@ -681,6 +759,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
+        self.particle_edits = json!({});
+        self.refresh_particles();
         self.physics.reset();
         self.picks.clear();
         if self.rate_override.take().is_some() {
@@ -731,7 +811,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             .collect()
     }
 
-    /// env.scenes, env.prefabs, env.animations or env.tilesets: the files, with `scene_overrides` in place
+    /// env.scenes, env.prefabs, env.animations, env.tilesets or env.particles: the files, with `scene_overrides` in place
     /// of the ones of the same names.
     fn env_scenes(&self, kind: &str) -> Value {
         let mut m = self.scenes.get(kind).clone();
@@ -772,6 +852,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             return Vec::new();
         }
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        self.note_particle_edit(input);
         if self.ys.as_ysc().is_some() {
             let ysc_input = match input {
                 Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
@@ -788,7 +869,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
             && let Value::Object(m) = &mut input {
             // input.physics; the report is JSON text.
             let mut with = Map::new();
-            with.insert("physics".into(), serde_json::from_str(&report).unwrap_or(Value::Null));
+            with.insert("physics".into(), crate::load::trusted_json(&report).unwrap_or(Value::Null));
             with.extend(std::mem::take(m));
             *m = with;
         }
@@ -810,7 +891,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if let Some(report) = self.physics.tick(dt)
             && let YscValue::Map(m) = &mut input
         {
-            let phys_val = serde_json::from_str::<Value>(&report)
+            let phys_val = crate::load::trusted_json(&report)
                 .map(|v| from_json_interned(&v, &mut self.ysc_keys))
                 .unwrap_or(YscValue::Nil);
             std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), phys_val);
@@ -1076,6 +1157,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if self.refresh_scenes() && self.scenes.lang() != lang && self.error.is_none() {
             // Strings aren't state: they change at once, online too.
             self.apply_lang();
+        }
+        if self.error.is_none() {
+            // Nor are particles: only pixels change.
+            self.refresh_particles();
         }
         true
     }
@@ -2207,7 +2292,7 @@ mod tests {
         std::fs::write(&level, "n: 22\n").unwrap();
         assert!(game.poll_scenes());
         let edit = game.take_scene_edit().expect("an edit waits for the next update");
-        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}}));
+        assert_eq!(edit, json!({"scenes": {"level": {"n": 22}}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
         let fx = game.update(&json!({"dt": 0.0, "scene-edit": edit}));
         assert!(game.error.is_none(), "{:?}", game.error);
         assert_eq!(fx, vec![json!({"log": "edited"})]);
@@ -3175,6 +3260,94 @@ defn view(s): vector()
         assert_eq!(*game.state(), end);
     }
 
+    /// Time travel against a straight run: for any run of key and mouse
+    /// input on a grid game (delve) and a physics game (tumble), going back
+    /// to any kept tick gives exactly the state that tick had, and playing
+    /// the same input on from there ends in the same state and the same
+    /// desync hash; and so again after going back a second time.
+    mod snapshot_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        const KEYS: [&str; 6] = ["left", "right", "up", "down", "space", "z"];
+
+        /// One tick's input per entry: keys held (bit set), mouse x, y, down.
+        fn ticks() -> impl Strategy<Value = Vec<(u8, u16, u16, bool)>> {
+            prop::collection::vec((0u8..64, 0u16..640, 0u16..480, any::<bool>()), 4..40)
+        }
+
+        /// The inputs as the engine's input maps, pressed and released from
+        /// one tick to the next.
+        fn inputs(t: &[(u8, u16, u16, bool)], dt: f64) -> Vec<Value> {
+            let mut prev = (0u8, false);
+            t.iter()
+                .enumerate()
+                .map(|(i, &(k, x, y, down))| {
+                    let set = |bits: u8| -> Value {
+                        Value::Object(KEYS.iter().enumerate().filter(|(j, _)| bits & (1 << j) != 0).map(|(_, n)| (n.to_string(), json!(true))).collect())
+                    };
+                    let v = json!({"dt": dt, "tick": i, "keys": set(k), "pressed": set(k & !prev.0), "released": set(prev.0 & !k),
+                        "mouse": {"x": x, "y": y, "down": down, "pressed": down && !prev.1, "released": !down && prev.1, "wheel": 0, "wheel-x": 0}});
+                    prev = (k, down);
+                    v
+                })
+                .collect()
+        }
+
+        /// Mirrors the debugger (devtools.rs): the state after init is kept
+        /// with keep(), each update keeps its own (so physics is kept as
+        /// steps from a full copy every 30 ids), and resuming from a past
+        /// tick forgets the states after it before replaying.
+        fn check(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize, b: usize) -> Result<(), TestCaseError> {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
+            let inputs = inputs(t, dt);
+            let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
+            prop_assert!(game.error.is_none(), "{:?}", game.error);
+            game.history = 2 * inputs.len() + 4;
+            // A straight run; kept[i] is the state before tick i.
+            let mut kept = vec![(game.keep().unwrap(), game.tick, game.state().clone())];
+            for inp in &inputs {
+                game.update(inp);
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+                kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
+            }
+            let end = game.state().clone();
+            let end_hash = game.state_hash(u64::MAX - 1, None);
+            prop_assert!(end_hash.is_some());
+            // The second rewind goes back into history made by the first replay.
+            for (n, at) in [a % inputs.len(), b % inputs.len()].into_iter().enumerate() {
+                let (id, tick, state) = kept[at].clone();
+                game.restore(id, tick);
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+                prop_assert_eq!(game.tick, tick);
+                prop_assert_eq!(game.state(), &state, "the state kept before tick {}", at);
+                game.forget_after(id);
+                kept.truncate(at + 1);
+                for inp in &inputs[at..] {
+                    game.update(inp);
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    kept.push((game.last_kept.unwrap(), game.tick, game.state().clone()));
+                }
+                prop_assert_eq!(game.state(), &end, "replayed from tick {}", at);
+                prop_assert_eq!(game.state_hash(u64::MAX - 2 - n as u64, None), end_hash);
+            }
+            Ok(())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(24))]
+            #[test]
+            fn going_back_and_replaying_matches_a_straight_run_on_delve(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check("games/delve", 0.0, &t, a, b))?;
+            }
+
+            #[test]
+            fn going_back_and_replaying_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check("games/tumble", 1.0 / 60.0, &t, a, b))?;
+            }
+        }
+    }
+
     fn write_and_bump_mtime(path: &Path, content: &str, secs_ahead: u64) {
         std::fs::write(path, content).unwrap();
         let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
@@ -3302,6 +3475,86 @@ defn view(s): vector()
             assert_eq!(game.state()["n"], 30);
             let _ = std::fs::remove_dir_all(&dir);
         });
+    }
+
+    /// Any state and any new init: a reload that changes init keeps every
+    /// key of the state as it is and adds only the keys it lacks, with
+    /// init's values (driver.ys engine-merge-init); a state that is not a
+    /// map stays as it is. The game then keeps running.
+    mod reload_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn leaf() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::from),
+                (-1000i64..1000).prop_map(Value::from),
+                prop_oneof![Just(1.5), Just(-0.25), Just(1e6)].prop_map(Value::from),
+                "[a-z]{0,6}".prop_map(Value::from),
+            ]
+        }
+
+        fn value() -> impl Strategy<Value = Value> {
+            leaf().prop_recursive(3, 16, 4, |inner| {
+                prop_oneof![
+                    prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+                    prop::collection::btree_map("[a-d]", inner, 0..4).prop_map(|m| Value::Object(m.into_iter().collect())),
+                ]
+            })
+        }
+
+        fn top() -> impl Strategy<Value = Value> {
+            // Mostly maps, with keys from a small set so state and init share
+            // some; now and then a state that is no map at all.
+            prop_oneof![
+                6 => prop::collection::btree_map("[a-f]", value(), 0..6).prop_map(|m| Value::Object(m.into_iter().collect())),
+                1 => value(),
+            ]
+        }
+
+        fn main_ys(init: &Value) -> String {
+            // init returns its value as data; update keeps the state.
+            // JSON is YAML flow data, which `::` reads as it is.
+            format!("!ys-0\ndefn init(env):: {init}\ndefn update(s in): s\ndefn view(s): vector()\n")
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+            #[test]
+            fn a_reload_merges_init_without_losing_state(state in top(), init in top()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || -> Result<(), TestCaseError> {
+                    let dir = std::env::temp_dir().join(format!("gay-reload-prop-{}", std::process::id()));
+                    let _ = std::fs::remove_dir_all(&dir);
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::write(dir.join("main.ys"), main_ys(&state)).unwrap();
+                    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    game.update(&json!({"dt": 0.0}));
+                    prop_assert_eq!(game.state(), &state);
+
+                    write_and_bump_mtime(&dir.join("main.ys"), &main_ys(&init), 2);
+                    game.poll_reload();
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    let want = match (&state, &init) {
+                        (Value::Object(s), Value::Object(i)) => {
+                            let mut m = s.clone();
+                            for (k, v) in i {
+                                m.entry(k.clone()).or_insert(v.clone());
+                            }
+                            Value::Object(m)
+                        }
+                        _ => state.clone(),
+                    };
+                    prop_assert_eq!(game.state(), &want);
+                    game.update(&json!({"dt": 0.0}));
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    prop_assert_eq!(game.state(), &want);
+                    let _ = std::fs::remove_dir_all(&dir);
+                    Ok(())
+                })?;
+            }
+        }
     }
 
     #[test]

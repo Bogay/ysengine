@@ -1,0 +1,9 @@
+# The ball's trail: one particles cue that streams for as long as the
+# effect plays. glow is live, so vfx-param can change it while it plays
+# (the game turns it up during slow-mo); it feeds the system's own live
+# glow, which only its output reads.
+format: 1
+params:
+  glow: {value: 0.5, live: true}
+cues:
+- {t: 0, particles: trail, glow: $glow}

@@ -1,0 +1,16 @@
+# Sparks particle files: run with `gay-engine test games/sparks`.
+
+systems =: engine-env.particles
+defn problems(kv): particle-check-with(second(kv) {"animations" engine-env.animations})
+registry =: particle-registry(systems engine-env.animations)
+
+=>: check(
+  expect("init gets particles/ as env.particles" sort(keys(systems)) ["boom" "embers" "fire" "firework"])
+  expect("every particle file checks out" mapcat(problems systems) [])
+  expect("flat boom reads as stages" get(particle-system(engine-env "boom") "update") [{"gravity" [0 120]} {"drag" 1.5} {"size-over-life" [4 1]} {"color-over-life" ["#ffffff" "#9fe8ff" "#3d7cff" "#3d7cff00"]}])
+  expect("embers glow is a live param" get(particle-params(systems.embers) "glow") {"value" 1 "live" true})
+  expect("the renderer gets every system in stages" sort(keys(registry)) ["boom" "embers" "fire" "firework"])
+  expect("no system is an error" filter(\(contains?(second(_) "error")) registry) [])
+  expect("flat boom reaches the renderer in stages" get-in(registry ["boom" "output"]) [{"shape" {"kind" "rect" "blend" "add"}}])
+  expect("a wrong file reaches it as its error" clojure::string/includes?(get-in(particle-registry({"bad" {"spawn" [{"rate" -1}]}} {}) ["bad" "error"]) "rate should be 0 or more") true)
+  expect("a sprite's anim reaches it as its clip" get-in(particle-registry({"p" {"spawn" [{"rate" 1}] "output" [{"sprite" {"image" "x" "anim" "puff"}}]}} {"puff" {"frames" ["a" "b"] "fps" 8}}) ["p" "output" 0 "sprite" "clip"]) {"frames" ["a" "b"] "fps" 8}))

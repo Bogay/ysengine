@@ -1,0 +1,7 @@
+type: hello
+room: pong-1
+players: 2
+delay: 4
+game: YS Pong
+version: 1
+token: secret

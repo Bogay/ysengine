@@ -1,0 +1,16 @@
+# Sparks off a wall: short streaks thrown out along the wall's normal (the
+# effect turns them with the play's rot). No spawn blocks: the effect's cue
+# gives the burst. The colour is a param the bounce effect passes.
+format: 1
+params:
+  color: '#ffd24a'
+init:
+- velocity: {angle: 0, spread: 2.2, speed: [160, 380]}
+- life: [0.25, 0.5]
+- size: 3
+- color: $color
+update:
+- drag: 4
+- alpha-over-life: [1, 0]
+output:
+- line: {width: 3, stretch: 0.05, blend: add}

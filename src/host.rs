@@ -73,7 +73,8 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let req: Value = match serde_json::from_str(&line) {
+        // The editor's requests: GAY Engine itself on the other end.
+        let req: Value = match crate::load::trusted_json(&line) {
             Ok(v) => v,
             Err(e) => {
                 writeln!(out, "{}", json!({"error": format!("bad request: {e}")}))?;
@@ -379,6 +380,7 @@ impl Child_ {
         extra.insert("rate".into(), json!(g.config.tick_rate));
         extra.insert("view".into(), Value::Array(g.view.to_json()));
         extra.insert("shaders".into(), g.shaders.clone());
+        extra.insert("particles".into(), g.particles.clone());
         extra.insert("picks".into(), Value::Array(g.picks.clone()));
         if let (Some(&(first, _)), Some(&(last, _))) = (self.timeline.front(), self.timeline.back()) {
             extra.insert("history".into(), json!([first, last]));
@@ -394,10 +396,10 @@ impl Child_ {
     }
 }
 
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `input`), each kind
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`), each kind
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
-    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
+    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}});
     for kind in crate::scenes::KINDS {
         match req.get(kind) {
             Some(v @ Value::Object(_)) => out[kind] = v.clone(),
@@ -493,6 +495,8 @@ struct Host {
     profiling: bool,
     view: Arc<HostedView>,
     shaders: Value,
+    /// Its particle systems (src/game.rs `particles`).
+    particles: Value,
     /// Unspent time (seconds) toward the next update.
     acc: f64,
     /// The game's own pick effects, answered in its next input.
@@ -608,6 +612,7 @@ impl Host {
             profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
+            particles: Value::Null,
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
@@ -692,7 +697,7 @@ impl Host {
                     got = true;
                     let op = self.sent.pop_front().map(|(op, _)| op).unwrap_or_default();
                     self.news |= op != "update";
-                    match serde_json::from_str::<Value>(&line) {
+                    match crate::load::trusted_json(&line) {
                         Ok(v) => {
                             self.take(&v);
                             if op == "state" {
@@ -760,6 +765,9 @@ impl Host {
         }
         if let Some(s) = r.get("shaders") {
             self.shaders = s.clone();
+        }
+        if let Some(p) = r.get("particles") {
+            self.particles = p.clone();
         }
         self.slow = 0;
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1157,6 +1165,22 @@ impl Hosts {
         self.merged_value(own, &theirs)
     }
 
+    /// The hosting game's particle systems with every hosted game's added,
+    /// under scoped names, as for shaders.
+    pub fn particles(&self, own: &Value) -> Value {
+        if self.games.is_empty() {
+            return own.clone();
+        }
+        let mut theirs = Map::new();
+        for (id, h) in &self.games {
+            if let Some(m) = h.particles.as_object() {
+                let p = draw::scope_prefix(id);
+                theirs.extend(m.iter().map(|(k, v)| (format!("{p}{k}"), v.clone())));
+            }
+        }
+        self.merged_value(own, &Value::Object(theirs))
+    }
+
     fn merged_value(&self, own: &Value, theirs: &Value) -> Value {
         let mut m = own.as_object().cloned().unwrap_or_default();
         if let Some(t) = theirs.as_object() {
@@ -1514,8 +1538,8 @@ mod tests {
     #[test]
     fn scene_overrides() {
         let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}}));
-        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}}));
+        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
+        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
         let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
         assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
         assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);

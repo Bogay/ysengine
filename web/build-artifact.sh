@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), ysc (web/ysc/pkg, the
+# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), the
+# particle evaluator for Canvas 2D (web/particles/pkg), ysc (web/ysc/pkg, the
 # YS runtime), src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
@@ -14,6 +15,7 @@ cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,yaml-out.
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
 mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
+mkdir -p "$out/particles/pkg" && cp web/particles/pkg/* "$out/particles/pkg/"
 # The engine's own YS runtime (web/ysc.js), which runs every page here.
 mkdir -p "$out/ysc/pkg" && cp web/ysc/pkg/* "$out/ysc/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
@@ -36,11 +38,11 @@ print(json.dumps(game_sources(sys.argv[1])))' "$g" > "$out/$g/sources.json"
   python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")
 print(json.dumps({f[:-5]: json.load(open(os.path.join(d, f)))
                   for f in sorted(os.listdir(d)) if f.endswith(".json")} if os.path.isdir(d) else {}))' "$g" > "$out/$g/data.json"
-  # scenes/, prefabs/, animations/, tilesets/, lang/ and input.yaml as YAML text in one scenes.json, as serve.py does.
+  # scenes/, prefabs/, animations/, tilesets/, particles/, vfx/, lang/ and input.yaml as YAML text in one scenes.json, as serve.py does.
   python3 -c 'import json, os, sys
 def texts(d): return {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding="utf-8").read()
                       for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if f.endswith((".yaml", ".yml"))}
-y = {k: texts(os.path.join(sys.argv[1], k)) for k in ("scenes", "prefabs", "animations", "tilesets", "lang")}
+y = {k: texts(os.path.join(sys.argv[1], k)) for k in ("scenes", "prefabs", "animations", "tilesets", "particles", "vfx", "lang")}
 for f in ("input.yaml", "input.yml"):
     if os.path.isfile(os.path.join(sys.argv[1], f)):
         y["input"] = open(os.path.join(sys.argv[1], f), encoding="utf-8").read()

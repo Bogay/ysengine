@@ -1,0 +1,135 @@
+!ys-0
+
+# What the YS-side fuzz cases call, after the prelude (src/lib.rs). Each
+# takes the parsed input and goes through the prelude the way a game does.
+# "check" probes are total: they must answer for any data, never throw.
+
+# ---- scenes and prefabs
+
+# Spawn a scene file, draw it, animate it a step, read its tilemaps.
+defn fuzz-scene(env name):
+  file =: scene-file(env name)
+  r =: scene-spawn(hash-map() file)
+  s =: if(contains?(r "__state") get(r "__state") r)
+  d =: scene-draw(s)
+  a =: scene-animate(s 0.25)
+  =>: vector(count(d) count(scene-tilemaps(file)) count(a.1) count(scene-find(s "gem")))
+
+# ---- animation clips
+
+defn fuzz-anim-timeline?(clip): tl-clip?(clip)
+
+defn fuzz-anim-check(clip):
+  if tl-clip?(clip): tl-check(clip) anim-check(clip)
+
+# A clip its check passed: sample and play it as a game would.
+defn fuzz-anim-run(clip):
+  if tl-clip?(clip):
+    then:
+      n =: tl-length(clip)
+      =>: vector(tl-sample(clip 0) tl-sample(clip (n / 2)) tl-sample(clip (n + 1)) tl-events(clip 0 n) tl-done?(clip n))
+    else:
+      p =: anim-play(hash-map() "c")
+      p2 =: anim-step(p 0.3)
+      =>: vector(anim-frame(clip 0) anim-frame(clip 0.7) anim-frame(clip 100) anim-length(clip) anim-region(hash-map("c" clip) p2))
+
+# ---- tilesets
+
+defn fuzz-tileset-check(ts): tileset-check(ts)
+
+# A tileset its check passed: resolve a small grid with every terrain and
+# tile name it has, as a scene's tilemap layer does.
+defn fuzz-tileset-run(ts):
+  names =: vec(concat(keys(get(ts "terrains" {})) keys(get(ts "tiles" {})) ["x"]))
+  n =: count(names)
+  row =: fn([i] vec(map(\(nth(names mod((_ + i) n))) range(4))))
+  grid =: vec(map(row range(4)))
+  =>: terrain-resolve(grid ts)
+
+# ---- particles
+
+defn fuzz-particle-check(sys): particle-check(sys)
+
+# A system its check passed: its stages and params, and (flat settings) an
+# emitter run for a few ticks and drawn.
+defn fuzz-particle-run(sys):
+  stages =: particle-stages(sys)
+  params =: particle-params(sys)
+  if particle-staged?(sys):
+    then: vector(count(stages) count(params))
+    else:
+      em =: particle-emitter(sys)
+      em =: particle-burst(em 5)
+      em =: reduce(fn([e _] particle-step(e 0.1)) em range(5))
+      =>: vector(count(particle-view(em)) particle-count(em) particle-done?(em))
+
+defn fuzz-particle-registry(sys):
+  particle-registry: hash-map("f" sys) hash-map()
+
+# ---- effect files
+
+# The run below has no particle systems, clips or other effect files, so
+# its check knows that (vfx-init checks each file the same way).
+defn fuzz-vfx-env(file): hash-map("vfx" hash-map("f" file) "particles" hash-map() "animations" hash-map())
+
+defn fuzz-vfx-check(file):
+  env =: fuzz-vfx-env(file)
+  =>: vec(concat(vfx-check(file) vfx-check-with(file hash-map("particles" get(env "particles") "animations" get(env "animations") "vfx" get(env "vfx")))))
+
+# An effect file its check passed: played as a game plays it, stepped past
+# its end and drawn.
+defn fuzz-vfx-run(file):
+  s =: vfx-init(hash-map() fuzz-vfx-env(file))
+  s =: vfx-play(s "f" 10 20 hash-map("rot" 1 "scale" 2))
+  s =: reduce(fn([s _] first(vfx-step(s 0.25))) s range(8))
+  =>: vector(count(vfx-view(s)) vfx-alive?(s "vfx/0") count(vfx-ids(s)) count(vfx-params(file)))
+
+# ---- input.yaml and saved rebinds
+
+defn fuzz-input-map(file):
+  binds =: input-file-binds(file)
+  =>: vector(count(binds) count(input-binds-conflicts(binds)) action-held?(hash-map() binds "jump") count(input-binds(hash-map("input" file))))
+
+# ---- string tables (engine-lang is set before this runs)
+
+defn fuzz-lang(keys):
+  one =: fn([k] vector(tr(k) tr(k "n" 1) tr(k "n" 2 "name" "x") tr?(k)))
+  =>: vector(vec(map(one keys)) locales() locale() lang-missing())
+
+# ---- save slots and data files
+
+defn fuzz-save(data):
+  env =: hash-map("saves" hash-map("main" data "_input" data "input" data) "data" hash-map("d" data))
+  =>: vector(load-save(env hash-map("a" 1 "b" hash-map("c" 2))) saved-data(env) game-data(env "d") count(input-binds(env)))
+
+# ---- fs and http answers as the game reads them
+
+defn fuzz-fs(answer):
+  in =: hash-map("fs" hash-map("r" answer))
+  =>: vector(fs-ok?(in "r") fs-data(in "r") fs-text(in "r") fs-error(in "r") fs-entries(in "r"))
+
+defn fuzz-http(answer):
+  in =: hash-map("http" hash-map("r" answer))
+  =>: vector(http-ok?(in "r") http-body(in "r") http-error(in "r"))
+
+# As src/game.rs hands the engine's input over.
+defn fuzz-json-load(text):
+  =>: !clj |
+    (ys.v0.json/load text)
+
+# ---- rich text (total: a tag the game doesn't know stays as text)
+
+defn fuzz-rich(text):
+  spans =: rich-parse(text)
+  layout =: rich-layout(text hash-map("w" 120 "size" 8))
+  drawn =: rich-draw(layout hash-map("x" 0 "y" 0 "t" 0.5 "chars" 5))
+  =>: vector(count(spans) rich-length(layout) rich-size(text) rich-plain(text) count(get(drawn "group")))
+
+# rich-escape'd text shows exactly as written.
+defn fuzz-rich-escaped(text): rich-plain(rich-escape(text))
+
+# ---- LDtk projects
+
+defn fuzz-ldtk(project):
+  r =: ldtk-convert(project hash-map() hash-map("source" "ldtk/world.ldtk"))
+  =>: vector(count(get(r "files")) count(get(r "warnings")) count(get(r "errors")))

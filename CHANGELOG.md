@@ -9,6 +9,57 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
+  a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
+  `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,
+  `vfx-play(s "hit" x y)` plays one, `vfx-step` fires its cues (sounds and rumbles come back as
+  effects) and `vfx-view` draws it; `vfx-move`, `vfx-param` (only `live: true` params: what
+  `spawn` and `init` read is fixed at play), `vfx-stop` (with a fade) and `particle-play` for
+  a lone burst. Seeds come from a counter, not `roll`; effects run on game time (hitstop
+  freezes them) or `clock: real`, and turn games tick while one plays. A moving emitter keeps a
+  15 Hz path so world-space particles stay where they were born. `vfx-check` lists problems.
+  `env.vfx`, live edits, bundles and `format:` as for the other files. `{particles ...}` takes
+  `rate` and `until`, and systems drawn with params are read once, not every frame.
+  `games/juice` fires its shakes, flashes and sparks from effect files. See docs/vfx.md.
+- **Particle files draw:** `{particles: fire, t, seed, x, y}` in a view draws a system from
+  `particles/`, every particle worked out from its age and the seed, so the state keeps a
+  clock, not the particles. Same pixels on desktop, WebGPU, WebGL2 and Canvas 2D; replays,
+  shots and rejoins match. Takes `rot`, `scale`, `with` (params), `burst` and `path`.
+  `vfx-quality` in `config` or `--vfx-quality` thins effects evenly (Canvas 2D draws half
+  by default; `?vfx-quality=1` for all). `gay-engine vfx-strip` saves a contact sheet of a
+  system at several ages. `rects` take `rots`. `games/sparks` draws its fire, embers and
+  fireworks from files. Not yet: `collide`, `events`, stepped particles.
+- **`rich-escape` keeps backslashes:** it now puts a `\` before every `[` and `]` instead of
+  turning `[` into `[lb]`, so text that has a backslash just before a bracket (a player
+  named `a\` followed by `[b]`) shows exactly as written. Found by fuzzing.
+- **Null settings take their defaults:** a particle emitter setting that is `null` (`y:`
+  with nothing after it) now takes its default, as `particle-check` already assumed,
+  instead of stopping the game; so does a timeline key's `ease: null` (linear).
+- **LSP:** a message whose `Content-Length` is over 64 MB is refused instead of allocated.
+- **Broken sound files:** a WAV file whose header gives a sample rate of 0 is an error
+  (the sound doesn't load) instead of a crash. Found by fuzzing.
+- **`read-string` with a short `\u` escape:** a string that ends in the middle of a `\u`
+  escape (`"\u12"`), or has a multibyte character among its four digits, is now an error
+  instead of stopping the game. Found by a Kani proof.
+- **Particle files:** `particles/<name>.yaml` holds a particle system in stages of blocks
+  (`spawn`, `init`, `update`, `output`, plus `events`), with custom per-particle `attrs` and
+  `params` (`live: true` ones may change while an effect plays). `init` gets them as
+  `env.particles`; they reload live, ship in bundles and carry `format:` like the other
+  files. The flat settings `particle-emitter` takes work as shorthand (`particle-stages`).
+  `particle-check` lists problems, including a live param read in `spawn` or `init`. See
+  docs/prelude/particle-file.md.
+
+- **Additive blending:** any draw command (or a whole `group`) takes `blend: add`, which
+  adds its colour instead of covering what is under it: glows, fire, sparks, light. It
+  works with `defshader` shaders, inside clipped groups, on desktop and in the browser
+  (WebGPU, WebGL2, and Canvas 2D as `lighter`). Particle emitters take `blend` too.
+- **`sprites` batch:** `{sprites: [x y w h ...], sprite: name}` draws many copies of one
+  image in one command, with `colors`, `rots` and `regions` per sprite. Particle emitters
+  take `sprite: name` to draw their particles as that image. `games/sparks` uses both for a
+  soft glow under its fire and fireworks.
+- **Canvas 2D sprite colour:** sprites and tilemaps now fade and tint by `color` in the
+  Canvas 2D fallback too, as on the GPU (the tint is rounded to 16 levels a channel).
+  Before, they drew opaque and untinted there.
 - **Accessibility basics** ([docs/accessibility.md](docs/accessibility.md)): the ui theme's
   `text-scale` makes every widget's and label's text bigger, with `ui-em` to size rects
   to match and `ui-set-theme` to change it from a settings screen. `ui-theme-high-contrast`

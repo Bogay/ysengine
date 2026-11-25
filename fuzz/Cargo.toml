@@ -3,23 +3,23 @@ name = "gay-engine-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Fuzz targets for the YS front end (ys-front) and the runtime (ysc). See fuzz/README.md."
+description = "Fuzz targets, one per kind of outside input (src/load.rs InputKind). See fuzz/README.md."
 
 [package.metadata]
 cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-ys-front = { path = "../crates/ys-front" }
-ysc = { path = "../crates/ysc", default-features = false }
-ysc-host = { path = "../crates/ysc-host" }
-serde_json = "1"
+# The cases themselves, shared with the stable tests.
+gay-fuzz-cases = { path = "../crates/fuzz-cases" }
 
 # Its own workspace: cargo fuzz needs nightly, and the engine's stays on stable.
 [workspace]
 
 [profile.release]
 debug = 1
+
+# One target per InputKind, named as InputKind::name (crates/fuzz-cases/tests/cases.rs checks).
 
 [[bin]]
 name = "front"
@@ -45,6 +45,174 @@ bench = false
 [[bin]]
 name = "code"
 path = "fuzz_targets/code.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp"
+path = "fuzz_targets/lsp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scene"
+path = "fuzz_targets/scene.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "prefab"
+path = "fuzz_targets/prefab.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "animation"
+path = "fuzz_targets/animation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tileset"
+path = "fuzz_targets/tileset.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "particles"
+path = "fuzz_targets/particles.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vfx"
+path = "fuzz_targets/vfx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "input-map"
+path = "fuzz_targets/input-map.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lang"
+path = "fuzz_targets/lang.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "game-data"
+path = "fuzz_targets/game-data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "atlas"
+path = "fuzz_targets/atlas.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mesh"
+path = "fuzz_targets/mesh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image"
+path = "fuzz_targets/image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font"
+path = "fuzz_targets/font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sound"
+path = "fuzz_targets/sound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ldtk"
+path = "fuzz_targets/ldtk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save"
+path = "fuzz_targets/save.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fs"
+path = "fuzz_targets/fs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http"
+path = "fuzz_targets/http.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rich-text"
+path = "fuzz_targets/rich-text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recording"
+path = "fuzz_targets/recording.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "net-message"
+path = "fuzz_targets/net-message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "token"
+path = "fuzz_targets/token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rejoin-seats"
+path = "fuzz_targets/rejoin-seats.rs"
 test = false
 doc = false
 bench = false

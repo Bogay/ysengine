@@ -1,0 +1,445 @@
+//! Every live particle of one instance, worked out from the system, the
+//! instance (seed, position, transform, the emitter's path) and the
+//! instance's age. Nothing is kept between frames.
+
+use crate::math::{hash, hash3, noise, unit};
+use crate::system::{AttrInit, By, Init, Look, OutNum, Pos, Spawn, Sys, Target, Update, V};
+
+/// One drawing of a particle system: where, when and which.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    /// Seconds since the instance started.
+    pub t: f64,
+    pub seed: u64,
+    /// Where the emitter is now.
+    pub x: f64,
+    pub y: f64,
+    /// The emitter's turn (radians) and size, fixed when it started.
+    pub rot: f64,
+    pub scale: f64,
+    /// Where a world-space emitter was: `[t x y]` samples in instance time,
+    /// oldest first. Between samples it moved in a straight line; after the
+    /// last it moved straight to (x, y) at t. Empty: it never moved.
+    pub path: Vec<[f64; 3]>,
+    /// No particle spawns after this instance time (an effect that was
+    /// stopped, or a cue that streams `for` a while); infinity: no limit.
+    pub until: f64,
+}
+
+impl Default for Instance {
+    fn default() -> Self {
+        Instance { t: 0.0, seed: 0, x: 0.0, y: 0.0, rot: 0.0, scale: 1.0, path: Vec::new(), until: f64::INFINITY }
+    }
+}
+
+impl Instance {
+    /// Where the emitter was at instance time `s`.
+    pub fn at(&self, s: f64) -> [f64; 2] {
+        let p = &self.path;
+        let Some(first) = p.first() else { return [self.x, self.y] };
+        if s <= first[0] {
+            return [first[1], first[2]];
+        }
+        let now = [self.t, self.x, self.y];
+        let mut prev = *first;
+        for q in p.iter().skip(1).chain(std::iter::once(&now)) {
+            if s <= q[0] {
+                let span = q[0] - prev[0];
+                let k = if span <= 0.0 { 1.0 } else { (s - prev[0]) / span };
+                return [prev[1] + (q[1] - prev[1]) * k, prev[2] + (q[2] - prev[2]) * k];
+            }
+            prev = *q;
+        }
+        [self.x, self.y]
+    }
+}
+
+/// One particle as it is drawn: world position, velocity, size, colour
+/// (sRGB, alpha folded in), turn and its custom attributes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Particle {
+    pub x: f64,
+    pub y: f64,
+    pub vx: f64,
+    pub vy: f64,
+    pub size: f64,
+    pub rot: f64,
+    pub color: [f64; 4],
+    pub age: f64,
+    pub life: f64,
+    pub attrs: Vec<f64>,
+}
+
+/// More would-be particles than this in one spawn block's window are not
+/// looked at (the oldest go): a guard against a rate of millions.
+pub const MAX_WINDOW: u64 = 200_000;
+
+// Field tags: which random number of a block a pick is.
+const F_A: u64 = 1;
+const F_B: u64 = 2;
+const F_C: u64 = 3;
+const F_COUNT: u64 = 4;
+const F_RATE: u64 = 5;
+const F_QUALITY: u64 = 6;
+const F_X: u64 = 7;
+const F_Y: u64 = 8;
+
+/// A would-be particle: when it spawned and who it is.
+#[derive(Clone, Copy)]
+struct Born {
+    s: f64,
+    block: usize,
+    n: u64,
+    key: u64,
+}
+
+/// The particles spawned in (t - max_life, t], in spawn order.
+fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
+    let t = inst.t;
+    let mut out = Vec::new();
+    if !(t >= 0.0) {
+        return out;
+    }
+    let from = t - sys.max_life;
+    for (b, (tag, sp)) in sys.spawn.iter().enumerate() {
+        let bkey = hash(inst.seed, *tag);
+        match sp {
+            Spawn::Rate(r) => {
+                let rate = r.pick(unit(hash(bkey, F_RATE)));
+                if !(rate > 0.0) {
+                    continue;
+                }
+                // Particle i spawns at i / rate, while the rate runs.
+                let mut end = t.min(inst.until);
+                if let Some(f) = sys.for_secs {
+                    end = end.min(f);
+                }
+                let hi = libm::floor(end * rate).max(-1.0) as i64;
+                let lo = (libm::floor(from * rate) as i64).max(0).max(hi - MAX_WINDOW as i64);
+                for i in lo..=hi {
+                    let s = i as f64 / rate;
+                    let live = s <= t && s > from && s <= inst.until && sys.for_secs.is_none_or(|f| s < f);
+                    if live {
+                        out.push(Born { s, block: b, n: i as u64, key: hash(bkey, i as u64) });
+                    }
+                }
+            }
+            Spawn::Burst { count, at, repeat, every } => {
+                // Burst k (of repeat) goes off at at + k * every.
+                let (k_lo, k_hi) = if *every > 0.0 {
+                    let lo = libm::floor((from - at) / every).max(0.0) as u64;
+                    let hi = if t < *at { 0 } else { (libm::floor((t - at) / every) as u64).saturating_add(1).min(*repeat) };
+                    (lo, hi)
+                } else {
+                    (0, *repeat)
+                };
+                for k in k_lo..k_hi {
+                    let s = at + k as f64 * every;
+                    if !(s <= t && s > from && s <= inst.until) {
+                        continue;
+                    }
+                    let kkey = hash(bkey, k);
+                    let n = count_of(*count, unit(hash(kkey, F_COUNT)));
+                    for i in 0..n.min(MAX_WINDOW) {
+                        out.push(Born { s, block: b, n: (k << 32) | i, key: hash(kkey, i) });
+                    }
+                }
+            }
+        }
+    }
+    if sys.spawn.len() > 1 {
+        out.sort_by(|a, b| a.s.total_cmp(&b.s).then(a.block.cmp(&b.block)).then(a.n.cmp(&b.n)));
+    }
+    out
+}
+
+/// A burst count from a number or range: whole particles, every count in a
+/// range about as likely.
+fn count_of(v: V, u: f64) -> u64 {
+    let n = match v {
+        V::C(c) => libm::floor(c),
+        V::R(lo, hi) => {
+            let (lo, hi) = (lo.min(hi), lo.max(hi));
+            libm::floor(lo + (libm::floor(hi) - lo + 1.0) * u).min(libm::floor(hi))
+        }
+    };
+    if n > 0.0 { n as u64 } else { 0 }
+}
+
+fn rotate([x, y]: [f64; 2], a: f64) -> [f64; 2] {
+    if a == 0.0 {
+        return [x, y];
+    }
+    let (s, c) = libm::sincos(a);
+    [x * c - y * s, x * s + y * c]
+}
+
+/// What `init` gave one particle.
+struct Start {
+    off: [f64; 2],
+    vel: [f64; 2],
+    life: f64,
+    size: f64,
+    color: [f64; 4],
+    rot: f64,
+    spin: f64,
+    attrs: Vec<f64>,
+}
+
+fn start(sys: &Sys, key: u64) -> Start {
+    let mut st = Start {
+        off: [0.0, 0.0],
+        vel: [0.0, 0.0],
+        life: crate::system::DEFAULT_LIFE,
+        size: 1.0,
+        color: [1.0; 4],
+        rot: 0.0,
+        spin: 0.0,
+        attrs: vec![0.0; sys.slots],
+    };
+    for a in &sys.attrs {
+        st.attrs[a.slot..a.slot + a.kind.width()].copy_from_slice(&a.start[..a.kind.width()]);
+    }
+    let mut radial = Vec::new();
+    for (tag, b) in &sys.init {
+        let k = hash(key, *tag);
+        let u = |f: u64| unit(hash(k, f));
+        match b {
+            Init::Position(p) => {
+                let o = match p {
+                    Pos::Point(x, y) => [*x, *y],
+                    Pos::Box(w, h) => [(u(F_A) - 0.5) * w, (u(F_B) - 0.5) * h],
+                    Pos::Circle(r) => {
+                        let (r, a) = (r.pick(u(F_C)) * libm::sqrt(u(F_A)), u(F_B) * std::f64::consts::TAU);
+                        {
+                            let (s, c) = libm::sincos(a);
+                            [r * c, r * s]
+                        }
+                    }
+                    Pos::Ring(r) => {
+                        let (r, a) = (r.pick(u(F_A)), u(F_B) * std::f64::consts::TAU);
+                        {
+                            let (s, c) = libm::sincos(a);
+                            [r * c, r * s]
+                        }
+                    }
+                    Pos::Line([x1, y1, x2, y2]) => {
+                        let f = u(F_A);
+                        [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f]
+                    }
+                };
+                st.off = [st.off[0] + o[0], st.off[1] + o[1]];
+            }
+            Init::Velocity { angle, spread, speed } => {
+                let a = angle.pick(u(F_A)) + (u(F_B) - 0.5) * spread.pick(u(F_COUNT));
+                let sp = speed.pick(u(F_C));
+                let (s, c) = libm::sincos(a);
+                st.vel = [st.vel[0] + c * sp, st.vel[1] + s * sp];
+            }
+            // Out from the emitter, once the position is known.
+            Init::Radial(sp) => radial.push((sp.pick(u(F_C)), u(F_B))),
+            Init::Life(l) => st.life = l.pick(u(F_A)),
+            Init::Size(s) => st.size = s.pick(u(F_A)),
+            Init::Color(c) => st.color = c.pick(u(F_A)),
+            Init::Rotation(r) => st.rot = r.pick(u(F_A)),
+            Init::Spin(s) => st.spin = s.pick(u(F_A)),
+            Init::Set(sets) => {
+                for (i, v) in sets {
+                    let a = &sys.attrs[*i];
+                    let uu = unit(hash3(k, F_A, *i as u64));
+                    let vals = match v {
+                        AttrInit::Num(n) => [n.pick(uu), 0.0, 0.0, 0.0],
+                        AttrInit::Vec(x, y) => [*x, *y, 0.0, 0.0],
+                        AttrInit::Color(c) => c.pick(uu),
+                    };
+                    st.attrs[a.slot..a.slot + a.kind.width()].copy_from_slice(&vals[..a.kind.width()]);
+                }
+            }
+        }
+    }
+    for (sp, u) in radial {
+        let d = libm::sqrt(st.off[0] * st.off[0] + st.off[1] * st.off[1]);
+        let dir = if d > 1e-9 {
+            [st.off[0] / d, st.off[1] / d]
+        } else {
+            let a = u * std::f64::consts::TAU;
+            let (s, c) = libm::sincos(a);
+            [c, s]
+        };
+        st.vel = [st.vel[0] + dir[0] * sp, st.vel[1] + dir[1] * sp];
+    }
+    st
+}
+
+/// The age a particle dies at: its life, or sooner where a `kill` attr
+/// reaches its value (changing at the summed `rate-of` rate).
+fn death(sys: &Sys, st: &Start) -> f64 {
+    let mut d = st.life;
+    for &(slot, at) in &sys.kill {
+        let mut rate = 0.0;
+        for (_, u) in &sys.update {
+            if let Update::RateOf(rs) = u {
+                for (i, r) in rs {
+                    if sys.attrs[*i].slot == slot {
+                        rate += r[0];
+                    }
+                }
+            }
+        }
+        let a0 = st.attrs[slot];
+        if rate == 0.0 {
+            continue;
+        }
+        let when = (at - a0) / rate;
+        d = d.min(when.max(0.0));
+    }
+    d
+}
+
+/// Work out one particle at age `a`. `anchor` is where the emitter was at
+/// its birth (world space), or (0, 0) in a local system.
+fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2]) -> Particle {
+    // World-space particles take the emitter's turn at birth; local ones
+    // turn with it as they are placed (below).
+    let (turn_in, turn_out) = if sys.local { (0.0, inst.rot) } else { (inst.rot, 0.0) };
+    let off = rotate(st.off, turn_in);
+    let v0 = rotate(st.vel, turn_in);
+    let g = sys.gravity;
+    let d: f64 = sys.drag.iter().map(|(tag, v)| v.pick(unit(hash3(key, *tag, F_A)))).sum();
+    // One solved motion of velocity, gravity + force and drag.
+    let (p, v) = if d.abs() < 1e-9 {
+        (
+            [v0[0] * a + g[0] * a * a / 2.0, v0[1] * a + g[1] * a * a / 2.0],
+            [v0[0] + g[0] * a, v0[1] + g[1] * a],
+        )
+    } else {
+        let e = libm::exp(-d * a);
+        let k = -libm::expm1(-d * a) / d;
+        let term = |v0: f64, g: f64| (g / d) * a + (v0 - g / d) * k;
+        let vel = |v0: f64, g: f64| g / d + (v0 - g / d) * e;
+        ([term(v0[0], g[0]), term(v0[1], g[1])], [vel(v0[0], g[0]), vel(v0[1], g[1])])
+    };
+    let mut rel = [off[0] + p[0], off[1] + p[1]];
+    let mut size = st.size;
+    let mut color = st.color;
+    let mut alpha = 1.0;
+    let mut rot = st.rot + st.spin * a;
+    let mut attrs = st.attrs.clone();
+    let speed = libm::sqrt(v[0] * v[0] + v[1] * v[1]);
+    let life_share = if st.life > 0.0 { a / st.life } else { 1.0 };
+    for (tag, u) in &sys.update {
+        match u {
+            Update::Orbit(sp) => rel = rotate(rel, sp.pick(unit(hash3(key, *tag, F_A))) * a),
+            Update::Noise { strength, freq } => {
+                let k = hash(key, *tag);
+                let (kx, ky) = (hash(k, F_X), hash(k, F_Y));
+                let x = a * freq;
+                // Starts at 0, so a particle doesn't jump at birth.
+                rel[0] += (noise(kx, x) - noise(kx, 0.0)) * 0.5 * strength;
+                rel[1] += (noise(ky, x) - noise(ky, 0.0)) * 0.5 * strength;
+            }
+            Update::RateOf(rs) => {
+                for (i, r) in rs {
+                    let at = &sys.attrs[*i];
+                    for c in 0..at.kind.width() {
+                        attrs[at.slot + c] += r[c] * a;
+                    }
+                }
+            }
+            Update::Over { target, by, lo, hi, curve } => {
+                let x = match by {
+                    By::LifeShare => life_share,
+                    By::Age => a,
+                    By::Life => st.life,
+                    By::Size => size,
+                    By::Speed => speed,
+                    By::Attr(slot) => attrs[*slot],
+                };
+                let f = if hi == lo { 0.0 } else { ((x - lo) / (hi - lo)).clamp(0.0, 1.0) };
+                let val = curve.at(f);
+                match target {
+                    Target::Size => size *= val[0],
+                    Target::Alpha => alpha *= val[0],
+                    Target::Color => color = val,
+                    Target::Rot => rot += val[0],
+                    Target::Attr(i) => {
+                        let at = &sys.attrs[*i];
+                        attrs[at.slot..at.slot + at.kind.width()].copy_from_slice(&val[..at.kind.width()]);
+                    }
+                }
+            }
+        }
+    }
+    let s = inst.scale;
+    let rel = rotate(rel, turn_out);
+    let v = rotate(v, turn_out);
+    let base = if sys.local { [inst.x, inst.y] } else { anchor };
+    color[3] *= alpha;
+    Particle {
+        x: base[0] + rel[0] * s,
+        y: base[1] + rel[1] * s,
+        vx: v[0] * s,
+        vy: v[1] * s,
+        size: size * s,
+        rot: rot + inst.rot,
+        color,
+        age: a,
+        life: st.life,
+        attrs,
+    }
+}
+
+/// Every particle of `sys` alive at `inst.t`, oldest first, at `quality`
+/// (0..1: the share drawn, picked by hash so the rest stay evenly spread).
+pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
+    let q = quality.clamp(0.0, 1.0);
+    // Which particles quality keeps doesn't depend on the rest, so without a
+    // capacity (which counts every live particle) the rest are never worked out.
+    let kept = |b: &Born| q >= 1.0 || unit(hash(b.key, F_QUALITY)) < q;
+    let mut born = schedule(sys, inst);
+    if sys.capacity.is_none() {
+        born.retain(kept);
+    }
+    let mut live: Vec<(Born, Start, f64)> = Vec::with_capacity(born.len());
+    for b in born {
+        let st = start(sys, b.key);
+        let a = inst.t - b.s;
+        if a < death(sys, &st) {
+            live.push((b, st, a));
+        }
+    }
+    // capacity: of those alive, only the most recently spawned.
+    if let Some(cap) = sys.capacity
+        && live.len() > cap
+    {
+        live.drain(..live.len() - cap);
+    }
+    let mut out = Vec::with_capacity(live.len());
+    for (b, st, a) in live {
+        if sys.capacity.is_some() && !kept(&b) {
+            continue;
+        }
+        let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
+        out.push(particle(sys, inst, b.key, &st, a, anchor));
+    }
+    out
+}
+
+/// An output's number for one particle: fixed, keys over its life, or a
+/// number attr.
+pub fn out_num(n: &OutNum, p: &Particle) -> f64 {
+    match n {
+        OutNum::C(x) => *x,
+        OutNum::Curve(c) => c.at(if p.life > 0.0 { p.age / p.life } else { 1.0 })[0],
+        OutNum::Attr(slot) => p.attrs[*slot],
+    }
+}
+
+/// The region a sprite output shows for a particle.
+pub fn region_of<'a>(look: &'a Look, p: &Particle) -> Option<&'a str> {
+    match look {
+        Look::Sprite { clip: Some(c), .. } if !c.frames.is_empty() => Some(c.frames[c.index(p.age)].as_str()),
+        Look::Sprite { region, .. } => region.as_deref(),
+        _ => None,
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "gay-particles"
+version = "0.1.0"
+edition = "2024"
+description = "GAY Engine's cosmetic particles: every particle of a particle system worked out in closed form from the system, an instance's seed and its age. Shared by the desktop renderer, the browser's wgpu renderer and its Canvas 2D path."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Software maths (exp, sin, cos, atan2, pow) so the desktop and the browser
+# work out the same bits.
+libm = "0.2"
+# float_roundtrip as in the engine, so numbers read the same everywhere.
+serde_json = { version = "1", features = ["float_roundtrip"] }

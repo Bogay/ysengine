@@ -16,6 +16,8 @@
 //!
 //! `eval` loads the files in order and prints the last value as JSON
 //! (test files end with `check(...)`, a list of failures).
+// A developer tool reading its own parity files, not outside input.
+#![allow(clippy::disallowed_methods)]
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

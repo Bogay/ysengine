@@ -1,0 +1,148 @@
+# Tests for 56-particle-file.ys.
+
+pf-fire =::
+  format: 1
+  capacity: 300
+  space: world
+  spawn:
+  - rate: 40
+  init:
+  - position: {box: [30, 6]}
+  - velocity: {angle: -1.5708, spread: 0.7, speed: [30, 70]}
+  - life: [0.6, 1]
+  - size: 16
+  - color: '#fff3b0'
+  - spin: [-2, 2]
+  update:
+  - gravity: [0, -60]
+  - drag: 1
+  - noise: {strength: 6, freq: 2}
+  - size-over-life: {stops: [1, 0.25], ease: out-quad}
+  - color-over-life: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
+  output:
+  - sprite: {image: smoke, anim: puff, blend: add}
+
+pf-ember =::
+  attrs: {heat: 1.0}
+  init:
+  - set: {heat: [0.7, 1.0]}
+  update:
+  - rate-of: {heat: -0.8}
+  - color-over: {by: heat, stops: ['#40101000', '#e2321c', '#fff3b0']}
+  - size-over: {by: heat, stops: [2, 6]}
+  - kill: {heat: 0}
+  output:
+  - sprite: {image: spark, blend: add, alpha: heat}
+
+pf-live =::
+  params:
+    color: '#ffffff'
+    glow: {value: 1, live: true}
+  spawn:
+  - burst: {count: [12, 18]}
+  init:
+  - color: $color
+  - size: 4
+  update:
+  - alpha-over-life: [$glow, 0]
+  output:
+  - shape: circle
+
+pf-bad =::
+  capacity: 0
+  space: sideways
+  colour: red
+  spawn:
+  - rate: -1
+  - burst: {count: 3, repeat: 2}
+  - gravity: 10
+  init:
+  - velocity: {radial: 40, speed: 3}
+  - position: {box: [1, 2], circle: 3}
+  - color: nope
+  - set: {cold: 1}
+  update:
+  - collide: {}
+  - wobble: 1
+  - size-over-life: {stops: [1, red]}
+  - kill: {heat: 0}
+  - drag: 1
+    gravity: 2
+  output:
+  - shape: hexagon
+    off: maybe
+  - sprite: {image: hero, blend: multiply}
+  events:
+  - on: death
+
+pf-flat =: particle-stages({"rate" 20 "gravity" 100 "size" [4 0] "color" "#ff0000" "area" [10 0]})
+pf-flat-default =: particle-stages({})
+pf-bad-msgs =: particle-check(pf-bad)
+defn has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(m _)) parts)) msgs))
+
+=>: check(
+  expect("the design's fire is right" particle-check(pf-fire) [])
+  expect("the ember with custom attrs is right" particle-check(pf-ember) [])
+  expect("params in update and init" particle-check(pf-live) [])
+  expect("staged" vector(particle-staged?(pf-fire) particle-staged?({"rate" 3})) [true false])
+  expect("a staged system keeps its blocks" get(particle-stages(pf-fire) "update") get(pf-fire "update"))
+  expect("missing stages are empty" get(particle-stages(pf-ember) "spawn") [])
+  expect("flat rate becomes spawn" get(pf-flat "spawn") [{"rate" 20}])
+  expect("flat area becomes a box" first(get(pf-flat "init")) {"position" {"box" [10 0]}})
+  expect("flat gravity is down" first(get(pf-flat "update")) {"gravity" [0 100]})
+  expect("flat size stops run over life" some(\(get(_ "size-over-life")) get(pf-flat "update")) [4 0])
+  expect("flat init size is 1 under stops" some(\(get(_ "size")) get(pf-flat "init")) 1)
+  expect("flat colour" some(\(get(_ "color")) get(pf-flat "init")) "#ff0000")
+  expect("flat defaults" get(pf-flat-default "output") [{"shape" "circle"}])
+  expect("flat capacity from max" get(pf-flat-default "capacity") 300)
+  expect("defaults spawn nothing" get(pf-flat-default "spawn") [])
+  expect("defaults colour fades" some(\(get(_ "color-over-life")) get(pf-flat-default "update")) ["#ffffff" "#ffffff00"])
+  expect("flat files check" particle-check({"rate" 20 "gravity" 100}) [])
+  expect("unknown flat setting" has?(particle-check({"rate" 20 "gravty" 1}) "unknown setting \"gravty\"") true)
+  expect("flat sprite and blend become the output" get(particle-stages({"sprite" "glow" "blend" "add"}) "output") [{"sprite" {"image" "glow" "blend" "add"}}])
+  expect("flat blend on a shape" get(particle-stages({"shape" "rect" "blend" "add"}) "output") [{"shape" {"kind" "rect" "blend" "add"}}])
+  expect("flat sprite and blend check" particle-check({"rate" 5 "sprite" "glow" "blend" "add"}) [])
+  expect("a flat file's bad max says max" has?(particle-check({"max" 0}) "max should be a whole number") true)
+  expect("on false streams nothing" get(particle-stages({"rate" 5 "on" false}) "spawn") [])
+  expect("duration becomes for" get(particle-stages({"rate" 5 "duration" 2}) "spawn") [{"rate" 5} {"for" 2}])
+  expect("params" particle-params(pf-live) {"color" {"value" "#ffffff" "live" false} "glow" {"value" 1 "live" true}})
+  expect("not a map" count(particle-check(3)) 1)
+  expect("capacity" has?(pf-bad-msgs "capacity should be a whole number") true)
+  expect("space" has?(pf-bad-msgs "space should be world or local") true)
+  expect("unknown key" has?(pf-bad-msgs "unknown key \"colour\"") true)
+  expect("negative rate" has?(pf-bad-msgs "spawn block 1 (rate)") true)
+  expect("repeat needs every" has?(pf-bad-msgs "repeat needs every") true)
+  expect("block in the wrong stage" has?(pf-bad-msgs "spawn block 3 (gravity)" "belongs in update, not in spawn") true)
+  expect("radial or aimed" has?(pf-bad-msgs "give radial") true)
+  expect("position one shape" has?(pf-bad-msgs "init block 2 (position)") true)
+  expect("bad colour" has?(pf-bad-msgs "init block 3 (color)") true)
+  expect("set needs attrs" has?(pf-bad-msgs "sets \"cold\", which is not in attrs") true)
+  expect("stepped block" has?(pf-bad-msgs "(collide)" "needs the stepped path") true)
+  expect("unknown block" has?(pf-bad-msgs "update block 2 (wobble)" "unknown block") true)
+  expect("bad stops" has?(pf-bad-msgs "update block 3 (size-over-life)" "stops should be a list of numbers") true)
+  expect("kill needs attrs" has?(pf-bad-msgs "kill \"heat\" is not in attrs") true)
+  expect("two blocks in one" has?(pf-bad-msgs "update block 5 has several blocks in one (drag, gravity)") true)
+  expect("bad shape" has?(pf-bad-msgs "shape should be circle or rect") true)
+  expect("off is a boolean" has?(pf-bad-msgs "off should be true or false") true)
+  expect("blend not built" has?(pf-bad-msgs "blend multiply is not built yet") true)
+  expect("events not built" has?(pf-bad-msgs "events (sub-emitters on death) are not built yet") true)
+  expect("nothing to draw" has?(particle-check({"spawn" [{"rate" 3}]}) "output has nothing to draw") true)
+  expect("an off output draws nothing" has?(particle-check({"output" [{"shape" "circle" "off" true}]}) "output has nothing to draw") true)
+  expect("latch rule" has?(particle-check(assoc(pf-live "init" [{"size" str("$" "glow")} {"color" str("$" "color")}])) "init block 1 (size)" "glow, a live param") true)
+  expect("latch rule in spawn" has?(particle-check(assoc(pf-live "spawn" [{"rate" str("$" "glow")}])) "a live param") true)
+  expect("live params from an effect" has?(particle-check-with(pf-live {"live" ["color"]}) "init block 1 (color)" "color, a live param") true)
+  expect("undeclared param" has?(particle-check(assoc(pf-live "update" [{"drag" str("$" "wind")}])) "wind, which is not in params") true)
+  expect("kill needs rate-of" has?(particle-check(assoc(pf-ember "update" [{"kill" {"heat" 0}}])) "needs a rate-of block") true)
+  expect("missing image" has?(particle-check-with(pf-ember {"images" ["smoke"]}) "image \"spark\" is not in assets/") true)
+  expect("known image" particle-check-with(pf-ember {"images" ["spark"]}) [])
+  expect("missing clip" has?(particle-check-with(pf-fire {"animations" {}}) "anim \"puff\" is not in animations/") true)
+  expect("known clip" particle-check-with(pf-fire {"animations" {"puff" {"frames" ["a"]}}}) [])
+  expect("timeline clip" has?(particle-check-with(pf-fire {"animations" {"puff" {"tracks" []}}}) "is a timeline clip") true)
+  expect("keys over life" particle-check({"update" [{"alpha-over-life" [{"t" 0 "v" 1} {"t" 1 "v" 0 "ease" "out-quad"}]}] "output" [{"shape" "rect"}]}) [])
+  expect("bad key" has?(particle-check({"update" [{"alpha-over-life" [{"t" 2 "v" 1}]}] "output" [{"shape" "rect"}]}) "key t 2 should be from 0 to 1") true)
+  expect("unknown over target" has?(particle-check({"update" [{"heat-over-life" [1 0]}] "output" [{"shape" "rect"}]}) "drives \"heat\"") true)
+  expect("built-in attr names" has?(particle-check({"attrs" {"size" 1} "output" [{"shape" "rect"}]}) "built-in") true)
+  expect("format" has?(particle-check({"format" 9 "output" [{"shape" "rect"}]}) "format 9") true)
+  expect("flat x is a number" particle-check({"x" "40" "rate" 2}) ["x should be a number, got \"40\""])
+  expect("system from env" get(particle-system({"particles" {"ember" pf-ember}} "ember") "spawn") [])
+  expect("system from flat" get(particle-system({"particles" {"f" {"rate" 2}}} "f") "spawn") [{"rate" 2}]))

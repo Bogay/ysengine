@@ -71,9 +71,21 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
-# Fuzz ys-front and ysc for panics (nightly + cargo-fuzz): just fuzz [front|reader|eval|code] [secs]
+# Fuzz every kind of outside input (nightly + cargo-fuzz): just fuzz [target] [secs], or just fuzz --all 30 --jobs 4
 fuzz *args:
     scripts/fuzz.sh {{args}}
+
+# Kani proofs (ysc's reader escapes): just kani [crate] [harness]
+kani *args:
+    scripts/kani.sh {{args}}
+
+# loom on the relay's shared connection count
+loom:
+    scripts/loom.sh
+
+# Miri (nightly) on ysc's unsafe allocator and a small program on it
+miri:
+    scripts/miri.sh
 
 # --- libys (kept one more release) -----------------------------------------------
 

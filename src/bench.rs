@@ -221,6 +221,46 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     Ok(median(&mut ticks))
 }
 
+/// The particle cases: one `{particles ...}` command a frame, worked out
+/// (crates/gay-particles) and drawn into batches (src/draw.rs), no GPU. About
+/// `rate` x 1 s live particles, as circles or as rotated sprites with noise.
+const PARTICLES: [(&str, f64, bool); 2] = [("particles/circles-2000", 2000.0, false), ("particles/sprites-5000", 5000.0, true)];
+
+fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
+    struct Probe(gay_particles::Library);
+    impl crate::draw::Textures for Probe {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            Some((2, 16.0, 16.0))
+        }
+        fn particles(&mut self, cmd: &Value) -> std::result::Result<Vec<Value>, String> {
+            self.0.expand(cmd, 1.0)
+        }
+    }
+    let output = if sprites { json!([{"sprite": {"image": "spark", "blend": "add", "facing": "velocity"}}]) } else { json!([{"shape": "circle"}]) };
+    let mut lib = gay_particles::Library::new();
+    lib.set(&json!({"probe": {
+        "spawn": [{"rate": rate}],
+        "init": [{"position": {"circle": 20}}, {"velocity": {"speed": [30, 90]}}, {"life": [0.8, 1.2]}, {"size": 6}, {"spin": [-2, 2]}],
+        "update": [{"gravity": 40}, {"drag": 0.5}, {"noise": {"strength": 6, "freq": 2}}, {"size-over-life": [1, 0.2]}, {"color-over-life": ["#fff3b0", "#ff9a3d", "#40101000"]}],
+        "output": output}}));
+    let mut probe = Probe(lib);
+    let ys = Ys::open()?;
+    floor_samples(&|s| ys.eval(s), 10, floor)?;
+    let mut ticks = Vec::new();
+    for i in 0..o.warmup + o.ticks.min(60) {
+        let cmd = json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 200, "y": 200});
+        let t = Instant::now();
+        let mut b = crate::draw::Builder::new(&mut probe);
+        b.command(&cmd).map_err(anyhow::Error::msg)?;
+        std::hint::black_box(&b.batches);
+        drop(b);
+        if i >= o.warmup {
+            ticks.push(ms_since(t));
+        }
+    }
+    Ok(median(&mut ticks))
+}
+
 /// The game folders under `root` (folders with a main.ys), sorted.
 fn game_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
@@ -257,6 +297,11 @@ fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: 
         for (name, n, view) in BOUNDARY {
             if names.iter().any(|x| x == name) {
                 out.entry(name.to_string()).or_default().runs.push(run_boundary(n, view, o, floor)?);
+            }
+        }
+        for (name, rate, sprites) in PARTICLES {
+            if names.iter().any(|x| x == name) {
+                out.entry(name.to_string()).or_default().runs.push(run_particles(rate, sprites, o, floor)?);
             }
         }
     }
@@ -356,7 +401,7 @@ fn round(x: f64, places: i32) -> f64 {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let o = parse(args)?;
     let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => serde_json::from_str(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
+        Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
         Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
     };
@@ -367,6 +412,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         .collect();
     let mut names: Vec<String> = dirs.keys().flat_map(|g| [format!("{g}/load"), format!("{g}/tick")]).collect();
     names.extend(BOUNDARY.iter().map(|b| b.0.to_string()));
+    names.extend(PARTICLES.iter().map(|b| b.0.to_string()));
     names.retain(|n| wanted(&o, n));
     if names.is_empty() {
         bail!("no case matches --only {}", o.only.join(","));

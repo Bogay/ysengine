@@ -1,0 +1,30 @@
+# The effect files (vfx/*.yaml) as the game plays them.
+
+s0 =: test-init(1)
+defn playing(s): vfx-ids(s)
+defn drawn(s system): filter(\(get(_ "particles") == system) vfx-view(s))
+
+# A bounce: put the ball against the left wall, moving into it.
+wall =: assoc(s0 "ball" {"x" 21 "y" 300 "vx" -260 "vy" 0})
+bounced =: test-step(wall {})
+bounce-fx =: test-effects(wall {})
+after =: test-run(bounced repeat(40 {}))
+hit =: test-step(s0 {"pressed" ["space"]})
+slow =: test-run(s0 [{"pressed" ["z"]} {}])
+
+=>: check(
+  expect("the trail plays from the start" playing(s0) ["trail"])
+  expect("a bounce plays vfx/bounce (the trail was the first play)" playing(bounced) ["trail" "vfx/2"])
+  expect("its hitstop stops game time" juice-stopped?(bounced) true)
+  truthy("and shakes" \(_ > 0) juice-shake-amount(bounced))
+  expect("and rumbles" bounce-fx [{"rumble" "all" "strong" 0.2 "weak" 0.5 "secs" 0.12}])
+  expect("sparks fly off the left wall, along +x" get(first(drawn(bounced "sparks")) "rot") 0)
+  truthy("a burst of sparks" \((_ >= 10) && (_ <= 16)) get(first(drawn(bounced "sparks")) "burst"))
+  expect("the bounce is over after its sparks" playing(after) ["trail"])
+  expect("effects don't touch the game's seed" get(bounced "seed") get(s0 "seed"))
+  expect("a big hit drops the banner (its event)" tween-running?(hit "banner") true)
+  expect("and runs the punch shader" mapv(\(get(_ "post")) filter(\(contains?(_ "post")) vfx-view(hit "screen"))) ["punch"])
+  expect("the trail follows the ball" select-keys(get(first(drawn(after "trail")) "with") ["glow"]) {"glow" 0.5})
+  near("the trail is where the ball is" get(first(drawn(after "trail")) "x") after.ball.x)
+  truthy("and remembers where it was" \(_ > 3) count(get(first(drawn(after "trail")) "path")))
+  expect("slow-mo turns the trail's glow up" get-in(first(drawn(slow "trail")) ["with" "glow"]) 1.2))

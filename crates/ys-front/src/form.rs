@@ -965,3 +965,42 @@ pub fn print_node_mapped(v: &V) -> Result<(String, Vec<(u32, crate::Span)>), Pri
     p.write_node(v)?;
     Ok((p.out, p.spans.unwrap()))
 }
+
+
+#[cfg(test)]
+mod radix_tests {
+    use super::radix_value;
+
+    /// Every value below 40 000 in every radix from 2 to 36, upper and lower
+    /// case, with leading zeros: radix_value gives its decimal digits; a
+    /// digit the radix lacks is None. (A Kani proof of this ran CBMC out of
+    /// memory even at two digits; see fuzz/README.md, "Proofs".)
+    #[test]
+    fn radix_value_reads_every_radix() {
+        let digit = |d: u64| std::char::from_digit(d as u32, 36).unwrap();
+        for radix in 2..=36u64 {
+            for n in 0..40_000u64 {
+                let mut text = String::new();
+                let mut m = n;
+                loop {
+                    text.insert(0, digit(m % radix));
+                    m /= radix;
+                    if m == 0 {
+                        break;
+                    }
+                }
+                let want = n.to_string();
+                assert_eq!(radix_value(&text, radix as u32), Some((false, want.clone())), "{text} in radix {radix}");
+                assert_eq!(radix_value(&text.to_uppercase(), radix as u32), Some((false, want.clone())));
+                assert_eq!(radix_value(&format!("00{text}"), radix as u32), Some((false, want)));
+            }
+            if radix < 36 {
+                assert_eq!(radix_value(&format!("1{}", digit(radix)), radix as u32), None);
+            }
+        }
+        assert_eq!(radix_value("1-2", 10), None);
+        assert_eq!(radix_value("é", 16), None);
+        // Past u64: arbitrary precision.
+        assert_eq!(radix_value("ffffffffffffffffff", 16), Some((false, "4722366482869645213695".into())));
+    }
+}

@@ -53,6 +53,8 @@ wgpu = "30"
 # The engine's own YS runtime (`--runtime ysc`): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/ysc/README.md).
 ysc-host = { path = "crates/ysc-host" }
+# Cosmetic particles worked out in closed form at draw time (src/draw.rs).
+gay-particles = { path = "crates/gay-particles" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
 stacker = "0.1"
 # The allocator: ysc allocates and frees many small values per tick, and
@@ -70,6 +72,9 @@ url = "2"
 # build/notices.rs reads `cargo metadata` output.
 serde_json = "1"
 
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [features]
 default = ["audio", "gamepad", "clipboard"]
 audio = ["dep:rodio"]
@@ -82,7 +87,7 @@ clipboard = ["dep:arboard"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/ys-front", "crates/ysc", "crates/ysc-host"]
+members = ["crates/fuzz-cases", "crates/gay-particles", "crates/loom-tests", "crates/ys-front", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 exclude = ["fuzz"]
 
@@ -100,3 +105,15 @@ opt-level = 2
 
 [profile.dev.package.ysc-host]
 opt-level = 2
+
+# Release speed with the debug checks on: debug_assert! and integer overflow
+# panic as in a debug build. `scripts/check.sh --full` runs the Rust tests
+# with it (target/checked/), so a broken debug_assert can't hide behind
+# release-only test runs.
+[profile.checked]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }

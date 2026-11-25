@@ -155,12 +155,18 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     pub format: wgpu::TextureFormat,
     /// Index 0 is the built-in shader; the rest come from `defshader`.
-    pipelines: Vec<wgpu::RenderPipeline>,
+    /// Each has one pipeline per blend mode (`draw::Blend::index`).
+    pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
     pipeline_layout: wgpu::PipelineLayout,
     params_layout: wgpu::BindGroupLayout,
     shader_names: HashMap<String, (u32, Vec<String>)>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
+    /// The game's particle systems (and its hosted games', scoped), for
+    /// `{particles ...}` commands.
+    particles: gay_particles::Library,
+    /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
+    pub vfx_quality: f64,
     /// Seconds of game time, passed to shaders as `time`.
     pub time: f32,
     uniform: wgpu::Buffer,
@@ -594,7 +600,7 @@ impl Gpu {
             bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
             ..Default::default()
         });
-        let pipeline = make_pipeline(&device, &layout, format, &format!("{COMMON}{DEFAULT_FS}"));
+        let pipeline = make_pipelines(&device, &layout, format, &format!("{COMMON}{DEFAULT_FS}"));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
@@ -626,6 +632,8 @@ impl Gpu {
             params_layout,
             shader_names: HashMap::new(),
             shader_source: serde_json::Value::Null,
+            particles: gay_particles::Library::new(),
+            vfx_quality: 1.0,
             time: 0.0,
             uniform,
             uniform_bind,
@@ -700,11 +708,17 @@ impl Gpu {
         self.shader_names.clear();
         let (ok, problems) = compile_shaders(shaders);
         for sh in ok {
-            let pipeline = make_pipeline(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
+            let pipeline = make_pipelines(&self.device, &self.pipeline_layout, self.format, &sh.wgsl);
             self.pipelines.push(pipeline);
             self.shader_names.insert(sh.name, ((self.pipelines.len() - 1) as u32, sh.params));
         }
         problems
+    }
+
+    /// Take the game's particle systems (src/prelude/56-particle-file.ys
+    /// `particle-registry`: `{name system-or-{"error" why}}`).
+    pub fn set_particles(&mut self, systems: &serde_json::Value) {
+        self.particles.set(systems);
     }
 
     /// Read hosted game `id`'s assets (sprites, fonts, atlases, meshes) from
@@ -738,7 +752,7 @@ impl Gpu {
             match self.assets.read(&file) {
                 Ok(None) => return None,
                 Ok(Some(bytes)) => {
-                    found = Some(FontArc::try_from_vec(bytes).map_err(|e| format!("{file}: {e}")));
+                    found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
                     break;
                 }
                 Err(_) => {}
@@ -873,7 +887,7 @@ impl Gpu {
         self.draw_batches(&views[0], px, logical, background, &scene, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false };
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
@@ -979,7 +993,7 @@ impl Gpu {
         };
         let file = format!("{name}.png");
         let img = match self.assets.read(&file) {
-            Ok(Some(bytes)) => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok().map(|i| i.to_rgba8()),
+            Ok(Some(bytes)) => crate::load::load::<crate::load_media::Png>(&bytes).ok().map(|p| p.0),
             _ => None,
         };
         let smooth = img.map(|img| {
@@ -1087,7 +1101,7 @@ impl Gpu {
                     pass.set_scissor_rect(sx, sy, sw, sh);
                     clip = Some(b.clip);
                 }
-                pass.set_pipeline(&self.pipelines[b.shader as usize]);
+                pass.set_pipeline(&self.pipelines[b.shader as usize][b.blend.index()]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 pass.draw(starts[i]..starts[i + 1], 0..1);
@@ -1108,7 +1122,7 @@ impl Gpu {
                 ..Default::default()
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
-            pass.set_pipeline(&self.pipelines[0]);
+            pass.set_pipeline(&self.pipelines[0][0]);
             pass.set_bind_group(0, &self.uniform_bind, &[]);
             pass.set_bind_group(2, &pbind, &[0]);
             // Background: a full-canvas quad (keeps the letterbox black).
@@ -1393,21 +1407,53 @@ fn clip_scissor(target: (u32, u32), logical: (u32, u32), [vx, vy, vw, vh]: [f32;
     }
 }
 
-fn make_pipeline(
+/// How each `draw::Blend` mixes a fragment into the target. Colours are
+/// straight (not premultiplied) alpha. `Add` adds the colour scaled by its
+/// alpha, as Canvas 2D's `lighter` does.
+pub fn blend_state(blend: draw::Blend) -> wgpu::BlendState {
+    match blend {
+        draw::Blend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
+        draw::Blend::Add => wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        },
+    }
+}
+
+/// A shader's pipelines, one per blend mode, from one compiled module.
+fn make_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     src: &str,
-) -> wgpu::RenderPipeline {
+) -> [wgpu::RenderPipeline; draw::Blend::ALL.len()] {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("2d"),
         source: wgpu::ShaderSource::Wgsl(src.into()),
     });
+    draw::Blend::ALL.map(|blend| make_pipeline(device, layout, format, &module, blend_state(blend)))
+}
+
+fn make_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    module: &wgpu::ShaderModule,
+    blend: wgpu::BlendState,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("2d"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
-            module: &module,
+            module,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
@@ -1417,12 +1463,12 @@ fn make_pipeline(
             })],
         },
         fragment: Some(wgpu::FragmentState {
-            module: &module,
+            module,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                blend: Some(blend),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -1440,9 +1486,9 @@ impl Textures for Gpu {
             let file = format!("{sheet}.atlas.json");
             let parsed = match self.assets.read(&file) {
                 Ok(None) => return Err(format!("{file} is still loading")),
-                Ok(Some(bytes)) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                Ok(Some(bytes)) => crate::load::load::<crate::load::Json>(&bytes)
                     .map_err(|e| e.to_string())
-                    .and_then(|v| draw::parse_atlas(&v))
+                    .and_then(|v| draw::parse_atlas(&v.0))
                     .map_err(|e| format!("assets/{file}: {e}")),
                 Err(e) => Err(e),
             };
@@ -1496,6 +1542,10 @@ impl Textures for Gpu {
 
     fn shader(&mut self, name: &str) -> Option<(u32, Vec<String>)> {
         self.shader_names.get(name).cloned()
+    }
+
+    fn particles(&mut self, cmd: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+        self.particles.expand(cmd, self.vfx_quality)
     }
 
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
@@ -1576,9 +1626,8 @@ impl Textures for Gpu {
         let file = format!("{name}.png");
         let id = match self.assets.read(&file) {
             Ok(None) => return None,
-            Ok(Some(bytes)) => match image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
-                Ok(img) => {
-                    let img = img.to_rgba8();
+            Ok(Some(bytes)) => match crate::load::load::<crate::load_media::Png>(&bytes) {
+                Ok(crate::load_media::Png(img)) => {
                     let id = self.add_texture(img.width(), img.height(), &img);
                     self.textures[id as usize].name = Some(name.to_string());
                     Some(id)
@@ -1858,6 +1907,50 @@ mod tests {
         let left = serde_json::json!({"post": "left"});
         assert_eq!(px(&mut gpu, serde_json::json!([red, inv, left])), ([0, 255, 255, 255], [0, 0, 255, 255]));
         assert_eq!(px(&mut gpu, serde_json::json!([red, left, inv, inv])), ([255, 0, 0, 255], [0, 0, 255, 255]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn additive_blend_with_built_in_and_defshader() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-blend-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = "!ys-0\ndefshader blue(uv color):\n  =>: vec4(0 0 1 1)\n\
+                   defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        let px = |gpu: &mut Gpu, view: serde_json::Value| {
+            let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            img.get_pixel(2, 2).0
+        };
+        let red = serde_json::json!({"rect": [0, 0, 8, 4], "color": [1, 0, 0, 1]});
+        // Alpha (the default) covers; add adds.
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}])), [0, 255, 0, 255]);
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1], "blend": "add"}])), [255, 255, 0, 255]);
+        // Added colour is scaled by its alpha (in linear light, like the
+        // rest of the GPU blending: half of full green is 188 in sRGB).
+        let half = px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "color": [0, 1, 0, 0.5], "blend": "add"}]));
+        assert_eq!((half[0], half[2]), (255, 0));
+        assert!((186..=189).contains(&half[1]), "{half:?}");
+        // Adding stacks up: two adds of a dim grey are brighter than one.
+        let grey = serde_json::json!({"rect": [0, 0, 8, 4], "color": [0.5, 0.5, 0.5, 1], "blend": "add"});
+        let one = px(&mut gpu, serde_json::json!([grey]));
+        let two = px(&mut gpu, serde_json::json!([grey, grey]));
+        assert!(two[0] > one[0], "{one:?} {two:?}");
+        // A defshader shader draws additively too.
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue"}])), [0, 0, 255, 255]);
+        assert_eq!(px(&mut gpu, serde_json::json!([red, {"rect": [0, 0, 8, 4], "shader": "blue", "blend": "add"}])), [255, 0, 255, 255]);
+        // In a clipped group, outside the clip nothing is added.
+        let clipped = serde_json::json!({"group": [{"rect": [0, 0, 8, 4], "color": [0, 1, 0, 1]}], "clip": [4, 0, 4, 4], "blend": "add"});
+        let img = gpu.render_to_image((8, 4), [0.0, 0.0, 0.0, 1.0], &[red, clipped], None).unwrap();
+        assert_eq!((img.get_pixel(1, 1).0, img.get_pixel(6, 1).0), ([255, 0, 0, 255], [255, 255, 0, 255]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

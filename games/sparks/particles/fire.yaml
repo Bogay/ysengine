@@ -1,0 +1,25 @@
+# A fire drawn from this file alone: every particle is worked out from the
+# fire's age and seed when it is drawn (closed form), nothing is kept in the
+# state. main.ys draws it with {particles: fire, t, seed, x, y}.
+format: 1
+capacity: 300
+space: world
+spawn:
+- rate: 40
+init:
+- position: {box: [30, 6]}
+- velocity: {angle: -1.5708, spread: 0.7, speed: [30, 70]}
+- life: [0.6, 1]
+- size: 16
+- color: '#fff3b0'
+- spin: [-2, 2]
+update:
+- gravity: [0, -60]
+- drag: 1
+- noise: {strength: 6, freq: 2}
+- size-over-life: {stops: [1, 0.25], ease: out-quad}
+- color-over-life: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
+output:
+# A big faint glow under each flame, then the flame itself.
+- sprite: {image: glow, blend: add, size: 4, alpha: 0.25}
+- shape: {kind: circle, blend: add}

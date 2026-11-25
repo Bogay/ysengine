@@ -14,6 +14,8 @@ fn js(e: crate::Error) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+// JSON from the engine's own page (web/engine.js), not outside input.
+#[allow(clippy::disallowed_methods)]
 fn parse(s: &str) -> Result<serde_json::Value, JsValue> {
     serde_json::from_str(s).map_err(|e| JsValue::from_str(&e.to_string()))
 }

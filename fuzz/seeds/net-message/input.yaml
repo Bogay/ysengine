@@ -1,0 +1,3 @@
+type: input
+tick: 120
+input: {keys: {up: true}, mouse: {x: 1.5, y: 2.0, dx: -3}, text: "a: b"}

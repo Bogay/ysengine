@@ -17,7 +17,7 @@ path = "src/lib.rs"
 [dependencies]
 thiserror = "2"
 # The relay's rules and wire format come from ../../src/relay.rs, and
-# login token checks from ../../src/auth.rs.
+# login token checks from ../../src/auth.rs; both parse with ../../src/load.rs.
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"

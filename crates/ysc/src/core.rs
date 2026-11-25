@@ -2757,6 +2757,9 @@ pub fn install() {
     native!("eval", |a| eval_forms(std::slice::from_ref(&a[0])));
     // ys::json: the engine hands inputs and states over as JSON text.
     native!("ys.v0.json/load", |a| {
+        // Games load any text with it (an http answer's text, a file). The
+        // http fuzz case in crates/fuzz-cases runs every answer through it.
+        #[allow(clippy::disallowed_methods)]
         match serde_json::from_str::<serde_json::Value>(&to_str(&a[0])) {
             Ok(j) => Ok(crate::value::from_json(&j)),
             Err(e) => err(format!("json/load: {e}")),

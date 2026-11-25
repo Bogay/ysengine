@@ -63,12 +63,13 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | Command | What it does |
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
-| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile]` | Play. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
+| `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
+| `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay-engine replay <dir> <FILE>` | Play back a recording in a window. |
 | `gay-engine bundle <dir> --out DIR\|F.zip [--web]` | Package the game to share: a runnable desktop folder, or a static web export. See [Sharing a game](#sharing-a-game). |
 | `gay-engine shot <dir> --out F.png [--input FILE] [--ticks N] [--at 10,50] [--state S.json] [--saves DIR] [--profile]` | Headless: run the game on recorded input and save PNG frames and the final state. `--saves` starts from the save slots in DIR (read only). Exits non-zero when the game fails (the picture, with the error, is still saved). `--profile` prints [the time per function](docs/performance.md#which-functions-take-the-time---profile). |
@@ -221,8 +222,9 @@ building, no window, no GPU, no sound, and the browser.
   image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
   drawn from one small sheet whose regions carry a `slice`.
 - **`games/juice`**: screen shake, flash, hitstop, slow-mo and a following camera from the
-  [juice](docs/prelude/juice.md) prelude module, drawn with `group`; its HUD pops and slides with
-  [tweens](docs/prelude/tween.md).
+  [juice](docs/prelude/juice.md) prelude module, fired as [effect files](docs/vfx.md) (`vfx/*.yaml`):
+  sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
+  and a trail that follows the ball. Its HUD pops and slides with [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
@@ -240,7 +242,7 @@ building, no window, no GPU, no sound, and the browser.
   slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
   [docs/animation.md](docs/animation.md) shows how clip files, scenes, the editor's Timeline panel and its
   commands fit together.
-- **`games/sparks`**: particle emitters from the [particle](docs/prelude/particle.md) prelude module: a fountain, a fire and fireworks.
+- **`games/sparks`**: particles two ways: a fountain from the [particle](docs/prelude/particle.md) module, kept in the state, and a fire, embers and fireworks from [particle files](docs/prelude/particle-file.md) drawn with `{particles ...}`.
 - **`games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
   two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
@@ -370,13 +372,14 @@ numbers, booleans, nil). The [save](docs/prelude/save.md) helpers read both.
 
 A game can keep its levels as data instead of code: `scenes/<name>.yaml` for
 each scene, `prefabs/<name>.yaml` for shared entity defaults,
-`animations/<name>.yaml` for animation clips and `tilesets/<name>.yaml` for
-tilesets with terrains (autotiling) (`.yml` works too). They are plain
+`animations/<name>.yaml` for animation clips, `tilesets/<name>.yaml` for
+tilesets with terrains (autotiling), `particles/<name>.yaml` for particle
+systems and `vfx/<name>.yaml` for effects (`.yml` works too). They are plain
 YAML, not YAMLScript, so a scene editor can write them. `init` gets them as
-`env.scenes`, `env.prefabs`, `env.animations` and `env.tilesets`, as written (prefabs are not
+`env.scenes`, `env.prefabs`, `env.animations`, `env.tilesets`, `env.particles` and `env.vfx`, as written (prefabs are not
 merged in); map keys are always strings. The engine never looks inside them;
-the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md) and
-[terrain](docs/prelude/terrain.md) prelude modules read them, and
+the [scene](docs/prelude/scene.md), [sprite](docs/prelude/sprite.md),
+[terrain](docs/prelude/terrain.md), [particle file](docs/prelude/particle-file.md) and [vfx](docs/prelude/vfx.md) prelude modules read them, and
 `gay-engine edit <dir>` opens them in the [scene editor](docs/editor.md). The
 format is an `entities` list (each with an `id`, an optional
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`), plus
@@ -391,11 +394,11 @@ without one is format 1. A file in a newer format than the engine reads stops th
 with an error that names it, and the editor won't open it, so an old engine never
 half-loads or downgrades a newer file. See [docs/stability.md](docs/stability.md#file-formats).
 
-While `run` is going, saving a scene, prefab, clip or tileset file applies it to the
+While `run` is going, saving a scene, prefab, clip, tileset, particle or effect file applies it to the
 running game without a restart. The next update's input carries what changed:
 
 ```json
-"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}}
+"scene-edit": {"scenes": {"level1": {...}}, "prefabs": {"crate": null}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}
 ```
 
 Only the changed files are there; `null` means the file was deleted. A change to
@@ -552,16 +555,25 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 |---|---|
 | `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
-| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` (rects, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
+| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](docs/performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width) |
 | `polyline: [[x y] ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see below), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see below) |
-| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha; Canvas 2D rounds the tint to 16 levels a channel), `region`, `flip-x`, `flip-y`, `pivot` (see below); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see below); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](#nine-slice-and-repeating-sprites) |
+| `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
+| `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
+
+Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
+alpha) instead of covering it, for glows, fire, sparks and light. `blend: alpha` is the
+default. On a `group` it is the blend of every command inside that doesn't name its own.
+Shapes, text, sprites, tilemaps and `defshader` shaders all take it. Canvas 2D draws it as
+`lighter`; the GPU renderers add in linear light, so a stack of dim adds is a little brighter
+there.
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
 uses it to say what is under a point (see [pick](docs/prelude/pick.md)). On a
@@ -935,6 +947,8 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`)
 - [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
+- [particle file](docs/prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`), drawn with `{particles: name, t, seed, x, y}`
+- [vfx](docs/prelude/vfx.md): effect files, `vfx/<name>.yaml`: particles, sprites, sounds, shake, flash, hitstop, slow-mo, rumble and post shaders as one timeline (`vfx-init`, `vfx-play`, `vfx-step`, `vfx-view`, `vfx-move`, `vfx-param`, `vfx-stop`, `particle-play`, `vfx-check`); the whole workflow is in [docs/vfx.md](docs/vfx.md)
 - [juice](docs/prelude/juice.md): screen shake, flash, hitstop, slow-mo, and a camera (`camera-view`, `camera-follow`)
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)

@@ -5,6 +5,7 @@
 #
 #   scripts/perf.sh                     # check (about 2 minutes)
 #   scripts/perf.sh --only pong,sparks  # only cases whose name contains these
+#   scripts/perf.sh --only particles    # the particle evaluator probe (no YS)
 #   scripts/perf.sh --update            # re-measure and rewrite the baseline
 #   scripts/perf.sh --gpu               # also GPU ms per frame per game (shown, not compared)
 #

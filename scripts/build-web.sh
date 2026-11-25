@@ -3,12 +3,14 @@
 #   web/render/pkg/    render:  the wgpu renderer (src/gpu.rs + src/draw.rs); without it
 #                               the page falls back to Canvas 2D, no shaders
 #   web/physics/pkg/   physics: Rapier (src/physics); without it physics games stop
+#   web/particles/pkg/ particles: the particle evaluator (crates/gay-particles) for
+#                               Canvas 2D; without it Canvas 2D skips particle files
 #   web/ysc/pkg/       ysc:     the engine's own YS runtime (crates/ys-front + crates/ysc)
 #   web/ys.wasm.gz     libys's YAMLScript runtime, only with --libys (scripts/get-libys.sh --wasm)
 # After it, `gay-engine bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
-#   scripts/build-web.sh               # build all three, install tools if needed
+#   scripts/build-web.sh               # build all four, install tools if needed
 #   scripts/build-web.sh render ysc    # build only these packages
 #   scripts/build-web.sh --no-install  # don't install the wasm32 target or wasm-bindgen-cli
 #   scripts/build-web.sh --libys       # also fetch ys.wasm, for ?runtime=libys
@@ -27,12 +29,12 @@ for a in "$@"; do
   case "$a" in
     --no-install) install=0 ;;
     --libys) libys=1 ;;
-    render|physics|ysc) pkgs+=("$a") ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $a (packages: render physics ysc)" >&2; exit 2 ;;
+    render|physics|particles|ysc) pkgs+=("$a") ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $a (packages: render physics particles ysc)" >&2; exit 2 ;;
   esac
 done
-[ ${#pkgs[@]} -gt 0 ] || pkgs=(render physics ysc)
+[ ${#pkgs[@]} -gt 0 ] || pkgs=(render physics particles ysc)
 
 # --- ys.wasm (libys in the browser, only with --libys) ----------------------
 if [ $libys = 1 ]; then
@@ -46,7 +48,7 @@ fi
 # --- tools ------------------------------------------------------------------
 bindgen_version() { grep -A1 '^name = "wasm-bindgen"$' "web/$1/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p'; }
 want=$(bindgen_version render)
-for p in physics ysc; do
+for p in physics particles ysc; do
   if [ "$(bindgen_version $p)" != "$want" ]; then
     echo "web/render uses wasm-bindgen $want but web/$p uses $(bindgen_version $p); they need the same CLI" >&2
     exit 1
@@ -84,6 +86,7 @@ for p in "${pkgs[@]}"; do
   case "$p" in
     render) build render gay_render_web ;;
     physics) build physics gay_physics_web ;;
+    particles) build particles gay_particles_web ;;
     # A 16 MB shadow stack (Rust's default is 1 MB): a call nesting as deep as
     # ysc's eval::STACK_BUDGET allows needs a few MB of it. Without it, deep
     # recursion overflows into memory below the stack and crashes the tab.

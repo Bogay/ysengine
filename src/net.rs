@@ -808,7 +808,7 @@ impl Secrets {
 
     fn read(&self) -> serde_json::Map<String, Value> {
         let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
+        crate::load::load::<crate::load::Json>(text.as_bytes()).ok().and_then(|v| v.0.as_object().cloned()).unwrap_or_default()
     }
 
     fn write(&self, seats: serde_json::Map<String, Value>) {
@@ -1221,48 +1221,7 @@ impl Default for Limits {
     }
 }
 
-/// The open connections, in all and by IP address. A `Slot` holds one
-/// place and gives it back when it is dropped.
-#[derive(Default)]
-struct Open {
-    all: usize,
-    by_ip: HashMap<std::net::IpAddr, usize>,
-}
-
-struct Slot {
-    open: Arc<Mutex<Open>>,
-    ip: std::net::IpAddr,
-}
-
-impl Slot {
-    /// Take a place for a connection from `ip`, or say why there is none.
-    fn take(open: &Arc<Mutex<Open>>, ip: std::net::IpAddr, limits: &Limits) -> Result<Slot, &'static str> {
-        let mut o = open.lock().unwrap();
-        if limits.connections > 0 && o.all >= limits.connections {
-            return Err("503 Service Unavailable\r\nConnection: close\r\n\r\nthe relay has too many connections; try again later");
-        }
-        let mine = o.by_ip.get(&ip).copied().unwrap_or(0);
-        if limits.per_ip > 0 && mine >= limits.per_ip {
-            return Err("429 Too Many Requests\r\nConnection: close\r\n\r\nthe relay has too many connections from your address");
-        }
-        o.all += 1;
-        *o.by_ip.entry(ip).or_default() += 1;
-        Ok(Slot { open: open.clone(), ip })
-    }
-}
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        let mut o = self.open.lock().unwrap();
-        o.all -= 1;
-        if let Some(n) = o.by_ip.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
-                o.by_ip.remove(&self.ip);
-            }
-        }
-    }
-}
+use crate::slots::{Open, Slot};
 
 /// How long a new connection has for its WebSocket handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -1530,7 +1489,7 @@ pub fn serve_limited(
         let Ok(peer) = stream.peer_addr() else { continue };
         // Over a limit: answer with a plain HTTP error on this thread (it
         // fits the socket's buffer) and hang up, before any thread starts.
-        let slot = match Slot::take(&relay.open, peer.ip(), &relay.limits) {
+        let slot = match Slot::take(&relay.open, peer.ip(), relay.limits.connections, relay.limits.per_ip) {
             Ok(s) => s,
             Err(why) => {
                 use std::io::Write;

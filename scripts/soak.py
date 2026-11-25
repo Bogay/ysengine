@@ -31,6 +31,11 @@ tenth of the samples. A process fails if its RSS grew by more than
 design: their largest size so far is subtracted first (they are capped,
 see relay::Log).
 
+--fuzz N also fuzzes every kind of outside input (scripts/fuzz.sh --all,
+N targets at a time) for the length of the run, a longer pass than the
+30 s one in `scripts/check.sh --full`. A crash fails the soak and is kept
+in fuzz/regressions/ (see fuzz/README.md). It needs nightly and cargo-fuzz.
+
 --runtime libys runs every game on libys instead of ysc, the engine's own
 runtime (GAY_ENGINE_RUNTIME; hosted games inherit it).
 
@@ -492,6 +497,7 @@ def main():
     ap.add_argument("--port", type=int, default=0, help="relay port (default: a free one)")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "soak"))
+    ap.add_argument("--fuzz", type=int, default=0, metavar="N", help="also fuzz every input kind, N targets at a time (0: none)")
     ap.add_argument("--no-build", action="store_true")
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else random.randrange(1 << 30)
@@ -521,6 +527,7 @@ def main():
 
     rejoin_timeout = 3
     procs, threads, xvfb = [], [], None
+    fuzz = None
     print(f"[soak] {args.minutes:g} minutes, seed {seed}, relay on port {port}, logs in {args.out}", flush=True)
     try:
         relay = Proc("relay", [BIN, "serve", "--host", "127.0.0.1", "--port", str(port), "--stats", str(args.every),
@@ -568,6 +575,13 @@ def main():
         threads.append(threading.Thread(target=lobby, args=(port, 5), daemon=True))
         for t in threads:
             t.start()
+
+        if args.fuzz > 0:
+            n = len(subprocess.run(["scripts/fuzz.sh", "--list"], cwd=ROOT, capture_output=True, text=True).stdout.split())
+            secs = max(30, int(args.minutes * 60 * args.fuzz / max(n, 1)))
+            print(f"[soak] fuzzing {n} targets for {secs} s each, {args.fuzz} at a time (out/fuzz/)", flush=True)
+            fuzz = subprocess.Popen(["scripts/fuzz.sh", "--all", str(secs), "--jobs", str(args.fuzz)], cwd=ROOT,
+                                    stdout=open(os.path.join(args.out, "fuzz.log"), "w"), stderr=subprocess.STDOUT)
 
         names = [p.name for p in procs]
         rows = []
@@ -635,6 +649,11 @@ def main():
     for name, t in died.items():
         report.append(f"{name:14} FAIL  exited after {t:.0f} s")
         failed = True
+    if fuzz is not None:
+        print("[soak] waiting for the fuzz run to finish", flush=True)
+        code = fuzz.wait()
+        report.append(f"{'fuzz':14} {'FAIL' if code else 'ok'}  see {os.path.join(args.out, 'fuzz.log')}")
+        failed = failed or code != 0
     report += ["", "FAIL" if failed else "ok", f"samples: {csv_path}"]
     text = "\n".join(report)
     print("\n" + text)

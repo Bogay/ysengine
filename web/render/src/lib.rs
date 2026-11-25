@@ -6,6 +6,8 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
+#[path = "../../../src/atlas.rs"]
+mod atlas;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/fonts.rs"]
@@ -23,6 +25,11 @@ mod packed;
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
+// Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
+#[path = "../../../src/load.rs"]
+mod load;
+#[path = "../../../src/load_media.rs"]
+mod load_media;
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -183,6 +190,19 @@ impl Renderer {
     pub fn set_shaders(&mut self, json: &str) -> Vec<String> {
         let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
         self.gpu.set_shaders(&v)
+    }
+
+    /// Take the game's particle systems (JSON of `particle-registry`).
+    #[wasm_bindgen(js_name = setParticles)]
+    pub fn set_particles(&mut self, json: &str) {
+        let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+        self.gpu.set_particles(&v);
+    }
+
+    /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
+    #[wasm_bindgen(js_name = setVfxQuality)]
+    pub fn set_vfx_quality(&mut self, q: f64) {
+        self.gpu.vfx_quality = q.clamp(0.0, 1.0);
     }
 
     /// Files the renderer needs from `assets/` and has not been given yet.

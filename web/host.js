@@ -14,7 +14,7 @@ const MAX_STEPS = 5;
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
 const IDENTITY = [1, 0, 0, 1, 0, 0];
-const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets'];
+const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
 // --- the viewport's geometry: the same as src/draw.rs ---
 
@@ -313,7 +313,7 @@ class HostedGame {
   }
 
   setOverrides(effect, old) {
-    const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {} };
+    const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {} };
     for (const k of [...SCENE_KINDS, 'input']) {
       const v = effect[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = v;
@@ -618,6 +618,15 @@ export class Hosts {
     const out = { ...(own ?? {}) };
     for (const [id, h] of this.games) {
       for (const [k, v] of Object.entries(h.game?.shaders ?? {})) out[`${scopePrefix(id)}${k}`] = v;
+    }
+    return out;
+  }
+
+  /** The host's particle systems with every hosted game's, scoped. */
+  particles(own) {
+    const out = { ...(own ?? {}) };
+    for (const [id, h] of this.games) {
+      for (const [k, v] of Object.entries(h.game?.particles ?? {})) out[`${scopePrefix(id)}${k}`] = v;
     }
     return out;
   }

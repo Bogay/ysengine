@@ -261,6 +261,21 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
     }
 
+    // The particle evaluator for Canvas 2D (scripts/build-web.sh particles),
+    // when it is built; the wgpu renderer has its own.
+    match find_particles_pkg() {
+        Some(pkg) => {
+            for f in ["gay_particles_web.js", "gay_particles_web_bg.wasm"] {
+                let p = pkg.join(f);
+                sink.file(&format!("particles/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
+            }
+        }
+        None if !scenes.get("particles").is_empty() => {
+            eprintln!("note: web/particles/pkg is not built (scripts/build-web.sh), so Canvas 2D in the export draws no particle files")
+        }
+        None => {}
+    }
+
     // The engine's own YS runtime, the page's default. A libys export
     // ships it too when it is built (`?runtime=ysc` picks it).
     if let Some(pkg) = &ysc_pkg {
@@ -319,7 +334,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // the way web/serve.py serves it.
     let data = crate::save::read_data(&o.game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
-    // scenes/, prefabs/, animations/, tilesets/ and input.yaml go the same way, already parsed, as one scenes.json.
+    // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
     if !scenes.is_empty() {
         sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
     }
@@ -456,6 +471,11 @@ fn find_render_pkg() -> Option<PathBuf> {
 /// web/ysc/pkg (the built ysc runtime) in one of the [`search_dirs`].
 fn find_ysc_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/ysc/pkg")).find(|p| p.join("gay_ysc_web_bg.wasm").is_file())
+}
+
+/// web/particles/pkg (the particle evaluator for Canvas 2D) in one of the [`search_dirs`].
+fn find_particles_pkg() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/particles/pkg")).find(|p| p.join("gay_particles_web_bg.wasm").is_file())
 }
 
 /// web/physics/pkg (the built physics) in one of the [`search_dirs`].
