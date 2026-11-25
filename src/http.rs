@@ -266,13 +266,6 @@ pub fn send(req: &Request) -> Value {
     }
 }
 
-/// The browser (web/engine) compiles this file for the checks above; its
-/// requests go out through fetch (web/http.js), never through [`Http`].
-#[cfg(target_arch = "wasm32")]
-pub fn send(_: &Request) -> Value {
-    failed("no network here")
-}
-
 /// The requests of one game: checked, out, and answered.
 pub struct Http {
     /// Send requests (an interactive run). Otherwise checked requests are
