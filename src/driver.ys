@@ -76,6 +76,36 @@ defn engine-recall(id):
     throw: ex-info("that state is no longer kept" {})
   engine-step: get(kept id)
 
+# Rollback (online play): states by network tick, kept apart from the
+# time-travel ones above, and a tick that skips view. A re-simulated tick is
+# never shown, so it never pays for view; the engine renders once a frame.
+defonce engine-frames: atom({})
+
+# One update without view: returns {"fx" effects}; the state stays here.
+defn engine-advance(input):
+  parts =: engine-split(update(deref(engine-current) input))
+  reset!: engine-current parts.0
+  out =::
+    fx:: parts.1
+  =>: out
+
+# Keep the current state as frame id (nil back: nothing crosses).
+defn engine-snap(id):
+  swap! engine-frames: \(assoc(_1 id deref(engine-current)))
+  =>: nil
+
+# Make frame id current again, without rendering it.
+defn engine-load(id):
+  frames =: deref(engine-frames)
+  when-not contains?(frames id):
+    throw: ex-info("that frame is no longer kept" {})
+  reset!: engine-current get(frames id)
+  =>: nil
+
+defn engine-drop-frames(ids):
+  swap! engine-frames: \(apply(dissoc _1 ids))
+  =>: nil
+
 # The desync check of online games: every second each machine hashes its
 # state and the players compare.
 # engine-hash(tick old) keeps the state as `tick`, forgets the one kept as

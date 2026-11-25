@@ -98,12 +98,68 @@
       "x_floor": 52.639
     },
     "particles/circles-2000": {
-      "ms": 1.86,
-      "x_floor": 62.24
+      "ms": 1.352,
+      "x_floor": 58.41
+    },
+    "particles/circles-2000/batch": {
+      "ms": 0.789,
+      "x_floor": 34.092
+    },
+    "particles/circles-2000/commands": {
+      "ms": 0.136,
+      "x_floor": 5.874
+    },
+    "particles/circles-2000/maths": {
+      "ms": 0.38,
+      "x_floor": 16.423
+    },
+    "particles/circles-50k": {
+      "ms": 43.974,
+      "x_floor": 1899.854
+    },
+    "particles/circles-50k/batch": {
+      "ms": 28.497,
+      "x_floor": 1231.165
+    },
+    "particles/circles-50k/commands": {
+      "ms": 4.185,
+      "x_floor": 180.801
+    },
+    "particles/circles-50k/maths": {
+      "ms": 10.101,
+      "x_floor": 436.402
+    },
+    "particles/sprites-100k": {
+      "ms": 50.7,
+      "x_floor": 2190.463
+    },
+    "particles/sprites-100k/batch": {
+      "ms": 14.209,
+      "x_floor": 613.867
+    },
+    "particles/sprites-100k/commands": {
+      "ms": 12.502,
+      "x_floor": 540.123
+    },
+    "particles/sprites-100k/maths": {
+      "ms": 20.125,
+      "x_floor": 869.479
     },
     "particles/sprites-5000": {
-      "ms": 2.82,
-      "x_floor": 94.22
+      "ms": 1.973,
+      "x_floor": 85.239
+    },
+    "particles/sprites-5000/batch": {
+      "ms": 0.447,
+      "x_floor": 19.318
+    },
+    "particles/sprites-5000/commands": {
+      "ms": 0.484,
+      "x_floor": 20.91
+    },
+    "particles/sprites-5000/maths": {
+      "ms": 0.945,
+      "x_floor": 40.84
     },
     "picking/load": {
       "ms": 180.412,
@@ -195,10 +251,10 @@
     }
   },
   "machine": {
-    "floor_ms": 0.018,
+    "floor_ms": 0.023,
     "libys": "libys.so.0.3.7",
     "os": "linux x86_64",
-    "runs": 5,
+    "runs": 3,
     "runtime": "ysc 0.1.0",
     "ticks": 120,
     "warmup": 20
