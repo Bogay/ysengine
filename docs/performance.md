@@ -83,6 +83,35 @@ are bound by memory more than the floor is, so they read 15-25% apart between
 cloud boxes of the same size. The `circles-2000` and `sprites-5000` totals
 still fail the check as before.
 
+### Particles on the GPU
+
+On a real GPU the renderer works particle files out in a vertex shader
+(src/particles_gpu.rs, crates/gay-particles `particles.wgsl`): each output
+block of a `{particles ...}` command becomes a program of a few hundred words
+in a uniform buffer and one quad instance per would-be particle, on the
+desktop, WebGPU and WebGL2 alike. The CPU's share is the `<case>/gpu` stage:
+about 10 µs a frame whatever the count (0.01 ms for 100k), against 51 ms for
+100k sprites on the CPU path, and nothing per particle to upload. The GPU then
+does the maths, so its cost shows in GPU time, not in these numbers.
+
+A software adapter (lavapipe, SwiftShader: no GPU, as in the cloud
+containers) runs that shader on the CPU too, where it is slower than the CPU
+evaluator for sprites (100k: about 280 ms against 160 ms a frame on lavapipe,
+4 cores), so the renderer keeps the CPU evaluator there. `GAY_PARTICLES=cpu`
+or `gpu` (desktop) and `?particles=cpu|gpu` (browser) choose instead.
+
+Some systems are always worked out on the CPU, because the shader can't do
+them the same way (`gay_particles::gpu::plan`): a `capacity` that would cut
+particles, more than 64 runs of particles (bursts every few milliseconds),
+more than 16 attribute numbers, more than 4 `radial` blocks, an emitter path
+over 64 points, a program over 8 KiB, several spawn blocks under
+`blend: alpha` (the GPU draws them block by block, not in spawn order), and a
+command with an `id` while picks are recorded. The shader works in f32, so
+positions can differ from the CPU's by a small fraction of a pixel (the
+cross-check test, `particles_gpu::tests`, keeps it under 0.05 px; it measures
+about 5e-5); circles are smooth discs instead of polygons. The state,
+replays and the desync check never see particles, so they are unaffected.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 
