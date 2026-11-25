@@ -4,7 +4,9 @@
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged;
-//! - [`particles`]: the particle evaluator for the Canvas 2D renderer.
+//! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
+//! - [`http`]: the checks and answers of `http` effects (web/http.js sends
+//!   them with fetch).
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -34,7 +36,12 @@ mod yaml_out;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+// The http effect's checks; `Http` and `send` are the desktop's.
+#[path = "../../../src/http.rs"]
+#[allow(dead_code)]
+mod engine_http;
 
+mod http;
 mod particles;
 mod render;
 mod runtime;

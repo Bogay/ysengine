@@ -55,6 +55,29 @@ pub fn request_id(e: &Value) -> String {
     }
 }
 
+/// config `http`: a list of hosts, or one host. Each entry that isn't a host
+/// name (or `host:port`, `*.domain`) is dropped, and `warn` hears why.
+pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String> {
+    match v {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|h| match h.as_str() {
+                Some(s) if !s.trim().is_empty() && !s.contains('/') => Some(s.trim().to_string()),
+                _ => {
+                    warn(format!("config: http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}"));
+                    None
+                }
+            })
+            .collect(),
+        Some(other) => {
+            warn(format!("config: http wants a list of hosts, not {other}"));
+            Vec::new()
+        }
+    }
+}
+
 /// A checked request, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -184,6 +207,7 @@ pub fn answer(status: u16, text: &str) -> Value {
 }
 
 /// Send one request and wait for its answer (on a request's own thread).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Value {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -215,6 +239,13 @@ pub fn send(req: &Request) -> Value {
         }
         Err(err) => failed(err),
     }
+}
+
+/// The browser (web/engine) compiles this file for the checks above; its
+/// requests go out through fetch (web/http.js), never through [`Http`].
+#[cfg(target_arch = "wasm32")]
+pub fn send(_: &Request) -> Value {
+    failed("no network here")
 }
 
 /// The requests of one game: checked, out, and answered.
@@ -399,6 +430,18 @@ mod tests {
         assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
         let big = "x".repeat(MAX_REQUEST);
         assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
+    }
+
+    #[test]
+    fn config_lists_hosts() {
+        let mut warned = Vec::new();
+        let mut warn = |w: String| warned.push(w);
+        assert_eq!(host_list(Some(&json!(["a.dev", " b.dev:80 ", "https://c.dev/", 3])), &mut warn), allow(&["a.dev", "b.dev:80"]));
+        assert_eq!(host_list(Some(&json!("a.dev")), &mut warn), allow(&["a.dev"]));
+        assert!(host_list(None, &mut warn).is_empty());
+        assert!(host_list(Some(&json!({"a": 1})), &mut warn).is_empty());
+        assert_eq!(warned.len(), 3, "{warned:?}");
+        assert!(warned[2].contains("wants a list of hosts"), "{warned:?}");
     }
 
     #[test]

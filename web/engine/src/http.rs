@@ -1,0 +1,68 @@
+//! The checks and answers of `http` effects (src/http.rs, compiled
+//! unchanged) for web/http.js, which only sends the checked requests with
+//! fetch. The desktop and the browser so check the allow-list, the URL, the
+//! headers, the body and the timeout with the very same code, the code the
+//! sandbox property tests (src/sandbox_tests.rs) cover.
+//!
+//! Everything goes in and out as JSON text.
+
+use crate::engine_http as http;
+use serde_json::{Value, json};
+use wasm_bindgen::prelude::*;
+
+fn parse(what: &str, text: &str) -> Result<Value, JsError> {
+    serde_json::from_str(text).map_err(|e| JsError::new(&format!("{what}: {e}")))
+}
+
+/// The limits the page keeps to while a request is out:
+/// `{"max-in-flight" n "max-response" bytes}`.
+#[wasm_bindgen(js_name = httpLimits)]
+pub fn http_limits() -> String {
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE}).to_string()
+}
+
+/// config `http` (JSON text; `null` when it has none): `{"hosts" [..]
+/// "warnings" [..]}`, the allow-list and what was wrong with it.
+#[wasm_bindgen(js_name = httpHosts)]
+pub fn http_hosts(config: &str) -> Result<String, JsError> {
+    let v = parse("config http", config)?;
+    let mut warnings = Vec::new();
+    let hosts = http::host_list(Some(&v), &mut |w| warnings.push(w));
+    Ok(json!({"hosts": hosts, "warnings": warnings}).to_string())
+}
+
+/// Check an http effect (JSON text) against the allow-list (JSON text of a
+/// list of hosts, from [`http_hosts`]): `{"request" {id post url body
+/// headers timeout}}` to send, with `headers` as `[name value]` pairs and
+/// `timeout` in seconds, or `{"id" .. "answer" {..}}`, the answer it gets
+/// at once.
+#[wasm_bindgen(js_name = httpCheck)]
+pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
+    let e = parse("http effect", effect)?;
+    let allow: Vec<String> = serde_json::from_value(parse("http allow-list", allow)?)
+        .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
+    Ok(match http::check(&e, &allow) {
+        Ok(r) => json!({"request": {
+            "id": r.id,
+            "post": r.post,
+            "url": r.url,
+            "body": r.body,
+            "headers": r.headers,
+            "timeout": r.timeout.as_secs_f64(),
+        }}),
+        Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
+    }
+    .to_string())
+}
+
+/// The answer (JSON text) for a response's status and text.
+#[wasm_bindgen(js_name = httpAnswer)]
+pub fn http_answer(status: u16, text: &str) -> String {
+    http::answer(status, text).to_string()
+}
+
+/// The answer (JSON text) for a request that never got a response.
+#[wasm_bindgen(js_name = httpFailed)]
+pub fn http_failed(msg: &str) -> String {
+    http::failed(msg).to_string()
+}

@@ -105,7 +105,7 @@ impl Config {
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake")).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
-            http: http_list(v.get("http")),
+            http: crate::http::host_list(v.get("http"), &mut |w| eprintln!("{w}")),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
@@ -148,29 +148,6 @@ fn apply_memory_limit(v: &Value) {
         },
     };
     set_memory_limit(mb);
-}
-
-/// config `http`: a list of hosts (`api.example.com`, `localhost:8787`,
-/// `*.example.com`), or one host.
-fn http_list(v: Option<&Value>) -> Vec<String> {
-    match v {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::String(s)) => vec![s.clone()],
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|h| match h.as_str() {
-                Some(s) if !s.trim().is_empty() && !s.contains('/') => Some(s.trim().to_string()),
-                _ => {
-                    eprintln!("config: http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}");
-                    None
-                }
-            })
-            .collect(),
-        Some(other) => {
-            eprintln!("config: http wants a list of hosts, not {other}");
-            Vec::new()
-        }
-    }
 }
 
 /// The names in config `wake`, saying once which ones are unknown.
