@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 build = "build.rs"
 
-# Its own workspace, built only for wasm32 (scripts/check-core-wasm.sh): the
+# Its own workspace, built only for wasm32 (the core-wasm step of scripts/check.sh): the
 # engine's modules compile here with the browser's cfg, which the desktop
 # workspace never sees.
 [workspace]

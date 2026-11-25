@@ -1779,7 +1779,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
         let report = self.physics.tick(dt);
-        let started = Instant::now();
+        let started = self.platform.now();
         let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
             Some(y) => {
                 let mut yin = match input {
@@ -1823,7 +1823,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     })
             }
         };
-        self.ys_time = started.elapsed();
+        self.ys_time = self.platform.now().saturating_sub(started);
         match res {
             Ok(fx) => {
                 self.tick += 1;
@@ -1867,7 +1867,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let r = y.call_values("engine-redraw", &[]);
                 self.take_step_ysc(r, "view")
             }
-            None => self.run_call("engine-redraw", &[], "view"),
+            None => {
+                let r = self.run(&Call::Fn("engine-redraw", Vec::new()));
+                self.take_step(r, "view")
+            }
         };
         if let Err(e) = r {
             self.error = Some(e.0);

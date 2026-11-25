@@ -15,9 +15,9 @@
 //! - A request that never got a response (refused, timed out, a host not in
 //!   the list) answers `{"ok" false "status" 0 "error" "..."}`.
 //!
-//! Requests run on their own threads (natively; how they go out is the
-//! platform's [`Transport`]), so a game keeps ticking while one is out; the answer comes with the first input after it finished (it also wakes
-//! a turn-based game). Redirects are not followed (a 3xx comes back as it is),
+//! Requests go out through the platform's [`Transport`] (natively, a thread
+//! each), so a game keeps ticking while one is out; the answer comes with the
+//! first input after it finished (it also wakes a turn-based game). Redirects are not followed (a 3xx comes back as it is),
 //! so a request never leaves the allowed hosts.
 //!
 //! Determinism: the answers are part of the input, so `--record` writes them
