@@ -1,5 +1,5 @@
 // node web/render.e2e.mjs: the wgpu renderer on WebGPU against WebGL2.
-// Needs web/ysc/pkg and web/render/pkg (scripts/build-web.sh ysc render) and
+// Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh engine physics) and
 // Playwright with Chromium (run with NODE_PATH=$(npm root -g)).
 // It starts web/serve.py on a free port, opens each game on
 // ?renderer=webgpu and on ?renderer=webgl, restarts it paused with seed 1, runs
@@ -26,6 +26,8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 // Games that need something this test doesn't give them: multiplayer peers
 // or a relay (tumble, leaderboard), or that open other games (studio).
 const SKIP = new Set(['tumble', 'leaderboard', 'studio']);
+// dominoes uses physics, which the browser loads from web/physics/pkg.
+if (!(await import('node:fs')).existsSync(`${root}/web/physics/pkg`)) SKIP.add('dominoes');
 const save = process.argv.includes('--save');
 const gi = process.argv.indexOf('--games');
 const games = gi > 0
