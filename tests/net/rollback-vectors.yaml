@@ -215,3 +215,33 @@ cases:
       - skip: {rtt: 0, times: 20}
         skipped: []
       - expect: {next: 2, confirmed: 2, settled: 2}
+
+  - name: a re-run runs every later tick again before it settles, even ones guessed right
+    me: 0
+    players: 2
+    delay: 0
+    window: 8
+    neutral: {}
+    steps:
+      - local: {k: 1}
+        tick: 0
+      - run: 0
+        predicted: [false, true]
+      - local: {k: 1}
+        tick: 1
+      - run: 1
+      - local: {k: 1}
+        tick: 2
+      - run: 2
+      - receive: {player: 1, tick: 0, input: {k: 2}}
+      - receive: {player: 1, tick: 1, input: {}}
+      - receive: {player: 1, tick: 2, input: {}}
+      - expect: {next: 3, confirmed: 3, settled: 0, rollback_to: 0}
+      - run: 0
+        inputs: [{k: 1}, {k: 2}]
+        predicted: [false, false]
+      - expect: {settled: 1, rollback_to: null}
+      - run: 1
+      - expect: {settled: 2}
+      - run: 2
+      - expect: {next: 3, settled: 3, rollback_to: null}

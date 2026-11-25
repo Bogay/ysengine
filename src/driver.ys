@@ -129,3 +129,10 @@ defn engine-hash(tick old):
   =>: hash(s)
 
 defn engine-hashed-state(tick): get(deref(engine-hashed) tick)
+
+# engine-hash for rollback frame id (a settled tick whose state is no
+# longer the current one).
+defn engine-hash-frame(id tick old):
+  s =: engine-shared-state(get(deref(engine-frames) id))
+  swap! engine-hashed: \(assoc(dissoc(_1 old) tick s))
+  =>: hash(s)

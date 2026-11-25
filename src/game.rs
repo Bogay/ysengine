@@ -49,6 +49,9 @@ struct Frame {
     locale_choice: Option<String>,
 }
 
+/// The most `rollback-window` may say: a second at 60 ticks/s.
+pub const MAX_ROLLBACK_WINDOW: u64 = 60;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub title: String,
@@ -83,6 +86,13 @@ pub struct Config {
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
+    /// `netcode: rollback`: online, run ahead on predicted inputs and
+    /// re-run ticks when a guess was wrong (ysc, real-time games only);
+    /// otherwise lockstep. See docs/multiplayer.md.
+    pub rollback: bool,
+    /// `rollback-window`: how many ticks a rollback game may run ahead of
+    /// the inputs it has (net::ROLLBACK_WINDOW when not set).
+    pub rollback_window: Option<u64>,
 }
 
 impl Config {
@@ -118,6 +128,15 @@ impl Config {
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            rollback: match v.get("netcode").and_then(Value::as_str) {
+                None | Some("lockstep") => false,
+                Some("rollback") => true,
+                Some(n) => {
+                    warn.push(format!("unknown netcode {n:?} (use lockstep or rollback)"));
+                    false
+                }
+            },
+            rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
             linear: match v.get("filter") {
                 None | Some(Value::Null) => false,
                 Some(f) => match f.as_str() {
@@ -1626,6 +1645,21 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
     }
 
+    /// Rollback: `state_hash` of the state kept as frame `id` (a tick that
+    /// is settled while later ticks already ran on guesses).
+    pub fn frame_hash(&mut self, id: u64, tick: u64, old: Option<u64>) -> Option<i64> {
+        if !self.has_state || self.error.is_some() || !self.frames.contains_key(&id) {
+            return None;
+        }
+        match self.ys.call("engine-hash-frame", &[json!(id), json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
+            Ok(v) => v.as_i64(),
+            Err(e) => {
+                eprintln!("hashing a rollback frame: {e}");
+                None
+            }
+        }
+    }
+
     /// A state hashed by `state_hash` (null once forgotten).
     pub fn hashed_state(&self, tick: u64) -> Value {
         self.ys.eval(&format!("!ys-0\n=>: engine-hashed-state({tick})\n")).unwrap_or(Value::Null)
@@ -1896,7 +1930,6 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Apply the `save` effects among fx (rollback: once their tick is
     /// confirmed); returns the others.
-    #[allow(dead_code)] // the rollback wiring (plan R3) calls it
     pub fn commit_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
         self.apply_saves(fx)
     }

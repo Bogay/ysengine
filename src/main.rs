@@ -1,6 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N]] [--relay URL] [--locale CODE] [--vfx-quality Q]
+//!   gay-engine run  <game-dir> [--profile] [--seed N] [--record FILE] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback]] [--relay URL] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
 //!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
@@ -52,6 +52,7 @@ mod node;
 #[cfg(test)]
 mod packed;
 mod relay;
+mod rollplay;
 mod wt;
 mod physics;
 mod platform;
@@ -268,7 +269,7 @@ fn set_fullscreen(w: &Window, on: bool) {
 /// An online game in progress (`run --net`).
 struct NetPlay {
     client: net::Client,
-    lock: net::Lockstep,
+    sync: Sync,
     /// Why the game cannot go on (a player left, the relay went away).
     gone: Option<String>,
     /// When the game started waiting for someone's input, to say so.
@@ -311,13 +312,112 @@ struct NetPlay {
     sync_log: Option<Option<u64>>,
 }
 
+/// How the machines keep in step: lockstep, or rollback for a game that
+/// says `netcode: rollback` (src/rollplay.rs).
+enum Sync {
+    Lock(net::Lockstep),
+    Roll(Box<rollplay::RollPlay>),
+}
+
+impl Sync {
+    fn me(&self) -> usize {
+        match self {
+            Sync::Lock(l) => l.me,
+            Sync::Roll(r) => r.r.me,
+        }
+    }
+    fn players(&self) -> usize {
+        match self {
+            Sync::Lock(l) => l.players,
+            Sync::Roll(r) => r.r.players,
+        }
+    }
+    fn delay(&self) -> u64 {
+        match self {
+            Sync::Lock(l) => l.delay,
+            Sync::Roll(r) => r.r.delay,
+        }
+    }
+    /// The next tick to run (for the first time).
+    fn next(&self) -> u64 {
+        match self {
+            Sync::Lock(l) => l.next,
+            Sync::Roll(r) => r.r.next,
+        }
+    }
+    fn receive(&mut self, player: usize, tick: u64, input: Value) {
+        match self {
+            Sync::Lock(l) => l.receive(player, tick, input),
+            Sync::Roll(r) => r.receive(player, tick, input),
+        }
+    }
+    fn waiting_for(&self) -> Vec<usize> {
+        match self {
+            Sync::Lock(l) => l.waiting_for(),
+            Sync::Roll(r) => r.r.waiting_for(),
+        }
+    }
+    /// The next tick can run on real inputs only (after a player left, or
+    /// while catching up, nothing runs on a guess).
+    fn ready(&self) -> bool {
+        match self {
+            Sync::Lock(l) => l.ready(),
+            Sync::Roll(r) => r.r.next < r.r.confirmed(),
+        }
+    }
+    fn rollback(&self) -> bool {
+        matches!(self, Sync::Roll(_))
+    }
+}
+
+/// The rollback window of a game whose `config()` says `netcode: rollback`
+/// and that can play that way (ysc, real time: plan D2); None for
+/// lockstep. `say`: tell the player when the game asks for rollback but
+/// plays lockstep.
+fn wanted_rollback(game: &Game, say: bool) -> Option<u64> {
+    if !game.config.rollback {
+        return None;
+    }
+    let why = if !game.is_ysc() {
+        "rollback needs the ysc runtime"
+    } else if game.config.tick_rate == 0 {
+        "a turn-based game has nothing to predict"
+    } else {
+        return Some(game.config.rollback_window.unwrap_or(net::ROLLBACK_WINDOW));
+    };
+    if say {
+        println!("[net] netcode: rollback, but {why}: playing lockstep");
+    }
+    None
+}
+
+/// How the room plays: what the game wants, if the room's `start` agrees.
+/// A relay from before rollback says nothing, so every player there plays
+/// lockstep.
+fn rollback_mode(game: &Game, start: &Value) -> Option<u64> {
+    match (wanted_rollback(game, false), net::starts_rollback(start)) {
+        (Some(w), true) => Some(w),
+        (Some(_), false) => {
+            println!("[net] the relay does not know rollback: playing lockstep");
+            None
+        }
+        (None, true) => {
+            eprintln!("[net] the room plays by rollback, which this game can't here: playing lockstep (expect a desync)");
+            None
+        }
+        (None, false) => None,
+    }
+}
+
 /// How many of our own inputs to keep for sending again (10 s at 60 ticks/s).
 const SENT_KEPT: usize = 600;
 /// How long to keep trying to get back to the relay after a drop.
 const RECONNECT_FOR: Duration = Duration::from_secs(60);
 
 impl NetPlay {
-    fn new(j: net::Joined, url: String, title: String, room: Option<String>, secrets: Option<net::Secrets>) -> NetPlay {
+    /// `rollback`: the window of a game that plays by rollback, when the
+    /// room's `start` agrees (`rollback_mode`); None for lockstep.
+    fn new(j: net::Joined, url: String, title: String, room: Option<String>, secrets: Option<net::Secrets>, rollback: Option<u64>) -> NetPlay {
         let players = j.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let delay = j.start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
         let neutral = net::player_input(Input::default().to_json(0.0, 0));
@@ -326,7 +426,10 @@ impl NetPlay {
             store.keep(j.me, s);
         }
         NetPlay {
-            lock: net::Lockstep::new(j.me, players, delay, &neutral),
+            sync: match rollback {
+                Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(j.me, players, delay, window, &neutral)))),
+                None => Sync::Lock(net::Lockstep::new(j.me, players, delay, &neutral)),
+            },
             gone: None,
             stalled: None,
             check: net::DesyncCheck::default(),
@@ -351,14 +454,14 @@ impl NetPlay {
     /// Replaying the relay's log after rejoining: our next input is one
     /// the log already had.
     fn catching_up(&self) -> bool {
-        self.lock.next + self.lock.delay < self.catch_up
+        self.sync.next() + self.sync.delay() < self.catch_up
     }
 
     /// The game cannot go on: say why, and forget our seat.
     fn end(&mut self, why: String) {
         if self.gone.is_none() {
             if let Some(s) = &self.secrets {
-                s.forget(self.lock.me);
+                s.forget(self.sync.me());
             }
             self.gone = Some(why);
         }
@@ -378,7 +481,7 @@ impl NetPlay {
         }
         self.reconnect = Some((since, now + Duration::from_secs(1)));
         self.client = net::Client::open(&self.url);
-        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.lock.next));
+        self.client.send(net::rejoin_hello(&self.url, &self.title, secret, self.sync.next(), self.sync.rollback()));
     }
 
     /// Back in our seat over the new connection: send again the inputs the
@@ -416,10 +519,10 @@ impl NetPlay {
             return Some(format!("[net] lost the relay; reconnecting ({:.0} s)", since.elapsed().as_secs_f64()));
         }
         if self.catching_up() {
-            return Some(format!("[net] catching up: tick {} of {}", self.lock.next, self.catch_up));
+            return Some(format!("[net] catching up: tick {} of {}", self.sync.next(), self.catch_up));
         }
         let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
-        let who = self.lock.waiting_for();
+        let who = self.sync.waiting_for();
         if let Some(t) = who.iter().filter_map(|p| self.away.get(p)).min() {
             let names: Vec<String> = who.iter().filter(|p| self.away.contains_key(p)).map(|p| (p + 1).to_string()).collect();
             return Some(format!(
@@ -442,7 +545,7 @@ fn desync_file(tick: u64, player: usize) -> String {
 /// The hashes disagree: say so, save our state as it was at that tick, and
 /// send it to the others so they can save it and show where the two differ.
 fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
-    let me = np.lock.me;
+    let me = np.sync.me();
     let state = game.hashed_state(d.tick);
     let file = desync_file(d.tick, me);
     let saved = std::fs::write(&file, serde_json::to_string_pretty(&state).unwrap_or_default());
@@ -774,15 +877,16 @@ impl App {
         self.offline_saves.get_or_insert_with(|| std::mem::take(&mut self.game.saves));
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let net_env = net::net_env(joined.me, players, &joined.start);
-        let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None);
+        let rollback = rollback_mode(&self.game, &joined.start);
+        let np = NetPlay::new(joined, url, self.game.config.title.clone(), Some(room.clone()), None, rollback);
         self.game.seed = seed;
         self.game.net = net_env;
         self.game.start();
         println!(
             "[net] room {room} started: player {} of {}, {} ticks of input delay",
-            np.lock.me + 1,
-            np.lock.players,
-            np.lock.delay
+            np.sync.me() + 1,
+            np.sync.players(),
+            np.sync.delay()
         );
         self.net = Some(np);
         self.restarted();
@@ -791,6 +895,7 @@ impl App {
     /// Leave the online game and restart in the lobby, saying why.
     fn back_to_lobby(&mut self, notice: Option<String>) {
         self.net = None;
+        self.dev.net = None;
         if let Some(s) = self.offline_saves.take() {
             self.game.saves = s;
         }
@@ -942,10 +1047,13 @@ impl App {
                         Some("input") => {
                             let t = m.get("tick").and_then(Value::as_u64);
                             if let (Some(p), Some(t), Some(i)) = (player, t, m.get("input")) {
-                                np.lock.receive(p, t, i.clone());
+                                np.sync.receive(p, t, i.clone());
                             }
                         }
                         Some("hash") => {
+                            if let (Sync::Roll(rp), Some(ack)) = (&mut np.sync, m.get("ack").and_then(Value::as_u64)) {
+                                rp.acked(ack);
+                            }
                             for (t, h) in net::hashes_in(&m) {
                                 if let Some(p) = player
                                     && let Some(d) = np.check.theirs(p, t, h) {
@@ -1011,17 +1119,21 @@ impl App {
             *logged = np.check.matched;
             println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
         }
-        if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.lock.delay >= np.catch_up) {
+        if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.sync.delay() >= np.catch_up) {
             np.confirmed = true;
             println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
         }
-        if np.gone.is_some() && !np.lock.ready() {
+        if np.gone.is_some() && !np.sync.ready() {
             // A game from the lobby goes back there after a moment.
             let since = *np.gone_at.get_or_insert_with(Instant::now);
             if np.room.is_some() && since.elapsed() > Duration::from_secs(3) {
                 let why = np.gone.clone().map(|g| g.trim_start_matches("[net] ").to_string());
                 self.back_to_lobby(why);
             }
+            return;
+        }
+        if np.sync.rollback() {
+            self.roll_step(elapsed);
             return;
         }
         let rate = self.game.config.tick_rate;
@@ -1044,7 +1156,8 @@ impl App {
             } else if self.acc < dt || steps >= 5 {
                 break;
             }
-            if !np.lock.ready() {
+            let Sync::Lock(lock) = &mut np.sync else { return };
+            if !lock.ready() {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
                 }
@@ -1057,11 +1170,12 @@ impl App {
             // already in it.
             let mine = net::player_input(self.input.to_json(0.0, 0));
             let mine = net::decode(&net::encode(&mine)).unwrap_or(mine);
-            if let Some(tick) = np.lock.local(mine.clone()) {
+            if let Some(tick) = lock.local(mine.clone()) {
                 self.input.clear_edges();
                 np.send_input(tick, mine);
             }
-            let players = np.lock.take();
+            let Sync::Lock(lock) = &mut np.sync else { return };
+            let players = lock.take();
             if !catching {
                 self.acc -= dt;
                 steps += 1;
@@ -1077,7 +1191,7 @@ impl App {
             // with the others (unless that tick took the game back to the lobby). While the
             // log replays, only the ticks the others still remember.
             let Some(np) = self.net.as_mut() else { return };
-            let t = np.lock.next;
+            let t = np.sync.next();
             let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
             let every = if self.game.runtime() == ys::Runtime::Ysc { 1 } else { net::HASH_EVERY };
             if net::DesyncCheck::due_every(t, every) && np.desync.is_none() && recent
@@ -1096,6 +1210,176 @@ impl App {
         }
         if steps == 5 {
             self.acc = 0.0;
+        }
+    }
+
+    /// Online play by rollback (src/rollplay.rs, plan R3): re-run the
+    /// ticks that ran on a wrong guess, settle the ticks every machine has
+    /// confirmed, run new ticks on predicted inputs while the window
+    /// allows (waiting, as lockstep does, past it), and draw once.
+    fn roll_step(&mut self, elapsed: f64) {
+        let mut moved = self.roll_back();
+        self.roll_settle();
+        let rate = self.game.config.tick_rate.max(1);
+        let dt = 1.0 / rate as f64;
+        let Some(np) = self.net.as_mut() else { return };
+        let (catching, gone) = (np.catching_up(), np.gone.is_some());
+        let Sync::Roll(rp) = &mut np.sync else { return };
+        // GAY_NET_SYNC_LOG=1 prints the overlay's line once a second too
+        // (web/net-physics.e2e.mjs reads it).
+        if rp.tick_stats() && np.sync_log.is_some() {
+            println!("{}", rp.overlay());
+        }
+        self.acc += elapsed;
+        // Time sync: one that runs ahead of the others lets a tick go by.
+        // Measured once per tick due (not per frame: frames may come faster).
+        if !catching && !gone && self.acc >= dt && rp.should_skip(rate) {
+            self.acc = (self.acc - dt).max(0.0);
+        }
+        let mut steps = 0;
+        let began = Instant::now();
+        loop {
+            let Some(np) = self.net.as_mut() else { return };
+            let catching = np.catching_up();
+            if catching {
+                self.acc = 0.0;
+                if began.elapsed() > Duration::from_millis(50) {
+                    break;
+                }
+            } else if self.acc < dt || steps >= 5 {
+                break;
+            }
+            let Sync::Roll(rp) = &mut np.sync else { return };
+            // While the log replays after a rejoin, and once a player left,
+            // nothing runs on a guess.
+            let can = if catching || np.gone.is_some() { np.sync.ready() } else { rp.r.can_advance() };
+            if !can {
+                if np.gone.is_none() {
+                    np.stalled.get_or_insert_with(Instant::now);
+                }
+                self.acc = self.acc.min(dt);
+                break;
+            }
+            np.stalled = None;
+            let mine = net::player_input(self.input.to_json(0.0, 0));
+            let mine = net::decode(&net::encode(&mine)).unwrap_or(mine);
+            let Sync::Roll(rp) = &mut np.sync else { return };
+            let next = rp.r.next;
+            if let Some(tick) = rp.r.local(mine.clone()) {
+                rp.sent(tick);
+                self.input.clear_edges();
+                np.send_input(tick, mine);
+            }
+            self.roll_tick(next, true, catching);
+            moved = true;
+            if !catching {
+                self.acc -= dt;
+                steps += 1;
+            }
+        }
+        if steps == 5 {
+            self.acc = 0.0;
+        }
+        // Ticks that ran on real inputs settle at once.
+        self.roll_settle();
+        let Some(np) = self.net.as_mut() else { return };
+        if let Sync::Roll(rp) = &np.sync {
+            self.dev.net = Some(rp.overlay());
+        }
+        if moved {
+            self.game.render();
+        }
+    }
+
+    /// Run tick `t` (`first`: for the first time; `quiet`: catching up, so
+    /// no one-shot sounds) from the state current now, kept first as
+    /// frame `t`.
+    fn roll_tick(&mut self, t: u64, first: bool, quiet: bool) {
+        let Some(np) = self.net.as_mut() else { return };
+        let Sync::Roll(rp) = &mut np.sync else { return };
+        if let Err(e) = self.game.snap(t) {
+            np.end(format!("rollback could not keep tick {t}: {e}"));
+            return;
+        }
+        let step = rp.r.run(t);
+        // The rate the frame had (a tick-rate effect rolls back with it).
+        let dt = 1.0 / self.game.config.tick_rate.max(1) as f64;
+        let input = net::merged_input(dt, self.game.tick, step.inputs);
+        let started = Instant::now();
+        let fx = self.game.advance(&input);
+        self.dev.timed_tick(started.elapsed(), self.game.ys_time);
+        let now = rp.ran(t, input, fx, first, quiet);
+        self.finish_tick(now);
+    }
+
+    /// A guess turned out wrong: load the frame before the first tick that
+    /// ran on it and run every tick since again, quietly and without view.
+    /// Returns whether it did.
+    fn roll_back(&mut self) -> bool {
+        let Some(np) = self.net.as_mut() else { return false };
+        let catching = np.catching_up();
+        let Sync::Roll(rp) = &mut np.sync else { return false };
+        let Some(from) = rp.r.rollback_to() else { return false };
+        let to = rp.r.next;
+        rp.rolled_back(to - from);
+        if let Err(e) = self.game.load(from) {
+            np.end(format!("rollback could not go back to tick {from}: {e}"));
+            return false;
+        }
+        for t in from..to {
+            self.roll_tick(t, false, catching);
+        }
+        true
+    }
+
+    /// Ticks that ran on real inputs only and never run again: record
+    /// them, hash them for the desync check, carry out the effects that
+    /// waited for them (saves, the lobby, the window...) and forget their
+    /// frames.
+    fn roll_settle(&mut self) {
+        let mut gone = Vec::new();
+        while let Some(np) = self.net.as_mut() {
+            let Sync::Roll(rp) = &mut np.sync else { break };
+            let u = rp.done;
+            if u >= rp.r.settled() {
+                break;
+            }
+            rp.done += 1;
+            let next = rp.r.next;
+            let ack = rp.ack();
+            let (input, commits) = rp.settle(u);
+            if let (Some(f), Some(i)) = (&mut self.record, &input) {
+                let _ = writeln!(f, "{i}");
+            }
+            // The state after tick u, hashed under u + 1 as lockstep does:
+            // frame u + 1, or the current state when u + 1 has not run.
+            let t = u + 1;
+            let recent = t + net::HASH_EVERY * net::HASHES_KEPT >= np.catch_up;
+            if np.desync.is_none() && recent {
+                let forget = net::DesyncCheck::forget(t);
+                let h = if t == next { self.game.state_hash(t, forget) } else { self.game.frame_hash(t, t, forget) };
+                if let Some(h) = h {
+                    for mut msg in np.hashes.push(t, h, 1, net::HASH_BATCH) {
+                        if let Some(a) = ack {
+                            msg["ack"] = json!(a);
+                        }
+                        if np.reconnect.is_none() {
+                            np.client.send(msg);
+                        }
+                    }
+                    if let Some(d) = np.check.mine(t, h) {
+                        desync_found(np, &self.game, d);
+                    }
+                }
+            }
+            gone.push(u);
+            if !commits.is_empty() {
+                let fx = self.game.commit_saves(commits);
+                self.finish_tick(fx);
+            }
+        }
+        if self.net.is_some() {
+            self.game.drop_frames(&gone);
         }
     }
 
@@ -1495,7 +1779,11 @@ struct Args {
     /// `run --net URL`: play online through the relay at URL.
     net: Option<String>,
     players: usize,
-    delay: u64,
+    /// `--delay`: None takes the default for the game's netcode.
+    delay: Option<u64>,
+    /// `--netcode rollback|lockstep`, over the game's `netcode` config (to
+    /// try a game both ways).
+    netcode: Option<bool>,
     /// `run --relay URL`: start in that relay's lobby.
     relay: Option<String>,
     /// `edit --editor DIR`: run the editor game from DIR instead of the
@@ -1525,10 +1813,10 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -1563,7 +1851,12 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
             "--players" => a.players = val()?.parse()?,
-            "--delay" => a.delay = val()?.parse()?,
+            "--delay" => a.delay = Some(val()?.parse()?),
+            "--netcode" => a.netcode = Some(match val()?.as_str() {
+                "rollback" => true,
+                "lockstep" => false,
+                n => bail!("--netcode {n}: use lockstep or rollback"),
+            }),
             "--from" if a.cmd == "movie" => a.movie.from = Some(val()?.parse()?),
             "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
             "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
@@ -1721,7 +2014,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay-engine bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -1925,6 +2218,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if args.profile && !game.profile(true) {
         bail!("--profile needs the ysc runtime (not --runtime libys)");
     }
+    if let Some(r) = args.netcode {
+        game.config.rollback = r;
+    }
     let mut net_play = None;
     if let Some(url) = &args.net {
         if let Some(e) = &game.error {
@@ -1933,22 +2229,30 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // A seat this machine held in the room (the engine closed, or
         // crashed, mid-game) is taken back.
         let secrets = net::Secrets::for_room(url, &game.config.title);
-        let joined = net::join_with(url, &game.config.title, args.players, args.delay, &secrets.all())?;
+        let wants = wanted_rollback(&game, true);
+        let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
+        let joined = net::join_with(url, &game.config.title, args.players, delay, wants.is_some(), &secrets.all())?;
+        let rollback = rollback_mode(&game, &joined.start);
         game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
         let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(args.players as u64) as usize;
         game.net = net::net_env(joined.me, players, &joined.start);
-        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets));
+        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, Some(secrets), rollback);
         game.start();
         if np.catching_up() {
-            println!("[net] back as player {}: catching up to tick {}", np.lock.me + 1, np.catch_up);
+            println!("[net] back as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
-            println!("[net] go: player {} of {}, {} ticks of input delay", np.lock.me + 1, np.lock.players, np.lock.delay);
+            println!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
+                if np.sync.rollback() { ", rollback" } else { "" });
         }
         net_play = Some(np);
     }
     // A relay without a room: the game starts in the relay's lobby.
     let relay = args.relay.clone().or_else(|| game.config.relay.clone()).filter(|_| args.net.is_none() && args.cmd == "run");
-    let lobby = relay.map(|r| net::Lobby::new(&r, &game.config.title));
+    let lobby = relay.map(|r| {
+        let mut l = net::Lobby::new(&r, &game.config.title);
+        l.rollback = wanted_rollback(&game, true).is_some();
+        l
+    });
     if let Some(l) = &lobby {
         println!("[lobby] relay {}", l.shown_relay());
         game.lobby = l.env(None);
@@ -2094,7 +2398,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
         Headless::open(&a)
     }
 

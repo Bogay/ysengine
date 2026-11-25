@@ -341,7 +341,8 @@ export class Rollback {
     const { inputs, predicted } = this.inputsFor(tick);
     this.ran.set(tick, inputs);
     if (tick === this.next) this.next++;
-    this.forget();
+    // Mid re-run, the ticks after this one run again before they settle.
+    this.forget(tick + 1 < this.next ? tick + 1 : Infinity);
     return { tick, inputs, predicted };
   }
   rollbackTo() {
@@ -372,8 +373,8 @@ export class Rollback {
     if (ahead) this.samples = [];
     return ahead;
   }
-  forget() {
-    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity);
+  forget(limit = Infinity) {
+    const settle = Math.min(this.confirmed(), this.next, this.rollbackTo() ?? Infinity, limit);
     for (; this.base < settle; this.base++) {
       const slot = this.inputs.get(this.base);
       if (slot) slot.forEach((i, p) => { if (i !== undefined) this.last[p] = i; });

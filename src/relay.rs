@@ -239,6 +239,8 @@ pub struct Hello {
     /// Players on different runtimes can't share a room: their states would
     /// drift apart (the desync check would stop the game at once).
     pub runtime: String,
+    /// How the player's game keeps the machines together (`netcode_of`).
+    pub netcode: String,
 }
 
 /// Check a client's first message against the relay's protocol version and
@@ -276,7 +278,18 @@ pub fn check_hello(hello: &Value, gate: &Gate, now: u64) -> Result<Hello, Value>
         from: n("from", 0),
         account,
         runtime: runtime_of(hello),
+        netcode: netcode_of(hello),
     })
+}
+
+/// How a game keeps the machines together online: "lockstep", or
+/// "rollback" for a game whose `config()` says `netcode: rollback` (plan
+/// D7). Clients from before rollback, and lockstep games, don't say.
+fn netcode_of(msg: &Value) -> String {
+    match msg.get("netcode").and_then(Value::as_str) {
+        Some(n) if !n.is_empty() => n.to_string(),
+        _ => "lockstep".to_string(),
+    }
 }
 
 /// The YS runtime a client runs games on: "libys" (libys and ys.wasm, both
@@ -387,6 +400,8 @@ pub struct Room {
     pub accounts: Vec<Option<Account>>,
     /// The YS runtime of the player who opened it (see `Hello::runtime`).
     pub runtime: String,
+    /// The netcode of the player who opened it (see `Hello::netcode`).
+    pub netcode: String,
 }
 
 /// A player just sat down: their number, their `welcome`, and the `start`
@@ -430,6 +445,7 @@ impl Room {
             seed: None,
             accounts: vec![],
             runtime: hello.runtime.clone(),
+            netcode: hello.netcode.clone(),
         }
     }
 
@@ -437,6 +453,10 @@ impl Room {
         let mut start = json!({"type": "start", "seed": self.seed.unwrap_or(0), "players": self.players, "delay": self.delay});
         if let Some(accounts) = self.accounts_json() {
             start["accounts"] = accounts;
+        }
+        // Lockstep rooms say nothing, as before rollback.
+        if self.netcode != "lockstep" {
+            start["netcode"] = json!(self.netcode);
         }
         start
     }
@@ -462,6 +482,9 @@ impl Room {
         // another --runtime) can't take their seat back: they would desync.
         if !hello.rejoin.is_empty() && self.runtime != hello.runtime {
             return Err(self.other_runtime(name, hello));
+        }
+        if !hello.rejoin.is_empty() && self.netcode != hello.netcode {
+            return Err(self.other_netcode(name, hello));
         }
         if self.started && !self.over() && self.game == hello.game {
             let claimed = |away: bool| {
@@ -493,6 +516,9 @@ impl Room {
         }
         if self.runtime != hello.runtime {
             return Err(self.other_runtime(name, hello));
+        }
+        if self.netcode != hello.netcode {
+            return Err(self.other_netcode(name, hello));
         }
         if self.password != hello.password {
             let why = if hello.password.is_empty() { "needs a password" } else { "has another password" };
@@ -532,6 +558,16 @@ impl Room {
             "room {name} plays on the {} YS runtime and your engine runs {}; everyone in a room \
              needs the same one (desktop: --runtime, browser: ?runtime=)",
             self.runtime, hello.runtime
+        ))
+    }
+
+    /// The refusal for a player whose game keeps in step another way (two
+    /// versions of a game, one with `netcode: rollback`).
+    fn other_netcode(&self, name: &str, hello: &Hello) -> Value {
+        error(format!(
+            "room {name} plays with {} netcode and your game uses {}; everyone in a room needs \
+             the same version of the game",
+            self.netcode, hello.netcode
         ))
     }
 
@@ -658,7 +694,7 @@ impl Room {
             .collect();
         let mut v = json!({"players": self.players, "delay": self.delay, "game": self.game, "started": self.started,
             "seats": seats, "private": self.private, "password": self.password, "seed": self.seed,
-            "runtime": self.runtime});
+            "runtime": self.runtime, "netcode": self.netcode});
         if let Some(a) = self.accounts_json() {
             v["accounts"] = a;
         }
@@ -688,6 +724,8 @@ impl Room {
             seed: v.get("seed").and_then(Value::as_u64),
             // Rooms stored before ysc: libys.
             runtime: v.get("runtime").and_then(Value::as_str).unwrap_or("libys").to_string(),
+            // Rooms stored before rollback: lockstep.
+            netcode: netcode_of(v),
             // Nor do rooms on a relay without accounts.
             accounts: match v.get("accounts").and_then(Value::as_array) {
                 Some(a) => a.iter().map(Account::from_json).collect(),
@@ -943,6 +981,46 @@ mod tests {
             .unwrap()
     }
 
+    /// The first player's netcode is the room's (plan D7): a hello with
+    /// another one is turned away, a rollback room says so in `start`, a
+    /// lockstep room says nothing (as before rollback), and the mode
+    /// survives a Durable Object's storage.
+    #[test]
+    fn rooms_keep_to_one_netcode() {
+        let on = |nc: Option<&str>, rejoin: Option<&str>| {
+            let mut h = json!({"type": "hello", "room": "r", "players": 2, "delay": 2, "game": "G", "version": VERSION});
+            if let Some(nc) = nc {
+                h["netcode"] = json!(nc);
+            }
+            if let Some(r) = rejoin {
+                h["rejoin"] = json!(r);
+            }
+            check_hello(&h, &Gate::default(), 0).unwrap()
+        };
+        assert_eq!(on(None, None).netcode, "lockstep");
+        let mut room = Room::new(&on(Some("rollback"), None));
+        let first = room.seat("r", &on(Some("rollback"), None), || 1, secret).unwrap();
+        let refused = room.seat("r", &on(None, None), || 1, secret).unwrap_err();
+        let msg = refused["message"].as_str().unwrap();
+        assert!(msg.contains("rollback netcode") && msg.contains("uses lockstep"), "{msg}");
+        let second = room.seat("r", &on(Some("rollback"), None), || 1, secret).unwrap();
+        assert!(first.start.is_none());
+        assert_eq!(second.start.unwrap()["netcode"], "rollback");
+        assert_eq!(Room::from_json(&room.to_json()).unwrap().netcode, "rollback");
+        // Coming back with the other netcode doesn't take the seat back.
+        let secret0 = first.welcome["rejoin"].as_str().unwrap().to_string();
+        assert!(room.seat("r", &on(None, Some(&secret0)), || 1, secret).is_err());
+        // A lockstep room's start is as it always was.
+        let mut old = Room::new(&on(None, None));
+        old.seat("r", &on(None, None), || 1, secret).unwrap();
+        let start = old.seat("r", &on(Some("lockstep"), None), || 1, secret).unwrap().start.unwrap();
+        assert!(start.get("netcode").is_none(), "{start}");
+        // Rooms stored before rollback are lockstep.
+        let mut v = old.to_json();
+        v.as_object_mut().unwrap().remove("netcode");
+        assert_eq!(Room::from_json(&v).unwrap().netcode, "lockstep");
+    }
+
     /// Players on different YS runtimes can't share a room, and the lobby
     /// lists only rooms on the asker's runtime. A hello without one is
     /// libys (engines from before ysc).
@@ -1027,7 +1105,7 @@ mod tests {
     #[test]
     fn hellos_are_checked() {
         let h = json!({"type": "hello", "version": VERSION, "token": "a"});
-        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0, runtime: "libys".into() };
+        let want = Hello { room: "lobby".into(), players: 2, delay: 4, game: "".into(), private: false, password: "".into(), account: None, rejoin: vec![], from: 0, runtime: "libys".into(), netcode: "lockstep".into() };
         assert_eq!(check_hello(&h, &Gate::token(Some("a")), 0).unwrap(), want);
         assert!(check_hello(&json!({"type": "hello", "version": VERSION, "room": LOBBY_PATH}), &Gate::default(), 0).is_err());
         assert!(check_hello(&h, &Gate::token(Some("b")), 0).unwrap_err()["message"].as_str().unwrap().contains("token"));

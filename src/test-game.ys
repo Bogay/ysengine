@@ -74,6 +74,20 @@ defn test-net-step(s players-opts): test-net-update(s players-opts).0
 # The state after running every online tick in order.
 defn test-net-run(s ticks): reduce(test-net-step s ticks)
 
+# netcode: rollback runs a tick before every player's input is here, on a
+# guess for the missing ones: their last input with every edge cleared
+# (keys stay held; pressed, released, clicks, the wheel, typed text and
+# touches that begin or end are gone). This is that guess, as test-input
+# opts, so a test can run a tick the way a guess runs it:
+#   test-net-step(s [{"keys" ["up"]} test-net-guess({"pressed" ["space"]})])
+defn test-net-guess(opts):
+  o =: opts || hash-map()
+  keys =: merge(test-key-set(get(o "keys")) test-key-set(get(o "pressed")))
+  mouse =: merge(get(o "mouse" {}) {"pressed" false "released" false "wheel" 0 "wheel-x" 0 "clicks" 0 "dx" 0 "dy" 0})
+  pads =: mapv(fn([p] merge(p {"pressed" {} "released" {}})) get(o "pads" []))
+  touches =: mapv(fn([t] assoc(t "pressed" false)) remove(fn([t] get(t "released")) get(o "touches" [])))
+  dissoc: merge(o {"keys" keys "pressed" {} "released" {} "repeated" {} "text" "" "mouse" mouse "pads" pads "touches" touches}) "paste"
+
 # The state init returns in an online game, as player me of players.
 defn test-init-net(seed me players):
   engine-split(init(assoc(engine-env "seed" seed "net" {"me" me "players" players}))).0

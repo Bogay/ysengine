@@ -64,7 +64,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 |---|---|
 | `gay-engine --version` | Print the engine version and the file formats it reads. |
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
-| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
+| `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback]` (or `wss://`) | Play online with the other players in ROOM. `--netcode` overrides the game's [netcode](docs/multiplayer.md#rollback). See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
 | `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
@@ -323,6 +323,8 @@ defn config()::
   zoom: 1            # the window starts at width x height times this
   icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
+  netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
+  rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
@@ -333,7 +335,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
 game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
-otherwise ignored, so a game made for a newer engine still runs. `zoom` and `relay` are read
+otherwise ignored, so a game made for a newer engine still runs. `zoom`, `relay`, `netcode` and `rollback-window` are read
 when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -1100,8 +1102,8 @@ players on the same runtime.
 - **No interop.** Games can't call Java, Go or the operating system (files go through
   the `fs` effect, in the game's own folder or the player's `user://` folder, and the
   network through the `http` effect, to the hosts `config` lists).
-- **Online play** is lockstep through a relay: it fits turn-based and moderately fast
-  games. There is no rollback, no authoritative server, and no public relay; run your own
+- **Online play** goes through a relay, by lockstep, or by [rollback](docs/multiplayer.md#rollback)
+  for a real-time game on ysc that opts in. There is no authoritative server and no public relay; run your own
   (`gay-engine serve`, or [on Cloudflare](docs/cloudflare.md)).
 - **Window icon.** `config` `icon` sets the icon of the running window (X11 and Windows;
   Wayland and macOS take the icon from the desktop file or app bundle, so it doesn't show
