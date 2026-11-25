@@ -284,6 +284,8 @@ if [ $full = 1 ]; then
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
     # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     step web-render env NODE_PATH="$(npm root -g)" node web/render.e2e.mjs
+    # Two pages meet in a relay's lobby and play (the hand-over from the lobby).
+    step web-lobby env NODE_PATH="$(npm root -g)" node web/lobby.e2e.mjs
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
     if [ ! -d web/physics/pkg ]; then

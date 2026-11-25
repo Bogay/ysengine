@@ -151,9 +151,11 @@ export function vfxQuality(config, search = globalThis.location?.search ?? '') {
   return Number.isFinite(config?.['vfx-quality']) ? Math.min(1, Math.max(0, config['vfx-quality'])) : 1;
 }
 
-/** Work particle files out on the GPU (`?particles=gpu`) instead of the CPU. */
+/** `?particles=cpu` or `?particles=gpu`: where particle files are worked
+ *  out; null leaves it to the renderer (the GPU, unless it is a software one). */
 export function gpuParticles(search = globalThis.location?.search ?? '') {
-  return new URLSearchParams(search).get('particles') === 'gpu';
+  const p = new URLSearchParams(search).get('particles');
+  return p === 'cpu' ? false : p === 'gpu' ? true : null;
 }
 
 // The folders of scene data files, as in src/scenes.rs KINDS.
@@ -1420,7 +1422,8 @@ export class Game {
     const key = this.hosts.used ? JSON.stringify(all) : this.particlesVersion;
     if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
     this.renderer.setVfxQuality?.(vfxQuality(this.config));
-    this.renderer.setGpuParticles?.(gpuParticles());
+    const gp = gpuParticles();
+    if (gp != null) this.renderer.setGpuParticles?.(gp);
     this.sentParticles = key;
   }
 
@@ -1445,7 +1448,9 @@ export class Game {
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep. */
-  async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
+  async goOnline(url, { players = 2, delay = null, say = () => {} } = {}) {
+    await net.ready();
+    delay ??= net.DEFAULT_DELAY;
     const title = this.config.title ?? 'GAY Engine';
     // A seat this browser held in the room (the tab closed or reloaded
     // mid-game) is taken back.
@@ -1515,6 +1520,7 @@ export class Game {
   /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
    *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
   async openLobby(url) {
+    await net.ready();
     this.lobby = new net.Lobby(url, this.config.title ?? 'GAY Engine');
     this.lobbyEnv = this.lobby.env();
     this.log(`lobby: relay ${this.lobby.shownRelay()}`);

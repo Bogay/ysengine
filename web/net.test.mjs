@@ -1,9 +1,14 @@
-// node web/net.test.mjs: the desync check's hash batches in web/net.js,
-// the same cases as src/net.rs hashes_go_out_in_batches, and rollback
-// bookkeeping against tests/net/rollback-vectors.yaml (as src/net.rs
-// rollback_vectors).
-import { readFileSync } from 'node:fs';
-import { DesyncCheck, HashBatch, hashesIn, HASH_BATCH, HASH_EVERY, Rollback, withoutEdges, decode } from './net.js';
+// node web/net.test.mjs: web/net.js on the engine's wasm module. The
+// protocol itself is src/netcode.rs, tested by `cargo test` (netcode::); this
+// checks the bridge to it: that the page's calls reach the same code with
+// the same values and get the same answers back. It runs the shared
+// rollback vectors (tests/net/rollback-vectors.yaml, also run by cargo test
+// rollback_vectors), the desync check's hash batches through web/net.js,
+// and the lobby handing over a started room.
+// Skipped when web/engine/pkg is not built (scripts/build-web.sh).
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import * as net from './net.js';
 
 let failed = 0, cases = 0;
 const check = (what, ok) => {
@@ -12,41 +17,110 @@ const check = (what, ok) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-const b = new HashBatch();
+const pkg = new URL('engine/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
+  console.log('skip: web/engine/pkg is not built');
+  process.exit(0);
+}
+const m = await import(new URL('gay_engine_web.js', pkg).href);
+await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm', pkg)) });
+await net.ready(m);
+
+// Messages: YAML out, YAML or JSON in, canonical.
+const msg = { type: 'input', tick: 3, input: { mouse: { y: 0.5, x: 12 }, keys: { up: true } } };
+const text = net.encode(msg);
+check('messages are YAML', text.includes('type: input'));
+check('and read back', same(net.decode(text), { input: { keys: { up: true }, mouse: { x: 12, y: 0.5 } }, tick: 3, type: 'input' }));
+check('JSON is YAML too', net.decode('{"type": "leave", "player": 1}').player === 1);
+let threw = false;
+try { net.decode('- not a map'); } catch { threw = true; }
+check('a message is a map', threw);
+check('floats survive the trip', net.decode(net.encode({ x: 0.1 + 0.2 })).x === 0.1 + 0.2);
+
+// URLs, hellos and secrets.
+check('room from the path', net.roomOf('ws://h:7878/pong-1?token=t') === 'pong-1');
+check('no path, the lobby', net.roomOf('ws://h:7878') === 'lobby');
+check('room urls keep the token', net.roomUrl('wss://h/old/?token=t', 'r') === 'wss://h/r?token=t');
+check('clean room names', net.cleanRoom('  My room #2! ') === 'My-room--2');
+check('no query', net.withoutQuery('wss://h/r?token=t&login=a.b.c#x') === 'wss://h/r');
+net.setRuntime(() => 'ysc 1');
+net.setLogin('page-login');
+const hello = net.rejoinHello('ws://h/room-1?token=t', 'G', 's3cret', 120);
+check('a rejoin hello', same(hello, { delay: 0, from: 120, game: 'G', login: 'page-login', players: 0, rejoin: 's3cret',
+  room: 'room-1', runtime: 'ysc 1', token: 't', type: 'hello', version: net.VERSION }));
+check('the URL login wins', net.rejoinHello('ws://h/r?login=url', 'G', 's', 0).login === 'url');
+check('constants', net.DEFAULT_DELAY === 4 && net.HASH_EVERY === 60 && net.LOBBY_PATH === '_rooms' && net.REPEAT === 8);
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k),
+};
+const s = new net.Secrets('ws://h:1/r?token=x', 'G');
+check('the token is not part of the key', s.key === new net.Secrets('ws://h:1/r', 'G').key);
+s.keep(0, 'a');
+s.keep(1, 'b');
+check('secrets kept', same(s.all(), ['a', 'b']));
+s.forget(0);
+s.forget(1);
+check('and forgotten', same(s.all(), []) && store.size === 0);
+
+// Inputs.
+check('player input drops dt and tick', same(net.playerInput({ tick: 4, dt: 0.016, keys: {}, text: '' }), { keys: {}, text: '' }));
+check('no edge', !net.hasEdge(net.NEUTRAL));
+check('an edge', net.hasEdge({ pressed: { space: true } }));
+check('env.net', same(net.netEnv(1, 2, { accounts: [{ id: 'a' }] }), { accounts: [{ id: 'a' }], me: 1, players: 2 }));
+const neutral = JSON.parse(m.netPlayerInput(JSON.stringify(net.NEUTRAL)));
+check('NEUTRAL is canonical', same(neutral, net.NEUTRAL));
+const l = new net.Lockstep(0, 2, 2, net.NEUTRAL);
+check('lockstep: neutral first', l.ready() && l.local({ me: 0 }) === 2 && same(l.take(), [net.NEUTRAL, net.NEUTRAL]));
+l.local({ me: 1 });
+l.take();
+check('lockstep: waits', !l.ready() && same(l.waitingFor(), [1]) && l.next === 2);
+l.receive(1, 2, { them: 2 });
+check('lockstep: then runs', l.ready() && same(l.take(), [{ me: 0 }, { them: 2 }]));
+l.receive(0, 5, { me: 'logged' });
+check('lockstep: logged inputs are not sampled again', l.local({ me: 'now' }) === null);
+
+// Datagrams.
+const entries = [[5, { keys: { up: true }, mouse: { x: 5 } }], [4, { keys: { up: true }, mouse: { x: 4 } }]];
+const d = net.packInputs(entries, 1, net.DATAGRAM_BYTES);
+check('a datagram', same(net.unpackInputs(net.decode(d)), entries.map(([tick, input]) => ({ input, player: 1, tick, type: 'input' }))));
+check('too big, none', net.packInputs([[1, { text: 'x'.repeat(2000) }]], null, net.DATAGRAM_BYTES) === null);
+
+// The desync check's hash batches (as src/netcode.rs hashes_go_out_in_batches).
+const b = new net.HashBatch();
 const sent = [];
-for (let t = 1; t <= 25; t++) sent.push(...b.push(t, t * 3, 1, HASH_BATCH));
+for (let t = 1; t <= 25; t++) sent.push(...b.push(t, t * 3, 1, net.HASH_BATCH));
 check('25 ticks are two full batches', sent.length === 2);
 check('the newest is a plain hash', sent[0].tick === 10 && sent[0].hash === 30);
-check('earlier holds the rest', sent[0].earlier.length === HASH_BATCH - 1);
 const want = Array.from({ length: 20 }, (_, i) => [i + 1, (i + 1) * 3]);
-check('every tick arrives with its hash', same(sent.flatMap(hashesIn), want));
-const gap = b.push(30, 90, 1, HASH_BATCH);
-check('a gap sends what was waiting', gap.length === 1 && same(hashesIn(gap[0]), [21, 22, 23, 24, 25].map((t) => [t, t * 3])));
-check('a lone hash is the old message', same(b.flush(), { type: 'hash', tick: 30, hash: 90 }));
-check('nothing left', b.flush() === null);
-check('libys: one at a time', same(b.push(60, 1, HASH_EVERY, 1), [{ type: 'hash', tick: 60, hash: 1 }]));
-
-const c = new DesyncCheck();
+check('every tick arrives with its hash', same(sent.flatMap(net.hashesIn), want));
+check('a lone hash is the old message', same(b.push(30, 90, 1, net.HASH_BATCH), [{ earlier: [63, 66, 69, 72], every: 1, hash: 75, tick: 25, type: 'hash' }])
+  && same(b.flush(), { hash: 90, tick: 30, type: 'hash' }) && b.flush() === null);
+check('due every', net.DesyncCheck.dueEvery(60, 60) && !net.DesyncCheck.dueEvery(0, 1) && net.DesyncCheck.forget(650) === 50
+  && net.DesyncCheck.forget(10) === null);
+const c = new net.DesyncCheck();
 for (let t = 1; t <= 10; t++) c.mine(t, t);
 const theirs = { type: 'hash', tick: 10, hash: 10, every: 1, earlier: [1, 2, 3, 4, 5, 6, 77, 8, 9] };
-const found = hashesIn(theirs).map(([t, h]) => c.theirs(1, t, h)).filter(Boolean);
-check('a batch pins the desync to its tick', same(found, [{ tick: 7, player: 1, mine: 7, theirs: 77 }]));
-check('nonsense batch falls back', same(hashesIn({ tick: 2, hash: 5, every: 1, earlier: [1, 2, 3] }), [[2, 5]]));
-check('no hash, nothing', same(hashesIn({ tick: 2 }), []));
+const found = net.hashesIn(theirs).map(([t, h]) => c.theirs(1, t, h)).filter(Boolean);
+check('a batch pins the desync to its tick', same(found, [{ mine: 7, player: 1, text: 'out of sync with player 2 since tick 7 or earlier', theirs: 77, tick: 7 }]));
+check('matched and found', c.matched === 10 && c.found.tick === 7 && net.desyncText(c.found).includes('player 2'));
+check('big hashes', c.mine(11, -2147483648) === null && c.theirs(1, 11, -2147483648) === null && c.matched === 11);
+check('state diff', same(net.stateDiff({ a: { x: 1 } }, { a: { x: 2 } }), ['a.x: 1 vs 2']));
 
-const vectors = decode(readFileSync(new URL('../tests/net/rollback-vectors.yaml', import.meta.url), 'utf8'));
-for (const c of vectors['without-edges']) check(`withoutEdges(${JSON.stringify(c.in)})`, same(withoutEdges(c.in), c.out));
-for (const c of vectors.cases) {
-  const r = new Rollback(c.me, c.players, c.delay, c.window, c.neutral);
-  c.steps.forEach((step, i) => {
-    const at = `${c.name}, step ${i}`;
+// Rollback, on the shared vectors.
+const vectors = net.decode(await readFile(new URL('../tests/net/rollback-vectors.yaml', import.meta.url), 'utf8'));
+for (const v of vectors['without-edges']) check(`withoutEdges(${JSON.stringify(v.in)})`, same(net.withoutEdges(v.in), v.out));
+for (const v of vectors.cases) {
+  const r = new net.Rollback(v.me, v.players, v.delay, v.window, v.neutral);
+  v.steps.forEach((step, i) => {
+    const at = `${v.name}, step ${i}`;
     if ('local' in step) check(`${at}: local`, same(r.local(step.local), step.tick));
     else if ('receive' in step) r.receive(step.receive.player, step.receive.tick, step.receive.input);
     else if ('run' in step) {
-      const s = r.run(step.run);
-      check(`${at}: tick`, s.tick === step.run);
-      if ('inputs' in step) check(`${at}: inputs`, same(s.inputs, step.inputs));
-      if ('predicted' in step) check(`${at}: predicted`, same(s.predicted, step.predicted));
+      const got = r.run(step.run);
+      check(`${at}: tick`, got.tick === step.run);
+      if ('inputs' in step) check(`${at}: inputs`, same(got.inputs, step.inputs));
+      if ('predicted' in step) check(`${at}: predicted`, same(got.predicted, step.predicted));
     } else if ('advance' in step) for (let n = 0; n < step.advance; n++) r.run(r.next);
     else if ('predicted' in step) check(`${at}: guess`, same(r.predicted(step.predicted.player, step.predicted.tick), step.input));
     else if ('skip' in step) {
@@ -60,18 +134,20 @@ for (const c of vectors.cases) {
     } else check(`${at}: unknown step`, false);
   });
 }
-{
-  const n = { keys: {} };
-  const r = new Rollback(0, 2, 2, 8, n);
-  let small = true;
-  for (let t = 0; t < 1000; t++) {
-    r.local(n);
-    if (t >= 2) r.receive(1, t, n);
-    r.run(r.next);
-    small &&= r.inputs.size <= 4 && r.ran.size <= 1;
-  }
-  check('rollback forgets settled inputs', small && r.settled() === 1000);
-}
+threw = false;
+try { new net.Rollback(0, 1, 0, 8, {}).run(5); } catch { threw = true; }
+check('rollback: running a tick out of order throws', threw);
+// The room starts and the other player's first input comes with it (this
+// page polled late): poll hands over the start and leaves the input for the
+// online game, which otherwise waits for it forever at tick `delay`.
+const lobby = new net.Lobby('ws://relay', 'test');
+const client = new net.NetClient({ readyState: 1, send() {}, close() {} });
+client.inbox.push({ type: 'welcome', player: 1, players: 2 }, { type: 'start', players: 2, delay: 4, seed: 7 },
+  { type: 'input', player: 0, tick: 4, input: {} });
+lobby.joining = { client, room: 'r', players: 2, delay: 4, me: null };
+const joined = lobby.poll();
+check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
+check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);

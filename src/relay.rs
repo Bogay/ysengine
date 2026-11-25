@@ -15,10 +15,6 @@
 use crate::auth::{Account, Verifier};
 use serde_json::{json, Value};
 
-/// The protocol version in `hello`; the relay refuses other versions.
-pub const VERSION: u64 = 1;
-/// Ticks of input delay when the command line does not choose.
-pub const DEFAULT_DELAY: u64 = 4;
 /// How long a started room holds a disconnected player's seat for them to
 /// come back (`serve --rejoin-timeout`), in seconds.
 pub const DEFAULT_REJOIN_TIMEOUT: u64 = 30;
@@ -30,55 +26,18 @@ pub const MAX_LOG_BYTES: usize = 64 << 20;
 
 //------------------------------------------------------------------ messages
 
-/// A message as one YAML document.
-pub fn encode(v: &Value) -> String {
-    serde_yaml_ng::to_string(v).unwrap_or_else(|_| v.to_string())
-}
-
-/// Why a message could not be read.
-#[derive(Debug, thiserror::Error)]
-pub enum DecodeError {
-    #[error("bad YAML message: {0}")]
-    Yaml(#[from] serde_yaml_ng::Error),
-    #[error("a message must be a map")]
-    NotAMap,
-}
-
-/// Parse a message (YAML, so JSON works too). Whole-number floats become
-/// integers (see `canon`). The parsing itself is src/load.rs's
-/// [`NetMessage`](crate::load::NetMessage), so it is fuzzed.
-pub fn decode(text: &str) -> Result<Value, DecodeError> {
-    match crate::load::NetMessage::decode(text) {
-        Ok(m) => Ok(m.0),
-        Err(crate::load::NetMessageError::Yaml(e)) => Err(DecodeError::Yaml(e)),
-        Err(crate::load::NetMessageError::NotAMap) => Err(DecodeError::NotAMap),
-    }
-}
-
-/// The canonical form of a value on the wire: whole-number floats become
-/// integers, as they are in JavaScript. A machine runs its own input through
-/// `encode`/`decode` too, so every machine hands YS exactly the same input,
-/// whether the players are native or in a browser.
-#[allow(unused_imports)] // relay/cloudflare doesn't use it
-pub use crate::load::canon;
+// The wire format (src/wire.rs), which the clients share too: the engine's
+// own (src/netcode.rs) and the browser's (web/engine).
+#[allow(unused_imports)] // each relay uses its own part
+pub use crate::wire::{canon, decode, encode, room_of_path, DecodeError, DEFAULT_DELAY, LOBBY_PATH, VERSION};
 
 /// An `error` message, sent just before the relay closes a connection.
 pub fn error(message: impl std::fmt::Display) -> Value {
     json!({"type": "error", "message": message.to_string()})
 }
 
-/// The lobby's path: a socket at `<relay>/_rooms` lists the open rooms
-/// (`list` messages) instead of joining one. No room can have this name.
-pub const LOBBY_PATH: &str = "_rooms";
 /// The most rooms one `rooms` message lists.
 pub const MAX_LISTED: usize = 100;
-
-/// The room named by a URL path: `/pong-1` is `pong-1`, and `/` is `lobby`.
-/// (A full URL works too; see `net::room_of`.)
-pub fn room_of_path(path: &str) -> String {
-    let path = path.split(['?', '#']).next().unwrap_or("").trim_matches('/');
-    if path.is_empty() { "lobby".into() } else { path.into() }
-}
 
 //-------------------------------------------------------------------- limits
 

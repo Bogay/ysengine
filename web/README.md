@@ -39,8 +39,9 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay-engine serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room).
-  `web/net.js` speaks the same YAML protocol as `src/net.rs` (with js-yaml, vendored in
-  `web/vendor/`), so browser and desktop players can share a room. See `docs/multiplayer.md`.
+  The protocol is the desktop's own code: `src/netcode.rs` and `src/wire.rs`, compiled into the
+  engine's module (`web/engine/src/net.rs`); `web/net.js` only holds the sockets and localStorage,
+  so browser and desktop players can share a room. See `docs/multiplayer.md`.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
   examples. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
   `sparks` shows particles, `maze` tilemaps, flow fields and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.

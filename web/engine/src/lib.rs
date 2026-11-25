@@ -14,7 +14,8 @@
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
 //!   them with fetch);
 //! - [`audio`]: the rules of the sound and music effects (src/audio_rules.rs),
-//!   which web/audio.js plays with Web Audio.
+//!   which web/audio.js plays with Web Audio;
+//! - [`net`]: the multiplayer protocol (src/netcode.rs) for web/net.js.
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -54,6 +55,15 @@ mod fs_check;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+// The multiplayer protocol and its wire format, as on the desktop.
+#[path = "../../../src/netcode.rs"]
+#[allow(dead_code)]
+mod netcode;
+#[path = "../../../src/wire.rs"]
+#[allow(dead_code)]
+mod wire;
+
+mod net;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 mod version;

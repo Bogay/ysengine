@@ -44,9 +44,9 @@ gay-engine vfx-strip games/juice sparks --burst 14 --times 0,0.1,0.2,0.4 --out o
 ```
 
 Particles are never stored. The engine works each one out from the system, the
-play's seed and its age when it draws (in Rust, the same numbers on the
-desktop, WebGPU and WebGL2), so a burst of 2000 costs the game
-state nothing.
+play's seed and its age when it draws (on the GPU in a vertex shader where
+there is one, else in Rust), so a burst of 2000 costs the game state nothing,
+and with a GPU it costs the CPU next to nothing too.
 
 ## 2. An effect
 
@@ -148,8 +148,9 @@ slow machines) changes only pixels.
 
 ## Renderers
 
-Desktop, WebGPU and WebGL2 draw everything, with the same renderer
-(src/gpu.rs) and the same particle code (crates/gay-particles).
+Desktop, WebGPU and WebGL2 draw everything, and work particles out on the GPU
+(docs/performance.md, "Particles on the GPU"); pixels may differ between GPUs
+by a fraction of a pixel, the state never does.
 
 ## Not yet
 

@@ -147,9 +147,7 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         backend: format!("{:?}", adapter.get_info().backend),
         adapter: adapter.get_info().name,
         // SwiftShader and other CPU rasterisers (no GPU, or a blocked one).
-        software: adapter.get_info().device_type == wgpu::DeviceType::Cpu
-            || adapter.get_info().name.to_lowercase().contains("swiftshader")
-            || adapter.get_info().name.to_lowercase().contains("llvmpipe"),
+        software: gpu::software_adapter(&adapter.get_info()),
         capture: false,
         captured: None,
         offscreen: None,

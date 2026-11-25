@@ -156,7 +156,7 @@ try {
   if (relay && !game.error) {
     say(`connecting to ${relay.split(/[?#]/)[0]}…`);
     await game.goOnline(relay, {
-      players: Number(params.get('players') ?? 2), delay: Number(params.get('delay') ?? 4), say,
+      players: Number(params.get('players') ?? 2), delay: params.has('delay') ? Number(params.get('delay')) : null, say,
     });
   }
   // ?relay=ws://host:7878 (or relay in the game's config) starts in that
