@@ -347,6 +347,10 @@ class HostedGame {
     if (this.debug) s.debug = this.debug;
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
+    if (this.profiling) {
+      const gpu = this.hosts.parent.gpuMs?.();
+      if (gpu !== undefined) s['gpu-ms'] = gpu;
+    }
     return s;
   }
 
@@ -545,6 +549,7 @@ export class Hosts {
       }
       case 'profile': {
         if (!g) break;
+        if (typeof e.on === 'boolean') h.profiling = e.on;
         const r = await g.profileRequest(e);
         if (r.problem) this.parent.log(`[host] ${r.problem}`);
         if (r.rows) h.profile = r.rows;

@@ -2310,6 +2310,13 @@ export class Game {
     if (problem) this.overlay(problem);
   }
 
+  /** GPU ms per frame: a number, null when the renderer can't time frames
+   * (WebGL2, Canvas 2D), undefined before the first timed frame. */
+  gpuMs() {
+    if (!this.renderer?.gpuTiming) return null;
+    return this.stats.gpuMs;
+  }
+
   renderGpu() {
     const { renderer, canvas } = this;
     let problems = [];
@@ -2321,6 +2328,9 @@ export class Game {
       problems = this.packed
         ? renderer.renderPacked(this.packed, ...args)
         : renderer.render(JSON.stringify(this.view), ...args);
+      // GPU ms per frame (timestamp queries; WebGPU only), smoothed.
+      const gpu = renderer.gpuMs;
+      if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
     } catch (e) {
       problems = [String(e?.message ?? e)];
     }

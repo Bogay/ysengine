@@ -89,7 +89,8 @@ A YS error pauses the game and shows an error overlay until the file is fixed.
 
 In a `run` or `replay` window:
 
-- **F1** shows an overlay with FPS, update time, the time spent inside YS, updates per
+- **F1** shows an overlay with FPS, update time, the time spent inside YS, the GPU time
+  per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
   second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
   or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
