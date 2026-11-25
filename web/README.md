@@ -73,7 +73,9 @@ using it load.
 - `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins
   `src/prelude/*.ys` into it) + `main.ys` + `src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
-  freezing the tab.
+  freezing the tab. The rules it shares with the desktop come from `src/` in
+  `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
+  joining the game's files and naming the file and line of an error, and save slots.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; editors that read the view in JS (hosted games' viewports) get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
@@ -136,6 +138,11 @@ use. `?renderer=webgpu` or `webgl` in the URL picks one. Picks (`src/draw.rs`), 
 metrics (`fontMetrics`, from `src/fonts.rs`) and packed views (`unpackView`) also come
 from the module, so the page has no JS copy of them. A page can't list a folder, so it
 loads only the TTF fonts listed in `config()` under `fonts:`.
+`?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
+nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
+Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
+frame back from the GPU as `{width, height, data}` (RGBA); `web/render.e2e.mjs` uses
+both to check that every game draws the same on WebGPU as on WebGL2.
 
 **Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
 screen's resolution: the canvas's drawing buffer is its CSS size times
@@ -171,7 +178,11 @@ a game that is loading or stuck in a loop only stops itself (closing it ends it;
 restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
-name into the URL. Folders in
+name into the URL. Where each `viewport` lands and what a hosted game gets of
+its host's input (keys, the mouse in its own canvas, touches, input gathered
+while it was busy) is the desktop's code, `src/draw.rs` and `src/host_input.rs`,
+in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
+is. Folders in
 `open` effects start at the folder that holds `games/`. `games/studio` is the
 sample.
 

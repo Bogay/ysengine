@@ -78,6 +78,21 @@ pub struct Renderer {
     backend: String,
     adapter: String,
     software: bool,
+    /// `capture()` was called: the next frame is also drawn offscreen and
+    /// copied into a buffer for `takePixels()`.
+    capture: bool,
+    captured: Option<Captured>,
+    /// Draw into a texture of our own instead of the canvas (`setOffscreen`).
+    offscreen: Option<wgpu::Texture>,
+}
+
+/// A frame copied out of the GPU, waiting to be mapped and read.
+struct Captured {
+    buf: wgpu::Buffer,
+    device: wgpu::Device,
+    size: (u32, u32),
+    row: u32,
+    bgra: bool,
 }
 
 /// Create a renderer on `canvas`, preferring WebGPU and falling back to
@@ -136,6 +151,9 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         software: adapter.get_info().device_type == wgpu::DeviceType::Cpu
             || adapter.get_info().name.to_lowercase().contains("swiftshader")
             || adapter.get_info().name.to_lowercase().contains("llvmpipe"),
+        capture: false,
+        captured: None,
+        offscreen: None,
     };
     r.surface.configure(&r.gpu.device, &r.config);
     Ok(r)
@@ -296,6 +314,73 @@ impl Renderer {
         self.gpu.pick_hosted(id, &picks).to_string()
     }
 
+    /// Draw into an offscreen texture instead of the canvas, so nothing is
+    /// shown. For tests: the Chromium in cloud containers loses the WebGPU
+    /// device on the first frame it shows, but draws offscreen fine
+    /// (`?offscreen` in the page URL; web/render.e2e.mjs).
+    #[wasm_bindgen(js_name = setOffscreen)]
+    pub fn set_offscreen(&mut self, on: bool) {
+        self.offscreen = on.then(|| self.offscreen_texture((self.config.width, self.config.height)));
+    }
+
+    /// Copy the next frame out of the GPU as well as showing it, for
+    /// `takePixels()`. Tests use it: a page can't read a WebGPU canvas back
+    /// reliably (and the container's Chromium can't show one), but the GPU
+    /// can copy a frame out on every backend.
+    pub fn capture(&mut self) {
+        self.capture = true;
+    }
+
+    /// The frame `capture()` asked for, as `{width, height, data}` (RGBA
+    /// bytes, sRGB, rows top to bottom), or undefined if no frame was
+    /// captured since. Resolves once the GPU has finished the copy.
+    #[wasm_bindgen(js_name = takePixels)]
+    pub fn take_pixels(&mut self) -> js_sys::Promise {
+        let Some(c) = self.captured.take() else {
+            return js_sys::Promise::resolve(&JsValue::UNDEFINED);
+        };
+        wasm_bindgen_futures::future_to_promise(async move {
+            let done = Rc::new(RefCell::new(None::<Result<(), String>>));
+            let set = done.clone();
+            c.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
+            });
+            // WebGPU maps on its own; WebGL2 maps when polled after the GPU
+            // is done, so poll until the callback has run.
+            for _ in 0..500 {
+                let _ = c.device.poll(wgpu::PollType::Poll);
+                if done.borrow().is_some() {
+                    break;
+                }
+                sleep_ms(10).await;
+            }
+            match done.borrow_mut().take() {
+                Some(Ok(())) => {}
+                Some(Err(e)) => return Err(JsValue::from_str(&format!("takePixels: {e}"))),
+                None => return Err(JsValue::from_str("takePixels: the GPU never finished the copy")),
+            }
+            let (w, h) = c.size;
+            let mut out = vec![0u8; (w * h * 4) as usize];
+            {
+                let data = c.buf.slice(..).get_mapped_range().map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
+                for y in 0..h {
+                    let from = &data[(y * c.row) as usize..][..(w * 4) as usize];
+                    let to = &mut out[(y * w * 4) as usize..][..(w * 4) as usize];
+                    to.copy_from_slice(from);
+                    if c.bgra {
+                        to.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+                    }
+                }
+            }
+            c.buf.unmap();
+            let o = js_sys::Object::new();
+            js_sys::Reflect::set(&o, &"width".into(), &w.into())?;
+            js_sys::Reflect::set(&o, &"height".into(), &h.into())?;
+            js_sys::Reflect::set(&o, &"data".into(), &js_sys::Uint8Array::from(&out[..]))?;
+            Ok(o.into())
+        })
+    }
+
     /// Draw a view (a JSON list of draw commands) at the logical size
     /// `width` x `height` into a `target_width` x `target_height` drawing
     /// buffer (the canvas in device pixels, so text, shapes and shaders are
@@ -320,6 +405,9 @@ impl Renderer {
             Ok(v) => vec![v],
             Err(e) => return Err(JsValue::from_str(&format!("view: {e}"))),
         };
+        if self.capture {
+            self.capture_frame(&view, width, height, target_width, target_height, background, time, overlay.clone());
+        }
         self.draw(&view, width, height, target_width, target_height, background, time, overlay)
     }
 
@@ -338,11 +426,88 @@ impl Renderer {
         time: f32,
         overlay: Option<String>,
     ) -> Result<Vec<String>, JsValue> {
+        if self.capture {
+            self.capture_frame(packed::commands(view), width, height, target_width, target_height, background, time, overlay.clone());
+        }
         self.draw(packed::commands(view), width, height, target_width, target_height, background, time, overlay)
     }
 }
 
+/// Wait `ms` milliseconds (setTimeout), letting the browser run.
+async fn sleep_ms(ms: i32) {
+    let p = js_sys::Promise::new(&mut |resolve, _| {
+        let set_timeout = js_sys::Reflect::get(&js_sys::global(), &"setTimeout".into())
+            .ok()
+            .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        if let Some(f) = set_timeout {
+            let _ = f.call2(&JsValue::NULL, &resolve, &ms.into());
+        } else {
+            let _ = resolve.call0(&JsValue::NULL);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(p).await;
+}
+
+fn parse_background(json: &str) -> [f32; 4] {
+    serde_json::from_str::<Value>(json)
+        .ok()
+        .and_then(|v| draw::parse_color(&v))
+        .unwrap_or([0.05, 0.05, 0.08, 1.0])
+}
+
 impl Renderer {
+    /// Draw the view into an offscreen texture the size of the canvas and
+    /// copy it into a buffer for `takePixels()`.
+    #[allow(clippy::too_many_arguments)]
+    fn capture_frame<'v, N: node::Node<'v>>(
+        &mut self,
+        view: impl IntoIterator<Item = N>,
+        width: u32,
+        height: u32,
+        target_width: u32,
+        target_height: u32,
+        background_json: &str,
+        time: f32,
+        overlay: Option<String>,
+    ) {
+        self.capture = false;
+        let size = (target_width.max(1), target_height.max(1));
+        let device = &self.gpu.device;
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.gpu.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let target = tex.create_view(&Default::default());
+        self.gpu.time = time;
+        self.gpu.render(&target, size, (width.max(1), height.max(1)), parse_background(background_json), view, overlay.as_deref());
+        let row = (size.0 * 4).div_ceil(256) * 256;
+        let device = &self.gpu.device;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("capture"),
+            size: (row * size.1) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+            },
+            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        );
+        self.gpu.queue.submit([enc.finish()]);
+        let bgra = matches!(self.gpu.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        self.captured = Some(Captured { buf, device: device.clone(), size, row, bgra });
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw<'v, N: node::Node<'v>>(
         &mut self,
@@ -355,16 +520,24 @@ impl Renderer {
         time: f32,
         overlay: Option<String>,
     ) -> Result<Vec<String>, JsValue> {
-        let bg = serde_json::from_str::<Value>(background)
-            .ok()
-            .and_then(|v| draw::parse_color(&v))
-            .unwrap_or([0.05, 0.05, 0.08, 1.0]);
+        let bg = parse_background(background);
         let (w, h) = (width.max(1), height.max(1));
         let (tw, th) = (target_width.max(1), target_height.max(1));
         if (self.config.width, self.config.height) != (tw, th) {
             self.config.width = tw;
             self.config.height = th;
             self.surface.configure(&self.gpu.device, &self.config);
+        }
+        if self.offscreen.is_some() {
+            let tex = match self.offscreen.take() {
+                Some(t) if (t.width(), t.height()) == (tw, th) => t,
+                _ => self.offscreen_texture((tw, th)),
+            };
+            let target = tex.create_view(&Default::default());
+            self.gpu.time = time;
+            let problems = self.gpu.render(&target, (tw, th), (w, h), bg, view, overlay.as_deref());
+            self.offscreen = Some(tex);
+            return Ok(self.unfetched(problems));
         }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
@@ -378,9 +551,14 @@ impl Renderer {
             ..Default::default()
         });
         self.gpu.time = time;
-        let mut problems = self.gpu.render(&target, (tw, th), (w, h), bg, view, overlay.as_deref());
+        let problems = self.gpu.render(&target, (tw, th), (w, h), bg, view, overlay.as_deref());
         self.gpu.queue.present(frame);
-        // Not problems yet: the page is fetching those files and draws again.
+        Ok(self.unfetched(problems))
+    }
+
+    /// Drop problems about files the page is still fetching: it draws
+    /// again when they arrive.
+    fn unfetched(&self, mut problems: Vec<String>) -> Vec<String> {
         let files = self.files.0.borrow();
         problems.retain(|p| {
             !files.wanted.iter().any(|f| {
@@ -389,6 +567,20 @@ impl Renderer {
                 p.contains(f) || p.contains(f.rsplit_once('.').map_or(f, |x| x.0))
             })
         });
-        Ok(problems)
+        problems
+    }
+
+    /// A texture to draw into instead of the canvas, the canvas's size.
+    fn offscreen_texture(&self, size: (u32, u32)) -> wgpu::Texture {
+        self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("offscreen"),
+            size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.gpu.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
     }
 }

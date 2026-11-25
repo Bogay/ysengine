@@ -1,0 +1,217 @@
+# Shared test vectors for rollback bookkeeping: src/net.rs `Rollback` and
+# `without_edges` (cargo test rollback_vectors) and web/net.js `Rollback`
+# and `withoutEdges` (node web/net.test.mjs) both run every case here, so
+# the desktop and the browser can't drift apart.
+#
+# without-edges: `in` is a player's input, `out` the guess made from it.
+#
+# cases: a Rollback made from me/players/delay/window/neutral, then steps
+# run in order. Each step does one thing and checks what it gives:
+#   local: INPUT            tick: expected return (null for none)
+#   receive: {player, tick, input}
+#   run: TICK               inputs: [..], predicted: [..] (each optional)
+#   advance: N              run `next` N times
+#   predicted: {player, tick}   input: the expected guess
+#   skip: {rtt, times}      skipped: which of the `times` calls said yes
+#   expect: {next, confirmed, settled, rollback_to, can_advance, waiting_for}
+#           (only the keys given are checked)
+
+without-edges:
+  - in: {}
+    out: {}
+  - in: {keys: {}, pressed: {}}
+    out: {keys: {}, pressed: {}}
+  - in:
+      keys: {left: true}
+      pressed: {left: true, space: true}
+      released: {up: true}
+      repeated: {left: true}
+      text: "a"
+      paste: "hello"
+      mouse: {x: 10, y: 20.5, down: true, pressed: true, released: false, wheel: 1, wheel-x: -1, clicks: 2, dx: 3, dy: -4, locked: false}
+      pads: [{id: 0, name: pad, buttons: {a: true}, pressed: {a: true}, released: {b: true}, axes: {lx: 0.5}}]
+      touches: [{id: 1, x: 5, y: 6, pressed: true, released: false}, {id: 2, x: 7, y: 8, pressed: false, released: true}]
+      screen: {width: 640, height: 360}
+    out:
+      keys: {left: true}
+      pressed: {}
+      released: {}
+      repeated: {}
+      text: ""
+      mouse: {x: 10, y: 20.5, down: true, pressed: false, released: false, wheel: 0, wheel-x: 0, clicks: 0, dx: 0, dy: 0, locked: false}
+      pads: [{id: 0, name: pad, buttons: {a: true}, pressed: {}, released: {}, axes: {lx: 0.5}}]
+      touches: [{id: 1, x: 5, y: 6, pressed: false, released: false}]
+      screen: {width: 640, height: 360}
+
+cases:
+  - name: a late input that matches the guess settles; one that differs rolls back
+    me: 0
+    players: 2
+    delay: 2
+    window: 8
+    neutral: {keys: {}, pressed: {}}
+    steps:
+      - local: {keys: {a: true}, pressed: {a: true}}
+        tick: 2
+      - run: 0
+        inputs: [{keys: {}, pressed: {}}, {keys: {}, pressed: {}}]
+        predicted: [false, false]
+      - local: {keys: {}, pressed: {}}
+        tick: 3
+      - run: 1
+        predicted: [false, false]
+      - expect: {next: 2, confirmed: 2, settled: 2, rollback_to: null, can_advance: true, waiting_for: [1]}
+      - local: {keys: {}, pressed: {}}
+        tick: 4
+      - run: 2
+        inputs: [{keys: {a: true}, pressed: {a: true}}, {keys: {}, pressed: {}}]
+        predicted: [false, true]
+      - local: {keys: {}, pressed: {}}
+        tick: 5
+      - run: 3
+        predicted: [false, true]
+      - expect: {next: 4, confirmed: 2, settled: 2, rollback_to: null}
+      - receive: {player: 1, tick: 2, input: {keys: {}, pressed: {}}}
+      - expect: {confirmed: 3, settled: 3, rollback_to: null}
+      - receive: {player: 1, tick: 3, input: {keys: {b: true}, pressed: {b: true}}}
+      - expect: {next: 4, confirmed: 4, settled: 3, rollback_to: 3}
+      - run: 3
+        inputs: [{keys: {}, pressed: {}}, {keys: {b: true}, pressed: {b: true}}]
+        predicted: [false, false]
+      - expect: {next: 4, settled: 4, rollback_to: null}
+      - predicted: {player: 1, tick: 4}
+        input: {keys: {b: true}, pressed: {}}
+      - run: 4
+        inputs: [{keys: {}, pressed: {}}, {keys: {b: true}, pressed: {}}]
+        predicted: [false, true]
+      - expect: {next: 5, confirmed: 4, settled: 4}
+
+  - name: past the window the game stalls until inputs arrive
+    me: 1
+    players: 2
+    delay: 1
+    window: 2
+    neutral: {keys: {}}
+    steps:
+      - run: 0
+        predicted: [false, false]
+      - expect: {next: 1, confirmed: 1, can_advance: true}
+      - run: 1
+        inputs: [{keys: {}}, {keys: {}}]
+        predicted: [true, true]
+      - expect: {next: 2, can_advance: true}
+      - run: 2
+      - expect: {next: 3, confirmed: 1, settled: 1, can_advance: false, waiting_for: [0, 1]}
+      - receive: {player: 0, tick: 1, input: {keys: {}}}
+      - expect: {can_advance: false, waiting_for: [1]}
+      - receive: {player: 1, tick: 1, input: {keys: {}}}
+      - expect: {confirmed: 2, settled: 2, rollback_to: null, can_advance: true, waiting_for: [0, 1]}
+
+  - name: window 0 never guesses, so it plays lockstep
+    me: 0
+    players: 2
+    delay: 1
+    window: 0
+    neutral: {keys: {}}
+    steps:
+      - local: {keys: {x: true}}
+        tick: 1
+      - expect: {confirmed: 1, can_advance: true}
+      - run: 0
+      - expect: {next: 1, can_advance: false, waiting_for: [1]}
+      - local: {keys: {}}
+        tick: 2
+      - local: {keys: {y: true}}
+        tick: null
+      - receive: {player: 1, tick: 1, input: {keys: {z: true}}}
+      - expect: {confirmed: 2, can_advance: true}
+      - run: 1
+        inputs: [{keys: {x: true}}, {keys: {z: true}}]
+        predicted: [false, false]
+      - expect: {next: 2, settled: 2, can_advance: false}
+
+  - name: reordered, duplicated and stale inputs
+    me: 0
+    players: 2
+    delay: 1
+    window: 8
+    neutral: {keys: {}, pressed: {}}
+    steps:
+      - local: {keys: {}, pressed: {}}
+        tick: 1
+      - run: 0
+      - local: {keys: {}, pressed: {}}
+        tick: 2
+      - run: 1
+        predicted: [false, true]
+      - local: {keys: {}, pressed: {}}
+        tick: 3
+      - run: 2
+      - local: {keys: {}, pressed: {}}
+        tick: 4
+      - run: 3
+        inputs: [{keys: {}, pressed: {}}, {keys: {}, pressed: {}}]
+        predicted: [false, true]
+      - expect: {next: 4, confirmed: 1, settled: 1, rollback_to: null}
+      # Tick 3's input overtakes tick 2's (datagrams may be reordered).
+      - receive: {player: 1, tick: 3, input: {keys: {a: true}, pressed: {a: true}}}
+      - expect: {rollback_to: 3}
+      - predicted: {player: 1, tick: 2}
+        input: {keys: {}, pressed: {}}
+      - predicted: {player: 1, tick: 4}
+        input: {keys: {a: true}, pressed: {}}
+      - receive: {player: 1, tick: 2, input: {keys: {a: true}, pressed: {a: true}}}
+      - expect: {rollback_to: 2}
+      # A second copy of the same input (datagram and WebSocket): the first wins.
+      - receive: {player: 1, tick: 2, input: {keys: {}, pressed: {}}}
+      - expect: {rollback_to: 2, confirmed: 1}
+      - receive: {player: 1, tick: 1, input: {keys: {}, pressed: {}}}
+      - expect: {confirmed: 4, settled: 2, rollback_to: 2}
+      - run: 2
+        inputs: [{keys: {}, pressed: {}}, {keys: {a: true}, pressed: {a: true}}]
+        predicted: [false, false]
+      - expect: {rollback_to: 3, settled: 3}
+      - run: 3
+        inputs: [{keys: {}, pressed: {}}, {keys: {a: true}, pressed: {a: true}}]
+      - expect: {next: 4, rollback_to: null, settled: 4, confirmed: 4}
+      # Inputs for settled ticks are dropped.
+      - receive: {player: 1, tick: 1, input: {keys: {b: true}, pressed: {}}}
+      - receive: {player: 1, tick: 0, input: {keys: {b: true}, pressed: {}}}
+      - expect: {settled: 4, rollback_to: null}
+      - predicted: {player: 1, tick: 4}
+        input: {keys: {a: true}, pressed: {}}
+      - advance: 2
+      - expect: {next: 6, settled: 4, rollback_to: null}
+
+  - name: running ahead of the others skips a tick now and then
+    me: 0
+    players: 2
+    delay: 2
+    window: 8
+    neutral: {keys: {}}
+    steps:
+      # Nothing heard from player 1 yet: no samples, no skips.
+      - skip: {rtt: 0, times: 3}
+        skipped: []
+      - receive: {player: 1, tick: 2, input: {keys: {}}}
+      - advance: 4
+      # Player 1 is at about 2 - 2 + 2/2 = 1; we are at 4.
+      - skip: {rtt: 2, times: 15}
+        skipped: []
+      - skip: {rtt: 2, times: 17}
+        skipped: [0, 16]
+      # With a 6-tick round trip they are at 3, one behind: no skip.
+      - skip: {rtt: 6, times: 32}
+        skipped: []
+
+  - name: alone, never skip
+    me: 0
+    players: 1
+    delay: 2
+    window: 8
+    neutral: {keys: {}}
+    steps:
+      - advance: 2
+      - skip: {rtt: 0, times: 20}
+        skipped: []
+      - expect: {next: 2, confirmed: 2, settled: 2}
