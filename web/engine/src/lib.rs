@@ -34,6 +34,8 @@ mod mesh;
 mod node;
 #[path = "../../../src/packed.rs"]
 mod packed;
+#[path = "../../../src/particles_gpu.rs"]
+mod particles_gpu;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
