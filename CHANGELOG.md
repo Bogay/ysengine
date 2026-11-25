@@ -38,6 +38,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **LSP:** a message whose `Content-Length` is over 64 MB is refused instead of allocated.
 - **Broken sound files:** a WAV file whose header gives a sample rate of 0 is an error
   (the sound doesn't load) instead of a crash. Found by fuzzing.
+- **`read-string` with a short `\u` escape:** a string that ends in the middle of a `\u`
+  escape (`"\u12"`), or has a multibyte character among its four digits, is now an error
+  instead of stopping the game. Found by a Kani proof.
 - **Particle files:** `particles/<name>.yaml` holds a particle system in stages of blocks
   (`spawn`, `init`, `update`, `output`, plus `events`), with custom per-particle `attrs` and
   `params` (`live: true` ones may change while an effect plays). `init` gets them as

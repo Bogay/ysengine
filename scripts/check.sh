@@ -224,6 +224,22 @@ if [ $full = 1 ]; then
   fi
 fi
 
+# --- Proofs and undefined behaviour (only with --full) -------------------------
+# Kani proofs (scripts/kani.sh, about a minute) and Miri on the code around
+# ysc's unsafe allocator (scripts/miri.sh, about a minute).
+if [ $full = 1 ]; then
+  if cargo kani --version >/dev/null 2>&1; then
+    step kani scripts/kani.sh
+  else
+    skip kani "needs Kani (cargo install --locked kani-verifier && cargo kani setup)"
+  fi
+  if rustup run nightly cargo miri --version >/dev/null 2>&1; then
+    step miri scripts/miri.sh
+  else
+    skip miri "needs nightly with miri (rustup +nightly component add miri)"
+  fi
+fi
+
 # --- ysc vs libys on every game and test file (only with --full) ---------------
 if [ $full = 1 ]; then
   if [ $have_libys = 0 ]; then

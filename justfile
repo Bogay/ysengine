@@ -75,6 +75,14 @@ soak *args:
 fuzz *args:
     scripts/fuzz.sh {{args}}
 
+# Kani proofs (ysc's reader escapes): just kani [crate] [harness]
+kani *args:
+    scripts/kani.sh {{args}}
+
+# Miri (nightly) on ysc's unsafe allocator and a small program on it
+miri:
+    scripts/miri.sh
+
 # --- libys (kept one more release) -----------------------------------------------
 
 # Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s

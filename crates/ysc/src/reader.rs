@@ -271,12 +271,8 @@ impl<'a> Reader<'a> {
                         b'"' => out.push(b'"'),
                         b'\\' => out.push(b'\\'),
                         b'u' => {
-                            let hex = std::str::from_utf8(&self.s[self.pos..self.pos + 4]).unwrap();
+                            let ch = unicode_escape(self.s, self.pos).ok_or("bad \\u escape")?;
                             self.pos += 4;
-                            let ch = char::from_u32(
-                                u32::from_str_radix(hex, 16).map_err(|e| e.to_string())?,
-                            )
-                            .ok_or("bad \\u escape")?;
                             let mut b = [0; 4];
                             out.extend_from_slice(ch.encode_utf8(&mut b).as_bytes());
                         }
@@ -304,6 +300,20 @@ impl<'a> Reader<'a> {
         let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap();
         Ok(parse_atom(tok))
     }
+}
+
+/// The character of a `\\u` escape whose four hex digits start at `pos`:
+/// `None` when fewer than four bytes are left, one isn't a hex digit, or the
+/// value is a lone surrogate. Never panics, for any bytes and any `pos` (Kani
+/// proves it, and that it reads digits as `u32::from_str_radix` does: proofs
+/// below).
+fn unicode_escape(s: &[u8], pos: usize) -> Option<char> {
+    let digits = s.get(pos..pos.checked_add(4)?)?;
+    let mut n = 0u32;
+    for &d in digits {
+        n = n * 16 + (d as char).to_digit(16)?;
+    }
+    char::from_u32(n)
 }
 
 fn parse_atom(tok: &str) -> Value {
@@ -420,4 +430,44 @@ pub fn read_all_with_positions(src: &str, file: u32) -> R<(Vec<Value>, Positions
         pos.insert(id, (file, line, col));
     }
     Ok((out, pos))
+}
+
+/// Kani proofs (`cargo kani -p ysc`, scripts/kani.sh): for every input up
+/// to a few bytes, string reading never panics.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// A `\\u` escape anywhere in any bytes: `None` or a char, never a panic
+    /// (the reader used to slice past the end on a short one).
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn unicode_escape_never_panics() {
+        let bytes: [u8; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= bytes.len());
+        let _ = unicode_escape(&bytes[..len], kani::any());
+    }
+
+    /// Four hex digits read as the number they spell, like
+    /// `u32::from_str_radix(_, 16)`, and anything else (a sign, a space, a
+    /// non-ASCII byte) is refused.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn unicode_escape_reads_hex() {
+        let bytes: [u8; 4] = kani::any();
+        let hex = |b: u8| b.is_ascii_hexdigit();
+        let value = |b: u8| match b {
+            b'0'..=b'9' => (b - b'0') as u32,
+            b'a'..=b'f' => (b - b'a' + 10) as u32,
+            _ => (b - b'A' + 10) as u32,
+        };
+        let got = unicode_escape(&bytes, 0);
+        if bytes.iter().all(|b| hex(*b)) {
+            let n = bytes.iter().fold(0, |n, b| n * 16 + value(*b));
+            assert_eq!(got, char::from_u32(n));
+        } else {
+            assert!(got.is_none());
+        }
+    }
 }
