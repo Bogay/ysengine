@@ -16,8 +16,8 @@
 #   --allow-dirty   run on a working tree with uncommitted changes
 #
 # Version numbers it changes (all in-repo packages share the engine's version):
-# every Cargo.toml [package] version and its entry in each Cargo.lock, web/engine.js
-# ENGINE_VERSION (a Rust test checks it matches), and editors/vscode's package.json
+# every Cargo.toml [package] version and its entry in each Cargo.lock (the browser
+# takes its version from web/engine's; a Rust test checks it matches), and editors/vscode's package.json
 # and package-lock.json. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
 # are separate numbers and stay as they are.
 set -euo pipefail
@@ -143,13 +143,6 @@ for path in subprocess.run(["git", "ls-files", "*Cargo.lock", "Cargo.lock"],
         return block
     edit(path, re.sub(r"^\[\[package\]\]\n.*?(?=^\[\[package\]\]|\Z)", bump, text, flags=re.M | re.S))
 
-# The browser engine's constant (src/version.rs tests it against the crate version).
-js = pathlib.Path("web/engine.js").read_text()
-const = f"export const ENGINE_VERSION = '{old}';"
-if const not in js:
-    fail(f"web/engine.js has no `{const}`")
-edit("web/engine.js", js.replace(const, f"export const ENGINE_VERSION = '{new}';"))
-
 # The VS Code extension ships with the engine.
 for path in ["editors/vscode/package.json", "editors/vscode/package-lock.json"]:
     p = pathlib.Path(path)
@@ -225,7 +218,7 @@ elif [ $build = 0 ]; then
   echo "skipped (--no-build)"
 else
   cargo build --release --locked
-  # The version constants agree (src/version.rs checks web/engine.js against the crate).
+  # The version constants agree (src/version.rs checks web/engine's crate and the prelude).
   cargo test --locked --bin gay-engine -q version::
   got=$("${CARGO_TARGET_DIR:-target}/release/gay-engine" --version)
   [[ "$got" == *"$new"* ]] || die "gay-engine --version says '$got', not $new"
