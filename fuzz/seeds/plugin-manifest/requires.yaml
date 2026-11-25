@@ -1,0 +1,2 @@
+requires: [trail, "it\x27s \"odd\" näme: {x}"]
+extra: {nested: [1, 2.5, null, true], "#": "a: b"}
