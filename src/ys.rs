@@ -7,15 +7,24 @@
 //! Definitions made by one call stay visible to later calls in the same
 //! process, which lets the engine load a game once and then only send small
 //! "call update" snippets each tick.
+//!
+//! libys is native only: in the browser it runs in a worker (web/ys.js),
+//! and the game core hands it its steps (src/game.rs, `Step`).
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::Result;
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::{anyhow, bail, Context};
 use serde_json::Value;
+#[cfg(not(target_arch = "wasm32"))]
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
 type CreateIsolate = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
+#[cfg(not(target_arch = "wasm32"))]
 type LoadYsToJson = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_char;
 
+#[cfg(not(target_arch = "wasm32"))]
 unsafe extern "C" {
     fn free(ptr: *mut c_void);
 }
@@ -83,6 +92,7 @@ pub struct Ys {
 }
 
 enum Backend {
+    #[cfg(not(target_arch = "wasm32"))]
     Libys(Libys),
     Ysc(crate::ysc_backend::Ysc),
 }
@@ -95,16 +105,20 @@ impl Ys {
 
     pub fn open_runtime(r: Runtime) -> Result<Self> {
         Ok(match r {
+            #[cfg(not(target_arch = "wasm32"))]
             Runtime::Libys => {
                 let l = Libys::open()?;
                 Ys { path: l.path.clone(), backend: Backend::Libys(l) }
             }
+            #[cfg(target_arch = "wasm32")]
+            Runtime::Libys => anyhow::bail!("libys runs in a worker in the browser, not in the module"),
             Runtime::Ysc => Ys { path: PathBuf::from("ysc"), backend: Backend::Ysc(crate::ysc_backend::Ysc::new()) },
         })
     }
 
     pub fn runtime(&self) -> Runtime {
         match self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(_) => Runtime::Libys,
             Backend::Ysc(_) => Runtime::Ysc,
         }
@@ -113,6 +127,7 @@ impl Ys {
     pub fn as_ysc(&self) -> Option<&crate::ysc_backend::Ysc> {
         match &self.backend {
             Backend::Ysc(y) => Some(y),
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(_) => None,
         }
     }
@@ -121,6 +136,7 @@ impl Ys {
     /// "ysc 0.1.0" (part of the key of compiled code, src/codecache.rs).
     pub fn version(&self) -> String {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => l.version(),
             Backend::Ysc(_) => crate::ysc_backend::Ysc::version(),
         }
@@ -129,6 +145,7 @@ impl Ys {
     /// Compile and evaluate a YS program, returning its value as JSON.
     pub fn eval(&self, source: &str) -> Result<Value, YsError> {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => l.eval(source),
             Backend::Ysc(y) => y.eval(source),
         }
@@ -139,6 +156,7 @@ impl Ys {
     /// game's own source). libys has no such names: a plain `eval`.
     pub fn eval_named(&self, name: &str, source: &str) -> Result<Value, YsError> {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => l.eval(source),
             Backend::Ysc(y) => y.eval_file(name, source),
         }
@@ -148,6 +166,7 @@ impl Ys {
     /// sooner than a load: an endless loop in update ends after 5 s.
     pub fn eval_step(&self, source: &str) -> Result<Value, YsError> {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => l.eval(source),
             Backend::Ysc(y) => y.eval_step(source),
         }
@@ -160,6 +179,7 @@ impl Ys {
     /// (see `game::tick_source`).
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => {
                 let text = Value::Array(args.to_vec()).to_string();
                 l.eval(&crate::game::tick_source(&text, &format!("(apply {name} engine-input)")))
@@ -171,6 +191,7 @@ impl Ys {
     #[cfg(test)]
     fn eval_raw(&self, source: &str) -> Result<Value, YsError> {
         match &self.backend {
+            #[cfg(not(target_arch = "wasm32"))]
             Backend::Libys(l) => l.eval_raw(source),
             Backend::Ysc(y) => y.eval(source),
         }
@@ -178,6 +199,7 @@ impl Ys {
 }
 
 /// The libys shared library, loaded, with one isolate.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Libys {
     _lib: libloading::Library,
     thread: *mut c_void,
@@ -196,7 +218,9 @@ pub struct Libys {
 /// many calls, `eval` empties it. Nothing in the engine reads the stream
 /// across calls; a document can still refer to the earlier documents of
 /// its own call.
+#[cfg(not(target_arch = "wasm32"))]
 const FORGET_STREAM_EVERY: u32 = 16;
+#[cfg(not(target_arch = "wasm32"))]
 const FORGET_STREAM: &str = "!ys-0\nreset! ys::v0::global/stream-values:: []\n=>: nil\n";
 
 /// Glojure (the Clojure inside libys and ys.wasm) caches every `.method`
@@ -208,6 +232,7 @@ const FORGET_STREAM: &str = "!ys-0\nreset! ys::v0::global/stream-values:: []\n=>
 /// which never calls a method. Core functions compiled into libys (`keep`,
 /// `map-indexed`, `group-by`...) still take the chunked path; see
 /// docs/performance.md.
+#[cfg(not(target_arch = "wasm32"))]
 pub const NO_CHUNKS: &str = "!ys-0\n=>: !clj |\n  (do (alter-var-root (var clojure.core/chunked-seq?) (constantly (fn [s] false))) nil)\n";
 
 /// libys keeps one global YS namespace for the whole process, even across
@@ -229,6 +254,7 @@ impl From<ysc_host::Error> for YsError {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Libys {
     pub fn open() -> Result<Self> {
         let path = find_libys().ok_or_else(|| {
@@ -296,6 +322,7 @@ impl Libys {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn find_libys() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("YS_LIBYS") {
         return Some(PathBuf::from(p));
