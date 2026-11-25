@@ -180,22 +180,16 @@ export function isLocaleEffect(fx) {
 
 //------------------------------------------------------------ rollback
 
-/** A one-shot `sound` (no id, not looping), as src/audio_rules.rs
- *  is_one_shot: a string or number id, or loop: true, makes it a voice. */
-const isOneShot = (fx) => typeof fx.sound === 'string'
-  && !(typeof fx.id === 'string' || typeof fx.id === 'number') && fx.loop !== true;
-
-/** A `volume` effect, not a sound or music with a volume (is_volume_effect). */
-const isVolumeEffect = (fx) => 'volume' in fx && !('sound' in fx) && !('music' in fx);
-
 /** How an effect is handled when ticks may run more than once (src/net.rs
- *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. */
-export function fxClass(fx) {
+ *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. The audio
+ *  rules (which sounds are voices) are the engine module's (`engine`, loaded
+ *  with the game; src/audio_rules.rs). */
+export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
-  if (isOneShot(fx) || 'rumble' in fx || 'log' in fx) return 'one-shot';
-  if (typeof fx.sound === 'string' || 'sound-stop' in fx || 'music' in fx || isVolumeEffect(fx)) return 'voice';
-  return 'commit';
+  if ('rumble' in fx || 'log' in fx) return 'one-shot';
+  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
+  return audio || 'commit';
 }
 
 /** What a rollback game keeps besides net.Rollback. */

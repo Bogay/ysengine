@@ -11,6 +11,28 @@ use crate::audio_rules::{Cmd, Mixer, is_one_shot, is_volume_effect};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
+/// How rollback treats an audio effect (src/net.rs fx_class): "one-shot"
+/// (a sound with no voice: played on a tick's first run only), "voice"
+/// (named or looping sounds, sound-stop, music, volume: they follow every
+/// run, and the mixer steers a voice already playing rather than restarting
+/// it), or "" for anything else.
+#[wasm_bindgen(js_name = audioFxKind)]
+pub fn audio_fx_kind(fx: &str) -> String {
+    let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
+    if is_one_shot(&e) {
+        "one-shot"
+    } else if e.get("sound").is_some_and(Value::is_string)
+        || e.get("sound-stop").is_some()
+        || e.get("music").is_some()
+        || is_volume_effect(&e)
+    {
+        "voice"
+    } else {
+        ""
+    }
+    .into()
+}
+
 #[wasm_bindgen]
 pub struct AudioRules {
     mixer: Mixer,
