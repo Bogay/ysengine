@@ -68,6 +68,9 @@ to build only those: `ysc` (`web/ysc/pkg`, the pages' YS runtime), `render` (`we
 renderer; without it the page uses Canvas 2D) and `physics` (`web/physics/pkg`; games that use physics
 need it in the browser). `scripts/get-libys.sh --wasm` (or `build-web.sh --libys`) fetches `web/ys.wasm.gz`
 (gitignored) for `?runtime=libys`. Headless Chromium has WebGL2; for WebGPU launch it with
-`--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan`. Serve with `python3 web/serve.py`
+`--enable-unsafe-webgpu` (its adapter is SwiftShader; adding the Vulkan flags sometimes leaves it
+with no adapter at all). It loses the WebGPU device on the first frame shown on a canvas, so a
+WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with
+`game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.mjs` does. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
 Chromium, for example by waiting for `window.game.hasState` and reading `#status` and `#out`.
