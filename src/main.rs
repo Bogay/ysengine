@@ -35,6 +35,7 @@ mod doc;
 mod draw;
 mod editcmd;
 mod files;
+mod fs_check;
 mod fonts;
 mod game;
 mod gamepad;

@@ -1,6 +1,9 @@
-// `fs` effects in the browser (src/files.rs is the desktop's): list, read and
-// write files inside one folder, answered in the next update's input.fs.
-// Three kinds of folder:
+// `fs` effects in the browser: list, read and write files inside one folder,
+// answered in the next update's input.fs. The engine's module decides
+// everything, with the desktop's own code (src/fs_check.rs through
+// web/engine/src/fs.rs): path checks, user:// routing, the text a write puts
+// down (src/yaml_out.rs), request ids, answers, error texts and what a watch
+// reports. This file only stores files, in three kinds of folder:
 //
 // - ServerFolder: the game's folder through `python3 web/serve.py`, which
 //   serves GET/PUT/POST /fs/<path> under the repo's games/ (local only).
@@ -13,72 +16,10 @@
 // Paths that start with user:// are in the player's own folder for the game
 // instead (folder.user, set by web/engine.js): the page's private storage
 // (OPFS), the game's user/ folder through serve.py, or memory.
-//
-// YAML and JSON are written by the engine's Rust writer (src/yaml_out.rs)
-// when web/engine is built, else by its copy in yaml-out.js: the same bytes
-// on the desktop and in the browser either way.
 
-import { toYaml, toJson, cmpCodePoints } from './yaml-out.js';
-import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { loadEngine } from './wasm.js';
 
-/** The parts of a relative, /-separated path, as src/files.rs checks it. */
-export function parsePath(p) {
-  if (p == null || p === '' || p === '.') return [];
-  if (typeof p !== 'string') throw new Error(`path must be a string, got ${JSON.stringify(p)}`);
-  if (p.startsWith('/') || p.includes('\\') || p.includes('\0') || p[1] === ':') {
-    throw new Error(`${JSON.stringify(p)}: paths are relative and use /`);
-  }
-  const parts = p.replace(/\/+$/, '').split('/');
-  if (parts.some((s) => s === '' || s === '.' || s === '..')) {
-    throw new Error(`${JSON.stringify(p)}: no empty, . or .. parts in a path`);
-  }
-  return parts;
-}
-
-/** The prefix of paths in the player's own folder (src/files.rs USER). */
-export const USER = 'user://';
-
-/** [the folder a path is in, the path inside it]: user:// paths are in
- *  folder.user. */
-export function route(folder, p) {
-  if (typeof p === 'string' && p.startsWith(USER)) {
-    if (!folder.user) throw new Error(`${JSON.stringify(p)}: there is no user:// folder here`);
-    return [folder.user, p.slice(USER.length)];
-  }
-  return [folder, p];
-}
-
-/** The comment lines a yaml write starts with (files.rs yaml_header). */
-export function yamlHeader(h) {
-  if (h == null) return '';
-  if (typeof h !== 'string') throw new Error('write: header must be a string');
-  return h.split(/\r?\n/).filter((l, i, a) => i < a.length - 1 || l !== '').map((l) => (l ? `# ${l}\n` : '#\n')).join('');
-}
-
-let rustWriters = null;
-/** {yaml, json}: the Rust writer from the engine's module when it loads, else the JS copy. */
-export async function writers() {
-  if (rustWriters === null) {
-    try {
-      const m = await loadEngine();
-      rustWriters = m.yamlDump && m.jsonDump ? { yaml: (v) => m.yamlDump(JSON.stringify(v)), json: (v) => m.jsonDump(JSON.stringify(v)) } : false;
-    } catch {
-      rustWriters = false;
-    }
-  }
-  return rustWriters || { yaml: toYaml, json: toJson };
-}
-
 class NotFound extends Error {}
-
-/** [width, height] from a PNG's header, or null when it is not a PNG. */
-export function pngSize(b) {
-  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (b.length < 24 || sig.some((v, i) => b[i] !== v) || String.fromCharCode(...b.subarray(12, 16)) !== 'IHDR') return null;
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  return [v.getUint32(16), v.getUint32(20)];
-}
 
 /** What every folder shares: running requests. Subclasses implement
  *  list(parts) -> [{name, dir, size}], read(parts) -> text, readBytes(parts)
@@ -88,124 +29,78 @@ export class Folder {
   /** Answer requests as input.fs: {id: answer}. They run in order; a later
    *  request with the same id wins. */
   async answer(requests, watches = null) {
+    const m = await loadEngine();
     const out = {};
     const wrote = [];
     for (const r of requests) {
-      const id = r.id == null ? 'fs' : typeof r.id === 'string' ? r.id : JSON.stringify(r.id);
+      const json = JSON.stringify(r);
+      const req = JSON.parse(m.fsCheck(json, !!this.user));
       try {
-        if (r.fs === 'watch') {
+        if (req.error != null) throw new Error(req.error);
+        if (req.op === 'watch') {
           if (!watches) throw new Error('watch: files here are not watched');
-          out[id] = await watches.watch(this, id, r);
+          await watches.watch(this, req);
+          out[req.id] = { ok: true };
         } else {
-          out[id] = await this.runRouted(r);
-          wrote.push(...writtenPaths(r));
+          out[req.id] = await this.run(m, req, r);
+          if (!out[req.id]?.error) wrote.push(...JSON.parse(m.fsWritten(json)));
         }
       } catch (e) {
-        out[id] = { error: e.message ?? String(e) };
+        out[req.id] = { error: e.message ?? String(e) };
       }
     }
     if (wrote.length && watches) await watches.restamp(this, wrote);
     return out;
   }
 
-  /** Run a request in the folder its path is in (see route), with the
-   *  answers' messages naming the path as the game wrote it. */
-  async runRouted(r) {
-    if (r.fs === 'code') return this.run(r);
-    const [f, path] = route(this, r.path ?? '');
-    if (f === this) {
-      if (typeof r.to === 'string' && r.to.startsWith(USER)) throw new Error('rename: both paths must be under user://, or neither');
-      return this.run(r);
+  /** Carry out a checked request (fsCheck's answer) in the folder its path
+   *  is in. */
+  async run(m, req, r) {
+    if (req.op === 'code') {
+      // The editor's Code tool (src/files.rs `code`): the engine that owns
+      // this folder sets codeIntel (web/engine.js).
+      if (!this.codeIntel) throw new Error('code: no code analysis here');
+      return this.codeIntel(r, await gameSources(this));
     }
-    let to = r.to;
-    if (r.fs === 'rename') {
-      if (typeof to !== 'string' || !to.startsWith(USER)) throw new Error('rename: both paths must be under user://, or neither');
-      to = to.slice(USER.length);
-    }
-    try {
-      return await f.run({ ...r, path, to });
-    } catch (e) {
-      // A user folder nothing was written to yet is empty.
-      if (r.fs === 'list' && !parsePath(path).length && !await f.exists([]).catch(() => false)) return { entries: [] };
-      // "read a.json: not found" -> "read user://a.json: not found"
-      const shown = parsePath(path).join('/') || '.';
-      throw new Error((e.message ?? String(e)).replace(` ${shown}:`, ` ${USER}${parsePath(path).join('/')}:`));
-    }
-  }
-
-  async run(r) {
-    const op = r.fs;
-    const path = r.path ?? '';
-    const parts = parsePath(path);
-    const shown = parts.length ? parts.join('/') : '.';
-    const io = async (what, f) => {
+    const f = req.user ? this.user : this;
+    const parts = req.parts;
+    const io = async (what, call) => {
       try {
-        return await f();
+        return await call();
       } catch (e) {
-        if (e instanceof NotFound || e?.name === 'NotFoundError') throw new Error(`${what} ${shown}: not found`);
-        throw new Error(`${what} ${shown}: ${e.message ?? e}`);
+        const notFound = e instanceof NotFound || e?.name === 'NotFoundError';
+        throw new Error(m.fsIoError(what, req.shown, notFound, e.message ?? String(e)));
       }
     };
-    switch (op) {
+    switch (req.op) {
       case 'list': {
-        const entries = await io('list', () => this.list(parts));
-        entries.sort((a, b) => cmpCodePoints(a.name, b.name));
-        return { entries };
-      }
-      case 'read': {
-        const as = r.as ?? 'text';
-        if (as === 'image') {
-          const size = pngSize(await io('read', () => this.readBytes(parts)));
-          if (!size) throw new Error(`read ${shown}: not a PNG image`);
-          return { data: { size } };
+        let entries;
+        try {
+          entries = await io('list', () => f.list(parts));
+        } catch (e) {
+          if (req.emptyIfMissing && !await f.exists([]).catch(() => false)) return { entries: [] };
+          throw e;
         }
-        const text = await io('read', () => this.read(parts));
-        if (as === 'text') return { text };
-        if (as === 'yaml') {
-          try { return { data: loadYaml(text) ?? null }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
-        }
-        if (as === 'json') {
-          try { return { data: JSON.parse(text) }; } catch (e) { throw new Error(`read ${shown}: ${e.message}`); }
-        }
-        throw new Error(`read: unknown "as" ${JSON.stringify(as)} (use text, yaml, json or image)`);
+        return JSON.parse(m.fsList(JSON.stringify(entries.map((e) => [e.name, e.dir, e.size]))));
       }
-      case 'write': {
-        let text;
-        if ('text' in r) {
-          if (typeof r.text !== 'string') throw new Error('write: text must be a string');
-          text = r.text;
-        } else if ('yaml' in r) text = yamlHeader(r.header) + (await writers()).yaml(r.yaml);
-        else if ('json' in r) text = (await writers()).json(r.json);
-        else throw new Error('write needs text, yaml or json');
-        if (!parts.length) throw new Error('write needs a path');
-        await io('write', () => this.write(parts, text));
+      case 'read':
+        return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts))));
+      case 'write':
+        await io('write', () => f.write(parts, req.text));
         return { ok: true };
-      }
-      case 'rename': {
-        if (typeof r.to !== 'string') throw new Error('rename needs "to"');
-        const to = parsePath(r.to);
-        if (!parts.length || !to.length) throw new Error("rename can't move the folder itself");
-        if (await this.exists(to)) throw new Error(`rename: ${r.to} already exists`);
-        if (!await this.exists(parts)) throw new Error(`rename ${shown}: not found`);
-        await io('rename', () => this.rename(parts, to));
+      case 'rename':
+        if (await f.exists(req.to.parts)) throw new Error(req.clash);
+        if (!await f.exists(parts)) throw new Error(m.fsIoError('rename', req.shown, true, ''));
+        await io('rename', () => f.rename(parts, req.to.parts));
         return { ok: true };
-      }
-      case 'delete': {
-        if (!parts.length) throw new Error("delete can't remove the folder itself");
-        await io('delete', () => this.remove(parts));
+      case 'delete':
+        await io('delete', () => f.remove(parts));
         return { ok: true };
-      }
       case 'mkdir':
-        await io('mkdir', () => this.mkdir(parts));
+        await io('mkdir', () => f.mkdir(parts));
         return { ok: true };
-      case 'code': {
-        // The editor's Code tool (src/files.rs `code`): the engine that owns
-        // this folder sets codeIntel (web/engine.js).
-        if (!this.codeIntel) throw new Error('code: no code analysis here');
-        return this.codeIntel(r, await gameSources(this));
-      }
       default:
-        throw new Error(`unknown fs operation ${JSON.stringify(op)} (list, read, write, rename, delete, mkdir, watch, code)`);
+        throw new Error(`fs: ${req.op}`);
     }
   }
 }
@@ -217,91 +112,76 @@ export async function gameSources(folder) {
   const names = async (parts) => {
     try { return await folder.list(parts); } catch { return []; }
   };
-  const read = async (path) => {
-    try { out[path] = await folder.read(parsePath(path)); } catch { /* gone meanwhile */ }
+  const read = async (parts) => {
+    try { out[parts.join('/')] = await folder.read(parts); } catch { /* gone meanwhile */ }
   };
-  if ((await names([])).some((e) => e.name === 'main.ys' && !e.dir)) await read('main.ys');
-  for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(`src/${e.name}`);
+  if ((await names([])).some((e) => e.name === 'main.ys' && !e.dir)) await read(['main.ys']);
+  for (const e of await names(['src'])) if (!e.dir && e.name.endsWith('.ys')) await read(['src', e.name]);
   for (const p of await names(['plugins'])) {
     if (!p.dir) continue;
-    for (const e of await names(['plugins', p.name])) if (!e.dir && e.name.endsWith('.ys')) await read(`plugins/${p.name}/${e.name}`);
+    for (const e of await names(['plugins', p.name])) if (!e.dir && e.name.endsWith('.ys')) await read(['plugins', p.name, e.name]);
   }
   return out;
 }
 
-/** The paths a successful request changed (src/files.rs written_paths). */
-function writtenPaths(r) {
-  if (r.fs === 'write' || r.fs === 'delete') return typeof r.path === 'string' ? [r.path] : [];
-  if (r.fs === 'rename') return [r.path, r.to].filter((p) => typeof p === 'string');
-  return [];
-}
-
-/** `watch` requests (see src/files.rs): each has paths, and the text of
- *  the files under them (a path that is a file, or the files directly in a
- *  folder) as last seen. poll() reads them again and reports what changed.
- *  The browser can't ask for modification times everywhere, so it compares
- *  the text; the engine polls about once a second. */
+/** `watch` requests (src/fs_check.rs Watches, in the engine's module): this
+ *  only reads the files under each watch's paths (a path that is a file, or
+ *  the files directly in a folder). The browser can't ask for modification
+ *  times everywhere, so a watch keeps the text; the engine polls about once
+ *  a second. */
 export class Watches {
-  constructor() { this.byId = new Map(); }
+  constructor() { this.rust = null; }
 
-  get size() { return this.byId.size; }
+  get size() { return this.rust?.size ?? 0; }
 
-  clear() { this.byId.clear(); }
+  clear() { this.rust?.clear(); }
 
-  async watch(folder, id, r) {
-    const paths = Array.isArray(r.paths) ? r.paths : r.paths == null ? (typeof r.path === 'string' ? [r.path] : []) : null;
-    if (!paths || paths.some((p) => typeof p !== 'string')) throw new Error('watch: paths must be a list of strings');
-    paths.forEach((p) => parsePath(route(folder, p)[1]));
-    this.byId.delete(id);
-    if (paths.length) this.byId.set(id, { paths, stamp: await stampOf(folder, paths) });
-    return { ok: true };
+  /** Start (or replace, or stop) the watch of a checked request. */
+  async watch(folder, req) {
+    const m = await loadEngine();
+    this.rust ??= new m.FsWatches();
+    this.rust.set(req.id, JSON.stringify(req.paths), JSON.stringify(await stampOf(m, folder, req.paths)));
   }
 
   /** The game wrote these paths: take them as seen. */
   async restamp(folder, wrote) {
-    for (const w of this.byId.values()) {
-      const now = await stampOf(folder, w.paths);
-      for (const p of wrote) {
-        if (now.has(p)) w.stamp.set(p, now.get(p));
-        else w.stamp.delete(p);
-      }
-    }
+    if (!this.size) return;
+    this.rust.restamp(JSON.stringify(await this.fresh(folder)), JSON.stringify(wrote));
   }
 
   /** {id: {changed: [path ...]}} for each watch whose files changed since
    *  the last look, else null. */
   async poll(folder) {
-    const out = {};
-    for (const [id, w] of this.byId) {
-      const now = await stampOf(folder, w.paths);
-      const changed = [...now.keys()].filter((k) => w.stamp.get(k) !== now.get(k));
-      changed.push(...[...w.stamp.keys()].filter((k) => !now.has(k)));
-      w.stamp = now;
-      if (changed.length) out[id] = { changed: changed.sort(cmpCodePoints) };
-    }
-    return Object.keys(out).length ? out : null;
+    if (!this.size) return null;
+    const got = this.rust.poll(JSON.stringify(await this.fresh(folder)));
+    return got == null ? null : JSON.parse(got);
+  }
+
+  /** Every watch's files as they are now. */
+  async fresh(folder) {
+    const m = await loadEngine();
+    const out = [];
+    for (const paths of JSON.parse(this.rust.paths())) out.push(await stampOf(m, folder, paths));
+    return out;
   }
 }
 
-/** path -> text for the files under these paths (user:// paths keep
+/** {path: text} for the files under these paths (user:// paths keep
  *  their prefix). */
-async function stampOf(top, paths) {
-  const out = new Map();
-  for (const p of paths) {
-    let folder, inner;
-    try { [folder, inner] = route(top, p); } catch { continue; }
-    const pre = folder === top ? '' : USER;
-    const parts = parsePath(inner);
+async function stampOf(m, top, paths) {
+  const out = {};
+  const text = (v) => (typeof v === 'string' ? v : String(v));
+  for (const t of JSON.parse(m.fsTargets(JSON.stringify(paths), !!top.user))) {
+    const folder = t.user ? top.user : top;
     let entries = null;
-    try { entries = await folder.list(parts); } catch { /* a file, or missing */ }
+    try { entries = await folder.list(t.parts); } catch { /* a file, or missing */ }
     if (entries) {
       for (const e of entries) {
         if (e.dir) continue;
-        const key = pre + [...parts, e.name].join('/');
-        try { out.set(key, await folder.read([...parts, e.name])); } catch { /* gone meanwhile */ }
+        try { out[t.prefix + e.name] = text(await folder.read([...t.parts, e.name])); } catch { /* gone meanwhile */ }
       }
     } else {
-      try { out.set(pre + parts.join('/'), await folder.read(parts)); } catch { /* missing */ }
+      try { out[t.path] = text(await folder.read(t.parts)); } catch { /* missing */ }
     }
   }
   return out;

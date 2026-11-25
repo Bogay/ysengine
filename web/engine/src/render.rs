@@ -6,7 +6,7 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
-use crate::{draw, gpu, node, packed, yaml_out};
+use crate::{draw, gpu, node, packed};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -36,21 +36,6 @@ impl gpu::Assets for WebAssets {
             }
         }
     }
-}
-
-/// The engine's YAML writer (src/yaml_out.rs) for `fs` write effects, so
-/// the browser writes the same bytes as the desktop. Takes and gives text.
-#[wasm_bindgen(js_name = yamlDump)]
-pub fn yaml_dump(json: &str) -> Result<String, JsError> {
-    let v: Value = serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
-    Ok(yaml_out::to_yaml(&v))
-}
-
-/// The same for JSON (src/yaml_out.rs's indented JSON).
-#[wasm_bindgen(js_name = jsonDump)]
-pub fn json_dump(json: &str) -> Result<String, JsError> {
-    let v: Value = serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))?;
-    Ok(yaml_out::to_json(&v))
 }
 
 #[wasm_bindgen]

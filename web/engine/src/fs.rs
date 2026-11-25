@@ -1,0 +1,168 @@
+//! `fs` effects in the browser: src/fs_check.rs, compiled unchanged, decides
+//! everything (path checks, user:// routing, the text a write puts down,
+//! request ids, answers, error texts, what a watch reports), and web/fs.js's
+//! folders only store the files. Everything crosses as JSON text.
+
+use crate::fs_check::{self, Op, Rules, Stamp, Target};
+use crate::yaml_out;
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+
+fn parse(json: &str) -> Result<Value, JsError> {
+    serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))
+}
+
+fn target(t: &Target) -> Value {
+    json!({ "user": t.user, "parts": t.parts })
+}
+
+/// Check one request (`has_user`: the page has a user:// folder) before any
+/// IO. Answers `{"id", "error"}`, or what to do:
+/// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
+/// (write), `to` {user parts} and `clash` (rename), `paths` (watch) and
+/// `emptyIfMissing` (list).
+#[wasm_bindgen(js_name = fsCheck)]
+pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
+    let r = parse(request)?;
+    let id = fs_check::request_id(&r);
+    let rules = Rules { user: has_user, ..Rules::default() };
+    let req = match fs_check::check(&r, &rules) {
+        Ok(req) => req,
+        Err(e) => return Ok(json!({ "id": id, "error": e }).to_string()),
+    };
+    let mut out = json!({ "id": id, "user": req.at.user, "parts": req.at.parts, "shown": req.shown, "emptyIfMissing": req.empty_if_missing() });
+    let (op, extra) = match &req.op {
+        Op::List => ("list", json!({})),
+        Op::Read { as_ } => ("read", json!({ "as": as_ })),
+        Op::Write { text } => ("write", json!({ "text": text })),
+        Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
+        Op::Delete => ("delete", json!({})),
+        Op::Mkdir => ("mkdir", json!({})),
+        Op::Watch { paths } => ("watch", json!({ "paths": paths })),
+        Op::Code => ("code", json!({})),
+    };
+    out["op"] = op.into();
+    if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {
+        o.extend(e);
+    }
+    Ok(out.to_string())
+}
+
+/// The id a request is answered under.
+#[wasm_bindgen(js_name = fsId)]
+pub fn fs_id(request: &str) -> Result<String, JsError> {
+    Ok(fs_check::request_id(&parse(request)?))
+}
+
+/// The paths a successful request changed, as a JSON list.
+#[wasm_bindgen(js_name = fsWritten)]
+pub fn fs_written(request: &str) -> Result<String, JsError> {
+    Ok(Value::from(fs_check::written_paths(&parse(request)?)).to_string())
+}
+
+/// A read's answer from the file's bytes: `{"text"}`, `{"data"}` or
+/// `{"error"}`.
+#[wasm_bindgen(js_name = fsRead)]
+pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>) -> String {
+    match fs_check::read_answer(bytes, as_.as_deref(), shown) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e }).to_string(),
+    }
+}
+
+/// A list's answer from `[[name, dir, size] ...]`, by name.
+#[wasm_bindgen(js_name = fsList)]
+pub fn fs_list(entries: &str) -> Result<String, JsError> {
+    let entries: Vec<(String, bool, u64)> = serde_json::from_str(entries).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(fs_check::list_answer(entries).to_string())
+}
+
+/// The error text of a failed storage call.
+#[wasm_bindgen(js_name = fsIoError)]
+pub fn fs_io_error(what: &str, shown: &str, not_found: bool, message: &str) -> String {
+    fs_check::io_error(what, shown, not_found, message)
+}
+
+/// What to look at for a watch's paths: `[{"path", "user", "parts",
+/// "prefix"}]`, where a file directly in a watched folder is reported as
+/// prefix + its name. Paths that don't check out have nothing to look at.
+#[wasm_bindgen(js_name = fsTargets)]
+pub fn fs_targets(paths: &str, has_user: bool) -> Result<String, JsError> {
+    let paths: Vec<String> = serde_json::from_str(paths).map_err(|e| JsError::new(&e.to_string()))?;
+    let rules = Rules { user: has_user, ..Rules::default() };
+    let out: Vec<Value> = paths
+        .iter()
+        .filter_map(|p| {
+            let t = fs_check::target(p, &rules).ok()?;
+            Some(json!({ "path": p, "user": t.user, "parts": t.parts, "prefix": fs_check::stamp_key(p, "") }))
+        })
+        .collect();
+    Ok(Value::from(out).to_string())
+}
+
+/// The `watch` requests in force, with each file's text as last seen (a
+/// page can't ask for modification times everywhere). The page reads the
+/// files (`paths`, then `fsTargets`), this decides what changed.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct FsWatches(fs_check::Watches<String>);
+
+fn stamps(json: &str) -> Result<Vec<Stamp<String>>, JsError> {
+    serde_json::from_str(json).map_err(|e| JsError::new(&e.to_string()))
+}
+
+#[wasm_bindgen]
+impl FsWatches {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> FsWatches {
+        FsWatches::default()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn size(&self) -> usize {
+        self.0.paths().len()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Start, replace or (no paths) stop a watch; `stamp` is {path: text}.
+    pub fn set(&mut self, id: String, paths: &str, stamp: &str) -> Result<(), JsError> {
+        let paths: Vec<String> = serde_json::from_str(paths).map_err(|e| JsError::new(&e.to_string()))?;
+        let stamp: Stamp<String> = serde_json::from_str(stamp).map_err(|e| JsError::new(&e.to_string()))?;
+        self.0.set(id, paths, stamp);
+        Ok(())
+    }
+
+    /// Each watch's paths, as a JSON list of lists.
+    pub fn paths(&self) -> String {
+        Value::from(self.0.paths().into_iter().map(|p| p.to_vec()).collect::<Vec<_>>()).to_string()
+    }
+
+    /// The game wrote `wrote` (a JSON list); `fresh` is one stamp per watch.
+    pub fn restamp(&mut self, fresh: &str, wrote: &str) -> Result<(), JsError> {
+        let wrote: Vec<String> = serde_json::from_str(wrote).map_err(|e| JsError::new(&e.to_string()))?;
+        self.0.restamp(stamps(fresh)?, &wrote);
+        Ok(())
+    }
+
+    /// `{id: {"changed": [...]}}` as JSON when something changed, else
+    /// undefined; `fresh` is one stamp per watch.
+    pub fn poll(&mut self, fresh: &str) -> Result<Option<String>, JsError> {
+        Ok(self.0.poll(stamps(fresh)?).map(|m| Value::Object(m).to_string()))
+    }
+}
+
+/// The engine's YAML writer (src/yaml_out.rs): the same bytes as the
+/// desktop. Takes and gives text.
+#[wasm_bindgen(js_name = yamlDump)]
+pub fn yaml_dump(json: &str) -> Result<String, JsError> {
+    Ok(yaml_out::to_yaml(&parse(json)?))
+}
+
+/// The same for JSON (src/yaml_out.rs's indented JSON).
+#[wasm_bindgen(js_name = jsonDump)]
+pub fn json_dump(json: &str) -> Result<String, JsError> {
+    Ok(yaml_out::to_json(&parse(json)?))
+}

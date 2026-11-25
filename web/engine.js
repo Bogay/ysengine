@@ -13,7 +13,6 @@ import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, httpList, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine } from './wasm.js';
-import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
 
@@ -1449,7 +1448,7 @@ export class Game {
     if (!this.folder) {
       this.folder = await ServerFolder.probe(this.gameUrl);
       if (!this.folder) {
-        this.folder = new MemoryFolder(this.memoryFiles());
+        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine()));
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
@@ -1488,8 +1487,12 @@ export class Game {
   /** fs effects work in this folder from now on (see fs.js). */
   useFolder(folder) { this.folder = folder; }  // getFolder gives it a user:// folder
 
-  /** The game's files as the page has them, for an in-memory folder. */
-  memoryFiles() {
+  /** The game's files as the page has them, for an in-memory folder; data
+   *  the page has no text of is written by the engine's writer
+   *  (src/yaml_out.rs, through `m`, the engine's module). */
+  memoryFiles(m) {
+    const toYaml = (v) => m.yamlDump(JSON.stringify(v));
+    const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
     for (const { name, text } of this.sources ?? []) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
@@ -1516,23 +1519,26 @@ export class Game {
     const reqs = this.fsRequests;
     this.fsRequests = [];
     this.fsEvents = {};
+    // The id each request is answered under (src/fs_check.rs request_id).
+    const m = await loadEngine();
+    const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
     try {
       input.fs = await (await this.getFolder()).answer(reqs, this.watches);
     } catch (e) {
-      input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
+      input.fs = Object.fromEntries(ids.map((id) => [id, { error: `fs: ${e.message ?? e}` }]));
     }
     // A change wins over the watch's own "ok" in the same input.
     Object.assign(input.fs, events);
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
-    const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
+      && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
     // An asset written (the editor sliced a sheet): sprites and atlases are
     // loaded again, as the desktop's renderer forgets them.
-    const assets = reqs.some((r) => ['write', 'rename', 'delete'].includes(r.fs)
+    const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+      && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }
 
