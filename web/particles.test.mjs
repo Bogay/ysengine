@@ -6,7 +6,7 @@
 // (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { vfxQuality } from './engine.js';
+import { gpuParticles, vfxQuality } from './engine.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -22,6 +22,12 @@ check('config lowers it', vfxQuality({ 'vfx-quality': 0.3 }, false, ''), 0.3);
 check('Canvas 2D: config lowers it further', vfxQuality({ 'vfx-quality': 0.3 }, true, ''), 0.3);
 check('?vfx-quality pins it (screenshots, tests)', vfxQuality({ 'vfx-quality': 0.3 }, true, '?vfx-quality=1'), 1);
 check('?vfx-quality is clamped', vfxQuality({}, false, '?vfx-quality=7'), 1);
+
+// ?particles=cpu|gpu picks where particle files are worked out; without
+// it the renderer does (the GPU, unless it is a software one).
+check('the renderer picks by default', gpuParticles(''), null);
+check('?particles=cpu turns them off', gpuParticles('?particles=cpu'), false);
+check('?particles=gpu keeps them on', gpuParticles('?particles=gpu'), true);
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {

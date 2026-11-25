@@ -1,4 +1,4 @@
-//! `{particles ...}` drawn on the GPU (VFX on the GPU, WebGPU plan P2): one
+//! `{particles ...}` drawn on the GPU (VFX on the GPU, WebGPU plan P2-P3): one
 //! quad instance per would-be particle, each worked out in the vertex shader
 //! from a small program (crates/gay-particles `gpu`). It runs on whatever
 //! wgpu runs on, WebGL2 included: no storage buffers, no compute.
@@ -6,9 +6,9 @@
 //! `draw::Builder` asks the renderer for a plan (`Textures::particle_plan`),
 //! builds one program per output block and adds a batch that carries it
 //! (`Batch::particles`); `Gpu::draw_batches` draws such a batch with the
-//! pipelines here. Without a plan (`Gpu::gpu_particles` off, or a system the
-//! shader can't take, see `gay_particles::gpu::plan`) the CPU evaluator
-//! draws it as before.
+//! pipelines here. Without a plan (`Gpu::gpu_particles` off: a software
+//! adapter or `GAY_PARTICLES=cpu`; or a system the shader can't take, see
+//! `gay_particles::gpu::plan`) the CPU evaluator draws it.
 
 use crate::draw;
 
@@ -453,6 +453,37 @@ fn word(i: u32) -> u32 {
             // Small circles: their edges are most of what differs.
             assert!(off * 20 < lit, "{g}: {off} of {lit} pixels differ");
             assert!(mean < 1.0, "{g}: mean difference {mean}");
+        }
+    }
+
+    /// Frame times of 100k sprites both ways through the whole renderer
+    /// (`cargo test --release frame_times -- --ignored --nocapture`). On a
+    /// software adapter (lavapipe) the "GPU" is the CPU too.
+    #[test]
+    #[ignore]
+    fn frame_times() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("games/sparks");
+        let instance = crate::gpu::instance();
+        let (mut gpu, adapter) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))).unwrap();
+        eprintln!("adapter: {:?}", adapter.get_info().name);
+        for (name, look) in [("sprites", json!([{"sprite": {"image": "glow", "blend": "add", "facing": "velocity"}}])), ("circles", json!([{"shape": "circle"}]))] {
+            gpu.set_particles(&json!({"probe": {
+                "spawn": [{"rate": 100000}],
+                "init": [{"position": {"circle": 20}}, {"velocity": {"speed": [30, 90]}}, {"life": [0.8, 1.2]}, {"size": 6}, {"spin": [-2, 2]}],
+                "update": [{"gravity": 40}, {"drag": 0.5}, {"noise": {"strength": 6, "freq": 2}}, {"size-over-life": [1, 0.2]}, {"color-over-life": ["#fff3b0", "#ff9a3d", "#40101000"]}],
+                "output": look}}));
+            for on in [false, true] {
+                gpu.gpu_particles = on;
+                let mut ms = Vec::new();
+                for i in 0..8 {
+                    let view = [json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 240, "y": 160})];
+                    let t = std::time::Instant::now();
+                    gpu.render_to_image((480, 320), [0.0, 0.0, 0.0, 1.0], view.iter(), None).unwrap();
+                    ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+                ms.sort_by(f64::total_cmp);
+                eprintln!("100k {name}, {}: {:.1} ms a frame (median of 8, with readback)", if on { "GPU" } else { "CPU" }, ms[4]);
+            }
         }
     }
 }
