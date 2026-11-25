@@ -2201,13 +2201,14 @@ fn shot(args: Args) -> Result<()> {
     if h.game.tick > 0 {
         println!("{} updates in {:.2?} ({:.1} ms/update)", h.game.tick, el, el.as_secs_f64() * 1000.0 / h.game.tick as f64);
     }
-    if args.profile {
-        h.print_profile();
-    }
     if let Some(p) = &args.state {
         std::fs::write(p, serde_json::to_string_pretty(h.game.state())?)?;
     }
     save(&mut h, &out)?;
+    // After the last frame is drawn, so the GPU line counts it.
+    if args.profile {
+        h.print_profile();
+    }
     // The picture shows the error; the exit code tells scripts it failed.
     if h.game.error.is_some() {
         bail!("the game stopped with the error above (tick {})", h.game.tick);
