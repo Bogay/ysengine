@@ -14,7 +14,6 @@ mod atlas;
 #[path = "../../../src/audio.rs"]
 mod audio;
 #[path = "../../../src/capabilities.rs"]
-#[allow(unexpected_cfgs)]
 mod capabilities;
 #[path = "../../../src/draw.rs"]
 mod draw;
