@@ -10,7 +10,7 @@ import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
-import { Http, httpList, isHttpEffect } from './http.js';
+import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine } from './wasm.js';
 import { toJson, toYaml } from './yaml-out.js';
@@ -1068,12 +1068,12 @@ export class Game {
     }
   }
 
-  /** Send an http effect (http.js). Online games and hosted games drop
+  /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
    *  them, as on the desktop: every machine would get its own answer. */
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
+    this.http.request(fx, this.config.http, (m) => this.log(m));
   }
 
   effect(fx) {
