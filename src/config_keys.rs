@@ -34,6 +34,8 @@ pub enum Type {
     Names,
     /// One name, or a list of them.
     NameOrNames,
+    /// A map of names to anything.
+    Map,
 }
 
 impl Type {
@@ -47,6 +49,7 @@ impl Type {
             Type::Color => v.is_string() || v.as_array().is_some_and(|a| a.iter().all(Value::is_number)),
             Type::Names => v.as_array().is_some_and(names),
             Type::NameOrNames => v.is_string() || v.as_array().is_some_and(names),
+            Type::Map => v.is_object(),
         }
     }
 
@@ -59,6 +62,7 @@ impl Type {
             Type::Color => "a colour like '#101018'",
             Type::Names => "a list like [a, b]",
             Type::NameOrNames => "a name or a list of names",
+            Type::Map => "a map like {trail: {length: 16}}",
         }
     }
 }
@@ -113,6 +117,7 @@ pub const KEYS: &[Key] = &[
     key("memory-limit", Type::Whole, UNRELEASED, "MB the game may use (ysc)"),
     key("default-locale", Type::Text, UNRELEASED, "the language of lang/*.yaml every key has"),
     key("vfx-quality", Type::Number, UNRELEASED, "the share of cosmetic particles drawn, 0 to 1"),
+    key("plugins", Type::Map, UNRELEASED, "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
     // needs_engine: an older engine ignores it and starts a game it can't run.
     Key { needs_engine: true, ..key("requires", Type::Names, UNRELEASED, "capabilities the game can't run without (README config section)") },
@@ -260,7 +265,7 @@ mod tests {
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "http": "a.example.com",
-            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"],
+            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "netcode": "rollback", "rollback-window": 8});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.
