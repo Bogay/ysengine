@@ -555,6 +555,11 @@ impl Game {
                     Ok(Some(warning)) => eprintln!("warning: {warning}"),
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
+                if self.error.is_none()
+                    && let Err(e) = crate::capabilities::check_requires(v.get("requires"))
+                {
+                    self.error = Some(format!("config(): {e}"));
+                }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
             Err(e) => self.error = Some(format!("config(): {e}")),
@@ -2668,6 +2673,33 @@ bx-walk =: \(_ != "#")
             return;
         }
         crate::ys::with_runtime(crate::ys::Runtime::Libys, tick_rate_effect_and_wake_body);
+    }
+
+    /// Config `requires:`: a game whose capabilities this engine has starts;
+    /// an unknown one stops it before init, and a fix on hot reload starts it.
+    #[test]
+    fn config_requires_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-requires-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let src = |req: &str| format!("!ys-0\ndefn config():: {{requires: {req}}}\ndefn init(env):: {{n: 1}}\ndefn update(s in): s\ndefn view(s): vector()\n");
+            std::fs::write(dir.join("main.ys"), src("[physics, net, 3d]")).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["n"], 1);
+            std::fs::write(dir.join("main.ys"), src("[physics, teleport]")).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            let e = game.error.clone().unwrap_or_default();
+            assert!(e.contains("unknown capability \"teleport\"") && e.contains("newer GAY Engine"), "{e}");
+            assert!(!game.has_state, "init never ran");
+            std::fs::write(dir.join("main.ys"), src("[physics]")).unwrap();
+            game.stamp.clear();
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["n"], 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     /// lang/*.yaml reach `tr` through engine-lang: config's default-locale

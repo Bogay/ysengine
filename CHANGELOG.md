@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`requires:` in config:** `requires: [webgpu, physics]` lists the capabilities a game
+  can't run without (`webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`,
+  `gamepad`, `clipboard`). The desktop engine and the browser check it before the game
+  starts and stop it with a message that says what is missing and why; an unknown name is an
+  error that says a newer engine may have it. See README's config section.
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,
