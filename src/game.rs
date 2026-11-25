@@ -3389,6 +3389,86 @@ defn view(s): vector()
         });
     }
 
+    /// Any state and any new init: a reload that changes init keeps every
+    /// key of the state as it is and adds only the keys it lacks, with
+    /// init's values (driver.ys engine-merge-init); a state that is not a
+    /// map stays as it is. The game then keeps running.
+    mod reload_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn leaf() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::from),
+                (-1000i64..1000).prop_map(Value::from),
+                prop_oneof![Just(1.5), Just(-0.25), Just(1e6)].prop_map(Value::from),
+                "[a-z]{0,6}".prop_map(Value::from),
+            ]
+        }
+
+        fn value() -> impl Strategy<Value = Value> {
+            leaf().prop_recursive(3, 16, 4, |inner| {
+                prop_oneof![
+                    prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+                    prop::collection::btree_map("[a-d]", inner, 0..4).prop_map(|m| Value::Object(m.into_iter().collect())),
+                ]
+            })
+        }
+
+        fn top() -> impl Strategy<Value = Value> {
+            // Mostly maps, with keys from a small set so state and init share
+            // some; now and then a state that is no map at all.
+            prop_oneof![
+                6 => prop::collection::btree_map("[a-f]", value(), 0..6).prop_map(|m| Value::Object(m.into_iter().collect())),
+                1 => value(),
+            ]
+        }
+
+        fn main_ys(init: &Value) -> String {
+            // init returns its value as data; update keeps the state.
+            // JSON is YAML flow data, which `::` reads as it is.
+            format!("!ys-0\ndefn init(env):: {init}\ndefn update(s in): s\ndefn view(s): vector()\n")
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+            #[test]
+            fn a_reload_merges_init_without_losing_state(state in top(), init in top()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || -> Result<(), TestCaseError> {
+                    let dir = std::env::temp_dir().join(format!("gay-reload-prop-{}", std::process::id()));
+                    let _ = std::fs::remove_dir_all(&dir);
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::write(dir.join("main.ys"), main_ys(&state)).unwrap();
+                    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    game.update(&json!({"dt": 0.0}));
+                    prop_assert_eq!(game.state(), &state);
+
+                    write_and_bump_mtime(&dir.join("main.ys"), &main_ys(&init), 2);
+                    game.poll_reload();
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    let want = match (&state, &init) {
+                        (Value::Object(s), Value::Object(i)) => {
+                            let mut m = s.clone();
+                            for (k, v) in i {
+                                m.entry(k.clone()).or_insert(v.clone());
+                            }
+                            Value::Object(m)
+                        }
+                        _ => state.clone(),
+                    };
+                    prop_assert_eq!(game.state(), &want);
+                    game.update(&json!({"dt": 0.0}));
+                    prop_assert!(game.error.is_none(), "{:?}", game.error);
+                    prop_assert_eq!(game.state(), &want);
+                    let _ = std::fs::remove_dir_all(&dir);
+                    Ok(())
+                })?;
+            }
+        }
+    }
+
     #[test]
     fn ysc_reload_merges_new_init_keys_into_the_state() {
         crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
