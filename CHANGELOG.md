@@ -18,6 +18,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
   has a `trail` plugin that shows both, and the editor's ruler a manifest. See
   docs/plugins.md.
+- **Rollback groundwork (engine side):** the engine can keep a tick as a rollback frame and go
+  back to it (the state, the tick, the physics world, a `tick-rate` change and the `locale`),
+  and run an update without `view`. Nothing changes for games yet; online play is still
+  lockstep. `gay-engine bench --rollback` prints what a rollback of 8 ticks would cost each game
+  (docs/performance.md).
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,
