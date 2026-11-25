@@ -9,6 +9,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Unknown keys in particle and effect files are warnings:** a key the engine doesn't know
+  (at the top of a `particles/` or `vfx/` file, in a block's or cue's settings, or a param a
+  cue passes that the system doesn't declare) no longer stops the system or effect. It plays
+  without the key, the engine prints `warning: particles/fire.yaml: ...` (or `vfx/...`; the console in
+  the browser), and `particle-check` / `vfx-check` still list it, as a message starting with
+  `warning: `. `check-warning?`, `check-errors` and `check-warnings` split the two. This makes
+  these files follow stability rule 4 (an older engine ignores keys a newer one added).
+  Unknown block names and cue kinds are still errors.
+- **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
+  relay sends each player, WebSocket messages in order and datagrams each on its own, to try
+  online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and
+  `JITTER_MS` under `wrangler dev`. `web/net-physics.e2e.mjs` takes `--lag`, `--jitter` and
+  `--relay`, and runs any game. Off by default. See docs/multiplayer.md.
 - **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
   one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
   `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build

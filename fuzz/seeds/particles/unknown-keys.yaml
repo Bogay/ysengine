@@ -1,0 +1,8 @@
+# Unknown keys are warnings: this file still plays.
+glow: 1
+spawn:
+- burst: {count: 3, jitter: 1}
+init:
+- life: 1
+output:
+- shape: {kind: circle}

@@ -37,7 +37,7 @@ pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
     match v {
         Value::String(s) if s == "none" => Ok(Cursor::Hidden),
         Value::String(s) if s == "lock" => Ok(Cursor::Lock),
-        Value::String(s) => crate::input::cursor_icon(s).map(Cursor::Shape).ok_or_else(bad),
+        Value::String(s) => crate::keys::cursor_icon(s).map(Cursor::Shape).ok_or_else(bad),
         Value::Object(m) => {
             let name = m.get("image").and_then(Value::as_str).filter(|n| !n.is_empty()).ok_or_else(bad)?;
             let coord = |c: &Value| c.as_f64().filter(|n| *n >= 0.0 && *n < 65536.0).map(|n| n as u16);
