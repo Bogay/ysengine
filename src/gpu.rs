@@ -362,11 +362,33 @@ impl GpuTimer {
     }
 }
 
+/// Whether the adapter rasterises on the CPU (lavapipe, llvmpipe,
+/// SwiftShader). Browsers don't always say so in the device type (WebGPU
+/// reports only "fallback adapter"), so the name counts too.
+pub fn software_adapter(info: &wgpu::AdapterInfo) -> bool {
+    let name = info.name.to_lowercase();
+    info.device_type == wgpu::DeviceType::Cpu || ["swiftshader", "llvmpipe", "lavapipe"].iter().any(|s| name.contains(s))
+}
+
+/// Whether `{particles ...}` is worked out on the GPU: yes on a real GPU. A
+/// software adapter runs the vertex shader on the CPU, where the CPU
+/// evaluator is faster. `GAY_PARTICLES=cpu|gpu` decides instead.
+fn gpu_particles_default(adapter: &wgpu::Adapter) -> bool {
+    match std::env::var("GAY_PARTICLES").as_deref() {
+        Ok("cpu") => false,
+        Ok("gpu") => true,
+        _ => !software_adapter(&adapter.get_info()),
+    }
+}
+
 /// What drawing GPU particles needs (src/particles_gpu.rs).
 struct ParticleGpu {
     pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
     layout: wgpu::BindGroupLayout,
     indices: wgpu::Buffer,
+    /// The programs' uniform buffer, kept between frames and grown when a
+    /// frame needs more slots, with its bind group and size in bytes.
+    programs: Option<(wgpu::Buffer, wgpu::BindGroup, u64)>,
 }
 
 struct Three {
@@ -625,8 +647,7 @@ impl Gpu {
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
-            // P3 turns this on by default; until then GAY_GPU_PARTICLES=1.
-            gpu_particles: std::env::var("GAY_GPU_PARTICLES").is_ok_and(|v| v == "1"),
+            gpu_particles: gpu_particles_default(&adapter),
             particle_gpu: None,
             uniform_layout,
             time: 0.0,
@@ -1195,7 +1216,7 @@ impl Gpu {
                 contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
                 usage: wgpu::BufferUsages::INDEX,
             });
-            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices });
+            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices, programs: None });
         }
         let size = crate::particles_gpu::PROGRAM_SIZE;
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(size);
@@ -1212,20 +1233,30 @@ impl Gpu {
                 k += 1;
             }
         }
-        let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particle programs"),
-            contents: &data,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("particle programs"),
-            layout: &self.particle_gpu.as_ref().unwrap().layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
-            }],
-        });
-        Some((bind, offsets))
+        let pg = self.particle_gpu.as_mut().unwrap();
+        let need = data.len() as u64;
+        if pg.programs.as_ref().is_none_or(|p| p.2 < need) {
+            // Room for twice as many, so a growing effect doesn't remake it every frame.
+            let cap = need.next_power_of_two().max(stride * 4);
+            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("particle programs"),
+                size: cap,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("particle programs"),
+                layout: &pg.layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
+                }],
+            });
+            pg.programs = Some((buf, bind, cap));
+        }
+        let (buf, bind, _) = pg.programs.as_ref().unwrap();
+        self.queue.write_buffer(buf, 0, &data);
+        Some((bind.clone(), offsets))
     }
 
     /// The 3D pipeline, made on first use so 2D games never build it.

@@ -98,68 +98,84 @@
       "x_floor": 52.639
     },
     "particles/circles-2000": {
-      "ms": 1.352,
-      "x_floor": 58.41
+      "ms": 1.411,
+      "x_floor": 55.812
     },
     "particles/circles-2000/batch": {
-      "ms": 0.789,
-      "x_floor": 34.092
+      "ms": 0.825,
+      "x_floor": 32.646
     },
     "particles/circles-2000/commands": {
-      "ms": 0.136,
-      "x_floor": 5.874
+      "ms": 0.143,
+      "x_floor": 5.66
+    },
+    "particles/circles-2000/gpu": {
+      "ms": 0.003,
+      "x_floor": 0.108
     },
     "particles/circles-2000/maths": {
-      "ms": 0.38,
-      "x_floor": 16.423
+      "ms": 0.404,
+      "x_floor": 15.964
     },
     "particles/circles-50k": {
-      "ms": 43.974,
-      "x_floor": 1899.854
+      "ms": 48.091,
+      "x_floor": 1902.661
     },
     "particles/circles-50k/batch": {
-      "ms": 28.497,
-      "x_floor": 1231.165
+      "ms": 29.901,
+      "x_floor": 1183.006
     },
     "particles/circles-50k/commands": {
-      "ms": 4.185,
-      "x_floor": 180.801
+      "ms": 4.598,
+      "x_floor": 181.909
+    },
+    "particles/circles-50k/gpu": {
+      "ms": 0.01,
+      "x_floor": 0.383
     },
     "particles/circles-50k/maths": {
-      "ms": 10.101,
-      "x_floor": 436.402
+      "ms": 11.214,
+      "x_floor": 443.685
     },
     "particles/sprites-100k": {
-      "ms": 50.7,
-      "x_floor": 2190.463
+      "ms": 52.775,
+      "x_floor": 2087.986
     },
     "particles/sprites-100k/batch": {
-      "ms": 14.209,
-      "x_floor": 613.867
+      "ms": 14.55,
+      "x_floor": 575.674
     },
     "particles/sprites-100k/commands": {
-      "ms": 12.502,
-      "x_floor": 540.123
+      "ms": 12.547,
+      "x_floor": 496.423
+    },
+    "particles/sprites-100k/gpu": {
+      "ms": 0.009,
+      "x_floor": 0.371
     },
     "particles/sprites-100k/maths": {
-      "ms": 20.125,
-      "x_floor": 869.479
+      "ms": 21.312,
+      "x_floor": 843.181
     },
     "particles/sprites-5000": {
-      "ms": 1.973,
-      "x_floor": 85.239
+      "ms": 2.013,
+      "x_floor": 79.626
     },
     "particles/sprites-5000/batch": {
-      "ms": 0.447,
-      "x_floor": 19.318
+      "ms": 0.439,
+      "x_floor": 17.37
     },
     "particles/sprites-5000/commands": {
-      "ms": 0.484,
-      "x_floor": 20.91
+      "ms": 0.499,
+      "x_floor": 19.755
+    },
+    "particles/sprites-5000/gpu": {
+      "ms": 0.003,
+      "x_floor": 0.111
     },
     "particles/sprites-5000/maths": {
-      "ms": 0.945,
-      "x_floor": 40.84
+      "ms": 0.968,
+      "x_floor": 38.287
     },
     "picking/load": {
       "ms": 180.412,
@@ -251,8 +267,8 @@
     }
   },
   "machine": {
-    "floor_ms": 0.023,
-    "libys": "libys.so.0.3.7",
+    "floor_ms": 0.025,
+    "libys": null,
     "os": "linux x86_64",
     "runs": 3,
     "runtime": "ysc 0.1.0",

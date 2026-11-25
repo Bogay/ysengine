@@ -3,7 +3,8 @@
 // checks the bridge to it: that the page's calls reach the same code with
 // the same values and get the same answers back. It runs the shared
 // rollback vectors (tests/net/rollback-vectors.yaml, also run by cargo test
-// rollback_vectors) and the desync check's hash batches through web/net.js.
+// rollback_vectors), the desync check's hash batches through web/net.js,
+// and the lobby handing over a started room.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -136,6 +137,17 @@ for (const v of vectors.cases) {
 threw = false;
 try { new net.Rollback(0, 1, 0, 8, {}).run(5); } catch { threw = true; }
 check('rollback: running a tick out of order throws', threw);
+// The room starts and the other player's first input comes with it (this
+// page polled late): poll hands over the start and leaves the input for the
+// online game, which otherwise waits for it forever at tick `delay`.
+const lobby = new net.Lobby('ws://relay', 'test');
+const client = new net.NetClient({ readyState: 1, send() {}, close() {} });
+client.inbox.push({ type: 'welcome', player: 1, players: 2 }, { type: 'start', players: 2, delay: 4, seed: 7 },
+  { type: 'input', player: 0, tick: 4, input: {} });
+lobby.joining = { client, room: 'r', players: 2, delay: 4, me: null };
+const joined = lobby.poll();
+check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
+check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);
