@@ -347,6 +347,17 @@ mod tests {
         }
     }
 
+    /// scripts/release.sh finds each unreleased row by a one-line pattern
+    /// (`key("name", Type::X, UNRELEASED`), so keep every row on one line.
+    #[test]
+    fn unreleased_rows_match_release_script() {
+        let src = include_str!("config_keys.rs");
+        for k in KEYS.iter().filter(|k| k.since == UNRELEASED) {
+            let row = format!("key(\"{}\", Type::{:?}, UNRELEASED", k.name, k.ty);
+            assert!(src.contains(&row), "{}: scripts/release.sh won't find `{row}`", k.name);
+        }
+    }
+
     /// README's config block lists every key, and nothing else.
     #[test]
     fn readme_lists_every_key() {
