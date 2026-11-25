@@ -290,7 +290,9 @@ export function withoutEdges(input) {
   return canon(v);
 }
 
-const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Key order does not matter, as for serde_json values: a real input that
+// equals the guess must not roll back just because its keys came in another order.
+const sameValue = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 export class Rollback {
   constructor(me, players, delay, window, neutral) {
