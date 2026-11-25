@@ -1241,12 +1241,14 @@ struct Relay {
     wt: Option<WtRelay>,
     limits: Limits,
     open: Arc<Mutex<Open>>,
+    /// Test lag on what each player is sent (`serve --lag`; off by default).
+    lag: relay::Lag,
 }
 
 const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
     [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
     [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS] \
-    [--max-rooms N] [--max-connections N] [--max-per-ip N]";
+    [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]";
 
 /// A key list given on the command line: the text itself, or a file that
 /// holds it.
@@ -1270,7 +1272,9 @@ pub fn read_keys(arg: &str) -> Result<String> {
 /// with a self-signed certificate unless `--cert` and `--key` give one;
 /// see src/wt.rs. `--stats S` prints what it holds every S seconds.
 /// `--max-rooms`, `--max-connections` and `--max-per-ip` cap what it takes
-/// on at once (see `Limits`; 0 for no limit).
+/// on at once (see `Limits`; 0 for no limit). `--lag MS --jitter MS` holds
+/// what each player is sent for MS give or take the jitter, to test netcode
+/// on a slow network (see `relay::Lag`; `--lag-seed N` repeats the jitter).
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
@@ -1281,6 +1285,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
     let mut stats = None;
     let mut limits = Limits::default();
+    let mut lag = relay::Lag { seed: seed(), ..Default::default() };
     let mut it = args;
     while let Some(a) = it.next() {
         let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
@@ -1300,6 +1305,9 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             "--max-rooms" => limits.rooms = val()?.parse()?,
             "--max-connections" => limits.connections = val()?.parse()?,
             "--max-per-ip" => limits.per_ip = val()?.parse()?,
+            "--lag" => lag.ms = val()?.parse()?,
+            "--jitter" => lag.jitter = val()?.parse()?,
+            "--lag-seed" => lag.seed = val()?.parse()?,
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
     }
@@ -1347,7 +1355,10 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
     };
-    serve_limited(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits)
+    if !lag.is_off() {
+        println!("[relay] test lag: {} ms ± {} ms on everything sent to players (--lag-seed {})", lag.ms, lag.jitter, lag.seed);
+    }
+    serve_lagged(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits, lag)
 }
 
 /// The warning `serve` prints when it listens beyond this machine and
@@ -1462,7 +1473,24 @@ pub fn serve_limited(
     stats: Option<Duration>,
     limits: Limits,
 ) -> Result<()> {
-    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default() };
+    serve_lagged(listener, gate, grace, wt, stats, limits, relay::Lag::default())
+}
+
+/// `serve_limited` with test `lag` on what each player is sent: WebSocket
+/// messages in order (see `relay::Delayed`), datagrams each on its own.
+pub fn serve_lagged(
+    listener: TcpListener,
+    gate: Gate,
+    grace: Duration,
+    wt: Option<WtRelay>,
+    stats: Option<Duration>,
+    limits: Limits,
+    lag: relay::Lag,
+) -> Result<()> {
+    if let Some(wt) = &wt {
+        wt.set_lag(lag);
+    }
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default(), lag };
     if let Some(every) = stats {
         let relay = relay.clone();
         std::thread::spawn(move || loop {
@@ -1664,7 +1692,8 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
-    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate);
+    let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
+    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag);
 
     // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
     // and drop the room once nobody is left or coming back. A connection
@@ -1709,6 +1738,7 @@ fn expire(rooms: &Rooms, name: &str) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn relay_loop(
     ws: &mut WebSocket<TcpStream>,
     outbox: &Receiver<String>,
@@ -1717,6 +1747,7 @@ fn relay_loop(
     me: usize,
     conn: u64,
     rate: &mut relay::Rate,
+    mut lag: Option<(relay::LagRng, relay::Delayed<String>)>,
 ) -> Result<()> {
     let mut last_heard = Instant::now();
     let mut last_ping = Instant::now();
@@ -1729,8 +1760,19 @@ fn relay_loop(
         }
         loop {
             match outbox.try_recv() {
-                Ok(text) => ws.send(Message::text(text))?,
-                Err(TryRecvError::Empty) => break,
+                Ok(text) => match &mut lag {
+                    Some((rng, held)) => held.push(now_ms(), rng.delay(), text),
+                    None => ws.send(Message::text(text))?,
+                },
+                Err(TryRecvError::Empty) => {
+                    if let Some((_, held)) = &mut lag {
+                        let now = now_ms();
+                        while let Some(text) = held.pop_due(now) {
+                            ws.send(Message::text(text))?;
+                        }
+                    }
+                    break;
+                }
                 // The player came back over another connection.
                 Err(TryRecvError::Disconnected) => {
                     let _ = ws.close(None);
@@ -2502,6 +2544,52 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(inputs_from(&pair[1].0, 0, 2..30), 28, "each input over the WebSocket exactly once");
+    }
+
+    #[test]
+    fn test_lag_holds_what_players_are_sent_and_keeps_it_in_order() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("ws://127.0.0.1:{port}");
+        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
+        let w = wt.clone();
+        let lag = relay::Lag { ms: 80, jitter: 40, seed: 3 };
+        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
+        // Everything else works as before, only later.
+        relay_conformance(&base, None, "lagged");
+
+        // Over the WebSocket: no input before the lag's least, all in order.
+        let ws = Transports { webtransport: false, ws_inputs: true };
+        let pair = seat_all(&format!("{base}/lagged-ws"), &[ws, ws]);
+        let sent = Instant::now();
+        for t in 2..30 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "hash", "tick": t, "hash": "h"}));
+        }
+        let (mut ticks, mut first) = (vec![], None);
+        while ticks.len() < 28 {
+            assert!(sent.elapsed() < Duration::from_secs(5), "inputs never came: {ticks:?}");
+            match pair[1].0.poll() {
+                Some(Event::Message(m)) if m["type"] == "input" => {
+                    first.get_or_insert(sent.elapsed());
+                    ticks.push(m["tick"].as_u64().unwrap());
+                }
+                Some(Event::Closed(why)) => panic!("closed: {why}"),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        assert!(first.unwrap() >= Duration::from_millis(40), "came after {:?}", first.unwrap());
+        assert_eq!(ticks, (2..30).collect::<Vec<_>>(), "in the order sent");
+
+        // As datagrams (which may come in any order): all of them get there.
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let pair = seat_all(&format!("{base}/lagged-dg"), &[dg, dg]);
+        for t in 2..40 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        inputs_from(&pair[1].0, 0, 2..40);
     }
 
     #[test]

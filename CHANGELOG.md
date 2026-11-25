@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
+  relay sends each player, WebSocket messages in order and datagrams each on its own, to try
+  online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and
+  `JITTER_MS` under `wrangler dev`. `web/net-physics.e2e.mjs` takes `--lag`, `--jitter` and
+  `--relay`, and runs any game. Off by default. See docs/multiplayer.md.
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,

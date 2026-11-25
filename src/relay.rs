@@ -797,6 +797,104 @@ impl Log {
     }
 }
 
+//----------------------------------------------------------------------- lag
+
+/// Test lag (`serve --lag MS --jitter MS [--lag-seed N]`, or the Worker's
+/// `LAG_MS` / `JITTER_MS` under `wrangler dev`): the relay holds what it
+/// sends a seated player for `ms` give or take `jitter` milliseconds, to
+/// try netcode on a bad network from one machine. Off (both 0) by default.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Lag {
+    pub ms: u64,
+    pub jitter: u64,
+    /// Seeds each connection's jitter (`LagRng`), so a run can be repeated.
+    pub seed: u64,
+}
+
+impl Lag {
+    pub fn is_off(&self) -> bool {
+        self.ms == 0 && self.jitter == 0
+    }
+
+    /// The jitter for one stream of messages (a connection, or a room's
+    /// datagrams): `stream` keeps streams of one seed apart.
+    pub fn rng(&self, stream: u64) -> LagRng {
+        LagRng { lag: *self, state: self.seed ^ stream.wrapping_mul(0x9e37_79b9_7f4a_7c15) }
+    }
+}
+
+/// The delays of one stream: each is `ms` plus a uniform pick in
+/// `-jitter..=jitter`, never below 0 (splitmix64, no dependency).
+#[derive(Debug, Clone)]
+pub struct LagRng {
+    lag: Lag,
+    state: u64,
+}
+
+impl LagRng {
+    /// The next message's delay, in ms.
+    pub fn delay(&mut self) -> u64 {
+        if self.lag.jitter == 0 {
+            return self.lag.ms;
+        }
+        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        let pick = z % (2 * self.lag.jitter + 1);
+        (self.lag.ms + pick).saturating_sub(self.lag.jitter)
+    }
+}
+
+/// What a relay holds for one player under test lag: messages in the order
+/// they were sent, each with the time it may go out. A message never goes
+/// out before one sent earlier (as on a real TCP connection, jitter only
+/// bunches them up), so a later message with a shorter delay waits for the
+/// one before it. Pure: the caller passes the clock, in ms.
+#[derive(Debug, Clone)]
+pub struct Delayed<T> {
+    queue: std::collections::VecDeque<(u64, T)>,
+    /// When the newest message may go out.
+    last: u64,
+}
+
+impl<T> Default for Delayed<T> {
+    fn default() -> Self {
+        Delayed { queue: Default::default(), last: 0 }
+    }
+}
+
+impl<T> Delayed<T> {
+    /// Hold `item`, sent at `now`, for `delay` ms (or until the message
+    /// before it goes, if that is later).
+    pub fn push(&mut self, now: u64, delay: u64, item: T) {
+        self.last = self.last.max(now.saturating_add(delay));
+        self.queue.push_back((self.last, item));
+    }
+
+    /// The oldest message whose time has come at `now`, if any.
+    pub fn pop_due(&mut self, now: u64) -> Option<T> {
+        if self.queue.front()?.0 <= now { self.queue.pop_front().map(|(_, t)| t) } else { None }
+    }
+
+    /// When the oldest message may go out (None: nothing held).
+    #[allow(dead_code)]
+    pub fn next_due(&self) -> Option<u64> {
+        self.queue.front().map(|&(due, _)| due)
+    }
+
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+}
+
 //------------------------------------------------------------------- forward
 
 /// The messages players send each other through the relay: inputs, and the
@@ -1174,5 +1272,43 @@ mod tests {
         let mut big = Log::default();
         big.record(0, 4, "x".repeat(MAX_LOG_BYTES + 1));
         assert!(big.full && big.replay(0).next().is_none());
+    }
+
+    #[test]
+    fn lag_holds_messages_in_order_on_a_fake_clock() {
+        let mut q = Delayed::default();
+        assert_eq!(q.pop_due(0), None::<&str>);
+        q.push(0, 100, "a");
+        q.push(10, 50, "b"); // due at 60, but waits for "a"
+        q.push(20, 200, "c");
+        assert_eq!((q.len(), q.next_due()), (3, Some(100)));
+        assert_eq!(q.pop_due(99), None);
+        assert_eq!(q.pop_due(100), Some("a"));
+        assert_eq!(q.pop_due(100), Some("b"));
+        assert_eq!(q.pop_due(100), None);
+        assert_eq!(q.next_due(), Some(220));
+        assert_eq!(q.pop_due(500), Some("c"));
+        assert!(q.is_empty());
+        // Once the queue drains, a new message waits its own delay only.
+        q.push(1000, 30, "d");
+        assert_eq!((q.pop_due(1029), q.pop_due(1030)), (None, Some("d")));
+    }
+
+    #[test]
+    fn lag_jitter_stays_in_range_and_repeats_with_its_seed() {
+        let lag = Lag { ms: 100, jitter: 30, seed: 7 };
+        let picks: Vec<u64> = { let mut r = lag.rng(1); (0..2000).map(|_| r.delay()).collect() };
+        assert!(picks.iter().all(|d| (70..=130).contains(d)), "{picks:?}");
+        assert!(picks.contains(&70) && picks.contains(&130), "both ends come up");
+        let again: Vec<u64> = { let mut r = lag.rng(1); (0..2000).map(|_| r.delay()).collect() };
+        assert_eq!(picks, again);
+        let other: Vec<u64> = { let mut r = lag.rng(2); (0..2000).map(|_| r.delay()).collect() };
+        assert_ne!(picks, other, "streams differ");
+        // Jitter past the lag stops at 0; no jitter is the lag exactly.
+        let mut r = Lag { ms: 5, jitter: 20, seed: 1 }.rng(0);
+        assert!((0..500).map(|_| r.delay()).all(|d| d <= 25));
+        let mut r = Lag { ms: 40, jitter: 0, seed: 1 }.rng(0);
+        assert_eq!(r.delay(), 40);
+        assert!(Lag::default().is_off() && !Lag { ms: 0, jitter: 1, seed: 0 }.is_off());
     }
 }
