@@ -2,7 +2,7 @@
 //!
 //! Scene and prefab files are written by the editor and read by people in
 //! diffs, so the output is fixed down to the byte, and the browser writes the
-//! same bytes: web/render compiles this file into its wasm (`yamlDump`), and
+//! same bytes: web/engine compiles this file into its wasm (`yamlDump`), and
 //! web/yaml-out.js is a line-by-line copy for pages without that build. Both
 //! are checked against the same expected files in src/testdata/yaml/.
 //!
@@ -17,7 +17,7 @@
 //!   fraction prints as an integer (2.0 is 2), because the browser can't tell
 //!   them apart. Comments are not kept (there are none in the data).
 //!
-//! Only serde_json is used, so web/render can include this file as it is.
+//! Only serde_json is used, so web/engine can include this file as it is.
 
 use serde_json::{Map, Value};
 

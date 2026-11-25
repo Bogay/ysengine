@@ -10,10 +10,10 @@
 //! also holds libys in `lib/` and a `runtime` file that says to use it.
 //!
 //! The web export is a static site: `index.html` (web/play.html), the browser
-//! engine, ysc's wasm build, the prelude and driver this binary was built
-//! with, and the game. The page and scripts are compiled in; ysc and the wasm
-//! renderer and physics (scripts/build-web.sh builds all three) are read from
-//! disk. A game that uses shaders or physics is refused when the package it
+//! engine, its wasm module (web/engine: ysc, the wgpu renderer and the particle
+//! evaluator), the prelude and driver this binary was built with, and the
+//! game. The page and scripts are compiled in; the engine's module and the
+//! physics (scripts/build-web.sh builds both) are read from disk. A game that uses shaders or physics is refused when the package it
 //! needs is not built, unless `--allow-missing` says to bundle it anyway. On
 //! libys (`--runtime libys`, or `--wasm FILE`) the export ships ys.wasm and
 //! runs on it instead.
@@ -33,6 +33,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("gpu.js", include_str!("../web/gpu.js")),
     ("ys.js", include_str!("../web/ys.js")),
     ("ysc.js", include_str!("../web/ysc.js")),
+    ("wasm.js", include_str!("../web/wasm.js")),
     ("ys-worker.js", include_str!("../web/ys-worker.js")),
     ("wasi.js", include_str!("../web/wasi.js")),
     ("net.js", include_str!("../web/net.js")),
@@ -212,18 +213,17 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // Check the wasm packages before anything else, so a game that needs one
     // that is not built fails at once instead of exporting a page that
     // silently draws without shaders or stops at its first physics call.
-    let render_pkg = find_render_pkg();
+    let engine_pkg = find_engine_pkg();
     let physics_pkg = find_physics_pkg();
     let scenes = crate::scenes::Scenes::read(&o.game)?;
     let uses = Uses::of(&o.game, &scenes)?;
-    check_packages(name, &uses, render_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
+    check_packages(name, &uses, engine_pkg.is_some(), physics_pkg.is_some(), o.allow_missing)?;
 
     let libys = ships_libys(o.wasm.is_some());
-    // ysc (scripts/build-web.sh ysc) runs the game, unless this export is
+    // The engine's module (ysc in it) runs the game, unless this export is
     // for libys; check it first too.
-    let ysc_pkg = find_ysc_pkg();
-    if !libys && ysc_pkg.is_none() {
-        bail!("web/ysc/pkg is not built: run scripts/build-web.sh (or bundle for ys.wasm with --runtime libys)");
+    if !libys && engine_pkg.is_none() {
+        bail!("web/engine/pkg is not built: run scripts/build-web.sh (or bundle for ys.wasm with --runtime libys)");
     }
     if libys {
         let wasm = match &o.wasm {
@@ -238,16 +238,16 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         // the worker gunzips it when it starts with the gzip header.
         sink.file("ys-gz.wasm", &bytes, false)?;
     }
-    // The wgpu renderer (scripts/build-web.sh render), when it is built;
-    // without it the page draws with Canvas 2D and no shaders.
-    match render_pkg {
+    // The engine's module: ysc, the wgpu renderer and the particle evaluator.
+    // A libys export can do without it, drawing with Canvas 2D.
+    match &engine_pkg {
         Some(pkg) => {
-            for f in ["gay_render_web.js", "gay_render_web_bg.wasm"] {
+            for f in ["gay_engine_web.js", "gay_engine_web_bg.wasm"] {
                 let p = pkg.join(f);
-                sink.file(&format!("render/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
+                sink.file(&format!("engine/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
             }
         }
-        None => eprintln!("note: web/render/pkg is not built (scripts/build-web.sh), so the export draws with Canvas 2D"),
+        None => eprintln!("note: web/engine/pkg is not built (scripts/build-web.sh), so the export draws with Canvas 2D"),
     }
     // The physics (scripts/build-web.sh physics), when it is built; games
     // that use physics need it.
@@ -259,30 +259,6 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
             }
         }
         None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
-    }
-
-    // The particle evaluator for Canvas 2D (scripts/build-web.sh particles),
-    // when it is built; the wgpu renderer has its own.
-    match find_particles_pkg() {
-        Some(pkg) => {
-            for f in ["gay_particles_web.js", "gay_particles_web_bg.wasm"] {
-                let p = pkg.join(f);
-                sink.file(&format!("particles/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
-            }
-        }
-        None if !scenes.get("particles").is_empty() => {
-            eprintln!("note: web/particles/pkg is not built (scripts/build-web.sh), so Canvas 2D in the export draws no particle files")
-        }
-        None => {}
-    }
-
-    // The engine's own YS runtime, the page's default. A libys export
-    // ships it too when it is built (`?runtime=ysc` picks it).
-    if let Some(pkg) = &ysc_pkg {
-        for f in ["gay_ysc_web.js", "gay_ysc_web_bg.wasm"] {
-            let p = pkg.join(f);
-            sink.file(&format!("ysc/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
-        }
     }
 
     // Same names as web/build-artifact.sh, but the metas point at this layout.
@@ -399,10 +375,10 @@ impl Uses {
 
 /// Fails (or with `allow_missing`, warns) when the game uses a package that
 /// is not built.
-fn check_packages(name: &str, uses: &Uses, have_render: bool, have_physics: bool, allow_missing: bool) -> Result<()> {
+fn check_packages(name: &str, uses: &Uses, have_engine: bool, have_physics: bool, allow_missing: bool) -> Result<()> {
     let mut missing = Vec::new();
-    if uses.shaders && !have_render {
-        missing.push("it uses shaders (defshader), and web/render/pkg is not built, so the export would draw without them");
+    if uses.shaders && !have_engine {
+        missing.push("it uses shaders (defshader), and web/engine/pkg is not built, so the export would draw without them");
     }
     if uses.physics && !have_physics {
         missing.push("it uses physics, and web/physics/pkg is not built, so the export would stop at the first physics call");
@@ -465,19 +441,9 @@ fn find_wasm() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/ys.wasm.gz")).find(|p| p.is_file())
 }
 
-/// web/render/pkg (the built wgpu renderer) in one of the [`search_dirs`].
-fn find_render_pkg() -> Option<PathBuf> {
-    search_dirs().into_iter().map(|d| d.join("web/render/pkg")).find(|p| p.join("gay_render_web_bg.wasm").is_file())
-}
-
-/// web/ysc/pkg (the built ysc runtime) in one of the [`search_dirs`].
-fn find_ysc_pkg() -> Option<PathBuf> {
-    search_dirs().into_iter().map(|d| d.join("web/ysc/pkg")).find(|p| p.join("gay_ysc_web_bg.wasm").is_file())
-}
-
-/// web/particles/pkg (the particle evaluator for Canvas 2D) in one of the [`search_dirs`].
-fn find_particles_pkg() -> Option<PathBuf> {
-    search_dirs().into_iter().map(|d| d.join("web/particles/pkg")).find(|p| p.join("gay_particles_web_bg.wasm").is_file())
+/// web/engine/pkg (the engine's built wasm module) in one of the [`search_dirs`].
+fn find_engine_pkg() -> Option<PathBuf> {
+    search_dirs().into_iter().map(|d| d.join("web/engine/pkg")).find(|p| p.join("gay_engine_web_bg.wasm").is_file())
 }
 
 /// web/physics/pkg (the built physics) in one of the [`search_dirs`].
@@ -674,9 +640,9 @@ mod tests {
         assert!(!out.join("lib").exists() && !out.join("runtime").exists());
         assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
         let _ = fs::remove_dir_all(&out);
-        // Web: ysc's package and no ys.wasm, when the package is built.
-        if find_ysc_pkg().is_none() {
-            eprintln!("web/ysc/pkg not built; skipping the web half");
+        // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
+        if find_engine_pkg().is_none() {
+            eprintln!("web/engine/pkg not built; skipping the web half");
             return;
         }
         let out = tmp("ysc-web-out");
@@ -684,7 +650,8 @@ mod tests {
             run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]))
         })
         .unwrap();
-        assert!(out.join("ysc/pkg/gay_ysc_web_bg.wasm").is_file());
+        assert!(out.join("engine/pkg/gay_engine_web_bg.wasm").is_file());
+        assert!(out.join("wasm.js").is_file());
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");

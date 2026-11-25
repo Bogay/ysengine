@@ -18,6 +18,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
   has a `trail` plugin that shows both, and the editor's ruler a manifest. See
   docs/plugins.md.
+- **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
+  one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
+  `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build
+  it too). Web exports ship `engine/pkg/` instead of `ysc/pkg/`, `render/pkg/` and
+  `particles/pkg/`. Physics stays a module of its own.
+- **`requires:` in config:** `requires: [webgpu, physics]` lists the capabilities a game
+  can't run without (`webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`,
+  `gamepad`, `clipboard`). The desktop engine and the browser check it before the game
+  starts and stop it with a message that says what is missing and why; an unknown name is an
+  error that says a newer engine may have it. See README's config section.
 - **Rollback groundwork (engine side):** the engine can keep a tick as a rollback frame and go
   back to it (the state, the tick, the physics world, a `tick-rate` change and the `locale`),
   and run an update without `view`. Nothing changes for games yet; online play is still

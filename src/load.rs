@@ -16,9 +16,9 @@
 //! and is not fuzzed.
 //!
 //! This file depends only on serde_json and serde_yaml_ng: relay/cloudflare
-//! and web/render include it with `#[path]`, as they do src/relay.rs.
+//! and web/engine include it with `#[path]`, as they do src/relay.rs.
 #![allow(clippy::disallowed_methods)]
-// Not every includer (relay/cloudflare, web/render, crates/fuzz-cases) uses
+// Not every includer (relay/cloudflare, web/engine, crates/fuzz-cases) uses
 // every loader.
 #![allow(dead_code)]
 
