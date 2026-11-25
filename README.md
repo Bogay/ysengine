@@ -324,6 +324,7 @@ defn config()::
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
+  requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
 ```
@@ -333,6 +334,28 @@ defn config()::
 newer release line, which may have changed what it uses. `gay-engine --version` prints
 the running version, and `init` sees it as `env.engine`. What each release promises is in
 [docs/stability.md](docs/stability.md).
+
+`requires` lists what the game can't run without. The engine checks it before the game
+starts, and a missing one stops the game with a message that says why (`this game needs
+webgpu (drawing with WebGL2), which this browser doesn't have`) instead of playing without
+it. A name this engine doesn't know is an error too, since it means a newer engine. The
+desktop engine has every capability (sound, gamepads and the clipboard unless it was built
+without their cargo features); a browser may not:
+
+| Capability | What it is | In the browser |
+|---|---|---|
+| `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 or Canvas 2D |
+| `shaders` | `defshader` effects | the wgpu renderer (WebGPU or WebGL2) |
+| `3d` | meshes, `camera3d`, `light3d` | the wgpu renderer (WebGPU or WebGL2) |
+| `physics` | the `physics` effect | `web/physics` built |
+| `net` | online multiplayer | always |
+| `http` | the `http` effect | always |
+| `audio` | sound | Web Audio |
+| `gamepad` | gamepads | the Gamepad API |
+| `clipboard` | the clipboard effects | the clipboard API (https pages) |
+
+The renderer itself is the player's choice (`?renderer=` in the browser), never the game's:
+`requires` only refuses to start where the game can't work.
 
 How the canvas fills the window:
 

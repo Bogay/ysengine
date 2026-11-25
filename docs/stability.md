@@ -31,6 +31,20 @@ defn config()::
 
 Without `engine`, nothing is checked.
 
+A game can also list the capabilities it can't run without, so it is refused with a
+clear message where one is missing instead of running without it:
+
+```yaml
+  requires: [webgpu, physics]
+```
+
+The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gamepad`
+and `clipboard` (README's config section says what each means in the browser). A name the
+running engine doesn't know stops the game too (*config requires: unknown capability
+"x"; a newer GAY Engine may have it*), so a new capability needs no format change: name
+the engine that added it in `engine` as well. Names are public: one is never removed or
+renamed within a major version.
+
 ## What is public
 
 These are covered by the promise above. Anything not listed is internal and may change

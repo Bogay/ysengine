@@ -22,6 +22,7 @@ mod audio;
 mod auth;
 mod bench;
 mod bundle;
+mod capabilities;
 mod licenses;
 mod load;
 mod load_media;
