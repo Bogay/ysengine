@@ -58,6 +58,31 @@ the work out, the batch and the draw: about 1.8 ms for 2000 circles and 2.7 ms
 for 5000 sprites on a 4-core cloud box, about 0.3 µs a particle for the maths.
 `vfx-quality` cuts that in proportion.
 
+Each particle case is also split into its three stages (`<case>/maths`,
+`<case>/commands`, `<case>/batch`): working the particles out, turning them
+into draw commands (JSON values), and reading those back into vertices. The
+bigger probes show where the CPU path runs out (same box, median ms a frame,
+before the GPU upload):
+
+| case | maths | commands | batch | whole frame |
+|---|---|---|---|---|
+| `circles-2000` | 0.38 | 0.14 | 0.79 | 1.35 |
+| `sprites-5000` | 0.95 | 0.48 | 0.45 | 1.97 |
+| `circles-50k` | 10.1 | 4.2 | 28.5 | 44 |
+| `sprites-100k` | 20.1 | 12.5 | 14.2 | 51 |
+
+The maths is about 0.2 µs a particle, and the JSON round trip (commands plus
+batch) costs one to two times that again; circles cost most in the batch,
+where each becomes a many-sided polygon. Cutting the JSON alone would leave
+100k sprites at about 20 ms a frame plus 19 MB of vertices to upload, so
+past a few thousand particles the maths itself has to move to the GPU.
+
+`perf.sh` prints the stages and the 50k/100k probes marked `info` but never
+fails on them: stages under a millisecond are mostly noise, and the big probes
+are bound by memory more than the floor is, so they read 15-25% apart between
+cloud boxes of the same size. The `circles-2000` and `sprites-5000` totals
+still fail the check as before.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 
@@ -192,6 +217,32 @@ probe; ysc: this change, median of 5 runs):
 The compiler design's follow-ups F1 (no JSON for the view), F2 (input without
 serde_json in between) and F3 (in-place edits for ticks that rewrite a whole entity
 list) are done.
+
+## What rollback costs: `bench --rollback`
+
+Rollback netcode (planned; online play is lockstep today) runs a tick with a guess for
+inputs that have not arrived, and when the guess was wrong goes back and runs the ticks
+again. `gay-engine bench --rollback` times the pieces for each game on ysc: an update without
+`view` (`advance`), keeping a frame (`snap`: the state, which shares structure, plus a copy of
+the physics world), going back to one (`load`), drawing once (`render`), and a whole rollback of
+8 ticks (load, 8 x advance + snap, render). Median ms, desktop, cloud container:
+
+| game | update (with view) | advance | snap | of it physics copy | load | render | rollback of 8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| pong | 0.076 | 0.045 | 0.039 | 0 | 0.009 | 0.053 | 0.62 |
+| tumble (2D physics) | 0.595 | 0.281 | 0.072 | 0.023 | 0.059 | 0.354 | 2.8 |
+| dominoes (3D physics) | 0.088 | 0.032 | 0.046 | 0.013 | 0.026 | 0.084 | 0.70 |
+| maze | 0.867 | 0.284 | 0.047 | 0 | 0.017 | 0.576 | 2.7 |
+| sparks | 0.767 | 0.296 | 0.042 | 0 | 0.017 | 0.542 | 3.1 |
+| inspector | 0.904 | 0.89 | 0.038 | 0 | 0.012 | 0.039 | 7.6 |
+| outliner | 0.929 | 0.988 | 0.042 | 0 | 0.012 | 0.048 | 8.4 |
+
+Every game in `games/` rolls back 8 ticks in under 9 ms, about half a 60 Hz frame. Skipping
+`view` is most of the saving for games with a big view (maze, sparks, typeset); the UI games
+(inspector, outliner) spend their tick in `update` itself. The browser's ysc (wasm, measured
+in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (pong 0.057,
+snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs about 0.01 to
+0.02 ms there.
 
 ## Which functions take the time: `--profile`
 
