@@ -83,6 +83,18 @@ pub fn prelude_place(line: u32) -> Option<(String, u32)> {
     None
 }
 
+/// The GPU's share for `--profile`: (ms, frames) from `Gpu::gpu_time_take`,
+/// or None when the adapter has no timestamp queries.
+pub fn gpu_line(t: Option<(f64, u64)>) -> String {
+    match t {
+        Some((ms, frames)) if frames > 0 => {
+            format!("gpu: {:.3} ms per frame over {frames} frames drawn", ms / frames as f64)
+        }
+        Some(_) => "gpu: no frames timed yet".into(),
+        None => "gpu: not timed (this GPU or driver has no timestamp queries)".into(),
+    }
+}
+
 /// The rows most self time first, `limit` of them, as a table; with `ticks`
 /// > 0 the numbers are per tick.
 pub fn table(rows: &[Row], ticks: u64, limit: usize) -> String {
