@@ -87,7 +87,7 @@ clipboard = ["dep:arboard"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/fuzz-cases", "crates/gay-particles", "crates/ys-front", "crates/ysc", "crates/ysc-host"]
+members = ["crates/fuzz-cases", "crates/gay-particles", "crates/loom-tests", "crates/ys-front", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 exclude = ["fuzz"]
 
@@ -114,3 +114,6 @@ opt-level = 2
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }

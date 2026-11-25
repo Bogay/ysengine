@@ -238,6 +238,9 @@ if [ $full = 1 ]; then
   else
     skip miri "needs nightly with miri (rustup +nightly component add miri)"
   fi
+  # The relay's connection count under every thread interleaving (loom, a
+  # few seconds after its first build in target/loom).
+  step loom scripts/loom.sh
 fi
 
 # --- ysc vs libys on every game and test file (only with --full) ---------------

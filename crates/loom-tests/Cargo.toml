@@ -1,0 +1,17 @@
+[package]
+name = "gay-loom-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The relay's shared state under loom, which runs every interleaving of its threads. Run with scripts/loom.sh (RUSTFLAGS=--cfg loom)."
+
+[lib]
+test = false
+doctest = false
+
+# Only under --cfg loom; without it everything builds on std.
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
