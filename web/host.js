@@ -283,6 +283,9 @@ class HostedGame {
       ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
       name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
     });
+    // `requires:` checks the renderer that draws it: the page's, through any
+    // hosts in between (null is Canvas 2D).
+    this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.onAsset = () => parent.render();

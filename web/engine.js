@@ -902,12 +902,13 @@ export class Game {
 
   /** For checkRequires: why this page lacks each capability in `need`
    *  (a sync lookup, after probing what has to be loaded to know). A hosted
-   *  game draws with its host's renderer, so it doesn't check the renderer's. */
+   *  game draws with its host's renderer (`hostRenderer`, set by web/host.js),
+   *  so it checks that one; a headless game with no host (tests) checks none. */
   async missingCapabilities(need) {
     const why = {};
     const wants = (n) => Array.isArray(need) && need.includes(n);
-    if (!this.headless) {
-      const r = this.renderer;
+    if (!this.headless || this.hostRenderer !== undefined) {
+      const r = this.headless ? this.hostRenderer : this.renderer;
       if (!r) for (const n of ['webgpu', 'shaders', '3d']) why[n] = 'drawing with Canvas 2D';
       else if (r.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
     }
