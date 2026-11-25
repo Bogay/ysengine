@@ -442,7 +442,12 @@ export class Lobby {
     }
     const j = this.joining;
     if (!j) return null;
-    for (const m of j.client.drain()) {
+    // One message at a time, as src/net.rs Lobby::poll: what comes after
+    // `start` (the others' first inputs, when this page polled late, say in
+    // a background tab) stays in the inbox for the online game. Draining it
+    // all here lost those inputs, and the game stalled at tick `delay`.
+    while (j.client.inbox.length) {
+      const m = j.client.inbox.shift();
       if (m.type === 'welcome') { j.me = m.player; j.players = m.players ?? j.players; j.welcome = m; }
       else if (m.type === 'start') {
         this.joining = null;
