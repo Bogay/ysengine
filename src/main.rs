@@ -51,6 +51,7 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod particles_gpu;
 mod relay;
 mod wt;
 mod physics;
