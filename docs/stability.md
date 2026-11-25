@@ -95,7 +95,12 @@ The rules:
    format.
 4. **Adding a new optional key is not a format change.** Old engines ignore keys they
    don't know, so a format number only goes up when an old engine would misread a file.
-   The engine never adds or removes keys in your files on its own.
+   The engine never adds or removes keys in your files on its own. For every kind above
+   an unknown key is at most a warning: particle and effect files, which check their
+   keys closely, list it as a warning (it may be a typo) and still play. A new particle
+   block or effect cue kind is a new feature, not a key: an older engine refuses the
+   file with "unknown block" or "has no kind", so a game that uses one should set
+   `engine:` to the release that added it.
 
 Inside a format, the meaning of the documented keys (the `entities` list with `id`,
 `prefab`, `pos`, `rot`, `scale`, `look`, `body`, `tags`, `props`, and `layers`, `joints`,
