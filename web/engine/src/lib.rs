@@ -5,6 +5,8 @@
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged;
 //! - [`particles`]: the particle evaluator for the Canvas 2D renderer;
+//! - [`fs`]: what `fs` effects decide (src/fs_check.rs); web/fs.js only
+//!   stores the files;
 //! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
 //!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
@@ -37,11 +39,16 @@ mod mesh;
 mod node;
 #[path = "../../../src/packed.rs"]
 mod packed;
+#[path = "../../../src/particles_gpu.rs"]
+mod particles_gpu;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
+#[path = "../../../src/fs_check.rs"]
+#[allow(dead_code)]
+mod fs_check;
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
 #[path = "../../../src/load.rs"]
 mod load;
@@ -61,6 +68,7 @@ mod sources;
 mod save_slot;
 
 mod audio;
+mod fs;
 mod host;
 // The http effect's checks; `Http` and `send` are the desktop's.
 #[path = "../../../src/http.rs"]

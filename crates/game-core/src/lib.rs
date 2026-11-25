@@ -23,6 +23,8 @@ mod config_keys;
 mod draw;
 #[path = "../../../src/files.rs"]
 mod files;
+#[path = "../../../src/fs_check.rs"]
+mod fs_check;
 #[path = "../../../src/fonts.rs"]
 mod fonts;
 #[path = "../../../src/game.rs"]
