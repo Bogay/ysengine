@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
 
 /// Files the page has fetched (None: it does not exist) and files the
@@ -53,6 +54,8 @@ pub struct Renderer {
     captured: Option<Captured>,
     /// Draw into a texture of our own instead of the canvas (`setOffscreen`).
     offscreen: Option<wgpu::Texture>,
+    /// Why the device was lost, once it has been (see `lost`).
+    lost: Arc<Mutex<Option<String>>>,
 }
 
 /// A frame copied out of the GPU, waiting to be mapped and read.
@@ -64,10 +67,14 @@ struct Captured {
     bgra: bool,
 }
 
-/// Create a renderer on `canvas`, preferring WebGPU and falling back to
-/// WebGL2. Rejects when neither works (the page then uses Canvas 2D).
+/// Create a renderer on `canvas`: on WebGPU when `allow_webgpu` is set and
+/// the browser has it, else on WebGL2. `offscreen` draws into a texture
+/// instead of the canvas from the start (`setOffscreen`). On WebGPU it
+/// shows two frames first and rejects, saying why, if that loses the device
+/// (a broken driver; the container's Chromium does it every time): the
+/// canvas is then spent, and the page tries WebGL2 on a fresh one.
 #[wasm_bindgen(js_name = createRenderer)]
-pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: bool) -> Result<Renderer, JsValue> {
+pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: bool, offscreen: bool) -> Result<Renderer, JsValue> {
     // Panics (wgpu validation errors among them) go to the console, not just "unreachable".
     std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
     let err = |e: &dyn std::fmt::Display| JsValue::from_str(&e.to_string());
@@ -109,7 +116,14 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         .ok_or_else(|| err(&"the canvas can't be drawn on by this adapter"))?;
     config.format = base;
     config.view_formats = if base == view_format { vec![] } else { vec![view_format] };
-    let r = Renderer {
+    let lost = Arc::new(Mutex::new(None));
+    let set = lost.clone();
+    gpu.device.set_device_lost_callback(move |reason, message| {
+        if let Ok(mut l) = set.lock() {
+            *l = Some(if message.is_empty() { format!("{reason:?}") } else { message });
+        }
+    });
+    let mut r = Renderer {
         gpu,
         surface,
         config,
@@ -123,13 +137,33 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         capture: false,
         captured: None,
         offscreen: None,
+        lost,
     };
     r.surface.configure(&r.gpu.device, &r.config);
+    if offscreen {
+        r.set_offscreen(true);
+    } else if r.backend == "BrowserWebGpu" {
+        // Check after each frame: drawing on a lost device panics.
+        for _ in 0..2 {
+            r.draw(&Vec::<Value>::new(), w, h, w, h, "null", 0.0, None)?;
+            sleep_ms(50).await;
+            if let Some(why) = r.lost() {
+                return Err(JsValue::from_str(&format!("the device was lost on its first frames ({why})")));
+            }
+        }
+    }
     Ok(r)
 }
 
 #[wasm_bindgen]
 impl Renderer {
+    /// Why the GPU device was lost (the browser's message), or undefined
+    /// while it works. Nothing draws after that; the page says so.
+    #[wasm_bindgen(getter)]
+    pub fn lost(&self) -> Option<String> {
+        self.lost.lock().ok().and_then(|l| l.clone())
+    }
+
     /// "BrowserWebGpu" or "Gl".
     #[wasm_bindgen(getter)]
     pub fn backend(&self) -> String {
