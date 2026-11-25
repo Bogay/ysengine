@@ -23,7 +23,7 @@ check('requires is a list', bad({ requires: 'trail' }, 'list of plugin names'));
 check('requires holds names', bad({ requires: ['a/b'] }, 'plugin names'));
 check('newer format', bad({ format: 99 }, 'format 99'));
 check('newer engine', bad({ engine: '99.0' }, 'plugin trail needs GAY Engine 99.0'));
-check('engine as a number', bad({ engine: 0.1 }, 'plugins/trail/plugin.yaml engine'));
+check('engine as a number', bad({ engine: 0.1 }, 'plugins/trail/plugin.yaml: engine: want'));
 check('component is refused by name', bad({ kind: 'component' }, 'WebAssembly component'));
 check('unknown kind needs a newer engine', bad({ kind: 'native' }, 'newer engine'));
 check('kind is text', bad({ kind: 3 }, 'kind should be text'));

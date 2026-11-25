@@ -77,7 +77,8 @@ defn plugin-config(name):
   config-var =: resolve(symbol("config"))
   cfg =: if(config-var config-var() {})
   all =: get(cfg "plugins")
-  get: if(map?(all) all {}) name {}
+  own =: if(map?(all) get(all name) nil)
+  =>: if(map?(own) own {})
 
 
 # ---- no quitting from game code

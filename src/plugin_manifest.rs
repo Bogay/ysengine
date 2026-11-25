@@ -14,7 +14,7 @@
 //! [`check`] reads one manifest, [`check_all`] a game's and checks that
 //! the plugins each one requires are there, and [`line`] is what the game
 //! sees: `plugins()` and `plugin-info(name)` (src/prelude/00-core.ys).
-//! web/engine.js `checkPlugins` does the same in the browser.
+//! web/engine.js `pluginSetup` does the same in the browser.
 //!
 //! This file depends on src/load.rs and src/version.rs only, so
 //! crates/fuzz-cases includes it with `#[path]`.
@@ -65,7 +65,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         }
     }
     let who = format!("plugin {name}");
-    match crate::version::check_engine_for(m.get("engine"), &who, &format!("{file} engine")) {
+    match crate::version::check_engine_for(m.get("engine"), &who, "engine") {
         Ok(None) => {}
         Ok(Some(w)) => warnings.push(w),
         Err(e) => return Err(format!("{file}: {e}")),
@@ -201,7 +201,7 @@ mod tests {
         assert!(e("requires: [\"a/b\"]").contains("plugin names"));
         assert!(e("format: 99").contains("format 99"));
         assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
-        assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml engine"));
+        assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml: engine: want"));
         let c = e("kind: component");
         assert!(c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"), "{c}");
         let u = e("kind: native");

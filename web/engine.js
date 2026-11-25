@@ -3445,7 +3445,7 @@ export function checkPluginManifest(name, v, have = ENGINE_VERSION) {
       throw new Error(`${file}: ${key} should be text (in quotes, like "1.0"), got ${JSON.stringify(m[key])}`);
     }
   }
-  const need = checkEngine(m.engine, have, `plugin ${name}`, `${file} engine`);
+  const need = checkEngine(m.engine, have, `plugin ${name}`, 'engine');
   if (need?.error) throw new Error(`${file}: ${need.error}`);
   if (need?.warning) warnings.push(need.warning);
   const kind = m.kind ?? 'ys';
