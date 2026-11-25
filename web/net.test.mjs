@@ -1,9 +1,9 @@
 // node web/net.test.mjs: the desync check's hash batches in web/net.js,
-// the same cases as src/net.rs hashes_go_out_in_batches, and rollback
+// the same cases as src/net.rs hashes_go_out_in_batches, rollback
 // bookkeeping against tests/net/rollback-vectors.yaml (as src/net.rs
-// rollback_vectors).
+// rollback_vectors), and the lobby handing over a started room.
 import { readFileSync } from 'node:fs';
-import { DesyncCheck, HashBatch, hashesIn, HASH_BATCH, HASH_EVERY, Rollback, withoutEdges, decode } from './net.js';
+import { DesyncCheck, HashBatch, hashesIn, HASH_BATCH, HASH_EVERY, Rollback, withoutEdges, decode, Lobby, NetClient } from './net.js';
 
 let failed = 0, cases = 0;
 const check = (what, ok) => {
@@ -72,6 +72,17 @@ for (const c of vectors.cases) {
   }
   check('rollback forgets settled inputs', small && r.settled() === 1000);
 }
+// The room starts and the other player's first input comes with it (this
+// page polled late): poll hands over the start and leaves the input for the
+// online game, which otherwise waits for it forever at tick `delay`.
+const lobby = new Lobby('ws://relay', 'test');
+const client = new NetClient({ readyState: 1, send() {}, close() {} });
+client.inbox.push({ type: 'welcome', player: 1, players: 2 }, { type: 'start', players: 2, delay: 4, seed: 7 },
+  { type: 'input', player: 0, tick: 4, input: {} });
+lobby.joining = { client, room: 'r', players: 2, delay: 4, me: null };
+const joined = lobby.poll();
+check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
+check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);
