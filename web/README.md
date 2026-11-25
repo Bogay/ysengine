@@ -138,13 +138,18 @@ scripts/build-web.sh engine                                 # writes web/engine/
 In a browser with neither WebGPU nor WebGL2 (or on libys without web/engine built), the page falls
 back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
 monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
-The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
-in the URL picks one.
+The REPL log says which renderer is in use and, on WebGL2, why WebGPU isn't: the browser
+has none, offers no adapter (a blocked GPU or driver), or its device was lost while the
+renderer showed its first two frames (it checks before settling on WebGPU). A device lost
+later in a game stops the drawing with a log line, and the tab's next load starts on
+WebGL2. `?renderer=webgpu`, `webgl` or `canvas` in the URL picks one; `webgpu` fails
+rather than falling back.
 `?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
 nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
 Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
 frame back from the GPU as `{width, height, data}` (RGBA); `web/render.e2e.mjs` uses
-both to check that every game draws the same on WebGPU as on WebGL2.
+both to check that every game draws the same on WebGPU as on WebGL2, and that the
+page falls back to WebGL2 when WebGPU fails.
 
 **Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
 screen's resolution: the canvas's drawing buffer is its CSS size times

@@ -131,6 +131,12 @@ in a monospace web font. The REPL log says which renderer is in use. The engine'
 renderer needs `scripts/build-web.sh` and a browser with WebGPU or WebGL2.
 `?renderer=webgpu`, `?renderer=webgl` or `?renderer=canvas` in the URL forces one.
 
+**The log says "wgpu on WebGL2 (WebGPU: ...)"**
+
+The page tried WebGPU and fell back; the text after `WebGPU:` says why. After "the GPU
+stopped drawing" in a game, reloading the page uses WebGL2 for the rest of the tab's
+life; open the page in a new tab to try WebGPU again.
+
 **The game runs slowly or looks blurry**
 
 Without a GPU (or with a blocked one), the browser draws on the CPU, so the page draws at
