@@ -206,11 +206,8 @@ pub fn has_edge(p: &Value) -> bool {
         || touch_edge(p)
 }
 
-/// A touch went down or came up, in an input map's `touches`.
-pub fn touch_edge(p: &Value) -> bool {
-    let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
-    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
-}
+// A touch went down or came up (src/host_input.rs, which the browser shares).
+pub use crate::host_input::touch_edge;
 
 //------------------------------------------------------------------- desync
 

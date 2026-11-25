@@ -7,6 +7,9 @@
 //
 // ?renderer=webgpu|webgl in the page URL picks one by hand, and
 // ?res=native|game whether wgpu draws at the screen's resolution or the game's.
+// ?offscreen draws into a texture instead of the canvas, so nothing shows: for
+// tests in containers whose Chromium loses the WebGPU device on the first
+// frame it shows (web/render.e2e.mjs reads the pixels back from the GPU).
 
 import { loadEngine } from './wasm.js';
 
@@ -32,6 +35,7 @@ export async function makeRenderer(canvas, choice = 'auto') {
   }
   try {
     const renderer = await mod.createRenderer(canvas, choice !== 'webgl');
+    if (new URLSearchParams(globalThis.location?.search ?? '').has('offscreen')) renderer.setOffscreen(true);
     const api = renderer.backend === 'Gl' ? 'wgpu on WebGL2' : 'wgpu on WebGPU';
     // Software rendering draws at the game's size unless ?res says otherwise
     // (see Game's res option); say which resolution is in use.

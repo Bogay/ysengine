@@ -15,6 +15,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   shows a message saying so instead of a game drawn without shaders; `?renderer=canvas` is
   gone. `requires: [shaders]` and `requires: [3d]` always hold in the browser now.
   `bundle --web` always needs `web/engine/pkg` (`scripts/build-web.sh`), libys exports too.
+- **Config warnings:** a `config()` key the engine doesn't know (with "did you mean" for a
+  near name), a value of the wrong type, and a key newer than the game's `engine:` each give
+  one warning when the game loads, instead of nothing. `zoom` and `relay` are read when the
+  game starts, and a hot reload that changes them says a restart is needed. `vfx-quality` is
+  now listed in the README's config block. The browser doesn't warn yet.
 - **Unknown keys in particle and effect files are warnings:** a key the engine doesn't know
   (at the top of a `particles/` or `vfx/` file, in a block's or cue's settings, or a param a
   cue passes that the system doesn't declare) no longer stops the system or effect. It plays

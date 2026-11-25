@@ -31,6 +31,14 @@ defn config()::
 
 Without `engine`, nothing is checked.
 
+Every config key records the release it arrived in (`src/config_keys.rs`). When a game
+uses a key newer than its `engine:`, it gets a warning telling it to raise `engine:`, so an
+older engine refuses the game instead of quietly ignoring the key. A key that an older engine
+can't ignore without playing the game wrongly warns even when the game has no `engine:`.
+
+A config key the engine doesn't know, or a value of the wrong type, is a warning, never an
+error: a game made for a newer engine keeps running on an older one, without what it can't do.
+
 A game can also list the capabilities it can't run without, so it is refused with a
 clear message where one is missing instead of running without it:
 
@@ -135,8 +143,8 @@ defn init(env):
 
 ## Making a format change (for engine developers)
 
-1. Raise the number in `src/version.rs`, `web/engine.js` and `scene-format` in
-   `src/prelude/45-scene.ys` (a test checks they match).
+1. Raise the number in `src/version.rs` (the browser runs the same file) and
+   `scene-format` in `src/prelude/45-scene.ys` (a test checks they match).
 2. Teach the reader to upgrade the previous format as it loads, and add a test with a
    file in the old format.
 3. Have the editor write the new number into files it saves.

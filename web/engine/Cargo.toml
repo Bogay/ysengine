@@ -21,6 +21,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 thiserror = "2"
+# URLs in http effects, parsed as on the desktop (src/http.rs).
+url = "2"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
 # Pinned: scripts/build-web.sh installs the wasm-bindgen CLI of this version.
 wasm-bindgen = "=0.2.130"
