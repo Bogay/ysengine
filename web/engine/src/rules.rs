@@ -1,0 +1,121 @@
+//! The engine's rules the page asks about while a game loads and runs,
+//! from src/ unchanged: the engine version and file formats
+//! (src/version.rs), config `requires:` (src/capabilities.rs), joining the
+//! game's files and naming the file and line of an error (src/sources.rs),
+//! and which slot a `save` effect writes (src/save_slot.rs). The page keeps
+//! only the IO: fetching files, localStorage, probing what the browser has.
+//!
+//! Values cross as JSON text, as the runtime's do.
+
+use crate::{capabilities, save_slot, sources, version};
+use serde_json::{Value, json};
+use wasm_bindgen::prelude::*;
+
+fn parse(what: &str, text: &str) -> Result<Value, JsError> {
+    serde_json::from_str(text).map_err(|e| JsError::new(&format!("{what}: {e}")))
+}
+
+/// This engine's version, `env.engine` ("0.1.0").
+#[wasm_bindgen(js_name = engineVersion)]
+pub fn engine_version() -> String {
+    version::VERSION.to_string()
+}
+
+/// The `format` of a data file named `what`, given its `format` value as
+/// JSON (null when it has none): 1 when missing, else an error when it is
+/// newer than this engine reads or not a whole number.
+#[wasm_bindgen(js_name = checkFormat)]
+pub fn check_format(what: &str, format_json: &str) -> Result<u32, JsError> {
+    let f = parse(what, format_json)?;
+    let v = json!({ "format": f });
+    version::check_format(what, &v, version::FILE_FORMAT).map(|n| n as u32).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Config `engine:` (as JSON) against this engine: nothing when it fits, a
+/// warning for an older release line, an error for a newer engine or a bad
+/// value.
+#[wasm_bindgen(js_name = checkEngine)]
+pub fn check_engine(need_json: &str) -> Result<Option<String>, JsError> {
+    let need = parse("config engine", need_json)?;
+    version::check_engine(Some(&need)).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Config `requires:` (as JSON) against this page: nothing when the game
+/// can run, else the error. `missing_json` says why the page lacks each
+/// capability it lacks, `{name: why}`.
+#[wasm_bindgen(js_name = checkRequires)]
+pub fn check_requires(need_json: &str, missing_json: &str) -> Result<Option<String>, JsError> {
+    let need = parse("config requires", need_json)?;
+    let missing = parse("missing", missing_json)?;
+    let why = |name: &str| missing.get(name).and_then(Value::as_str).map(str::to_string);
+    Ok(capabilities::check_requires_with(Some(&need), why, "browser").err().map(|e| e.to_string()))
+}
+
+/// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`
+/// as JSON, or the error that says why it writes none.
+#[wasm_bindgen(js_name = saveTarget)]
+pub fn save_target(effect_json: &str) -> Result<String, JsError> {
+    let fx = parse("save", effect_json)?;
+    let s = save_slot::parse(&fx).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(json!({ "key": s.key, "slot": s.slot }).to_string())
+}
+
+/// The game's files joined into one program, and where each one landed:
+/// errors from it name the game file and its own line.
+#[wasm_bindgen]
+pub struct Sources {
+    body: String,
+    map: sources::SourceMap,
+}
+
+#[wasm_bindgen]
+impl Sources {
+    /// Join `files_json` (`[{"name", "text"}]`, in load order) without their
+    /// `!ys` headers, the first body line at joined line `first + 1`.
+    pub fn join(first: f64, files_json: &str) -> Result<Sources, JsError> {
+        let files = parse("sources", files_json)?;
+        let files: Vec<(String, String)> = files
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| {
+                let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                (s("name"), s("text"))
+            })
+            .collect();
+        let (body, map) = sources::join_sources(first as i64, &files);
+        Ok(Sources { body, map })
+    }
+
+    /// The joined program.
+    #[wasm_bindgen(getter)]
+    pub fn body(&self) -> String {
+        self.body.clone()
+    }
+
+    /// A load error with the file and line it is at (SourceMap::fix).
+    #[wasm_bindgen(js_name = fixLines)]
+    pub fn fix_lines(&self, msg: &str) -> String {
+        self.map.fix(msg)
+    }
+
+    /// A runtime error with each call site in the game's files named, and
+    /// those outside them (prelude, driver) dropped (SourceMap::fix_sites).
+    #[wasm_bindgen(js_name = fixSites)]
+    pub fn fix_sites(&self, msg: &str) -> String {
+        self.map.fix_sites(msg)
+    }
+
+    /// Line `n` of the joined program as `{"name", "line"}` JSON, or
+    /// nothing when it is outside the game's files.
+    #[wasm_bindgen(js_name = mapLine)]
+    pub fn map_line(&self, n: f64) -> Option<String> {
+        self.map.map_line(n as i64).map(|(name, line)| json!({ "name": name, "line": line }).to_string())
+    }
+
+    /// The debugger's places for the game's files, `[["ys", name, start,
+    /// len, header]]` as JSON (Game::debug in src/game.rs).
+    pub fn places(&self) -> String {
+        Value::from_iter(self.map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header]))).to_string()
+    }
+}
