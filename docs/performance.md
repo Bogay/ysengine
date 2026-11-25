@@ -58,6 +58,31 @@ the work out, the batch and the draw: about 1.8 ms for 2000 circles and 2.7 ms
 for 5000 sprites on a 4-core cloud box, about 0.3 µs a particle for the maths.
 `vfx-quality` cuts that in proportion.
 
+Each particle case is also split into its three stages (`<case>/maths`,
+`<case>/commands`, `<case>/batch`): working the particles out, turning them
+into draw commands (JSON values), and reading those back into vertices. The
+bigger probes show where the CPU path runs out (same box, median ms a frame,
+before the GPU upload):
+
+| case | maths | commands | batch | whole frame |
+|---|---|---|---|---|
+| `circles-2000` | 0.38 | 0.14 | 0.79 | 1.35 |
+| `sprites-5000` | 0.95 | 0.48 | 0.45 | 1.97 |
+| `circles-50k` | 10.1 | 4.2 | 28.5 | 44 |
+| `sprites-100k` | 20.1 | 12.5 | 14.2 | 51 |
+
+The maths is about 0.2 µs a particle, and the JSON round trip (commands plus
+batch) costs one to two times that again; circles cost most in the batch,
+where each becomes a many-sided polygon. Cutting the JSON alone would leave
+100k sprites at about 20 ms a frame plus 19 MB of vertices to upload, so
+past a few thousand particles the maths itself has to move to the GPU.
+
+`perf.sh` prints the stages and the 50k/100k probes marked `info` but never
+fails on them: stages under a millisecond are mostly noise, and the big probes
+are bound by memory more than the floor is, so they read 15-25% apart between
+cloud boxes of the same size. The `circles-2000` and `sprites-5000` totals
+still fail the check as before.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 
