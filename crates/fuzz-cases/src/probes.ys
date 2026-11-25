@@ -48,9 +48,11 @@ defn fuzz-tileset-run(ts):
 
 # ---- particles
 
-defn fuzz-particle-check(sys): particle-check(sys)
+# Only errors: a system with warnings (unknown keys) still plays, so it
+# must run too.
+defn fuzz-particle-check(sys): check-errors(particle-check(sys))
 
-# A system its check passed: its stages and params, and (flat settings) an
+# A system its check found no errors in: its stages and params, and (flat settings) an
 # emitter run for a few ticks and drawn.
 defn fuzz-particle-run(sys):
   stages =: particle-stages(sys)
@@ -74,9 +76,9 @@ defn fuzz-vfx-env(file): hash-map("vfx" hash-map("f" file) "particles" hash-map(
 
 defn fuzz-vfx-check(file):
   env =: fuzz-vfx-env(file)
-  =>: vec(concat(vfx-check(file) vfx-check-with(file hash-map("particles" get(env "particles") "animations" get(env "animations") "vfx" get(env "vfx")))))
+  =>: check-errors(concat(vfx-check(file) vfx-check-with(file hash-map("particles" get(env "particles") "animations" get(env "animations") "vfx" get(env "vfx")))))
 
-# An effect file its check passed: played as a game plays it, stepped past
+# An effect file its check found no errors in (warnings still play): played as a game plays it, stepped past
 # its end and drawn.
 defn fuzz-vfx-run(file):
   s =: vfx-init(hash-map() fuzz-vfx-env(file))

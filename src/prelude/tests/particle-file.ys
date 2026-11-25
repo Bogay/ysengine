@@ -146,6 +146,7 @@ defn has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(
   expect("unknown over target" has?(particle-check({"update" [{"heat-over-life" [1 0]}] "output" [{"shape" "rect"}]}) "drives \"heat\"") true)
   expect("built-in attr names" has?(particle-check({"attrs" {"size" 1} "output" [{"shape" "rect"}]}) "built-in") true)
   expect("format" has?(particle-check({"format" 9 "output" [{"shape" "rect"}]}) "format 9") true)
+  expect("flat rate is a number" has?(particle-check({"rate" [4 0]}) "rate should be a number") true)
   expect("flat x is a number" particle-check({"x" "40" "rate" 2}) ["x should be a number, got \"40\""])
   expect("system from env" get(particle-system({"particles" {"ember" pf-ember}} "ember") "spawn") [])
   expect("system from flat" get(particle-system({"particles" {"f" {"rate" 2}}} "f") "spawn") [{"rate" 2}])
