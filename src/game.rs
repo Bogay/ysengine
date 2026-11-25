@@ -33,6 +33,17 @@ pub const DRIVER: &str = include_str!("driver.ys");
 /// expect/near/check, for `gay-engine test` and the prelude tests.
 pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
+/// What a rollback frame keeps of the engine's side of a tick: everything
+/// besides the YS state that the next update depends on (see `Game::snap`).
+#[derive(Clone)]
+struct Frame {
+    tick: u64,
+    physics: Physics,
+    rate_override: Option<u32>,
+    tick_rate: u32,
+    locale_choice: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub title: String,
@@ -331,6 +342,9 @@ pub struct Game {
     pub physics: Physics,
     /// Physics snapshots that go with the kept states, for time travel.
     physics_history: physics::History,
+    /// Rollback frames by id: what `snap` keeps of the engine's side (the
+    /// YS state is kept in driver.ys `engine-frames` under the same id).
+    frames: HashMap<u64, Frame>,
     /// The last update's `pick` effects, answered in the next input as
     /// input.picks (see `answer_picks` in main.rs and draw::pick_view).
     pub picks: Vec<Value>,
@@ -469,6 +483,7 @@ impl Game {
             lobby: Value::Null,
             physics: Physics::default(),
             physics_history: physics::History::default(),
+            frames: HashMap::new(),
             picks: Vec::new(),
             rate_override: None,
             config_rate: 60,
@@ -576,6 +591,11 @@ impl Game {
                     Ok(None) => {}
                     Ok(Some(warning)) => eprintln!("warning: {warning}"),
                     Err(e) => self.error = Some(format!("config(): {e}")),
+                }
+                if self.error.is_none()
+                    && let Err(e) = crate::capabilities::check_requires(v.get("requires"))
+                {
+                    self.error = Some(format!("config(): {e}"));
                 }
                 // Each warning once a game, not on every hot reload.
                 for w in warn {
@@ -784,6 +804,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     pub fn start(&mut self) {
         self.tick = 0;
         self.starts += 1;
+        self.drop_all_frames();
         let src = format!("!ys-0\nengine-env =:: {}\n=>: engine-start(engine-env)\n", self.env());
         // init sees the files as they are now, so there is nothing to tell it.
         self.scene_edit = None;
@@ -1414,6 +1435,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         };
         self.ysc_keys = YscKeyCache::default();
         self.has_state = false;
+        self.frames.clear();
         self.kept.clear();
         self.kept_growth.clear();
         self.kept_base = 0;
@@ -1600,6 +1622,187 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.physics = physics;
         if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({id})\n"), "view") {
+            self.error = Some(e.0);
+        }
+    }
+
+    //------------------------------------------------------------ rollback
+
+    /// Rollback: keep the current tick as frame `id` (the caller's choice,
+    /// usually the network tick): the YS state (in driver.ys
+    /// `engine-frames`, sharing structure with the states around it) and
+    /// the engine-side state the next update depends on: the tick, the
+    /// physics world, a `tick-rate` change and a `locale` choice. A frame
+    /// kept under an id that is already taken replaces it.
+    pub fn snap(&mut self, id: u64) -> Result<(), YsError> {
+        self.call_id("engine-snap", id)?;
+        self.frames.insert(
+            id,
+            Frame {
+                tick: self.tick,
+                physics: self.physics.clone(),
+                rate_override: self.rate_override,
+                tick_rate: self.config.tick_rate,
+                locale_choice: self.locale_choice.clone(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Rollback: make frame `id` current again, without rendering it (the
+    /// re-simulated ticks after it are not shown either; `render` draws
+    /// the state once they are done). The frame stays kept.
+    pub fn load(&mut self, id: u64) -> Result<(), YsError> {
+        let Some(f) = self.frames.get(&id).cloned() else {
+            return Err(YsError(format!("rollback frame {id} is not kept")));
+        };
+        self.call_id("engine-load", id)?;
+        self.tick = f.tick;
+        self.physics = f.physics;
+        self.rate_override = f.rate_override;
+        self.config.tick_rate = f.tick_rate;
+        if f.locale_choice != self.locale_choice {
+            self.locale_choice = f.locale_choice;
+            self.apply_lang();
+        }
+        self.state_cache = None;
+        self.picks.clear();
+        Ok(())
+    }
+
+    /// Rollback: forget frames (ticks every machine has confirmed).
+    pub fn drop_frames(&mut self, ids: &[u64]) {
+        let ids: Vec<u64> = ids.iter().copied().filter(|id| self.frames.remove(id).is_some()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.ys.call("engine-drop-frames", &[json!(ids)]) {
+            eprintln!("forgetting rollback frames: {e}");
+        }
+    }
+
+    /// Forget every rollback frame (the game starts over).
+    fn drop_all_frames(&mut self) {
+        let ids: Vec<u64> = self.frames.keys().copied().collect();
+        self.drop_frames(&ids);
+    }
+
+    /// Call a driver function that takes one id and returns nothing.
+    fn call_id(&mut self, name: &str, id: u64) -> Result<(), YsError> {
+        match self.ys.as_ysc() {
+            Some(y) => {
+                let id = i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64));
+                y.call_values(name, &[id]).map(|_| ())
+            }
+            None => self.ys.call(name, &[json!(id)]).map(|_| ()),
+        }
+    }
+
+    /// Rollback: one update without `view` (a predicted or re-simulated
+    /// tick). As in `update`, the physics world steps first and the game
+    /// sees its report as input.physics, and `physics`, `tick-rate` and
+    /// `locale` effects are applied, since they are part of a frame. Saves
+    /// are not: they come back with the other effects, for the caller to
+    /// apply once every machine has confirmed the tick (net::fx_class).
+    /// Nothing is kept for time travel, and the view stays the last one
+    /// rendered.
+    pub fn advance(&mut self, input: &Value) -> Vec<Value> {
+        if self.error.is_some() || !self.has_state {
+            return Vec::new();
+        }
+        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        let report = self.physics.tick(dt);
+        let started = Instant::now();
+        let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
+            Some(y) => {
+                let mut yin = match input {
+                    Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
+                    other => from_json_interned(other, &mut self.ysc_keys),
+                };
+                if let Some(report) = &report
+                    && let YscValue::Map(m) = &mut yin
+                {
+                    let v = crate::load::trusted_json(report)
+                        .map(|v| from_json_interned(&v, &mut self.ysc_keys))
+                        .unwrap_or(YscValue::Nil);
+                    std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), v);
+                }
+                y.call_values("engine-advance", &[yin])
+                    .map_err(|e| YsError(format!("update(): {}", self.source_map.fix_sites(&e.0))))
+                    .map(|r| match &r {
+                        YscValue::Map(m) => match m.get(&self.ysc_keys.fx).map(ysc_to_json) {
+                            Some(Value::Array(a)) => a,
+                            _ => Vec::new(),
+                        },
+                        _ => Vec::new(),
+                    })
+            }
+            None => {
+                let mut input = input.clone();
+                if let Some(report) = &report
+                    && let Value::Object(m) = &mut input
+                {
+                    let mut with = Map::new();
+                    with.insert("physics".into(), crate::load::trusted_json(report).unwrap_or(Value::Null));
+                    with.extend(std::mem::take(m));
+                    *m = with;
+                }
+                self.ys
+                    .call("engine-advance", &[input])
+                    .map_err(|e| YsError(format!("update(): {}", e.0)))
+                    .map(|mut r| match r.get_mut("fx").map(Value::take) {
+                        Some(Value::Array(a)) => a,
+                        _ => Vec::new(),
+                    })
+            }
+        };
+        self.ys_time = started.elapsed();
+        match res {
+            Ok(fx) => {
+                self.tick += 1;
+                self.state_cache = None;
+                let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
+                self.picks = picks;
+                let fx = self.take_fs(fx);
+                let fx = self.take_http(fx);
+                let fx = self.apply_tick_rate(fx);
+                let fx = self.apply_locale(fx);
+                self.apply_physics(&fx);
+                let fx = if self.init_volume.is_empty() {
+                    fx
+                } else {
+                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                };
+                fx.into_iter().filter(|e| !Physics::is_effect(e)).collect()
+            }
+            Err(e) => {
+                self.error = Some(e.0);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Apply the `save` effects among fx (rollback: once their tick is
+    /// confirmed); returns the others.
+    #[allow(dead_code)] // the rollback wiring (plan R3) calls it
+    pub fn commit_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        self.apply_saves(fx)
+    }
+
+    /// Run `view` on the current state (after rollback's `load` and
+    /// `advance`, which leave the view as it was).
+    pub fn render(&mut self) {
+        if !self.has_state || self.error.is_some() {
+            return;
+        }
+        let r = match self.ys.as_ysc() {
+            Some(y) => {
+                let r = y.call_values("engine-redraw", &[]);
+                self.take_step_ysc(r, "view")
+            }
+            None => self.run_call("engine-redraw", &[], "view"),
+        };
+        if let Err(e) = r {
             self.error = Some(e.0);
         }
     }
@@ -2728,6 +2931,33 @@ bx-walk =: \(_ != "#")
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Config `requires:`: a game whose capabilities this engine has starts;
+    /// an unknown one stops it before init, and a fix on hot reload starts it.
+    #[test]
+    fn config_requires_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-requires-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let src = |req: &str| format!("!ys-0\ndefn config():: {{requires: {req}}}\ndefn init(env):: {{n: 1}}\ndefn update(s in): s\ndefn view(s): vector()\n");
+            std::fs::write(dir.join("main.ys"), src("[physics, net, 3d]")).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["n"], 1);
+            std::fs::write(dir.join("main.ys"), src("[physics, teleport]")).unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            let e = game.error.clone().unwrap_or_default();
+            assert!(e.contains("unknown capability \"teleport\"") && e.contains("newer GAY Engine"), "{e}");
+            assert!(!game.has_state, "init never ran");
+            std::fs::write(dir.join("main.ys"), src("[physics]")).unwrap();
+            game.stamp.clear();
+            assert!(game.poll_reload());
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["n"], 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
     /// lang/*.yaml reach `tr` through engine-lang: config's default-locale
     /// first, a `locale` effect switches it (and outlasts a hot reload), a
     /// changed file applies at once, and null goes back.
@@ -3318,6 +3548,80 @@ defn view(s): vector()
         assert_eq!(*game.state(), end);
     }
 
+    /// Rollback frames (plan R1) keep the engine's side of a tick too: a
+    /// `tick-rate` change and a `locale` choice made after a frame are undone
+    /// by loading it; `advance` leaves the view alone and holds saves back;
+    /// a dropped frame can't be loaded; a restart forgets every frame.
+    #[test]
+    fn rollback_frames_keep_the_engine_side_on_libys() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, rollback_frames_keep_the_engine_side_body);
+    }
+
+    #[test]
+    fn rollback_frames_keep_the_engine_side_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, rollback_frames_keep_the_engine_side_body);
+    }
+
+    fn rollback_frames_keep_the_engine_side_body() {
+        let dir = std::env::temp_dir().join(format!("gay-rollback-frames-{}-{:?}", std::process::id(), crate::ys::runtime()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lang")).unwrap();
+        std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\n").unwrap();
+        std::fs::write(dir.join("lang/fr.yaml"), "hi: Bonjour\n").unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\n\
+             defn config():: {default-locale: en}\n\
+             defn init(env):: {n: 0}\n\
+             defn update(s in):\n  s2 =: assoc(s \"n\" inc(s.n))\n  \
+               cond:\n    (s2.n == 2): fx(s2 hash-map(\"tick-rate\" 30) hash-map(\"locale\" \"fr\") hash-map(\"save\" s2 \"slot\" \"slot\") hash-map(\"sound\" \"hit\"))\n    else: s2\n\
+             defn view(s): vector(hash-map(\"text\" str(s.n \" \" tr(\"hi\"))))\n",
+        )
+        .unwrap();
+        let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let input = |t: u64| json!({"dt": 1.0 / 60.0, "tick": t});
+        game.update(&input(0));
+        let view1 = game.view.clone();
+        game.snap(1).unwrap();
+        let fx = game.advance(&input(1));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.tick, 2);
+        assert_eq!(game.config.tick_rate, 30, "tick-rate applies in advance");
+        assert_eq!(game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(), json!("Bonjour"), "and so does locale");
+        assert_eq!(game.view, view1, "advance does not render");
+        assert!(fx.iter().any(|e| e.get("save").is_some()), "saves come back for later: {fx:?}");
+        assert!(fx.iter().any(|e| e.get("sound").is_some()), "{fx:?}");
+        assert!(!fx.iter().any(|e| e.get("tick-rate").is_some() || e.get("locale").is_some()), "{fx:?}");
+        assert!(game.saves.slots.get("slot").is_none(), "advance does not save");
+        let fx = game.commit_saves(fx);
+        assert!(game.saves.slots.get("slot").is_some());
+        assert!(!fx.iter().any(|e| e.get("save").is_some()));
+        game.render();
+        assert_ne!(game.view, view1);
+
+        game.load(1).unwrap();
+        assert_eq!(game.tick, 1);
+        assert_eq!(game.state()["n"], 1);
+        assert_eq!(game.config.tick_rate, 60, "the frame's tick rate");
+        assert_eq!(game.eval("!ys-0\n=>: tr(\"hi\")\n").unwrap(), json!("Hello"), "and its locale");
+        game.render();
+        assert_eq!(game.view, view1);
+
+        game.drop_frames(&[1]);
+        assert!(game.load(1).is_err());
+        game.snap(5).unwrap();
+        game.start();
+        assert!(game.load(5).is_err(), "a restart forgets the frames");
+        assert_eq!(game.eval("!ys-0\n=>: count(deref(engine-frames))\n").unwrap(), json!(0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Time travel against a straight run: for any run of key and mouse
     /// input on a grid game (delve) and a physics game (tumble), going back
     /// to any kept tick gives exactly the state that tick had, and playing
@@ -3392,6 +3696,48 @@ defn view(s): vector()
             Ok(())
         }
 
+        /// Rollback against a straight run (plan R1): each tick keeps a
+        /// frame and advances without view; from tick `a` on the inputs are
+        /// a wrong guess (nothing pressed, the mouse still), until going
+        /// back to frame `a` and running the real inputs again. That must
+        /// end in the straight run's state and desync hash, and the view
+        /// rendered then must be the straight run's view.
+        fn check_rollback(game_dir: &str, dt: f64, t: &[(u8, u16, u16, bool)], a: usize) -> Result<(), TestCaseError> {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(game_dir);
+            let inputs = inputs(t, dt);
+            let mut straight = Game::open(&dir, 7, Saves::default()).unwrap();
+            for inp in &inputs {
+                straight.update(inp);
+                prop_assert!(straight.error.is_none(), "{:?}", straight.error);
+            }
+            let end = straight.state().clone();
+            let end_hash = straight.state_hash(u64::MAX - 1, None);
+
+            let mut game = Game::open(&dir, 7, Saves::default()).unwrap();
+            let at = a % inputs.len();
+            let guess = |i: usize| json!({"dt": dt, "tick": i, "keys": {}, "pressed": {}, "released": {},
+                "mouse": {"x": 0, "y": 0, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}});
+            for (i, inp) in inputs.iter().enumerate() {
+                game.snap(i as u64).unwrap();
+                game.advance(&if i < at { inp.clone() } else { guess(i) });
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+            }
+            game.load(at as u64).unwrap();
+            prop_assert_eq!(game.tick, at as u64);
+            game.drop_frames(&(at as u64 + 1..inputs.len() as u64).collect::<Vec<_>>());
+            for (i, inp) in inputs.iter().enumerate().skip(at) {
+                game.snap(i as u64).unwrap();
+                game.advance(inp);
+                prop_assert!(game.error.is_none(), "{:?}", game.error);
+            }
+            game.render();
+            prop_assert_eq!(game.tick, straight.tick);
+            prop_assert_eq!(game.state(), &end, "rolled back to tick {}", at);
+            prop_assert_eq!(game.state_hash(u64::MAX - 1, None), end_hash);
+            prop_assert_eq!(&game.view, &straight.view);
+            Ok(())
+        }
+
         proptest! {
             #![proptest_config(ProptestConfig::with_cases(24))]
             #[test]
@@ -3402,6 +3748,21 @@ defn view(s): vector()
             #[test]
             fn going_back_and_replaying_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
                 crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check("games/tumble", 1.0 / 60.0, &t, a, b))?;
+            }
+
+            #[test]
+            fn rolling_back_a_wrong_guess_matches_a_straight_run_on_delve(t in ticks(), a in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check_rollback("games/delve", 0.0, &t, a))?;
+            }
+
+            #[test]
+            fn rolling_back_a_wrong_guess_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check_rollback("games/tumble", 1.0 / 60.0, &t, a))?;
+            }
+
+            #[test]
+            fn rolling_back_a_wrong_guess_matches_a_straight_run_in_3d(t in ticks(), a in any::<usize>()) {
+                crate::ys::with_runtime(crate::ys::Runtime::Ysc, || check_rollback("games/dominoes", 1.0 / 60.0, &t, a))?;
             }
         }
     }

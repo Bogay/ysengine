@@ -470,6 +470,9 @@ pub struct Hosts {
     mounted: BTreeMap<String, PathBuf>,
     /// The `defshader` tables, merged with scoped names (see `shaders`).
     merged: Option<(Value, Value)>,
+    /// The renderer's GPU ms per frame as `sync` last saw it: None before
+    /// a frame, Some(None) when the GPU can't time frames.
+    gpu_ms: Option<Option<f64>>,
 }
 
 struct Host {
@@ -488,6 +491,8 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    /// Its profiler is on: its status carries the GPU's frame time.
+    profiling: bool,
     view: Arc<HostedView>,
     shaders: Value,
     /// Its particle systems (src/game.rs `particles`).
@@ -604,6 +609,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
             particles: Value::Null,
@@ -807,7 +813,7 @@ impl Host {
         changed
     }
 
-    fn status(&mut self) -> Value {
+    fn status(&mut self, gpu_ms: Option<Option<f64>>) -> Value {
         let status = if self.error.is_some() {
             "error"
         } else if self.playing {
@@ -837,6 +843,11 @@ impl Host {
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
         }
+        if self.profiling
+            && let Some(ms) = gpu_ms
+        {
+            s["gpu-ms"] = json!(ms);
+        }
         s
     }
 }
@@ -855,6 +866,7 @@ impl Hosts {
             reload_assets: false,
             mounted: BTreeMap::new(),
             merged: None,
+            gpu_ms: None,
         }
     }
 
@@ -889,7 +901,8 @@ impl Hosts {
         for h in self.games.values_mut() {
             h.news = false;
         }
-        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
+        let gpu_ms = self.gpu_ms;
+        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))).collect())
     }
 
     /// Carry out one `game` effect.
@@ -982,6 +995,11 @@ impl Hosts {
                 h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
             }
             "debug" | "profile" => {
+                if what == "profile"
+                    && let Some(on) = e.get("on").and_then(Value::as_bool)
+                {
+                    h.profiling = on;
+                }
                 let mut req = e.clone();
                 if let Value::Object(m) = &mut req {
                     m.remove("game");
@@ -1101,6 +1119,7 @@ impl Hosts {
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
         self.poll();
+        self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
         for h in self.games.values_mut() {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
         }

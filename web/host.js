@@ -283,6 +283,9 @@ class HostedGame {
       ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
       name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
     });
+    // `requires:` checks the renderer that draws it: the page's, through any
+    // hosts in between (null is Canvas 2D).
+    this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.onAsset = () => parent.render();
@@ -347,6 +350,10 @@ class HostedGame {
     if (this.debug) s.debug = this.debug;
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
+    if (this.profiling) {
+      const gpu = this.hosts.parent.gpuMs?.();
+      if (gpu !== undefined) s['gpu-ms'] = gpu;
+    }
     return s;
   }
 
@@ -545,6 +552,7 @@ export class Hosts {
       }
       case 'profile': {
         if (!g) break;
+        if (typeof e.on === 'boolean') h.profiling = e.on;
         const r = await g.profileRequest(e);
         if (r.problem) this.parent.log(`[host] ${r.problem}`);
         if (r.rows) h.profile = r.rows;

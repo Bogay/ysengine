@@ -58,6 +58,31 @@ the work out, the batch and the draw: about 1.8 ms for 2000 circles and 2.7 ms
 for 5000 sprites on a 4-core cloud box, about 0.3 µs a particle for the maths.
 `vfx-quality` cuts that in proportion.
 
+Each particle case is also split into its three stages (`<case>/maths`,
+`<case>/commands`, `<case>/batch`): working the particles out, turning them
+into draw commands (JSON values), and reading those back into vertices. The
+bigger probes show where the CPU path runs out (same box, median ms a frame,
+before the GPU upload):
+
+| case | maths | commands | batch | whole frame |
+|---|---|---|---|---|
+| `circles-2000` | 0.38 | 0.14 | 0.79 | 1.35 |
+| `sprites-5000` | 0.95 | 0.48 | 0.45 | 1.97 |
+| `circles-50k` | 10.1 | 4.2 | 28.5 | 44 |
+| `sprites-100k` | 20.1 | 12.5 | 14.2 | 51 |
+
+The maths is about 0.2 µs a particle, and the JSON round trip (commands plus
+batch) costs one to two times that again; circles cost most in the batch,
+where each becomes a many-sided polygon. Cutting the JSON alone would leave
+100k sprites at about 20 ms a frame plus 19 MB of vertices to upload, so
+past a few thousand particles the maths itself has to move to the GPU.
+
+`perf.sh` prints the stages and the 50k/100k probes marked `info` but never
+fails on them: stages under a millisecond are mostly noise, and the big probes
+are bound by memory more than the floor is, so they read 15-25% apart between
+cloud boxes of the same size. The `circles-2000` and `sprites-5000` totals
+still fail the check as before.
+
 In the browser (`web/`), where calls skip the compiler, a Pong tick with an extra
 3000-entry list in its state went from 294 ms to 3.9 ms (Chromium, ys.wasm 0.3.7).
 
@@ -193,6 +218,32 @@ The compiler design's follow-ups F1 (no JSON for the view), F2 (input without
 serde_json in between) and F3 (in-place edits for ticks that rewrite a whole entity
 list) are done.
 
+## What rollback costs: `bench --rollback`
+
+Rollback netcode (planned; online play is lockstep today) runs a tick with a guess for
+inputs that have not arrived, and when the guess was wrong goes back and runs the ticks
+again. `gay-engine bench --rollback` times the pieces for each game on ysc: an update without
+`view` (`advance`), keeping a frame (`snap`: the state, which shares structure, plus a copy of
+the physics world), going back to one (`load`), drawing once (`render`), and a whole rollback of
+8 ticks (load, 8 x advance + snap, render). Median ms, desktop, cloud container:
+
+| game | update (with view) | advance | snap | of it physics copy | load | render | rollback of 8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| pong | 0.076 | 0.045 | 0.039 | 0 | 0.009 | 0.053 | 0.62 |
+| tumble (2D physics) | 0.595 | 0.281 | 0.072 | 0.023 | 0.059 | 0.354 | 2.8 |
+| dominoes (3D physics) | 0.088 | 0.032 | 0.046 | 0.013 | 0.026 | 0.084 | 0.70 |
+| maze | 0.867 | 0.284 | 0.047 | 0 | 0.017 | 0.576 | 2.7 |
+| sparks | 0.767 | 0.296 | 0.042 | 0 | 0.017 | 0.542 | 3.1 |
+| inspector | 0.904 | 0.89 | 0.038 | 0 | 0.012 | 0.039 | 7.6 |
+| outliner | 0.929 | 0.988 | 0.042 | 0 | 0.012 | 0.048 | 8.4 |
+
+Every game in `games/` rolls back 8 ticks in under 9 ms, about half a 60 Hz frame. Skipping
+`view` is most of the saving for games with a big view (maze, sparks, typeset); the UI games
+(inspector, outliner) spend their tick in `update` itself. The browser's ysc (wasm, measured
+in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (pong 0.057,
+snake 0.19, sparks 0.28, outliner 1.2 ms), and keeping or loading a frame costs about 0.01 to
+0.02 ms there.
+
 ## Which functions take the time: `--profile`
 
 On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`
@@ -219,6 +270,52 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   twice per call, which makes small functions look a little slower than they are.
 - libys has no profiler: `--profile` with `--runtime libys` is an error.
 
+## GPU time
+
+Where the GPU can time its own work, the engine measures how long each frame takes on
+the GPU, not only on the CPU. It asks the device for timestamp queries
+(`TIMESTAMP_QUERY`) when the adapter has them: Vulkan, Metal and DX12 on the desktop
+(lavapipe too), and WebGPU in the browser. WebGL2 has none, so there the numbers are
+simply missing and nothing else changes.
+
+Each render pass of a frame (the 2D layers, each 3D scene, each `post` shader) writes a
+timestamp when it starts and ends; a frame's GPU time is the sum of its passes, so time
+the GPU sits idle between them doesn't count. The timestamps are read back without
+waiting, so a frame's number arrives a frame or two later and the frame rate is not
+affected.
+
+It shows up in four places:
+
+- **F1** in a `run` window: a `gpu` line under the tick time, a moving average.
+  `not timed` means the adapter has no timestamp queries.
+- **`--profile`**: `run --profile` and `shot --profile` end with
+  `gpu: 0.412 ms per frame over 812 frames drawn` (`shot` only draws the frames it
+  saves).
+- **The editor's Profile tab**, beside Start and Reset while it counts: the window's
+  GPU ms per frame. The game is drawn inside the editor's frame, so this is the whole
+  editor frame, game included (`host-gpu-ms-of` in [host](prelude/host.md)).
+- **The browser**: the REPL's status line adds `gpu 0.41 ms` on WebGPU, and
+  `window.game.stats.gpuMs` has it. Chrome rounds timestamps to 100 µs unless it is
+  started with `--enable-webgpu-developer-features` (or that flag in chrome://flags), so
+  very light frames read 0.
+
+`scripts/perf.sh --gpu` adds a table after the regression check: each game drawn
+headlessly at its logical size as it plays its bench input, median GPU ms per frame
+(after the warmup, up to 60 frames a run). Those numbers depend on the GPU far more than
+tick times depend on the CPU, and no floor scales them, so they are shown but never
+compared with the baseline or written to it. On a software GPU (lavapipe in the cloud
+containers) they mostly say how many pixels a game fills; compare them between
+branches on the same machine.
+
+```text
+$ scripts/perf.sh --only pong,sparks,cubes --gpu
+...
+gpu (not compared)     ms per frame
+cubes/gpu                     5.071
+pong/gpu                      2.060
+sparks/gpu                    1.473
+```
+
 ## Regression check
 
 ```bash
@@ -239,6 +336,8 @@ scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ys
   it while something happens, not idle.
 - `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
   table above at 1000 entities, without and with a view of 1000 rects.
+- With `--gpu`, also each game's GPU time per frame, for information only (see
+  [GPU time](#gpu-time)).
 
 It compares them with `perf/baseline.json` and exits 1 if any case is more than the
 tolerance (25% by default, `--tolerance PCT`) slower. A new game is reported as `new`
