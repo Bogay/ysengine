@@ -78,7 +78,7 @@ defn particle-system(src name):
   when-not map?(sys):
     known =: pr-str(vec(sort(keys(systems))))
     throw: ex-info(str("no particle system " pr-str(name) "; particles/ has " known) {})
-  bad =: particle-check(sys)
+  bad =: check-errors(particle-check(sys))
   when seq(bad):
     throw: ex-info(str("particles/" name ".yaml is wrong (" apply(str interpose("; " bad)) ")") {})
   particle-stages: sys
@@ -91,6 +91,9 @@ defn particle-params(sys):
     else: hash-map()
 
 # What is wrong with a system, as a vector of messages ([]: nothing).
+# Messages that start with "warning: " are warnings: keys this engine
+# doesn't know (a typo, or a key a newer engine added), which it ignores.
+# The system still plays; check-errors leaves only the errors.
 defn particle-check(sys):
   particle-check-with: sys {}
 
@@ -104,13 +107,14 @@ defn particle-check-with(sys known):
     else:
       unknown =: remove(\(particle-impl-in?(_ particle-impl-flat-keys)) sort(keys(sys)))
       bad =: mapv(particle-impl-unknown-setting unknown)
-      nums =: keep(partial(particle-impl-flat-num sys) ["x" "y" "seed" "age" "acc"])
+      nums =: keep(partial(particle-impl-flat-num sys) ["x" "y" "seed" "age" "acc" "rate" "duration"])
       parts =: get(sys "parts")
       parts-bad =: if((nil?(parts) || sequential?(parts)) [] ["parts should be a list (the emitter's live particles)"])
       vec: concat(bad nums parts-bad map(particle-impl-flat-msg particle-impl-check-staged(particle-impl-flat(sys) known)))
 
 # The systems for the renderer: every file of particles (env.particles) in
-# the stage form, with each sprite's anim as its frame clip ("clip"), or
+# the stage form, with each sprite's anim as its frame clip ("clip") and
+# particle-check's warnings as "warnings" (the engine prints them), or
 # {"error" why} for a file particle-check finds wrong. The engine calls it
 # on load and whenever particles/ or animations/ change.
 defn particle-registry(particles animations):
@@ -118,17 +122,38 @@ defn particle-registry(particles animations):
   into {}:
     map: \(vector(first(_) particle-impl-registry-entry(second(_) anims))) particles
 
+# What check messages start with when they are warnings, not errors.
+check-warning-mark =: "warning: "
+
+# True when msg (from particle-check or vfx-check) is a warning: something
+# the engine ignores, such as an unknown key, rather than an error.
+defn check-warning?(msg):
+  string?(msg) && clojure::string/starts-with?(msg check-warning-mark)
+
+# The errors among check messages (the ones that stop a system or effect).
+defn check-errors(msgs): vec(remove(check-warning? msgs))
+
+# The warnings among check messages.
+defn check-warnings(msgs): vec(filter(check-warning? msgs))
+
 #---------------------------------------------------------------- internals
 
 defn particle-impl-in?(x coll): contains?(set(coll) x)
 
-defn particle-impl-said(where what): str(where ":" " " what)
+# where: what, with a warning's mark kept in front.
+defn particle-impl-said(where what):
+  if check-warning?(what):
+    then: str(check-warning-mark where ":" " " subs(what count(check-warning-mark)))
+    else: str(where ":" " " what)
+
+defn particle-impl-warn(what): str(check-warning-mark what)
 
 defn particle-impl-unknown-setting(k):
-  =>: str("unknown setting " pr-str(k) " (flat files take particle-emitter's settings; a staged file starts with spawn, init, update or output)")
+  particle-impl-warn: str("unknown setting " pr-str(k) " (flat files take particle-emitter's settings; a staged file starts with spawn, init, update or output)")
 
 # The flat settings that aren't stages (where the emitter is, its seed and
-# its running state) are numbers when given (found by fuzzing).
+# its running state) and the emitter's rate and duration (no ranges there,
+# unlike a staged rate) are numbers when given (found by fuzzing).
 defn particle-impl-flat-num(sys k):
   v =: get(sys k)
   when (some?(v) && not(number?(v))):
@@ -274,7 +299,7 @@ defn particle-impl-refs(v):
 defn particle-impl-check-extra(m allowed):
   extra =: remove(\(particle-impl-in?(_ allowed)) sort(keys(m)))
   takes =: apply(str interpose(", " allowed))
-  mapv: \(str("doesn't take " pr-str(_) " (it takes " takes ")")) extra
+  mapv: \(particle-impl-warn(str("doesn't take " pr-str(_) " (it takes " takes ")"))) extra
 
 defn particle-impl-list(v): if(sequential?(v) v [])
 
@@ -309,7 +334,7 @@ defn particle-impl-check-staged(sys known):
 defn particle-impl-check-top-keys(sys):
   extra =: remove(\(particle-impl-in?(_ particle-impl-top-keys)) sort(keys(sys)))
   has =: apply(str interpose(", " particle-impl-top-keys))
-  mapv: \(str("unknown key " pr-str(_) " (a particle system has " has ")")) extra
+  mapv: \(particle-impl-warn(str("unknown key " pr-str(_) " (a particle system has " has ")"))) extra
 
 defn particle-impl-check-params(ps):
   cond:
@@ -324,7 +349,7 @@ defn particle-impl-check-param(kv):
     cond:
       not(contains?(v "value")): str(where " should have a value")
       (contains?(v "live") && not(boolean?(get(v "live")))): str(where " live should be true or false")
-      seq(particle-impl-check-extra(v ["value" "live"])): str(where " takes value and live only")
+      seq(particle-impl-check-extra(v ["value" "live"])): particle-impl-warn(str(where " takes value and live only"))
       else: nil
 
 defn particle-impl-check-attrs(as):
@@ -689,12 +714,15 @@ defn particle-impl-check-out-num(ctx what v):
 # ---- the registry
 
 defn particle-impl-registry-entry(sys anims):
-  bad =: particle-check-with(sys hash-map("animations" anims))
+  msgs =: particle-check-with(sys hash-map("animations" anims))
+  bad =: check-errors(msgs)
+  warns =: check-warnings(msgs)
   if seq(bad):
     then: hash-map("error" apply(str interpose("; " bad)))
     else:
-      st =: particle-stages(sys)
-      assoc: st "output" mapv(partial(particle-impl-clip-block anims) get(st "output"))
+      st =: select-keys(particle-stages(sys) particle-impl-top-keys)
+      st =: assoc(st "output" mapv(partial(particle-impl-clip-block anims) get(st "output")))
+      if seq(warns): assoc(st "warnings" warns) st
 
 # A sprite output block with its anim's frame clip in it, as "clip".
 defn particle-impl-clip-block(anims b):

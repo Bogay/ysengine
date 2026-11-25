@@ -59,7 +59,7 @@ defn view(s):
 | `vfx-alive?(s id)`, `vfx-ids(s)` | Whether an instance is playing; the ids playing, oldest first. |
 | `particle-play(s name x y n [opts])` | One burst of `n` particles of `particles/<name>.yaml`, as a one-cue effect: the one-liner for a lone burst. `opts` as `vfx-play`'s; its `"params"` go to the system. |
 | `vfx-edited(s edit)` | Takes the `vfx`, `particles` and `animations` of a live edit (`input.scene-edit`) into `s["vfx"]`. The prelude's `scene-edited` calls it, so a game gets live edits without doing anything; a game that defines its own `scene-edited` calls it there. |
-| `vfx-check(file)`, `vfx-check-with(file known)` | What is wrong with an effect file, as a list of messages (`[]` when nothing). `known` (`{"particles" ... "animations" ... "vfx" ... "images" [...]}`, a key left out skips that check) also checks names, the params a cue passes, nested effects that play themselves and the latch rule. |
+| `vfx-check(file)`, `vfx-check-with(file known)` | What is wrong with an effect file, as a list of messages (`[]` when nothing). Unknown keys are warnings: messages that start with `warning: ` (`check-warning?`, `check-errors`), which don't stop the effect. `known` (`{"particles" ... "animations" ... "vfx" ... "images" [...]}`, a key left out skips that check) also checks names, the params a cue passes, nested effects that play themselves and the latch rule. |
 | `vfx-params(file)` | The declared params, `{name {"value" v "live" bool}}`. |
 | `vfx-cue-kinds` | The kinds of cue this version has. |
 
@@ -69,7 +69,7 @@ Every cue has a `t` (seconds into the effect, 0 when left out) and one kind:
 
 | Cue | Does | Other keys |
 |---|---|---|
-| `particles: name` | plays a system from `particles/` | `burst` (n at the cue's start), `rate` (n a second), `for` (stop spawning after this many seconds), `at: [dx dy]`, `blend`; any other key is a param of the system (`color: $color`) |
+| `particles: name` | plays a system from `particles/` | `burst` (n at the cue's start), `rate` (n a second), `for` (stop spawning after this many seconds), `at: [dx dy]`, `blend`; any other key is a param of the system (`color: $color`; one it doesn't declare is a warning) |
 | `sprite: image` | draws a still (`region`) or a frame clip (`anim`, from `animations/`) centred on the effect | `for` (seconds; without it, one pass of the clip), `at`, `w`, `h`, `scale`, `rot`, `alpha`, `color` (a tint), `blend`, `flip-x`, `flip-y` |
 | `vfx: name` | plays another effect from `vfx/` at the cue's place | `at`; any other key is a param of that effect |
 | `sound: name` or `[names]` | plays a sound, or one of a list (picked with the instance's seed) | `volume`, `pitch`, `pan`, `range`. With `s["camera"]` (a scene camera), a world-layer sound is placed by it (`play-sound-at`) |
@@ -166,6 +166,14 @@ see the same thing on every machine. `vfx-quality` only thins what is drawn.
   `input.scene-edit` under `"vfx"`; the editor's live overrides cover them.
 - `gay-engine bundle` carries `vfx/`; files take `format: 1`; an empty `vfx/`
   folder leaves recordings' scene hash as it was.
+- A key the engine doesn't know (at the top of the file, on a cue, in a `shake`
+  or `rumble` map, or a param a `particles` or `vfx` cue passes that the system
+  or effect doesn't declare) is a warning, not an error: the effect plays
+  without it. It may be a typo or a key a newer engine added (docs/stability.md,
+  rule 4). `vfx-check` lists it, the engine prints it when it loads or reloads the
+  file (`warning: vfx/hit.yaml: unknown key "loop" ...`, in the browser's
+  console on the web) and `s["vfx"]["warnings"]` keeps them, `{name [messages]}`. A cue of a kind the
+  engine doesn't know is still an error.
 
 ## Not in this version
 
