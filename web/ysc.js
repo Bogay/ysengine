@@ -1,5 +1,5 @@
 // The engine's own YS runtime in the browser: ys-front + ysc compiled to wasm
-// (web/ysc, built by scripts/build-web.sh ysc into web/ysc/pkg). It stands in
+// (in the engine's module, web/wasm.js). It stands in
 // for the ys.wasm worker (web/ys.js) with the same interface: eval(source)
 // and call(name, ...args) resolve to {data} or {error}.
 //
@@ -8,28 +8,12 @@
 // module is loaded once per page; every Ysc (the editor and each game it
 // hosts) is its own instance in it, with its own names.
 
-const PKG = new URL('ysc/pkg/', import.meta.url);
-const modules = new Map();
-
-function loadModule(wasmUrl, onProgress) {
-  if (!modules.has(wasmUrl)) {
-    modules.set(wasmUrl, (async () => {
-      const m = await import(new URL('gay_ysc_web.js', PKG).href);
-      const res = await fetch(wasmUrl);
-      if (!res.ok) throw new Error(`loading ${wasmUrl}: HTTP ${res.status} (run scripts/build-web.sh ysc)`);
-      const bytes = await res.arrayBuffer();
-      onProgress?.(bytes.byteLength, bytes.byteLength);
-      await m.default({ module_or_path: bytes });
-      return m;
-    })());
-  }
-  return modules.get(wasmUrl);
-}
+import { loadEngine as loadModule, WASM_URL } from './wasm.js';
 
 /** The editor's Code tool: answer a {"fs" "code" ...} request for a game
  *  whose YS files are `files` ({path: text}) with this prelude
- *  (crates/ysc-host/src/code.rs). Loads the ysc module if no game did. */
-export async function codeRequest(req, files, prelude, wasmUrl = new URL('gay_ysc_web_bg.wasm', PKG).href) {
+ *  (crates/ysc-host/src/code.rs). Loads the engine's module if nothing did. */
+export async function codeRequest(req, files, prelude, wasmUrl = WASM_URL) {
   const m = await loadModule(wasmUrl);
   const r = JSON.parse(m.code_request(JSON.stringify(req), JSON.stringify(files), prelude));
   if ('err' in r) throw new Error(r.err);
@@ -37,7 +21,7 @@ export async function codeRequest(req, files, prelude, wasmUrl = new URL('gay_ys
 }
 
 export class Ysc {
-  constructor(wasmUrl = new URL('gay_ysc_web_bg.wasm', PKG).href) {
+  constructor(wasmUrl = WASM_URL) {
     this.kind = 'ysc';
     this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) uses the same module
     this.chain = Promise.resolve();

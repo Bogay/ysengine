@@ -6,33 +6,7 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
-#[path = "../../../src/atlas.rs"]
-mod atlas;
-#[path = "../../../src/draw.rs"]
-mod draw;
-#[path = "../../../src/fonts.rs"]
-#[allow(dead_code)]
-mod fonts;
-#[path = "../../../src/mesh.rs"]
-#[allow(dead_code)]
-mod mesh;
-#[path = "../../../src/node.rs"]
-mod node;
-#[path = "../../../src/packed.rs"]
-mod packed;
-#[path = "../../../src/particles_gpu.rs"]
-mod particles_gpu;
-#[path = "../../../src/gpu.rs"]
-#[allow(dead_code)]
-mod gpu;
-#[path = "../../../src/yaml_out.rs"]
-mod yaml_out;
-// Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
-#[path = "../../../src/load.rs"]
-mod load;
-#[path = "../../../src/load_media.rs"]
-mod load_media;
-
+use crate::{draw, gpu, node, packed, yaml_out};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -172,6 +146,20 @@ impl Renderer {
         self.software
     }
 
+    /// Whether frames are timed on the GPU (timestamp queries: WebGPU with
+    /// the timestamp-query feature; never WebGL2).
+    #[wasm_bindgen(getter, js_name = gpuTiming)]
+    pub fn gpu_timing(&self) -> bool {
+        self.gpu.gpu_timing()
+    }
+
+    /// GPU milliseconds of the latest frame whose timings came back (a frame
+    /// or two late); undefined before that or without `gpuTiming`.
+    #[wasm_bindgen(getter, js_name = gpuMs)]
+    pub fn gpu_ms(&self) -> Option<f64> {
+        self.gpu.gpu_ms()
+    }
+
     /// Build pipelines for the game's `defshader` table (JSON). Returns one
     /// message per shader that failed; those draw with the plain shader.
     #[wasm_bindgen(js_name = setShaders)]
@@ -255,7 +243,7 @@ impl Renderer {
         self.gpu.pick(&view, (width.max(1), height.max(1)), &picks).to_string()
     }
 
-    /// `pick` for a packed view (src/packed.rs), as web/ysc hands it over.
+    /// `pick` for a packed view (src/packed.rs), as the runtime (runtime.rs) hands it over.
     #[wasm_bindgen(js_name = pickPacked)]
     pub fn pick_packed(&mut self, view: &[u8], width: u32, height: u32, picks: &str) -> String {
         let picks: Vec<Value> = match serde_json::from_str(picks) {
@@ -326,7 +314,7 @@ impl Renderer {
         self.draw(&view, width, height, target_width, target_height, background, time, overlay)
     }
 
-    /// `render` for a packed view (src/packed.rs), as web/ysc hands it over:
+    /// `render` for a packed view (src/packed.rs), as the runtime (runtime.rs) hands it over:
     /// the commands are read in place, with no JSON on the way.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = renderPacked)]
