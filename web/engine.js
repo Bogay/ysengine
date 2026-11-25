@@ -13,6 +13,7 @@ import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine } from './wasm.js';
+import { rememberWebGpuLost } from './gpu.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
 
@@ -1761,7 +1762,9 @@ export class Game {
   /** Play online (see src/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep. */
-  async goOnline(url, { players = 2, delay = net.DEFAULT_DELAY, say = () => {} } = {}) {
+  async goOnline(url, { players = 2, delay = null, say = () => {} } = {}) {
+    await net.ready();
+    delay ??= net.DEFAULT_DELAY;
     const title = this.config.title ?? 'GAY Engine';
     // A seat this browser held in the room (the tab closed or reloaded
     // mid-game) is taken back.
@@ -1831,6 +1834,7 @@ export class Game {
   /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
    *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
   async openLobby(url) {
+    await net.ready();
     this.lobby = new net.Lobby(url, this.config.title ?? 'GAY Engine');
     this.lobbyEnv = this.lobby.env();
     this.log(`lobby: relay ${this.lobby.shownRelay()}`);
@@ -2371,8 +2375,19 @@ export class Game {
     return this.stats.gpuMs;
   }
 
+  /** The GPU device was lost, or the renderer broke: nothing draws any
+   *  more. Say so once; after a WebGPU loss the tab's next load uses WebGL2. */
+  gpuStopped(why) {
+    this.gpuLost = why;
+    let webgpu = false;
+    try { webgpu = this.renderer.backend === 'BrowserWebGpu'; } catch { webgpu = true; }
+    if (webgpu) rememberWebGpuLost();
+    this.log(`draw: the GPU stopped drawing (${why}). Reload the page to ${webgpu ? 'draw on WebGL2' : 'try again'}.`);
+  }
+
   renderGpu() {
     const { renderer, canvas } = this;
+    if (this.gpuLost) return;
     let problems = [];
     try {
       const { width: lw, height: lh } = this.logical();
@@ -2387,7 +2402,12 @@ export class Game {
       if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
     } catch (e) {
       problems = [String(e?.message ?? e)];
+      // A panic in the renderer (a wasm trap) leaves it unusable.
+      if (e instanceof WebAssembly.RuntimeError) return this.gpuStopped(`the renderer crashed: ${e.message}; the console has more`);
     }
+    let lost;
+    try { lost = renderer.lost; } catch (e) { lost = String(e?.message ?? e); }
+    if (lost) return this.gpuStopped(lost);
     // Report each problem once, not every frame.
     this.reported ??= new Set();
     for (const p of problems) {

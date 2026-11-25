@@ -1,7 +1,7 @@
-# Shared test vectors for rollback bookkeeping: src/net.rs `Rollback` and
-# `without_edges` (cargo test rollback_vectors) and web/net.js `Rollback`
-# and `withoutEdges` (node web/net.test.mjs) both run every case here, so
-# the desktop and the browser can't drift apart.
+# Test vectors for rollback bookkeeping: src/netcode.rs `Rollback` and
+# `without_edges` (cargo test rollback_vectors), and the same code in the
+# browser through web/net.js (node web/net.test.mjs) both run every case
+# here.
 #
 # without-edges: `in` is a player's input, `out` the guess made from it.
 #
