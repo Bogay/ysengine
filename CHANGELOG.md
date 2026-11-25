@@ -17,6 +17,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `warning: `. `check-warning?`, `check-errors` and `check-warnings` split the two. This makes
   these files follow stability rule 4 (an older engine ignores keys a newer one added).
   Unknown block names and cue kinds are still errors.
+- **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
+  relay sends each player, WebSocket messages in order and datagrams each on its own, to try
+  online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and
+  `JITTER_MS` under `wrangler dev`. `web/net-physics.e2e.mjs` takes `--lag`, `--jitter` and
+  `--relay`, and runs any game. Off by default. See docs/multiplayer.md.
+- **One wasm module in the browser:** ysc, the wgpu renderer and the particle evaluator are now
+  one module, `web/engine` (7.6 MB, 2.3 MB gzipped), loaded once by `web/wasm.js`;
+  `scripts/build-web.sh engine` builds it (`ysc`, `render` and `particles` still work and build
+  it too). Web exports ship `engine/pkg/` instead of `ysc/pkg/`, `render/pkg/` and
+  `particles/pkg/`. Physics stays a module of its own.
+- **`requires:` in config:** `requires: [webgpu, physics]` lists the capabilities a game
+  can't run without (`webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`,
+  `gamepad`, `clipboard`). The desktop engine and the browser check it before the game
+  starts and stop it with a message that says what is missing and why; an unknown name is an
+  error that says a newer engine may have it. See README's config section.
+- **Rollback groundwork (engine side):** the engine can keep a tick as a rollback frame and go
+  back to it (the state, the tick, the physics world, a `tick-rate` change and the `locale`),
+  and run an update without `view`. Nothing changes for games yet; online play is still
+  lockstep. `gay-engine bench --rollback` prints what a rollback of 8 ticks would cost each game
+  (docs/performance.md).
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,

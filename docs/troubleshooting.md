@@ -108,10 +108,10 @@ sounds before that are dropped, and music starts on the first press.
 
 ## In a browser
 
-**The page is blank, or says `loading .../gay_ysc_web_bg.wasm: HTTP 404 (run scripts/build-web.sh ysc)`**
+**The page is blank, or says `loading .../gay_engine_web_bg.wasm: HTTP 404 (run scripts/build-web.sh)`**
 
-The browser engine hasn't been built. Run `scripts/build-web.sh` (all three packages) or
-`scripts/build-web.sh ysc` (the runtime only). The first build takes a few minutes.
+The browser engine hasn't been built. Run `scripts/build-web.sh` (both packages) or
+`scripts/build-web.sh engine` (the engine's module only). The first build takes a few minutes.
 
 **Nothing loads when the page is opened as a file**
 
@@ -128,7 +128,7 @@ separate wasm package in the browser. Build it with `scripts/build-web.sh physic
 
 The page fell back to its Canvas 2D renderer, which has no shaders and draws bitmap text
 in a monospace web font. The REPL log says which renderer is in use. The engine's own
-renderer needs `scripts/build-web.sh render` and a browser with WebGPU or WebGL2.
+renderer needs `scripts/build-web.sh` and a browser with WebGPU or WebGL2.
 `?renderer=webgpu`, `?renderer=webgl` or `?renderer=canvas` in the URL forces one.
 
 **The game runs slowly or looks blurry**
