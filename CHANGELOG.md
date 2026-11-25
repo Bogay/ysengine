@@ -14,6 +14,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `gamepad`, `clipboard`). The desktop engine and the browser check it before the game
   starts and stop it with a message that says what is missing and why; an unknown name is an
   error that says a newer engine may have it. See README's config section.
+- **Rollback groundwork (engine side):** the engine can keep a tick as a rollback frame and go
+  back to it (the state, the tick, the physics world, a `tick-rate` change and the `locale`),
+  and run an update without `view`. Nothing changes for games yet; online play is still
+  lockstep. `gay-engine bench --rollback` prints what a rollback of 8 ticks would cost each game
+  (docs/performance.md).
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,

@@ -108,6 +108,13 @@ defn host-profile-take(id): hash-map("game" "profile" "id" id "take" true)
 
 defn host-profile-of(in id): get(host-status(in id) "profile")
 
+# While its profiler is on: the GPU time of the hosting window's latest
+# frame in ms (the hosted game draws inside that frame), false when the GPU
+# can't time frames (WebGL2, some drivers), nil before the first timed frame.
+defn host-gpu-ms-of(in id):
+  s =: host-status(in id)
+  =>: if(contains?(s "gpu-ms") (get(s "gpu-ms") || false) nil)
+
 # The draw command that shows it in rect [x y w h]. opts: "camera"
 # {"x" "y" "zoom"} (pan in its pixels, zoom around the rect's centre),
 # "camera3d" (a camera3d command for its 3D, in place of its own), "input"
