@@ -20,6 +20,7 @@ path = "src/lib.rs"
 [features]
 audio = []
 gamepad = []
+clipboard = []
 
 [dependencies]
 ab_glyph = "0.2"

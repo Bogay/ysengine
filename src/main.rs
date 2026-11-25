@@ -29,6 +29,7 @@ mod load_media;
 mod lsp;
 mod clipboard;
 mod codecache;
+mod config_keys;
 mod crash;
 mod devtools;
 mod doc;

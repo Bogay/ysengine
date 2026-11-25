@@ -13,6 +13,10 @@
 mod atlas;
 #[path = "../../../src/audio.rs"]
 mod audio;
+#[path = "../../../src/capabilities.rs"]
+mod capabilities;
+#[path = "../../../src/config_keys.rs"]
+mod config_keys;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]
@@ -37,6 +41,8 @@ mod node;
 mod physics;
 #[path = "../../../src/platform.rs"]
 pub mod platform;
+#[path = "../../../src/plugin_manifest.rs"]
+mod plugin_manifest;
 #[path = "../../../src/profiler.rs"]
 mod profiler;
 #[path = "../../../src/save.rs"]

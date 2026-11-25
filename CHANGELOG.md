@@ -18,6 +18,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
   has a `trail` plugin that shows both, and the editor's ruler a manifest. See
   docs/plugins.md.
+- **Config warnings:** a `config()` key the engine doesn't know (with "did you mean" for a
+  near name), a value of the wrong type, and a key newer than the game's `engine:` each give
+  one warning when the game loads, instead of nothing. `zoom` and `relay` are read when the
+  game starts, and a hot reload that changes them says a restart is needed. `vfx-quality` is
+  now listed in the README's config block. The browser doesn't warn yet.
+- **Unknown keys in particle and effect files are warnings:** a key the engine doesn't know
+  (at the top of a `particles/` or `vfx/` file, in a block's or cue's settings, or a param a
+  cue passes that the system doesn't declare) no longer stops the system or effect. It plays
+  without the key, the engine prints `warning: particles/fire.yaml: ...` (or `vfx/...`; the console in
+  the browser), and `particle-check` / `vfx-check` still list it, as a message starting with
+  `warning: `. `check-warning?`, `check-errors` and `check-warnings` split the two. This makes
+  these files follow stability rule 4 (an older engine ignores keys a newer one added).
+  Unknown block names and cue kinds are still errors.
 - **Relay test lag:** `gay-engine serve --lag MS --jitter MS [--lag-seed N]` holds what the
   relay sends each player, WebSocket messages in order and datagrams each on its own, to try
   online games on a slow network from one machine. The Cloudflare Worker takes `LAG_MS` and

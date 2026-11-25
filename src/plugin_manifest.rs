@@ -158,17 +158,14 @@ pub fn line(names: &[String], info: &Value) -> String {
 }
 
 /// The warnings for config `plugins:`: settings for a plugin the game
-/// doesn't have, or a `plugins:` that isn't a map of them.
+/// doesn't have. A `plugins:` that isn't a map is src/config_keys.rs's
+/// type warning.
 pub fn config_warnings(config: &Value, plugins: &[String]) -> Vec<String> {
-    match config.get("plugins") {
-        None | Some(Value::Null) => vec![],
-        Some(Value::Object(m)) => m
-            .keys()
-            .filter(|k| !plugins.contains(k))
-            .map(|k| format!("config plugins: {k:?} has settings, but this game has no plugin {k} (no plugins/{k} folder)"))
-            .collect(),
-        Some(other) => vec![format!("config plugins: should be a map of plugin names to their settings, got {other}")],
-    }
+    let Some(Value::Object(m)) = config.get("plugins") else { return vec![] };
+    m.keys()
+        .filter(|k| !plugins.contains(k))
+        .map(|k| format!("config plugins: {k:?} has settings, but this game has no plugin {k} (no plugins/{k} folder)"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -236,6 +233,6 @@ mod tests {
         let w = config_warnings(&json!({"plugins": {"trail": {}, "trial": {}}}), &have);
         assert_eq!(w.len(), 1);
         assert!(w[0].contains("no plugin trial"), "{w:?}");
-        assert_eq!(config_warnings(&json!({"plugins": [1]}), &have).len(), 1);
+        assert!(config_warnings(&json!({"plugins": [1]}), &have).is_empty());
     }
 }
