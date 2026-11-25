@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Unknown keys in particle and effect files are warnings:** a key the engine doesn't know
+  (at the top of a `particles/` or `vfx/` file, in a block's or cue's settings, or a param a
+  cue passes that the system doesn't declare) no longer stops the system or effect. It plays
+  without the key, the engine prints `warning: particles/fire.yaml: ...` (or `vfx/...`; the console in
+  the browser), and `particle-check` / `vfx-check` still list it, as a message starting with
+  `warning: `. `check-warning?`, `check-errors` and `check-warnings` split the two. This makes
+  these files follow stability rule 4 (an older engine ignores keys a newer one added).
+  Unknown block names and cue kinds are still errors.
 - **Effect files:** `vfx/<name>.yaml` holds an effect: a short timeline of cues (particles,
   a flipbook sprite, a nested effect, a sound, a shake, a flash, hitstop, slow-mo, a rumble, a
   `post` shader) with `params` and `events`. `vfx-init` keeps the files in the state,
