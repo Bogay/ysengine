@@ -1103,6 +1103,7 @@ impl App {
         }
         w.gpu.time = self.game.time();
         self.dev.frame();
+        self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
         let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
@@ -1505,7 +1506,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N]] [--relay ws://HOST:PORT] [--locale CODE]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
@@ -1985,6 +1986,9 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     if args.profile {
         let rows = app.game.profile_take();
         eprint!("{}", profiler::table(&rows, app.game.tick, PROFILE_ROWS));
+        if let Some(w) = &mut app.win {
+            eprintln!("{}", profiler::gpu_line(w.gpu.gpu_time_take(true)));
+        }
     }
     match app.fatal.take() {
         // A panic was logged by the hook; an error (no window or GPU) is
@@ -2066,6 +2070,12 @@ impl Headless {
         Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs })
     }
 
+    /// For `bench --gpu`: the game in `dir` on the recording `input`.
+    pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, players: 2, delay: net::DEFAULT_DELAY, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default() };
+        Headless::open(&a)
+    }
+
     /// How many recorded inputs are left.
     pub fn left(&self) -> usize {
         self.inputs.len()
@@ -2113,6 +2123,7 @@ impl Headless {
     fn print_profile(&mut self) {
         let rows = self.game.profile_take();
         eprint!("{}", profiler::table(&rows, self.game.tick, PROFILE_ROWS));
+        eprintln!("{}", profiler::gpu_line(self.gpu.gpu_time_take(true)));
     }
 }
 

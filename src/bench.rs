@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const USAGE: &str = "usage: gay-engine bench [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute]";
+const USAGE: &str = "usage: gay-engine bench [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
 
 struct Opts {
     games: PathBuf,
@@ -39,6 +39,8 @@ struct Opts {
     warmup: u64,
     /// Compare milliseconds instead of multiples of the floor.
     absolute: bool,
+    /// Also draw each game's frames and report their GPU time.
+    gpu: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
@@ -56,6 +58,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
         ticks: 120,
         warmup: 20,
         absolute: false,
+        gpu: false,
     };
     let mut it = args;
     while let Some(flag) = it.next() {
@@ -66,6 +69,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
             }
             "--absolute" => {
                 o.absolute = true;
+                continue;
+            }
+            "--gpu" => {
+                o.gpu = true;
                 continue;
             }
             "-h" | "--help" => bail!("{USAGE}"),
@@ -257,6 +264,56 @@ fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: 
     Ok(out)
 }
 
+//------------------------------------------------------------- GPU time
+
+/// Frames drawn per run for `--gpu` (drawing is slow on a software GPU).
+const GPU_FRAMES: u64 = 60;
+
+/// `--gpu`: draw each selected game's frames headlessly as it plays its
+/// input and report the median GPU ms per frame (timestamp queries). The
+/// numbers depend on the GPU far more than tick times depend on the CPU, and
+/// no floor scales them, so they are shown and never compared or saved.
+fn gpu_table(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>) -> Result<()> {
+    let mut rows = Vec::new();
+    for (name, dir) in dirs {
+        if !names.iter().any(|n| n.starts_with(&format!("{name}/"))) {
+            continue;
+        }
+        let mut runs = Vec::new();
+        for _ in 0..o.runs {
+            let input = ["bench.jsonl", "demo.jsonl"].iter().map(|f| dir.join(f)).find(|p| p.is_file());
+            let mut h = crate::Headless::for_bench(dir, input).with_context(|| format!("drawing {}", dir.display()))?;
+            if !h.gpu.gpu_timing() {
+                println!("gpu: not timed (this GPU or driver has no timestamp queries)");
+                return Ok(());
+            }
+            let mut frames = Vec::new();
+            for i in 0..o.warmup + GPU_FRAMES.min(o.ticks) {
+                h.step();
+                h.render()?;
+                if let Some((ms, n)) = h.gpu.gpu_time_take(true)
+                    && i >= o.warmup
+                    && n > 0
+                {
+                    frames.push(ms / n as f64);
+                }
+            }
+            if !frames.is_empty() {
+                runs.push(median(&mut frames));
+            }
+        }
+        if !runs.is_empty() {
+            rows.push((name.clone(), median(&mut runs)));
+        }
+    }
+    println!();
+    println!("{:<22} {:>12}", "gpu (not compared)", "ms per frame");
+    for (name, ms) in &rows {
+        println!("{:<22} {:>12.3}", format!("{name}/gpu"), ms);
+    }
+    Ok(())
+}
+
 //------------------------------------------------------------- comparison
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -377,6 +434,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         );
     }
     println!("compared on {unit}, tolerance {:.0}%", o.tolerance * 100.0);
+    if o.gpu {
+        gpu_table(&o, &names, &dirs)?;
+    }
 
     if o.update {
         let mut cases = base.get("cases").and_then(Value::as_object).cloned().unwrap_or_default();

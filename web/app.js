@@ -55,6 +55,7 @@ function status() {
     s.loadMs != null && `load ${s.loadMs.toFixed(0)} ms`,
     `${rate ? 'tick' : 'turn'} ${s.lastMs.toFixed(1)} ms`,
     rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,
+    s.gpuMs != null && `gpu ${s.gpuMs.toFixed(2)} ms`,
     game.paused && 'paused',
   ].filter(Boolean).join(' · ');
 }

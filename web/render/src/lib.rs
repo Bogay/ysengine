@@ -163,6 +163,20 @@ impl Renderer {
         self.software
     }
 
+    /// Whether frames are timed on the GPU (timestamp queries: WebGPU with
+    /// the timestamp-query feature; never WebGL2).
+    #[wasm_bindgen(getter, js_name = gpuTiming)]
+    pub fn gpu_timing(&self) -> bool {
+        self.gpu.gpu_timing()
+    }
+
+    /// GPU milliseconds of the latest frame whose timings came back (a frame
+    /// or two late); undefined before that or without `gpuTiming`.
+    #[wasm_bindgen(getter, js_name = gpuMs)]
+    pub fn gpu_ms(&self) -> Option<f64> {
+        self.gpu.gpu_ms()
+    }
+
     /// Build pipelines for the game's `defshader` table (JSON). Returns one
     /// message per shader that failed; those draw with the plain shader.
     #[wasm_bindgen(js_name = setShaders)]

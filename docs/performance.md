@@ -211,6 +211,52 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   twice per call, which makes small functions look a little slower than they are.
 - libys has no profiler: `--profile` with `--runtime libys` is an error.
 
+## GPU time
+
+Where the GPU can time its own work, the engine measures how long each frame takes on
+the GPU, not only on the CPU. It asks the device for timestamp queries
+(`TIMESTAMP_QUERY`) when the adapter has them: Vulkan, Metal and DX12 on the desktop
+(lavapipe too), and WebGPU in the browser. WebGL2 has none, so there the numbers are
+simply missing and nothing else changes.
+
+Each render pass of a frame (the 2D layers, each 3D scene, each `post` shader) writes a
+timestamp when it starts and ends; a frame's GPU time is the sum of its passes, so time
+the GPU sits idle between them doesn't count. The timestamps are read back without
+waiting, so a frame's number arrives a frame or two later and the frame rate is not
+affected.
+
+It shows up in four places:
+
+- **F1** in a `run` window: a `gpu` line under the tick time, a moving average.
+  `not timed` means the adapter has no timestamp queries.
+- **`--profile`**: `run --profile` and `shot --profile` end with
+  `gpu: 0.412 ms per frame over 812 frames drawn` (`shot` only draws the frames it
+  saves).
+- **The editor's Profile tab**, beside Start and Reset while it counts: the window's
+  GPU ms per frame. The game is drawn inside the editor's frame, so this is the whole
+  editor frame, game included (`host-gpu-ms-of` in [host](prelude/host.md)).
+- **The browser**: the REPL's status line adds `gpu 0.41 ms` on WebGPU, and
+  `window.game.stats.gpuMs` has it. Chrome rounds timestamps to 100 µs unless it is
+  started with `--enable-webgpu-developer-features` (or that flag in chrome://flags), so
+  very light frames read 0.
+
+`scripts/perf.sh --gpu` adds a table after the regression check: each game drawn
+headlessly at its logical size as it plays its bench input, median GPU ms per frame
+(after the warmup, up to 60 frames a run). Those numbers depend on the GPU far more than
+tick times depend on the CPU, and no floor scales them, so they are shown but never
+compared with the baseline or written to it. On a software GPU (lavapipe in the cloud
+containers) they mostly say how many pixels a game fills; compare them between
+branches on the same machine.
+
+```text
+$ scripts/perf.sh --only pong,sparks,cubes --gpu
+...
+gpu (not compared)     ms per frame
+cubes/gpu                     5.071
+pong/gpu                      2.060
+sparks/gpu                    1.473
+```
+
 ## Regression check
 
 ```bash
@@ -231,6 +277,8 @@ scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ys
   it while something happens, not idle.
 - `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
   table above at 1000 entities, without and with a view of 1000 rects.
+- With `--gpu`, also each game's GPU time per frame, for information only (see
+  [GPU time](#gpu-time)).
 
 It compares them with `perf/baseline.json` and exits 1 if any case is more than the
 tolerance (25% by default, `--tolerance PCT`) slower. A new game is reported as `new`
