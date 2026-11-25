@@ -20,6 +20,8 @@ mod mesh;
 mod node;
 #[path = "../../../src/packed.rs"]
 mod packed;
+#[path = "../../../src/particles_gpu.rs"]
+mod particles_gpu;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
@@ -189,6 +191,13 @@ impl Renderer {
     #[wasm_bindgen(js_name = setVfxQuality)]
     pub fn set_vfx_quality(&mut self, q: f64) {
         self.gpu.vfx_quality = q.clamp(0.0, 1.0);
+    }
+
+    /// Work `{particles ...}` out on the GPU where the shader can take the
+    /// system (src/particles_gpu.rs), else on the CPU.
+    #[wasm_bindgen(js_name = setGpuParticles)]
+    pub fn set_gpu_particles(&mut self, on: bool) {
+        self.gpu.gpu_particles = on;
     }
 
     /// Files the renderer needs from `assets/` and has not been given yet.

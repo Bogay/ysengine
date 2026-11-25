@@ -441,6 +441,11 @@ export function vfxQuality(config, canvas2d, search = globalThis.location?.searc
   return canvas2d ? Math.min(c, 0.5) : c;
 }
 
+/** Work particle files out on the GPU (`?particles=gpu`) instead of the CPU. */
+export function gpuParticles(search = globalThis.location?.search ?? '') {
+  return new URLSearchParams(search).get('particles') === 'gpu';
+}
+
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
@@ -1657,6 +1662,7 @@ export class Game {
     if (this.renderer) {
       if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
       this.renderer.setVfxQuality?.(q);
+      this.renderer.setGpuParticles?.(gpuParticles());
     } else if (Object.keys(all).length) {
       if (!this.particlesEval && !this.particlesLoading) {
         this.particlesLoading = newParticles()
