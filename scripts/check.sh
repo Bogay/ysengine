@@ -86,6 +86,8 @@ crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
     local name; name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)
+    # Its own workspace, built for wasm32 only (the core-wasm step below).
+    [ "$name" = gay-game-core ] && continue
     local feats=(); [ "$name" = ysc ] && feats=(--features cli)
     echo "== $name"
     cargo test "$@" -p "$name" "${feats[@]}" || rc=1
@@ -94,6 +96,14 @@ crate_tests() {
 }
 if ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
+fi
+
+# The game core (src/game.rs and the modules it needs) builds for the
+# browser: crates/game-core compiles them for wasm32 (web-unify G1).
+if rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown$'; then
+  step core-wasm cargo check --manifest-path crates/game-core/Cargo.toml --target wasm32-unknown-unknown
+else
+  skip core-wasm "no wasm32 target (rustup target add wasm32-unknown-unknown)"
 fi
 
 # The YS front end against libys on every .ys file in the repo: each stage,

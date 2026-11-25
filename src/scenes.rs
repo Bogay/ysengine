@@ -29,6 +29,7 @@
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use crate::platform::Disk;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -59,22 +60,22 @@ impl Default for Scenes {
 impl Scenes {
     /// Read the folders. A missing folder is empty; a bad file is an error
     /// that names it, which the game shows like a YS error.
-    pub fn read(game_dir: &Path) -> Result<Scenes> {
+    pub fn read(disk: &dyn Disk, game_dir: &Path) -> Result<Scenes> {
         let mut out = Map::new();
         for kind in KINDS {
             let mut m = Map::new();
-            for (name, p) in yaml_files(&game_dir.join(kind)) {
+            for (name, p) in yaml_files(disk, &game_dir.join(kind)) {
                 if m.contains_key(&name) {
                     anyhow::bail!("{kind}/{name}: both a .yaml and a .yml file");
                 }
-                let v = read_yaml(&p)?;
+                let v = read_yaml(disk, &p)?;
                 crate::version::check_format(&format!("{kind}/{}", p.file_name().unwrap_or_default().to_string_lossy()), &v, crate::version::FILE_FORMAT)?;
                 m.insert(name, v);
             }
             out.insert(kind.to_string(), Value::Object(m));
         }
-        out.insert(INPUT.to_string(), read_input(game_dir)?);
-        out.insert(LANG.to_string(), read_lang(game_dir)?);
+        out.insert(INPUT.to_string(), read_input(disk, game_dir)?);
+        out.insert(LANG.to_string(), read_lang(disk, game_dir)?);
         Ok(Scenes(Value::Object(out)))
     }
 
@@ -148,14 +149,14 @@ impl Scenes {
 
 /// `input.yaml` (or `.yml`) at the game's root: a map, `{}` when missing or
 /// empty, with its `format:` checked like the scene files.
-fn read_input(game_dir: &Path) -> Result<Value> {
-    let files: Vec<PathBuf> = input_files(game_dir);
+fn read_input(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
+    let files: Vec<PathBuf> = input_files(disk, game_dir);
     if files.len() > 1 {
         anyhow::bail!("{INPUT}: both an {INPUT}.yaml and an {INPUT}.yml file");
     }
     let Some(p) = files.first() else { return Ok(json!({})) };
     let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let v = match read_yaml(p)? {
+    let v = match read_yaml(disk, p)? {
         Value::Null => json!({}),
         v @ Value::Object(_) => v,
         _ => anyhow::bail!("{name}: the input actions file must be a map (format, deadzone, actions)"),
@@ -166,13 +167,13 @@ fn read_input(game_dir: &Path) -> Result<Value> {
 
 /// `lang/<locale>.yaml`: `{locale: table}`, each table a map (an empty file
 /// is `{}`). The prelude flattens and checks the rest (76-lang.ys).
-fn read_lang(game_dir: &Path) -> Result<Value> {
+fn read_lang(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
     let mut m = Map::new();
-    for (name, p) in yaml_files(&game_dir.join(LANG)) {
+    for (name, p) in yaml_files(disk, &game_dir.join(LANG)) {
         if m.contains_key(&name) {
             anyhow::bail!("{LANG}/{name}: both a .yaml and a .yml file");
         }
-        let v = match read_yaml(&p)? {
+        let v = match read_yaml(disk, &p)? {
             Value::Null => json!({}),
             v @ Value::Object(_) => v,
             _ => anyhow::bail!("{LANG}/{name}: a string table must be a map of keys to text"),
@@ -182,8 +183,8 @@ fn read_lang(game_dir: &Path) -> Result<Value> {
     Ok(Value::Object(m))
 }
 
-fn input_files(game_dir: &Path) -> Vec<PathBuf> {
-    ["yaml", "yml"].iter().map(|x| game_dir.join(format!("{INPUT}.{x}"))).filter(|p| p.is_file()).collect()
+fn input_files(disk: &dyn Disk, game_dir: &Path) -> Vec<PathBuf> {
+    ["yaml", "yml"].iter().map(|x| game_dir.join(format!("{INPUT}.{x}"))).filter(|p| disk.is_file(p)).collect()
 }
 
 /// Fold a later edit into an earlier one that the game hasn't seen yet.
@@ -202,35 +203,34 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
 
 /// Modification times and sizes of every file in the folders: a cheap way
 /// to notice a change without reading the files.
-pub fn stamp(game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
+pub fn stamp(disk: &dyn Disk, game_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
     let mut out = Vec::new();
     for kind in KINDS.iter().chain([&LANG]) {
-        for (_, p) in yaml_files(&game_dir.join(kind)) {
-            let meta = std::fs::metadata(&p).ok();
-            out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));
+        for (_, p) in yaml_files(disk, &game_dir.join(kind)) {
+            let meta = disk.meta(&p);
+            out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
         }
     }
-    for p in input_files(game_dir) {
-        let meta = std::fs::metadata(&p).ok();
-        out.push((p, meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len())));
+    for p in input_files(disk, game_dir) {
+        let meta = disk.meta(&p);
+        out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
     }
     out
 }
 
 /// The `.yaml`/`.yml` files in `dir`, sorted, with their stems.
-fn yaml_files(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+fn yaml_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(mut files) = disk.list(dir) else { return Vec::new() };
     files.sort();
     files
         .into_iter()
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "yaml" || x == "yml"))
+        .filter(|p| disk.is_file(p) && p.extension().is_some_and(|x| x == "yaml" || x == "yml"))
         .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
         .collect()
 }
 
-fn read_yaml(p: &Path) -> Result<Value> {
-    let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+fn read_yaml(disk: &dyn Disk, p: &Path) -> Result<Value> {
+    let text = disk.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
     parse_yaml(&text).with_context(|| format!("parsing {}", p.display()))
 }
 
@@ -261,7 +261,7 @@ mod tests {
         fs::write(g.join("scenes/level1.yaml"), "entities:\n- id: a\n  pos: [1, 2.5]\nlegend: {1: wall, '#': rock}\n").unwrap();
         fs::write(g.join("prefabs/crate.yml"), "look: {rect: [26, 26]}\n").unwrap();
         fs::write(g.join("scenes/notes.txt"), "ignored").unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.0["scenes"]["level1"]["entities"][0]["pos"], json!([1, 2.5]));
         assert_eq!(s.0["scenes"]["level1"]["legend"]["1"], "wall");
         assert_eq!(s.0["prefabs"]["crate"]["look"]["rect"], json!([26, 26]));
@@ -275,7 +275,7 @@ mod tests {
         fs::write(g.join("animations/run.yaml"), "sheet: hero\nframes: [run-1, run-2]\nfps: 8\n").unwrap();
         // Keys the sprite module doesn't know (a timeline clip's tracks) pass through.
         fs::write(g.join("animations/door.yaml"), "length: 1\ntracks: {pos: [[0, [0, 0]]]}\n").unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.0["animations"]["run"], json!({"sheet": "hero", "frames": ["run-1", "run-2"], "fps": 8}));
         assert_eq!(s.0["animations"]["door"]["tracks"]["pos"], json!([[0, [0, 0]]]));
         assert!(!s.is_empty());
@@ -288,7 +288,7 @@ mod tests {
         assert_ne!(s.hash(), old.hash());
         // Clip files follow the scene `format:` rule.
         fs::write(g.join("animations/new.yaml"), "format: 2\nframes: [a]\n").unwrap();
-        let err = Scenes::read(&g).unwrap_err().to_string();
+        let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
         assert!(err.contains("animations/new.yaml") && err.contains("format 2"), "{err}");
     }
 
@@ -299,7 +299,7 @@ mod tests {
         // Stage form and flat shorthand both pass through unchanged (the particle module reads them).
         fs::write(g.join("particles/fire.yaml"), "spawn:\n- rate: 40\noutput:\n- shape: circle\n").unwrap();
         fs::write(g.join("particles/boom.yaml"), "speed: [40, 160]\nshape: rect\n").unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.0["particles"]["fire"]["spawn"], json!([{"rate": 40}]));
         assert_eq!(s.0["particles"]["boom"], json!({"speed": [40, 160], "shape": "rect"}));
         assert!(!s.is_empty());
@@ -316,7 +316,7 @@ mod tests {
         assert_ne!(s.hash(), old.hash());
         // Particle files follow the `format:` rule.
         fs::write(g.join("particles/new.yaml"), "format: 2\nspawn: []\n").unwrap();
-        let err = Scenes::read(&g).unwrap_err().to_string();
+        let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
         assert!(err.contains("particles/new.yaml") && err.contains("format 2"), "{err}");
     }
 
@@ -329,7 +329,7 @@ cues:
 - {t: 0, particles: sparks, burst: 12}
 - {t: 0, shake: 0.3}
 ").unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.0["vfx"]["hit"]["cues"][1], json!({"t": 0, "shake": 0.3}));
         assert!(!s.is_empty());
         // A changed effect is a live edit under "vfx".
@@ -344,17 +344,17 @@ cues:
         fs::write(g.join("vfx/new.yaml"), "format: 2
 cues: []
 ").unwrap();
-        let err = Scenes::read(&g).unwrap_err().to_string();
+        let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
         assert!(err.contains("vfx/new.yaml") && err.contains("format 2"), "{err}");
     }
 
     #[test]
     fn input_file_reads_checks_and_diffs() {
         let g = tmp("input");
-        let none = Scenes::read(&g).unwrap();
+        let none = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(none.input(), json!({}));
         fs::write(g.join("input.yaml"), "format: 1\ndeadzone: 0.3\nactions:\n  jump: [space, pad-a]\n  fire: {keys: [x], repeat: 0.15}\n").unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.input()["actions"]["fire"], json!({"keys": ["x"], "repeat": 0.15}));
         assert!(!s.is_empty());
         assert_ne!(s.hash(), none.hash());
@@ -367,19 +367,19 @@ cues: []
         let mut m = json!({"scenes": {}, "prefabs": {}, "animations": {}});
         merge_edits(&mut m, d);
         assert_eq!(m["input"]["deadzone"], json!(0.3));
-        assert!(stamp(&g).iter().any(|(p, _, _)| p.ends_with("input.yaml")));
+        assert!(stamp(&crate::platform::Native, &g).iter().any(|(p, _, _)| p.ends_with("input.yaml")));
         // An empty file is {}; a newer format, a list or two files are errors naming it.
         fs::write(g.join("input.yaml"), "").unwrap();
-        assert_eq!(Scenes::read(&g).unwrap().input(), json!({}));
+        assert_eq!(Scenes::read(&crate::platform::Native, &g).unwrap().input(), json!({}));
         fs::write(g.join("input.yaml"), "format: 2\n").unwrap();
-        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
         assert!(e.contains("input.yaml is format 2"), "{e}");
         fs::write(g.join("input.yaml"), "- jump\n").unwrap();
-        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
         assert!(e.contains("input.yaml") && e.contains("must be a map"), "{e}");
         fs::write(g.join("input.yaml"), "{}\n").unwrap();
         fs::write(g.join("input.yml"), "{}\n").unwrap();
-        assert!(Scenes::read(&g).is_err());
+        assert!(Scenes::read(&crate::platform::Native, &g).is_err());
     }
 
     #[test]
@@ -388,7 +388,7 @@ cues: []
         fs::create_dir_all(g.join("tilesets")).unwrap();
         let ts = "sheet: tiles\ntile: 16\ntiles: {water: {solid: true}}\nterrains:\n  grass: {mode: sides, layout: sides-4x4, at: [0, 1], tiles: {'n e': grass-ne}}\n";
         fs::write(g.join("tilesets/ground.yaml"), ts).unwrap();
-        let s = Scenes::read(&g).unwrap();
+        let s = Scenes::read(&crate::platform::Native, &g).unwrap();
         assert_eq!(s.0["tilesets"]["ground"]["terrains"]["grass"]["at"], json!([0, 1]));
         assert_eq!(s.0["tilesets"]["ground"]["terrains"]["grass"]["tiles"]["n e"], "grass-ne");
         assert_eq!(s.0["tilesets"]["ground"]["tiles"]["water"], json!({"solid": true}));
@@ -408,17 +408,17 @@ cues: []
         assert_ne!(s.hash(), old.hash());
         // Tilesets follow the scene `format:` rule.
         fs::write(g.join("tilesets/new.yaml"), "format: 2\nsheet: tiles\n").unwrap();
-        let err = Scenes::read(&g).unwrap_err().to_string();
+        let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
         assert!(err.contains("tilesets/new.yaml") && err.contains("format 2"), "{err}");
     }
 
     #[test]
     fn missing_folders_are_empty_and_bad_files_name_themselves() {
         let g = tmp("bad");
-        assert_eq!(Scenes::read(&g).unwrap(), Scenes::default());
+        assert_eq!(Scenes::read(&crate::platform::Native, &g).unwrap(), Scenes::default());
         fs::create_dir_all(g.join("scenes")).unwrap();
         fs::write(g.join("scenes/broken.yaml"), "a: [1, 2\n").unwrap();
-        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
         assert!(e.contains("broken.yaml"), "{e}");
     }
 
@@ -427,9 +427,9 @@ cues: []
         let g = tmp("format");
         fs::create_dir_all(g.join("prefabs")).unwrap();
         fs::write(g.join("prefabs/old.yaml"), "format: 1\nlook: {}\n").unwrap();
-        assert!(Scenes::read(&g).is_ok());
+        assert!(Scenes::read(&crate::platform::Native, &g).is_ok());
         fs::write(g.join("prefabs/new.yaml"), "format: 2\nlook: {}\n").unwrap();
-        let e = format!("{:#}", Scenes::read(&g).unwrap_err());
+        let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
         assert!(e.contains("prefabs/new.yaml is format 2"), "{e}");
     }
 

@@ -67,6 +67,12 @@ vx-t-env =::
 
 defn vx-t-s(): vfx-init(hash-map("seed" 5) vx-t-env)
 
+# A warning message at where.
+defn vx-t-w(where what): str(check-warning-mark where ":" " " what)
+
+vx-t-warned =: vfx-init(hash-map("seed" 5) assoc-in(vx-t-env ["vfx" "odd"] {"cues" [{"t" 0 "shake" 0.2}] "loop" true}))
+vx-t-nest =: vfx-init(hash-map("seed" 5) assoc-in(vx-t-env ["vfx" "nest-odd"] {"cues" [{"t" 0 "vfx" "later" "heat" 1}]}))
+
 # [s events effects] after stepping by each of dts, with every step's
 # events and effects.
 defn vx-t-run(s dts):
@@ -190,7 +196,7 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   expect("every good file" get(get(vx-t-s() "vfx") "bad") {})
   expect("no kind" vx-t-has?(vfx-check({"cues" [{"t" 0}]}) "cue 1 has no kind" "particles, sprite, vfx, sound, shake, flash, hitstop, slowmo, rumble, post") true)
   expect("light is reserved" vx-t-has?(vfx-check({"cues" [{"light" {}}]}) "cue 1 (light)" "reserved for 2D lights") true)
-  expect("unknown key" vfx-check({"cues" [] "loop" true}) ["unknown key \"loop\" (an effect has format, length, clock, params, cues, events)"])
+  expect("unknown key" vfx-check({"cues" [] "loop" true}) [str(check-warning-mark "unknown key \"loop\" (an effect has format, length, clock, params, cues, events)")])
   expect("unknown cue field" vx-t-has?(vfx-check({"cues" [{"flash" "#fff" "speed" 1}]}) "cue 1 (flash)" "doesn't take \"speed\" (a flash cue takes t, flash, secs, alpha)") true)
   expect("undeclared param" vx-t-has?(vfx-check({"cues" [{"hitstop" str("$" "x")}]}) "cue 1 (hitstop)" str("uses " "$" "x, which is not in params")) true)
   expect("post needs for" vx-t-has?(vfx-check({"cues" [{"post" "wave"}]}) "cue 1 (post)" "post needs for") true)
@@ -201,4 +207,16 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   expect("a live param may not set how many spawn" vx-t-has?(vfx-check-with({"params" {"r" {"value" 5 "live" true}} "cues" [{"particles" "fire" "rate" str("$" "r")}]} vx-t-env) "cue 1 (particles)" "rate reads a live param") true)
   expect("nested loops" vfx-check-with({"cues" [{"vfx" "a"}]} {"vfx" {"a" {"cues" [{"vfx" "b"}]} "b" {"cues" [{"vfx" "a"}]}}}) ["vfx \"a\" plays itself (through nested vfx cues)"])
   expect("a sprite needs an anim or for" vx-t-has?(vfx-check({"cues" [{"sprite" "fx"}]}) "cue 1 (sprite)" "a sprite without an anim needs for") true)
-  expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 1") true))
+  expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 1") true)
+  expect("an unknown cue field is a warning" vfx-check({"cues" [{"flash" "#fff" "speed" 1}]}) [vx-t-w("cue 1 (flash)" "doesn't take \"speed\" (a flash cue takes t, flash, secs, alpha)")])
+  expect("an unknown shake field is a warning" vfx-check({"cues" [{"shake" {"px" 3 "axis" "x"}}]}) [vx-t-w("cue 1 (shake)" "doesn't take \"axis\" (it takes px, secs)")])
+  expect("a param the system lacks is a warning" check-errors(vfx-check-with({"cues" [{"particles" "fire" "heat" 1}]} vx-t-env)) [])
+  expect("a file with unknown keys is not bad" get(get(vx-t-warned "vfx") "bad") {})
+  expect("its warnings are kept" get-in(vx-t-warned ["vfx" "warnings" "odd"]) [str(check-warning-mark "unknown key \"loop\" (an effect has format, length, clock, params, cues, events)")])
+  expect("it plays" vfx-ids(vfx-play(vx-t-warned "odd" 0 0 {"id" "o"})) ["o"])
+  expect("a step logs nothing for it" filter(\(contains?(_ "log")) get(vfx-step(vfx-play(vx-t-warned "odd" 0 0) 0.01) 2)) [])
+  expect("the engine gets effect warnings" get(engine-particle-files({"vfx" {"odd" {"cues" [] "loop" true} "ok" {"cues" []}}}) "vfx-warnings") {"odd" [str(check-warning-mark "unknown key \"loop\" (an effect has format, length, clock, params, cues, events)")]})
+  expect("and the particle registry" keys(get(engine-particle-files({"particles" get(vx-t-env "particles")}) "systems")) keys(get(vx-t-env "particles")))
+  expect("no particle files, no registry" get(engine-particle-files({"vfx" {}}) "systems") nil)
+  expect("a nested effect leaves out a param it lacks" vfx-ids(first(vfx-step(vfx-play(vx-t-nest "nest-odd" 0 0 {"id" "n"}) 0.01))) ["n/0"])
+  expect("particle-play passes a warned param" vfx-ids(particle-play(vx-t-s() "fire" 0 0 3 {"params" {"heat" 1} "id" "p"})) ["p"]))

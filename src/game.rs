@@ -16,6 +16,7 @@
 
 use crate::input::{from_json_interned, from_json_object_interned, Input, YscKeyCache};
 use crate::physics::{self, Physics};
+use crate::platform::{Disk, Platform};
 use crate::save::{self, Saves};
 use crate::scenes::{self, Scenes};
 use crate::view::View;
@@ -24,12 +25,15 @@ use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 use ysc_host::ysc::value::{to_json as ysc_to_json, Value as YscValue};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 pub const DRIVER: &str = include_str!("driver.ys");
+/// (file name, source, guide) for each prelude module, in file-name order
+/// (build/prelude.rs; `gay-engine doc` shows the guides).
+pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
 /// expect/near/check, for `gay-engine test` and the prelude tests.
 pub const TEST_ASSERT: &str = include_str!("test-assert.ys");
 
@@ -55,7 +59,7 @@ pub struct Config {
     /// Start in (borderless) fullscreen.
     pub fullscreen: bool,
     /// How the canvas fills the window: fit, integer or stretch.
-    pub scale: crate::gpu::Scaling,
+    pub scale: crate::draw::Scaling,
     /// The logical size follows the window; width and height set the
     /// starting window (and, with integer scale, the least the game shows).
     pub resizable: bool,
@@ -94,10 +98,10 @@ impl Config {
                 .unwrap_or([0.05, 0.05, 0.08, 1.0]),
             fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
             scale: match v.get("scale").and_then(Value::as_str) {
-                None => crate::gpu::Scaling::Fit,
-                Some(s) => crate::gpu::Scaling::parse(s).unwrap_or_else(|| {
+                None => crate::draw::Scaling::Fit,
+                Some(s) => crate::draw::Scaling::parse(s).unwrap_or_else(|| {
                     eprintln!("config: unknown scale {s:?} (use fit, integer or stretch)");
-                    crate::gpu::Scaling::Fit
+                    crate::draw::Scaling::Fit
                 }),
             },
             resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
@@ -233,6 +237,31 @@ fn posix_to_bcp47(raw: &str) -> Option<String> {
     Some(base.replace('_', "-"))
 }
 
+/// The files `refresh_particles` reads.
+const PARTICLE_KINDS: [&str; 3] = ["particles", "animations", "vfx"];
+
+/// Print the warnings `vfx-check` found in effect files (`{name [messages]}`).
+fn print_vfx_warnings(warnings: &Value) {
+    for (name, list) in warnings.as_object().into_iter().flatten() {
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            eprintln!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
+        }
+    }
+}
+
+/// Print the warnings `particle-registry` found in particle files (unknown
+/// keys, which the systems ignore) and take them out of the registry.
+fn print_particle_warnings(registry: &mut Value) {
+    let Some(m) = registry.as_object_mut() else { return };
+    for (name, sys) in m.iter_mut() {
+        let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else { continue };
+        for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let w = w.strip_prefix("warning: ").unwrap_or(w);
+            eprintln!("warning: particles/{name}.yaml: {w}");
+        }
+    }
+}
+
 /// The rate a `{"tick-rate" n}` effect asks for, if it is one.
 pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
     let n = e.get("tick-rate")?;
@@ -241,6 +270,10 @@ pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
 
 pub struct Game {
     ys: Ys,
+    /// The machine's side: the game's files, the clock, how `http` requests
+    /// go out, where saves go (src/platform.rs). The core reads no files
+    /// and reads no clock itself.
+    platform: Box<dyn Platform>,
     ysc_keys: YscKeyCache,
     pub dir: PathBuf,
     /// Cache the compiled Clojure of the game's own code too, under this
@@ -384,12 +417,39 @@ pub fn tick_source(input_json: &str, call: &str) -> String {
     format!("!ys-0\n=>: !clj |\n  (let [engine-input (ys.v0.json/load {text})] {call})\n")
 }
 
+/// A call into the YS runtime: a program to evaluate, or a global function
+/// (the driver's) with its arguments.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Call {
+    Eval(String),
+    Fn(&'static str, Vec<Value>),
+}
+
+/// One game step that needs the runtime: init, or one update. The core
+/// makes it (`begin_start`, `begin_update`), the shell makes its call on a
+/// runtime, and the core takes the answer (`finish`). Natively the shell is
+/// `start`/`update` and the call is made at once; in a browser running
+/// libys, the page awaits the worker in between.
+#[derive(Debug)]
+pub struct Step {
+    pub call: Call,
+    kind: StepKind,
+}
+
+#[derive(Debug)]
+enum StepKind {
+    Init,
+    Update { keep: Option<u64>, dt: f64 },
+}
+
 impl Game {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(dir: &Path, seed: u64, saves: Saves) -> Result<Game> {
         Game::open_net(dir, seed, saves, Value::Null)
     }
 
     /// Open a game for online play: init sees `net` as env.net.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_net(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
         Game::open_with(dir, seed, saves, net, Value::Null)
     }
@@ -397,8 +457,14 @@ impl Game {
     /// Open a game whose init sees `overrides` (`{"scenes": {...},
     /// "prefabs": {...}}`) in place of the files of the same names: a game
     /// hosted by an editor, started from its unsaved scene (src/host.rs).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_with(dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
-        let mut game = Game::new(dir, seed, saves, net)?;
+        Game::open_on(Box::new(crate::platform::Native), dir, seed, saves, net, overrides)
+    }
+
+    /// `open_with` on another platform than the desktop's (the browser's).
+    pub fn open_on(platform: Box<dyn Platform>, dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
+        let mut game = Game::new(platform, dir, seed, saves, net)?;
         game.scene_overrides = overrides;
         game.load_source().context("loading game")?;
         if game.error.is_none() {
@@ -409,8 +475,9 @@ impl Game {
 
     /// Open the editor game in `dir` for `gay-engine edit <root>`: its `fs`
     /// effects work in `root` (writable), and init sees env.edit.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
-        let mut game = Game::new(dir, seed, saves, Value::Null)?;
+        let mut game = Game::new(Box::new(crate::platform::Native), dir, seed, saves, Value::Null)?;
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.edit = json!({ "dir": root.to_string_lossy() });
@@ -422,10 +489,13 @@ impl Game {
         Ok(game)
     }
 
-    fn new(dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
+    fn new(platform: Box<dyn Platform>, dir: &Path, seed: u64, saves: Saves, net: Value) -> Result<Game> {
         let ys = Ys::open()?;
+        let mut http = crate::http::Http::default();
+        http.transport = platform.http_transport();
         let game = Game {
             ys,
+            platform,
             ysc_keys: YscKeyCache::default(),
             dir: dir.to_path_buf(),
             cache_code: None,
@@ -478,7 +548,7 @@ impl Game {
             lang_set: false,
             files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
             fs_requests: Vec::new(),
-            http: crate::http::Http::default(),
+            http,
             fs_events: Map::new(),
             assets_written: false,
             edit: Value::Null,
@@ -489,17 +559,17 @@ impl Game {
     /// (Re)compile the game's sources (`src/*.ys`, then main.ys) into the
     /// persistent YS runtime.
     fn load_source(&mut self) -> Result<()> {
-        let files = sources(&self.dir);
-        self.stamp = stamp(&files);
+        let files = sources(&*self.platform, &self.dir);
+        self.stamp = stamp(&*self.platform, &files);
         let mut texts = Vec::new();
         for p in &files {
-            let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            let text = self.platform.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
             let name = p.strip_prefix(&self.dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
             texts.push((name, text));
         }
         // Data files are read with the source, so editing one and then
         // restarting (or hot reloading before init) picks up the change.
-        match save::read_data(&self.dir) {
+        match save::read_data(&*self.platform, &self.dir) {
             Ok(d) => self.data = d,
             Err(e) => {
                 self.error = Some(format!("{e:#}"));
@@ -510,11 +580,11 @@ impl Game {
             return Ok(());
         }
         // The prelude loads first, as its own program: its compiled Clojure
-        // is cached (src/codecache.rs). Then the plugins line, the game's
-        // files and the driver; errors report each file's own line numbers.
-        let cache = crate::codecache::dir();
+        // is cached natively (src/codecache.rs, Platform::eval_load). Then
+        // the plugins line, the game's files and the driver; errors report
+        // each file's own line numbers.
         self.lang_set = false;
-        if let Err(e) = crate::codecache::eval(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n"), cache.as_deref()) {
+        if let Err(e) = self.platform.eval_load(&self.ys, "prelude", &format!("!ys-0\n{PRELUDE}=>: nil\n")) {
             self.error = Some(format!("prelude: {e}"));
             return Ok(());
         }
@@ -522,7 +592,7 @@ impl Game {
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
         let loaded = match &self.cache_code {
-            Some(label) => crate::codecache::eval(&self.ys, label, &src, cache.as_deref()).map(|_| Value::Null),
+            Some(label) => self.platform.eval_load(&self.ys, label, &src).map(|_| Value::Null),
             None => self.ys.eval(&src),
         };
         match loaded {
@@ -590,11 +660,12 @@ impl Game {
 
     /// Hand particles/ (with the editor's overrides and live edits, and the
     /// frame clips in animations/ its sprites play) to the prelude's
-    /// `particle-registry`, for the renderer. Only when they changed, and
-    /// never for a game without particle files.
+    /// `particle-registry`, for the renderer, and print the warnings in
+    /// particles/ and vfx/ (unknown keys, which they ignore). Only when they
+    /// changed, and never for a game without particle or effect files.
     pub fn refresh_particles(&mut self) {
-        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations")});
-        for kind in ["particles", "animations"] {
+        let mut from = json!({"particles": self.env_scenes("particles"), "animations": self.env_scenes("animations"), "vfx": self.env_scenes("vfx")});
+        for kind in PARTICLE_KINDS {
             if let (Some(edits), Some(files)) = (self.particle_edits.get(kind).and_then(Value::as_object), from[kind].as_object_mut()) {
                 for (name, v) in edits {
                     if v.is_null() {
@@ -608,31 +679,37 @@ impl Game {
         if from == self.particles_from {
             return;
         }
-        let none = from["particles"].as_object().is_none_or(|m| m.is_empty());
-        self.particles = if none {
+        let empty = |k: &str| from[k].as_object().is_none_or(|m| m.is_empty());
+        self.particles = if empty("particles") && empty("vfx") {
             json!({})
         } else {
             match self.ys.eval(&format!("!ys-0
 engine-particles-in =:: {from}
-=>: particle-registry(get(engine-particles-in \"particles\") get(engine-particles-in \"animations\"))
+=>: engine-particle-files(engine-particles-in)
 ")) {
-                Ok(v) => v,
+                Ok(mut v) => {
+                    print_vfx_warnings(&v["vfx-warnings"]);
+                    let mut systems = v["systems"].take();
+                    print_particle_warnings(&mut systems);
+                    if systems.is_object() { systems } else { json!({}) }
+                }
                 Err(e) => {
                     // Every system draws as this error.
                     let why = json!({"error": format!("particle-registry: {}", e.0)});
-                    Value::Object(from["particles"].as_object().unwrap().keys().map(|k| (k.clone(), why.clone())).collect())
+                    let names = from["particles"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+                    Value::Object(names.into_iter().map(|k| (k, why.clone())).collect())
                 }
             }
         };
         self.particles_from = from;
     }
 
-    /// Note particles/ and animations/ files that an input.scene-edit
-    /// changes, so the renderer draws the edited systems.
+    /// Note particles/, animations/ and vfx/ files that an input.scene-edit
+    /// changes, so the renderer draws the edited systems and new warnings print.
     fn note_particle_edit(&mut self, input: &Value) {
         let Some(edit) = input.get("scene-edit") else { return };
         let mut changed = false;
-        for kind in ["particles", "animations"] {
+        for kind in PARTICLE_KINDS {
             if let Some(m) = edit.get(kind).and_then(Value::as_object).filter(|m| !m.is_empty()) {
                 if !self.particle_edits[kind].is_object() {
                     self.particle_edits[kind] = json!({});
@@ -724,7 +801,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Hand the metrics of the fonts in `assets/` to the prelude, for
     /// `text-width` and friends (`engine-fonts` in 75-text.ys).
     fn load_font_metrics(&mut self) {
-        let (metrics, problems) = crate::fonts::all_metrics(&self.dir.join("assets"));
+        let assets = self.platform.list(&self.dir.join("assets")).unwrap_or_default();
+        let (metrics, problems) = crate::fonts::metrics_of(crate::fonts::font_files(assets), |p| self.platform.read(p));
         for p in problems {
             eprintln!("{p}");
         }
@@ -774,6 +852,13 @@ engine-lang =: lang-impl-load(engine-lang-in)
 
     /// Call init(env) with a fresh state.
     pub fn start(&mut self) {
+        let step = self.begin_start();
+        self.run_and_finish(step);
+    }
+
+    /// `start` up to the runtime call: reset what a start resets, and the
+    /// step that calls init. [`Game::finish`] takes its answer.
+    pub fn begin_start(&mut self) -> Step {
         self.tick = 0;
         self.starts += 1;
         self.drop_all_frames();
@@ -791,7 +876,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_events.clear();
         self.files.clear_watches();
         self.http.reset();
-        match self.run_step(&src, "init") {
+        Step { call: Call::Eval(src), kind: StepKind::Init }
+    }
+
+    /// init's answer: keep the effects it may have.
+    fn finish_start(&mut self, r: Result<Value, YsError>) {
+        match self.take_step(r, "init") {
             // Only save, physics, fs, game, locale, volume and content-scale
             // effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
@@ -872,15 +962,33 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if self.error.is_some() || self.debug_paused() {
             return Vec::new();
         }
-        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
-        self.note_particle_edit(input);
         if self.ys.as_ysc().is_some() {
+            let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+            self.note_particle_edit(input);
             let ysc_input = match input {
                 Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
                 other => from_json_interned(other, &mut self.ysc_keys),
             };
             return self.update_ysc(ysc_input, dt);
         }
+        match self.begin_update(input) {
+            Some(step) => self.run_and_finish(step),
+            None => Vec::new(),
+        }
+    }
+
+    /// `update` up to the runtime call, with the input as JSON (as libys
+    /// takes it): the step that calls the driver's tick, for a shell whose
+    /// runtime answers later (libys in a browser worker). None while the
+    /// game is stopped by an error or paused in the debugger. ysc games
+    /// take [`Game::update`] or [`Game::update_input`], which keep the
+    /// input and the view in ysc's own values.
+    pub fn begin_update(&mut self, input: &Value) -> Option<Step> {
+        if self.error.is_some() || self.debug_paused() {
+            return None;
+        }
+        let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        self.note_particle_edit(input);
         let keep = (self.history > 0).then_some(self.next_keep);
         // Physics steps first, and update sees the result as input.physics.
         // (If update then fails, the world is a step ahead of the state;
@@ -903,8 +1011,39 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
-        let res = self.run_call(name, &args, "update");
-        self.finish_update(res, keep, dt)
+        Some(Step { call: Call::Fn(name, args), kind: StepKind::Update { keep, dt } })
+    }
+
+    /// Run a step on this game's own runtime and take its answer.
+    fn run_and_finish(&mut self, step: Step) -> Vec<Value> {
+        let started = self.platform.now();
+        let r = self.run(&step.call);
+        self.ys_time = self.platform.now().saturating_sub(started);
+        self.finish(step, r)
+    }
+
+    /// Make a step's call on this game's runtime.
+    pub fn run(&self, call: &Call) -> Result<Value, YsError> {
+        match call {
+            Call::Eval(src) => self.ys.eval_step(src),
+            Call::Fn(name, args) => self.ys.call(name, args),
+        }
+    }
+
+    /// Take the runtime's answer to a step from [`Game::begin_start`] or
+    /// [`Game::begin_update`]. Returns the effects for the shell (none for
+    /// init, whose effects the core keeps or holds for the first update).
+    pub fn finish(&mut self, step: Step, answer: Result<Value, YsError>) -> Vec<Value> {
+        match step.kind {
+            StepKind::Init => {
+                self.finish_start(answer);
+                Vec::new()
+            }
+            StepKind::Update { keep, dt } => {
+                let res = self.take_step(answer, "update");
+                self.finish_update(res, keep, dt)
+            }
+        }
     }
 
     fn update_ysc(&mut self, mut input: YscValue, dt: f64) -> Vec<Value> {
@@ -934,13 +1073,13 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.picks.clear();
         self.fs_requests.clear();
         self.http.settle();
-        let started = Instant::now();
+        let started = self.platform.now();
         let r = self
             .ys
             .as_ysc()
             .expect("update_ysc called without ysc backend")
             .call_values(name, &args);
-        self.ys_time = started.elapsed();
+        self.ys_time = self.platform.now().saturating_sub(started);
         let res = self.take_step_ysc(r, "update");
         self.finish_update(res, keep, dt)
     }
@@ -1054,8 +1193,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
     fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
         let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some() || e.get("_save").is_some());
         for e in &saves {
-            if let Err(err) = self.saves.apply(e) {
-                eprintln!("{err:#}");
+            match self.saves.apply(e) {
+                Ok(slot) => self.platform.saved(&slot, self.saves.slots.get(&slot)),
+                Err(err) => eprintln!("{err:#}"),
             }
         }
         rest
@@ -1071,17 +1211,9 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     fn run_step(&mut self, src: &str, what: &str) -> Result<Vec<Value>, YsError> {
-        let started = Instant::now();
+        let started = self.platform.now();
         let r = self.ys.eval_step(src);
-        self.ys_time = started.elapsed();
-        self.take_step(r, what)
-    }
-
-    /// `run_step` for a call of a driver function (no YS to compile on ysc).
-    fn run_call(&mut self, name: &str, args: &[Value], what: &str) -> Result<Vec<Value>, YsError> {
-        let started = Instant::now();
-        let r = self.ys.call(name, args);
-        self.ys_time = started.elapsed();
+        self.ys_time = self.platform.now().saturating_sub(started);
         self.take_step(r, what)
     }
 
@@ -1133,8 +1265,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// has a state, the change waits for the next update as input.scene-edit.
     /// Returns false when a file is bad (then `error` says which).
     fn refresh_scenes(&mut self) -> bool {
-        self.scenes_stamp = scenes::stamp(&self.dir);
-        match Scenes::read(&self.dir) {
+        self.scenes_stamp = scenes::stamp(&*self.platform, &self.dir);
+        match Scenes::read(&*self.platform, &self.dir) {
             Ok(new) => {
                 if self.scene_error {
                     self.scene_error = false;
@@ -1166,7 +1298,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// true when they did. The change reaches the game through
     /// `take_scene_edit`; a bad file pauses the game with an error.
     pub fn poll_scenes(&mut self) -> bool {
-        if scenes::stamp(&self.dir) == self.scenes_stamp {
+        if scenes::stamp(&*self.platform, &self.dir) == self.scenes_stamp {
             return false;
         }
         if self.scene_error {
@@ -1231,7 +1363,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     .unwrap_or(p)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let text = match std::fs::read_to_string(p) {
+                let text = match self.platform.read_to_string(p) {
                     Ok(t) => t,
                     Err(e) => {
                         self.error = Some(format!("reading {}: {e}", p.display()));
@@ -1351,8 +1483,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// added or removed), recompile and keep the current state. Returns true
     /// when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
-        let new_files = sources(&self.dir);
-        let new_stamp = stamp(&new_files);
+        let new_files = sources(&*self.platform, &self.dir);
+        let new_stamp = stamp(&*self.platform, &new_files);
         if new_stamp == self.stamp {
             return false;
         }
@@ -1684,7 +1816,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         }
         let dt = input.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
         let report = self.physics.tick(dt);
-        let started = Instant::now();
+        let started = self.platform.now();
         let res: Result<Vec<Value>, YsError> = match self.ys.as_ysc() {
             Some(y) => {
                 let mut yin = match input {
@@ -1728,7 +1860,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                     })
             }
         };
-        self.ys_time = started.elapsed();
+        self.ys_time = self.platform.now().saturating_sub(started);
         match res {
             Ok(fx) => {
                 self.tick += 1;
@@ -1772,7 +1904,10 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let r = y.call_values("engine-redraw", &[]);
                 self.take_step_ysc(r, "view")
             }
-            None => self.run_call("engine-redraw", &[], "view"),
+            None => {
+                let r = self.run(&Call::Fn("engine-redraw", Vec::new()));
+                self.take_step(r, "view")
+            }
         };
         if let Err(e) = r {
             self.error = Some(e.0);
@@ -1887,7 +2022,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let mut out: Vec<Value> =
             self.source_map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header])).collect();
         let mut start = 2;
-        for (file, src, _) in crate::doc::PRELUDE_DOCS {
+        for (file, src, _) in PRELUDE_DOCS {
             let len = src.lines().count();
             out.push(json!(["prelude", format!("prelude/{file}"), start, len, 0]));
             start += len;
@@ -1992,18 +2127,15 @@ pub fn fix_lines(msg: &str, offset: i64) -> String {
 /// before the game files that use it (`05-trail.ys` before `10-game.ys`),
 /// and an editor tool after the editor's helpers (`60-paths.ys`). The
 /// prelude comes before them all and the driver after.
-pub fn sources(dir: &Path) -> Vec<PathBuf> {
+pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     let ys_in = |d: &Path| -> Vec<PathBuf> {
-        let mut v: Vec<PathBuf> = std::fs::read_dir(d)
-            .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
-            .unwrap_or_default();
-        v.retain(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys"));
+        let mut v: Vec<PathBuf> = disk.list(d).unwrap_or_default();
+        v.retain(|p| disk.is_file(p) && p.extension().is_some_and(|x| x == "ys"));
         v
     };
     let mut files = ys_in(&dir.join("src"));
-    let mut plugins: Vec<PathBuf> = std::fs::read_dir(dir.join("plugins"))
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect())
-        .unwrap_or_default();
+    let mut plugins: Vec<PathBuf> = disk.list(&dir.join("plugins")).unwrap_or_default();
+    plugins.retain(|p| disk.is_dir(p));
     plugins.sort();
     for p in &plugins {
         files.extend(ys_in(p));
@@ -2035,8 +2167,8 @@ pub fn plugins_line(names: &[String]) -> String {
     format!("engine-plugins =:: {}\n", serde_json::to_string(names).unwrap_or_else(|_| "[]".into()))
 }
 
-fn stamp(files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
-    files.iter().map(|p| (p.clone(), mtime(p))).collect()
+fn stamp(disk: &dyn Disk, files: &[PathBuf]) -> Vec<(PathBuf, Option<SystemTime>)> {
+    files.iter().map(|p| (p.clone(), disk.meta(p).and_then(|m| m.modified))).collect()
 }
 
 /// What an incremental hot reload on ysc did (see `try_incremental_reload`).
@@ -2257,13 +2389,16 @@ impl SourceMap {
     }
 }
 
-fn mtime(p: &Path) -> Option<SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_warnings_leave_the_registry() {
+        let mut r = json!({"fire": {"spawn": [], "warnings": ["warning: unknown key \"glow\""]}, "bad": {"error": "x"}});
+        print_particle_warnings(&mut r);
+        assert_eq!(r, json!({"fire": {"spawn": []}, "bad": {"error": "x"}}));
+    }
 
     #[test]
     fn header_and_lines() {
@@ -2297,7 +2432,7 @@ mod tests {
         let game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
         let got = game.ys.eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n").unwrap();
-        let font = crate::fonts::load(&dir.join("assets/outfit.ttf")).unwrap();
+        let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
         let want: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
         assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
         // Reset what this test defined, for tests that run after it.
@@ -2360,7 +2495,7 @@ mod tests {
             "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" multi-more())\ndefn view(s): vector()\n",
         )
         .unwrap();
-        let names: Vec<String> = sources(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> = sources(&crate::platform::Native, &dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
         assert_eq!(names, ["a-base.ys", "b-more.ys", "main.ys"]);
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
@@ -2422,7 +2557,7 @@ mod tests {
         )
         .unwrap();
         let rel: Vec<String> =
-            sources(&dir).iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
+            sources(&crate::platform::Native, &dir).iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(rel, ["plugins/twice/05-twice.ys", "src/10-base.ys", "plugins/later/20-later.ys", "main.ys"]);
         let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
         assert!(game.error.is_none(), "{:?}", game.error);
@@ -2807,7 +2942,7 @@ bx-walk =: \(_ != "#")
         // against a run without it and take the difference.
         let run = |body: &str| {
             let src = format!("!ys-0\n{PRELUDE}{grid}{body}\n");
-            let t = Instant::now();
+            let t = std::time::Instant::now();
             let v = crate::ys::Ys::open().unwrap().eval(&src).unwrap_or_else(|e| panic!("{body}: {e}"));
             (t.elapsed(), v)
         };
@@ -4037,6 +4172,139 @@ defn view(s): vector()
             assert_eq!((update.file.as_str(), update.calls), ("main.ys", 2));
             let _ = std::fs::remove_dir_all(&dir);
         });
+    }
+
+    /// A shell that runs the steps itself (`begin_start`/`begin_update`,
+    /// `run`, `finish`), as the browser will with libys in a worker, plays
+    /// a game the same as `start`/`update`.
+    #[test]
+    fn steps_play_the_same_as_update_on_libys() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_err() {
+            eprintln!("libys not found; skipping");
+            return;
+        }
+        crate::ys::with_runtime(crate::ys::Runtime::Libys, steps_play_the_same_as_update_body);
+    }
+
+    #[test]
+    fn steps_play_the_same_as_update_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, steps_play_the_same_as_update_body);
+    }
+
+    fn steps_play_the_same_as_update_body() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/pong");
+        let mut plain = Game::open(&dir, 7, Saves::memory(Map::new())).unwrap();
+        let mut stepped = Game::open(&dir, 7, Saves::memory(Map::new())).unwrap();
+        // Start again through the steps (open already ran init once).
+        let step = stepped.begin_start();
+        assert!(matches!(step.call, Call::Eval(_)), "{step:?}");
+        let answer = stepped.run(&step.call);
+        assert!(stepped.finish(step, answer).is_empty());
+        plain.start();
+        assert_eq!(stepped.state().clone(), plain.state().clone());
+        let mut input = Input::default();
+        for tick in 0..40u64 {
+            input.key(if tick < 20 { "up" } else { "down" }.into(), true);
+            let json = input.to_json(1.0 / 60.0, tick);
+            let want = plain.update(&json);
+            let step = stepped.begin_update(&json).expect("the game runs");
+            assert!(matches!(&step.call, Call::Fn("engine-tick", args) if args.len() == 1), "{step:?}");
+            let answer = stepped.run(&step.call);
+            let got = stepped.finish(step, answer);
+            assert_eq!(got, want, "tick {tick}");
+            input.clear_edges();
+        }
+        assert_eq!(stepped.tick, plain.tick);
+        assert_eq!(stepped.state().clone(), plain.state().clone());
+        assert!(stepped.error.is_none(), "{:?}", stepped.error);
+        // A step that fails stops the game as `update` would, and no more
+        // steps come until it is fixed.
+        let step = stepped.begin_update(&input.to_json(1.0 / 60.0, 40)).unwrap();
+        stepped.finish(step, Err(YsError("boom".into())));
+        assert_eq!(stepped.error.as_deref(), Some("update(): boom"));
+        assert!(stepped.begin_update(&input.to_json(1.0 / 60.0, 41)).is_none());
+    }
+
+    /// A platform with the game's files in memory, a clock that moves 3 ms
+    /// each time it is read, and a note of every save: the core needs
+    /// nothing else.
+    #[derive(Default)]
+    struct Memory {
+        files: std::collections::BTreeMap<PathBuf, Vec<u8>>,
+        clock: std::cell::Cell<Duration>,
+        saved: std::rc::Rc<std::cell::RefCell<Vec<(String, Option<Value>)>>>,
+    }
+
+    impl crate::platform::Disk for Memory {
+        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            self.files.get(path).cloned().ok_or_else(|| std::io::ErrorKind::NotFound.into())
+        }
+
+        fn list(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+            let mut out: Vec<PathBuf> =
+                self.files.keys().filter_map(|p| p.strip_prefix(dir).ok()?.components().next().map(|c| dir.join(c))).collect();
+            out.dedup();
+            if out.is_empty() { Err(std::io::ErrorKind::NotFound.into()) } else { Ok(out) }
+        }
+
+        fn meta(&self, path: &Path) -> Option<crate::platform::Meta> {
+            let file = self.files.get(path);
+            (file.is_some() || self.files.keys().any(|p| p.starts_with(path))).then(|| crate::platform::Meta {
+                dir: file.is_none(),
+                modified: None,
+                len: file.map_or(0, |b| b.len() as u64),
+            })
+        }
+    }
+
+    impl Platform for Memory {
+        fn now(&self) -> Duration {
+            let t = self.clock.get() + Duration::from_millis(3);
+            self.clock.set(t);
+            t
+        }
+
+        fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
+            None
+        }
+
+        fn saved(&self, slot: &str, data: Option<&Value>) {
+            self.saved.borrow_mut().push((slot.to_string(), data.cloned()));
+        }
+    }
+
+    /// The core reads its game only through the platform: a game that
+    /// exists nowhere on disk loads, plays and saves (as the browser's will).
+    #[test]
+    fn the_core_runs_on_any_platform() {
+        let dir = PathBuf::from("/nowhere/gay-engine-memory-game");
+        let mut platform = Memory::default();
+        for (name, text) in [
+            (
+                "main.ys",
+                "!ys-0\ndefn init(env)::\n  n:: 0\n  items:: game-data(env \"items\")\n  level:: env.scenes.level.n\n  more:: more()\n\ndefn update(s in):\n  s2 =: assoc(s \"n\" (s.n + 1))\n  save-game: s2 {\"n\" s2.n}\n\ndefn view(s):: []\n",
+            ),
+            ("src/10-more.ys", "!ys-0\ndefn more(): 42\n"),
+            ("data/items.json", "[\"sword\"]"),
+            ("scenes/level.yaml", "n: 3\n"),
+        ] {
+            platform.files.insert(dir.join(name), text.as_bytes().to_vec());
+        }
+        let saved = platform.saved.clone();
+        let mut game = Game::open_on(Box::new(platform), &dir, 1, Saves::memory(Map::new()), Value::Null, Value::Null).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        let state = game.state().clone();
+        assert_eq!((&state["items"], &state["level"], &state["more"]), (&json!(["sword"]), &json!(3), &json!(42)), "{state}");
+        game.update(&Input::default().to_json(1.0 / 60.0, 0));
+        assert!(game.error.is_none(), "{:?}", game.error);
+        assert_eq!(game.state()["n"], 1);
+        assert_eq!(*saved.borrow(), vec![("main".to_string(), Some(json!({"n": 1})))]);
+        // Time is the platform's: the update's runtime call took 3 ms on this clock.
+        assert_eq!(game.ys_time, Duration::from_millis(3));
+        // Nothing changed, so nothing reloads.
+        assert!(!game.poll_reload());
+        assert!(!game.poll_scenes());
     }
 }
 
