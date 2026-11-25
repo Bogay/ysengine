@@ -57,6 +57,7 @@ mod relay;
 mod wt;
 mod physics;
 mod platform;
+mod plugin_manifest;
 mod profiler;
 mod save;
 mod save_slot;
@@ -1621,7 +1622,7 @@ fn dump(args: Args) -> Result<()> {
         let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         texts.push((name, text));
     }
-    let pre = game::plugins_line(&game::plugin_names(texts.iter().map(|(n, _)| n.as_str())));
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str())).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
     let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
     println!(

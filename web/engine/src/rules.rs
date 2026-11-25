@@ -2,12 +2,13 @@
 //! from src/ unchanged: the engine version and file formats
 //! (src/version.rs), config `requires:` (src/capabilities.rs), joining the
 //! game's files and naming the file and line of an error (src/sources.rs),
-//! and which slot a `save` effect writes (src/save_slot.rs). The page keeps
+//! which slot a `save` effect writes (src/save_slot.rs), and the game's
+//! plugin manifests and config `plugins:` (src/plugin_manifest.rs). The page keeps
 //! only the IO: fetching files, localStorage, probing what the browser has.
 //!
 //! Values cross as JSON text, as the runtime's do.
 
-use crate::{capabilities, save_slot, sources, version};
+use crate::{capabilities, plugin_manifest, save_slot, sources, version};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -58,6 +59,37 @@ pub fn save_target(effect_json: &str) -> Result<String, JsError> {
     let fx = parse("save", effect_json)?;
     let s = save_slot::parse(&fx).map_err(|e| JsError::new(&e.to_string()))?;
     Ok(json!({ "key": s.key, "slot": s.slot }).to_string())
+}
+
+/// The game's plugins: `files_json` names its source files (`["plugins/
+/// trail/05-trail.ys", ...]`), `manifests_json` gives each plugin's
+/// manifest, `[{"name": folder, "text"}]`. Gives `{"line", "names",
+/// "warnings"}` as JSON, or the error a bad manifest stops the game with
+/// (src/plugin_manifest.rs `setup`).
+#[wasm_bindgen(js_name = pluginSetup)]
+pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, JsError> {
+    let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
+    let manifests = parse("plugin manifests", manifests_json)?;
+    let manifests: Vec<(String, String)> = manifests
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            (s("name"), s("text"))
+        })
+        .collect();
+    let s = plugin_manifest::setup(&files, &manifests).map_err(|e| JsError::new(&e))?;
+    Ok(json!({ "line": s.line, "names": s.names, "warnings": s.warnings }).to_string())
+}
+
+/// The warnings for config `plugins:` (the config as JSON) when the game
+/// has the plugins `names_json`, as a JSON list.
+#[wasm_bindgen(js_name = pluginConfigWarnings)]
+pub fn plugin_config_warnings(config_json: &str, names_json: &str) -> Result<String, JsError> {
+    let config = parse("config", config_json)?;
+    let names: Vec<String> = serde_json::from_value(parse("plugins", names_json)?).map_err(|e| JsError::new(&format!("plugins: {e}")))?;
+    Ok(json!(plugin_manifest::config_warnings(&config, &names)).to_string())
 }
 
 /// The game's files joined into one program, and where each one landed:

@@ -61,6 +61,8 @@ mod capabilities;
 mod sources;
 #[path = "../../../src/save_slot.rs"]
 mod save_slot;
+#[path = "../../../src/plugin_manifest.rs"]
+mod plugin_manifest;
 
 mod fs;
 mod host;

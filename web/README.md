@@ -75,7 +75,8 @@ using it load.
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
-  joining the game's files and naming the file and line of an error, and save slots.
+  joining the game's files and naming the file and line of an error, save slots, and
+  plugin manifests with config `plugins:`.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; Canvas 2D and editors that read the view in JS get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through

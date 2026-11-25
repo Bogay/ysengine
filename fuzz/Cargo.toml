@@ -113,6 +113,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "plugin-manifest"
+path = "fuzz_targets/plugin-manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "game-data"
 path = "fuzz_targets/game-data.rs"
 test = false

@@ -292,10 +292,12 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 
     sink.file("game/main.ys", &fs::read(o.game.join("main.ys"))?, false)?;
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
-    // can't list a folder, so sources.json says which, in load order.
+    // can't list a folder, so sources.json says which, in load order, and
+    // then the plugins' manifests (plugins/<name>/plugin.yaml).
     let mut names = Vec::new();
     let main = o.game.join("main.ys");
-    for p in crate::game::sources(&crate::platform::Native, &o.game).into_iter().filter(|p| *p != main) {
+    let files = crate::game::sources(&crate::platform::Native, &o.game).into_iter().chain(crate::game::plugin_manifests(&crate::platform::Native, &o.game));
+    for p in files.filter(|p| *p != main) {
         let rel = p.strip_prefix(&o.game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
@@ -573,6 +575,7 @@ mod tests {
         fs::write(g.join("src/util.ys"), "!ys-0\n").unwrap();
         fs::create_dir_all(g.join("plugins/trail")).unwrap();
         fs::write(g.join("plugins/trail/05-trail.ys"), "!ys-0\n").unwrap();
+        fs::write(g.join("plugins/trail/plugin.yaml"), "version: \"1.0\"\n").unwrap();
         fs::write(g.join("assets/sub/a.png"), [1, 2, 3]).unwrap();
         fs::write(g.join("data/level.json"), r#"{"n": 1}"#).unwrap();
         fs::create_dir_all(g.join("scenes")).unwrap();
@@ -608,7 +611,8 @@ mod tests {
             assert!(clj.starts_with(";; gay-engine-clj "), "{}", &clj[..80]);
         }
         let names: Vec<String> = serde_json::from_str(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
-        assert_eq!(names, ["plugins/trail/05-trail.ys", "src/util.ys"]);
+        assert_eq!(names, ["plugins/trail/05-trail.ys", "src/util.ys", "plugins/trail/plugin.yaml"]);
+        assert!(out.join("game/plugins/trail/plugin.yaml").is_file());
         assert!(!out.join("game/saves").exists());
         let data: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
         assert_eq!(data["level"]["n"], 1);

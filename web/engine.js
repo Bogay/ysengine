@@ -536,6 +536,7 @@ export class Game {
    */
   async loadSources() {
     this.sources = [];
+    this.pluginManifests = [];
     try {
       // no-cache: a hot reload (web/host.js) must see the files as saved.
       const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
@@ -544,13 +545,17 @@ export class Game {
         return;
       }
       const names = await r.json();
-      this.sources = await Promise.all(names.map(async (name) => {
+      const files = await Promise.all(names.map(async (name) => {
         const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
       }));
+      // The plugins' manifests come last; they are read apart from the code.
+      this.sources = files.filter((f) => !isManifest(f.name));
+      this.pluginManifests = files.filter((f) => isManifest(f.name));
     } catch (e) {
       this.sources = [];
+      this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
     }
   }
@@ -695,6 +700,8 @@ export class Game {
   // and the game must start over.
   async tryIncrementalReload(files) {
     if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return { reload: true };
+    // A changed plugin manifest changes what the whole game sees.
+    if (JSON.stringify(this.pluginManifests ?? []) !== this.loadedManifests) return { reload: true };
     if (files.length !== this.loadedFiles.size) return { reload: true };
     for (const f of files) {
       if (!this.loadedFiles.has(f.name)) return { reload: true };
@@ -801,7 +808,19 @@ export class Game {
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
     this.langSet = false;   // the prelude's engine-lang starts empty again
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
-    const pre = pluginsLine(files);
+    let plugins;
+    try {
+      plugins = pluginSetup(files, this.pluginManifests ?? []);
+    } catch (e) {
+      this.error = e.message;
+      this.loadFailed = true;   // as a bad scene file: the game doesn't start
+      this.render();
+      return false;
+    }
+    for (const w of plugins.warnings) this.log(`warning: ${w}`);
+    this.plugins = plugins.names;
+    this.loadedManifests = JSON.stringify(this.pluginManifests ?? []);
+    const pre = plugins.line;
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
     const joined = rules.Sources.join(first, JSON.stringify(files.map(({ name, text }) => ({ name, text }))));
     const src = `!ys-0\n${pre}${joined.body}${this.driver}\n=>: nil\n`;
@@ -885,6 +904,7 @@ export class Game {
         this.error = `config(): ${e.message}`;
       }
     }
+    if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
@@ -1462,7 +1482,7 @@ export class Game {
     const toYaml = (v) => m.yamlDump(JSON.stringify(v));
     const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
-    for (const { name, text } of this.sources ?? []) files[name] = text;
+    for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
     for (const kind of SCENE_KINDS) {
@@ -3447,9 +3467,17 @@ function cmap(v, at) {
   return out;
 }
 
-// The line after the prelude that names the game's plugins, the folders
-// its plugins/<name>/*.ys files are in (src/game.rs plugins_line).
-export function pluginsLine(files) {
-  const names = [...new Set(files.map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))].sort();
-  return `engine-plugins =:: ${JSON.stringify(names)}\n`;
+const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
+
+/** The game's plugins from its source files and manifests ({name, text}),
+ *  checked in Rust (src/plugin_manifest.rs setup, through
+ *  web/engine/src/rules.rs): {line, names, warnings}, or throws on a bad
+ *  manifest. */
+function pluginSetup(files, manifests = []) {
+  const ms = manifests.map(({ name, text }) => ({ name: name.split('/')[1], text }));
+  return JSON.parse(rules.pluginSetup(JSON.stringify(files.map((f) => f.name)), JSON.stringify(ms)));
 }
+
+/** The warnings for config plugins: (src/plugin_manifest.rs config_warnings). */
+const pluginConfigWarnings = (config, names) =>
+  JSON.parse(rules.pluginConfigWarnings(JSON.stringify(config ?? null), JSON.stringify(names)));
