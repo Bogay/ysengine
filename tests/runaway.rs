@@ -1,12 +1,13 @@
 //! The watchdogs end to end: game code that runs away (an endless loop, an
 //! allocation that never stops, recursion with no end, an infinite seq
-//! realized, a loop that catches its own time-limit error) in init, update
-//! or view is stopped by the time limit, the memory limit or the stack
-//! budget. The engine says why and exits cleanly (no panic, no abort), and
+//! realized, a loop that catches its own time-limit or memory-limit error)
+//! in init, update or view is stopped by the time limit, the memory limit or
+//! the stack budget. The engine says why and exits cleanly (no panic, no abort), and
 //! the editor hosting such a game keeps answering and shows the error.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn root() -> &'static Path {
@@ -20,6 +21,14 @@ const RUNAWAYS: &[(&str, &str, &str)] = &[
     ("recursion", "((fn f [n] (inc (f n))) 0)", "stack overflow"),
     ("infinite-seq", "(count (vec (range)))", "infinite seq"),
     ("catching-loop", "(loop [] (try (loop [n 0] (recur (inc n))) (catch Exception e nil)) (recur))", "kept running"),
+    // Catching the memory error frees the memory (the fn's frame goes), so
+    // only the stop staying stopped and `try` letting it through keep this
+    // from running on to the time limit instead.
+    (
+        "catching-alloc",
+        "(loop [k 0] (try ((fn [] (loop [v []] (recur (conj v [1 2 3]))))) (catch Exception e nil)) (recur (inc k)))",
+        "memory went over its limit",
+    ),
 ];
 
 /// A game whose `phase` (init, update or view) runs `body` (update on its
@@ -46,6 +55,35 @@ fn engine() -> Command {
     c
 }
 
+/// Runs `c` to the end, killing it and failing if it is still going after
+/// `limit`: a watchdog that never fires fails the test instead of hanging it.
+fn run(mut c: Command, limit: Duration, case: &str) -> Output {
+    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let drain = |mut r: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = r.read_to_end(&mut b);
+            b
+        })
+    };
+    let out = drain(Box::new(child.stdout.take().unwrap()));
+    let err = drain(Box::new(child.stderr.take().unwrap()));
+    let t = Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if t.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            let err = String::from_utf8_lossy(&err.join().unwrap()).to_string();
+            panic!("{case}: still running after {limit:?}, nothing stopped it\n{err}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() }
+}
+
 #[test]
 fn runaway_game_code_is_stopped_with_a_reason() {
     // One at a time: the allocation case takes the memory limit's worth.
@@ -60,23 +98,20 @@ fn runaway_game_code_is_stopped_with_a_reason() {
     }
     for (tag, phase, body, why) in cases {
         let dir = game(tag, phase, body);
-        let t = Instant::now();
-        let out = engine()
-            .arg("shot")
-            .arg(&dir)
-            .args(["--out", dir.join("shot.png").to_str().unwrap(), "--ticks", "4"])
-            .output()
-            .unwrap();
-        let took = t.elapsed();
-        let err = String::from_utf8_lossy(&out.stderr);
         let case = format!("{tag} in {phase}");
+        let mut c = engine();
+        c.arg("shot").arg(&dir).args(["--out", dir.join("shot.png").to_str().unwrap(), "--ticks", "4"]);
+        // The call limit is 5 s; the rest is start-up and freeing.
+        let out = run(c, Duration::from_secs(30), &case);
+        let err = String::from_utf8_lossy(&out.stderr);
         // Exit code 1 from main's error, not a signal or an abort.
         assert_eq!(out.status.code(), Some(1), "{case}: {:?}\n{err}", out.status);
         assert!(!err.contains("panicked"), "{case}: {err}");
         assert!(err.contains(why), "{case}: wanted {why:?} in\n{err}");
-        assert!(err.contains(phase), "{case}: the error names {phase}():\n{err}");
-        // The call limit is 5 s; the rest is start-up and freeing.
-        assert!(took < Duration::from_secs(30), "{case} took {took:?}");
+        // The error names the phase (view runs in the same engine call as
+        // update, so its label says update() and its trace says view).
+        let named = err.starts_with(&format!("{phase}(): ")) || err.contains(&format!("in {phase}, "));
+        assert!(named, "{case}: the error names {phase}:\n{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -92,7 +127,9 @@ fn the_editor_survives_a_runaway_game() {
     let shot = |dir: &Path| -> (Vec<String>, PathBuf) {
         let png = dir.join("editor.png");
         let cmds = format!("[{{cmd: scenes}}, {{cmd: shot, out: '{}'}}, {{cmd: scenes}}]", png.display());
-        let out = engine().arg("edit").arg(dir).args(["--cmd", &cmds]).output().unwrap();
+        let mut c = engine();
+        c.arg("edit").arg(dir).args(["--cmd", &cmds]);
+        let out = run(c, Duration::from_secs(60), &format!("editor on {}", dir.display()));
         let text = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
         (text.lines().map(str::to_string).collect(), png)
