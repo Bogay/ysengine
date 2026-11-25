@@ -5,9 +5,8 @@ the running game from a REPL. The same engine plays exported games (`gay-engine 
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
-scripts/build-web.sh          # all three below, installing the wasm tools when missing
-scripts/build-web.sh ysc      # the engine's own YS runtime (web/ysc), which runs the pages
-scripts/build-web.sh render   # optional: the wgpu renderer, for shaders (see Rendering)
+scripts/build-web.sh          # both below, installing the wasm tools when missing
+scripts/build-web.sh engine   # the engine's module (web/engine): YS runtime, wgpu renderer, particles
 scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
@@ -49,15 +48,21 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
 ## How it works
 
 There is no ahead-of-time step. The page runs the engine's own YS compiler and runtime
-(ys-front and ysc, `web/ysc`, built to wasm), so hot reload and the REPL behave as they do
+(ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the REPL behave as they do
 natively.
 
 ```
 page (app.js, engine.js)
-  ysc.js ── ysc wasm: compile YS, keep the state, run init / update / view
   update loop, input, audio, net
-  wgpu renderer (wasm) ◄── the view, as packed bytes
+  wasm.js loads web/engine, one wasm module:
+    ysc.js ── ysc: compile YS, keep the state, run init / update / view
+    gpu.js ── wgpu renderer ◄── the view, as packed bytes
 ```
+
+`web/engine` compiles the engine's own Rust (crates/ysc-host, src/draw.rs, src/gpu.rs,
+src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
+every page loads once. Physics (`web/physics`) is a second module that only games
+using it load.
 
 - `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
   each game it hosts) is its own instance, with its own names. `eval(source)` compiles
@@ -68,15 +73,19 @@ page (app.js, engine.js)
 - `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins
   `src/prelude/*.ys` into it) + `main.ys` + `src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
-  freezing the tab.
+  freezing the tab. The rules it shares with the desktop come from `src/` in
+  `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
+  joining the game's files and naming the file and line of an error, and save slots.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; Canvas 2D and editors that read the view in JS get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
-  memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
-  `web/render` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
-  `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
+  memory when neither is there. What they do is decided by the desktop's own code,
+  `src/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
+  `user://` routing, the YAML and JSON a write puts down, answers, errors, watches);
+  `fs.js` only stores the files. `node web/fs.test.mjs` runs an in-memory folder
+  through it.
 - Input: an update can take longer here than a click or a key tap, so `engine.js`
   holds a release back until an update has seen its press (`Game.edge`): each press
   gets an update with the button down, and quick presses of one key (four
@@ -111,8 +120,8 @@ libys numbers.
 
 ## Rendering
 
-`web/render` builds the engine's own renderer (`src/gpu.rs`, `src/draw.rs` and
-`src/fonts.rs`, unchanged) for `wasm32-unknown-unknown`. The page then draws
+The engine's module (`web/engine`) holds the engine's own renderer (`src/gpu.rs`,
+`src/draw.rs` and `src/fonts.rs`, unchanged), built for `wasm32-unknown-unknown`. The page then draws
 what the desktop engine draws: `defshader` shaders, the bitmap font, TTF text,
 sprites and the error overlay. It uses WebGPU where the browser has it and WebGL2
 otherwise. The renderer asks for `assets/<file>` as it meets them, and the page
@@ -120,15 +129,20 @@ fetches them and draws again.
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/render/Cargo.lock
-scripts/build-web.sh render                                 # writes web/render/pkg/ (3.5 MB, 1.1 MB gzipped)
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/engine/Cargo.lock
+scripts/build-web.sh engine                                 # writes web/engine/pkg/ (7.6 MB, 2.3 MB gzipped)
 ```
 
-Without the build, or in a browser with neither WebGPU nor WebGL2, the page falls
+In a browser with neither WebGPU nor WebGL2 (or on libys without web/engine built), the page falls
 back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
 monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
 The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
 in the URL picks one.
+`?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
+nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
+Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
+frame back from the GPU as `{width, height, data}` (RGBA); `web/render.e2e.mjs` uses
+both to check that every game draws the same on WebGPU as on WebGL2.
 
 **Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
 screen's resolution: the canvas's drawing buffer is its CSS size times
@@ -165,7 +179,12 @@ a game that is loading or stuck in a loop only stops itself (closing it ends it;
 restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
-name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the
+name into the URL. Where each `viewport` lands and what a hosted game gets of
+its host's input (keys, the mouse in its own canvas, touches, input gathered
+while it was busy) is the desktop's code, `src/draw.rs` and `src/host_input.rs`,
+in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
+is. Hosted games therefore need that module even on Canvas 2D: the first `game`
+effect loads it. Canvas 2D draws a `viewport` itself, clipped, with the
 hosted game's own sprites and fonts (no 3D, as always there). Folders in
 `open` effects start at the folder that holds `games/`. `games/studio` is the
 sample.

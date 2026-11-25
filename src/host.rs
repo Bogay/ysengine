@@ -29,6 +29,7 @@
 //! is loading, slow or stuck never stalls its host's window.
 
 use crate::draw::{self, HostedView, Placement};
+use crate::host_input::{gather, has_edge, routed, without_edges};
 use crate::game::Game;
 use crate::save::Saves;
 use anyhow::{bail, Context, Result};
@@ -470,6 +471,9 @@ pub struct Hosts {
     mounted: BTreeMap<String, PathBuf>,
     /// The `defshader` tables, merged with scoped names (see `shaders`).
     merged: Option<(Value, Value)>,
+    /// The renderer's GPU ms per frame as `sync` last saw it: None before
+    /// a frame, Some(None) when the GPU can't time frames.
+    gpu_ms: Option<Option<f64>>,
 }
 
 struct Host {
@@ -488,6 +492,8 @@ struct Host {
     /// next input.
     debug_value: Option<Value>,
     profile: Option<Value>,
+    /// Its profiler is on: its status carries the GPU's frame time.
+    profiling: bool,
     view: Arc<HostedView>,
     shaders: Value,
     /// Its particle systems (src/game.rs `particles`).
@@ -604,6 +610,7 @@ impl Host {
             debug: None,
             debug_value: None,
             profile: None,
+            profiling: false,
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
             particles: Value::Null,
@@ -807,7 +814,7 @@ impl Host {
         changed
     }
 
-    fn status(&mut self) -> Value {
+    fn status(&mut self, gpu_ms: Option<Option<f64>>) -> Value {
         let status = if self.error.is_some() {
             "error"
         } else if self.playing {
@@ -837,6 +844,11 @@ impl Host {
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
         }
+        if self.profiling
+            && let Some(ms) = gpu_ms
+        {
+            s["gpu-ms"] = json!(ms);
+        }
         s
     }
 }
@@ -855,6 +867,7 @@ impl Hosts {
             reload_assets: false,
             mounted: BTreeMap::new(),
             merged: None,
+            gpu_ms: None,
         }
     }
 
@@ -889,7 +902,8 @@ impl Hosts {
         for h in self.games.values_mut() {
             h.news = false;
         }
-        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status())).collect())
+        let gpu_ms = self.gpu_ms;
+        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))).collect())
     }
 
     /// Carry out one `game` effect.
@@ -982,6 +996,11 @@ impl Hosts {
                 h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
             }
             "debug" | "profile" => {
+                if what == "profile"
+                    && let Some(on) = e.get("on").and_then(Value::as_bool)
+                {
+                    h.profiling = on;
+                }
                 let mut req = e.clone();
                 if let Value::Object(m) = &mut req {
                     m.remove("game");
@@ -1101,6 +1120,7 @@ impl Hosts {
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
         self.poll();
+        self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
         for h in self.games.values_mut() {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
         }
@@ -1185,245 +1205,9 @@ fn spawn(dir: &Path, seed: u64, mute: bool) -> Result<Proc> {
     Proc::new(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?)
 }
 
-/// Input that came while a hosted game was busy, and the input after it,
-/// as one: what is held now, with every press, release, typed text and
-/// wheel turn in between.
-fn gather(old: Value, new: Value) -> Value {
-    let mut out = new;
-    for k in ["pressed", "released", "repeated"] {
-        if let Some(Value::Object(was)) = old.get(k) {
-            let m = out[k].as_object().cloned().unwrap_or_default();
-            let mut m2 = was.clone();
-            m2.extend(m);
-            out[k] = Value::Object(m2);
-        }
-    }
-    for k in ["text", "paste"] {
-        let a = old.get(k).and_then(Value::as_str).unwrap_or("");
-        let b = out.get(k).and_then(Value::as_str).unwrap_or("");
-        if !a.is_empty() {
-            out[k] = json!(format!("{a}{b}"));
-        }
-    }
-    if let (Some(om), Some(m)) = (old.get("mouse").and_then(Value::as_object), out.get_mut("mouse").and_then(Value::as_object_mut)) {
-        for k in ["pressed", "released"] {
-            if om.get(k) == Some(&Value::Bool(true)) {
-                m.insert(k.into(), json!(true));
-            }
-        }
-        for k in ["wheel", "wheel-x", "dx", "dy"] {
-            let a = om.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-            if a != 0.0 {
-                let b = m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-                m.insert(k.into(), json!(a + b));
-            }
-        }
-        let c = om.get("clicks").and_then(Value::as_u64).unwrap_or(0);
-        if c > m.get("clicks").and_then(Value::as_u64).unwrap_or(0) {
-            m.insert("clicks".into(), json!(c));
-        }
-    }
-    // Touches keep their presses and releases; one that ended in between
-    // shows once, released.
-    if let Some(Value::Array(was)) = old.get("touches") {
-        let mut now = out.get("touches").and_then(Value::as_array).cloned().unwrap_or_default();
-        for t in was {
-            let id = t.get("id");
-            match now.iter_mut().find(|n| n.get("id") == id) {
-                Some(n) => {
-                    for k in ["pressed", "released"] {
-                        if t.get(k) == Some(&Value::Bool(true)) {
-                            n[k] = json!(true);
-                        }
-                    }
-                }
-                None => {
-                    let mut t = t.clone();
-                    t["released"] = json!(true);
-                    now.push(t);
-                }
-            }
-        }
-        now.sort_by_key(|t| t.get("id").and_then(Value::as_u64));
-        out["touches"] = json!(now);
-    }
-    out
-}
-
-/// What a hosted game gets of its host's input: the keys and text, and
-/// the mouse in its own canvas, when it is shown with `input: true`;
-/// otherwise nothing pressed and the mouse at 0, 0.
-fn routed(input: &Value, place: Option<&Placement>) -> Value {
-    let Some(p) = place else { return json!({}) };
-    let mut out = Map::new();
-    for k in ["keys", "pressed", "released", "repeated", "text", "paste", "pads"] {
-        if let Some(v) = input.get(k) {
-            out.insert(k.into(), v.clone());
-        }
-    }
-    let m = input.get("mouse").cloned().unwrap_or(json!({}));
-    let at = [
-        m.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-        m.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-    ];
-    let [gx, gy] = p.to_game(at);
-    let mut mouse = json!({"x": gx, "y": gy});
-    if p.contains(at) {
-        for k in ["down", "pressed", "released", "wheel", "wheel-x", "clicks"] {
-            if let Some(v) = m.get(k) {
-                mouse[k] = v.clone();
-            }
-        }
-        // The motion in its own canvas pixels (a hosted game can't lock the pointer).
-        let d = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        let (dx, dy) = (d("dx"), d("dy"));
-        if dx != 0.0 || dy != 0.0 {
-            let [px, py] = p.to_game([at[0] - dx, at[1] - dy]);
-            mouse["dx"] = json!(gx - px);
-            mouse["dy"] = json!(gy - py);
-        }
-    } else {
-        // Mouse buttons are keys too ("mouse-left"); outside, they are up.
-        for k in ["keys", "pressed", "released", "repeated"] {
-            if let Some(Value::Object(set)) = out.get_mut(k) {
-                set.retain(|name, _| !name.starts_with("mouse-"));
-            }
-        }
-    }
-    out.insert("mouse".into(), mouse);
-    // Fingers on its canvas, in its coordinates (one that slides off is gone).
-    let touches: Vec<Value> = input
-        .get("touches")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|t| {
-            let at = [t.get("x")?.as_f64()? as f32, t.get("y")?.as_f64()? as f32];
-            p.contains(at).then(|| {
-                let [gx, gy] = p.to_game(at);
-                let mut t = t.clone();
-                t["x"] = json!(gx);
-                t["y"] = json!(gy);
-                t
-            })
-        })
-        .collect();
-    out.insert("touches".into(), json!(touches));
-    Value::Object(out)
-}
-
-/// The same input with nothing just pressed, released or typed (the second
-/// and later updates in one step of the host).
-fn without_edges(input: &Value) -> Value {
-    let mut i = input.clone();
-    for k in ["pressed", "released", "repeated"] {
-        i[k] = json!({});
-    }
-    i["text"] = json!("");
-    if let Some(m) = i.as_object_mut() {
-        m.remove("paste");
-    }
-    if let Some(Value::Array(ts)) = i.get_mut("touches") {
-        ts.retain(|t| t.get("released") != Some(&Value::Bool(true)));
-        for t in ts.iter_mut() {
-            t["pressed"] = json!(false);
-        }
-    }
-    if let Some(m) = i.get_mut("mouse").and_then(Value::as_object_mut) {
-        for k in ["pressed", "released"] {
-            if m.contains_key(k) {
-                m.insert(k.into(), json!(false));
-            }
-        }
-        for k in ["wheel", "wheel-x", "clicks", "dx", "dy"] {
-            if m.contains_key(k) {
-                m.insert(k.into(), json!(0));
-            }
-        }
-    }
-    i
-}
-
-/// Something a turn-based game updates on.
-fn has_edge(input: &Value) -> bool {
-    let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    nonempty("pressed")
-        || nonempty("repeated")
-        || input.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty())
-        || crate::net::touch_edge(input)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn place() -> Placement {
-        let m = draw::viewport_transform::<&Value>([100.0, 50.0, 200.0, 100.0], (400, 200), "fit", None);
-        Placement { id: "g".into(), rect: [100.0, 50.0, 200.0, 100.0], outer: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], game: m, input: true, camera3d: None }
-    }
-
-    #[test]
-    fn routing_the_mouse() {
-        let input = json!({
-            "keys": {"a": true, "mouse-left": true}, "pressed": {"mouse-left": true}, "released": {}, "repeated": {},
-            "text": "a", "pads": [],
-            "mouse": {"x": 150, "y": 75, "down": true, "pressed": true, "released": false, "wheel": 1, "wheel-x": 0},
-        });
-        let r = routed(&input, Some(&place()));
-        // 200x100 shows the 400x200 canvas at half size.
-        assert_eq!(r["mouse"]["x"], json!(100.0));
-        assert_eq!(r["mouse"]["y"], json!(50.0));
-        assert_eq!(r["mouse"]["down"], true);
-        assert_eq!(r["keys"]["mouse-left"], true);
-        assert_eq!(r["text"], "a");
-        let mut outside = input.clone();
-        outside["mouse"]["x"] = json!(20);
-        let r = routed(&outside, Some(&place()));
-        assert_eq!(r["mouse"]["x"], json!(-160.0));
-        assert!(r["mouse"].get("down").is_none());
-        assert_eq!(r["keys"], json!({"a": true}));
-        assert_eq!(r["pressed"], json!({}));
-        assert_eq!(routed(&input, None), json!({}));
-        let later = without_edges(&routed(&input, Some(&place())));
-        assert_eq!(later["text"], "");
-        assert_eq!(later["mouse"]["pressed"], false);
-        assert_eq!(later["mouse"]["down"], true);
-        assert!(!has_edge(&later));
-        assert!(has_edge(&routed(&input, Some(&place()))));
-    }
-
-    #[test]
-    fn routing_mouse_motion() {
-        // 200x100 shows the 400x200 canvas at half size, so motion doubles.
-        let input = json!({"mouse": {"x": 150, "y": 75, "dx": 20, "dy": -5}});
-        let r = routed(&input, Some(&place()));
-        assert_eq!((r["mouse"]["dx"].as_f64(), r["mouse"]["dy"].as_f64()), (Some(40.0), Some(-10.0)));
-        // Only once per step, and summed while the hosted game was busy.
-        assert_eq!(without_edges(&r)["mouse"]["dx"], 0);
-        let g = gather(json!({"mouse": {"dx": 3, "dy": 1}}), json!({"mouse": {"dx": 4}}));
-        assert_eq!((g["mouse"]["dx"].as_f64(), g["mouse"]["dy"].as_f64()), (Some(7.0), Some(1.0)));
-        // Outside its canvas it sees no motion.
-        let outside = json!({"mouse": {"x": 20, "y": 75, "dx": 20, "dy": -5}});
-        assert!(routed(&outside, Some(&place()))["mouse"].get("dx").is_none());
-    }
-
-    #[test]
-    fn routing_touches() {
-        let t = |id: u64, x: f64, pressed: bool, released: bool| json!({"id": id, "x": x, "y": 75, "pressed": pressed, "released": released});
-        let input = json!({"touches": [t(0, 150.0, true, false), t(1, 20.0, true, false)]});
-        let r = routed(&input, Some(&place()));
-        // Only the finger on the hosted canvas, in its coordinates.
-        assert_eq!(r["touches"], json!([{"id": 0, "x": 100.0, "y": 50.0, "pressed": true, "released": false}]));
-        assert!(has_edge(&r));
-        let later = without_edges(&r);
-        assert_eq!(later["touches"][0]["pressed"], false);
-        assert!(!has_edge(&later));
-        // Gathered while busy: the press is kept, and a finger that went
-        // away in between shows released.
-        let g = gather(json!({"touches": [t(0, 1.0, true, false), t(2, 3.0, false, false)]}), json!({"touches": [t(0, 2.0, false, false)]}));
-        assert_eq!(g["touches"], json!([t(0, 2.0, true, false), t(2, 3.0, false, true)]));
-        assert_eq!(without_edges(&g)["touches"], json!([t(0, 2.0, false, false)]));
-    }
 
     #[cfg(unix)]
     #[test]
@@ -1501,19 +1285,6 @@ mod tests {
         assert_eq!(st["g"]["busy"], true);
         assert!(st["g"].get("state").is_some());
         assert!(!hosts.answered());
-    }
-
-    #[test]
-    fn input_gathered_while_busy() {
-        let a = json!({"keys": {"a": true}, "pressed": {"a": true}, "text": "a",
-            "mouse": {"x": 1, "y": 1, "pressed": true, "wheel": 1, "clicks": 2}});
-        let b = json!({"keys": {"b": true}, "pressed": {"b": true}, "text": "b",
-            "mouse": {"x": 5, "y": 6, "pressed": false, "wheel": 1, "clicks": 0}});
-        let g = gather(a, b);
-        assert_eq!(g["keys"], json!({"b": true}));
-        assert_eq!(g["pressed"], json!({"a": true, "b": true}));
-        assert_eq!(g["text"], "ab");
-        assert_eq!(g["mouse"], json!({"x": 5, "y": 6, "pressed": true, "wheel": 2.0, "clicks": 2}));
     }
 
     #[test]

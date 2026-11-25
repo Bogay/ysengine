@@ -10,51 +10,22 @@ import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
-import { Http, httpList, isHttpEffect } from './http.js';
+import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
-import { toJson, toYaml } from './yaml-out.js';
+import { loadEngine } from './wasm.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
 
-// Version numbers, as in src/version.rs (a Rust test keeps them the same):
-// the engine's, and the newest format of scene/prefab files it reads.
-export const ENGINE_VERSION = '0.1.0';
-export const FILE_FORMAT = 1;
+// The engine's rules for versions, file formats, config requires:, joined
+// sources and their errors, and save slots are src/ code in the engine's wasm
+// module (web/engine/src/rules.rs). A game's loading awaits the module once;
+// everything after that calls it directly.
+let rules = null;
+const loadRules = async () => (rules ??= await loadEngine());
 
-/** A data file's `format` (missing is 1), or an error naming `what` when it
- *  is newer than this engine reads or not a whole number. */
-export function checkFormat(what, data, newest = FILE_FORMAT) {
-  const f = data && typeof data === 'object' ? data.format : undefined;
-  if (f == null) return 1;
-  if (!Number.isInteger(f) || f < 1) throw new Error(`${what}: format should be a whole number from 1, got ${JSON.stringify(f)}`);
-  if (f > newest) {
-    throw new Error(`${what} is format ${f}, but GAY Engine ${ENGINE_VERSION} reads up to format ${newest}: update the engine to open it`);
-  }
-  return f;
-}
-
-const parseVersion = (v) => {
-  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v).trim());
-  return m && [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
-};
-
-/** Config `engine:` against this engine, as src/version.rs check_engine:
- *  null when it fits, {warning} for an older release line, {error} for a
- *  newer engine or a bad value. */
-export function checkEngine(need, have = ENGINE_VERSION) {
-  if (need == null) return null;
-  const short = have.split('.').slice(0, 2).join('.');
-  if (typeof need !== 'string') return { error: `config engine: want a version string like "${short}", got ${JSON.stringify(need)}` };
-  const n = parseVersion(need), h = parseVersion(have);
-  if (!n) return { error: `config engine: want a version like "${short}", got ${JSON.stringify(need)}` };
-  const cmp = n[0] - h[0] || n[1] - h[1] || n[2] - h[2];
-  if (cmp > 0) return { error: `this game needs GAY Engine ${need} or newer, but this is ${have}: update the engine to play it` };
-  const line = (v) => v[0] === 0 ? `0.${v[1]}` : `${v[0]}`;
-  if (line(n) !== line(h)) {
-    return { warning: `this game was made for GAY Engine ${need}; this is ${have}, which may have changed what it uses (see CHANGELOG.md)` };
-  }
-  return null;
-}
+/** A data file's `format` (missing is 1), or throws naming `what` when it is
+ *  newer than this engine reads or not a whole number (src/version.rs). */
+const checkFormat = (what, data) => rules.checkFormat(what, JSON.stringify(data?.format ?? null));
 
 const KEY_NAMES = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
@@ -407,27 +378,27 @@ export function batchColors(cmd, n, what) {
 // Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
-async function newPhysicsWorld() {
+async function loadPhysics() {
   physicsModule ??= import('./physics/pkg/gay_physics_web.js').then(async (m) => { await m.default(); return m; });
   try {
-    return new (await physicsModule).World();
+    return await physicsModule;
   } catch (e) {
     physicsModule = null;
     throw new Error('web/physics is not built (scripts/build-web.sh physics)');
   }
 }
+async function newPhysicsWorld() {
+  return new (await loadPhysics()).World();
+}
 
-// The particle evaluator for Canvas 2D (crates/gay-particles compiled to wasm
-// by scripts/build-web.sh particles), loaded the first time a game drawn with
+// The particle evaluator for Canvas 2D (crates/gay-particles, in the
+// engine's module, web/wasm.js), used the first time a game drawn with
 // Canvas 2D has particle files. The wgpu renderer has it built in.
-let particlesModule = null;
 async function newParticles() {
-  particlesModule ??= import('./particles/pkg/gay_particles_web.js').then(async (m) => { await m.default(); return m; });
   try {
-    return new (await particlesModule).Particles();
+    return new (await loadEngine()).Particles();
   } catch (e) {
-    particlesModule = null;
-    throw new Error('web/particles is not built (scripts/build-web.sh particles)');
+    throw new Error('web/engine is not built (scripts/build-web.sh)');
   }
 }
 
@@ -472,7 +443,6 @@ export function isLocaleEffect(fx) {
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
-const SLOT_RE = /^[A-Za-z0-9_-]+$/;
 
 export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
@@ -488,7 +458,7 @@ export class Game {
     this.sceneOverrides = null;     // a hosted game's scenes from its editor
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
-    this.particleEdits = {};        // particles/ and animations/ live edits since the start
+    this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
     this.particlesVersion = 0;
     this.memorySaves = {};          // a hosted game's saves (never stored)
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
@@ -555,6 +525,7 @@ export class Game {
   }
 
   async init() {
+    await loadRules();
     [this.prelude, this.driver] = await Promise.all(
       ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
     await Promise.all([this.loadData(), this.loadScenes(), this.loadSources()]);
@@ -605,6 +576,7 @@ export class Game {
    * serve.py and build-artifact.sh, parsed here.
    */
   async loadScenes() {
+    await loadRules();
     const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {} };
     this.sceneError = null;
     try {
@@ -689,19 +661,13 @@ export class Game {
 
   /** The "save" effect: write a slot, or delete it when the data is null.
    *  Slots that start with _ are the engine's and the prelude's, written
-   *  with "_save" (src/save.rs apply). */
+   *  with "_save" (src/save_slot.rs checks the effect). */
   save(fx) {
-    const reserved = '_save' in fx;
-    const key = reserved ? '_save' : 'save';
-    const slot = fx.slot ?? (reserved ? null : 'main');
-    if (typeof slot !== 'string' || !SLOT_RE.test(slot)) {
-      this.log(`${key}: bad slot name ${JSON.stringify(slot)} (use letters, digits, - and _)`);
-      return;
-    }
-    if (reserved !== slot.startsWith('_')) {
-      this.log(reserved
-        ? `_save: slot ${JSON.stringify(slot)} must start with _ (use save for the game's own slots)`
-        : `save: slot ${JSON.stringify(slot)} starts with _, which is kept for the engine; pick another name`);
+    let key, slot;
+    try {
+      ({ key, slot } = JSON.parse(rules.saveTarget(JSON.stringify(fx))));
+    } catch (e) {
+      this.log(e.message);
       return;
     }
     const at = `${SAVE_PREFIX}${this.name}:${slot}`;
@@ -792,6 +758,7 @@ export class Game {
   }
 
   async loadNow(text, { keepState = true } = {}) {
+    await loadRules();
     this.sourceText = text;
     const files = [...(this.sources ?? []), { name: 'main.ys', text }];
     const t0 = performance.now();
@@ -838,23 +805,25 @@ export class Game {
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
     const pre = pluginsLine(files);
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
-    const { body, map } = joinSources(first, files);
-    const src = `!ys-0\n${pre}${body}${this.driver}\n=>: nil\n`;
+    const joined = rules.Sources.join(first, JSON.stringify(files.map(({ name, text }) => ({ name, text }))));
+    const src = `!ys-0\n${pre}${joined.body}${this.driver}\n=>: nil\n`;
     const r = p.error ? { error: `prelude: ${p.error}` }
       : this.edit ? await evalCached(this.ys, 'editor', src) : await this.ys.eval(src);
     this.stats.loadMs = performance.now() - t0;
     if (r.error) {
-      this.error = fixLines(r.error, map);
+      this.error = joined.fixLines(r.error);
+      joined.free();
       this.loadFailed = true;   // a restart keeps this error (web/host.js)
       this.render();
       return false;
     }
     this.error = this.sceneError ?? null;
     this.loadFailed = false;
-    this.sourceMap = map;   // names the file of an error during a tick
+    this.sourceMap?.free();
+    this.sourceMap = joined;   // names the file of an error during a tick
     // The debugger's breakpoints follow the files to their new lines.
     if (this.ys.debugPaused && (await this.ys.debugState()).data?.on) {
-      await this.ys.debug({ places: map.map((m) => ['ys', m.name, m.start, m.len, m.header]) });
+      await this.ys.debug({ places: JSON.parse(joined.places()) });
     }
     this.reported = new Set();   // draw problems: report again after an edit
     if (this.ys?.kind === 'ysc' && this.ys?.inspectDefs) {
@@ -883,12 +852,47 @@ export class Game {
     return this.step('engine-redraw', [], 'view');
   }
 
+  /** For config requires: why this page lacks each capability in `need`,
+   *  {name: why} (after probing what has to be loaded to know). A hosted
+   *  game draws with its host's renderer (`hostRenderer`, set by web/host.js),
+   *  so it checks that one; a headless game with no host (tests) checks none. */
+  async missingCapabilities(need) {
+    const why = {};
+    const wants = (n) => Array.isArray(need) && need.includes(n);
+    if (!this.headless || this.hostRenderer !== undefined) {
+      const r = this.headless ? this.hostRenderer : this.renderer;
+      if (!r) for (const n of ['webgpu', 'shaders', '3d']) why[n] = 'drawing with Canvas 2D';
+      else if (r.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
+    }
+    if (wants('physics')) {
+      try { await loadPhysics(); } catch { why.physics = 'web/physics is not built'; }
+    }
+    if (typeof navigator !== 'undefined') {
+      if (wants('gamepad') && !navigator.getGamepads) why.gamepad = 'no Gamepad API';
+      if (wants('clipboard') && !navigator.clipboard) why.clipboard = 'no clipboard API (it needs https)';
+    }
+    if (wants('audio') && !globalThis.AudioContext) why.audio = 'no Web Audio';
+    return why;
+  }
+
   async finishLoad({ keepState, mergeInit = false }) {
+    await loadRules();
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
-    const need = cfg.error ? null : checkEngine(cfg.data?.engine);
     if (cfg.error) this.error = `config(): ${cfg.error}`;
-    else if (need?.error) this.error = `config(): ${need.error}`;
-    if (need?.warning) this.log(`warning: ${need.warning}`);
+    else {
+      try {
+        const warning = rules.checkEngine(JSON.stringify(cfg.data?.engine ?? null));
+        if (warning) this.log(`warning: ${warning}`);
+      } catch (e) {
+        this.error = `config(): ${e.message}`;
+      }
+    }
+    if (!this.error) {
+      const need = cfg.data?.requires ?? null;
+      const why = await this.missingCapabilities(need);
+      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why));
+      if (req) this.error = `config(): ${req}`;
+    }
     if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
@@ -941,7 +945,7 @@ export class Game {
   // What init(env) sees.
   initEnv(seed = this.seed ?? 1) {
     const env = {
-      seed: seed % 2147483648, engine: ENGINE_VERSION, width: this.config.width, height: this.config.height,
+      seed: seed % 2147483648, engine: rules.engineVersion(), width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
       scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
@@ -997,10 +1001,10 @@ export class Game {
   async step(fn, args, what) {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
-    // reads the bytes as they are. Canvas 2D and hosted games' viewports
-    // read the view in JS, where the browser's own JSON.parse is quicker
-    // than unpacking it (web/packed.js).
-    const packed = this.ys.callView && this.renderer && !this.hosts.used;
+    // and hosted games' viewports (web/host.js) read the bytes as they are.
+    // Canvas 2D reads the view in JS, where the browser's own JSON.parse is
+    // quicker than unpacking it (web/packed.js).
+    const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
@@ -1024,7 +1028,7 @@ export class Game {
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
-   *  (Canvas 2D, viewports, hosted games); the wgpu renderer reads the bytes. */
+   *  (Canvas 2D, hosted games); the wgpu renderer and viewports() read the bytes. */
   get view() {
     this._view ??= unpackView(this.packed);
     return this._view;
@@ -1045,7 +1049,7 @@ export class Game {
     if (r.error) {
       // ysc names the line of each function an error passed through, as a
       // line of the loaded source: name the game file and its own line.
-      this.error = `${what}(): ${fixSites(r.error, this.sourceMap)}`;
+      this.error = `${what}(): ${this.sourceMap ? this.sourceMap.fixSites(r.error) : r.error}`;
       return;
     }
     const d = r.data || {};
@@ -1070,12 +1074,12 @@ export class Game {
     }
   }
 
-  /** Send an http effect (http.js). Online games and hosted games drop
+  /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
    *  them, as on the desktop: every machine would get its own answer. */
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
+    this.http.request(fx, this.config.http, (m) => this.log(m));
   }
 
   effect(fx) {
@@ -1389,7 +1393,7 @@ export class Game {
     const through = picks.filter((e) => typeof e.viewport === 'string');
     input.picks = answerPicks(this.idShapes(), picks.filter((e) => typeof e.viewport !== 'string'));
     if (!through.length) return;
-    const places = viewports(this.view, this.hosts.shapes());
+    const places = this.viewports();
     for (const e of through) {
       const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
       const place = [...places].reverse().find((p) => p.id === e.viewport);
@@ -1400,6 +1404,13 @@ export class Game {
     }
   }
 
+  /** Where the view's viewport commands show its hosted games (web/host.js). */
+  viewports() {
+    if (!this.hosts.used) return [];   // no hosted game, nothing shown
+    const shapes = this.hosts.shapes();
+    return this.packed ? viewports(null, shapes, this.packed) : viewports(this.view, shapes);
+  }
+
   /** Where fs effects work: the folder given to the constructor or to
    *  useFolder, else the game's folder through serve.py, else the game's
    *  files in memory. */
@@ -1407,7 +1418,7 @@ export class Game {
     if (!this.folder) {
       this.folder = await ServerFolder.probe(this.gameUrl);
       if (!this.folder) {
-        this.folder = new MemoryFolder(this.memoryFiles());
+        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine()));
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
@@ -1446,8 +1457,12 @@ export class Game {
   /** fs effects work in this folder from now on (see fs.js). */
   useFolder(folder) { this.folder = folder; }  // getFolder gives it a user:// folder
 
-  /** The game's files as the page has them, for an in-memory folder. */
-  memoryFiles() {
+  /** The game's files as the page has them, for an in-memory folder; data
+   *  the page has no text of is written by the engine's writer
+   *  (src/yaml_out.rs, through `m`, the engine's module). */
+  memoryFiles(m) {
+    const toYaml = (v) => m.yamlDump(JSON.stringify(v));
+    const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
     for (const { name, text } of this.sources ?? []) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
@@ -1474,23 +1489,26 @@ export class Game {
     const reqs = this.fsRequests;
     this.fsRequests = [];
     this.fsEvents = {};
+    // The id each request is answered under (src/fs_check.rs request_id).
+    const m = await loadEngine();
+    const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
     try {
       input.fs = await (await this.getFolder()).answer(reqs, this.watches);
     } catch (e) {
-      input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
+      input.fs = Object.fromEntries(ids.map((id) => [id, { error: `fs: ${e.message ?? e}` }]));
     }
     // A change wins over the watch's own "ok" in the same input.
     Object.assign(input.fs, events);
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
-    const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
+      && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
     // An asset written (the editor sliced a sheet): sprites and atlases are
     // loaded again, as the desktop's renderer forgets them.
-    const assets = reqs.some((r) => ['write', 'rename', 'delete'].includes(r.fs)
+    const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+      && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }
 
@@ -1553,7 +1571,7 @@ export class Game {
     }
     if (!this.hosts.used) return [];
     input.games ??= this.hosts.status();
-    return viewports(this.view, this.hosts.shapes());
+    return this.viewports();
   }
 
   /** After it: its game effects, then the playing games advance by dt. */
@@ -1584,7 +1602,7 @@ export class Game {
    *  ({name, path}); answers {state, value}. Game::debug in src/game.rs. */
   async debugRequest({ step, value, ...cfg } = {}) {
     if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
-    const places = (this.sourceMap ?? []).map((m) => ['ys', m.name, m.start, m.len, m.header]);
+    const places = this.sourceMap ? JSON.parse(this.sourceMap.places()) : [];
     let st = await this.ys.debugState();
     if (Object.keys(cfg).length || !st.data?.on) st = await this.ys.debug({ ...cfg, places });
     if (step) st = await this.ys.debugStep(step);
@@ -1609,7 +1627,7 @@ export class Game {
   /** A profile row with its place in the game's files (src/profiler.rs). */
   profilePlace(r) {
     if (r.file === 'ys') {
-      const m = mapSourceLine(r.line, this.sourceMap);
+      const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
       return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
     }
     return r.file === 'prelude' ? r : { ...r, file: 'engine', line: 0 };
@@ -1620,7 +1638,7 @@ export class Game {
    *  (src/game.rs refresh_particles). */
   async refreshParticles() {
     const from = {};
-    for (const kind of ['particles', 'animations']) {
+    for (const kind of ['particles', 'animations', 'vfx']) {
       const files = { ...this.scenes[kind], ...this.sceneOverrides?.[kind] };
       for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
         if (v == null) delete files[k]; else files[k] = v;
@@ -1631,21 +1649,30 @@ export class Game {
     if (json === this.particlesFrom) return;
     this.particlesFrom = json;
     let systems = {};
-    if (Object.keys(from.particles).length) {
-      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: particle-registry(get(engine-particles-in "particles") get(engine-particles-in "animations"))\n`);
+    if (Object.keys(from.particles).length || Object.keys(from.vfx).length) {
+      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: engine-particle-files(engine-particles-in)\n`);
       if (r.error) {
         for (const k of Object.keys(from.particles)) systems[k] = { error: `particle-registry: ${r.error}` };
-      } else systems = r.data ?? {};
+      } else {
+        systems = r.data?.systems ?? {};
+        // Warnings (unknown keys, which the files ignore) go to the console, once per change.
+        const say = (dir, name, w) => console.warn(`warning: ${dir}/${name}.yaml: ${String(w).replace(/^warning: /, '')}`);
+        for (const [name, ws] of Object.entries(r.data?.['vfx-warnings'] ?? {})) for (const w of ws) say('vfx', name, w);
+        for (const [name, sys] of Object.entries(systems)) {
+          for (const w of sys?.warnings ?? []) say('particles', name, w);
+          if (sys) delete sys.warnings;
+        }
+      }
     }
     this.particles = systems;
     this.particlesVersion++;
   }
 
-  /** Note particles/ and animations/ files an input.scene-edit changes. */
+  /** Note particles/, animations/ and vfx/ files an input.scene-edit changes. */
   async noteParticleEdit(edit) {
     if (!edit) return;
     let changed = false;
-    for (const kind of ['particles', 'animations']) {
+    for (const kind of ['particles', 'animations', 'vfx']) {
       const m = edit[kind];
       if (m && Object.keys(m).length) {
         this.particleEdits[kind] = { ...this.particleEdits[kind], ...m };
@@ -2308,7 +2335,7 @@ export class Game {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const cmd of this.view) {
       if (cmd && typeof cmd === 'object' && ('mesh' in cmd || 'camera3d' in cmd || 'light3d' in cmd)) {
-        // 3D needs the wgpu renderer (web/render); Canvas 2D draws only the 2D layers.
+        // 3D needs the wgpu renderer (web/engine); Canvas 2D draws only the 2D layers.
         if (!this.warned3d) this.log('draw: 3D commands need the wgpu renderer (WebGPU or WebGL2); Canvas 2D skips them');
         this.warned3d = true;
         continue;
@@ -2317,6 +2344,13 @@ export class Game {
     }
     const problem = this.error ?? this.netProblem();
     if (problem) this.overlay(problem);
+  }
+
+  /** GPU ms per frame: a number, null when the renderer can't time frames
+   * (WebGL2, Canvas 2D), undefined before the first timed frame. */
+  gpuMs() {
+    if (!this.renderer?.gpuTiming) return null;
+    return this.stats.gpuMs;
   }
 
   renderGpu() {
@@ -2330,6 +2364,9 @@ export class Game {
       problems = this.packed
         ? renderer.renderPacked(this.packed, ...args)
         : renderer.render(JSON.stringify(this.view), ...args);
+      // GPU ms per frame (timestamp queries; WebGPU only), smoothed.
+      const gpu = renderer.gpuMs;
+      if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
     } catch (e) {
       problems = [String(e?.message ?? e)];
     }
@@ -3418,103 +3455,4 @@ function cmap(v, at) {
 export function pluginsLine(files) {
   const names = [...new Set(files.map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))].sort();
   return `engine-plugins =:: ${JSON.stringify(names)}\n`;
-}
-
-// The game's files joined without their `!ys` headers, the first body line
-// at joined line first + 1, and where each one landed (src/game.rs
-// join_sources).
-function joinSources(first, files) {
-  let body = '';
-  let line = first + 1;
-  const map = [];
-  for (const { name, text } of files) {
-    const t = text.replace(/^\uFEFF/, '');
-    const b = t.replace(/^\s*!ys[^\n]*\n/, '');
-    const count = (x) => (x === '' ? 0 : x.replace(/\n$/, '').split('\n').length);
-    const n = count(b);
-    map.push({ name, start: line, len: n, header: Math.max(0, count(t) - n) });
-    body += b.endsWith('\n') || b === '' ? b : `${b}\n`;
-    line += n;
-  }
-  return { body, map };
-}
-
-function mapSourceLine(n, map) {
-  const f = (map ?? []).find((m) => n >= m.start && n < m.start + m.len);
-  return f ? { name: f.name, line: n - f.start + 1 + f.header } : null;
-}
-
-function fixSpanned(msg, map) {
-  let hadYs = false;
-  let snippetWidth = null;
-  // A snippet belongs to the header line just before it: only one under a
-  // `ys:` header has a game line (under `prelude:87:3` it stays as it is).
-  let afterYsHeader = false;
-  const out = String(msg).split('\n').map((line) => {
-    const followsYs = afterYsHeader;
-    afterYsHeader = false;
-    if (line.startsWith('  ') && line.includes(' (ys:')) {
-      snippetWidth = null;
-      return line.replace(/ \(ys:(\d+)(?::(\d+))?\)/g, (_, d, c) => {
-        const m = mapSourceLine(Number(d), map);
-        if (!m) return '';
-        return c ? ` (${m.name}:${m.line}:${c})` : ` (${m.name}:${m.line})`;
-      });
-    }
-    const snip = followsYs ? line.match(/^  (\d+) \| (.*)$/) : null;
-    if (snip) {
-      const m = mapSourceLine(Number(snip[1]), map);
-      if (m) {
-        const mStr = String(m.line);
-        snippetWidth = [snip[1].length, mStr.length];
-        return `  ${mStr} | ${snip[2]}`;
-      }
-    } else if (snippetWidth) {
-      const [oldW, newW] = snippetWidth;
-      snippetWidth = null;
-      const prefix = `  ${' '.repeat(oldW)} | `;
-      if (line.startsWith(prefix)) {
-        return `  ${' '.repeat(newW)} | ${line.slice(prefix.length)}`;
-      }
-    } else {
-      snippetWidth = null;
-    }
-    const hdr = line.match(/^ys:(\d+)(.*)$/);
-    if (hdr) {
-      const m = mapSourceLine(Number(hdr[1]), map);
-      if (m) {
-        hadYs = true;
-        afterYsHeader = true;
-        return `${m.name}:${m.line}${hdr[2]}`;
-      }
-    }
-    return line;
-  });
-  return { text: out.join('\n'), hadYs };
-}
-
-// Turn each call site's "(L<n>)" or "(ys:<n>:<col>)" in a ysc error into
-// "(file L<m>)" or "(file:<m>:<col>)", and drop those outside the game's files
-// (prelude, driver): SourceMap::fix_sites.
-export function fixSites(msg, map) {
-  const { text } = fixSpanned(msg, map);
-  return text.replace(/ \(L(\d+)\)/g, (_, d) => {
-    const m = mapSourceLine(Number(d), map);
-    return m ? ` (${m.name} L${m.line})` : '';
-  });
-}
-
-// Turn "L<n>" or "ys:<n>:<col>" positions in errors into the line numbers of
-// the game file they fall in, named after the first one (SourceMap::fix in game.rs).
-function fixLines(msg, map) {
-  const { text, hadYs } = fixSpanned(msg, map);
-  if (hadYs) return text;
-  let file = null;
-  const out = text.replace(/L(\d+)/g, (_, d) => {
-    const m = mapSourceLine(Number(d), map);
-    if (!m) return `L${d}`;
-    file ??= m.name;
-    return `L${m.line}`;
-  });
-  return `${file ?? 'main.ys'}: ${out}`;
 }

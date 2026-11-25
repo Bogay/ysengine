@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
 # Bundle the browser REPL into out/artifact/ as one folder: the page, its
-# scripts, the wgpu renderer (web/render/pkg), the physics (web/physics/pkg), the
-# particle evaluator for Canvas 2D (web/particles/pkg), ysc (web/ysc/pkg, the
-# YS runtime), src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
+# scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
+# wgpu renderer; the particle evaluator), the physics (web/physics/pkg),
+# src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# ysc, the wgpu renderer and the physics; the REPL's games need all three.
+# The engine's module and the physics; the REPL's games need both.
 scripts/build-web.sh
 out=out/artifact
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,yaml-out.js,codecache.js,packed.js,gpu.js,ys.js,ysc.js,style.css} "$out/"
+cp web/{app.js,edit.js,audio.js,engine.js,host.js,net.js,fs.js,http.js,codecache.js,packed.js,gpu.js,wasm.js,ys.js,ysc.js,style.css} "$out/"
 mkdir -p "$out/vendor" && cp web/vendor/* "$out/vendor/"
-mkdir -p "$out/render/pkg" && cp web/render/pkg/* "$out/render/pkg/"
+mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
-mkdir -p "$out/particles/pkg" && cp web/particles/pkg/* "$out/particles/pkg/"
-# The engine's own YS runtime (web/ysc.js), which runs every page here.
-mkdir -p "$out/ysc/pkg" && cp web/ysc/pkg/* "$out/ysc/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp src/driver.ys "$out/src/"

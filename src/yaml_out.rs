@@ -2,9 +2,9 @@
 //!
 //! Scene and prefab files are written by the editor and read by people in
 //! diffs, so the output is fixed down to the byte, and the browser writes the
-//! same bytes: web/render compiles this file into its wasm (`yamlDump`), and
-//! web/yaml-out.js is a line-by-line copy for pages without that build. Both
-//! are checked against the same expected files in src/testdata/yaml/.
+//! same bytes: web/engine compiles this file into its wasm (src/fs_check.rs
+//! writes with it, and `yamlDump` gives it to the page). It is checked
+//! against the expected files in src/testdata/yaml/.
 //!
 //! - Block style, two-space indent; a sequence under a key is not indented
 //!   (`entities:` then `- id: crate1`).
@@ -17,7 +17,7 @@
 //!   fraction prints as an integer (2.0 is 2), because the browser can't tell
 //!   them apart. Comments are not kept (there are none in the data).
 //!
-//! Only serde_json is used, so web/render can include this file as it is.
+//! Only serde_json is used, so web/engine can include this file as it is.
 
 use serde_json::{Map, Value};
 
@@ -292,7 +292,7 @@ mod tests {
     use std::path::Path;
 
     /// Each src/testdata/yaml/<case>.json gives <case>.yaml (and, when there
-    /// is one, <case>.out.json). web/yaml-out.test.mjs checks the same files.
+    /// is one, <case>.out.json).
     #[test]
     fn writes_the_expected_files() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/yaml");

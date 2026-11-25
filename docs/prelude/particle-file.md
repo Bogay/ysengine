@@ -50,6 +50,13 @@ attribute) and `boom` (flat shorthand).
 - `gay-engine bundle` carries `particles/` (in `scenes.json`, as for scenes).
 - A file may say `format: 1`; a newer format stops the game with an error that
   names the file (docs/stability.md).
+- A key the engine doesn't know (at the top of the file, in a block's settings or
+  in a param) is a warning, not an error: the system plays without it. It may be
+  a typo or a key a newer engine added (docs/stability.md, rule 4). The engine
+  prints each warning when it loads or reloads the file
+  (`warning: particles/fire.yaml: unknown key "colour" ...`; the browser's console on the web), and
+  `particle-check` lists it. An unknown block name is still an error: a block
+  can't be skipped without changing what the system does.
 - An empty or missing `particles/` folder leaves recordings' scene hash as it
   was, so recordings made before particle files still replay.
 
@@ -234,7 +241,7 @@ no `angle` goes every way; with one, `spread` is 0. A `line` is drawn as a thin
 rect along the velocity, `width` the size and `stretch` 0.05 seconds when left out.
 
 Wrong names and broken files are reported once, like other draw errors, and
-draw nothing.
+draw nothing. Files with only warnings draw.
 
 ### Quality
 
@@ -267,11 +274,13 @@ another one.
 
 | Function | What it does |
 |---|---|
-| `particle-system(src name)` | The system `name` from `src` (env, or a map with `"particles"`), in the stage form; an error that names the file when it is missing or `particle-check` finds problems. |
+| `particle-system(src name)` | The system `name` from `src` (env, or a map with `"particles"`), in the stage form; an error that names the file when it is missing or `particle-check` finds errors (warnings don't stop it). |
 | `particle-stages(sys)` | `sys` in the stage form: flat shorthand turned into stages, or a staged system with every stage there. |
 | `particle-staged?(sys)` | True when `sys` has a stage key, false for flat shorthand. |
-| `particle-check(sys)` | What is wrong, as a list of messages (`[]` when nothing): unknown keys and blocks, a block in the wrong stage or not built yet, bad values and colours, undeclared params and attrs, `kill` without `rate-of`, nothing to draw, and the latch rule. |
+| `particle-check(sys)` | What is wrong, as a list of messages (`[]` when nothing): unknown blocks, a block in the wrong stage or not built yet, bad values and colours, undeclared params and attrs, `kill` without `rate-of`, nothing to draw, and the latch rule. Unknown keys are listed too, as warnings: messages that start with `warning: `, which the engine ignores. |
 | `particle-check-with(sys known)` | The same, also checking names against `known`: `"animations"` (clips, such as `env.animations`), `"images"` (image names) and `"live"` (more live params, such as an effect's). A key left out skips that check. |
 | `particle-params(sys)` | The declared params, `{name {"value" v "live" bool}}`. |
-| `particle-registry(particles animations)` | Every system in the stage form, ready to draw (the engine calls it): `anim` names resolved to their clips, or `{"error" why}` for a file `particle-check` finds wrong. |
+| `particle-registry(particles animations)` | Every system in the stage form, ready to draw (the engine calls it): `anim` names resolved to their clips, unknown top-level keys left out and `particle-check`'s warnings under `"warnings"` (the engine prints them), or `{"error" why}` for a file `particle-check` finds errors in. |
+| `check-warning?(msg)` | True when a message from `particle-check` or `vfx-check` is a warning (it starts with `warning: `). |
+| `check-errors(msgs)`, `check-warnings(msgs)` | The errors (what stops a system or effect) or the warnings among check messages. |
 | `particle-blocks` | The blocks each stage has in this version, `{stage [names]}`. |

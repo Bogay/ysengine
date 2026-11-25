@@ -86,6 +86,8 @@ crate_tests() {
   local rc=0
   for m in crates/*/Cargo.toml; do
     local name; name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)
+    # Its own workspace, built for wasm32 only (the core-wasm step below).
+    [ "$name" = gay-game-core ] && continue
     local feats=(); [ "$name" = ysc ] && feats=(--features cli)
     echo "== $name"
     cargo test "$@" -p "$name" "${feats[@]}" || rc=1
@@ -94,6 +96,14 @@ crate_tests() {
 }
 if ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
+fi
+
+# The game core (src/game.rs and the modules it needs) builds for the
+# browser: crates/game-core compiles them for wasm32 (web-unify G1).
+if rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown$'; then
+  step core-wasm cargo check --manifest-path crates/game-core/Cargo.toml --target wasm32-unknown-unknown
+else
+  skip core-wasm "no wasm32 target (rustup target add wasm32-unknown-unknown)"
 fi
 
 # The YS front end against libys on every .ys file in the repo: each stage,
@@ -262,14 +272,16 @@ fi
 # --- Browser e2e (only with --full) ----------------------------------------------
 has_playwright() { NODE_PATH="$(npm root -g 2>/dev/null)" node -e "require('playwright')" >/dev/null 2>&1; }
 if [ $full = 1 ]; then
-  if [ ! -f web/ysc/pkg/gay_ysc_web_bg.wasm ]; then
-    skip web-e2e "no web/ysc/pkg (scripts/build-web.sh)"
+  if [ ! -f web/engine/pkg/gay_engine_web_bg.wasm ]; then
+    skip web-e2e "no web/engine/pkg (scripts/build-web.sh)"
   elif ! has_playwright; then
     skip web-e2e "no Playwright"
   else
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
+    # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
+    step web-render env NODE_PATH="$(npm root -g)" node web/render.e2e.mjs
     # A short mixed desktop/browser physics match (scripts/net-physics.sh
     # runs the long ones, every combination).
     if [ ! -d web/physics/pkg ]; then

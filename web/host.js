@@ -7,189 +7,65 @@
 // hosting game's YS never sees their draw commands.
 
 import { openYs } from './ys.js';
+import { loadEngine } from './wasm.js';
 
 const MAX_STEPS = 5;
 // How long a hosted game may take to answer before its viewport says it is
 // not answering (src/host.rs SLOW and SLOW_OPEN).
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
-const IDENTITY = [1, 0, 0, 1, 0, 0];
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
-// --- the viewport's geometry: the same as src/draw.rs ---
+// --- viewports and input routing: src/draw.rs and src/host_input.rs, in
+// the engine's module (web/engine/src/host.rs) ---
 
-export const applyXf = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+let wasm = null;
 
-export const compose = (o, i) => [
-  o[0] * i[0] + o[2] * i[1], o[1] * i[0] + o[3] * i[1],
-  o[0] * i[2] + o[2] * i[3], o[1] * i[2] + o[3] * i[3],
-  o[0] * i[4] + o[2] * i[5] + o[4], o[1] * i[4] + o[3] * i[5] + o[5],
-];
-
-export function invert(m) {
-  const det = m[0] * m[3] - m[1] * m[2];
-  if (Math.abs(det) < 1e-12) return null;
-  const [a, b, c, d] = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
-  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+/** Load the engine's module, which the functions below need. Hosts.effect
+ *  waits for it before the first hosted game opens. */
+export async function loadRouting() {
+  wasm ??= await loadEngine();
+  return wasm;
 }
 
-export function groupTransform(cmd) {
-  const [ox, oy] = Array.isArray(cmd.origin) ? cmd.origin : [0, 0];
-  const [sx, sy] = Array.isArray(cmd.scale) ? cmd.scale : [cmd.scale ?? 1, cmd.scale ?? 1];
-  const rot = cmd.rot ?? 0;
-  const [s, c] = [Math.sin(rot), Math.cos(rot)];
-  const [a, b, cc, d] = [c * sx, s * sx, -s * sy, c * sy];
-  const [tx, ty] = [(cmd.x ?? 0) + ox, (cmd.y ?? 0) + oy];
-  return [a, b, cc, d, tx - (a * ox + cc * oy), ty - (b * ox + d * oy)];
-}
+const json = (v) => JSON.stringify(v ?? null);
 
 /** draw::viewport_transform: a hosted game's canvas (size [w h], config
  *  scale) fitted into rect, then the camera {x y zoom}. */
-export function viewportTransform([x, y, w, h], [gw0, gh0], scale, camera) {
-  const gw = Math.max(1, gw0), gh = Math.max(1, gh0);
-  const fit = Math.min(w / gw, h / gh);
-  let sx = fit, sy = fit;
-  if (scale === 'stretch') { sx = w / gw; sy = h / gh; }
-  else if (['integer', 'pixel', 'pixel-perfect'].includes(scale) && fit >= 1) sx = sy = Math.floor(fit);
-  const num = (k, d) => (typeof camera?.[k] === 'number' ? camera[k] : d);
-  const z = num('zoom', 1);
-  const zoom = z > 0 ? z : 1;
-  const [px, py] = [num('x', 0), num('y', 0)];
-  const [cx, cy] = [x + w / 2, y + h / 2];
-  const [a, d] = [zoom * sx, zoom * sy];
-  return [a, 0, 0, d, cx - a * (gw / 2 + px), cy - d * (gh / 2 + py)];
+export function viewportTransform(rect, [w, h], scale, camera) {
+  return Array.from(wasm.viewportTransform(Float32Array.from(rect), w, h, scale, json(camera)));
 }
 
-/** draw::viewports: where a view's viewport commands land. `hosted` maps
- *  an id to {size, scale}. */
-export function viewports(view, hosted) {
-  const out = [];
-  const walk = (cmds, xf) => {
-    for (const c of cmds) {
-      if (!c || typeof c !== 'object') continue;
-      if (Array.isArray(c.group)) walk(c.group, compose(xf, groupTransform(c)));
-      else if (typeof c.viewport === 'string') {
-        const g = hosted.get(c.viewport);
-        if (!g || !Array.isArray(c.rect) || c.rect.length !== 4) continue;
-        const m = viewportTransform(c.rect, g.size, g.scale, c.camera);
-        out.push({ id: c.viewport, rect: c.rect, outer: xf, game: compose(xf, m), input: c.input === true });
-      }
-    }
-  };
-  walk(view, IDENTITY);
-  return out;
+/** draw::viewports: where a view's viewport commands land, as
+ *  [{id, rect, outer, game, input, camera3d}]. `shapes` maps an id to
+ *  {size, scale} (Hosts.shapes); `packed` is the view's packed bytes when
+ *  there are some (src/packed.rs), read without unpacking. */
+export function viewports(view, shapes, packed) {
+  const s = JSON.stringify(shapes);
+  return JSON.parse(packed ? wasm.hostViewportsPacked(packed, s) : wasm.hostViewports(json(view), s));
 }
 
-export function placementContains(p, pt) {
-  const inv = invert(p.outer);
-  if (!inv) return false;
-  const [x, y] = applyXf(inv, pt);
-  const [rx, ry, rw, rh] = p.rect;
-  return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
-}
+/** Is canvas point pt inside a placement's rect? */
+export const placementContains = (p, [x, y]) => wasm.placementContains(json(p), x, y);
 
-export function toGame(p, pt) {
-  const inv = invert(p.game);
-  return inv ? applyXf(inv, pt) : pt;
-}
+/** Canvas point pt in the placed hosted game's canvas. */
+export const toGame = (p, [x, y]) => Array.from(wasm.placementToGame(json(p), x, y));
 
-// --- input routing: the same as src/host.rs ---
+/** What the game at a placement gets of its host's input (host_input::routed). */
+export const routed = (input, place) => JSON.parse(wasm.hostRouted(json(input), json(place)));
 
-export function routed(input, place) {
-  if (!place) return {};
-  const out = {};
-  for (const k of ['keys', 'pressed', 'released', 'repeated', 'text', 'paste', 'pads']) {
-    if (k in input) out[k] = structuredClone(input[k]);
-  }
-  const m = input.mouse ?? {};
-  const at = [m.x ?? 0, m.y ?? 0];
-  const [gx, gy] = toGame(place, at);
-  const mouse = { x: gx, y: gy };
-  if (placementContains(place, at)) {
-    for (const k of ['down', 'pressed', 'released', 'wheel', 'wheel-x', 'clicks']) if (k in m) mouse[k] = m[k];
-    // The motion in its own canvas pixels (a hosted game can't lock the pointer).
-    const [px, py] = toGame(place, [at[0] - (m.dx ?? 0), at[1] - (m.dy ?? 0)]);
-    if (m.dx || m.dy) { mouse.dx = gx - px; mouse.dy = gy - py; }
-  } else {
-    for (const k of ['keys', 'pressed', 'released', 'repeated']) {
-      const set = out[k];
-      if (set && typeof set === 'object') for (const name of Object.keys(set)) if (name.startsWith('mouse-')) delete set[name];
-    }
-  }
-  out.mouse = mouse;
-  // Fingers on its canvas, in its coordinates (one that slides off is gone).
-  out.touches = (input.touches ?? []).filter((t) => placementContains(place, [t.x, t.y])).map((t) => {
-    const [x, y] = toGame(place, [t.x, t.y]);
-    return { ...t, x, y };
-  });
-  return out;
-}
-
-export function withoutEdges(input) {
-  const i = structuredClone(input);
-  for (const k of ['pressed', 'released', 'repeated']) i[k] = {};
-  i.text = '';
-  delete i.paste;
-  if (i.mouse) {
-    for (const k of ['pressed', 'released']) if (k in i.mouse) i.mouse[k] = false;
-    for (const k of ['wheel', 'wheel-x', 'clicks', 'dx', 'dy']) if (k in i.mouse) i.mouse[k] = 0;
-  }
-  if (Array.isArray(i.touches)) i.touches = i.touches.filter((t) => t.released !== true).map((t) => ({ ...t, pressed: false }));
-  return i;
-}
+/** The same input with nothing just pressed, released or typed. */
+export const withoutEdges = (input) => JSON.parse(wasm.hostWithoutEdges(json(input)));
 
 /** Input that came while a hosted game was busy, and the input after it,
- *  as one (src/host.rs gather). */
-export function gather(old, input) {
-  const out = structuredClone(input);
-  for (const k of ['pressed', 'released', 'repeated']) {
-    if (old[k] && typeof old[k] === 'object') out[k] = { ...old[k], ...(out[k] ?? {}) };
-  }
-  for (const k of ['text', 'paste']) {
-    if (typeof old[k] === 'string' && old[k]) out[k] = old[k] + (out[k] ?? '');
-  }
-  const om = old.mouse, m = out.mouse;
-  if (om && m) {
-    for (const k of ['pressed', 'released']) if (om[k] === true) m[k] = true;
-    for (const k of ['wheel', 'wheel-x', 'dx', 'dy']) if (om[k]) m[k] = om[k] + (m[k] ?? 0);
-    if ((om.clicks ?? 0) > (m.clicks ?? 0)) m.clicks = om.clicks;
-  }
-  // Touches keep their presses and releases; one that ended in between
-  // shows once, released.
-  if (Array.isArray(old.touches)) {
-    const now = [...(out.touches ?? [])];
-    for (const t of old.touches) {
-      const n = now.find((n) => n.id === t.id);
-      if (n) {
-        for (const k of ['pressed', 'released']) if (t[k] === true) n[k] = true;
-      } else now.push({ ...t, released: true });
-    }
-    out.touches = now.sort((a, b) => a.id - b.id);
-  }
-  return out;
-}
+ *  as one (host_input::gather). */
+export const gather = (old, input) => JSON.parse(wasm.hostGather(json(old), json(input)));
 
-export function hasEdge(input) {
-  const nonempty = (k) => input[k] && typeof input[k] === 'object' && Object.keys(input[k]).length > 0;
-  return nonempty('pressed') || nonempty('repeated') || (typeof input.text === 'string' && input.text !== '') ||
-    (input.touches ?? []).some((t) => t.pressed === true || t.released === true);
-}
+/** Something a turn-based game updates on. */
+export const hasEdge = (input) => wasm.hostHasEdge(json(input));
 
-/** main.rs fill_input: give a partial input the shape of a live one. */
-export function fillInput(input, dt, tick) {
-  input.dt ??= dt;
-  input.tick = tick;
-  for (const k of ['keys', 'pressed', 'released', 'repeated']) input[k] ??= {};
-  input.mouse ??= {};
-  for (const [k, v] of [['x', 0], ['y', 0], ['down', false], ['pressed', false], ['released', false], ['wheel', 0], ['wheel-x', 0], ['clicks', 0],
-    ['dx', 0], ['dy', 0], ['locked', false]]) {
-    input.mouse[k] ??= v;
-  }
-  input.text ??= '';
-  input.pads ??= [];
-  input.touches ??= [];
-  return input;
-}
+/** host_input::fill_input: give a partial input the shape of a live one. */
+export const fillInput = (input, dt, tick) => JSON.parse(wasm.hostFillInput(json(input), dt, tick));
 
 /** scenes::merge_edits: a newer scene edit over an older one. */
 function mergeEdits(older, newer) {
@@ -283,6 +159,9 @@ class HostedGame {
       ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
       name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
     });
+    // `requires:` checks the renderer that draws it: the page's, through any
+    // hosts in between (null is Canvas 2D).
+    this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.onAsset = () => parent.render();
@@ -347,6 +226,10 @@ class HostedGame {
     if (this.debug) s.debug = this.debug;
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
+    if (this.profiling) {
+      const gpu = this.hosts.parent.gpuMs?.();
+      if (gpu !== undefined) s['gpu-ms'] = gpu;
+    }
     return s;
   }
 
@@ -421,13 +304,21 @@ export class Hosts {
 
   /** {id: {size, scale}} for viewports(). */
   shapes() {
-    return new Map([...this.games].map(([id, h]) => {
+    return Object.fromEntries([...this.games].map(([id, h]) => {
       const v = h.hostedView();
       return [id, { size: v.size, scale: v.scale }];
     }));
   }
 
   async effect(e) {
+    if (!wasm) {
+      try {
+        await loadRouting();
+      } catch (err) {
+        this.parent.log(`[host] hosted games need the engine's module: ${err.message ?? err}`);
+        return;
+      }
+    }
     this.used = true;
     const id = e.id;
     if (typeof id !== 'string') { this.parent.log(`[host] a game effect needs an id: ${JSON.stringify(e)}`); return; }
@@ -545,6 +436,7 @@ export class Hosts {
       }
       case 'profile': {
         if (!g) break;
+        if (typeof e.on === 'boolean') h.profiling = e.on;
         const r = await g.profileRequest(e);
         if (r.problem) this.parent.log(`[host] ${r.problem}`);
         if (r.rows) h.profile = r.rows;

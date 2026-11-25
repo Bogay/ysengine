@@ -105,7 +105,8 @@
 //! forwarded) are in src/relay.rs, which the Cloudflare Worker relay
 //! (relay/cloudflare) shares. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
-//! here, and which tick may run next).
+//! here, and which tick may run next). `Rollback` is the bookkeeping for
+//! games that run ahead on predicted inputs instead of waiting.
 //!
 //! A relay may also offer WebTransport in `welcome`; the client then sends
 //! inputs as datagrams too, so a lost packet does not stall the game. That
@@ -206,11 +207,8 @@ pub fn has_edge(p: &Value) -> bool {
         || touch_edge(p)
 }
 
-/// A touch went down or came up, in an input map's `touches`.
-pub fn touch_edge(p: &Value) -> bool {
-    let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
-    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
-}
+// A touch went down or came up (src/host_input.rs, which the browser shares).
+pub use crate::host_input::touch_edge;
 
 //------------------------------------------------------------------- desync
 
@@ -489,12 +487,320 @@ impl Lockstep {
     }
 }
 
+//------------------------------------------------------------------ rollback
+
+/// The input delay of a rollback game (plan D3): 2 ticks, 33 ms at 60/s.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const ROLLBACK_DELAY: u64 = 2;
+/// How many ticks a rollback game may run on predicted inputs before it
+/// stalls as lockstep does (plan D3): 8, 133 ms at 60/s.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const ROLLBACK_WINDOW: u64 = 8;
+/// How many frame-advantage samples `Rollback::should_skip` averages.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub const SKIP_SAMPLES: usize = 16;
+
+/// What a player probably does next: their last input with every edge
+/// cleared (plan D6). Held keys, buttons, sticks, the pointer and touches
+/// that stay down are kept; `pressed`, `released`, `repeated`, typed and
+/// pasted text, clicks, the wheel, mouse motion, and touches that begin or
+/// end are not, because an edge is exactly what can't be guessed. The
+/// result is canonical, like every input on the wire. web/net.js
+/// `withoutEdges` is the same.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub fn without_edges(input: &Value) -> Value {
+    fn set(m: &mut serde_json::Map<String, Value>, keys: &[&str], to: Value) {
+        for k in keys {
+            if let Some(v) = m.get_mut(*k) {
+                *v = to.clone();
+            }
+        }
+    }
+    let mut v = input.clone();
+    let Value::Object(m) = &mut v else { return canon(v) };
+    set(m, &["pressed", "released", "repeated"], json!({}));
+    set(m, &["text"], json!(""));
+    m.remove("paste");
+    if let Some(Value::Object(mouse)) = m.get_mut("mouse") {
+        set(mouse, &["pressed", "released"], json!(false));
+        set(mouse, &["wheel", "wheel-x", "clicks", "dx", "dy"], json!(0));
+    }
+    if let Some(Value::Array(pads)) = m.get_mut("pads") {
+        for pad in pads.iter_mut().filter_map(Value::as_object_mut) {
+            set(pad, &["pressed", "released"], json!({}));
+        }
+    }
+    if let Some(Value::Array(touches)) = m.get_mut("touches") {
+        touches.retain(|t| t.get("released") != Some(&Value::Bool(true)));
+        for t in touches.iter_mut().filter_map(Value::as_object_mut) {
+            set(t, &["pressed"], json!(false));
+        }
+    }
+    canon(v)
+}
+
+/// The inputs one tick runs on, by player, and which of them are guesses.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub tick: u64,
+    pub inputs: Vec<Value>,
+    pub predicted: Vec<bool>,
+}
+
+/// Rollback bookkeeping (GGRS-style): which
+/// inputs are real, what each tick ran on, the earliest tick that ran on a
+/// wrong guess, and how far ahead of the others we may run. Pure, like
+/// `Lockstep`: the caller keeps the snapshots and runs the ticks.
+///
+/// A frame goes: `receive` what arrived; if `rollback_to()` is `Some(t)`,
+/// load the snapshot taken before `t` and `run(u)` every `u` in
+/// `t..next` again (quietly); then, unless `should_skip`, when
+/// `can_advance()` snapshot, `run(next)`, and send `local`'s tick.
+/// Ticks below `settled()` ran on real inputs only and never run again:
+/// they are the ones to hash and record. web/net.js `Rollback` is the
+/// same, and tests/net/rollback-vectors.yaml holds both to it.
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+pub struct Rollback {
+    pub me: usize,
+    pub players: usize,
+    pub delay: u64,
+    /// At most this many ticks run ahead of the confirmed frontier.
+    pub window: u64,
+    /// The next tick to run for the first time.
+    pub next: u64,
+    /// Ticks below this are settled and forgotten.
+    base: u64,
+    /// Each player's last real input below `base`: where predictions start.
+    last: Vec<Value>,
+    /// Real inputs by tick, from `base` on.
+    inputs: BTreeMap<u64, Vec<Option<Value>>>,
+    /// What each tick in `base..next` last ran on.
+    ran: BTreeMap<u64, Vec<Value>>,
+    /// The latest tick each player's input was for.
+    heard: Vec<Option<u64>>,
+    /// Recent frame advantages, for `should_skip`.
+    samples: std::collections::VecDeque<f64>,
+}
+
+#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
+impl Rollback {
+    /// As `Lockstep::new`, the first `delay` ticks run on `neutral` for
+    /// everybody. `window` 0 never guesses, so it plays lockstep.
+    pub fn new(me: usize, players: usize, delay: u64, window: u64, neutral: &Value) -> Rollback {
+        let mut r = Rollback {
+            me,
+            players,
+            delay,
+            window,
+            next: 0,
+            base: 0,
+            last: vec![neutral.clone(); players],
+            inputs: BTreeMap::new(),
+            ran: BTreeMap::new(),
+            heard: vec![None; players],
+            samples: Default::default(),
+        };
+        for t in 0..delay {
+            r.inputs.insert(t, vec![Some(neutral.clone()); players]);
+        }
+        r
+    }
+
+    /// Store a player's real input for a tick. The first copy wins (an
+    /// input may come both as a datagram and on the WebSocket); inputs for
+    /// settled ticks are dropped.
+    pub fn receive(&mut self, player: usize, tick: u64, input: Value) {
+        if player >= self.players || tick < self.base {
+            return;
+        }
+        self.heard[player] = Some(self.heard[player].map_or(tick, |h| h.max(tick)));
+        let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
+        if slot[player].is_none() {
+            slot[player] = Some(input);
+        }
+        self.forget();
+    }
+
+    /// Whether `player`'s real input for `tick` is here.
+    pub fn has(&self, player: usize, tick: u64) -> bool {
+        self.real(player, tick).is_some()
+    }
+
+    fn real(&self, player: usize, tick: u64) -> Option<&Value> {
+        self.inputs.get(&tick)?.get(player)?.as_ref()
+    }
+
+    /// Our own input, sampled now, for the tick `delay` after the next one.
+    /// Returns that tick, or None when our input for it is already here
+    /// (replayed from the relay's log after a rejoin), as `Lockstep::local`.
+    pub fn local(&mut self, input: Value) -> Option<u64> {
+        let tick = self.next + self.delay;
+        if self.has(self.me, tick) {
+            return None;
+        }
+        self.receive(self.me, tick, input);
+        Some(tick)
+    }
+
+    /// The guess for `player`'s input at `tick`: their latest real input
+    /// before it, without edges.
+    pub fn predicted(&self, player: usize, tick: u64) -> Value {
+        let latest = self.inputs.range(..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
+        without_edges(latest.unwrap_or(&self.last[player]))
+    }
+
+    fn inputs_for(&self, tick: u64) -> (Vec<Value>, Vec<bool>) {
+        (0..self.players)
+            .map(|p| match self.real(p, tick) {
+                Some(i) => (i.clone(), false),
+                None => (self.predicted(p, tick), true),
+            })
+            .unzip()
+    }
+
+    /// The inputs to run `tick` on (`tick <= next`, and not settled), real
+    /// or predicted, noted as what that tick ran on. Running `next` moves
+    /// `next` on; running an earlier tick is a re-run after `rollback_to`.
+    pub fn run(&mut self, tick: u64) -> Step {
+        assert!(tick >= self.base && tick <= self.next, "run({tick}) outside {}..={}", self.base, self.next);
+        let (inputs, predicted) = self.inputs_for(tick);
+        self.ran.insert(tick, inputs.clone());
+        if tick == self.next {
+            self.next += 1;
+        }
+        self.forget();
+        Step { tick, inputs, predicted }
+    }
+
+    /// The earliest tick that ran on inputs other than the ones it would
+    /// run on now (a guess that turned out wrong, or a guess built from an
+    /// input that has since changed): reload the state from before it and
+    /// run it and every later tick again.
+    pub fn rollback_to(&self) -> Option<u64> {
+        self.ran.iter().find(|(t, ran)| self.inputs_for(**t).0 != **ran).map(|(t, _)| *t)
+    }
+
+    /// The confirmed frontier: the first tick some player's real input for
+    /// is still missing. Every tick below it has every real input.
+    pub fn confirmed(&self) -> u64 {
+        let mut t = self.base;
+        while self.inputs.get(&t).is_some_and(|s| s.iter().all(Option::is_some)) {
+            t += 1;
+        }
+        t
+    }
+
+    /// Ticks below this ran on real inputs only and are done with: hash
+    /// them, record them, apply their deferred effects, drop their snapshots.
+    pub fn settled(&self) -> u64 {
+        self.base
+    }
+
+    /// The players whose real input for the confirmed frontier is missing
+    /// (whom a stalled game waits for).
+    pub fn waiting_for(&self) -> Vec<usize> {
+        let t = self.confirmed();
+        (0..self.players).filter(|&p| !self.has(p, t)).collect()
+    }
+
+    /// Whether `next` may run: it is fewer than `window` ticks past the
+    /// confirmed frontier. Otherwise the game stalls, as lockstep does.
+    pub fn can_advance(&self) -> bool {
+        self.next < self.confirmed() + self.window
+    }
+
+    /// Frame advantage (GGRS's time sync): call once a frame, with the
+    /// round trip in ticks. Each input says its tick, which was the
+    /// sender's `next + delay`, half a round trip ago; so the furthest
+    /// behind of the others is at about `heard - delay + rtt / 2` now.
+    /// When we run more than a tick ahead of that on average over the last
+    /// `SKIP_SAMPLES` frames, this says to skip one tick (run nothing this
+    /// frame), and starts averaging afresh.
+    pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
+        let others: Option<Vec<u64>> = (0..self.players).filter(|&p| p != self.me).map(|p| self.heard[p]).collect();
+        let Some(theirs) = others.and_then(|h| h.into_iter().min()) else { return false };
+        let theirs = theirs as f64 - self.delay as f64 + rtt_ticks / 2.0;
+        self.samples.push_back(self.next as f64 - theirs);
+        if self.samples.len() > SKIP_SAMPLES {
+            self.samples.pop_front();
+        }
+        let ahead = self.samples.len() == SKIP_SAMPLES && self.samples.iter().sum::<f64>() / SKIP_SAMPLES as f64 > 1.0;
+        if ahead {
+            self.samples.clear();
+        }
+        ahead
+    }
+
+    /// Move `base` up to the first tick that may still change, forgetting
+    /// the inputs below it (keeping each player's latest for predictions).
+    fn forget(&mut self) {
+        let settle = self.confirmed().min(self.next).min(self.rollback_to().unwrap_or(u64::MAX));
+        while self.base < settle {
+            // A confirmed tick has every input.
+            for (last, i) in self.last.iter_mut().zip(self.inputs.remove(&self.base).unwrap_or_default()) {
+                if let Some(i) = i {
+                    *last = i;
+                }
+            }
+            self.ran.remove(&self.base);
+            self.base += 1;
+        }
+    }
+}
+
 /// The input `update` gets in an online game: one input per player, in
 /// player order, the same on every machine.
 /// `dt` goes through `canon` like everything else (a whole dt, such as the
 /// 0 of a turn-based game, is an integer in the browser too).
 pub fn merged_input(dt: f64, tick: u64, players: Vec<Value>) -> Value {
     canon(json!({"dt": dt, "tick": tick, "players": players}))
+}
+
+//------------------------------------------------------------------ rollback
+
+/// What rollback does with an effect from a tick it may run more than once
+/// (a predicted tick, then again with the real inputs): see
+/// /mnt/project-files/rollback/plan.md, decisions D4 and D5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // the rollback wiring (plan R3) uses it
+pub enum FxClass {
+    /// Part of the simulation (`physics`, `tick-rate`, `locale`): applied on
+    /// every run and rolled back with the frame (`Game::advance` does it).
+    State,
+    /// A one-shot sound, a rumble, a log line: carried out the first time
+    /// the tick runs, never again when it is re-simulated, never taken back.
+    OneShot,
+    /// A voice (a sound with an id or a loop, `sound-stop`), music, volume:
+    /// carried out on every run, so the last run of the tick wins, as when
+    /// a rejoining player catches up.
+    Voice,
+    /// Anything that must not happen on a guess (`save`, `lobby`, `copy`,
+    /// the window and cursor, `quit`, and effects rollback doesn't know):
+    /// carried out once every machine has confirmed the tick, from its last run.
+    Commit,
+    /// Off in online games anyway (`fs`, `http`, hosted `game`s, picks).
+    Offline,
+}
+
+/// Sort an effect for rollback.
+#[allow(dead_code)] // the rollback wiring (plan R3) uses it
+pub fn fx_class(e: &Value) -> FxClass {
+    if crate::physics::Physics::is_effect(e) || crate::game::tick_rate_effect(e).is_some() || crate::game::is_locale_effect(e) {
+        FxClass::State
+    } else if crate::files::is_effect(e) || crate::http::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) {
+        FxClass::Offline
+    } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
+        FxClass::OneShot
+    } else if e.get("sound").is_some_and(Value::is_string)
+        || e.get("sound-stop").is_some()
+        || e.get("music").is_some()
+        || crate::audio::is_volume_effect(e)
+    {
+        FxClass::Voice
+    } else {
+        FxClass::Commit
+    }
 }
 
 //-------------------------------------------------------------------- client
@@ -1241,12 +1547,14 @@ struct Relay {
     wt: Option<WtRelay>,
     limits: Limits,
     open: Arc<Mutex<Open>>,
+    /// Test lag on what each player is sent (`serve --lag`; off by default).
+    lag: relay::Lag,
 }
 
 const SERVE_USAGE: &str = "usage: gay-engine serve [--port N] [--host ADDR] [--token T] \
     [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
     [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS] \
-    [--max-rooms N] [--max-connections N] [--max-per-ip N]";
+    [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]";
 
 /// A key list given on the command line: the text itself, or a file that
 /// holds it.
@@ -1270,7 +1578,9 @@ pub fn read_keys(arg: &str) -> Result<String> {
 /// with a self-signed certificate unless `--cert` and `--key` give one;
 /// see src/wt.rs. `--stats S` prints what it holds every S seconds.
 /// `--max-rooms`, `--max-connections` and `--max-per-ip` cap what it takes
-/// on at once (see `Limits`; 0 for no limit).
+/// on at once (see `Limits`; 0 for no limit). `--lag MS --jitter MS` holds
+/// what each player is sent for MS give or take the jitter, to test netcode
+/// on a slow network (see `relay::Lag`; `--lag-seed N` repeats the jitter).
 pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut port = DEFAULT_PORT;
     let mut host = "0.0.0.0".to_string();
@@ -1281,6 +1591,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
     let mut stats = None;
     let mut limits = Limits::default();
+    let mut lag = relay::Lag { seed: seed(), ..Default::default() };
     let mut it = args;
     while let Some(a) = it.next() {
         let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
@@ -1300,8 +1611,14 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             "--max-rooms" => limits.rooms = val()?.parse()?,
             "--max-connections" => limits.connections = val()?.parse()?,
             "--max-per-ip" => limits.per_ip = val()?.parse()?,
+            "--lag" => lag.ms = val()?.parse()?,
+            "--jitter" => lag.jitter = val()?.parse()?,
+            "--lag-seed" => lag.seed = val()?.parse()?,
             other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
         }
+    }
+    if lag.ms > relay::MAX_LAG_MS || lag.jitter > relay::MAX_LAG_MS {
+        bail!("--lag and --jitter are each at most {} ms (a test option)\n{SERVE_USAGE}", relay::MAX_LAG_MS);
     }
     let accounts = match keys {
         Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience)?),
@@ -1347,7 +1664,10 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
             }
         }
     };
-    serve_limited(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits)
+    if !lag.is_off() {
+        println!("[relay] test lag: {} ms ± {} ms on everything sent to players (--lag-seed {})", lag.ms, lag.jitter, lag.seed);
+    }
+    serve_lagged(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits, lag)
 }
 
 /// The warning `serve` prints when it listens beyond this machine and
@@ -1462,7 +1782,24 @@ pub fn serve_limited(
     stats: Option<Duration>,
     limits: Limits,
 ) -> Result<()> {
-    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default() };
+    serve_lagged(listener, gate, grace, wt, stats, limits, relay::Lag::default())
+}
+
+/// `serve_limited` with test `lag` on what each player is sent: WebSocket
+/// messages in order (see `relay::Delayed`), datagrams each on its own.
+pub fn serve_lagged(
+    listener: TcpListener,
+    gate: Gate,
+    grace: Duration,
+    wt: Option<WtRelay>,
+    stats: Option<Duration>,
+    limits: Limits,
+    lag: relay::Lag,
+) -> Result<()> {
+    if let Some(wt) = &wt {
+        wt.set_lag(lag);
+    }
+    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default(), lag };
     if let Some(every) = stats {
         let relay = relay.clone();
         std::thread::spawn(move || loop {
@@ -1664,7 +2001,8 @@ fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
     println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
-    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate);
+    let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
+    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, me, conn, &mut rate, lag);
 
     // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
     // and drop the room once nobody is left or coming back. A connection
@@ -1709,6 +2047,7 @@ fn expire(rooms: &Rooms, name: &str) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn relay_loop(
     ws: &mut WebSocket<TcpStream>,
     outbox: &Receiver<String>,
@@ -1717,6 +2056,7 @@ fn relay_loop(
     me: usize,
     conn: u64,
     rate: &mut relay::Rate,
+    mut lag: Option<(relay::LagRng, relay::Delayed<String>)>,
 ) -> Result<()> {
     let mut last_heard = Instant::now();
     let mut last_ping = Instant::now();
@@ -1729,8 +2069,19 @@ fn relay_loop(
         }
         loop {
             match outbox.try_recv() {
-                Ok(text) => ws.send(Message::text(text))?,
-                Err(TryRecvError::Empty) => break,
+                Ok(text) => match &mut lag {
+                    Some((rng, held)) => held.push(now_ms(), rng.delay(), text),
+                    None => ws.send(Message::text(text))?,
+                },
+                Err(TryRecvError::Empty) => {
+                    if let Some((_, held)) = &mut lag {
+                        let now = now_ms();
+                        while let Some(text) = held.pop_due(now) {
+                            ws.send(Message::text(text))?;
+                        }
+                    }
+                    break;
+                }
                 // The player came back over another connection.
                 Err(TryRecvError::Disconnected) => {
                     let _ = ws.close(None);
@@ -1808,6 +2159,46 @@ fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every effect the engine knows has a place in rollback (plan D4/D5).
+    /// A new effect lands in Commit until it is put somewhere else here.
+    #[test]
+    fn every_effect_has_a_rollback_class() {
+        use FxClass::*;
+        let cases = [
+            (json!({"physics": "add", "id": 1}), State),
+            (json!({"tick-rate": 30}), State),
+            (json!({"locale": "fr"}), State),
+            (json!({"locale": null}), State),
+            (json!({"sound": "hit"}), OneShot),
+            (json!({"sound": "hit", "volume": 0.5}), OneShot),
+            (json!({"rumble": 0, "strong": 1, "ms": 100}), OneShot),
+            (json!({"log": "hi"}), OneShot),
+            (json!({"sound": "engine", "id": "car"}), Voice),
+            (json!({"sound": "wind", "loop": true}), Voice),
+            (json!({"sound-stop": "car"}), Voice),
+            (json!({"music": "theme"}), Voice),
+            (json!({"volume": {"music": 0.5}}), Voice),
+            (json!({"save": "slot1", "data": {}}), Commit),
+            (json!({"_save": "_x", "data": {}}), Commit),
+            (json!({"lobby": "leave"}), Commit),
+            (json!({"copy": "text"}), Commit),
+            (json!({"ask-close": true}), Commit),
+            (json!({"content-scale": 2}), Commit),
+            (json!({"title": "t"}), Commit),
+            (json!({"fullscreen": true}), Commit),
+            (json!({"cursor": "none"}), Commit),
+            (json!({"quit": true}), Commit),
+            (json!({"something-new": 1}), Commit),
+            (json!({"fs": "read", "path": "a"}), Offline),
+            (json!({"http": "get", "url": "https://x"}), Offline),
+            (json!({"game": "start", "id": "g"}), Offline),
+            (json!({"pick": [1, 2], "id": "p"}), Offline),
+        ];
+        for (e, want) in cases {
+            assert_eq!(fx_class(&e), want, "{e}");
+        }
+    }
 
     #[test]
     fn open_relay_warns_only_when_reachable_and_ungated() {
@@ -1976,6 +2367,81 @@ mod tests {
         l.receive(0, 6, json!({"me": "logged"}));
         assert_eq!(l.local(json!({"me": "now"})), None);
         assert!(l.has(0, 6) && !l.has(1, 6));
+    }
+
+    /// tests/net/rollback-vectors.yaml, which web/net.test.mjs runs too.
+    #[test]
+    fn rollback_vectors() {
+        let v = decode(include_str!("../tests/net/rollback-vectors.yaml")).unwrap();
+        let cases = v["without-edges"].as_array().unwrap();
+        for c in cases {
+            assert_eq!(without_edges(&c["in"]), c["out"], "without_edges({})", c["in"]);
+        }
+        let mut checked = cases.len();
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let n = |k: &str| case[k].as_u64().unwrap();
+            let mut r = Rollback::new(n("me") as usize, n("players") as usize, n("delay"), n("window"), &case["neutral"]);
+            for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+                let at = format!("{name}, step {i}: {step}");
+                let tick = |v: &Value| v.as_u64().unwrap();
+                if let Some(input) = step.get("local") {
+                    assert_eq!(json!(r.local(input.clone())), step["tick"], "{at}");
+                } else if let Some(m) = step.get("receive") {
+                    r.receive(m["player"].as_u64().unwrap() as usize, tick(&m["tick"]), m["input"].clone());
+                } else if let Some(t) = step.get("run") {
+                    let s = r.run(tick(t));
+                    assert_eq!(s.tick, tick(t), "{at}");
+                    if let Some(want) = step.get("inputs") {
+                        assert_eq!(&json!(s.inputs), want, "{at}");
+                    }
+                    if let Some(want) = step.get("predicted") {
+                        assert_eq!(&json!(s.predicted), want, "{at}");
+                    }
+                } else if let Some(times) = step.get("advance") {
+                    for _ in 0..tick(times) {
+                        r.run(r.next);
+                    }
+                } else if let Some(m) = step.get("predicted") {
+                    assert_eq!(r.predicted(m["player"].as_u64().unwrap() as usize, tick(&m["tick"])), step["input"], "{at}");
+                } else if let Some(m) = step.get("skip") {
+                    let rtt = m["rtt"].as_f64().unwrap();
+                    let said: Vec<u64> = (0..tick(&m["times"])).filter(|_| r.should_skip(rtt)).collect();
+                    assert_eq!(json!(said), step["skipped"], "{at}");
+                } else if let Some(want) = step.get("expect").and_then(Value::as_object) {
+                    let got = json!({
+                        "next": r.next,
+                        "confirmed": r.confirmed(),
+                        "settled": r.settled(),
+                        "rollback_to": r.rollback_to(),
+                        "can_advance": r.can_advance(),
+                        "waiting_for": r.waiting_for(),
+                    });
+                    for (k, w) in want {
+                        assert_eq!(&got[k], w, "{at}: {k}");
+                    }
+                } else {
+                    panic!("{at}: unknown step");
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 50, "only {checked} checks ran");
+    }
+
+    #[test]
+    fn rollback_forgets_settled_inputs() {
+        let n = json!({"keys": {}});
+        let mut r = Rollback::new(0, 2, 2, ROLLBACK_WINDOW, &n);
+        for t in 0..1000u64 {
+            r.local(n.clone());
+            if t >= 2 {
+                r.receive(1, t, n.clone());
+            }
+            r.run(r.next);
+            assert!(r.inputs.len() <= 4 && r.ran.len() <= 1, "tick {t}: {} inputs, {} ran", r.inputs.len(), r.ran.len());
+        }
+        assert_eq!(r.settled(), 1000);
     }
 
     #[test]
@@ -2502,6 +2968,52 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(inputs_from(&pair[1].0, 0, 2..30), 28, "each input over the WebSocket exactly once");
+    }
+
+    #[test]
+    fn test_lag_holds_what_players_are_sent_and_keeps_it_in_order() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("ws://127.0.0.1:{port}");
+        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
+        let w = wt.clone();
+        let lag = relay::Lag { ms: 80, jitter: 40, seed: 3 };
+        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
+        // Everything else works as before, only later.
+        relay_conformance(&base, None, "lagged");
+
+        // Over the WebSocket: no input before the lag's least, all in order.
+        let ws = Transports { webtransport: false, ws_inputs: true };
+        let pair = seat_all(&format!("{base}/lagged-ws"), &[ws, ws]);
+        let sent = Instant::now();
+        for t in 2..30 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            pair[0].0.send(json!({"type": "hash", "tick": t, "hash": "h"}));
+        }
+        let (mut ticks, mut first) = (vec![], None);
+        while ticks.len() < 28 {
+            assert!(sent.elapsed() < Duration::from_secs(5), "inputs never came: {ticks:?}");
+            match pair[1].0.poll() {
+                Some(Event::Message(m)) if m["type"] == "input" => {
+                    first.get_or_insert(sent.elapsed());
+                    ticks.push(m["tick"].as_u64().unwrap());
+                }
+                Some(Event::Closed(why)) => panic!("closed: {why}"),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        assert!(first.unwrap() >= Duration::from_millis(40), "came after {:?}", first.unwrap());
+        assert_eq!(ticks, (2..30).collect::<Vec<_>>(), "in the order sent");
+
+        // As datagrams (which may come in any order): all of them get there.
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let pair = seat_all(&format!("{base}/lagged-dg"), &[dg, dg]);
+        for t in 2..40 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        inputs_from(&pair[1].0, 0, 2..40);
     }
 
     #[test]

@@ -66,7 +66,7 @@ to cargo or a script in `scripts/`, so they also work without [just](https://git
 | `gay-engine run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--vfx-quality Q]` | Play. `--vfx-quality 0.5` draws half the [particle file](docs/prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file. `--mute` turns sound off. `--profile` prints [where the time went](docs/performance.md#which-functions-take-the-time---profile) when the window closes. |
 | `gay-engine run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N]` (or `wss://`) | Play online with the other players in ROOM. See [Online multiplayer](#online-multiplayer). |
 | `gay-engine run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](docs/multiplayer.md#the-lobby). |
-| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). |
+| `gay-engine serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](docs/multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](docs/multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](docs/multiplayer.md#testing-on-a-slow-network). |
 | `gay-engine token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
 | `gay-engine edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](docs/editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](docs/editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay-engine vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](docs/prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
@@ -89,7 +89,8 @@ A YS error pauses the game and shows an error overlay until the file is fixed.
 
 In a `run` or `replay` window:
 
-- **F1** shows an overlay with FPS, update time, the time spent inside YS, updates per
+- **F1** shows an overlay with FPS, update time, the time spent inside YS, the GPU time
+  per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
   second, the draw-command count and the current state, pretty-printed (PgUp/PgDn scroll it).
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
   or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
@@ -139,8 +140,9 @@ online with desktop players. Three pages: `web/index.html` (an editor with hot r
 a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/edit.html` (the [scene editor](docs/editor.md)).
 
-`scripts/build-web.sh` (`just web`) builds ysc, the wgpu renderer and the physics to wasm
-(name some, as in `scripts/build-web.sh render physics`, to build only those), installing
+`scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc, the wgpu renderer
+and the particle evaluator in one) and the physics (name one, as in `scripts/build-web.sh
+engine`, to build only that), installing
 the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. With `--libys`
 it also fetches ys.wasm (`scripts/get-libys.sh --wasm`, 9 MB) for `?runtime=libys`. The
 first run takes a few minutes; later runs only rebuild what changed.
@@ -164,17 +166,17 @@ gay-engine bundle games/pong --web --out pong-web     # static web export
   [`user://` files](docs/prelude/fs.md#the-players-folder-user); its own `game/` folder is
   read-only to `fs`. It is for the platform you bundle on. With `--runtime libys` (or
   `--libys FILE`) the bundle also holds libys in `lib/` and a `runtime` file, and runs on it.
-- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, ysc's wasm
-  build (`web/ysc/pkg`), the prelude and driver this binary was built with, and the game,
+- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
+  module (`web/engine/pkg`: ysc, the wgpu renderer and the particle evaluator), the prelude and driver this binary was built with, and the game,
   with `data/*.json` joined into one `data.json`. Any static host works, in current
   browsers. With `--runtime libys` (or `--wasm FILE`) it ships ys.wasm instead; then
   Chrome and Edge 137+ need nothing else, and other browsers need the COOP/COEP headers
   that the bundled `_headers` file sets on Netlify and Cloudflare Pages.
-  Run `scripts/build-web.sh` first: it builds ysc (`web/ysc/pkg`), the wgpu renderer
-  (`web/render/pkg`, for shaders) and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
+  Run `scripts/build-web.sh` first: it builds the engine's module (`web/engine/pkg`)
+  and the physics (`web/physics/pkg`). A game that uses shaders (`defshader`) or
   physics (`phys-` calls, or scene entities with a `body`) is not bundled when the package
   it needs is missing, rather than exported without it; `--allow-missing` bundles it anyway.
-  Without the renderer, other games draw with Canvas 2D.
+  A libys export without the engine's module draws with Canvas 2D.
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license) and `THIRD_PARTY_NOTICES.txt`
 (see [Third-party notices](#third-party-notices)).
@@ -323,15 +325,44 @@ defn config()::
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
+  requires: [physics] # optional: capabilities the game can't run without, see below
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
 ```
+
+A key the engine doesn't know, or a value of the wrong type, gives one warning when the
+game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
+otherwise ignored, so a game made for a newer engine still runs. `zoom` and `relay` are read
+when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
 (`this game needs GAY Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a
 newer release line, which may have changed what it uses. `gay-engine --version` prints
 the running version, and `init` sees it as `env.engine`. What each release promises is in
 [docs/stability.md](docs/stability.md).
+
+`requires` lists what the game can't run without. The engine checks it before the game
+starts, and a missing one stops the game with a message that says why (`this game needs
+webgpu (drawing with WebGL2), which this browser doesn't have`) instead of playing without
+it. A name this engine doesn't know is an error too, since it means a newer engine. The
+desktop engine has every capability (sound, gamepads and the clipboard unless it was built
+without their cargo features); a browser may not:
+
+| Capability | What it is | In the browser |
+|---|---|---|
+| `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 or Canvas 2D |
+| `shaders` | `defshader` effects | the wgpu renderer (WebGPU or WebGL2) |
+| `3d` | meshes, `camera3d`, `light3d` | the wgpu renderer (WebGPU or WebGL2) |
+| `physics` | the `physics` effect | `web/physics` built |
+| `net` | online multiplayer | always |
+| `http` | the `http` effect | always |
+| `audio` | sound | Web Audio |
+| `gamepad` | gamepads | the Gamepad API |
+| `clipboard` | the clipboard effects | the clipboard API (https pages) |
+
+The renderer itself is the player's choice (`?renderer=` in the browser), never the game's:
+`requires` only refuses to start where the game can't work.
 
 How the canvas fills the window:
 
@@ -1112,7 +1143,7 @@ Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysen
 ## License
 
 GAY Engine is released under the [MIT License](LICENSE). The four Rust crates (`gay-engine`,
-`web/physics`, `web/render`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
+`web/physics`, `web/engine`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
 
 Third-party code keeps its own license:
 
@@ -1131,7 +1162,7 @@ The engine carries its own notices. At build time `build/notices.rs` reads `carg
 (offline, for the target and features being built) and lists every crate in the binary with its
 license and the license files the crate ships, each text printed once. Crates that ship no
 license file get the standard text from `licenses/`. The list also covers libys and the editor's
-fonts. A second list covers a web export: the `web/render` and `web/physics` wasm crates,
+fonts. A second list covers a web export: the `web/engine` and `web/physics` wasm crates,
 `ys.wasm` and js-yaml.
 
 - `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,

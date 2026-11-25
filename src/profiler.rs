@@ -73,7 +73,7 @@ pub fn merge(rows: impl IntoIterator<Item = Row>) -> Vec<Row> {
 pub fn prelude_place(line: u32) -> Option<(String, u32)> {
     // Line 1 is the `!ys-0` header.
     let mut n = line.checked_sub(1)?;
-    for (file, src, _) in crate::doc::PRELUDE_DOCS {
+    for (file, src, _) in crate::game::PRELUDE_DOCS {
         let lines = src.lines().count() as u32;
         if n >= 1 && n <= lines {
             return Some((format!("prelude/{file}"), n));
@@ -81,6 +81,18 @@ pub fn prelude_place(line: u32) -> Option<(String, u32)> {
         n = n.checked_sub(lines)?;
     }
     None
+}
+
+/// The GPU's share for `--profile`: (ms, frames) from `Gpu::gpu_time_take`,
+/// or None when the adapter has no timestamp queries.
+pub fn gpu_line(t: Option<(f64, u64)>) -> String {
+    match t {
+        Some((ms, frames)) if frames > 0 => {
+            format!("gpu: {:.3} ms per frame over {frames} frames drawn", ms / frames as f64)
+        }
+        Some(_) => "gpu: no frames timed yet".into(),
+        None => "gpu: not timed (this GPU or driver has no timestamp queries)".into(),
+    }
 }
 
 /// The rows most self time first, `limit` of them, as a table; with `ticks`
@@ -145,10 +157,10 @@ mod tests {
 
     #[test]
     fn prelude_lines_name_modules() {
-        let (first, src, _) = crate::doc::PRELUDE_DOCS[0];
+        let (first, src, _) = crate::game::PRELUDE_DOCS[0];
         assert_eq!(prelude_place(2), Some((format!("prelude/{first}"), 1)));
         let n = src.lines().count() as u32;
-        let (second, _, _) = crate::doc::PRELUDE_DOCS[1];
+        let (second, _, _) = crate::game::PRELUDE_DOCS[1];
         assert_eq!(prelude_place(n + 2), Some((format!("prelude/{second}"), 1)));
         assert_eq!(prelude_place(1), None);
     }

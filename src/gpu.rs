@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use wgpu::util::DeviceExt;
 
 /// Where the renderer reads `assets/<file>` from: the game folder natively,
-/// files the page fetched in the browser (web/render).
+/// files the page fetched in the browser (web/engine).
 pub trait Assets {
     /// The bytes of `assets/<file>`, `Err` when it does not exist, or
     /// `Ok(None)` while it is still loading (nothing is cached then, so the
@@ -208,6 +208,158 @@ pub struct Gpu {
     /// Physical pixels per logical pixel in the last frame drawn, so picking
     /// lays out TTF text at the size already cached.
     last_scale: f32,
+    /// GPU time per frame from timestamp queries; None when the device has
+    /// none (WebGL2, some drivers).
+    timer: Option<GpuTimer>,
+}
+
+/// Frame timing on the GPU with timestamp queries. Each render pass of a
+/// frame writes a pair of timestamps (start, end); a frame's GPU time is the
+/// sum of its passes, so time the GPU sat idle between submits isn't
+/// counted. The pairs are resolved into a buffer at the end of the frame and
+/// read back without waiting: a frame's numbers arrive a frame or two later.
+struct GpuTimer {
+    set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    /// Readback buffers in turn, so a frame never waits on the GPU.
+    reads: Vec<Readback>,
+    /// Nanoseconds per timestamp tick.
+    period: f64,
+    /// Queries this frame has used so far.
+    used: std::cell::Cell<u32>,
+    /// The latest frame's GPU ms, and the sum and count since the last take.
+    last: Option<f64>,
+    total_ms: f64,
+    frames: u64,
+}
+
+struct Readback {
+    buf: wgpu::Buffer,
+    /// Queries copied into it.
+    count: u32,
+    /// FREE, PENDING (map asked for) or MAPPED, set by the map callback.
+    state: std::sync::Arc<std::sync::atomic::AtomicU8>,
+}
+
+/// Timestamp pairs a frame can have: one per render pass (the 2D passes,
+/// a pass per 3D scene, one per `post` shader). Passes past this go untimed.
+const TIMER_PASSES: u32 = 64;
+const TIMER_READS: usize = 3;
+const FREE: u8 = 0;
+const PENDING: u8 = 1;
+const MAPPED: u8 = 2;
+
+impl GpuTimer {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<GpuTimer> {
+        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            return None;
+        }
+        let n = TIMER_PASSES * 2;
+        let bytes = n as u64 * 8;
+        let set = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("gpu timer"), ty: wgpu::QueryType::Timestamp, count: n });
+        let resolve = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gpu timer resolve"),
+            size: bytes,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let reads = (0..TIMER_READS)
+            .map(|_| Readback {
+                buf: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("gpu timer read"),
+                    size: bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                }),
+                count: 0,
+                state: Default::default(),
+            })
+            .collect();
+        Some(GpuTimer {
+            set,
+            resolve,
+            reads,
+            period: queue.get_timestamp_period() as f64,
+            used: Default::default(),
+            last: None,
+            total_ms: 0.0,
+            frames: 0,
+        })
+    }
+
+    /// A new frame: take in the timings that came back since the last one.
+    fn begin(&mut self, device: &wgpu::Device) {
+        self.used.set(0);
+        self.collect(device);
+    }
+
+    fn pass(&self) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        let i = self.used.get();
+        if i + 2 > TIMER_PASSES * 2 {
+            return None;
+        }
+        self.used.set(i + 2);
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set: &self.set,
+            beginning_of_pass_write_index: Some(i),
+            end_of_pass_write_index: Some(i + 1),
+        })
+    }
+
+    /// Read the frames whose timings are back. Never waits (on the web the
+    /// browser runs the callbacks; natively a poll does).
+    fn collect(&mut self, device: &wgpu::Device) {
+        use std::sync::atomic::Ordering;
+        let _ = device.poll(wgpu::PollType::Poll);
+        for r in &mut self.reads {
+            if r.state.load(Ordering::Acquire) != MAPPED {
+                continue;
+            }
+            let ticks = {
+                let slice = r.buf.slice(..r.count as u64 * 8);
+                match slice.get_mapped_range() {
+                    Ok(data) => {
+                        let stamps: &[u64] = bytemuck::cast_slice(&data);
+                        Some(stamps.chunks_exact(2).map(|p| p[1].saturating_sub(p[0])).sum::<u64>())
+                    }
+                    Err(_) => None,
+                }
+            };
+            r.buf.unmap();
+            r.state.store(FREE, Ordering::Release);
+            if let Some(ticks) = ticks {
+                let ms = ticks as f64 * self.period / 1e6;
+                self.last = Some(ms);
+                self.total_ms += ms;
+                self.frames += 1;
+            }
+        }
+    }
+
+    /// The frame's passes are submitted: resolve their timestamps and ask
+    /// for them back. When every readback is still in flight (the GPU is
+    /// frames behind), this frame goes untimed.
+    fn end(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        use std::sync::atomic::Ordering;
+        let used = self.used.get();
+        if used == 0 {
+            return;
+        }
+        let Some(r) = self.reads.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else {
+            return;
+        };
+        let bytes = used as u64 * 8;
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu timer") });
+        enc.resolve_query_set(&self.set, 0..used, &self.resolve, 0);
+        enc.copy_buffer_to_buffer(&self.resolve, 0, &r.buf, 0, bytes);
+        queue.submit([enc.finish()]);
+        r.count = used;
+        r.state.store(PENDING, Ordering::Release);
+        let state = r.state.clone();
+        r.buf.slice(..bytes).map_async(wgpu::MapMode::Read, move |res| {
+            state.store(if res.is_ok() { MAPPED } else { FREE }, Ordering::Release);
+        });
+    }
 }
 
 /// Whether the adapter rasterises on the CPU (lavapipe, llvmpipe,
@@ -234,6 +386,9 @@ struct ParticleGpu {
     pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
     layout: wgpu::BindGroupLayout,
     indices: wgpu::Buffer,
+    /// The programs' uniform buffer, kept between frames and grown when a
+    /// frame needs more slots, with its bind group and size in bytes.
+    programs: Option<(wgpu::Buffer, wgpu::BindGroup, u64)>,
 }
 
 struct Three {
@@ -337,29 +492,7 @@ impl GlyphAtlas {
     }
 }
 
-/// How the logical canvas fills the window (`scale` in config).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Scaling {
-    /// As large as fits, aspect kept, letterboxed.
-    #[default]
-    Fit,
-    /// The largest whole multiple that fits (pixel-perfect), letterboxed.
-    /// Falls back to `Fit` when the window is smaller than the canvas.
-    Integer,
-    /// Fills the window, aspect not kept.
-    Stretch,
-}
-
-impl Scaling {
-    pub fn parse(s: &str) -> Option<Scaling> {
-        match s {
-            "fit" => Some(Scaling::Fit),
-            "integer" | "pixel" | "pixel-perfect" => Some(Scaling::Integer),
-            "stretch" => Some(Scaling::Stretch),
-            _ => None,
-        }
-    }
-}
+pub use crate::draw::Scaling;
 
 /// Where in the target the logical canvas is drawn: [x y w h] in target pixels.
 pub fn viewport(target: (u32, u32), logical: (u32, u32), mode: Scaling) -> [f32; 4] {
@@ -414,6 +547,8 @@ impl Gpu {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gay-engine"),
                 required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+                // GPU timing, where the adapter can (desktop and WebGPU, not WebGL2).
+                required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
                 ..Default::default()
             })
             .await?;
@@ -537,7 +672,9 @@ impl Gpu {
             meshes: Vec::new(),
             mesh_names: HashMap::new(),
             last_scale: 1.0,
+            timer: None,
         };
+        gpu.timer = GpuTimer::new(&gpu.device, &gpu.queue);
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.
         gpu.add_texture(1, 1, &[255; 4]);
@@ -652,6 +789,55 @@ impl Gpu {
     /// Build geometry for a view and draw it into `target`.
     /// Returns messages for draw commands that could not be drawn.
     pub fn render<'v, N: crate::node::Node<'v>>(
+        &mut self,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        logical: (u32, u32),
+        background: [f32; 4],
+        view: impl IntoIterator<Item = N>,
+        overlay: Option<&str>,
+    ) -> Vec<String> {
+        if let Some(t) = &mut self.timer {
+            t.begin(&self.device);
+        }
+        let problems = self.render_frame(target, target_size, logical, background, view, overlay);
+        if let Some(t) = &mut self.timer {
+            t.end(&self.device, &self.queue);
+        }
+        problems
+    }
+
+    /// Whether this device can time frames on the GPU (timestamp queries:
+    /// desktop and WebGPU, not WebGL2).
+    pub fn gpu_timing(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// GPU milliseconds of the latest frame whose timings came back (they
+    /// arrive a frame or two late), or None without timestamp queries.
+    pub fn gpu_ms(&self) -> Option<f64> {
+        self.timer.as_ref()?.last
+    }
+
+    /// GPU milliseconds of every frame timed since the last take, and how
+    /// many frames that was; None without timestamp queries. `wait` first
+    /// waits for the frames already drawn (headless runs, at the end).
+    pub fn gpu_time_take(&mut self, wait: bool) -> Option<(f64, u64)> {
+        let t = self.timer.as_mut()?;
+        if wait {
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        t.collect(&self.device);
+        Some((std::mem::take(&mut t.total_ms), std::mem::take(&mut t.frames)))
+    }
+
+    /// Timestamp writes for the next render pass of this frame (None when
+    /// not timing, or the frame has used every query).
+    fn pass_timing(&self) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        self.timer.as_ref()?.pass()
+    }
+
+    fn render_frame<'v, N: crate::node::Node<'v>>(
         &mut self,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
@@ -963,6 +1149,7 @@ impl Gpu {
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
+                timestamp_writes: self.pass_timing(),
                 ..Default::default()
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
@@ -1000,6 +1187,7 @@ impl Gpu {
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
+                timestamp_writes: self.pass_timing(),
                 ..Default::default()
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
@@ -1028,7 +1216,7 @@ impl Gpu {
                 contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
                 usage: wgpu::BufferUsages::INDEX,
             });
-            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices });
+            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices, programs: None });
         }
         let size = crate::particles_gpu::PROGRAM_SIZE;
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(size);
@@ -1045,20 +1233,30 @@ impl Gpu {
                 k += 1;
             }
         }
-        let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particle programs"),
-            contents: &data,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("particle programs"),
-            layout: &self.particle_gpu.as_ref().unwrap().layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
-            }],
-        });
-        Some((bind, offsets))
+        let pg = self.particle_gpu.as_mut().unwrap();
+        let need = data.len() as u64;
+        if pg.programs.as_ref().is_none_or(|p| p.2 < need) {
+            // Room for twice as many, so a growing effect doesn't remake it every frame.
+            let cap = need.next_power_of_two().max(stride * 4);
+            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("particle programs"),
+                size: cap,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("particle programs"),
+                layout: &pg.layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
+                }],
+            });
+            pg.programs = Some((buf, bind, cap));
+        }
+        let (buf, bind, _) = pg.programs.as_ref().unwrap();
+        self.queue.write_buffer(buf, 0, &data);
+        Some((bind.clone(), offsets))
     }
 
     /// The 3D pipeline, made on first use so 2D games never build it.
@@ -1213,6 +1411,7 @@ impl Gpu {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
+            timestamp_writes: self.pass_timing(),
             ..Default::default()
         });
         pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
@@ -1964,6 +2163,36 @@ mod tests {
         assert_eq!(row(&mut gpu, serde_json::Value::Null), smooth);
         assert_eq!(row(&mut gpu, serde_json::json!("nearest")), sharp);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With timestamp queries, every pass of a frame is timed (2D, a 3D
+    /// scene, post shaders) and the frames come back as GPU ms.
+    #[test]
+    fn gpu_timing_counts_frames() {
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        if !gpu.gpu_timing() {
+            assert_eq!(gpu.gpu_time_take(true), None);
+            eprintln!("no timestamp queries on this adapter; skipping");
+            return;
+        }
+        let view = serde_json::json!([
+            {"rect": [0, 0, 64, 32], "color": [1, 0, 0, 1]},
+            {"camera3d": [0, 0, 1.2]},
+            {"mesh": "cube", "color": [0, 1, 0, 1]},
+        ]);
+        for _ in 0..4 {
+            gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        }
+        // The last frame's numbers come back on the next frame or a take.
+        let (ms, frames) = gpu.gpu_time_take(true).unwrap();
+        assert_eq!(frames, 4);
+        assert!(ms > 0.0 && ms < 4000.0, "{ms} ms");
+        assert!(gpu.gpu_ms().is_some_and(|m| m > 0.0));
+        assert_eq!(gpu.gpu_time_take(false), Some((0.0, 0)), "a take empties the sum");
     }
 
     #[test]

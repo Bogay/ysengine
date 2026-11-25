@@ -15,9 +15,9 @@
 //! - A request that never got a response (refused, timed out, a host not in
 //!   the list) answers `{"ok" false "status" 0 "error" "..."}`.
 //!
-//! Requests run on their own threads, so a game keeps ticking while one is
-//! out; the answer comes with the first input after it finished (it also wakes
-//! a turn-based game). Redirects are not followed (a 3xx comes back as it is),
+//! Requests go out through the platform's [`Transport`] (natively, a thread
+//! each), so a game keeps ticking while one is out; the answer comes with the
+//! first input after it finished (it also wakes a turn-based game). Redirects are not followed (a 3xx comes back as it is),
 //! so a request never leaves the allowed hosts.
 //!
 //! Determinism: the answers are part of the input, so `--record` writes them
@@ -52,6 +52,29 @@ pub fn request_id(e: &Value) -> String {
         None | Some(Value::Null) => "http".into(),
         Some(Value::String(s)) => s.clone(),
         Some(other) => other.to_string(),
+    }
+}
+
+/// config `http`: a list of hosts (`api.example.com`, `localhost:8787`,
+/// `*.example.com`), or one host. An entry that isn't a host name is
+/// dropped, and `warn` hears why; a value of the wrong type (no list, an
+/// entry that isn't text) is config_keys::check's warning.
+pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String> {
+    match v {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|h| match h.as_str() {
+                Some(s) if !s.trim().is_empty() && !s.contains('/') => Some(s.trim().to_string()),
+                Some(_) => {
+                    warn(format!("http wants host names like \"api.example.com\" or \"localhost:8787\", not {h}"));
+                    None
+                }
+                None => None,
+            })
+            .collect(),
+        Some(_) => Vec::new(),
     }
 }
 
@@ -183,7 +206,33 @@ pub fn answer(status: u16, text: &str) -> Value {
     crate::load::load::<crate::load::HttpAnswer>((status, text)).map(|a| a.0).unwrap_or(Value::Null)
 }
 
+/// How requests go out: [`Threads`] natively; `fetch` in the browser
+/// (src/platform.rs). `send` starts one and returns; `reply` gets its answer
+/// (an [`answer`], or a [`failed`] one) once, from any thread.
+pub trait Transport {
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>);
+}
+
+/// Each request on its own thread, through ureq.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Threads;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Transport for Threads {
+    fn send(&self, req: Request, reply: Box<dyn FnOnce(Value) + Send>) {
+        std::thread::spawn(move || reply(send(&req)));
+    }
+}
+
+fn default_transport() -> Option<Box<dyn Transport>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(Box::new(Threads));
+    #[cfg(target_arch = "wasm32")]
+    return None;
+}
+
 /// Send one request and wait for its answer (on a request's own thread).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Value {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -233,12 +282,14 @@ pub struct Http {
     generation: u64,
     tx: Sender<(u64, String, Value)>,
     rx: Receiver<(u64, String, Value)>,
+    /// How requests go out (None: they fail).
+    pub transport: Option<Box<dyn Transport>>,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), out: 0, generation: 0, tx, rx, transport: default_transport() }
     }
 }
 
@@ -296,12 +347,15 @@ impl Http {
                 self.now.insert(r.id.clone(), failed(format!("more than {MAX_IN_FLIGHT} requests out at once")));
                 continue;
             }
+            let Some(transport) = &self.transport else {
+                self.now.insert(r.id.clone(), failed("no network here"));
+                continue;
+            };
             self.out += 1;
-            let (tx, generation) = (self.tx.clone(), self.generation);
-            std::thread::spawn(move || {
-                let a = send(&r);
-                let _ = tx.send((generation, r.id, a));
-            });
+            let (tx, generation, id) = (self.tx.clone(), self.generation, r.id.clone());
+            transport.send(r, Box::new(move |a| {
+                let _ = tx.send((generation, id, a));
+            }));
         }
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);
@@ -399,6 +453,19 @@ mod tests {
         assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
         let big = "x".repeat(MAX_REQUEST);
         assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
+    }
+
+    #[test]
+    fn config_lists_hosts() {
+        let mut warned = Vec::new();
+        let mut warn = |w: String| warned.push(w);
+        assert_eq!(host_list(Some(&json!(["a.dev", " b.dev:80 ", "https://c.dev/", 3])), &mut warn), allow(&["a.dev", "b.dev:80"]));
+        assert_eq!(host_list(Some(&json!("a.dev")), &mut warn), allow(&["a.dev"]));
+        assert!(host_list(None, &mut warn).is_empty());
+        assert!(host_list(Some(&json!({"a": 1})), &mut warn).is_empty());
+        // Wrong types (3, the map) are config_keys::check's warnings.
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("https://c.dev/"), "{warned:?}");
     }
 
     #[test]

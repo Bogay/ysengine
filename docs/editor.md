@@ -37,7 +37,7 @@ one worker, the game in a second (see [host](prelude/host.md)). Under
 On a static host (`web/build-artifact.sh` puts `edit.html` in the bundle) the
 saves stay in the tab, and **Download saved files** keeps them. Games that use
 physics need `scripts/build-web.sh physics`, and 3D games and shaders need the
-wgpu renderer (`scripts/build-web.sh render`), as they do on the other pages.
+wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as they do on the other pages.
 
 ## Using it
 
@@ -504,8 +504,11 @@ reloaded.
 game runs (its own and the prelude's) while it plays, and the table adds them
 up: self time (in the function itself), total time (with what it called) and
 calls, sorted by any of them. Pick a row to go to the function. **Reset**
-starts the count again. `gay-engine run --profile` prints the same table when
-the window closes (see [performance](performance.md)).
+starts the count again. While it counts, the GPU time per frame of the window
+shows beside the buttons (`GPU 0.42 ms`: the game is drawn inside that frame;
+"no GPU time" on WebGL2 and GPUs without timestamp queries). `gay-engine run --profile`
+prints the same table, and the GPU time, when the window closes (see
+[performance](performance.md#gpu-time)).
 
 ## Input
 
