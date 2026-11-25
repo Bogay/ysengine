@@ -33,9 +33,10 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   effect on the next frame, so `defn view(s):: ...` patches a running game.
   `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
   `:mute` toggles sound (or open the page with `?mute`).
-- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`).
+- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
+  by the desktop's rules (`src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
-  before that are dropped and music starts on the first press.
+  before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay-engine serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room).
   `web/net.js` speaks the same YAML protocol as `src/net.rs` (with js-yaml, vendored in
