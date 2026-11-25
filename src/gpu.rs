@@ -167,6 +167,12 @@ pub struct Gpu {
     particles: gay_particles::Library,
     /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
     pub vfx_quality: f64,
+    /// Work `{particles ...}` out on the GPU (src/particles_gpu.rs) where
+    /// the shader can take the system, instead of on the CPU.
+    pub gpu_particles: bool,
+    /// The particle pipelines, made the first time a frame draws GPU particles.
+    particle_gpu: Option<ParticleGpu>,
+    uniform_layout: wgpu::BindGroupLayout,
     /// Seconds of game time, passed to shaders as `time`.
     pub time: f32,
     uniform: wgpu::Buffer,
@@ -354,6 +360,13 @@ impl GpuTimer {
             state.store(if res.is_ok() { MAPPED } else { FREE }, Ordering::Release);
         });
     }
+}
+
+/// What drawing GPU particles needs (src/particles_gpu.rs).
+struct ParticleGpu {
+    pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
+    layout: wgpu::BindGroupLayout,
+    indices: wgpu::Buffer,
 }
 
 struct Three {
@@ -612,6 +625,10 @@ impl Gpu {
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
+            // P3 turns this on by default; until then GAY_GPU_PARTICLES=1.
+            gpu_particles: std::env::var("GAY_GPU_PARTICLES").is_ok_and(|v| v == "1"),
+            particle_gpu: None,
+            uniform_layout,
             time: 0.0,
             uniform,
             uniform_bind,
@@ -865,7 +882,7 @@ impl Gpu {
         self.draw_batches(&views[0], px, logical, background, &scene, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha };
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
@@ -1046,6 +1063,8 @@ impl Gpu {
                 }),
             }],
         });
+        // One aligned program slot per GPU particle batch.
+        let progs = self.particle_programs(batches);
         // Each 3D scene draws between the 2D batches before and after its
         // split: 2D behind it, the scene, 2D on top (up to the next scene).
         let mut scenes: Vec<(usize, &draw::Scene3d)> = scenes3d
@@ -1065,12 +1084,13 @@ impl Gpu {
             starts.push(starts.last().unwrap() + b.verts.len() as u32);
         }
         let draw_range = |pass: &mut wgpu::RenderPass, range: std::ops::Range<usize>| {
-            let Some(vbuf) = &vbuf else { return };
             if range.is_empty() {
                 return;
             }
             pass.set_bind_group(0, &self.uniform_bind, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
+            if let Some(vbuf) = &vbuf {
+                pass.set_vertex_buffer(0, vbuf.slice(..));
+            }
             let mut clip = None;
             for i in range {
                 let b = &batches[i];
@@ -1078,6 +1098,18 @@ impl Gpu {
                 if clip != Some(b.clip) {
                     pass.set_scissor_rect(sx, sy, sw, sh);
                     clip = Some(b.clip);
+                }
+                if let Some(p) = &b.particles {
+                    let (Some(pg), Some((bind, offsets))) = (&self.particle_gpu, &progs) else { continue };
+                    pass.set_pipeline(&pg.pipelines[b.blend.index()]);
+                    pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
+                    pass.set_bind_group(2, bind, &[offsets[i]]);
+                    pass.set_index_buffer(pg.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..6, 0, 0..p.count);
+                    continue;
+                }
+                if vbuf.is_none() || starts[i] == starts[i + 1] {
+                    continue;
                 }
                 pass.set_pipeline(&self.pipelines[b.shader as usize][b.blend.index()]);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
@@ -1141,6 +1173,59 @@ impl Gpu {
             draw_range(&mut pass, split..end);
         }
         self.queue.submit([enc.finish()]);
+    }
+
+    /// The GPU particle batches' programs in one uniform buffer, one aligned
+    /// slot each, and each batch's offset into it (by batch index); None
+    /// when the frame has none. Makes the particle pipelines the first time.
+    fn particle_programs(&mut self, batches: &[Batch]) -> Option<(wgpu::BindGroup, Vec<u32>)> {
+        if batches.iter().all(|b| b.particles.is_none()) {
+            return None;
+        }
+        if self.particle_gpu.is_none() {
+            let layout = crate::particles_gpu::program_layout(&self.device);
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("particles"),
+                bind_group_layouts: &[Some(&self.uniform_layout), Some(&self.tex_layout), Some(&layout)],
+                ..Default::default()
+            });
+            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.format);
+            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("particle quad"),
+                contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices });
+        }
+        let size = crate::particles_gpu::PROGRAM_SIZE;
+        let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(size);
+        let n = batches.iter().filter(|b| b.particles.is_some()).count() as u64;
+        let mut data = vec![0u8; (stride * n) as usize];
+        let mut offsets = vec![0u32; batches.len()];
+        let mut k = 0u64;
+        for (i, b) in batches.iter().enumerate() {
+            if let Some(p) = &b.particles {
+                let at = (stride * k) as usize;
+                let bytes: &[u8] = bytemuck::cast_slice(&p.words);
+                data[at..at + bytes.len()].copy_from_slice(bytes);
+                offsets[i] = (stride * k) as u32;
+                k += 1;
+            }
+        }
+        let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("particle programs"),
+            contents: &data,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("particle programs"),
+            layout: &self.particle_gpu.as_ref().unwrap().layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buf, offset: 0, size: wgpu::BufferSize::new(size) }),
+            }],
+        });
+        Some((bind, offsets))
     }
 
     /// The 3D pipeline, made on first use so 2D games never build it.
@@ -1524,6 +1609,23 @@ impl Textures for Gpu {
 
     fn particles(&mut self, cmd: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
         self.particles.expand(cmd, self.vfx_quality)
+    }
+
+    fn particle_plan(&mut self, cmd: &serde_json::Value) -> Option<Result<draw::ParticlePlan, String>> {
+        if !self.gpu_particles {
+            return None;
+        }
+        let sys = match self.particles.system_for(cmd) {
+            Ok(s) => s,
+            Err(e) => return Some(Err(e)),
+        };
+        let inst = match gay_particles::instance(cmd) {
+            Ok(i) => i,
+            Err(e) => return Some(Err(e)),
+        };
+        // A system the shader can't take is drawn on the CPU.
+        let runs = gay_particles::gpu::plan(&sys, &inst).ok()?;
+        Some(Ok(draw::ParticlePlan { sys, inst, runs, quality: self.vfx_quality }))
     }
 
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {

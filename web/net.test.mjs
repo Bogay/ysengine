@@ -1,6 +1,9 @@
 // node web/net.test.mjs: the desync check's hash batches in web/net.js,
-// the same cases as src/net.rs hashes_go_out_in_batches.
-import { DesyncCheck, HashBatch, hashesIn, HASH_BATCH, HASH_EVERY } from './net.js';
+// the same cases as src/net.rs hashes_go_out_in_batches, and rollback
+// bookkeeping against tests/net/rollback-vectors.yaml (as src/net.rs
+// rollback_vectors).
+import { readFileSync } from 'node:fs';
+import { DesyncCheck, HashBatch, hashesIn, HASH_BATCH, HASH_EVERY, Rollback, withoutEdges, decode } from './net.js';
 
 let failed = 0, cases = 0;
 const check = (what, ok) => {
@@ -30,6 +33,45 @@ const found = hashesIn(theirs).map(([t, h]) => c.theirs(1, t, h)).filter(Boolean
 check('a batch pins the desync to its tick', same(found, [{ tick: 7, player: 1, mine: 7, theirs: 77 }]));
 check('nonsense batch falls back', same(hashesIn({ tick: 2, hash: 5, every: 1, earlier: [1, 2, 3] }), [[2, 5]]));
 check('no hash, nothing', same(hashesIn({ tick: 2 }), []));
+
+const vectors = decode(readFileSync(new URL('../tests/net/rollback-vectors.yaml', import.meta.url), 'utf8'));
+for (const c of vectors['without-edges']) check(`withoutEdges(${JSON.stringify(c.in)})`, same(withoutEdges(c.in), c.out));
+for (const c of vectors.cases) {
+  const r = new Rollback(c.me, c.players, c.delay, c.window, c.neutral);
+  c.steps.forEach((step, i) => {
+    const at = `${c.name}, step ${i}`;
+    if ('local' in step) check(`${at}: local`, same(r.local(step.local), step.tick));
+    else if ('receive' in step) r.receive(step.receive.player, step.receive.tick, step.receive.input);
+    else if ('run' in step) {
+      const s = r.run(step.run);
+      check(`${at}: tick`, s.tick === step.run);
+      if ('inputs' in step) check(`${at}: inputs`, same(s.inputs, step.inputs));
+      if ('predicted' in step) check(`${at}: predicted`, same(s.predicted, step.predicted));
+    } else if ('advance' in step) for (let n = 0; n < step.advance; n++) r.run(r.next);
+    else if ('predicted' in step) check(`${at}: guess`, same(r.predicted(step.predicted.player, step.predicted.tick), step.input));
+    else if ('skip' in step) {
+      const said = [];
+      for (let n = 0; n < step.skip.times; n++) if (r.shouldSkip(step.skip.rtt)) said.push(n);
+      check(`${at}: skipped`, same(said, step.skipped));
+    } else if ('expect' in step) {
+      const got = { next: r.next, confirmed: r.confirmed(), settled: r.settled(), rollback_to: r.rollbackTo(),
+        can_advance: r.canAdvance(), waiting_for: r.waitingFor() };
+      for (const [k, w] of Object.entries(step.expect)) check(`${at}: ${k} is ${JSON.stringify(got[k])}, want ${JSON.stringify(w)}`, same(got[k], w));
+    } else check(`${at}: unknown step`, false);
+  });
+}
+{
+  const n = { keys: {} };
+  const r = new Rollback(0, 2, 2, 8, n);
+  let small = true;
+  for (let t = 0; t < 1000; t++) {
+    r.local(n);
+    if (t >= 2) r.receive(1, t, n);
+    r.run(r.next);
+    small &&= r.inputs.size <= 4 && r.ran.size <= 1;
+  }
+  check('rollback forgets settled inputs', small && r.settled() === 1000);
+}
 
 console.log(`${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);

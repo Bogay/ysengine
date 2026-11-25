@@ -69,6 +69,8 @@ export async function makeRenderer(canvas, choice = 'auto') {
     }
   }
   if (choice === 'webgpu' && (why || !renderer)) {
+    // A WebGL2 renderer made by the attempt holds the canvas: drop both.
+    if (renderer) { renderer.free?.(); canvas = freshCanvas(canvas); }
     return { renderer: null, canvas, note: `Canvas 2D (?renderer=webgpu, but no WebGPU: ${why})` };
   }
   if (!renderer) {

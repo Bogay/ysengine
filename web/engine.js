@@ -5,16 +5,15 @@
 // Drawing goes to the engine's own wgpu renderer when the page has one (see
 // gpu.js), so shaders work; otherwise to the Canvas 2D renderer below.
 
-import { GameAudio, isOneShot, isVolumeEffect } from './audio.js';
+import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports, viewportTransform, placementContains, toGame } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
-import { Http, httpList, isHttpEffect } from './http.js';
+import { Http, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine } from './wasm.js';
 import { rememberWebGpuLost } from './gpu.js';
-import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
 
@@ -414,6 +413,11 @@ export function vfxQuality(config, canvas2d, search = globalThis.location?.searc
   return canvas2d ? Math.min(c, 0.5) : c;
 }
 
+/** Work particle files out on the GPU (`?particles=gpu`) instead of the CPU. */
+export function gpuParticles(search = globalThis.location?.search ?? '') {
+  return new URLSearchParams(search).get('particles') === 'gpu';
+}
+
 // The folders of scene data files, as in src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
@@ -533,6 +537,7 @@ export class Game {
    */
   async loadSources() {
     this.sources = [];
+    this.pluginManifests = [];
     try {
       // no-cache: a hot reload (web/host.js) must see the files as saved.
       const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
@@ -541,13 +546,17 @@ export class Game {
         return;
       }
       const names = await r.json();
-      this.sources = await Promise.all(names.map(async (name) => {
+      const files = await Promise.all(names.map(async (name) => {
         const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
       }));
+      // The plugins' manifests come last; they are read apart from the code.
+      this.sources = files.filter((f) => !isManifest(f.name));
+      this.pluginManifests = files.filter((f) => isManifest(f.name));
     } catch (e) {
       this.sources = [];
+      this.pluginManifests = [];
       this.log(`sources.json: ${e.message}`);
     }
   }
@@ -692,6 +701,8 @@ export class Game {
   // and the game must start over.
   async tryIncrementalReload(files) {
     if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return { reload: true };
+    // A changed plugin manifest changes what the whole game sees.
+    if (JSON.stringify(this.pluginManifests ?? []) !== this.loadedManifests) return { reload: true };
     if (files.length !== this.loadedFiles.size) return { reload: true };
     for (const f of files) {
       if (!this.loadedFiles.has(f.name)) return { reload: true };
@@ -798,7 +809,19 @@ export class Game {
     const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
     this.langSet = false;   // the prelude's engine-lang starts empty again
     const p = await evalCached(this.ys, 'prelude', prelude, new URL('prelude.clj', this.srcUrl));
-    const pre = pluginsLine(files);
+    let plugins;
+    try {
+      plugins = pluginSetup(files, this.pluginManifests ?? []);
+    } catch (e) {
+      this.error = e.message;
+      this.loadFailed = true;   // as a bad scene file: the game doesn't start
+      this.render();
+      return false;
+    }
+    for (const w of plugins.warnings) this.log(`warning: ${w}`);
+    this.plugins = plugins.names;
+    this.loadedManifests = JSON.stringify(this.pluginManifests ?? []);
+    const pre = plugins.line;
     const first = 1 + pre.replace(/\n$/, '').split('\n').length;
     const joined = rules.Sources.join(first, JSON.stringify(files.map(({ name, text }) => ({ name, text }))));
     const src = `!ys-0\n${pre}${joined.body}${this.driver}\n=>: nil\n`;
@@ -882,6 +905,7 @@ export class Game {
         this.error = `config(): ${e.message}`;
       }
     }
+    if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
@@ -996,10 +1020,10 @@ export class Game {
   async step(fn, args, what) {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
-    // reads the bytes as they are. Canvas 2D and hosted games' viewports
-    // read the view in JS, where the browser's own JSON.parse is quicker
-    // than unpacking it (web/packed.js).
-    const packed = this.ys.callView && this.renderer && !this.hosts.used;
+    // and hosted games' viewports (web/host.js) read the bytes as they are.
+    // Canvas 2D reads the view in JS, where the browser's own JSON.parse is
+    // quicker than unpacking it (web/packed.js).
+    const packed = this.ys.callView && this.renderer;
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     this.take(r, what);
@@ -1023,7 +1047,7 @@ export class Game {
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
-   *  (Canvas 2D, viewports, hosted games); the wgpu renderer reads the bytes. */
+   *  (Canvas 2D, hosted games); the wgpu renderer and viewports() read the bytes. */
   get view() {
     this._view ??= unpackView(this.packed);
     return this._view;
@@ -1069,21 +1093,19 @@ export class Game {
     }
   }
 
-  /** Send an http effect (http.js). Online games and hosted games drop
+  /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
    *  them, as on the desktop: every machine would get its own answer. */
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
     if (this.headless) return;
-    this.http.request(fx, httpList(this.config.http), (m) => this.log(m));
+    this.http.request(fx, this.config.http, (m) => this.log(m));
   }
 
   effect(fx) {
     if ('log' in fx) this.log(String(fx.log));
-    // Catching up plays no one-shots from the past; voices still follow.
-    if ('sound' in fx && !(this.quiet && isOneShot(fx)) && !this.muted) this.audio.sound(fx);
-    if ('sound-stop' in fx) this.audio.stop(fx);
-    if ('music' in fx && !this.muted) this.audio.music(fx);
-    if (isVolumeEffect(fx)) this.audio.volume(fx);
+    // sound, sound-stop, music and volume. Catching up plays no one-shots
+    // from the past (voices still follow); a muted hosted game plays nothing.
+    this.audio.effect(fx, this.quiet, !!this.muted);
     if ('tick-rate' in fx) {
       const n = fx['tick-rate'];
       if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
@@ -1388,7 +1410,7 @@ export class Game {
     const through = picks.filter((e) => typeof e.viewport === 'string');
     input.picks = answerPicks(this.idShapes(), picks.filter((e) => typeof e.viewport !== 'string'));
     if (!through.length) return;
-    const places = viewports(this.view, this.hosts.shapes());
+    const places = this.viewports();
     for (const e of through) {
       const tag = e.tag == null ? 'pick' : typeof e.tag === 'string' ? e.tag : JSON.stringify(e.tag);
       const place = [...places].reverse().find((p) => p.id === e.viewport);
@@ -1399,6 +1421,13 @@ export class Game {
     }
   }
 
+  /** Where the view's viewport commands show its hosted games (web/host.js). */
+  viewports() {
+    if (!this.hosts.used) return [];   // no hosted game, nothing shown
+    const shapes = this.hosts.shapes();
+    return this.packed ? viewports(null, shapes, this.packed) : viewports(this.view, shapes);
+  }
+
   /** Where fs effects work: the folder given to the constructor or to
    *  useFolder, else the game's folder through serve.py, else the game's
    *  files in memory. */
@@ -1406,7 +1435,7 @@ export class Game {
     if (!this.folder) {
       this.folder = await ServerFolder.probe(this.gameUrl);
       if (!this.folder) {
-        this.folder = new MemoryFolder(this.memoryFiles());
+        this.folder = new MemoryFolder(this.memoryFiles(await loadEngine()));
         this.log('fs: files are kept in memory here (game.folder.download() saves what was written)');
       }
     }
@@ -1445,10 +1474,14 @@ export class Game {
   /** fs effects work in this folder from now on (see fs.js). */
   useFolder(folder) { this.folder = folder; }  // getFolder gives it a user:// folder
 
-  /** The game's files as the page has them, for an in-memory folder. */
-  memoryFiles() {
+  /** The game's files as the page has them, for an in-memory folder; data
+   *  the page has no text of is written by the engine's writer
+   *  (src/yaml_out.rs, through `m`, the engine's module). */
+  memoryFiles(m) {
+    const toYaml = (v) => m.yamlDump(JSON.stringify(v));
+    const toJson = (v) => m.jsonDump(JSON.stringify(v));
     const files = {};
-    for (const { name, text } of this.sources ?? []) files[name] = text;
+    for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
     for (const kind of SCENE_KINDS) {
@@ -1473,23 +1506,26 @@ export class Game {
     const reqs = this.fsRequests;
     this.fsRequests = [];
     this.fsEvents = {};
+    // The id each request is answered under (src/fs_check.rs request_id).
+    const m = await loadEngine();
+    const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
     try {
       input.fs = await (await this.getFolder()).answer(reqs, this.watches);
     } catch (e) {
-      input.fs = Object.fromEntries(reqs.map((r) => [r.id == null ? 'fs' : String(r.id), { error: `fs: ${e.message ?? e}` }]));
+      input.fs = Object.fromEntries(ids.map((id) => [id, { error: `fs: ${e.message ?? e}` }]));
     }
     // A change wins over the watch's own "ok" in the same input.
     Object.assign(input.fs, events);
     // Code written (the editor's Code tool): hosted games hot reload, as a
     // hosted game on the desktop notices its files changing.
-    const code = reqs.some((r) => r.fs === 'write' && /\.ys$/.test(String(r.path))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+    const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
+      && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
     // An asset written (the editor sliced a sheet): sprites and atlases are
     // loaded again, as the desktop's renderer forgets them.
-    const assets = reqs.some((r) => ['write', 'rename', 'delete'].includes(r.fs)
+    const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
       && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
-      && !input.fs?.[r.id == null ? 'fs' : String(r.id)]?.error);
+      && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }
 
@@ -1552,7 +1588,7 @@ export class Game {
     }
     if (!this.hosts.used) return [];
     input.games ??= this.hosts.status();
-    return viewports(this.view, this.hosts.shapes());
+    return this.viewports();
   }
 
   /** After it: its game effects, then the playing games advance by dt. */
@@ -1672,6 +1708,7 @@ export class Game {
     if (this.renderer) {
       if (key !== this.sentParticles) this.renderer.setParticles?.(JSON.stringify(all));
       this.renderer.setVfxQuality?.(q);
+      this.renderer.setGpuParticles?.(gpuParticles());
     } else if (Object.keys(all).length) {
       if (!this.particlesEval && !this.particlesLoading) {
         this.particlesLoading = newParticles()
@@ -3445,9 +3482,17 @@ function cmap(v, at) {
   return out;
 }
 
-// The line after the prelude that names the game's plugins, the folders
-// its plugins/<name>/*.ys files are in (src/game.rs plugins_line).
-export function pluginsLine(files) {
-  const names = [...new Set(files.map((f) => /^plugins\/([^/]+)\//.exec(f.name)?.[1]).filter(Boolean))].sort();
-  return `engine-plugins =:: ${JSON.stringify(names)}\n`;
+const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
+
+/** The game's plugins from its source files and manifests ({name, text}),
+ *  checked in Rust (src/plugin_manifest.rs setup, through
+ *  web/engine/src/rules.rs): {line, names, warnings}, or throws on a bad
+ *  manifest. */
+function pluginSetup(files, manifests = []) {
+  const ms = manifests.map(({ name, text }) => ({ name: name.split('/')[1], text }));
+  return JSON.parse(rules.pluginSetup(JSON.stringify(files.map((f) => f.name)), JSON.stringify(ms)));
 }
+
+/** The warnings for config plugins: (src/plugin_manifest.rs config_warnings). */
+const pluginConfigWarnings = (config, names) =>
+  JSON.parse(rules.pluginConfigWarnings(JSON.stringify(config ?? null), JSON.stringify(names)));

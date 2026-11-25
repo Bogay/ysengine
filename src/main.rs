@@ -19,6 +19,9 @@
 
 mod atlas;
 mod audio;
+// Shared with web/engine, which uses the parts the desktop doesn't (to_json, mute, ...).
+#[allow(dead_code)]
+mod audio_rules;
 mod auth;
 mod bench;
 mod bundle;
@@ -36,11 +39,13 @@ mod doc;
 mod draw;
 mod editcmd;
 mod files;
+mod fs_check;
 mod fonts;
 mod game;
 mod gamepad;
 mod gpu;
 mod host;
+mod host_input;
 mod http;
 mod input;
 mod keys;
@@ -50,10 +55,12 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod particles_gpu;
 mod relay;
 mod wt;
 mod physics;
 mod platform;
+mod plugin_manifest;
 mod profiler;
 mod save;
 mod save_slot;
@@ -79,6 +86,7 @@ static GLOBAL: ysc_host::ysc::mem::Counting<mimalloc::MiMalloc> = ysc_host::ysc:
 use anyhow::{bail, Context, Result};
 use audio::Audio;
 use game::Game;
+pub(crate) use host_input::fill_input;
 use input::Input;
 use save::Saves;
 use serde_json::{json, Value};
@@ -1617,7 +1625,7 @@ fn dump(args: Args) -> Result<()> {
         let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         texts.push((name, text));
     }
-    let pre = game::plugins_line(&game::plugin_names(texts.iter().map(|(n, _)| n.as_str())));
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str())).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
     let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
     println!(
@@ -2047,32 +2055,6 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
 }
 
-/// Fill in what a recorded or hand-written input leaves out (`dt`, the key
-/// sets, every mouse field, `text`, `pads`, `touches`), so it has the shape of a live
-/// run's input. `tick` is always set to the game's.
-pub(crate) fn fill_input(input: &mut Value, dt: f64, tick: u64) {
-    if let Value::Object(m) = input {
-        m.entry("dt").or_insert(json!(dt));
-        m.insert("tick".into(), json!(tick));
-        for k in ["keys", "pressed", "released", "repeated"] {
-            m.entry(k).or_insert(json!({}));
-        }
-        // Fill each missing mouse field, so hand-written and older input
-        // files have the same shape as a live run.
-        let mouse = m.entry("mouse").or_insert(json!({}));
-        if let Value::Object(mm) = mouse {
-            for (k, v) in [("x", json!(0)), ("y", json!(0)), ("down", json!(false)), ("pressed", json!(false)),
-                ("released", json!(false)), ("wheel", json!(0)), ("wheel-x", json!(0)), ("clicks", json!(0)),
-                ("dx", json!(0)), ("dy", json!(0)), ("locked", json!(false))]
-            {
-                mm.entry(k).or_insert(v);
-            }
-        }
-        m.entry("text").or_insert(json!(""));
-        m.entry("pads").or_insert(json!([]));
-        m.entry("touches").or_insert(json!([]));
-    }
-}
 
 /// A game running headless on recorded (or empty) input, for `shot` and
 /// `movie`: one update per `step`, pixels on demand from `render`.

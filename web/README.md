@@ -33,9 +33,10 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   effect on the next frame, so `defn view(s):: ...` patches a running game.
   `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
   `:mute` toggles sound (or open the page with `?mute`).
-- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`).
+- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
+  by the desktop's rules (`src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
-  before that are dropped and music starts on the first press.
+  before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay-engine serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room).
   `web/net.js` speaks the same YAML protocol as `src/net.rs` (with js-yaml, vendored in
@@ -75,15 +76,18 @@ using it load.
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
-  joining the game's files and naming the file and line of an error, and save slots.
+  joining the game's files and naming the file and line of an error, save slots, and
+  plugin manifests with config `plugins:`.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; Canvas 2D and editors that read the view in JS get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
-  memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
-  `web/engine` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
-  `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
+  memory when neither is there. What they do is decided by the desktop's own code,
+  `src/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
+  `user://` routing, the YAML and JSON a write puts down, answers, errors, watches);
+  `fs.js` only stores the files. `node web/fs.test.mjs` runs an in-memory folder
+  through it.
 - Input: an update can take longer here than a click or a key tap, so `engine.js`
   holds a release back until an update has seen its press (`Game.edge`): each press
   gets an update with the button down, and quick presses of one key (four
@@ -182,7 +186,12 @@ a game that is loading or stuck in a loop only stops itself (closing it ends it;
 restarting it starts a new one). Their views reach the wgpu renderer
 through `Renderer.setHosted`, and their assets are fetched from their own
 folders: the renderer asks for them by scoped name, and `host.js` turns that
-name into the URL. Canvas 2D draws a `viewport` itself, clipped, with the
+name into the URL. Where each `viewport` lands and what a hosted game gets of
+its host's input (keys, the mouse in its own canvas, touches, input gathered
+while it was busy) is the desktop's code, `src/draw.rs` and `src/host_input.rs`,
+in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
+is. Hosted games therefore need that module even on Canvas 2D: the first `game`
+effect loads it. Canvas 2D draws a `viewport` itself, clipped, with the
 hosted game's own sprites and fonts (no 3D, as always there). Folders in
 `open` effects start at the folder that holds `games/`. `games/studio` is the
 sample.
