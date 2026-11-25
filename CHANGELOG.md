@@ -15,6 +15,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   shows a message saying so instead of a game drawn without shaders; `?renderer=canvas` is
   gone. `requires: [shaders]` and `requires: [3d]` always hold in the browser now.
   `bundle --web` always needs `web/engine/pkg` (`scripts/build-web.sh`), libys exports too.
+- **Plugin manifests:** a plugin can have a `plugins/<name>/plugin.yaml` with its `name`,
+  `version`, `engine` (refused on an older engine, as config `engine:` is), `kind`,
+  `requires` (other plugins; a missing one stops the game by name) and `description`.
+  `plugin-info(name)` returns it. Only `kind: ys` runs; `kind: component` is kept for
+  WebAssembly component plugins (#101) and is refused with a clear message for now.
+  Config `plugins: {<name>: {...}}` holds each plugin's settings, read with
+  `plugin-config(name)`; settings for a plugin the game doesn't have warn. `games/sparks`
+  has a `trail` plugin that shows both, and the editor's ruler a manifest. See
+  docs/plugins.md.
 - **Config warnings:** a `config()` key the engine doesn't know (with "did you mean" for a
   near name), a value of the wrong type, and a key newer than the game's `engine:` each give
   one warning when the game loads, instead of nothing. `zoom` and `relay` are read when the

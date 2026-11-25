@@ -5,12 +5,16 @@
 //! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
 //!   compiled unchanged, with the helpers the page needs from src/ (font
 //!   metrics, packed views, the YAML writer);
+//! - [`fs`]: what `fs` effects decide (src/fs_check.rs); web/fs.js only
+//!   stores the files;
 //! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
 //!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
 //!   errors, save slots;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
-//!   them with fetch).
+//!   them with fetch);
+//! - [`audio`]: the rules of the sound and music effects (src/audio_rules.rs),
+//!   which web/audio.js plays with Web Audio.
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
 //! the browser runs the same code as the desktop. Physics (web/physics)
@@ -18,6 +22,9 @@
 
 #[path = "../../../src/atlas.rs"]
 mod atlas;
+#[path = "../../../src/audio_rules.rs"]
+#[allow(dead_code)]
+mod audio_rules;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/host_input.rs"]
@@ -32,11 +39,16 @@ mod mesh;
 mod node;
 #[path = "../../../src/packed.rs"]
 mod packed;
+#[path = "../../../src/particles_gpu.rs"]
+mod particles_gpu;
 #[path = "../../../src/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
 mod yaml_out;
+#[path = "../../../src/fs_check.rs"]
+#[allow(dead_code)]
+mod fs_check;
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
 #[path = "../../../src/load.rs"]
 mod load;
@@ -54,7 +66,11 @@ mod capabilities;
 mod sources;
 #[path = "../../../src/save_slot.rs"]
 mod save_slot;
+#[path = "../../../src/plugin_manifest.rs"]
+mod plugin_manifest;
 
+mod audio;
+mod fs;
 mod host;
 // The http effect's checks; `Http` and `send` are the desktop's.
 #[path = "../../../src/http.rs"]
