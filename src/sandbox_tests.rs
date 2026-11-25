@@ -25,6 +25,10 @@ fn piece() -> impl Strategy<Value = String> {
         Just("user://".to_string()),
         Just("out".to_string()),
         Just("link".to_string()),
+        Just("gone".to_string()),
+        Just("gonedir".to_string()),
+        Just("up".to_string()),
+        Just("file".to_string()),
         Just("secret.txt".to_string()),
         Just("a".to_string()),
         Just("ü".to_string()),
@@ -103,6 +107,13 @@ proptest! {
         {
             std::os::unix::fs::symlink(&outside, game.join("link")).unwrap();
             std::os::unix::fs::symlink(&outside, game.join("out")).unwrap();
+            // A link to the folder above, to a file outside, and dangling
+            // links whose target outside doesn't exist yet: a write through
+            // one would create it.
+            std::os::unix::fs::symlink(&base, game.join("up")).unwrap();
+            std::os::unix::fs::symlink(outside.join("secret.txt"), game.join("file")).unwrap();
+            std::os::unix::fs::symlink(outside.join("new.txt"), game.join("gone")).unwrap();
+            std::os::unix::fs::symlink(outside.join("newdir"), game.join("gonedir")).unwrap();
         }
         let before = snapshot(&outside);
         let mut files = Files::new(&game, Access::Write).with_user(user.clone());
@@ -188,8 +199,8 @@ proptest! {
 }
 
 #[test]
-fn the_url_generator_reaches_allowed_and_refused_urls() {
-    // The property above is only worth something if both sides happen.
+fn the_url_check_refuses_known_tricks() {
+    // Known tricks, fixed: each must land on the side shown.
     let allow = vec!["api.example.com".to_string()];
     let check = |u: &str| crate::http::check(&json!({"http": "get", "url": u}), &allow).is_ok();
     assert!(check("http://api.example.com/x"));

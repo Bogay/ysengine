@@ -108,7 +108,8 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
   the small form to the big one (#252), gives what a vector of pairs gives.
 - **Sandbox properties** (`src/sandbox_tests.rs`, proptest, in the normal
   tests): any path a game sends to `fs` (plain or `user://`, with dots,
-  backslashes, drive letters, NULs, encodings and a symlink leading out)
+  backslashes, drive letters, NULs, encodings, and symlinks leading out to a
+  folder, a file, the folder above or a target that does not exist yet)
   changes and shows nothing outside its folder, and any url the `http` check
   lets through reaches a listed host as ureq's own `http::Uri` reads it.
 - **Miri** (`scripts/miri.sh`, `just miri`, in `--full`, about a minute): the
