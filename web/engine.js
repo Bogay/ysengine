@@ -12,6 +12,7 @@ import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { HandleFolder, MemoryFolder, ServerFolder, Watches } from './fs.js';
 import { Http, httpList, isHttpEffect } from './http.js';
 import { codeRequest } from './ysc.js';
+import { loadEngine } from './wasm.js';
 import { toJson, toYaml } from './yaml-out.js';
 import { evalCached } from './codecache.js';
 import { unpackView } from './packed.js';
@@ -54,6 +55,27 @@ export function checkEngine(need, have = ENGINE_VERSION) {
     return { warning: `this game was made for GAY Engine ${need}; this is ${have}, which may have changed what it uses (see CHANGELOG.md)` };
   }
   return null;
+}
+
+/** The capabilities config `requires:` can name, as src/capabilities.rs ALL. */
+export const CAPABILITIES = ['webgpu', 'shaders', '3d', 'physics', 'net', 'http', 'audio', 'gamepad', 'clipboard'];
+
+/** Config `requires:` against this page, as src/capabilities.rs
+ *  check_requires: null when the game can run, else {error}. `missing(name)`
+ *  says why a known capability is missing, or null when the page has it. */
+export function checkRequires(need, missing) {
+  if (need == null) return null;
+  if (!Array.isArray(need)) return { error: `config requires: want a list of capabilities like [physics], got ${JSON.stringify(need)}` };
+  const lacks = [];
+  for (const name of need) {
+    if (typeof name !== 'string') return { error: `config requires: want capability names like physics, got ${JSON.stringify(name)}` };
+    if (!CAPABILITIES.includes(name)) {
+      return { error: `config requires: unknown capability ${JSON.stringify(name)}; a newer GAY Engine may have it (this one knows ${CAPABILITIES.join(', ')})` };
+    }
+    const why = missing(name);
+    if (why) lacks.push(`${name} (${why})`);
+  }
+  return lacks.length ? { error: `this game needs ${lacks.join(', ')}, which this browser doesn't have` } : null;
 }
 
 const KEY_NAMES = {
@@ -407,27 +429,27 @@ export function batchColors(cmd, n, what) {
 // Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
-async function newPhysicsWorld() {
+async function loadPhysics() {
   physicsModule ??= import('./physics/pkg/gay_physics_web.js').then(async (m) => { await m.default(); return m; });
   try {
-    return new (await physicsModule).World();
+    return await physicsModule;
   } catch (e) {
     physicsModule = null;
     throw new Error('web/physics is not built (scripts/build-web.sh physics)');
   }
 }
+async function newPhysicsWorld() {
+  return new (await loadPhysics()).World();
+}
 
-// The particle evaluator for Canvas 2D (crates/gay-particles compiled to wasm
-// by scripts/build-web.sh particles), loaded the first time a game drawn with
+// The particle evaluator for Canvas 2D (crates/gay-particles, in the
+// engine's module, web/wasm.js), used the first time a game drawn with
 // Canvas 2D has particle files. The wgpu renderer has it built in.
-let particlesModule = null;
 async function newParticles() {
-  particlesModule ??= import('./particles/pkg/gay_particles_web.js').then(async (m) => { await m.default(); return m; });
   try {
-    return new (await particlesModule).Particles();
+    return new (await loadEngine()).Particles();
   } catch (e) {
-    particlesModule = null;
-    throw new Error('web/particles is not built (scripts/build-web.sh particles)');
+    throw new Error('web/engine is not built (scripts/build-web.sh)');
   }
 }
 
@@ -876,12 +898,39 @@ export class Game {
     return this.step('engine-redraw', [], 'view');
   }
 
+  /** For checkRequires: why this page lacks each capability in `need`
+   *  (a sync lookup, after probing what has to be loaded to know). A hosted
+   *  game draws with its host's renderer (`hostRenderer`, set by web/host.js),
+   *  so it checks that one; a headless game with no host (tests) checks none. */
+  async missingCapabilities(need) {
+    const why = {};
+    const wants = (n) => Array.isArray(need) && need.includes(n);
+    if (!this.headless || this.hostRenderer !== undefined) {
+      const r = this.headless ? this.hostRenderer : this.renderer;
+      if (!r) for (const n of ['webgpu', 'shaders', '3d']) why[n] = 'drawing with Canvas 2D';
+      else if (r.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
+    }
+    if (wants('physics')) {
+      try { await loadPhysics(); } catch { why.physics = 'web/physics is not built'; }
+    }
+    if (typeof navigator !== 'undefined') {
+      if (wants('gamepad') && !navigator.getGamepads) why.gamepad = 'no Gamepad API';
+      if (wants('clipboard') && !navigator.clipboard) why.clipboard = 'no clipboard API (it needs https)';
+    }
+    if (wants('audio') && !globalThis.AudioContext) why.audio = 'no Web Audio';
+    return (n) => why[n] ?? null;
+  }
+
   async finishLoad({ keepState, mergeInit = false }) {
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
     const need = cfg.error ? null : checkEngine(cfg.data?.engine);
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else if (need?.error) this.error = `config(): ${need.error}`;
     if (need?.warning) this.log(`warning: ${need.warning}`);
+    if (!this.error) {
+      const req = checkRequires(cfg.data?.requires, await this.missingCapabilities(cfg.data?.requires));
+      if (req) this.error = `config(): ${req.error}`;
+    }
     if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
@@ -2299,7 +2348,7 @@ export class Game {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const cmd of this.view) {
       if (cmd && typeof cmd === 'object' && ('mesh' in cmd || 'camera3d' in cmd || 'light3d' in cmd)) {
-        // 3D needs the wgpu renderer (web/render); Canvas 2D draws only the 2D layers.
+        // 3D needs the wgpu renderer (web/engine); Canvas 2D draws only the 2D layers.
         if (!this.warned3d) this.log('draw: 3D commands need the wgpu renderer (WebGPU or WebGL2); Canvas 2D skips them');
         this.warned3d = true;
         continue;
@@ -2308,6 +2357,13 @@ export class Game {
     }
     const problem = this.error ?? this.netProblem();
     if (problem) this.overlay(problem);
+  }
+
+  /** GPU ms per frame: a number, null when the renderer can't time frames
+   * (WebGL2, Canvas 2D), undefined before the first timed frame. */
+  gpuMs() {
+    if (!this.renderer?.gpuTiming) return null;
+    return this.stats.gpuMs;
   }
 
   renderGpu() {
@@ -2321,6 +2377,9 @@ export class Game {
       problems = this.packed
         ? renderer.renderPacked(this.packed, ...args)
         : renderer.render(JSON.stringify(this.view), ...args);
+      // GPU ms per frame (timestamp queries; WebGPU only), smoothed.
+      const gpu = renderer.gpuMs;
+      if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
     } catch (e) {
       problems = [String(e?.message ?? e)];
     }

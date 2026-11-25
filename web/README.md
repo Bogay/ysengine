@@ -5,9 +5,8 @@ the running game from a REPL. The same engine plays exported games (`gay-engine 
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
-scripts/build-web.sh          # all three below, installing the wasm tools when missing
-scripts/build-web.sh ysc      # the engine's own YS runtime (web/ysc), which runs the pages
-scripts/build-web.sh render   # optional: the wgpu renderer, for shaders (see Rendering)
+scripts/build-web.sh          # both below, installing the wasm tools when missing
+scripts/build-web.sh engine   # the engine's module (web/engine): YS runtime, wgpu renderer, particles
 scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
@@ -49,15 +48,21 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
 ## How it works
 
 There is no ahead-of-time step. The page runs the engine's own YS compiler and runtime
-(ys-front and ysc, `web/ysc`, built to wasm), so hot reload and the REPL behave as they do
+(ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the REPL behave as they do
 natively.
 
 ```
 page (app.js, engine.js)
-  ysc.js ── ysc wasm: compile YS, keep the state, run init / update / view
   update loop, input, audio, net
-  wgpu renderer (wasm) ◄── the view, as packed bytes
+  wasm.js loads web/engine, one wasm module:
+    ysc.js ── ysc: compile YS, keep the state, run init / update / view
+    gpu.js ── wgpu renderer ◄── the view, as packed bytes
 ```
+
+`web/engine` compiles the engine's own Rust (crates/ysc-host, src/draw.rs, src/gpu.rs,
+src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
+every page loads once. Physics (`web/physics`) is a second module that only games
+using it load.
 
 - `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
   each game it hosts) is its own instance, with its own names. `eval(source)` compiles
@@ -75,7 +80,7 @@ page (app.js, engine.js)
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
   memory when neither is there. YAML is written by `src/yaml_out.rs` compiled into
-  `web/render` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
+  `web/engine` (`yamlDump`), or by its copy `yaml-out.js` when that isn't built;
   `node web/yaml-out.test.mjs` checks the copy against the Rust writer's expected files.
 - Input: an update can take longer here than a click or a key tap, so `engine.js`
   holds a release back until an update has seen its press (`Game.edge`): each press
@@ -111,8 +116,8 @@ libys numbers.
 
 ## Rendering
 
-`web/render` builds the engine's own renderer (`src/gpu.rs`, `src/draw.rs` and
-`src/fonts.rs`, unchanged) for `wasm32-unknown-unknown`. The page then draws
+The engine's module (`web/engine`) holds the engine's own renderer (`src/gpu.rs`,
+`src/draw.rs` and `src/fonts.rs`, unchanged), built for `wasm32-unknown-unknown`. The page then draws
 what the desktop engine draws: `defshader` shaders, the bitmap font, TTF text,
 sprites and the error overlay. It uses WebGPU where the browser has it and WebGL2
 otherwise. The renderer asks for `assets/<file>` as it meets them, and the page
@@ -120,11 +125,11 @@ fetches them and draws again.
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/render/Cargo.lock
-scripts/build-web.sh render                                 # writes web/render/pkg/ (3.5 MB, 1.1 MB gzipped)
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # the version in web/engine/Cargo.lock
+scripts/build-web.sh engine                                 # writes web/engine/pkg/ (7.6 MB, 2.3 MB gzipped)
 ```
 
-Without the build, or in a browser with neither WebGPU nor WebGL2, the page falls
+In a browser with neither WebGPU nor WebGL2 (or on libys without web/engine built), the page falls
 back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
 monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
 The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`

@@ -1,15 +1,16 @@
-// node web/ysc.test.mjs: the browser's ysc (web/ysc/pkg) computes what the
-// desktop's does. Skipped when web/ysc/pkg is not built (scripts/build-web.sh ysc).
+// node web/ysc.test.mjs: the browser's ysc (in the engine's module,
+// web/engine/pkg) computes what the desktop's does. Skipped when web/engine/pkg
+// is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 
-const pkg = new URL('ysc/pkg/', import.meta.url);
-if (!existsSync(new URL('gay_ysc_web_bg.wasm', pkg))) {
-  console.log('skip: web/ysc/pkg is not built');
+const pkg = new URL('engine/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
+  console.log('skip: web/engine/pkg is not built');
   process.exit(0);
 }
-const m = await import(new URL('gay_ysc_web.js', pkg).href);
-await m.default({ module_or_path: await readFile(new URL('gay_ysc_web_bg.wasm', pkg)) });
+const m = await import(new URL('gay_engine_web.js', pkg).href);
+await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm', pkg)) });
 
 let failed = 0;
 const check = (what, got, want) => {

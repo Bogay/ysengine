@@ -1,9 +1,9 @@
 // node web/particles.test.mjs: the browser's particle evaluator
-// (web/particles/pkg, crates/gay-particles through wasm) draws the very same
+// (in the engine's module, web/engine/pkg: crates/gay-particles through wasm) draws the very same
 // particles as the desktop: crates/gay-particles/tests/pinned.json pins the
 // expanded commands' JSON text by hash, and src/tests.rs checks the same
-// pin natively. Skipped when web/particles/pkg is not built
-// (scripts/build-web.sh particles).
+// pin natively. Skipped when web/engine/pkg is not built
+// (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { vfxQuality } from './engine.js';
@@ -23,12 +23,12 @@ check('Canvas 2D: config lowers it further', vfxQuality({ 'vfx-quality': 0.3 }, 
 check('?vfx-quality pins it (screenshots, tests)', vfxQuality({ 'vfx-quality': 0.3 }, true, '?vfx-quality=1'), 1);
 check('?vfx-quality is clamped', vfxQuality({}, false, '?vfx-quality=7'), 1);
 
-const pkg = new URL('particles/pkg/', import.meta.url);
-if (!existsSync(new URL('gay_particles_web_bg.wasm', pkg))) {
-  console.log('skip: web/particles/pkg is not built');
+const pkg = new URL('engine/pkg/', import.meta.url);
+if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
+  console.log('skip: web/engine/pkg is not built');
 } else {
-  const m = await import(new URL('gay_particles_web.js', pkg).href);
-  await m.default({ module_or_path: await readFile(new URL('gay_particles_web_bg.wasm', pkg)) });
+  const m = await import(new URL('gay_engine_web.js', pkg).href);
+  await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm', pkg)) });
   const pin = JSON.parse(await readFile(new URL('../crates/gay-particles/tests/pinned.json', import.meta.url), 'utf8'));
   const p = new m.Particles();
   check('systems taken', p.setSystems(JSON.stringify(pin.systems)), true);

@@ -1,6 +1,7 @@
 //! Desktop dev tools for `gay-engine run` / `replay`.
 //!
-//!   F1  toggles an overlay: FPS, tick time, YS call time, draw-command
+//!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
+//!       frame (where the GPU has timestamp queries), draw-command
 //!       count, and the current state pretty-printed (PgUp/PgDn scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
 //!       Left/Right step through them (Shift: 10 at a time, Home/End: oldest
@@ -50,6 +51,9 @@ pub struct Devtools {
     frame_time: f64,
     tick_time: f64,
     ys_time: f64,
+    /// GPU ms per frame (timestamp queries): None before the first frame,
+    /// Some(None) when the GPU can't time frames.
+    gpu_time: Option<Option<f64>>,
     last_frame: Option<Instant>,
     /// Updates counted since `ups_since`, and the last full second's count.
     ups_count: u32,
@@ -99,6 +103,18 @@ impl Devtools {
         if now - since >= Duration::from_secs(1) {
             self.ups = std::mem::take(&mut self.ups_count);
             self.ups_since = Some(now);
+        }
+    }
+
+    /// The GPU's latest frame time (`Gpu::gpu_ms`); `timing` is false when
+    /// the GPU has no timestamp queries.
+    pub fn gpu_frame(&mut self, timing: bool, ms: Option<f64>) {
+        if !timing {
+            self.gpu_time = Some(None);
+        } else if let Some(x) = ms {
+            let mut avg = self.gpu_time.flatten().unwrap_or(0.0);
+            ema(&mut avg, x / 1000.0);
+            self.gpu_time = Some(Some(avg));
         }
     }
 
@@ -165,6 +181,11 @@ impl Devtools {
             let stats = [
                 format!("FPS {fps:5.1}   frame {:6.2} ms", self.frame_time * 1000.0),
                 format!("tick {:6.2} ms  ys {:6.2} ms", self.tick_time * 1000.0, self.ys_time * 1000.0),
+                match self.gpu_time {
+                    Some(Some(t)) => format!("gpu  {:6.2} ms", t * 1000.0),
+                    Some(None) => "gpu  not timed (no timestamps)".into(),
+                    None => "gpu  ...".into(),
+                },
                 format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
                 format!("draw {} cmds   history {}", count_commands(view), self.history.len()),
             ];
