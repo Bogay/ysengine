@@ -13,6 +13,8 @@
 //!   errors, save slots;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
 //!   them with fetch);
+//! - [`audio`]: the rules of the sound and music effects (src/audio_rules.rs),
+//!   which web/audio.js plays with Web Audio;
 //! - [`net`]: the multiplayer protocol (src/netcode.rs) for web/net.js.
 //!
 //! The engine's own modules below are compiled from src/ as they are, so
@@ -21,6 +23,9 @@
 
 #[path = "../../../src/atlas.rs"]
 mod atlas;
+#[path = "../../../src/audio_rules.rs"]
+#[allow(dead_code)]
+mod audio_rules;
 #[path = "../../../src/draw.rs"]
 mod draw;
 #[path = "../../../src/host_input.rs"]
@@ -71,7 +76,10 @@ mod capabilities;
 mod sources;
 #[path = "../../../src/save_slot.rs"]
 mod save_slot;
+#[path = "../../../src/plugin_manifest.rs"]
+mod plugin_manifest;
 
+mod audio;
 mod fs;
 mod host;
 // The http effect's checks; `Http` and `send` are the desktop's.

@@ -41,6 +41,9 @@ mod wire;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 mod version;
+#[path = "../../../src/plugin_manifest.rs"]
+#[allow(dead_code)]
+mod plugin_manifest;
 
 pub use load::InputKind;
 use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
@@ -171,6 +174,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let Some(d) = yaml(data) else { return Ok(()) };
             lang(d);
         }
+        InputKind::PluginManifest => plugin(data)?,
         InputKind::GameData | InputKind::Save => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
@@ -321,6 +325,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Vfx => glob(&["games/*/vfx"], &["yaml", "yml"]),
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
+        InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
@@ -475,6 +480,34 @@ fn lang(table: Value) {
         }
         let _ = ys.eval("!ys-0\nengine-lang =: lang-impl-load({})\n=>: nil\n");
     });
+}
+
+/// A plugin manifest: checked as the engine checks it (with every plugin it
+/// requires there, and without them), then the lines that hand it to the
+/// game must load and give it back through `plugin-info`.
+fn plugin(data: &[u8]) -> Result<(), Finding> {
+    let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
+    let Ok(v) = plugin_manifest::parse("f", text) else { return Ok(()) };
+    let Ok((m, _)) = plugin_manifest::check("f", &v) else { return Ok(()) };
+    let mut names: Vec<String> = m["requires"].as_array().into_iter().flatten().filter_map(|r| r.as_str().map(str::to_string)).collect();
+    names.push("f".into());
+    names.sort();
+    names.dedup();
+    let ms = [("f".to_string(), v)];
+    let (info, _) = plugin_manifest::check_all(&ms, &names).map_err(|e| Finding(format!("check passed, then check_all with every required plugin failed: {e}")))?;
+    if !m["requires"].as_array().is_some_and(|r| r.iter().all(|r| r == "f")) && plugin_manifest::check_all(&ms, &["f".into()]).is_ok() {
+        return Err(Finding("a manifest that requires another plugin passed without it".into()));
+    }
+    let line = plugin_manifest::line(&names, &info);
+    with_ys(|ys| {
+        let src = format!("!ys-0\n{line}=>: vector(plugins() plugin-info(\"f\"))\n");
+        let got = ys.eval(&src).map_err(|e| Finding(format!("the plugin lines don't load: {e}\n{line}")))?;
+        let _ = ys.eval("!ys-0\nengine-plugins =: vector()\nengine-plugin-info =: hash-map()\n=>: nil\n");
+        if got[0] != serde_json::to_value(&names).unwrap() || got[1]["name"] != "f" || got[1]["requires"] != m["requires"] {
+            return Err(Finding(format!("plugins() and plugin-info gave {got}, not the manifest {}", info["f"])));
+        }
+        Ok(())
+    })
 }
 
 fn code(data: &[u8]) {

@@ -1,0 +1,6 @@
+# The plugin's manifest (docs/plugins.md). Every key is optional.
+name: trail
+version: "1.0"
+engine: "0.1"
+kind: ys
+description: A fading trail of points, such as the mouse's path.

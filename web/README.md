@@ -33,9 +33,10 @@ page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves the
   effect on the next frame, so `defn view(s):: ...` patches a running game.
   `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
   `:mute` toggles sound (or open the page with `?mute`).
-- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`).
+- **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
+  by the desktop's rules (`src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
-  before that are dropped and music starts on the first press.
+  before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay-engine serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room).
   The protocol is the desktop's own code: `src/netcode.rs` and `src/wire.rs`, compiled into the
@@ -76,7 +77,8 @@ using it load.
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
-  joining the game's files and naming the file and line of an error, and save slots.
+  joining the game's files and naming the file and line of an error, save slots, and
+  plugin manifests with config `plugins:`.
 - The view reaches the wgpu renderer as packed bytes (`src/packed.rs`) that it reads in
   place; Canvas 2D and editors that read the view in JS get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
