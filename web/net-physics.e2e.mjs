@@ -13,11 +13,12 @@
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
 // instead of starting `gay-engine serve`.
-// --netcode rollback plays with rollback netcode whatever the game's config
-// says (`run --netcode`, play.html?netcode=; on ysc): the
-// machines guess late inputs, go back when a guess was wrong, and must still
-// agree on every settled tick. With --lag it also checks that rollbacks
-// happened, and prints how many.
+// --netcode rollback|lockstep plays that way whatever the game's config
+// says (`run --netcode`, play.html?netcode=; rollback is ysc only), and fails
+// if a peer plays the other way. By rollback the machines guess late inputs,
+// go back when a guess was wrong, and must still agree on every settled tick;
+// with --lag it also checks that rollbacks happened (also for a game whose
+// config chose rollback), and prints how many.
 //
 // --peers names the machines, one letter each: d = desktop (gay-engine run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
@@ -273,8 +274,11 @@ try {
     const bad = sts.find((s) => s.desync || s.error || s.gone);
     if (bad) { console.log(`${tag}: FAIL ${JSON.stringify(bad)}`); break; }
     if (sts.every((s) => (s.matched ?? 0) >= target)) {
-      if (opts.netcode === 'rollback' && sts.some((s) => s.rollback === null)) { console.log(`${tag}: FAIL a peer plays lockstep: ${JSON.stringify(sts)}`); break; }
-      if (opts.netcode === 'rollback' && (opts.lag || opts.jitter) && !sts.some((s) => s.rollback.total > 0)) {
+      // Rollback when asked, or when the game's own config chose it.
+      const rollback = opts.netcode ? opts.netcode === 'rollback' : sts.some((s) => s.rollback);
+      if (rollback && sts.some((s) => s.rollback === null)) { console.log(`${tag}: FAIL a peer plays lockstep: ${JSON.stringify(sts)}`); break; }
+      if (opts.netcode === 'lockstep' && sts.some((s) => s.rollback)) { console.log(`${tag}: FAIL a peer plays rollback: ${JSON.stringify(sts)}`); break; }
+      if (rollback && (opts.lag || opts.jitter) && !sts.some((s) => s.rollback.total > 0)) {
         console.log(`${tag}: FAIL in sync, but no peer ever rolled back under ${opts.lag} ms of lag`);
         break;
       }

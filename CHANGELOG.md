@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Rollback netcode:** `netcode: rollback` in `config()` (ysc only) runs online play ahead on
+  guessed inputs and re-runs the ticks a wrong guess touched, so a slow network no longer slows
+  the game the way lockstep does; `rollback-window` caps the re-run (default 8) and the delay
+  defaults to 2. Desktop and browser play together. One-shot sounds and rumbles play once, never
+  again on a re-run. `pong` and `tumble` opt in; other games stay on lockstep, and
+  `run --netcode` (`&netcode=` in the browser) tries a game either way. See
+  docs/multiplayer.md#rollback.
 - **Browser: Canvas 2D is gone (Breaking for very old browsers).** The page draws only with
   the engine's own wgpu renderer, on WebGPU or WebGL2, so every browser draws what the
   desktop draws (shaders, 3D, `post`, TTF outlines, particles). A browser with neither now

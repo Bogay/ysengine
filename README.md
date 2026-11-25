@@ -1129,14 +1129,9 @@ players on the same runtime.
 
 ## Roadmap
 
-Planned next (from the readiness review; each is its own change):
-
-- Limits in the relay (message size, connections, rooms, message rate).
-- Volume groups (master, music, sound) for options menus.
-- Exact text measuring for CJK and other non-Latin scripts.
-
-Later: removing libys, macOS and Windows builds and bundles, localization,
-and rollback netcode for fast online games ([#161](https://github.com/Bogay/ysengine/issues/161)).
+Later: removing libys, macOS and Windows builds and bundles. Relay limits, volume groups,
+CJK text measuring, localization and rollback netcode ([#161](https://github.com/Bogay/ysengine/issues/161))
+are done.
 Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysengine/issues).
 
 ## License
