@@ -136,6 +136,12 @@ Firefox and Safari has WebGL2. The REPL log says which renderer is in use;
 
 Run `scripts/build-web.sh`: every page needs the engine's module to draw.
 
+**The log says "wgpu on WebGL2 (WebGPU: ...)"**
+
+The page tried WebGPU and fell back; the text after `WebGPU:` says why. After "the GPU
+stopped drawing" in a game, reloading the page uses WebGL2 for the rest of the tab's
+life; open the page in a new tab to try WebGPU again.
+
 **The game runs slowly or looks blurry**
 
 Without a GPU (or with a blocked one), the browser draws on the CPU, so the page draws at

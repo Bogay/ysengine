@@ -13,6 +13,8 @@
 //     than 8 levels in a channel (rasterisers differ at edges).
 // Frames that don't match are written to out/render-e2e/<game>-{webgpu,webgl}.png.
 // `--games a,b` checks only those games; `--save` writes every frame there.
+// Then it checks falling back to WebGL2 when WebGPU fails (see fallback();
+// with --games only if --fallback is given too).
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -137,9 +139,65 @@ try {
       await gl.page.close();
     }
   }
+  if (gi < 0 || process.argv.includes('--fallback')) await fallback();
 } finally {
   await browser.close();
   server.kill();
+}
+
+/** The page's "drawing with ..." note and any "the GPU stopped" lines. */
+function notes(p) {
+  return p.evaluate(() => {
+    const lines = [...document.querySelectorAll('#out > div')].map((d) => d.textContent);
+    return {
+      drawing: lines.find((l) => l.startsWith('drawing with ')) ?? '',
+      stopped: lines.some((l) => l.startsWith('draw: the GPU stopped drawing')),
+    };
+  });
+}
+
+/** Falling back from WebGPU. Where showing a WebGPU canvas loses the
+ *  device (this container's Chromium), the page must start on WebGL2 and
+ *  say why, and a device lost mid-game must be reported and remembered so
+ *  a reload uses WebGL2. With a working WebGPU it must just draw. */
+async function fallback() {
+  const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
+  try {
+    const ready = () => p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
+    const frame = () => p.evaluate(async () => {
+      window.game.renderer.capture();
+      window.game.render();
+      return Array.from((await window.game.renderer.takePixels())?.data ?? []);
+    });
+    await p.goto(`${base}index.html?game=pong&mute`);
+    await ready();
+    const auto = await notes(p);
+    const backend = await p.evaluate(() => window.game.renderer?.backend);
+    check(`fallback: the page draws (${auto.drawing})`, backend && !flat(await frame()), `backend ${backend}`);
+    if (backend === 'BrowserWebGpu') {
+      console.log('note: WebGPU works here, so the lost-device checks are skipped');
+      return;
+    }
+    check('fallback: the note says why WebGPU isn\'t used', /WebGL2 .*WebGPU: /.test(auto.drawing), auto.drawing);
+    // Draw offscreen on WebGPU, then show the canvas: the device goes.
+    await p.goto(`${base}index.html?game=pong&mute&offscreen`);
+    await ready();
+    await p.evaluate(() => window.game.renderer.setOffscreen(false));
+    await p.waitForTimeout(1500);
+    check('fallback: a device lost mid-game is reported', (await notes(p)).stopped, (await notes(p)).drawing);
+    check('fallback: and remembered for the tab',
+      await p.evaluate(() => sessionStorage.getItem('gay-engine-renderer')) === 'webgl', 'nothing in sessionStorage');
+    await p.goto(`${base}index.html?game=pong&mute`);
+    await ready();
+    const again = await notes(p);
+    check(`fallback: a reload draws on WebGL2 (${again.drawing})`,
+      /WebGL2 .*lost earlier in this tab/.test(again.drawing) && !flat(await frame()), again.drawing);
+    check('fallback: no uncaught page errors', !errors.length, JSON.stringify(errors));
+  } finally {
+    await p.close();
+  }
 }
 console.log(`${cases - failed} of ${cases} checks passed`);
 process.exit(failed ? 1 : 0);

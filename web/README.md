@@ -138,15 +138,20 @@ scripts/build-web.sh engine                                 # writes web/engine/
 It is the page's only renderer, on ysc and libys alike: a browser with neither WebGPU
 nor WebGL2 (or a page whose `web/engine` isn't built) shows a message saying so
 (`gpu.js` `showNoRenderer`) instead of a game. The REPL log says which renderer is in
-use. `?renderer=webgpu` or `webgl` in the URL picks one. Picks (`src/draw.rs`), font
-metrics (`fontMetrics`, from `src/fonts.rs`) and packed views (`unpackView`) also come
-from the module, so the page has no JS copy of them. A page can't list a folder, so it
-loads only the TTF fonts listed in `config()` under `fonts:`.
+use and, on WebGL2, why WebGPU isn't: the browser has none, offers no adapter (a blocked
+GPU or driver), or its device was lost while the renderer showed its first two frames (it
+checks before settling on WebGPU). A device lost later in a game stops the drawing with a
+log line, and the tab's next load starts on WebGL2. `?renderer=webgpu` or `webgl` in the
+URL picks one; `webgpu` shows the message rather than falling back. Picks
+(`src/draw.rs`), font metrics (`fontMetrics`, from `src/fonts.rs`) and packed views
+(`unpackView`) also come from the module, so the page has no JS copy of them. A page
+can't list a folder, so it loads only the TTF fonts listed in `config()` under `fonts:`.
 `?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
 nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
 Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
 frame back from the GPU as `{width, height, data}` (RGBA); `web/render.e2e.mjs` uses
-both to check that every game draws the same on WebGPU as on WebGL2.
+both to check that every game draws the same on WebGPU as on WebGL2, and that the
+page falls back to WebGL2 when WebGPU fails.
 
 **Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
 screen's resolution: the canvas's drawing buffer is its CSS size times
