@@ -136,6 +136,11 @@ back to its Canvas 2D renderer, which has no shaders, draws bitmap text in a
 monospace web font, and only loads the TTF fonts listed in `config()` under `fonts:`.
 The REPL log says which renderer is in use. `?renderer=webgpu`, `webgl` or `canvas`
 in the URL picks one.
+`?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
+nothing shows: it is for tests where the browser can't show WebGPU (the cloud container's
+Chromium). `game.renderer.capture()` then `await game.renderer.takePixels()` reads a
+frame back from the GPU as `{width, height, data}` (RGBA); `web/render.e2e.mjs` uses
+both to check that every game draws the same on WebGPU as on WebGL2.
 
 **Resolution.** Like the desktop engine in its window, the wgpu renderer draws at the
 screen's resolution: the canvas's drawing buffer is its CSS size times
