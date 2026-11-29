@@ -1,0 +1,15 @@
+# The spike's prefab children (prefabs/tank.yaml, the rival in scenes/yard.yaml).
+
+s0 =: test-init(1)
+tank =: get(get(engine-env "prefabs") "tank")
+r =: test-edit-update(s0 {"prefabs" {"tank" assoc-in(tank ["children" "muzzle" "pos"] [40 0])}} {})
+r2 =: test-edit-update(s0 {"prefabs" {"tank" assoc-in(tank ["children" "flag"] {"pos" [-25 -20] "look" {"rect" [2 14]}})}} {})
+
+=>: check(
+  expect("children get ids under the instance" vec(sort(filter(\(contains?(set(["rival" "rival/turret"]) get(scene-entity(s0 _) "parent"))) keys(s0.entities)))) ["rival/muzzle" "rival/turret" "rival/wheel-a"])
+  expect("a child's parent is the instance" get(scene-entity(s0 "rival/turret") "parent") "rival")
+  expect("or a sibling" get(scene-entity(s0 "rival/muzzle") "parent") "rival/turret")
+  expect("the instance overrides a child" get(nth(get(scene-entity(s0 "rival/turret") "look") 1) "color") "#a8668a")
+  expect("children is not kept on the instance" contains?(scene-entity(s0 "rival") "children") false)
+  expect("a prefab edit reaches the child" get(scene-entity(r.0 "rival/muzzle") "pos") [40 0])
+  expect("a new prefab child appears in the live game" get(scene-entity(r2.0 "rival/flag") "parent") "rival"))

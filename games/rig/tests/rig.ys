@@ -1,0 +1,59 @@
+# The parent/child spike's checks: gay-engine test games/rig
+
+s0 =: test-init(1)
+near2 =: \(and((abs(_1.0 - _2.0) < 0.000001) (abs(_1.1 - _2.1) < 0.000001)))
+
+# Without physics answers yet, the tank stands where the file says.
+t0 =: scene-posed(s0 "turret")
+m0 =: scene-posed(s0 "muzzle")
+tg =: scene-posed(s0 "tag")
+
+# Turn the tank by hand (no body answer: write its rot) and see the parts.
+sr =: assoc-in(s0 ["entities" "tank" "rot"] 1.5707963267948966)
+m1 =: scene-posed(sr "muzzle")
+tg1 =: scene-posed(sr "tag")
+
+# Attach keeps the world pose; detach too.
+g0 =: scene-posed(sr "gem1")
+sa =: scene-attach(sr "gem1" "muzzle")
+ga =: scene-posed(sa "gem1")
+sd =: scene-detach(sa "gem1")
+gd =: scene-posed(sd "gem1")
+bad =: try(scene-attach(sr "tank" "muzzle") catch(Exception e ex-message(e)))
+
+# Remove takes the subtree and the bodies.
+rm =: engine-split(scene-remove(s0 "tank"))
+
+# set-world: aim the turret straight down in the world while the tank is turned.
+sw =: scene-set-world(sr "turret" {"rot" 1.5707963267948966})
+
+# Draw order: wheels (z 1) over the tank; the barrel (z -1 on the turret's look) is
+# still a turret command. Children come after their parent.
+ids =: vec(distinct(keep(\(get(_ "id")) scene-draw(s0))))
+idx =: \(first(keep-indexed(fn([i x] when((x == _) i)) ids)))
+
+# Hidden hides the subtree.
+hid =: set(keep(\(get(_ "id")) scene-draw(assoc-in(s0 ["entities" "turret" "hidden"] true))))
+
+# Kinematic children follow.
+fol =: scene-follow-bodies(sr)
+
+=>: check(
+  expect("turret above the tank" t0.pos [160 284])
+  expect("muzzle at the end of the barrel" m0.pos [190 284])
+  truthy("turned tank turns the muzzle" \(near2(_ [176 330])) m1.pos)
+  expect("tag only follows pos" tg1.pos [160 260])
+  expect("tag doesn't turn" tg1.rot 0)
+  truthy("attach keeps world" \(near2(_ g0.pos)) ga.pos)
+  expect("attach sets the parent" get(scene-entity(sa "gem1") "parent") "muzzle")
+  truthy("detach keeps world" \(near2(_ g0.pos)) gd.pos)
+  expect("detached is a root" get(scene-entity(sd "gem1") "parent") nil)
+  truthy("a cycle is refused" \(string?(_)) bad)
+  expect("remove takes the subtree" sort(filter(set(["tank" "turret" "muzzle" "shield" "tag" "plow" "wheel-a" "wheel-b"]) keys(rm.0.entities))) [])
+  expect("and the bodies" sort(map(\(get(_ "id")) rm.1)) ["plow" "tank"])
+  near("set-world writes a local rot" get(scene-entity(sw "turret") "rot") 0)
+  truthy("children draw after the tank" \(_ > idx("tank")) idx("turret"))
+  truthy("wheels (z 1) after the muzzle (z 0)" \(_ > idx("muzzle")) idx("wheel-a"))
+  expect("hidden turret hides its subtree" [contains?(hid "turret") contains?(hid "muzzle") contains?(hid "tank")] [false false true])
+  expect("plow follows" mapv(\(get(_ "id")) fol) ["plow"])
+  truthy("plow at the tank's front, turned" \(near2(_ [156 336])) get(first(fol) "pos")))
