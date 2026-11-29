@@ -1,4 +1,4 @@
-# SPIKE: a prefab with children (parent/child design, decision 5).
+# A tank with its parts: a prefab with children.
 # Each child becomes "<id>/<name>"; "parent: <sibling>" nests deeper.
 body: {shape: box, size: [60, 24], density: 0.002, friction: 0.9}
 look: {rect: [60, 24], color: '#6c8a4f'}

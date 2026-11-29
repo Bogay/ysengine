@@ -1,4 +1,4 @@
-# The spike's prefab children (prefabs/tank.yaml, the rival in scenes/yard.yaml).
+# Prefab children (prefabs/tank.yaml, the rival in scenes/yard.yaml).
 
 s0 =: test-init(1)
 tank =: get(get(engine-env "prefabs") "tank")

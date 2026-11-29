@@ -1,7 +1,9 @@
 !ys-0
 
-# RIG: a throwaway spike of parent/child entities
-# (/mnt/project-files/parent-child/design.md). Not for merging.
+# RIG: parent and child entities (docs/prelude/scene.md, "Parent and child
+# entities"). A tank carries a turret, a muzzle, wheels, a plow and a tag;
+# gems attach to the turret and drop off again; a rival tank comes from a
+# prefab with children.
 # Arrows: drive, up: hop, mouse: aim, space: fire, click: grab the gem
 # nearest the mouse onto the turret, right click: drop every gem, R: reset.
 # Online, player 1 drives and everyone grabs and fires.
@@ -10,7 +12,7 @@ W =: 640
 H =: 360
 
 defn config()::
-  title: Rig (parent/child spike)
+  title: Rig
   width:: W
   height:: H
   tick-rate: 60

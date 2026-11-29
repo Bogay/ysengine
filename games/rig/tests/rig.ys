@@ -1,4 +1,4 @@
-# The parent/child spike's checks: gay-engine test games/rig
+# Rig tests: run with `gay-engine test games/rig`.
 
 s0 =: test-init(1)
 near2 =: \(and((abs(_1.0 - _2.0) < 0.000001) (abs(_1.1 - _2.1) < 0.000001)))

@@ -1,0 +1,175 @@
+# Tests for parent and child entities in 45-scene.ys.
+
+pc-env =::
+  seed: 1
+  prefabs:
+    wheel:
+      look: {circle: 4}
+    tank:
+      body: {shape: box, size: [40, 20]}
+      look: {rect: [40, 20]}
+      children:
+        turret: {pos: [0, -10], look: {circle: 6}}
+        muzzle: {parent: turret, pos: [20, 0], look: {circle: 2}}
+        wheel-a: {prefab: wheel, pos: [-10, 10]}
+        wheel-b: {prefab: wheel, pos: [10, 10]}
+  scenes:
+    yard:
+      entities:
+      - id: base
+        pos: [100, 50]
+        look: {rect: [20, 20], z: 2}
+      - id: arm
+        parent: base
+        pos: [10, 0]
+        rot: 1.5707963267948966
+        look: {rect: [10, 4]}
+      - id: hand
+        parent: arm
+        pos: [10, 0]
+        look: {circle: 2, z: -1}
+      - id: tag
+        parent: base
+        pos: [0, -20]
+        inherit: [pos]
+        look: {text: hi}
+      - id: big
+        pos: [0, 0]
+        scale: [2, 1]
+        look: {rect: [2, 2]}
+      - id: small
+        parent: big
+        pos: [5, 5]
+        scale: 3
+        look: {rect: [1, 1]}
+      - id: ghost
+        pos: [300, 300]
+        hidden: true
+        look: {circle: 1}
+      - id: ghost-kid
+        parent: ghost
+        pos: [1, 1]
+        look: {circle: 1}
+      - id: far
+        pos: [0, 0]
+        look: {rect: [1, 1], parallax: 0.5}
+      - id: far-kid
+        parent: far
+        pos: [3, 0]
+        look: {rect: [1, 1], parallax: 2}
+      - id: cart
+        pos: [200, 100]
+        body: {shape: box, size: [20, 10]}
+        look: {rect: [20, 10]}
+      - id: hitbox
+        parent: cart
+        pos: [10, 0]
+        body: {type: kinematic, shape: box, size: [4, 4]}
+      - id: rival
+        prefab: tank
+        pos: [400, 100]
+        children:
+          turret: {look: {circle: 8}}
+          wheel-b: null
+    bad-parent:
+      entities:
+      - {id: a, parent: nobody}
+    bad-cycle:
+      entities:
+      - {id: a, parent: b}
+      - {id: b, parent: a}
+
+pc-file =: scene-file(pc-env "yard")
+pc-r =: engine-split(scene-spawn({"seed" 1 "prefabs" get(pc-env "prefabs")} pc-file))
+pc-s =: pc-r.0
+pc-fx-of =: \(first(filter(fn([f] (get(f "id") == _)) pc-r.1)))
+pc-err =: \(first(lines(try(scene-file(pc-env _) catch(Exception e ex-message(e))))))
+pc-pos =: \(get(scene-posed(pc-s _) "pos"))
+
+# Draw: ids in order, and the commands by id.
+pc-draw =: scene-draw(pc-s)
+pc-ids =: vec(distinct(keep(\(get(_ "id")) pc-draw)))
+pc-at =: \(first(keep-indexed(fn([i x] when((x == _) i)) pc-ids)))
+pc-cmd =: \(first(filter(fn([c] (get(c "id") == _)) pc-draw)))
+
+# The cart's body has moved and turned: its children follow physics.
+pc-moved =: assoc(pc-s "physics" {"bodies" {"cart" {"x" 50 "y" 60 "rot" 3.141592653589793}}})
+
+# Attach, detach, set-world, remove.
+pc-att =: scene-attach(pc-s "tag" "hand")
+pc-det =: scene-detach(pc-att "tag")
+pc-cyc =: first(lines(try(scene-attach(pc-s "base" "hand") catch(Exception e ex-message(e)))))
+pc-sw =: scene-set-world(pc-s "hand" {"pos" [100 100] "rot" 0})
+pc-rm =: engine-split(scene-remove(pc-s "cart"))
+pc-rm2 =: engine-split(scene-remove(pc-s "base"))
+
+# Live edits: reparent the hand onto the base; move the hitbox in the file.
+pc-yard =: get(get(pc-env "scenes") "yard")
+pc-edit =: assoc-in(assoc-in(pc-yard ["entities" 2 "parent"] "base") ["entities" 11 "pos"] [0 5])
+pc-ed =: engine-split(scene-edited(pc-s {"scenes" {"yard" pc-edit}}))
+
+# A code entity attached to the base outlives the file, where it was.
+pc-stray =: scene-attach(assoc-in(pc-s ["entities" "coin"] {"id" "coin" "pos" [110 50]}) "coin" "base")
+pc-desp =: engine-split(scene-despawn(pc-stray "yard")).0
+
+# Orphans and cycles made by hand.
+pc-bad =: assoc-in(assoc-in(assoc-in(pc-s ["entities" "x"] {"id" "x" "parent" "y"}) ["entities" "y"] {"id" "y" "parent" "x"}) ["entities" "o"] {"id" "o" "parent" "gone"})
+
+# scene-instance from code.
+pc-inst =: engine-split(scene-instance(pc-s "tank" "t2" [10 20] {"rot" 0}))
+
+pc-all =: scene-world-all(pc-s)
+pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_2 1)) < 0.000001)))
+
+=>: check(
+  near("a child's pos is relative to its parent" pc-pos("arm") [110 50])
+  near("and turns with it" pc-pos("hand") [110 60])
+  near("rot adds up" get(scene-posed(pc-s "hand") "rot") 1.5707963267948966)
+  expect("the stored pos stays local" get(scene-entity(pc-s "hand") "pos") [10 0])
+  near("inherit [pos] follows without turning" pc-pos("tag") [100 30])
+  near("non-uniform scale scales the offset" pc-pos("small") [10 5])
+  near("and the child's scale" get(scene-posed(pc-s "small") "scale") [6 3])
+  truthy("scene-world-all matches scene-posed" true? every?(\(pc-near2(get(get(pc-all _) "pos") pc-pos(_))) ["arm" "hand" "tag" "small" "rival/muzzle"]))
+  expect("scene-posed carries no cache" contains?(scene-posed(pc-s "hand") "rot-cs") false)
+  near("children of a body follow physics" get(scene-posed(pc-moved "hitbox") "pos") [40 60])
+  truthy("a child draws after its parent" \(_ > pc-at("base")) pc-at("arm"))
+  truthy("z is relative, so the hand (z -1 on a base with z 2) is over z 0 looks" \(_ > pc-at("big")) pc-at("hand"))
+  truthy("and under its parent's own z" \(_ < pc-at("base")) pc-at("hand"))
+  expect("hidden hides the subtree" vector(pc-at("ghost") pc-at("ghost-kid")) [nil nil])
+  expect("a child scrolls with its parent's parallax" get(pc-cmd("far-kid") "parallax") 0.5)
+  near("the draw is in the world" get(pc-cmd("hand") "circle") [110 60 2])
+  expect("a child body spawns where it is in the world" get(pc-fx-of("hitbox") "pos") [210 100])
+  expect("prefab children get ids under the instance" vec(sort(filter(\("rival" == get(scene-entity(pc-s _) "parent")) keys(get(pc-s "entities"))))) ["rival/turret" "rival/wheel-a"])
+  expect("a child can name a sibling as parent" get(scene-entity(pc-s "rival/muzzle") "parent") "rival/turret")
+  expect("the instance overrides a child" get-in(scene-entity(pc-s "rival/turret") ["look" "circle"]) 8)
+  expect("null drops a child" scene-entity(pc-s "rival/wheel-b") nil)
+  expect("a child may use a prefab" get-in(scene-entity(pc-s "rival/wheel-a") ["look" "circle"]) 4)
+  expect("children is not kept on the instance" contains?(scene-entity(pc-s "rival") "children") false)
+  near("prefab children compose too" pc-pos("rival/muzzle") [420 90])
+  expect("scene-children" scene-children(pc-s "base") ["arm" "tag"])
+  expect("scene-descendants, parents first" scene-descendants(pc-s "base") ["arm" "hand" "tag"])
+  expect("scene-root" vector(scene-root(pc-s "hand") scene-root(pc-s "base")) ["base" "base"])
+  near("scene-to-world" scene-to-world(pc-s "hand" [0 2]) [108 60])
+  near("scene-to-local undoes it" scene-to-local(pc-s "hand" [108 60]) [0 2])
+  truthy("attach keeps the world pos" \(pc-near2(_ [100 30])) get(scene-posed(pc-att "tag") "pos"))
+  expect("and sets the parent" scene-parent(pc-att "tag") "hand")
+  truthy("detach keeps it too" \(pc-near2(_ [100 30])) get(scene-posed(pc-det "tag") "pos"))
+  expect("a detached entity is a root" scene-parent(pc-det "tag") nil)
+  expect("attaching into its own subtree is an error" pc-cyc str("scene-attach" ":" " \"hand\" is inside \"base\"'s subtree, so it can't be its parent"))
+  near("set-world writes the local values" get(scene-posed(pc-sw "hand") "pos") [100 100])
+  near("set-world rot" get(scene-entity(pc-sw "hand") "rot") -1.5707963267948966)
+  expect("remove takes the subtree" vector(scene-entity(pc-rm.0 "cart") scene-entity(pc-rm.0 "hitbox")) [nil nil])
+  expect("and both bodies" sort(map(\(get(_ "id")) pc-rm.1)) ["cart" "hitbox"])
+  expect("remove of a tree without bodies" vector(scene-entity(pc-rm2.0 "hand") scene-entity(pc-rm2.0 "tag") pc-rm2.1) [nil nil []])
+  expect("follow-bodies moves kinematic children" map(\(get(_ "id")) scene-follow-bodies(pc-moved)) ["hitbox"])
+  near("to where the parent's body is" get(first(scene-follow-bodies(pc-moved)) "pos") [40 60])
+  expect("a live edit reparents" scene-parent(pc-ed.0 "hand") "base")
+  expect("a child body moved in the file is set at its world pos" first(filter(\("hitbox" == get(_ "id")) pc-ed.1)) {"physics" "set" "id" "hitbox" "pos" [200 105] "rot" 0})
+  truthy("despawn leaves a code child where it was" \(pc-near2(_ [110 50])) get(scene-posed(pc-desp "coin") "pos"))
+  expect("as a root" scene-parent(pc-desp "coin") nil)
+  expect("scene-check finds orphans and cycles" scene-check(pc-bad) ["entity \"o\" has parent \"gone\", which isn't there" "entity \"x\" is in a parent cycle" "entity \"y\" is in a parent cycle"])
+  expect("scene-check of a good tree" scene-check(pc-s) [])
+  expect("a file's unknown parent" pc-err("bad-parent") "scene \"bad-parent\" entity \"a\" has parent \"nobody\", which is not an entity of this file")
+  expect("a file's cycle" pc-err("bad-cycle") "scene \"bad-cycle\" entity \"a\" is in a parent cycle")
+  expect("scene-instance adds the prefab and its children" sort(filter(\("t2" == scene-root(pc-inst.0 _)) keys(get(pc-inst.0 "entities")))) ["t2" "t2/muzzle" "t2/turret" "t2/wheel-a" "t2/wheel-b"])
+  expect("with the body" map(\(get(_ "id")) pc-inst.1) ["t2"]))

@@ -1,5 +1,6 @@
-# SPIKE for parent/child entities (/mnt/project-files/parent-child/design.md).
-# The tank is a dynamic body; turret, muzzle, tag, shield and plow hang off it.
+# The yard of games/rig: parent and child entities (docs/prelude/scene.md,
+# "Parent and child entities"). The tank is a dynamic body; the turret,
+# muzzle, shield, tag, plow and wheels hang off it, with pos relative to it.
 size: [640, 360]
 entities:
 - id: floor
