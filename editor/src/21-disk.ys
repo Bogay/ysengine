@@ -13,7 +13,9 @@
 # since it was read, so a change the watch hasn't reported yet isn't lost.
 #
 # State: s.disk is the open scene as its file had it when last read or
-# written (nil: not on disk); s.save-check the path a save is checking.
+# written (nil: not on disk), upgraded to the newest format (scene-upgrade)
+# like everything read here, so an older file compares equal to itself;
+# s.save-check the path a save is checking.
 
 ED-WATCH =:: [scenes, prefabs, animations, tilesets, lang, main.ys, src, input.yaml]
 
@@ -89,7 +91,7 @@ defn ed-on-disk-scene(s in):
     nil?(fs-answer(in "disk-scene")): s
     (err && ed-not-found?(err)): ed-take-disk(s nil)
     err: assoc(s "msg" str("not merged - the file on disk has an error (" err ")"))
-    else: ed-take-disk(s fs-data(in "disk-scene"))
+    else: ed-take-disk(s scene-upgrade(fs-data(in "disk-scene")))
 
 # Save, step 2: the file as it is now. Changed since it was read: merge
 # first (and on a conflict, don't write until Mine or Disk). saving-doc is
@@ -102,7 +104,7 @@ defn ed-on-save-check(s in):
     (path != ed-scene-path(s s.scene)): vector(merge(dissoc(s "save-check") {"saving-doc" nil "msg" "not saved - another scene is open now"}) [])
     (err && not(ed-not-found?(err))): vector(merge(dissoc(s "save-check") {"after-save" nil "saving-doc" nil "msg" str("not saved - the file on disk has an error (" err ")")}) [])
     else:
-      theirs =: if(err nil fs-data(in "save-check"))
+      theirs =: if(err nil scene-upgrade(fs-data(in "save-check")))
       s =: dissoc(s "save-check")
       s =: if((theirs == get(s "disk")) s ed-take-disk(s theirs))
       if (get(get(s "scene-op") "op") == "conflict"):

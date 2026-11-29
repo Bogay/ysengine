@@ -40,7 +40,7 @@ defn scene-view(state table):
 # A file says its format with a top-level `format:` key (none is format 1);
 # the engine doesn't start a game with a newer file, and a tool that writes
 # scene files should not open one, or it would save it back in an older one.
-scene-format =: 1
+scene-format =: 2
 
 # nil when doc (a scene or prefab file) is a format this engine reads, else
 # why not, naming it by name.   scene-format-error("scenes/a.yaml" doc)
@@ -62,6 +62,13 @@ defn scene-format-error(name doc):
 defn scene-file(src name):
   kept =: get(get(src "scene-files" {}) name)
   if kept: kept scene-impl-checked(scene-impl-build(name scene-impl-raw(src name) get(src "prefabs" {}) get(src "animations" {}) get(src "tilesets" {})))
+
+# The entity e with prefab p merged under it, as scene-file does (format 2
+# rules, docs/prelude/scene.md "Prefabs"): maps key by key, lists of named
+# maps item by item, anything else replaced; {$delete: true} removes a key
+# or a named item. A $ key that isn't a directive is an error.
+defn scene-merge(p e):
+  scene-impl-merge: scene-impl-prefab-base("the prefab" if(map?(p) p {})) e "the entity"
 
 # The file's entities, prefabs merged, in file order.
 defn scene-entities(file): get(file "entities" [])
@@ -206,11 +213,12 @@ defn scene-impl-raw(src name):
     throw: ex-info(str("no scene file " pr-str(name) "; scenes are " known) {})
   =>: raw
 
-defn scene-impl-build(name raw prefabs anims tilesets):
+defn scene-impl-build(name file prefabs anims tilesets):
+  raw =: scene-upgrade(file)
   ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
   layers =: vec(map(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" [])))
-  merge: raw hash-map("name" name "source" raw "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
+  merge: raw hash-map("name" name "source" file "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
 
 # The file, after checking every clip its looks name.
 defn scene-impl-checked(file):
@@ -263,19 +271,132 @@ defn scene-impl-check-player(file anims e):
   when name:
     scene-impl-check-clip: where anims name
 
-# Maps merge key by key; anything else (vectors too) is replaced. A null in
-# the entity drops the prefab's key (look: {rect: null, circle: 8} turns a
-# prefab's rect into a circle).
-defn scene-impl-merge(a b):
-  if (map?(a) && map?(b)):
-    then: reduce(fn([m k] if(nil?(get(b k)) dissoc(m k) m)) merge-with(scene-impl-merge a b) keys(b))
+# Format 2 merge (docs/prelude/scene.md, "Prefabs"): maps merge key by key;
+# a list of maps that all have a different "name" merges item by item by
+# name (the base's order, new names after); any other value, lists too, is
+# replaced. Keys starting with $ are merge directives and never reach the
+# result: {"$delete" true} removes a key or a named item, an item with
+# "$replace" true makes its list replace the base's whole. null is a plain
+# value. where names the place for errors ("scene \"a\" entity \"b\"").
+defn scene-impl-merge(a b where="the prefab override"):
+  scene-impl-merge-at: where [] a b
+
+SCENE-DELETE =: str("$" "delete")
+SCENE-REPLACE =: str("$" "replace")
+
+defn scene-impl-directive?(k): string?(k) && clojure::string/starts-with?(k "$")
+
+defn scene-impl-at(where path):
+  if empty?(path): where str(where " at " clojure::string/join("." path))
+
+# Throws when m (a map in an override) has a $ key that isn't a directive,
+# or one in the wrong place. in-list: m is an item of a list.
+defn scene-impl-check-directives(where path m in-list):
+  bad =: first(filter(\(scene-impl-directive?(_) && not((_ == SCENE-DELETE) || (in-list && (_ == SCENE-REPLACE)))) keys(m)))
+  when bad:
+    hint =: if((bad == SCENE-REPLACE) str("; " SCENE-REPLACE " goes on an item of a list") str("; the merge directives are " SCENE-DELETE " and " SCENE-REPLACE))
+    throw: ex-info(str(scene-impl-at(where path) ":" " " pr-str(bad) " is not a merge directive here" hint) {})
+  dorun: map(\(scene-impl-check-flag(where path m _)) [SCENE-DELETE SCENE-REPLACE])
+  when (get(m SCENE-DELETE) == true):
+    extra =: remove(\((_ == SCENE-DELETE) || (_ == "name")) keys(m))
+    when seq(extra):
+      throw: ex-info(str(scene-impl-at(where path) ":" " " SCENE-DELETE ":" " true removes the whole value, so it takes no other keys (has " pr-str(vec(sort(map(str extra)))) ")") {})
+
+defn scene-impl-check-flag(where path m k):
+  when (contains?(m k) && not(boolean?(get(m k)))):
+    throw: ex-info(str(scene-impl-at(where path) ":" " " k " should be true or false, got " pr-str(get(m k))) {})
+
+defn scene-impl-delete?(v): map?(v) && (get(v SCENE-DELETE) == true)
+
+defn scene-impl-merge-at(where path a b):
+  cond:
+    map?(b): scene-impl-merge-map(where path if(map?(a) a {}) b false)
+    vector?(b): scene-impl-merge-list(where path a b)
     else: b
+
+defn scene-impl-merge-map(where path a b in-list):
+  scene-impl-check-directives: where path b in-list
+  put =:
+    fn(m k):
+      v =: get(b k)
+      cond:
+        scene-impl-directive?(k): m
+        scene-impl-delete?(v):
+          scene-impl-check-directives: where conj(path k) v false
+          dissoc: m k
+        else: assoc(m k scene-impl-merge-at(where conj(path k) get(m k) v))
+  reduce: put a keys(b)
+
+# A list of maps that all have a different name (and at least one).
+defn scene-impl-named?(xs):
+  boolean:
+    vector?(xs) && seq(xs) && every?(\(map?(_) && some?(get(_ "name"))) xs) &&
+      (count(distinct(map(\(get(_ "name")) xs))) == count(xs))
+
+defn scene-impl-merge-list(where path a b):
+  replace =: some(\(map?(_) && (get(_ SCENE-REPLACE) == true)) b)
+  own =: remove(\(map?(_) && (get(_ SCENE-REPLACE) == true) && empty?(dissoc(_ SCENE-REPLACE))) b)
+  base =: if(vector?(a) a [])
+  if (not(replace) && scene-impl-named?(vec(own)) && (empty?(base) || scene-impl-named?(base))):
+    then: scene-impl-merge-named(where path base vec(own))
+    else: vec(keep-indexed(fn([i x] scene-impl-merge-item(where conj(path i) nil x)) b))
+
+# One item of a list: nil when it is deleted (or only says $replace).
+defn scene-impl-merge-item(where path a x):
+  cond:
+    not(map?(x)): x
+    scene-impl-delete?(x):
+      scene-impl-check-directives: where path x true
+      =>: nil
+    (empty?(dissoc(x SCENE-REPLACE)) && contains?(x SCENE-REPLACE)): nil
+    else: scene-impl-merge-map(where path if(map?(a) a {}) x true)
+
+defn scene-impl-merge-named(where path base own):
+  by =: reduce(fn([m x] assoc(m get(x "name") x)) {} own)
+  at =: \(conj(path get(_ "name")))
+  kept =: keep(\(if(contains?(by get(_ "name")) scene-impl-merge-item(where at(_) _ get(by get(_ "name"))) _)) base)
+  had =: set(map(\(get(_ "name")) base))
+  added =: keep(\(scene-impl-merge-item(where at(_) nil _)) remove(\(contains?(had get(_ "name"))) own))
+  vec: concat(kept added)
+
+# ---- format 1 files, upgraded as they are read
+
+# The scene file doc in format 2. In format 1 a null in an entity dropped the
+# prefab's key, and lists were always replaced whole: so every null in an
+# entity's maps becomes {$delete: true}, and a list that would now merge by
+# name gets a {$replace: true} item first. A format 2 (or newer) doc, or one
+# that isn't a map, comes back as it is.   scene-upgrade(env.scenes.level1)
+defn scene-upgrade(doc):
+  if (map?(doc) && (get(doc "format" 1) == 1)):
+    then:
+      d =: assoc(doc "format" 2)
+      if vector?(get(doc "entities")): assoc(d "entities" mapv(scene-impl-upgrade-value get(doc "entities"))) d
+    else: doc
+
+defn scene-impl-upgrade-value(v):
+  cond:
+    map?(v): reduce-kv(fn([m k x] assoc(m k if(nil?(x) hash-map(SCENE-DELETE true) scene-impl-upgrade-in(x)))) {} v)
+    else: v
+
+defn scene-impl-upgrade-in(v):
+  cond:
+    map?(v): scene-impl-upgrade-value(v)
+    scene-impl-named?(v): vec(cons(hash-map(SCENE-REPLACE true) v))
+    else: v
+
+# A prefab, as the base an entity merges over: its format key goes, and so
+# do directives (a prefab has nothing under it to delete from).
+defn scene-impl-prefab-base(where p):
+  scene-impl-merge: hash-map() dissoc(p "format") where
 
 defn scene-impl-entity(name prefabs i e):
   pf =: get(e "prefab")
-  base =: if(pf scene-impl-prefab(name prefabs pf e) {})
   id =: get(e "id" str(name "/" i))
-  assoc: scene-impl-merge(base e) "id" id
+  where =: str("scene " pr-str(name) " entity " pr-str(id))
+  when scene-impl-delete?(e):
+    throw: ex-info(str(where " is only " SCENE-DELETE ":" " true; to remove an entity, take it out of the file") {})
+  base =: if(pf scene-impl-prefab-base(str("prefab " pr-str(pf)) scene-impl-prefab(name prefabs pf e)) {})
+  assoc: scene-impl-merge(base e where) "id" id
 
 defn scene-impl-prefab(name prefabs pf e):
   p =: get(prefabs pf)

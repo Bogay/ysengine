@@ -16,7 +16,7 @@ layer =::
   - '#.mmm.#'
   - '#######'
 ground =:: {tiles: {wall: {solid: true}, mud: {cost: 3}, floor: {}}}
-doc =: hash-map("layers" vector(layer))
+doc =: hash-map("format" 2 "layers" vector(layer))
 tilesets =: hash-map("ground" ground)
 rules =: ed-tile-path-rules(layer tilesets)
 

@@ -1,4 +1,4 @@
 # What ldtk-import wrote last, so it can tell files edited by hand.
 imports:
   ldtk/world.ldtk:
-    files: {scenes/World_Level_0.yaml: 3184504408, scenes/World_Level_1.yaml: 1570693651, scenes/World_Level_2.yaml: 1632606078, tilesets/ldtk-world.yaml: 1027966991}
+    files: {scenes/World_Level_0.yaml: 1307751891, scenes/World_Level_1.yaml: 1002760612, scenes/World_Level_2.yaml: 3731153799, tilesets/ldtk-world.yaml: 1027966991}

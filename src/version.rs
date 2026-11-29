@@ -21,7 +21,7 @@ use anyhow::{bail, Result};
 use serde_json::Value;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const FILE_FORMAT: u64 = 1;
+pub const FILE_FORMAT: u64 = 2;
 pub const RECORDING_FORMAT: u64 = 1;
 
 /// The `format` of a data file or recording header: a missing key is 1, a

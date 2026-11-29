@@ -42,6 +42,7 @@ entities:
     size: [10, 10]
     targets: [Door-74febb, Door-75bbf1]
   tags: [environment]
+format: 2
 layers:
 - legend:
     '.': null

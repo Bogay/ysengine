@@ -83,19 +83,22 @@ defn ed-rename(scene doc id new):
 ED-SHAPES =:: [rect, circle, poly, polyline, line, sprite, text, mesh]
 
 # The entity with its prefab merged under it, as the scene module does
-# (maps key by key, anything else replaced; a null drops the prefab's key),
-# for showing defaults.
+# (scene-merge: maps key by key, named list items by name, anything else
+# replaced; {$delete: true} drops the prefab's key), for showing defaults.
+# A $ key the merge doesn't know (typed in by hand) shows the entity as it
+# is rather than stopping the editor; the game names it when it loads.
 defn ed-merged(prefabs e):
   ed-merge: ed-prefab-of(prefabs e) e
 
 defn ed-prefab-of(prefabs e): get(prefabs get(e "prefab")) || {}
 
 defn ed-merge(a b):
-  if (map?(a) && map?(b)):
-    then:
-      m =: merge-with(ed-merge a b)
-      =>: reduce(\(if(nil?(get(b _2)) dissoc(_1 _2) _1)) m keys(b))
-    else: b
+  =>: try(scene-merge(a b) catch(Exception e b))
+
+# What the editor writes over a prefab's value to remove it (format 2).
+ED-DELETE =: hash-map(str("$" "delete") true)
+
+defn ed-delete?(v): map?(v) && (get(v str("$" "delete")) == true)
 
 # ---- own and prefab values (the inspector's grey and reset)
 
@@ -161,8 +164,8 @@ defn ed-shape-size(shape look):
     else: nil
 
 # Give the entity a rect or a circle look (nil: no look). The prefab's
-# other shape keys are set to null in the entity's own look, which drops
-# them in the merge, so the new shape is the one drawn.
+# other shape keys are set to {$delete: true} in the entity's own look,
+# which drops them in the merge, so the new shape is the one drawn.
 defn ed-set-shape(prefabs scene doc id shape):
   ed-change: scene doc id \(ed-shaped(prefabs _ shape))
 
@@ -171,11 +174,11 @@ defn ed-shaped(prefabs e shape):
   look =: get(ed-merged(prefabs e) "look")
   own =: get(e "look")
   if nil?(shape):
-    then: if(map?(pf-look) assoc(e "look" nil) dissoc(e "look"))
+    then: if(map?(pf-look) assoc(e "look" ED-DELETE) dissoc(e "look"))
     else:
-      base =: reduce(dissoc if(map?(own) own {}) ED-SHAPES)
+      base =: reduce(dissoc if((map?(own) && not(ed-delete?(own))) own {}) ED-SHAPES)
       hide =: filter(\((_ != shape) && not(nil?(get(pf-look _)))) if(map?(pf-look) ED-SHAPES []))
-      base =: reduce(\(assoc(_1 _2 nil)) base hide)
+      base =: reduce(\(assoc(_1 _2 ED-DELETE)) base hide)
       sized =: assoc(base shape ed-shape-size(shape look))
       =>: assoc(e "look" if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" "#8fb6ff"))))
 
@@ -187,7 +190,7 @@ defn ed-reset-shape(scene doc id):
 defn ed-unshaped(e):
   own =: get(e "look")
   cond:
-    (contains?(e "look") && nil?(own)): dissoc(e "look")
+    ed-delete?(own): dissoc(e "look")
     map?(own):
       left =: reduce(dissoc own ED-SHAPES)
       =>: if(empty?(left) dissoc(e "look") assoc(e "look" left))
@@ -196,7 +199,7 @@ defn ed-unshaped(e):
 # Does the entity choose its own shape (or no look) over its prefab's?
 defn ed-own-shape?(e):
   own =: get(e "look")
-  boolean: (contains?(e "look") && nil?(own)) || (map?(own) && some(\(contains?(own _)) ED-SHAPES))
+  boolean: ed-delete?(own) || (map?(own) && some(\(contains?(own _)) ED-SHAPES))
 
 # ---- props: free values, typed as text
 

@@ -261,7 +261,7 @@ px-unspawned =: mapv(\(get(_ "draw")) scene-impl-drawn-layers(scene-impl-build("
   expect("no format is 1" sf-fmt({"entities" []}) nil)
   expect("format 1" sf-fmt({"format" 1}) nil)
   expect("empty file" sf-fmt(nil) nil)
-  expect("newer format" sf-fmt({"format" 2}) str("scenes/a.yaml is format 2, but this engine reads up to format 1:" " update the engine to open it"))
+  expect("newer format" sf-fmt({"format" 3}) str("scenes/a.yaml is format 3, but this engine reads up to format 2:" " update the engine to open it"))
   expect("bad format" sf-fmt({"format" "x"}) str("scenes/a.yaml:" " format should be a whole number from 1, got \"x\""))
   expect("stays on title" scene-update(sc-s0 {} sc-ups) sc-s0)
   expect("go switches" sc-s1.scene "play")

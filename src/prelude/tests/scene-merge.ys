@@ -1,0 +1,98 @@
+# Tests for the format 2 prefab merge in 45-scene.ys: named list items,
+# $delete and $replace, null as a plain value, and format 1 upgrades.
+
+D =: str("$" "delete")
+R =: str("$" "replace")
+F =: str("$" "foo")
+mg-err =: fn([p e] try(scene-merge(p e) catch(Exception x first(lines(ex-message(x))))))
+
+mg-pf =::
+  look:
+  - {name: body, rect: [10, 10], color: red}
+  - {name: gun, rect: [4, 2]}
+  props: {hp: 3, lockedWith: 1}
+  tags: [a]
+  format: 2
+
+mg-env =::
+  scenes:
+    old:
+      entities:
+      - {id: a, prefab: tank, look: {rect: null, circle: 8}, props: {key: null}, tags: null}
+      - {id: b, prefab: tank, parts: [{name: wheel, r: 9}]}
+      - {id: c, look: null}
+    new:
+      format: 2
+      entities:
+      - id: a
+        prefab: tank
+        look: {rect: {$delete: true}, circle: 8}
+        props: {key: null}
+        tags: {$delete: true}
+      - id: b
+        prefab: tank
+        parts:
+        - {name: wheel, r: 9}
+        - {name: turret, $delete: true}
+        - {name: flag, size: 2}
+      - id: c
+        prefab: tank
+        parts:
+        - {$replace: true}
+        - {name: wheel}
+    bad:
+      format: 2
+      entities:
+      - {id: x, prefab: tank, look: {$color: red}}
+    gone:
+      format: 2
+      entities:
+      - {$delete: true}
+  prefabs:
+    tank:
+      format: 2
+      look: {rect: [20, 10], color: green}
+      props: {key: 1, hp: 3}
+      tags: [box]
+      parts:
+      - {name: wheel, r: 4}
+      - {name: turret, rot: 0}
+
+mg-ents =: \(scene-impl-by-id(scene-entities(scene-file(mg-env _))))
+mg-old =: mg-ents("old")
+mg-new =: mg-ents("new")
+mg-file-err =: fn([n] try(scene-file(mg-env n) catch(Exception x first(lines(ex-message(x))))))
+mg-edit =: engine-split(scene-edited(engine-split(scene-spawn({} scene-file(mg-env "old"))).0 {"scenes" {"old" get-in(mg-env ["scenes" "new"])}})).0
+
+=>: check(
+  expect("named items merge by name, in the prefab's order, new ones after" get(scene-merge(mg-pf {"look" [{"name" "flag" "circle" 2} {"name" "gun" "color" "blue"}]}) "look") [{"name" "body" "rect" [10 10] "color" "red"} {"name" "gun" "rect" [4 2] "color" "blue"} {"name" "flag" "circle" 2}])
+  expect("delete removes a named item" get(scene-merge(mg-pf {"look" [{"name" "body" D true}]}) "look") [{"name" "gun" "rect" [4 2]}])
+  expect("replace replaces the whole list" get(scene-merge(mg-pf {"look" [{R true} {"name" "x" "circle" 1}]}) "look") [{"name" "x" "circle" 1}])
+  expect("replace can sit on an item" get(scene-merge(mg-pf {"look" [{"name" "x" "circle" 1 R true}]}) "look") [{"name" "x" "circle" 1}])
+  expect("a list without names is replaced" get(scene-merge(mg-pf {"tags" ["b"]}) "tags") ["b"])
+  expect("so is a named list over one without names" get(scene-merge({"tags" ["a"]} {"tags" [{"name" "n"}]}) "tags") [{"name" "n"}])
+  expect("names must differ to merge" get(scene-merge(mg-pf {"look" [{"name" "q"} {"name" "q"}]}) "look") [{"name" "q"} {"name" "q"}])
+  expect("an empty list is empty" get(scene-merge(mg-pf {"look" []}) "look") [])
+  expect("null is a plain value" get(scene-merge(mg-pf {"props" {"lockedWith" nil}}) "props") {"hp" 3 "lockedWith" nil})
+  expect("delete removes a key" get(scene-merge(mg-pf {"props" {"hp" {D true}}}) "props") {"lockedWith" 1})
+  expect("delete false is no directive" get(scene-merge(mg-pf {"props" {"hp" {D false "x" 1}}}) "props") {"hp" {"x" 1} "lockedWith" 1})
+  expect("directives never reach the entity, in lists without names too" scene-merge({} {"l" [{"a" {"b" {D true}} R true}]}) {"l" [{"a" {}}]})
+  expect("the prefab's format key stays out" contains?(scene-merge(mg-pf {}) "format") false)
+  expect("an unknown directive is an error naming it" mg-err(mg-pf {"props" {F 1}}) str("the entity at props:" " \"" F "\" is not a merge directive here; the merge directives are " D " and " R))
+  expect("replace only goes in a list" mg-err(mg-pf {"props" {R true}}) str("the entity at props:" " \"" R "\" is not a merge directive here; " R " goes on an item of a list"))
+  expect("delete takes no other keys" mg-err(mg-pf {"props" {"hp" {D true "a" 1}}}) str("the entity at props.hp:" " " D ":" " true removes the whole value, so it takes no other keys (has [\"a\"])"))
+  expect("delete is true or false" mg-err(mg-pf {"props" {"hp" {D 1}}}) str("the entity at props.hp:" " " D " should be true or false, got 1"))
+  expect("a scene file's error names the entity" mg-file-err("bad") str("scene \"bad\" entity \"x\" at look:" " \"" str("$" "color") "\" is not a merge directive here; the merge directives are " D " and " R))
+  expect("an entity can't be only a delete" mg-file-err("gone") str("scene \"gone\" entity \"gone/0\" is only " D ":" " true; to remove an entity, take it out of the file"))
+  expect("format 1, null drops the prefab's key" get(mg-old "a") {"id" "a" "prefab" "tank" "look" {"circle" 8 "color" "green"} "props" {"hp" 3} "parts" [{"name" "wheel" "r" 4} {"name" "turret" "rot" 0}]})
+  expect("format 1, lists are replaced whole" get(get(mg-old "b") "parts") [{"name" "wheel" "r" 9}])
+  expect("format 1, null without a prefab" get(mg-old "c") {"id" "c"})
+  expect("format 2, the same entity" get(mg-new "a") assoc-in(get(mg-old "a") ["props" "key"] nil))
+  expect("format 2, named parts merge" get(get(mg-new "b") "parts") [{"name" "wheel" "r" 9} {"name" "flag" "size" 2}])
+  expect("format 2, replace" get(get(mg-new "c") "parts") [{"name" "wheel"}])
+  expect("upgrade, nulls become deletes, named lists get a replace" scene-upgrade(get-in(mg-env ["scenes" "old"])) {"format" 2 "entities" [{"id" "a" "prefab" "tank" "look" {"rect" {D true} "circle" 8} "props" {"key" {D true}} "tags" {D true}} {"id" "b" "prefab" "tank" "parts" [{R true} {"name" "wheel" "r" 9}]} {"id" "c" "look" {D true}}]})
+  expect("upgrade leaves format 2 as it is" scene-upgrade(get-in(mg-env ["scenes" "new"])) get-in(mg-env ["scenes" "new"]))
+  expect("upgrade leaves a non-map as it is" scene-upgrade(nil) nil)
+  expect("upgrading a format 2 file is the same as merging it" scene-entities(scene-file(mg-env "old")) scene-entities(scene-impl-build("old" scene-upgrade(get-in(mg-env ["scenes" "old"])) get(mg-env "prefabs") {} {})))
+  expect("a live edit from format 1 to format 2 applies" get-in(mg-edit ["entities" "b" "parts"]) [{"name" "wheel" "r" 9} {"name" "flag" "size" 2}])
+  expect("and keeps null as a value" get-in(mg-edit ["entities" "a" "props"]) {"hp" 3 "key" nil}))

@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Scene and prefab format 2: overriding inside lists, and saying "empty".** In a list of
+  maps that all have a different `name` (a look made of parts), an entity's items now
+  merge into its prefab's by name instead of replacing the whole list. Keys starting with
+  `$` are merge directives: `{$delete: true}` removes a prefab's key or a named item, and
+  an item with `$replace: true` makes its list replace the prefab's whole. `null` is a plain
+  value (the LDtk importer's empty fields stay `null`). Format 1 files keep their meaning:
+  they are upgraded as they are read (each `null` in an entity becomes `{$delete: true}`),
+  and the editor saves format 2, which engines before this one refuse by name. A key of
+  your own starting with `$` in an entity is now an error that names it.
+  `scene-merge(prefab e)` and `scene-upgrade(doc)` are new. See
+  docs/prelude/scene.md#prefab-overrides.
+
 - **Rollback netcode:** `netcode: rollback` in `config()` (ysc only) runs online play ahead on
   guessed inputs and re-runs the ticks a wrong guess touched, so a slow network no longer slows
   the game the way lockstep does; `rollback-window` caps the re-run (default 8) and the delay
