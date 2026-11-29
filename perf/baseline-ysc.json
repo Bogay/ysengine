@@ -5,6 +5,10 @@
       "ms": 0.036,
       "x_floor": 1.946
     },
+    "boundary/tree-1000": {
+      "ms": 33.362,
+      "x_floor": 1587.255
+    },
     "boundary/view-1000": {
       "ms": 1.622,
       "x_floor": 87.728
@@ -200,6 +204,14 @@
     "pong/tick": {
       "ms": 0.094,
       "x_floor": 5.081
+    },
+    "rig/load": {
+      "ms": 343.319,
+      "x_floor": 16334.148
+    },
+    "rig/tick": {
+      "ms": 1.012,
+      "x_floor": 48.162
     },
     "snake/load": {
       "ms": 187.404,

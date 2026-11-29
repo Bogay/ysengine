@@ -21,6 +21,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `scene-merge(prefab e)` and `scene-upgrade(doc)` are new. See
   docs/prelude/scene.md#prefab-overrides.
 
+- **Parent and child entities:** a scene entity with `parent: <id>` keeps its `pos`, `rot` and
+  `scale` relative to that entity, so turrets, held items and multi-part characters move
+  together. `scene-posed` gives the world pose (same as before for entities without a parent),
+  `scene-draw` draws a child after its parent with its `z` added to the parent's, `hidden: true`
+  hides an entity and its subtree, and `inherit: [pos]` follows without turning. New:
+  `scene-attach`, `scene-detach` (both keep the world pose), `scene-remove` (the subtree and its
+  bodies), `scene-set-world`, `scene-to-world`, `scene-to-local`, `scene-children`,
+  `scene-descendants`, `scene-root`, `scene-world-all`, `scene-follow-bodies` (kinematic child
+  bodies) and `scene-check`. A prefab may have `children:`, instanced as `<id>/<name>` and
+  overridden by name; `scene-instance` spawns a prefab with its children from code.
+  `games/rig` shows them. See docs/prelude/scene.md#parent-and-child-entities.
+
 - **Rollback netcode:** `netcode: rollback` in `config()` (ysc only) runs online play ahead on
   guessed inputs and re-runs the ticks a wrong guess touched, so a slow network no longer slows
   the game the way lockstep does; `rollback-window` caps the re-run (default 8) and the delay

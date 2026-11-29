@@ -1,0 +1,70 @@
+# The yard of games/rig: parent and child entities (docs/prelude/scene.md,
+# "Parent and child entities"). The tank is a dynamic body; the turret,
+# muzzle, shield, tag, plow and wheels hang off it, with pos relative to it.
+size: [640, 360]
+entities:
+- id: floor
+  pos: [320, 350]
+  body: {type: fixed, shape: box, size: [640, 20]}
+  look: {rect: [640, 20], color: '#3a3f55'}
+- id: wall-l
+  pos: [5, 180]
+  body: {type: fixed, shape: box, size: [10, 360]}
+  look: {rect: [10, 360], color: '#3a3f55'}
+- id: wall-r
+  pos: [635, 180]
+  body: {type: fixed, shape: box, size: [10, 360]}
+  look: {rect: [10, 360], color: '#3a3f55'}
+- id: bump
+  pos: [420, 336]
+  body: {type: fixed, shape: ball, radius: 30}
+  look: {circle: 30, color: '#3a3f55'}
+- id: tank
+  pos: [160, 300]
+  body: {shape: box, size: [60, 24], density: 0.002, friction: 0.9}
+  look: {rect: [60, 24], color: '#6c8a4f'}
+- id: turret
+  parent: tank
+  pos: [0, -16]
+  look: [{poly: [[0, -3], [30, -3], [30, 3], [0, 3]], color: '#5b7344'}, {circle: 10, color: '#87a866'}]
+- id: muzzle
+  parent: turret
+  pos: [30, 0]
+  look: {circle: 3, color: '#ffd166'}
+- id: shield
+  parent: turret
+  pos: [0, 0]
+  look: {polyline: [[22, -10], [26, 0], [22, 10]], color: '#7fd1ff', width: 2}
+- id: tag
+  parent: tank
+  pos: [0, -40]
+  inherit: [pos]
+  look: {text: TANK, size: 1, align: center, color: '#f0e6d2'}
+- id: plow
+  parent: tank
+  pos: [36, 4]
+  body: {type: kinematic, shape: box, size: [8, 20]}
+  look: {rect: [8, 20], color: '#a0a0a0'}
+- id: wheel-a
+  parent: tank
+  pos: [-20, 12]
+  look: {circle: 6, color: '#222630', z: 1}
+- id: wheel-b
+  parent: tank
+  pos: [20, 12]
+  look: {circle: 6, color: '#222630', z: 1}
+- {id: crate1, pos: [330, 320], body: {shape: box, size: [22, 22], density: 0.001}, look: {rect: [22, 22], color: '#b07a45'}}
+- {id: crate2, pos: [520, 320], body: {shape: box, size: [22, 22], density: 0.001}, look: {rect: [22, 22], color: '#b07a45'}}
+- {id: gem1, pos: [260, 200], look: {poly: [[0, -7], [6, 0], [0, 7], [-6, 0]], color: '#e05aa0'}, tags: [gem]}
+- {id: gem2, pos: [480, 160], look: {poly: [[0, -7], [6, 0], [0, 7], [-6, 0]], color: '#5ae0a0'}, tags: [gem]}
+- {id: gem3, pos: [580, 240], look: {poly: [[0, -7], [6, 0], [0, 7], [-6, 0]], color: '#e0c05a'}, tags: [gem]}
+# A second tank from prefabs/tank.yaml: its children come from the prefab,
+# and this entity overrides one child's look and drops a wheel. (A list
+# look is replaced whole, like any list: merging is by map key.)
+- id: rival
+  prefab: tank
+  pos: [520, 260]
+  look: {color: '#8a4f6c'}
+  children:
+    turret: {look: [{poly: [[0, -3], [30, -3], [30, 3], [0, 3]], color: '#73445b'}, {circle: 10, color: '#a8668a'}]}
+    wheel-b: null

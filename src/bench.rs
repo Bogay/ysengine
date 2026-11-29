@@ -221,6 +221,57 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     Ok(median(&mut ticks))
 }
 
+/// The parent/child case: `scene-draw` of 1000 entities in 200 chains four
+/// deep (docs/prelude/scene.md, "Parent and child entities"), ten roots
+/// turning every tick, so every world pose is worked out again.
+const TREE_GAME: &str = r##"
+defn bench-node(id parent x y):
+  e =: hash-map("id" id "pos" vector(x y) "rot" 0.1 "look" {"rect" [4 4] "color" "#ffffff"})
+  =>: if(parent assoc(e "parent" parent) e)
+
+defn bench-chain(i):
+  ids =: map(\(str("n" i "-" _)) range(5))
+  =>: map-indexed(\(bench-node(nth(ids _1) if((_1 > 0) nth(ids (_1 - 1)) nil) if((_1 > 0) 6 (10 + (3 * i))) 10)) ids)
+
+defn bench-tree-state():
+  ents =: mapcat(bench-chain range(200))
+  =>: hash-map("tick" 0 "seed" 1 "entities" into({} map(\(vector(get(_ "id") _)) ents)))
+
+defn update(s i):
+  s2 =: reduce(fn([acc k] update-in(acc ["entities" str("n" k "-0") "rot"] \(_ + 0.01))) s range(10))
+  =>: assoc(s2 "tick" (get(s2 "tick") + 1))
+
+defn view(s): scene-draw(s)
+"##;
+
+fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
+    let ys = Ys::open()?;
+    let eval = |s: &str| ys.eval(s).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"));
+    eval(&format!("!ys-0
+{PRELUDE}{TREE_GAME}{DRIVER}
+=>: nil
+"))?;
+    eval("!ys-0
+=>: engine-set-state(bench-tree-state())
+")?;
+    floor_samples(&|s| ys.eval(s), 10, floor)?;
+    let mut input = json!({});
+    crate::fill_input(&mut input, 1.0 / 60.0, 0);
+    let ysc_input = ysc_host::ysc::value::from_json(&input);
+    let mut ticks = Vec::new();
+    for i in 0..o.warmup + o.ticks.min(60) {
+        let t = Instant::now();
+        match ys.as_ysc() {
+            Some(y) => drop(y.call_values("engine-tick", std::slice::from_ref(&ysc_input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
+            None => drop(ys.call("engine-tick", std::slice::from_ref(&input)).map_err(|e| anyhow::anyhow!("boundary/tree: {e}"))?),
+        }
+        if i >= o.warmup {
+            ticks.push(ms_since(t));
+        }
+    }
+    Ok(median(&mut ticks))
+}
+
 /// The particle cases: one `{particles ...}` command a frame, worked out
 /// (crates/gay-particles) and drawn into batches (src/draw.rs), no GPU. About
 /// `rate` x 1 s live particles, as circles or as rotated sprites with noise.
@@ -341,6 +392,7 @@ fn game_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 const BOUNDARY: [(&str, usize, bool); 2] = [("boundary/state-1000", 1000, false), ("boundary/view-1000", 1000, true)];
+const TREE_CASE: &str = "boundary/tree-1000";
 
 fn wanted(o: &Opts, name: &str) -> bool {
     o.only.is_empty() || o.only.iter().any(|f| name.contains(f.as_str()))
@@ -365,6 +417,9 @@ fn measure(o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>, floor: 
             if names.iter().any(|x| x == name) {
                 out.entry(name.to_string()).or_default().runs.push(run_boundary(n, view, o, floor)?);
             }
+        }
+        if names.iter().any(|x| x == TREE_CASE) {
+            out.entry(TREE_CASE.to_string()).or_default().runs.push(run_tree(o, floor)?);
         }
         for (name, rate, sprites) in PARTICLES {
             if names.iter().any(|x| x == name || x.strip_prefix(name).is_some_and(|r| r.starts_with('/'))) {
@@ -487,6 +542,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         .collect();
     let mut names: Vec<String> = dirs.keys().flat_map(|g| [format!("{g}/load"), format!("{g}/tick")]).collect();
     names.extend(BOUNDARY.iter().map(|b| b.0.to_string()));
+    names.push(TREE_CASE.to_string());
     names.extend(PARTICLES.iter().flat_map(|b| std::iter::once(b.0.to_string()).chain(PARTICLE_STAGES.iter().map(|s| format!("{}/{s}", b.0)))));
     names.retain(|n| wanted(&o, n));
     if names.is_empty() {

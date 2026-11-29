@@ -90,17 +90,21 @@ defn view(s): scene-draw(s)
 | `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"`, `"animations"` and `"tilesets"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), or a tilemap layer whose tileset is missing or wrong (`tileset-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
 | `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
-| `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. |
+| `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. Entities from elsewhere that were attached to them become roots where they are. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`), posed by its timeline clip. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Every command carries `id` (entity id or layer name), for picking. |
+| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
 | `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
-| `scene-posed(s id)` | Entity `id` as it is drawn: where its body is, posed by its timeline clip. Use it for collisions and game logic; `scene-entity` keeps the authored values. nil for an unknown id. |
+| `scene-posed(s id)` | Entity `id` as it is drawn, in the world: where its body is, posed by its timeline clip, then placed by its parent (see "Parent and child entities"). Use it for collisions and game logic; `scene-entity` keeps the authored (local) values. nil for an unknown id. |
 | `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
+| `scene-instance(s prefab id pos [opts])` | Adds prefab `prefab` as entity `id` at `pos`, with its `children`, merged over by `opts` (any entity fields). Returns `fx(s ...)` with a `phys-add` for each body. The prefabs are `s["prefabs"]` or a spawned file's. |
+
+The functions for parents and children (`scene-attach`, `scene-to-world`,
+...) are in "Parent and child entities" below.
 
 A file may also have a top-level `camera:` (`follow: player`, `limits:
 tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
@@ -257,6 +261,148 @@ doc as it is; the editor runs it on every scene it opens and saves the result.
 |---|---|
 | `scene-merge(prefab e)` | `e` with `prefab` merged under it by the rules above, as `scene-file` does (the prefab's `format` key left out). An unknown directive is an error. |
 | `scene-upgrade(doc)` | A scene file in format 2: a format 1 doc upgraded as above, anything else as it is. |
+
+### Parent and child entities
+
+An entity with `parent: <id>` moves, turns and scales with that entity: its
+`pos`, `rot` and `scale` are relative to the parent. Turrets on tanks, items
+in hands, name tags over players and multi-part characters are a few
+entities, not code that moves each part every tick.
+
+```yaml
+# scenes/level1.yaml
+entities:
+- id: tank
+  pos: [200, 300]
+  body: {shape: box, size: [60, 24], density: 0.002}
+  look: {rect: [60, 24], color: '#6c8a4f'}
+- id: turret
+  parent: tank
+  pos: [0, -16]                  # 16 px above the tank's centre, turning with it
+  look: {circle: 10, color: '#87a866'}
+- id: muzzle
+  parent: turret
+  pos: [30, 0]                   # the end of the barrel
+- id: tag
+  parent: tank
+  pos: [0, -40]
+  inherit: [pos]                 # follows, but doesn't turn or scale
+  look: {text: P1, size: 1, align: center}
+```
+
+```yaml
+defn update(s in):
+  s =: phys-sync(s in)
+  d =: v-sub(vector(in.mouse.x in.mouse.y) scene-to-world(s "turret" [0 0]))
+  s =: scene-set-world(s "turret" {"rot" det-atan2(d.1 d.0)})   # aim in world angles
+  m =: scene-posed(s "muzzle")                                  # where a shot starts
+  =>: if(in.pressed.space fire(s m.pos m.rot) s)
+```
+
+- **Local values are what is stored.** `pos`, `rot` and `scale` of a child
+  are relative to its parent; a root's are in the world, as before. Tweens,
+  timeline tracks, live edits and the editor's inspector all write the
+  stored (local) value, so a tween on the turret's `rot` turns it on the
+  tank, and a clip that moves the tank moves its children too.
+- **World poses are worked out, never stored.** `scene-posed(s id)` gives
+  the world `pos`, `rot` and `scale` (after the body's pose and the timeline
+  clip), `scene-world-all(s)` every entity's in one pass (cheaper when you
+  need many), and `scene-to-world`/`scene-to-local` move a point between an
+  entity's space and the world. These use [det](det.md) trig, so game logic
+  gets the same bits on every machine: rollback, lockstep and the desync
+  hash need nothing new. `scene-draw` uses the faster host trig, since draw
+  commands are never compared.
+- **How it composes:** world pos = parent pos + the child's pos turned by the
+  parent's rot and scaled by its scale, world rot = the sum, world scale =
+  the product (per axis). There is no shear: under a parent scaled
+  `[2, 1]`, a turned child keeps its shape. Parents are 2D only for now; an
+  entity with a 3D `rot` and a parent is an error.
+- **`inherit`** narrows what a child takes from its parent: `[pos]` for name
+  tags and health bars, `[pos rot]` to ignore the parent's scale, `[]` for a
+  child that only goes where its parent goes when removed. The default is
+  `[pos, rot, scale]`.
+- **`hidden: true`** on an entity hides it and its whole subtree from
+  `scene-draw` (and so from picks). Its world pose still works.
+- **Draw order.** A child's `z` is added to its parent's (a turret with `z: 1`
+  stays over its own tank and under a tank at `z: 5`), and at the same `z` a
+  child draws after its parent, the tree taken depth first with siblings in
+  file order. `z: -1` puts a child behind its parent. Entities without a
+  parent draw as they always did.
+- **Parallax.** A child scrolls with its parent's `parallax`; its own is
+  ignored.
+- **Bodies.** A parent with a body takes its children along wherever physics
+  moves it. A child with a `dynamic` body is added where it is in the world
+  and then moves on its own (join it with a `fixed` joint to keep it on).
+  A child with a `kinematic` body follows its parent when the game calls
+  `scene-follow-bodies(s)` each update, after `phys-sync`:
+  `apply(fx s scene-follow-bodies(s))`.
+- **In files**, a parent must be an entity of the same file, and a cycle is
+  an error, both named by `scene-file`. At run time a parent can come from
+  any spawned file. An entity whose parent is gone draws as a root;
+  `scene-check(s)` lists such orphans and cycles made in code.
+
+| Function | What it does |
+|---|---|
+| `scene-parent(s id)` | The parent's id, or nil. |
+| `scene-children(s id)` | The ids of its children, sorted. |
+| `scene-descendants(s id)` | Its whole subtree, parents before their children. |
+| `scene-root(s id)` | Its top ancestor (itself for a root), to select a whole thing from a click on a part. |
+| `scene-world-all(s)` | Every entity's world pose, `{id entity}`, in one pass. |
+| `scene-to-world(s id [x y])` | A point in the entity's own space, in the world. |
+| `scene-to-local(s id [x y])` | A world point, in the entity's own space. |
+| `scene-set-world(s id pose)` | Writes the local values that put the entity at a world pose: a map with any of `"pos"`, `"rot"` and `"scale"`. |
+| `scene-attach(s id parent)` | Makes `id` a child of `parent`, keeping where it is in the world. A parent inside `id`'s own subtree is an error. |
+| `scene-detach(s id)` | Makes it a root again, keeping where it is. |
+| `scene-remove(s id)` | Removes it and its subtree, with `phys-remove` for their bodies: `fx(s ...)`. |
+| `scene-follow-bodies(s)` | `phys-set` effects that put each kinematic child body where its parent has it. |
+| `scene-check(s)` | Problems with the live tree, as strings: orphans and cycles. |
+
+Picking up and dropping, with a [tween](tween.md) to snap into the hand:
+
+```yaml
+s =: scene-attach(s "sword" "hand")        # stays where it is on screen
+s =: tween-to(s "sword" "pos" [0 0] 0.15)  # then slides into the hand
+...
+s =: scene-detach(s "sword")               # dropped where it is
+```
+
+#### Prefab children
+
+A prefab can bring children along, so a tank with a turret is one prefab:
+
+```yaml
+# prefabs/tank.yaml
+body: {shape: box, size: [60, 24], density: 0.002}
+look: {rect: [60, 24]}
+children:
+  turret: {pos: [0, -16], look: {circle: 10}}
+  muzzle: {parent: turret, pos: [30, 0]}   # a sibling as its parent
+  wheel-a: {prefab: wheel, pos: [-20, 12]} # a child can use a prefab
+  wheel-b: {prefab: wheel, pos: [20, 12]}
+```
+
+```yaml
+# scenes/level1.yaml
+entities:
+- id: rival
+  prefab: tank
+  pos: [520, 260]
+  children:
+    turret: {look: {color: '#a8668a'}}     # override one child's fields
+    wheel-b: {$delete: true}               # drop a child
+```
+
+- Each child becomes an entity with the id `<instance>/<name>` (`rival/turret`)
+  and `parent` the instance, or `<instance>/<sibling>` when it names one.
+- `children` merges like any other prefab field (see "Prefab overrides"), so a
+  scene entity changes a child's fields by name and `{$delete: true}` drops
+  one (a child that is `null` is dropped too).
+- Siblings draw in name order (YAML maps don't keep theirs); give them a `z`
+  when it matters.
+- Saving the prefab while the game runs changes every instance's children,
+  adds new ones and removes deleted ones, as for any live edit.
+- From code, `scene-instance(s "tank" "t2" [300 200])` adds a tank and its
+  children, with `phys-add` effects for the bodies.
 
 ### Layer order and hidden layers
 

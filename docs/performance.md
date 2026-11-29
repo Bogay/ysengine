@@ -365,6 +365,10 @@ scripts/perf.sh --runtime ysc        # the same on ysc, against perf/baseline-ys
   it while something happens, not idle.
 - `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
   table above at 1000 entities, without and with a view of 1000 rects.
+- `boundary/tree-1000`: `scene-draw` of 1000 scene entities in 200 parent/child chains
+  four deep, ten roots turning each tick, so every world pose is worked out again
+  ([parent and child entities](prelude/scene.md#parent-and-child-entities)). About twice
+  a flat scene's draw; entities without a parent cost what they did.
 - With `--gpu`, also each game's GPU time per frame, for information only (see
   [GPU time](#gpu-time)).
 

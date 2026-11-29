@@ -82,14 +82,19 @@ defn scene-spawn(s file):
   ents =: scene-entities(file)
   live =: reduce(fn([m e] assoc(m get(e "id") e)) get(s "entities" {}) ents)
   kept =: assoc(get(s "scene-files" {}) name file)
-  adds =: keep(scene-impl-add-fx ents)
+  s2 =: assoc(s "entities" live "scene-files" kept)
+  adds =: keep(partial(scene-impl-add-fx-world s2) ents)
   joints =: map(scene-impl-joint-fx get(file "joints" []))
-  apply fx: assoc(s "entities" live "scene-files" kept) concat(adds joints)
+  apply fx: s2 concat(adds joints)
 
 # Take a spawned file's entities, bodies and joints out again (a level is
-# over). Returns fx(s effects...).
+# over). Entities from elsewhere that were attached to them become roots
+# where they are. Returns fx(s effects...).
 defn scene-despawn(s name):
-  r =: scene-impl-edit-file(vector(s []) name {} hash-map(name nil) {} {})
+  ids =: set(map(\(get(_ "id")) scene-entities(get(get(s "scene-files" {}) name))))
+  strays =: sort(filter(\(contains?(ids scene-parent(s _)) && not(contains?(ids _))) keys(get(s "entities" {}))))
+  s1 =: reduce(scene-detach s strays)
+  r =: scene-impl-edit-file(vector(s1 []) name {} hash-map(name nil) {} {})
   apply fx: r.0 r.1
 
 # The entity with this id, or nil.
@@ -115,9 +120,9 @@ defn scene-draw(s):
   layers =: remove(\(get(_ "hidden")) mapcat(scene-impl-drawn-layers files))
   under =: map(\(get(_ "draw")) remove(scene-impl-layer-z layers))
   zlayers =: map-indexed(\(vector(get(_2 "z") 0 _1 _2)) filter(scene-impl-layer-z layers))
-  ents =: map-indexed(\(vector(scene-impl-z(_2) 1 _1 _2)) scene-impl-draw-order(s files))
-  items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 2))) concat(zlayers ents))
   clips =: scene-clips(s)
+  ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0))) scene-impl-tree(s clips files))
+  items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 2))) concat(zlayers ents))
   vec: concat(under mapcat(partial(scene-impl-draw-item s clips) items))
 
 # ---- animated looks: look {sprite: hero, anim: run} (docs/prelude/scene.md)
@@ -166,7 +171,145 @@ defn scene-anim-restart(s id name):
 defn scene-posed(s id):
   e =: scene-entity(s id)
   when e:
-    scene-impl-posed: s scene-clips(s) e
+    scene-impl-world: s scene-clips(s) e 0
+
+# ---- parent and child entities (docs/prelude/scene.md, "Parent and child entities")
+# An entity with "parent": id has its pos, rot and scale relative to that
+# entity; the stored values stay local and scene-posed gives the world pose.
+# "inherit" narrows what it takes from the parent (default ["pos" "rot"
+# "scale"]); "hidden": true hides it and its subtree. A parent that isn't
+# there makes the entity a root. World poses are never stored: they are
+# worked out from the state, with det- trig, so they are the same on every
+# machine and need nothing from rollback or the desync hash.
+
+# The parent id, or nil.
+defn scene-parent(s id): get(scene-entity(s id) "parent")
+
+# The ids of id's children, sorted.
+defn scene-children(s id):
+  vec: sort(map(\(get(_ "id")) filter(\(get(_ "parent") == id) vals(get(s "entities" {})))))
+
+# id's whole subtree (not id itself), parents before their children.
+defn scene-descendants(s id):
+  scene-impl-descend: group-by(\(get(_ "parent")) vals(get(s "entities" {}))) id 0
+
+defn scene-impl-descend(by-parent id depth):
+  when (depth > 1000):
+    throw: ex-info(str("entity " pr-str(id) " is in a parent cycle") {})
+  kids =: sort(map(\(get(_ "id")) get(by-parent id [])))
+  vec: mapcat(\(cons(_ scene-impl-descend(by-parent _ inc(depth)))) kids)
+
+# The top ancestor of id (id itself for a root): what a click on a part
+# of something picks when the game wants the whole thing.
+defn scene-root(s id):
+  a =: scene-impl-ancestors(s id)
+  if seq(a): last(a) id
+
+# Every live entity's world pose, {id entity}, in one pass over the tree
+# (hidden ones too). Cheaper than scene-posed for each when a game needs
+# many. Entities in a parent cycle are left out.
+defn scene-world-all(s):
+  live =: get(s "entities" {})
+  order =: sort-by(scene-impl-sort-key vals(live))
+  walked =: scene-impl-tree-walk(s scene-clips(s) live order scene-impl-cs-det false)
+  =>: into({} map(\(vector(get(first(_) "id") dissoc(first(_) "rot-cs"))) walked))
+
+# A point [x y] in entity id's own space (where its look's points are), in
+# the world.
+defn scene-to-world(s id p):
+  w =: scene-posed(s id)
+  get: scene-impl-compose-all(w hash-map("pos" p)) "pos"
+
+# A world point [x y], in entity id's own space.
+defn scene-to-local(s id p):
+  scene-impl-to-local: scene-posed(s id) p
+
+# Writes the local pos, rot and scale that put entity id at this world pose
+# (a map with any of "pos", "rot" and "scale"; the others stay).
+defn scene-set-world(s id world):
+  pid =: scene-parent(s id)
+  pw =: pid && scene-posed(s pid)
+  e =: scene-entity(s id)
+  local =: if(pw scene-impl-uncompose(pw e world) select-keys(world ["pos" "rot" "scale"]))
+  assoc-in: s ["entities" id] merge(e local)
+
+# Makes id a child of parent, keeping where it is in the world (it doesn't
+# jump). A parent inside id's own subtree is an error.
+defn scene-attach(s id parent):
+  when-not scene-entity(s id):
+    throw: ex-info(str("scene-attach" ":" " no entity " pr-str(id)) {})
+  when-not scene-entity(s parent):
+    throw: ex-info(str("scene-attach" ":" " no entity " pr-str(parent) " to attach " pr-str(id) " to") {})
+  bad =: (parent == id) || some(\(_ == id) scene-impl-ancestors(s parent))
+  when bad:
+    throw: ex-info(str("scene-attach" ":" " " pr-str(parent) " is inside " pr-str(id) "'s subtree, so it can't be its parent") {})
+  w =: scene-posed(s id)
+  s1 =: assoc-in(s ["entities" id "parent"] parent)
+  scene-set-world: s1 id select-keys(w ["pos" "rot" "scale"])
+
+# Makes id a root again, keeping where it is in the world.
+defn scene-detach(s id):
+  w =: scene-posed(s id)
+  e =: dissoc(scene-entity(s id) "parent")
+  assoc-in: s ["entities" id] merge(e select-keys(w ["pos" "rot" "scale"]))
+
+# Removes id and its whole subtree, with their bodies (Rapier drops their
+# joints with them): fx(s effects...).
+defn scene-remove(s id):
+  ids =: vec(cons(id scene-descendants(s id)))
+  ents =: get(s "entities" {})
+  bodies =: keep(\(when(get(get(ents _) "body") phys-remove(_))) ids)
+  apply fx: assoc(s "entities" apply(dissoc ents ids)) bodies
+
+# phys-set effects that put every kinematic body that has a parent where
+# its parent has it now (a hitbox on a character, a sensor on a platform).
+# Call it once per update, after phys-sync: apply(fx s scene-follow-bodies(s)).
+defn scene-follow-bodies(s):
+  ents =: get(s "entities" {})
+  clips =: scene-clips(s)
+  vec:
+    keep _ sort(keys(ents)):
+      fn(id):
+        e =: get(ents id)
+        p =: get(e "parent")
+        when (p && contains?(ents p) && (get(get(e "body") "type") == "kinematic")):
+          w =: scene-impl-compose(scene-impl-world(s clips get(ents p) 0) e)
+          phys-set: id select-keys(w ["pos" "rot"])
+
+# Problems with the live tree, as strings: entities whose parent is gone,
+# and parent cycles (which draw nothing). Empty when all is well.
+defn scene-check(s):
+  live =: get(s "entities" {})
+  ids =: sort(keys(live))
+  orphans =: keep(\(when((get(get(live _) "parent") && not(contains?(live get(get(live _) "parent")))) str("entity " pr-str(_) " has parent " pr-str(get(get(live _) "parent")) ", which isn't there"))) ids)
+  cycles =: keep(\(when(scene-impl-in-cycle?(live _) str("entity " pr-str(_) " is in a parent cycle"))) ids)
+  vec: concat(orphans cycles)
+
+defn scene-impl-in-cycle?(live id):
+  scene-impl-cycle-from: live id get(get(live id) "parent") 0
+
+defn scene-impl-cycle-from(live id p n):
+  cond:
+    nil?(p) || not(contains?(live p)): false
+    (p == id): true
+    (n > count(live)): false
+    else: scene-impl-cycle-from(live id get(get(live p) "parent") inc(n))
+
+# Adds prefab name as entity id at pos, with its "children" (ids
+# "<id>/<child>"), merged over by opts (any entity fields, "children" too).
+# The prefabs are the state's "prefabs", or a spawned file's. Returns
+# fx(s effects...) with a phys-add for each body.   scene-instance(s "tank" "t2" [300 200] {"rot" 0.5})
+defn scene-instance(s name id pos opts=nil):
+  prefabs =: scene-impl-all-prefabs(s)
+  e0 =: assoc(merge(opts hash-map("prefab" name "pos" pos)) "id" id)
+  ents =: scene-impl-expand("code" prefabs scene-impl-entity("code" prefabs 0 e0) 0)
+  s2 =: assoc(s "entities" reduce(fn([m e] assoc(m get(e "id") e)) get(s "entities" {}) ents))
+  apply fx: s2 keep(partial(scene-impl-add-fx-world s2) ents)
+
+# Every prefab a game can instance: the spawned files', then the state's
+# own "prefabs", which win.
+defn scene-impl-all-prefabs(s):
+  apply merge: concat(map(\(get(_ "prefabs" {})) scene-impl-files(s)) vector(get(s "prefabs" {})))
 
 # The file's tilemap layers (layers with "tilemap": name), in order, each
 # with "grid" (rows of cells: legend[char], or the char when the legend has
@@ -215,16 +358,31 @@ defn scene-impl-raw(src name):
 
 defn scene-impl-build(name file prefabs anims tilesets):
   raw =: scene-upgrade(file)
-  ents =: vec(map-indexed(partial(scene-impl-entity name prefabs) get(raw "entities" [])))
+  ents =: vec(apply(concat map-indexed(partial(scene-impl-entity-tree name prefabs) get(raw "entities" []))))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
   layers =: vec(map(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" [])))
   merge: raw hash-map("name" name "source" file "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
 
 # The file, after checking every clip its looks name.
 defn scene-impl-checked(file):
+  scene-impl-check-parents: file
   anims =: get(file "animations" {})
   dorun: map(partial(scene-impl-check-looks file anims) scene-entities(file))
   =>: file
+
+# Every parent a file names is an entity of the same file, and there is no
+# cycle.
+defn scene-impl-check-parents(file):
+  ents =: scene-entities(file)
+  live =: reduce(fn([m e] assoc(m get(e "id") e)) {} ents)
+  dorun:
+    map _ ents:
+      fn(e):
+        p =: get(e "parent")
+        when (some?(p) && not(contains?(live p))):
+          throw: ex-info(str(scene-impl-where(file e) " has parent " pr-str(p) ", which is not an entity of this file") {})
+        when scene-impl-in-cycle?(live get(e "id")):
+          throw: ex-info(str(scene-impl-where(file e) " is in a parent cycle") {})
 
 defn scene-impl-check-looks(file anims e):
   scene-impl-check-player: file anims e
@@ -398,6 +556,34 @@ defn scene-impl-entity(name prefabs i e):
   base =: if(pf scene-impl-prefab-base(str("prefab " pr-str(pf)) scene-impl-prefab(name prefabs pf e)) {})
   assoc: scene-impl-merge(base e where) "id" id
 
+# Prefab children. An entity (or its prefab) may have "children": {name:
+# entity}; each becomes an entity "<id>/<name>" whose parent is the entity,
+# or "<id>/<sibling>" when the child names a sibling as its parent.
+# Children merge like any other prefab field, so a scene entity overrides
+# one child's fields by name, and {"$delete" true} (or null) drops a child. A child may
+# use a prefab of its own (nested prefabs). Siblings come in name order.
+defn scene-impl-entity-tree(name prefabs i e):
+  scene-impl-expand: name prefabs scene-impl-entity(name prefabs i e) 0
+
+defn scene-impl-expand(name prefabs ent depth):
+  kids =: get(ent "children")
+  base =: dissoc(ent "children")
+  when (depth > 16):
+    throw: ex-info(str("scene " pr-str(name) " entity " pr-str(get(ent "id")) " has prefab children 16 deep; does a prefab hold itself?") {})
+  if map?(kids):
+    then:
+      id =: get(base "id")
+      names =: sort(filter(\(some?(get(kids _))) keys(kids)))
+      cons: base mapcat(\(scene-impl-expand(name prefabs scene-impl-child(name prefabs id _ get(kids _)) inc(depth))) names)
+    else: vector(base)
+
+defn scene-impl-child(name prefabs id cname c):
+  pf =: get(c "prefab")
+  where =: str("scene " pr-str(name) " entity " pr-str(str(id "/" cname)))
+  merged =: if(pf scene-impl-merge(scene-impl-prefab-base(str("prefab " pr-str(pf)) scene-impl-prefab(name prefabs pf c)) c where) c)
+  cp =: get(c "parent")
+  assoc: merged "id" str(id "/" cname) "parent" if(cp str(id "/" cp) id)
+
 defn scene-impl-prefab(name prefabs pf e):
   p =: get(prefabs pf)
   when-not p:
@@ -510,6 +696,179 @@ defn scene-impl-tileset(name tilesets layer):
 
 defn scene-impl-place(e): select-keys(e ["pos" "rot"])
 
+# A body is added where its entity is in the world (a child's pos is local).
+defn scene-impl-add-fx-world(s e):
+  when get(e "body"):
+    scene-impl-add-fx: merge(e scene-impl-world-place(s e))
+
+# Where a body goes in the world: a child's pos and rot through its parent.
+defn scene-impl-world-place(s e):
+  p =: get(e "parent")
+  pe =: p && scene-entity(s p)
+  if pe:
+    then: select-keys(scene-impl-compose(scene-impl-world(s scene-clips(s) pe 0) e) ["pos" "rot"])
+    else: scene-impl-place(e)
+
+defn scene-impl-has-parent?(live e):
+  p =: get(e "parent")
+  boolean: p && contains?(live p)
+
+# [world-entity z] for every shown entity, roots in draw order, each followed
+# by its subtree (children in draw order). z is the parent's z plus the
+# look's own. Hidden entities leave out their subtree. Entities whose parent
+# is gone draw as roots; a parent cycle draws nothing (scene-check names it).
+# Drawing uses the host's trig: draw commands are never hashed.
+defn scene-impl-tree(s clips files):
+  live =: get(s "entities" {})
+  order =: scene-impl-draw-order(s files)
+  if some(\(get(_ "parent")) order):
+    then: scene-impl-tree-walk(s clips live order scene-impl-cs-host true)
+    else: map(\(vector(scene-impl-posed(s clips _) scene-impl-z(_))) remove(\(get(_ "hidden")) order))
+
+defn scene-impl-tree-walk(s clips live order csf drawing):
+  kids =: group-by(\(get(_ "parent")) filter(partial(scene-impl-has-parent? live) order))
+  roots =: remove(partial(scene-impl-has-parent? live) order)
+  mapcat: partial(scene-impl-walk s clips kids csf drawing nil 0) roots
+
+# One entity and its subtree. pw is the parent's world pose (nil for a
+# root); csf gives [cos sin] of an angle. When drawing, hidden subtrees are
+# left out and a parent's parallax is carried down to its children.
+defn scene-impl-walk(s clips kids csf drawing pw pz e):
+  when-not (drawing && get(e "hidden")):
+    id =: get(e "id")
+    local =: scene-impl-posed(s clips e)
+    w0 =: if((pw && not(phys-body(s id))) scene-impl-compose(pw local) local)
+    w1 =: if(drawing scene-impl-carry-parallax(pw w0) w0)
+    ks =: get(kids id)
+    w =: if(ks assoc(w1 "rot-cs" scene-impl-own-cs(csf pw w1)) w1)
+    z =: pz + scene-impl-z(e)
+    cons: vector(w z) mapcat(partial(scene-impl-walk s clips kids csf drawing w z) ks)
+
+# A child scrolls with its parent: the parent's parallax (its own, or its
+# first look's) replaces the child's.
+defn scene-impl-carry-parallax(pw w):
+  px =: pw && (get(pw "parallax-from-parent") || some(\(when(map?(_) get(_ "parallax"))) scene-impl-looks(pw)))
+  if some?(px): assoc(w "parallax-from-parent" px) w
+
+# [cos sin] of an entity's world rot, worked out once for all its children:
+# the parent's own when the world rot is the same (a child that doesn't
+# turn; not a child whose body or "inherit" gives it a rot of its own).
+defn scene-impl-own-cs(csf pw w):
+  same =: pw && get(pw "rot-cs") && (get(w "rot" 0) == get(pw "rot" 0))
+  if same: get(pw "rot-cs") csf(get(w "rot" 0))
+
+# The ids above id, nearest first. A cycle is an error.
+defn scene-impl-ancestors(s id):
+  scene-impl-up: s id scene-parent(s id) [] 0
+
+defn scene-impl-up(s id p out n):
+  cond:
+    nil?(p) || not(scene-entity(s p)): out
+    (p == id) || (n > 1000): throw(ex-info(str("entity " pr-str(id) " is in a parent cycle") {}))
+    else: scene-impl-up(s id scene-parent(s p) conj(out p) inc(n))
+
+# Entity e in the world: posed (body, timeline), then composed with its
+# parent's world pose unless physics owns it. det- trig: game logic reads it.
+defn scene-impl-world(s clips e depth):
+  local =: scene-impl-posed(s clips e)
+  pid =: get(e "parent")
+  pe =: pid && scene-entity(s pid)
+  cond:
+    not(pe) || some?(phys-body(s get(e "id"))): local
+    (depth > 1000): throw(ex-info(str("entity " pr-str(get(e "id")) " is in a parent cycle") {}))
+    else: scene-impl-compose(scene-impl-world(s clips pe inc(depth)) local)
+
+defn scene-impl-inherits(e):
+  i =: get(e "inherit")
+  set: if(sequential?(i) i ["pos" "rot" "scale"])
+
+defn scene-impl-mul-scale(a b):
+  if (number?(a) && number?(b)):
+    then: a * b
+    else:
+      a2 =: scene-impl-scale2(a)
+      b2 =: scene-impl-scale2(b)
+      vector: (a2.0 * b2.0) (a2.1 * b2.1)
+
+defn scene-impl-check-2d(p e):
+  when-not (number?(get(p "rot" 0)) && number?(get(e "rot" 0))):
+    throw: ex-info(str("entity " pr-str(get(e "id")) " has a parent, but parents work in 2D only for now (a 3D rot)") {})
+
+# e (local pos, rot, scale) placed under the world pose p: TRS without
+# skew, so a turned child of a non-uniformly scaled parent keeps its shape.
+# p's "rot-cs" ([cos sin], set while drawing) saves the trig; without it
+# det- trig, so game logic gets the same bits on every machine.
+defn scene-impl-compose(p e):
+  scene-impl-check-2d: p e
+  scene-impl-compose-all: scene-impl-parent-for(p e) e
+
+# The parts of the parent's pose that e takes ("inherit", default all).
+defn scene-impl-parent-for(p e):
+  if contains?(e "inherit"):
+    then:
+      inh =: scene-impl-inherits(e)
+      rot =: contains?(inh "rot")
+      =>: hash-map("pos" if(contains?(inh "pos") get(p "pos" [0 0]) [0 0]) "rot" if(rot get(p "rot" 0) 0) "scale" if(contains?(inh "scale") get(p "scale" 1) 1) "rot-cs" if(rot scene-impl-cs(p) [1 0]))
+    else: p
+
+defn scene-impl-compose-all(p e):
+  pp =: get(p "pos" [0 0])
+  cs =: scene-impl-cs(p)
+  c =: nth(cs 0)
+  n =: nth(cs 1)
+  ps =: get(p "scale" 1)
+  es =: get(e "scale" 1)
+  lp =: get(e "pos" [0 0])
+  uni =: number?(ps)
+  ox =: if(uni (nth(lp 0) * ps) (nth(lp 0) * nth(ps 0)))
+  oy =: if(uni (nth(lp 1) * ps) (nth(lp 1) * nth(ps 1)))
+  ws =: if((uni && number?(es)) (ps * es) scene-impl-mul-scale(ps es))
+  assoc: dissoc(e "rot-cs") "pos" vector((nth(pp 0) + ((ox * c) - (oy * n))) (nth(pp 1) + ((ox * n) + (oy * c)))) "rot" (get(p "rot" 0) + get(e "rot" 0)) "scale" ws
+
+# [cos sin] of a world pose's rot: carried from its parent while drawing,
+# else det- trig.
+defn scene-impl-cs(w):
+  get(w "rot-cs") || scene-impl-cs-det(get(w "rot" 0))
+
+defn scene-impl-cs-det(r):
+  =>: if((not(number?(r)) || zero?(r)) vector(1 0) vector(det-cos(r) det-sin(r)))
+
+defn scene-impl-cs-host(r):
+  =>: if((not(number?(r)) || zero?(r)) vector(1 0) vector(clojure::math/cos(r) clojure::math/sin(r)))
+
+# A world point in the space of the world pose w.
+defn scene-impl-to-local(w p):
+  pp =: get(w "pos" [0 0])
+  s2 =: scene-impl-scale2(get(w "scale" 1))
+  cs =: scene-impl-cs(w)
+  c =: nth(cs 0)
+  n =: nth(cs 1)
+  dx =: nth(p 0) - nth(pp 0)
+  dy =: nth(p 1) - nth(pp 1)
+  vector: (((dx * c) + (dy * n)) / s2.0) ((((0 - dx) * n) + (dy * c)) / s2.1)
+
+# The local pos, rot and scale of e (only the keys world has) that put it
+# at world under its parent's world pose pw.
+defn scene-impl-uncompose(pw e world):
+  p =: scene-impl-parent-for(pw e)
+  out =: hash-map()
+  out =: if(contains?(world "pos") assoc(out "pos" scene-impl-to-local(p get(world "pos"))) out)
+  out =: if(contains?(world "rot") assoc(out "rot" (get(world "rot") - get(p "rot" 0))) out)
+  if contains?(world "scale"):
+    then:
+      w =: get(world "scale")
+      ps =: get(p "scale" 1)
+      assoc: out "scale" scene-impl-div-scale(w ps)
+    else: out
+
+defn scene-impl-div-scale(a b):
+  if (number?(a) && number?(b)):
+    then: a / b
+    else:
+      a2 =: scene-impl-scale2(a)
+      b2 =: scene-impl-scale2(b)
+      vector: (a2.0 / b2.0) (a2.1 / b2.1)
+
 defn scene-impl-add-fx(e):
   b =: get(e "body")
   when b:
@@ -550,7 +909,7 @@ defn scene-impl-draw-item(s clips item):
   it =: nth(item 3)
   if zero?(nth(item 1)):
     then: vector(get(it "draw"))
-    else: scene-impl-look-draws(s clips it)
+    else: scene-impl-world-draws(clips it)
 
 # Where an entity is now: its body's pose when physics has one.
 defn scene-impl-pose(s e):
@@ -565,9 +924,14 @@ defn scene-impl-looks(e):
   =>: if(sequential?(look) look if(look vector(look) []))
 
 defn scene-impl-look-draws(s clips e):
-  p =: scene-impl-posed(s clips e)
+  scene-impl-world-draws: clips scene-impl-posed(s clips e)
+
+# The draw commands of an entity already posed in the world.
+defn scene-impl-world-draws(clips p):
   looks =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
-  map: \(scene-impl-parallax-of(_ scene-impl-cmd(_ get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))) looks
+  px =: get(p "parallax-from-parent")
+  pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
+  map: \(scene-impl-parallax-of(pl(_) scene-impl-cmd(pl(_) get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))) looks
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
 
@@ -751,9 +1115,11 @@ defn scene-impl-new-or-changed(acc old e):
   id =: get(e "id")
   live =: get(get(s "entities" {}) id)
   cond:
-    nil?(old): scene-impl-put(s fxs rb id e keep(identity vector(scene-impl-add-fx(e))) [])
+    nil?(old): scene-impl-put(s fxs rb id e keep(identity vector(scene-impl-add-fx-world(assoc-in(s ["entities" id] e) e))) [])
     (old == e) || nil?(live): acc
-    else: scene-impl-put(s fxs rb id scene-impl-patch(live old e) scene-impl-body-fx(old e) scene-impl-rebuilt(old e))
+    else:
+      patched =: scene-impl-patch(live old e)
+      scene-impl-put: s fxs rb id patched scene-impl-body-fx(assoc-in(s ["entities" id] patched) old e) scene-impl-rebuilt(old e)
 
 defn scene-impl-put(s fxs rb id e more rebuilt):
   vector: assoc(s "entities" assoc(get(s "entities" {}) id e)) vec(concat(fxs more)) vec(concat(rb rebuilt))
@@ -772,15 +1138,16 @@ defn scene-impl-rebuilt(old e):
   b =: get(e "body")
   if (b && not(b == get(old "body"))): vector(get(e "id")) []
 
-defn scene-impl-body-fx(old e):
+defn scene-impl-body-fx(s old e):
   ob =: get(old "body")
   nb =: get(e "body")
   id =: get(e "id")
   place =: scene-impl-place(e)
+  moved =: not(place == scene-impl-place(old)) || not(get(old "parent") == get(e "parent"))
   cond:
     nil?(nb): if(ob vector(phys-remove(id)) [])
-    not(nb == ob): vector(scene-impl-add-fx(e))
-    not(place == scene-impl-place(old)): vector(phys-set(id place))
+    not(nb == ob): vector(scene-impl-add-fx-world(s e))
+    moved: vector(phys-set(id scene-impl-world-place(s e)))
     else: vector()
 
 # Unjoint removed joints, (re)join new and changed ones and the ones that

@@ -1,0 +1,124 @@
+!ys-0
+
+# RIG: parent and child entities (docs/prelude/scene.md, "Parent and child
+# entities"). A tank carries a turret, a muzzle, wheels, a plow and a tag;
+# gems attach to the turret and drop off again; a rival tank comes from a
+# prefab with children.
+# Arrows: drive, up: hop, mouse: aim, space: fire, click: grab the gem
+# nearest the mouse onto the turret, right click: drop every gem, R: reset.
+# Online, player 1 drives and everyone grabs and fires.
+
+W =: 640
+H =: 360
+
+defn config()::
+  title: Rig
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  netcode: rollback
+
+defn level(s env-or-state):
+  world =: phys-world({"gravity" [0 900] "unit" 32})
+  r =: engine-split(scene-spawn(s scene-file(env-or-state "yard")))
+  apply fx: r.0 world r.1
+
+defn fresh(seed)::
+  seed:: seed
+  next: 1
+  aim: [400, 200]
+
+defn init(env): level(fresh(env.seed) env)
+
+defn press?(in & ks): boolean(some(\(get(in.pressed _1)) ks))
+defn key?(in & ks): boolean(some(\(get(in.keys _1)) ks))
+
+# Drive the tank's body: set its x speed, hop on up.
+defn drive(s in):
+  b =: phys-body(s "tank")
+  when b:
+    dir =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+    vy =: if(press?(in "up") -380 b.vy)
+    =>: phys-set("tank" {"vel" vector((dir * 160) vy)})
+
+# The turret's world rot points at the mouse; the stored rot is local.
+defn aim(s in):
+  m =: vector(in.mouse.x in.mouse.y)
+  t =: scene-to-world(s "turret" [0 0])
+  d =: v-sub(m t)
+  scene-set-world: assoc(s "aim" m) "turret" {"rot" det-atan2(d.1 d.0)}
+
+# A bullet: a root entity that flies from the muzzle along its world rot.
+defn fire(s):
+  m =: scene-posed(s "muzzle")
+  id =: str("shot" s.next)
+  e =: hash-map("id" id "pos" m.pos "vel" vector((400 * det-cos(m.rot)) (400 * det-sin(m.rot)))
+    "life" 1.2 "look" {"circle" 2 "color" "#ffd166"})
+  =>: assoc(s "next" (s.next + 1) "entities" assoc(s.entities id e))
+
+defn fly(dt e):
+  if get(e "vel"):
+    then:
+      p =: e.pos
+      =>: assoc(e "pos" vector((p.0 + (e.vel.0 * dt)) (p.1 + (e.vel.1 * dt))) "life" (e.life - dt))
+    else: e
+
+defn dead?(entry):
+  l =: get(second(entry) "life")
+  =>: boolean(l && (l <= 0))
+
+# Move bullets; ones out of life go with scene-remove (they have no subtree).
+defn bullets(s dt):
+  ents =: into({} map(\(vector(first(_) fly(dt second(_)))) s.entities))
+  s2 =: assoc(s "entities" ents)
+  dead =: sort(map(first filter(dead? ents)))
+  =>: reduce(fn([acc id] engine-split(scene-remove(acc id)).0) s2 dead)
+
+# Grab the free gem nearest the mouse (anywhere: the online sync check
+# clicks at random and should reparent often) onto the turret,
+# keeping where it is; then tween it in to sit on top of the barrel.
+defn grab(s in):
+  m =: vector(in.mouse.x in.mouse.y)
+  free =: remove(\(get(_ "parent")) scene-find(s "gem"))
+  near =: sort-by(\(v-dist(m get(scene-posed(s get(_ "id")) "pos"))) free)
+  g =: first(near)
+  if g:
+    then:
+      n =: count(filter(\(get(_ "parent")) scene-find(s "gem")))
+      s2 =: scene-attach(s g.id "turret")
+      =>: tween-to(s2 g.id "pos" vector((-6 + (n * 12)) -14) 0.25 "out-quad")
+    else: s
+
+# Drop every carried gem where it is.
+defn drop(s):
+  held =: filter(\(get(_ "parent")) scene-find(s "gem"))
+  =>: reduce(fn([acc g] scene-detach(acc g.id)) s held)
+
+defn player(s p):
+  s =: if(get(p.pressed "mouse-left") grab(s p) s)
+  s =: if(get(p.pressed "mouse-right") drop(s) s)
+  =>: if(press?(p "space") fire(s) s)
+
+defn spin(s dt):
+  update-in: s ["entities" "shield" "rot"] \((_ || 0) + (dt * 3))
+
+defn play(s in):
+  p0 =: net-input(in 0)
+  s =: aim(s p0)
+  s =: reduce(player s net-inputs(in))
+  s =: bullets(s in.dt)
+  s =: spin(s in.dt)
+  r =: tweens-step(s in.dt)
+  s =: r.0
+  mv =: drive(s p0)
+  apply fx: s concat(remove(nil? vector(mv)) scene-follow-bodies(s))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  if press?(net-input(in 0) "r"): level(fresh(s.seed) s) play(s in)
+
+defn view(s):
+  concat:
+    scene-draw(s)
+    vector({"text" "arrows drive  mouse aims  space fires  click grabs a gem  right click drops" "x" 10 "y" 8 "size" 1 "color" "#8890a8"})
