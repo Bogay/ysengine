@@ -66,6 +66,7 @@ entities:
     lockedWith: null
     size: [16, 32]
   tags: [environment]
+format: 2
 layers:
 - legend:
     '.': null

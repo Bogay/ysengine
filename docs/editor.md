@@ -576,7 +576,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
 | `{cmd: create-game}` | write the starter game in a folder with no `main.ys` |
 | `{cmd: add, entity: {...}}` | add an entity; its id is made free, and one with a `prefab` gets the size Add gives. Replies `id` |
-| `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows |
+| `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows; `value: {$delete: true}` removes the prefab's value instead (see [prefab overrides](prelude/scene.md#prefab-overrides)) |
 | `{cmd: rename, id: x, to: y}` | rename an entity and the joints that name it |
 | `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (delete drops its joints too) |
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |

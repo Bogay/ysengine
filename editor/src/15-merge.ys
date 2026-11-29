@@ -10,7 +10,7 @@
 # ("entities/coin/pos").
 
 # A key or an entity that isn't there (nil is a value: a null in a scene
-# drops a prefab's key).
+# is a plain value).
 ED-NONE =: "(ed-merge none)"
 
 defn ed-id-list?(v): vector?(v) && every?(\(map?(_) && contains?(_ "id")) v)

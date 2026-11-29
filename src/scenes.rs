@@ -287,9 +287,9 @@ mod tests {
         assert_eq!(Scenes::default().hash(), old.hash());
         assert_ne!(s.hash(), old.hash());
         // Clip files follow the scene `format:` rule.
-        fs::write(g.join("animations/new.yaml"), "format: 2\nframes: [a]\n").unwrap();
+        fs::write(g.join("animations/new.yaml"), "format: 3\nframes: [a]\n").unwrap();
         let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
-        assert!(err.contains("animations/new.yaml") && err.contains("format 2"), "{err}");
+        assert!(err.contains("animations/new.yaml") && err.contains("format 3"), "{err}");
     }
 
     #[test]
@@ -315,9 +315,9 @@ mod tests {
         assert_eq!(Scenes::default().hash(), old.hash());
         assert_ne!(s.hash(), old.hash());
         // Particle files follow the `format:` rule.
-        fs::write(g.join("particles/new.yaml"), "format: 2\nspawn: []\n").unwrap();
+        fs::write(g.join("particles/new.yaml"), "format: 3\nspawn: []\n").unwrap();
         let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
-        assert!(err.contains("particles/new.yaml") && err.contains("format 2"), "{err}");
+        assert!(err.contains("particles/new.yaml") && err.contains("format 3"), "{err}");
     }
 
     #[test]
@@ -341,11 +341,11 @@ cues:
         assert_eq!(Scenes::default().hash(), old.hash());
         assert_ne!(s.hash(), old.hash());
         // Effect files follow the `format:` rule.
-        fs::write(g.join("vfx/new.yaml"), "format: 2
+        fs::write(g.join("vfx/new.yaml"), "format: 3
 cues: []
 ").unwrap();
         let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
-        assert!(err.contains("vfx/new.yaml") && err.contains("format 2"), "{err}");
+        assert!(err.contains("vfx/new.yaml") && err.contains("format 3"), "{err}");
     }
 
     #[test]
@@ -371,9 +371,9 @@ cues: []
         // An empty file is {}; a newer format, a list or two files are errors naming it.
         fs::write(g.join("input.yaml"), "").unwrap();
         assert_eq!(Scenes::read(&crate::platform::Native, &g).unwrap().input(), json!({}));
-        fs::write(g.join("input.yaml"), "format: 2\n").unwrap();
+        fs::write(g.join("input.yaml"), "format: 3\n").unwrap();
         let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
-        assert!(e.contains("input.yaml is format 2"), "{e}");
+        assert!(e.contains("input.yaml is format 3"), "{e}");
         fs::write(g.join("input.yaml"), "- jump\n").unwrap();
         let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
         assert!(e.contains("input.yaml") && e.contains("must be a map"), "{e}");
@@ -407,9 +407,9 @@ cues: []
         assert_eq!(Scenes::default().hash(), old.hash());
         assert_ne!(s.hash(), old.hash());
         // Tilesets follow the scene `format:` rule.
-        fs::write(g.join("tilesets/new.yaml"), "format: 2\nsheet: tiles\n").unwrap();
+        fs::write(g.join("tilesets/new.yaml"), "format: 3\nsheet: tiles\n").unwrap();
         let err = Scenes::read(&crate::platform::Native, &g).unwrap_err().to_string();
-        assert!(err.contains("tilesets/new.yaml") && err.contains("format 2"), "{err}");
+        assert!(err.contains("tilesets/new.yaml") && err.contains("format 3"), "{err}");
     }
 
     #[test]
@@ -428,9 +428,9 @@ cues: []
         fs::create_dir_all(g.join("prefabs")).unwrap();
         fs::write(g.join("prefabs/old.yaml"), "format: 1\nlook: {}\n").unwrap();
         assert!(Scenes::read(&crate::platform::Native, &g).is_ok());
-        fs::write(g.join("prefabs/new.yaml"), "format: 2\nlook: {}\n").unwrap();
+        fs::write(g.join("prefabs/new.yaml"), "format: 3\nlook: {}\n").unwrap();
         let e = format!("{:#}", Scenes::read(&crate::platform::Native, &g).unwrap_err());
-        assert!(e.contains("prefabs/new.yaml is format 2"), "{e}");
+        assert!(e.contains("prefabs/new.yaml is format 3"), "{e}");
     }
 
     #[test]

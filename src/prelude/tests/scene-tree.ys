@@ -71,6 +71,10 @@ pc-env =::
         children:
           turret: {look: {circle: 8}}
           wheel-b: null
+      - id: hb-kid
+        parent: hitbox
+        pos: [5, 0]
+        look: {circle: 1}
     bad-parent:
       entities:
       - {id: a, parent: nobody}
@@ -94,6 +98,9 @@ pc-cmd =: \(first(filter(fn([c] (get(c "id") == _)) pc-draw)))
 
 # The cart's body has moved and turned: its children follow physics.
 pc-moved =: assoc(pc-s "physics" {"bodies" {"cart" {"x" 50 "y" 60 "rot" 3.141592653589793}}})
+# Both bodies placed: the hitbox's body (rot 0) owns its pose, not the turned cart.
+pc-moved2 =: assoc(pc-s "physics" {"bodies" {"cart" {"x" 50 "y" 60 "rot" 3.141592653589793} "hitbox" {"x" 0 "y" 0 "rot" 0}}})
+pc-kid-draw =: first(filter(\("hb-kid" == get(_ "id")) scene-draw(pc-moved2)))
 
 # Attach, detach, set-world, remove.
 pc-att =: scene-attach(pc-s "tag" "hand")
@@ -132,6 +139,8 @@ pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_
   truthy("scene-world-all matches scene-posed" true? every?(\(pc-near2(get(get(pc-all _) "pos") pc-pos(_))) ["arm" "hand" "tag" "small" "rival/muzzle"]))
   expect("scene-posed carries no cache" contains?(scene-posed(pc-s "hand") "rot-cs") false)
   near("children of a body follow physics" get(scene-posed(pc-moved "hitbox") "pos") [40 60])
+  near("a child of a body child turns with that body" get(scene-posed(pc-moved2 "hb-kid") "pos") [5 0])
+  near("and draws there" get(pc-kid-draw "circle") [5 0 1])
   truthy("a child draws after its parent" \(_ > pc-at("base")) pc-at("arm"))
   truthy("z is relative, so the hand (z -1 on a base with z 2) is over z 0 looks" \(_ > pc-at("big")) pc-at("hand"))
   truthy("and under its parent's own z" \(_ < pc-at("base")) pc-at("hand"))

@@ -3,6 +3,7 @@
 # don't lose them (src/15-merge.ys, src/21-disk.ys).
 
 base =::
+  format: 2
   entities:
   - {id: a, pos: [10, 20]}
   - {id: b, pos: [50, 50], look: {rect: [8, 8], color: '#fff'}}
@@ -13,7 +14,7 @@ path =: "scenes/level.yaml"
 defn ents(doc): get(doc "entities")
 defn ids(doc): mapv(\(get(_ "id")) ents(doc))
 defn pos-of(doc id): get(first(filter(\(get(_ "id") == id) ents(doc))) "pos")
-defn with-ents(es): hash-map("entities" es)
+defn with-ents(es): hash-map("format" 2 "entities" es)
 defn moved(doc id p): with-ents(mapv(\(if((get(_ "id") == id) assoc(_ "pos" p) _)) ents(doc)))
 defn added(doc e): with-ents(conj(ents(doc) e))
 defn dropped(doc id): with-ents(vec(remove(\(get(_ "id") == id) ents(doc))))

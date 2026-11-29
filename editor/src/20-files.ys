@@ -24,9 +24,11 @@ defn ed-doc(s): if(s.hist undo-doc(s.hist) nil)
 
 # Start editing a scene: a fresh history, nothing selected. doc is the
 # file's (s.disk, 21-disk.ys), or nil for a scene not on disk yet.
+# A scene file read in an older format is upgraded (scene-upgrade), and
+# Save writes it in the new one; a new scene starts in the newest format.
 defn ed-start-scene(s name doc):
-  d =: if(map?(doc) doc {"entities" []})
-  =>: merge(s {"scene" name "hist" undo-new(d) "disk" if(map?(doc) doc nil) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
+  d =: if(map?(doc) scene-upgrade(doc) hash-map("format" scene-format "entities" []))
+  =>: merge(s {"scene" name "hist" undo-new(d) "disk" if(map?(doc) d nil) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
 
 defn ed-open-scene(s name):
   vector: assoc(s "loading" name "msg" str("opening " name)) vector(fs-read("open" ed-scene-path(s name)))
