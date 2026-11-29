@@ -10,9 +10,11 @@ listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entrie
 
 s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
 to =: hash-map("font" "outfit" "size" 15)
-long =: apply(str repeat(200 "oops, "))
-fit =: ed-fit(long 300 to)
-err =: test-step(s2 {"games" {"game" {"status" "error" "error" str("main.ys line 2\n" long)}}})
+# (Not called long: on libys the test files share a namespace, and that would
+# hide clojure.core/long from the prelude's det- trig.)
+long-text =: apply(str repeat(200 "oops, "))
+fit =: ed-fit(long-text 300 to)
+err =: test-step(s2 {"games" {"game" {"status" "error" "error" str("main.ys line 2\n" long-text)}}})
 texts =: map(\(get(_ "text")) filter(\(string?(get(_ "text"))) ui-view(err.ui)))
 saved =: assoc(s2 "msg" "saved scenes/level.yaml")
 moved =: test-step(assoc(saved "sel" "a") {"pressed" ["delete"]})

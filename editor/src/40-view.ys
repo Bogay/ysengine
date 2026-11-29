@@ -171,9 +171,10 @@ defn ed-body-box(body sx sy):
     else: nil
 
 # The corners of the entity's box in game units (turned with it), or [],
-# where it is drawn: posed by its timeline clip (ed-posed, 45-timeline.ys).
+# where it is drawn: posed by its timeline clip (ed-posed, 45-timeline.ys),
+# in the world under its parent (ed-world, 43-tree.ys).
 defn ed-box-points(s e):
-  m =: ed-merged(get(s "prefabs" {}) ed-posed(s e))
+  m =: ed-world(s e)
   pos =: get(m "pos")
   sxy =: ed-scale2(get(m "scale" 1))
   look =: get(m "look")
@@ -200,11 +201,13 @@ defn ed-press(s r m):
   =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
 
 # A drag of entity id from a press at screen point m (game point g). While
-# the Timeline records, it moves the entity from where it is drawn.
+# the Timeline records, it moves the entity from where it is drawn. "start"
+# is where it was in the world.
 defn ed-drag-from(s id m g):
-  e =: id && ed-entity(s.scene ed-doc(s) id)
-  p =: e && get(ed-tl-insp-entity(s e) "pos")
-  =>: when(ed-pos2?(p) hash-map("id" id "at" m "last" m "off" vector((g.0 - p.0) (g.1 - p.1))))
+  doc =: ed-doc(s)
+  e =: id && ed-entity(s.scene doc id)
+  p =: e && get(e "pos") && get(ed-place-in(s doc ed-tl-insp-entity(s e)) "pos")
+  =>: when(ed-pos2?(p) hash-map("id" id "at" m "last" m "start" p "off" vector((g.0 - p.0) (g.1 - p.1))))
 
 # The pick answer: select the topmost entity drawn there; an entity without
 # a look under the mouse wins (it has only its marker to click); with
@@ -223,6 +226,9 @@ defn ed-pick-hit(s ids):
   ents =: if(doc ed-entries(s.scene doc) [])
   known =: set(map(first ents))
   bare =: filter(\(nil?(get(ed-merged(get(s "prefabs" {}) second(_)) "look"))) ents)
+  # Children are near where they are in the world.
+  bare =: map(\(vector(first(_) ed-world-at-pos(s second(_)))) bare)
+  ents =: map(\(vector(first(_) ed-world-at-pos(s second(_)))) ents)
   hit =: ed-nearest-of(bare g (near / 2)) || first(filter(known ids)) || ed-nearest-of(ents g near)
   =>: ed-pick-select(s d hit g)
 
@@ -243,7 +249,7 @@ defn ed-drag(s r m):
       g =: ed-to-game(s r m)
       grid =: ed-grid(s)
       pos =: vector(ed-snap(grid (g.0 - d.off.0)) ed-snap(grid (g.1 - d.off.1)))
-      doc =: ed-move-group(s.scene ed-set(s.scene ed-doc(s) d.id "pos" pos) d pos)
+      doc =: ed-move-to(s ed-doc(s) d pos)
       label =: if(get(d "group") str("Move " count(get(d "group")) " entities") str("Move " d.id))
       =>: merge(s {"drag" merge(d {"moved" true "last" m}) "hist" undo-do(s.hist doc label {"merge" str("move:" d.id)})})
     else: assoc(s "drag" assoc(d "last" m))
@@ -320,8 +326,8 @@ ED-SEL-DIM =: "#ffd23d90"
 defn ed-markers(s r):
   doc =: ed-doc(s)
   ents =: if(doc filter(\(ed-pos2?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
-  # Each at its posed pos (the box poses for itself, ed-box-points).
-  at =: \(get(ed-posed(s _) "pos"))
+  # Each at its posed pos in the world (the box poses for itself, ed-box-points).
+  at =: \(ed-world-pos(s _))
   dot =: fn([pair] hash-map("circle" vec(concat(ed-from-game(s r at(second(pair))) [3])) "color" "#ffffff70"))
   sels =: set(ed-sels(s))
   others =: filter(\(contains?(sels first(_)) && (first(_) != s.sel)) ents)
@@ -341,10 +347,10 @@ defn ed-other-marks(s r e):
   edges =: ed-sel-box(s r e ED-SEL-DIM)
   if seq(edges):
     then: edges
-    else: vector(hash-map("circle" vec(concat(ed-from-game(s r get(ed-posed(s e) "pos")) [10])) "fill" false "line" 2 "color" ED-SEL-COLOR))
+    else: vector(hash-map("circle" vec(concat(ed-from-game(s r ed-world-pos(s e)) [10])) "fill" false "line" 2 "color" ED-SEL-COLOR))
 
 defn ed-sel-marks(s r id e):
-  p =: ed-from-game(s r get(ed-posed(s e) "pos"))
+  p =: ed-from-game(s r ed-world-pos(s e))
   box =: mapv(\(ed-from-game(s r _)) ed-box-points(s e))
   edges =: ed-sel-box(s r e ED-SEL-COLOR)
   bb =: if(seq(box) ed-box-of(box) vector((p.0 + 12) p.1 (p.0 + 12) p.1))

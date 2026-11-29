@@ -73,7 +73,7 @@ defn ed-cam-limits(doc raw):
 defn ed-cam-target(s raw):
   id =: get(raw "follow")
   e =: id && ed-entity(s.scene ed-doc(s) str(id))
-  p =: e && get(ed-posed(s e) "pos")
+  p =: e && ed-world-pos(s e)
   when ed-pos2?(p): p
 
 # The open scene's camera where the game starts it, as scene-camera-init

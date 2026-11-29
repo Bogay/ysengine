@@ -91,7 +91,8 @@ defn ed-left(ui s r):
   ui =: ui-panel(ui "ents-panel" halves.1 title)
   parts =: ui-cut(ui-inset(ui-body(ui "ents-panel") 4) "top" 32)
   ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
-  =>: ui-list(ui "ent-list" parts.1 ids ed-sels(s) {"multi" true})
+  # A tree by parent (43-tree.ys): drag rows onto another to reparent.
+  =>: ui-tree(ui "ent-list" parts.1 ed-tree-nodes(s ids) ed-sels(s) {"multi" true "drag" true "drop" true})
 
 # ---- the entity filter
 
@@ -175,7 +176,8 @@ defn ed-field-rows(s e):
   shape =: ed-shape(get(m "look"))
   props =: get(m "props")
   pkeys =: if(map?(props) sort(keys(props)) [])
-  top =: mapv(vector ["id" "prefab" "pos" "rot" "scale" "tags"])
+  world =: if(ed-parent-world-in(s ed-doc(s) e) [["world"]] [])
+  top =: vec(concat([["id"] ["prefab"] ["parent"] ["pos"]] world [["rot"] ["scale"] ["tags"]]))
   vec:
     concat:
       top
@@ -239,6 +241,16 @@ defn ed-field-row(ctx ui i row):
     (kind == "prefab"):
       ui =: ed-field-label(ui "Prefab" x y)
       ui-dropdown: ui "f-prefab" ed-row(b i) vec(cons("(none)" get(s "prefab-names" []))) ed-prefab-index(s e)
+    (kind == "parent"):
+      ui =: ed-field-label(ui "Parent" x y)
+      opts =: ed-parent-choices(s e)
+      ui =: ui-dropdown(ui "f-parent" ed-row(b i) opts ed-parent-index(opts get(e "parent")))
+      ui-tooltip: ui "f-parent-tip" ed-row(b i) "Its pos, rot and scale are relative to its parent; changing it keeps where it is"
+    (kind == "world"):
+      w =: ed-world(s e)
+      p =: get(w "pos" [0 0])
+      text =: str("in the world " ed-value-text(ed-tidy(mapv(\(clojure::math/round(_ * 100.0) / 100.0) p))) ", rot " ed-value-text(ed-tidy(clojure::math/round(get(w "rot" 0) * 100.0) / 100.0)))
+      ui-label: ui text (x + LABELW) (y + 8) {"color" DIM "size" 13}
     (kind == "pos"):
       pos =: get(e "pos")
       if (vector?(pos) && every?(number? pos)):
@@ -281,6 +293,21 @@ defn ed-field-row(ctx ui i row):
       ui =: ui-button(ui "dup" [x (y + 4) 100 28] "Duplicate")
       ui-button: ui "del" [(x + 108) (y + 4) 80 28] "Delete"
     else: ui
+
+# The Parent menu: (none), then every entity that can be e's parent (not
+# itself or one in its subtree), and the one it names if that is missing.
+defn ed-parent-choices(s e):
+  doc =: ed-doc(s)
+  id =: s.sel
+  sub =: set(ed-with-kids(s.scene doc [id]))
+  ids =: remove(sub map(first ed-entries(s.scene doc)))
+  pid =: get(e "parent")
+  ids =: if((pid && not(some(\(_ == pid) ids))) concat(ids [pid]) ids)
+  =>: vec(cons("(none)" ids))
+
+defn ed-parent-index(opts pid):
+  i =: when(pid first(keep-indexed(\(when((_2 == pid) _1)) opts)))
+  =>: i || 0
 
 defn ed-heading(ui text x y b):
   ui =: ui-draw(ui hash-map("rect" vector(x (y + 30) b.2 1) "color" "#2a2f3d"))

@@ -1,0 +1,99 @@
+!ys-0
+# Parent and child entities in the editor (src/43-tree.ys): the world,
+# reparenting, subtrees, the entity list's tree.
+
+tr-doc =::
+  entities:
+  - {id: base, pos: [100, 50], look: {rect: [20, 20]}}
+  - {id: arm, parent: base, pos: [10, 0], rot: 1.5707963267948966, look: {rect: [10, 4]}}
+  - {id: hand, parent: arm, pos: [10, 0], look: {circle: 2}}
+  - {id: tag, pos: [0, 0], look: {rect: [4, 4]}}
+  - {id: t, prefab: tank, pos: [300, 100]}
+  joints:
+  - {id: j, a: hand, b: tag, kind: fixed}
+tr-prefabs =::
+  tank:
+    look: {rect: [40, 20]}
+    children:
+      turret: {pos: [0, -10], look: {circle: 6}}
+      muzzle: {parent: turret, pos: [20, 0], look: {circle: 2}}
+
+tr-s =: merge(test-init(1) {"scene" "lvl" "hist" undo-new(tr-doc) "prefabs" tr-prefabs "prefab-names" ["tank"]})
+tr-ent =: \(ed-entity("lvl" _1 _2))
+tr-wpos =: \(get(ed-world(tr-s tr-ent(tr-doc _)) "pos"))
+tr-near =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.0001) (abs(nth(_1 1) - nth(_2 1)) < 0.0001)))
+tr-with =: \(merge(tr-s {"hist" undo-new(_)}))
+
+# Reparent: keeps the world pose.
+tr-loose =: ed-reparent(tr-s tr-doc "hand" nil)
+tr-onto =: ed-reparent(tr-s tr-doc "tag" "hand")
+tr-cycle =: ed-reparent(tr-s tr-doc "base" "hand")
+tr-wpos-in =: \(get(ed-world(tr-with(_1) tr-ent(_1 _2)) "pos"))
+
+# Subtrees: delete, rename, duplicate, copy and paste.
+tr-del =: ed-delete("lvl" tr-doc "arm")
+tr-ren =: ed-rename("lvl" tr-doc "arm" "elbow").0
+tr-dup =: ed-duplicate("lvl" tr-doc "base")
+tr-clip =: ed-copy-ids(tr-s "lvl" tr-doc ["hand"])
+tr-pasted =: ed-paste-into("other" {"entities" []} tr-clip 16 16)
+
+# Moving in the world: a drag of the arm with the base selected moves only
+# the base; a nudge of the hand writes its turned local pos.
+tr-starts =: into({} keep(partial(ed-start-pos tr-s tr-doc) ed-tops("lvl" tr-doc ["arm" "base"])))
+tr-moved =: ed-move-to(tr-s tr-doc {"id" "arm" "start" [110 50] "group" tr-starts} [120 50])
+tr-nudged =: ed-doc(ed-nudge-by(tr-s ["hand"] [1 0]))
+tr-boxed =: ed-move-to(tr-s tr-doc {"id" "hand"} [110 70])
+
+# The list.
+tr-nodes =: ed-tree-nodes(tr-s ["base" "arm" "hand" "tag" "t"])
+tr-node =: \(first(filter(fn([n] (get(n "id") == _)) tr-nodes)))
+tr-drop =: ed-doc(ed-tree-drop(tr-s tr-s.ui {"from" "ent-list" "items" ["tag"] "onto" "base" "where" "into" "index" 1}))
+tr-drop-root =: ed-doc(ed-tree-drop(tr-s tr-s.ui {"from" "ent-list" "items" ["hand"] "onto" "t/muzzle" "where" "after" "index" 7}))
+tr-kid-sel =: ed-tree-select(tr-s ["t/turret"])
+
+# Alt+click picks the root; the inspector; the commands.
+tr-alt =: ed-pick-select(tr-s {"alt" true "at" [0 0]} "hand" [110 60])
+tr-rows =: ed-field-rows(merge(tr-s {"sel" "hand"}) tr-ent(tr-doc "hand"))
+tr-root-rows =: ed-field-rows(merge(tr-s {"sel" "base"}) tr-ent(tr-doc "base"))
+tr-att =: ed-cmd-attach(tr-s {"cmd" "attach" "id" "tag" "parent" "hand"})
+tr-att-r =: get(first(tr-att.1) "cmd-reply")
+tr-bad-r =: get(first(ed-cmd-attach(tr-s {"cmd" "attach" "id" "base" "parent" "hand"}).1) "cmd-reply")
+tr-det =: ed-cmd-attach(tr-att.0 {"cmd" "detach" "id" "tag"})
+
+=>: check(
+  truthy("a child is drawn in the world" \(tr-near(_ [110 50])) tr-wpos("arm"))
+  truthy("and a grandchild under the turned arm" \(tr-near(_ [110 60])) tr-wpos("hand"))
+  expect("detach keeps the world pos" get(tr-ent(tr-loose "hand") "pos") [110 60])
+  expect("and the rot" get(tr-ent(tr-loose "hand") "rot") 1.5708)
+  expect("and drops the parent" contains?(tr-ent(tr-loose "hand") "parent") false)
+  expect("attach sets the parent" get(tr-ent(tr-onto "tag") "parent") "hand")
+  truthy("and keeps the world pos" \(tr-near(_ [0 0])) tr-wpos-in(tr-onto "tag"))
+  expect("into its own subtree changes nothing" tr-cycle tr-doc)
+  expect("delete takes the subtree" mapv(first ed-entries("lvl" tr-del)) ["base" "tag" "t"])
+  expect("and joints of the subtree" get(tr-del "joints") [])
+  expect("rename fixes the children" get(tr-ent(tr-ren "hand") "parent") "elbow")
+  expect("duplicate copies the subtree" mapv(first ed-entries("lvl" tr-dup.0)) ["base" "arm" "hand" "tag" "t" "base2" "arm2" "hand2"])
+  expect("the copies name the copied parents" mapv(\(get(tr-ent(tr-dup.0 _) "parent")) ["base2" "arm2" "hand2"]) [nil "base2" "arm2"])
+  expect("only the top moves" mapv(\(get(tr-ent(tr-dup.0 _) "pos")) ["base2" "arm2" "hand2"]) [[116 66] [10 0] [10 0]])
+  expect("a paste without the parent goes where it was" get(first(get(tr-pasted.0 "entities")) "pos") [110 60])
+  expect("as a root" contains?(first(get(tr-pasted.0 "entities")) "parent") false)
+  expect("a group drag moves only the topmost" vector(get(tr-ent(tr-moved "base") "pos") get(tr-ent(tr-moved "arm") "pos")) [[110 50] [10 0]])
+  expect("a nudge moves in the world" get(tr-ent(tr-nudged "hand") "pos") [10 -1])
+  expect("a drag writes the local pos" get(tr-ent(tr-boxed "hand") "pos") [20 0])
+  expect("the tree's roots" mapv(\(get(_ "id")) tr-nodes) ["base" "tag" "t"])
+  expect("children nest" get-in(tr-node("base") ["children" 0 "children" 0 "id"]) "hand")
+  expect("a prefab instance shows its children" get-in(tr-node("t") ["children" 0 "children" 0 "id"]) "t/muzzle")
+  expect("labelled with the prefab" get-in(tr-node("t") ["children" 0 "label"]) "turret  (tank)")
+  expect("a drop into a row attaches" get(tr-ent(tr-drop "tag") "parent") "base")
+  expect("and keeps the world pos" get(tr-ent(tr-drop "tag") "pos") [-100 -50])
+  expect("a drop below the last row detaches" contains?(tr-ent(tr-drop-root "hand") "parent") false)
+  expect("to the end of the file" first(last(ed-entries("lvl" tr-drop-root))) "hand")
+  expect("a prefab child's row selects the instance" tr-kid-sel.sel "t")
+  expect("alt+click selects the top ancestor" tr-alt.sel "base")
+  expect("the inspector has Parent" some(\(_ == ["parent"]) tr-root-rows) true)
+  expect("and the world line for a child" vector(some(\(_ == ["world"]) tr-rows) some(\(_ == ["world"]) tr-root-rows)) [true nil])
+  expect("Parent's choices leave out the subtree" ed-parent-choices(merge(tr-s {"sel" "arm"}) tr-ent(tr-doc "arm")) ["(none)" "base" "tag" "t"])
+  expect("attach command" get-in(tr-att-r ["entity" "parent"]) "hand")
+  truthy("replies the world pose" \(tr-near(_ [0 0])) get-in(tr-att-r ["world" "pos"]))
+  expect("into its own subtree fails" tr-bad-r {"ok" false "cmd" "attach" "scene" "lvl" "dirty" false "error" "\"hand\" is inside \"base\"'s subtree, so it can't be its parent"})
+  expect("detach command" contains?(ed-entity("lvl" ed-doc(tr-det.0) "tag") "parent") false))

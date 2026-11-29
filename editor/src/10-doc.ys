@@ -45,30 +45,29 @@ defn ed-copy-id(scene doc id):
   used =: set(map(first ed-entries(scene doc)))
   =>: first(remove(\(contains?(used _1)) map(\(str(base _1)) iterate(inc start))))
 
-# A copy of an entity, moved a little, with a fresh id.
+# A copy of an entity and its children, moved a little, with fresh ids
+# (42-select.ys pastes it). Returns [doc new-id].
 defn ed-duplicate(scene doc id):
-  e =: ed-entity(scene doc id)
-  if e:
+  if ed-entity(scene doc id):
     then:
-      p =: get(e "pos")
-      moved =: if(ed-pos2?(p) assoc(e "pos" vector((p.0 + 16) (p.1 + 16))) e)
-      =>: ed-add(scene doc assoc(moved "id" ed-copy-id(scene doc id)))
+      res =: ed-paste-into(scene doc ed-copy-ids(nil scene doc [id]) 16 16)
+      =>: vector(res.0 first(res.1))
     else: vector(doc nil)
 
-# Remove an entity and the joints that hold it.
+# Remove an entity, its children (all the way down) and the joints that
+# hold any of them.
 defn ed-delete(scene doc id):
-  i =: ed-index(scene doc id)
-  if i:
+  if ed-index(scene doc id):
     then:
-      ents =: ed-ents(doc)
-      kept =: vec(concat(subvec(ents 0 i) subvec(ents (i + 1))))
-      joints =: vec(remove(\((get(_ "a") == id) || (get(_ "b") == id)) get(doc "joints" [])))
+      gone =: set(ed-with-kids(scene doc [id]))
+      kept =: vec(keep-indexed(fn([i e] when(not(contains?(gone ed-eid(scene i e))) e)) ed-ents(doc)))
+      joints =: vec(remove(\(contains?(gone get(_ "a")) || contains?(gone get(_ "b"))) get(doc "joints" [])))
       d =: assoc(doc "entities" kept)
       =>: if(contains?(doc "joints") assoc(d "joints" joints) d)
     else: doc
 
-# Rename an entity, and the joints that name it. Taken or empty names fail:
-# returns [doc ok].
+# Rename an entity, and the joints and children that name it. Taken or
+# empty names fail: returns [doc ok].
 defn ed-rename(scene doc id new):
   taken =: some(\(_ == new) map(first ed-entries(scene doc)))
   cond:
@@ -77,6 +76,7 @@ defn ed-rename(scene doc id new):
     else:
       d =: ed-set(scene doc id "id" new)
       fix =: \(merge(_1 if((get(_1 "a") == id) {"a" new} {}) if((get(_1 "b") == id) {"b" new} {})))
+      d =: assoc(d "entities" mapv(\(if((get(_ "parent") == id) assoc(_ "parent" new) _)) ed-ents(d)))
       =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
 
 # The keys that give a look its shape.

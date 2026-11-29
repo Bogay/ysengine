@@ -77,7 +77,8 @@ defn ed-cmd-get(s c):
         else: ed-cmd-fail(s c str("no prefab " pr-str(pf) " (prefabs " ed-cmd-names(get(s "prefab-names" [])) ")"))
     id:
       e =: ed-entity(s.scene doc str(id))
-      =>: ed-cmd-ok(s c hash-map("entity" e "merged" ed-merged(prefabs e)))
+      w =: e && ed-world(s e)
+      =>: ed-cmd-ok(s c hash-map("entity" e "merged" ed-merged(prefabs e) "world" when(w select-keys(w ["pos" "rot" "scale"]))))
     else: ed-cmd-ok(s c hash-map("doc" doc))
 
 defn ed-cmd-open(s c):
@@ -153,6 +154,22 @@ defn ed-cmd-duplicate(s c):
   id =: str(get(c "id"))
   res =: ed-duplicate(s.scene ed-doc(s) id)
   =>: ed-cmd-ok(assoc(ed-edit(s res.0 str("Duplicate " id) nil) "sel" res.1) c hash-map("id" res.1))
+
+# Put an entity under another ({"id" "parent"}; attach) or make it a root
+# (detach), keeping where it is in the world, as a drop on the entity list
+# does. Replies the entity and its "world" pose.
+defn ed-cmd-attach(s c):
+  id =: str(get(c "id"))
+  parent =: when(((get(c "cmd") == "attach") && get(c "parent")) str(get(c "parent")))
+  err =: ed-reparent-error(s.scene ed-doc(s) id parent)
+  cond:
+    ((get(c "cmd") == "attach") && nil?(parent)): ed-cmd-fail(s c "attach needs parent (detach makes a root)")
+    err: ed-cmd-fail(s c err)
+    else:
+      doc =: ed-reparent(s ed-doc(s) id parent)
+      s =: if((doc == ed-doc(s)) s ed-edit(s doc str(if(parent "Attach " "Detach ") id) nil))
+      e =: ed-entity(s.scene doc id)
+      =>: ed-cmd-ok(s c hash-map("entity" e "world" select-keys(ed-world(s e) ["pos" "rot" "scale"])))
 
 # Select an entity (as a click does; a shot shows its box), or nothing.
 defn ed-cmd-select(s c):
@@ -792,6 +809,8 @@ ED-CMDS =::
   delete:: vector(ed-cmd-delete "entity")
   rename:: vector(ed-cmd-rename "entity")
   duplicate:: vector(ed-cmd-duplicate "entity")
+  attach:: vector(ed-cmd-attach "entity")
+  detach:: vector(ed-cmd-attach "entity")
   select:: vector(ed-cmd-select "scene")
   tool:: vector(ed-cmd-tool nil)
   prefab-from:: vector(ed-cmd-prefab-from "entity")

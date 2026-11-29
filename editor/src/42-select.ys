@@ -60,11 +60,14 @@ defn ed-list-select(s ids):
 # A press in the select tool remembers shift for the pick (ed-pick-hit).
 defn ed-press-sel(s r m in):
   res =: ed-press(s r m)
-  =>: vector(assoc-in(res.0 ["drag" "shift"] boolean(get-in(in ["keys" "shift"]))) res.1)
+  d =: merge(get(res.0 "drag") hash-map("shift" boolean(get-in(in ["keys" "shift"])) "alt" boolean(get-in(in ["keys" "alt"]))))
+  =>: vector(assoc(res.0 "drag" d) res.1)
 
 # The pick came: what to do with the hit (or with nothing hit).
 defn ed-pick-select(s d hit g):
   shift =: get(d "shift")
+  # Alt+click picks the whole tree: the topmost ancestor of what was hit.
+  hit =: if((get(d "alt") && hit) ed-root-of(s.scene ed-doc(s) hit) hit)
   cur =: ed-sels(s)
   cond:
     (shift && hit): merge(ed-toggle(s hit) {"drag" nil})
@@ -74,31 +77,34 @@ defn ed-pick-select(s d hit g):
       drag =: ed-drag-from(s hit d.at g)
       =>: assoc(ed-select(s [hit] hit) "drag" (drag && merge(drag select-keys(d ["last" "up"]))))
 
-# Drag id with the others: "group" holds where each one started.
+# Drag id with the others: "group" holds where each one started, in the
+# world. Only the topmost of them move: their children go along.
 defn ed-group-drag(s id ids d g):
   drag =: ed-drag-from(s id d.at g)
   doc =: ed-doc(s)
-  starts =: into({} keep(partial(ed-start-pos s doc) ids))
+  starts =: into({} keep(partial(ed-start-pos s doc) ed-tops(s.scene doc ids)))
   =>: when(drag merge(drag select-keys(d ["last" "up"]) {"group" starts}))
 
-# The dragged one is at pos: move the rest of the group by as much.
+defn ed-move-by(s dx dy doc pair):
+  p =: val(pair)
+  ed-set-world-pos: s doc key(pair) vector((p.0 + dx) (p.1 + dy))
+
 defn ed-start-pos(s doc id):
-  p =: get(ed-entity(s.scene doc id) "pos")
+  e =: ed-entity(s.scene doc id)
+  p =: e && get(e "pos") && get(ed-place-in(s doc e) "pos")
   when ed-pos2?(p): vector(id p)
 
-defn ed-move-group(scene doc d pos):
+# The dragged one goes to world point pos; with a group, each of the group
+# moves by as much as it did.
+defn ed-move-to(s doc d pos):
   starts =: get(d "group")
-  start =: get(starts d.id)
+  start =: get(d "start")
   if (map?(starts) && start):
     then:
       dx =: pos.0 - start.0
       dy =: pos.1 - start.1
-      reduce: partial(ed-move-one scene d.id dx dy) doc starts
-    else: doc
-
-defn ed-move-one(scene main dx dy doc pair):
-  p =: val(pair)
-  if (key(pair) == main): doc ed-set(scene doc key(pair) "pos" vector((p.0 + dx) (p.1 + dy)))
+      reduce: partial(ed-move-by s dx dy) doc starts
+    else: ed-set-world-pos(s doc d.id pos)
 
 # A box from the press; "base" is what stays selected (shift adds to it).
 defn ed-box-start(s d):
@@ -120,7 +126,7 @@ defn ed-box-end(s m):
   =>: if(ed-moved?(d m) ed-select(s2 ids if(seq(hits) last(hits) s.sel)) s2)
 
 defn ed-in-box(s r rc pair):
-  p =: get(second(pair) "pos")
+  p =: get(second(pair) "pos") && ed-world-pos(s second(pair))
   q =: ed-pos2?(p) && ed-from-game(s r p)
   when (q && ed-inside?(rc q.0 q.1)): first(pair)
 
@@ -139,12 +145,19 @@ defn ed-box-marks(s r):
 
 # What is copied: the selected entities (with the id each had, for the
 # joints) and the joints between them.
-defn ed-copy-data(s):
-  ids =: set(ed-sels(s))
-  doc =: ed-doc(s)
-  pairs =: filter(\(contains?(ids first(_))) ed-entries(s.scene doc))
+defn ed-copy-data(s): ed-copy-ids(s s.scene ed-doc(s) ed-sels(s))
+
+# The data for ids and their children. A copied entity whose parent stays
+# behind keeps its parent, with its world pose in "world" ({id pose}) for
+# a paste where that parent isn't (s nil: no "world").
+defn ed-copy-ids(s scene doc sel):
+  ids =: set(ed-with-kids(scene doc sel))
+  pairs =: filter(\(contains?(ids first(_))) ed-entries(scene doc))
   joints =: filter(\(contains?(ids get(_ "a")) && contains?(ids get(_ "b"))) get(doc "joints" []))
-  =>: hash-map("entities" mapv(\(assoc(second(_) "id" first(_))) pairs) "joints" vec(joints))
+  outer =: filter(\(get(second(_) "parent") && not(contains?(ids get(second(_) "parent")))) pairs)
+  world =: if(s into({} map(\(vector(first(_) ed-tidy(select-keys(ed-place-in(s doc second(_)) ["pos" "rot" "scale"])))) outer)) {})
+  data =: hash-map("entities" mapv(\(assoc(second(_) "id" first(_))) pairs) "joints" vec(joints))
+  =>: if(seq(world) assoc(data "world" world) data)
 
 # The clipboard text: JSON, which is YAML too, so it can go in a scene file.
 defn ed-json(v):
@@ -195,14 +208,29 @@ defn ed-delete-sels(s):
 # Returns [doc new-ids moved-data].
 defn ed-paste-into(scene doc data dx dy):
   ents =: get(data "entities" [])
+  olds =: set(keep(\(get(_ "id")) ents))
+  # A parent that isn't here: the entity goes where it was in the world.
+  ents =: mapv(partial(ed-paste-parent scene doc olds get(data "world" {})) ents)
+  # Only the tops shift: children are placed under them.
+  top? =: \(not(contains?(olds get(_ "parent"))))
   taken =: set(keep(\(get(second(_) "pos")) ed-entries(scene doc)))
-  over? =: some(\(contains?(taken get(_ "pos"))) ents)
-  ents =: if(over? mapv(partial(ed-shift dx dy) ents) ents)
+  over? =: some(\(top?(_) && contains?(taken get(_ "pos"))) ents)
+  ents =: if(over? mapv(\(if(top?(_) ed-shift(dx dy _) _)) ents) ents)
   res =: reduce(partial(ed-paste-one scene) vector(doc [] {}) ents)
   ren =: res.2
+  # The children name their parents' new ids.
+  news =: set(res.1)
+  fix =: \(if((contains?(news get(_ "id")) && contains?(olds get(_ "parent"))) assoc(_ "parent" get(ren get(_ "parent"))) _))
+  res =: assoc(res 0 assoc(res.0 "entities" mapv(fix ed-ents(res.0))))
   js =: mapv(\(merge(_ {"a" get(ren get(_ "a")) "b" get(ren get(_ "b"))})) filter(\(get(ren get(_ "a")) && get(ren get(_ "b"))) get(data "joints" [])))
   doc2 =: if(seq(js) assoc(res.0 "joints" vec(concat(get(res.0 "joints" []) js))) res.0)
   =>: vector(doc2 res.1 assoc(data "entities" ents))
+
+defn ed-paste-parent(scene doc olds world e):
+  pid =: get(e "parent")
+  cond:
+    (nil?(pid) || contains?(olds pid) || ed-index(scene doc pid)): e
+    else: merge(dissoc(e "parent") get(world get(e "id")) {})
 
 defn ed-shift(dx dy e):
   p =: get(e "pos")
@@ -268,8 +296,8 @@ defn ed-nudge(s in):
 defn ed-nudge-by(s ids delta):
   doc =: ed-doc(s)
   # While the Timeline records, the entity moves from where it is drawn.
-  move =: \(ed-set-in(s.scene _1 _2 ["pos"] ed-shift(delta.0 delta.1 ed-tl-insp-entity(s ed-entity(s.scene _1 _2))).pos))
-  ids =: filter(\(ed-pos2?(get(ed-entity(s.scene doc _) "pos"))) ids)
+  move =: \(ed-set-world-pos(s _1 _2 ed-shift(delta.0 delta.1 ed-place-in(s _1 ed-tl-insp-entity(s ed-entity(s.scene _1 _2)))).pos))
+  ids =: filter(\(ed-pos2?(get(ed-entity(s.scene doc _) "pos"))) ed-tops(s.scene doc ids))
   label =: if((count(ids) == 1) str("Move " first(ids)) str("Move " count(ids) " entities"))
   =>: ed-edit(s reduce(move doc ids) label str("nudge:" clojure::string/join(" " ids)))
 
