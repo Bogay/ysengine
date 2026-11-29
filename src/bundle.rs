@@ -401,10 +401,13 @@ fn has_word(code: &str, word: &str) -> bool {
     })
 }
 
-/// Any object in a scene or prefab with a `body` map.
+/// Any object in a scene or prefab with a `body` map (but `body: {$delete: true}`,
+/// which removes a prefab's body: docs/prelude/scene.md, "Prefab overrides").
 fn has_body(v: &serde_json::Value) -> bool {
     match v {
-        serde_json::Value::Object(m) => m.iter().any(|(k, v)| (k == "body" && v.is_object()) || has_body(v)),
+        serde_json::Value::Object(m) => m.iter().any(|(k, v)| {
+            (k == "body" && v.is_object() && v.get("$delete") != Some(&serde_json::Value::Bool(true))) || has_body(v)
+        }),
         serde_json::Value::Array(a) => a.iter().any(has_body),
         _ => false,
     }
@@ -670,6 +673,10 @@ mod tests {
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
         // A scene entity with a body is physics too (scene-load adds it).
         fs::write(g.join("main.ys"), "!YS-v0\n").unwrap();
+        // Removing a prefab's body (format 2) is no body.
+        fs::create_dir_all(g.join("scenes")).unwrap();
+        fs::write(g.join("scenes/nobody.yaml"), "format: 2\nentities:\n- {id: a, body: {$delete: true}}\n").unwrap();
+        assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
         fs::create_dir_all(g.join("prefabs")).unwrap();
         fs::write(g.join("prefabs/ball.yaml"), "body: {shape: ball}\n").unwrap();
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
