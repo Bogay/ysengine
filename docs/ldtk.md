@@ -86,7 +86,7 @@ levels that changed.
 | layer offset, opacity, hidden layer | `x`, `y`, `color` (alpha), `hidden: true` |
 | entity | `id`, `prefab` (from `import.yaml`), `pos` at its centre (from LDtk's pivot and size), `tags`, its fields in `props` and `props.size: [w, h]`. Without a prefab it gets a placeholder `look: {rect: [w, h], color}` in LDtk's colour |
 | entity id | an LDtk field named `id` wins, then `import.yaml`'s `id`, else `<Identifier>-<first 6 of its iid>`, which stays the same from import to import; a second one with the same id gets `-2` |
-| fields | Int, Float, Bool, String, Multilines, FilePath as they are; Color `#rrggbb`; Enum the value's name; Point the cell's centre in the level (or `[cx, cy]` with `points: cell`); EntityRef the target's id in the same scene, `{scene, id}` in another; Tile `{sheet, tile: [col, row], rect}`; arrays as lists |
+| fields | Int, Float, Bool, String, Multilines, FilePath as they are; Color `#rrggbb`; Enum the value's name; Point the cell's centre in the level (or `[cx, cy]` with `points: cell`); EntityRef the target's id in the same scene, `{scene, id}` in another; Tile `{sheet, tile: [col, row], rect}`; arrays as lists; a field with no value is `null` (the scene files are format 2, where `null` is a plain value, so the entity keeps the key) |
 | tilesets | `tilesets/ldtk-<project>.yaml`: `sheet` and `tile` of the first tileset the layers use, `tiles` with `import.yaml`'s data per IntGrid value (so `solid` and `cost` work in the editor's path preview), and `sheets`: per image, LDtk's enum tags (`tags`) and custom data (`data`, as text) by `"col row"` |
 
 Each generated file starts with a comment saying where it came from. Edit the

@@ -207,7 +207,7 @@ vx-t-child =: first(filter(\(get(_ "id") == "c/0") get(get(vx-t-combo "vfx") "pl
   expect("a live param may not set how many spawn" vx-t-has?(vfx-check-with({"params" {"r" {"value" 5 "live" true}} "cues" [{"particles" "fire" "rate" str("$" "r")}]} vx-t-env) "cue 1 (particles)" "rate reads a live param") true)
   expect("nested loops" vfx-check-with({"cues" [{"vfx" "a"}]} {"vfx" {"a" {"cues" [{"vfx" "b"}]} "b" {"cues" [{"vfx" "a"}]}}}) ["vfx \"a\" plays itself (through nested vfx cues)"])
   expect("a sprite needs an anim or for" vx-t-has?(vfx-check({"cues" [{"sprite" "fx"}]}) "cue 1 (sprite)" "a sprite without an anim needs for") true)
-  expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 1") true)
+  expect("format" vx-t-has?(vfx-check({"format" 9 "cues" []}) "the file is format 9, but this engine reads up to format 2") true)
   expect("an unknown cue field is a warning" vfx-check({"cues" [{"flash" "#fff" "speed" 1}]}) [vx-t-w("cue 1 (flash)" "doesn't take \"speed\" (a flash cue takes t, flash, secs, alpha)")])
   expect("an unknown shake field is a warning" vfx-check({"cues" [{"shake" {"px" 3 "axis" "x"}}]}) [vx-t-w("cue 1 (shake)" "doesn't take \"axis\" (it takes px, secs)")])
   expect("a param the system lacks is a warning" check-errors(vfx-check-with({"cues" [{"particles" "fire" "heat" 1}]} vx-t-env)) [])

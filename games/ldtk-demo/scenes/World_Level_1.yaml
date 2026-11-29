@@ -60,6 +60,7 @@ entities:
     size: [20, 20]
     type: KeyB
   tags: [actor]
+format: 2
 layers:
 - legend:
     '.': null

@@ -84,11 +84,21 @@ version, so a file can stay readable across many engine releases.
 
 | Files | Format now | Where the number is |
 |---|---|---|
-| `scenes/*.yaml`, `prefabs/*.yaml`, `animations/*.yaml`, `tilesets/*.yaml`, `particles/*.yaml`, `vfx/*.yaml` | 1 | an optional top-level `format:` key |
-| plugin manifests (`plugins/<name>/plugin.yaml`, see [plugins](plugins.md#the-manifest)) | 1 | an optional top-level `format:` key |
+| `scenes/*.yaml`, `prefabs/*.yaml` | 2 | an optional top-level `format:` key |
+| `animations/*.yaml`, `tilesets/*.yaml`, `particles/*.yaml`, `vfx/*.yaml` | 1 (2 reads the same) | an optional top-level `format:` key |
+| plugin manifests (`plugins/<name>/plugin.yaml`, see [plugins](plugins.md#the-manifest)) | 1 (2 reads the same) | an optional top-level `format:` key |
 | recordings (`run --record`, read by `replay` and `shot`) | 1 | `"format"` in the header line |
 | save slots (`saves/<slot>.json`) | the game's own | see [Save data](#save-data) |
 | `data/*.json` | the game's own | the engine doesn't look inside |
+
+These data files share one number (`gay-engine --version` prints it), so a kind whose
+meaning didn't change reads its newer number exactly as its older one.
+
+What each format changed:
+
+| Format | Change |
+|---|---|
+| 2 | Prefab overrides: lists of named maps merge by name, keys starting with `$` are merge directives (`$delete`, `$replace`), and `null` is a plain value instead of dropping the prefab's key. Format 1 scenes are upgraded as they are read (each `null` in an entity becomes `{$delete: true}`); the editor saves format 2. See [Prefab overrides](prelude/scene.md#prefab-overrides). |
 
 The rules:
 

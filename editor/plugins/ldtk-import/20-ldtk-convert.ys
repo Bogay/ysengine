@@ -408,7 +408,9 @@ defn ldtk-scene(cx lv):
     "neighbours" ldtk-neighbours(cx l) "layout" get(cx "layout"))
   meta =: if(get(lv "world") assoc(meta "world-name" get(lv "world")) meta)
   meta =: if(get(l "__bgColor") assoc(meta "bg-color" get(l "__bgColor")) meta)
-  doc =: hash-map("size" vector(get(l "pxWid") get(l "pxHei")) "ldtk" meta
+  # Format 2: a field with no value is written as null, a plain value
+  # (in format 1 a null in an entity removed its prefab's key).
+  doc =: hash-map("format" 2 "size" vector(get(l "pxWid") get(l "pxHei")) "ldtk" meta
     "layers" vec(mapcat(first parts)) "entities" vec(mapcat(second parts)))
   props =: ldtk-fields(cx hash-map("grid" 16 "offset" [0 0]) get(lv "scene") get(l "fieldInstances" []))
   =>: if(seq(props) assoc(doc "props" props) doc)

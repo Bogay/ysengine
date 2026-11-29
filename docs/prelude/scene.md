@@ -107,12 +107,12 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
 [camera](camera.md#scene-camera) module reads it: `scene-camera-init`,
 `scene-camera-step` and `scene-camera-view`.
 
-- **Prefabs** are merged under the entity: maps such as `look`, `body` and
-  `props` key by key, anything else (like `tags`) replaced. A `null` in the
-  entity drops the prefab's key: `look: {rect: null, circle: 8}` draws a
-  circle over a prefab's rect, and `look: null` draws nothing. An entity without
-  an `id` gets `"<scene>/<index>"`; a joint without one gets
-  `"<scene>/joint/<index>"`.
+- **Prefabs** are merged under the entity (see "Prefab overrides" below for
+  the whole rule): maps such as `look`, `body` and `props` key by key, a list
+  of named maps item by item, anything else (like `tags`) replaced, and
+  `{$delete: true}` drops the prefab's key: `look: {rect: {$delete: true},
+  circle: 8}` draws a circle over a prefab's rect. An entity without an `id`
+  gets `"<scene>/<index>"`; a joint without one gets `"<scene>/joint/<index>"`.
 - **Bodies** are added at the entity's `pos` and `rot` with the `body` map as
   the `phys-add` options. `scale` does not resize bodies; give `body` its own
   size. Start the world (`phys-world`) before the spawn effects.
@@ -199,11 +199,64 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   The scene helpers here ignore it.
 - **Determinism.** Everything is pure and runs in file order, so spawns and
   edits give the same effects on every machine and in replays.
-- **Format.** A file may start with `format: 1` (none means 1). The engine
+- **Format.** A file may say `format: 2` (none means 1). The engine
   refuses a newer one by name before `init`; `scene-format` is the newest it
-  reads, and `scene-format-error(name doc)` gives nil or the reason, for tools
-  that open scene files themselves (the editor does). See
-  [docs/stability.md](../stability.md#file-formats).
+  reads (2), and `scene-format-error(name doc)` gives nil or the reason, for tools
+  that open scene files themselves (the editor does). Format 1 files are
+  upgraded as they are read (`scene-upgrade`, see "Prefab overrides"); the
+  editor saves format 2. See [docs/stability.md](../stability.md#file-formats).
+
+### Prefab overrides
+
+An entity with `prefab: crate` starts from `prefabs/crate.yaml` and its own
+keys override the prefab's (format 2, the format the editor writes):
+
+- **Maps** (`look`, `body`, `props`, ...) merge key by key, as deep as they go.
+- **Lists of named maps** merge item by item: when every item of the
+  entity's list, and of the prefab's, is a map with a different `name`, an
+  item overrides the prefab's item of the same name (merged like a map), the
+  prefab's order is kept and new names come after. This is how a look made of
+  parts changes one part:
+
+  ```yaml
+  # prefabs/tank.yaml
+  look:
+  - {name: body, rect: [40, 20], color: green}
+  - {name: gun, rect: [24, 4], pivot: [0, 2]}
+  # scenes/level1.yaml: a red gun, and a flag after it
+  - id: boss
+    prefab: tank
+    look:
+    - {name: gun, color: red}
+    - {name: flag, rect: [8, 6], color: white}
+  ```
+- **Anything else** (numbers, strings, `null`, lists without names like
+  `tags`) replaces the prefab's value. `null` is a plain value: `props:
+  {lockedWith: null}` says "empty" and the entity has `lockedWith: null`.
+- **Directives** are keys starting with `$`. They tell the merge what to do
+  and never reach the entity:
+  - `$delete: true` removes what it stands in for: `tags: {$delete: true}`
+    removes the prefab's `tags`, `look: {rect: {$delete: true}}` its rect,
+    and `- {name: gun, $delete: true}` the named item `gun`. It takes no
+    other keys (but an item's `name`).
+  - `$replace: true` on an item of a list (alone, `- {$replace: true}`, or on
+    any item) turns name merging off for that list: the entity's list
+    replaces the prefab's whole, as lists without names always do.
+  - Any other key starting with `$` is an error that names the scene, the
+    entity and where (`scene "level1" entity "boss" at look.gun: "$colour"
+    is not a merge directive here`). So `$` can't start a key of your own.
+
+**Format 1** (files without `format:`, written before named merging) is
+upgraded as it is read, so it means what it always did: every `null` in an
+entity becomes `{$delete: true}` (in format 1 a null dropped the prefab's
+key), and a list of named maps gets a `{$replace: true}` item first (format 1
+replaced lists whole). `scene-upgrade(doc)` does this and returns a format 2
+doc as it is; the editor runs it on every scene it opens and saves the result.
+
+| Function | What it does |
+|---|---|
+| `scene-merge(prefab e)` | `e` with `prefab` merged under it by the rules above, as `scene-file` does (the prefab's `format` key left out). An unknown directive is an error. |
+| `scene-upgrade(doc)` | A scene file in format 2: a format 1 doc upgraded as above, anything else as it is. |
 
 ### Layer order and hidden layers
 
