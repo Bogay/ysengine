@@ -19,6 +19,8 @@
 #   41-camera  the scene's camera: its overlay, the inspector's Scene
 #              section, Preview camera
 #   42-select  several selected, copy and paste, arrow-key nudge, the grid
+#   43-tree    parent and child entities: the world, reparent, subtrees,
+#              the entity list's tree
 #   45-timeline the Timeline panel along the bottom: timeline clips
 #              (animations/), scrub, play, keys, record
 #   50-56      the tools: tiles, physics, 3d, assets, code (the game's
@@ -27,7 +29,7 @@
 #   90-cmd     commands from an agent or a script (`--cmd`), run through
 #              the same functions as the panels
 #
-# Mouse: click to select, shift-click to add or remove one, drag from empty
+# Mouse: click to select (alt: its top ancestor), shift-click to add or remove one, drag from empty
 # space to box select, drag to move (all selected), right/middle drag pans,
 # wheel zooms.
 # Keys: ctrl+z / ctrl+shift+z (or ctrl+y) undo and redo, ctrl+s saves,
@@ -152,6 +154,7 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-color") ed-edit(s ed-set-color(sc ed-doc(s) id ui-value(ui "f-color" nil)) str("Colour " id) str("color:" id)) s)
   s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-shape(pf sc ed-doc(s) id get(ED-EDIT-SHAPES (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
+  s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
   pi =: ui-value(ui "f-prefab" 0)
   prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
   s =: if(ui-changed?(ui "f-prefab") ed-edit(s ed-set(sc ed-doc(s) id "prefab" prefab) str("Prefab " id) nil) s)
@@ -161,6 +164,15 @@ defn ed-field-edits(s ui id doc):
   s =: ed-prop-edits(s ui id)
   s =: if(ui-changed?(ui "f-id") assoc(s "id-draft" ui-value(ui "f-id" "")) s)
   =>: if(ui-submitted?(ui "f-id") ed-rename-sel(s ui-value(ui "f-id" "")) s)
+
+# The inspector's Parent menu: attach to the picked one (0 is none),
+# keeping where it is in the world.
+defn ed-pick-parent(s id i):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  opts =: ed-parent-choices(s e)
+  parent =: when(((i > 0) && (i < count(opts))) nth(opts i))
+  doc =: ed-reparent(s ed-doc(s) id parent)
+  =>: if((doc == ed-doc(s)) s ed-edit(s doc str(if(parent "Attach " "Detach ") id) nil))
 
 # A look size from the inspector: a rect's [w h] or a circle's radius.
 defn ed-set-size(prefabs scene doc id v):
@@ -257,7 +269,9 @@ defn ed-commands(s ui in lay):
   s =: if((sel? && (ui-clicked?(ui "del") || (get(keys "delete") && not(tl-del?)))) ed-delete-sels(s) s)
   s =: if(get(keys "cancel") merge(s {"sel" nil "id-draft" nil "tags-draft" nil}) s)
   s =: ed-filter-edits(s ui in)
-  s =: if(ui-changed?(ui "ent-list") ed-list-select(s ui-value(ui "ent-list" [])) s)
+  s =: if(ui-changed?(ui "ent-list") ed-tree-select(s ui-value(ui "ent-list" [])) s)
+  drop =: ui-dropped(ui "ent-list")
+  s =: if(drop ed-tree-drop(s ui drop) s)
   picks =: ed-select-commands(s ui in keys)
   s =: picks.0
   s =: if((get-in(in ["mouse" "released"]) && s.hist) ed-tl-seal(assoc(s "hist" undo-seal(s.hist))) s)

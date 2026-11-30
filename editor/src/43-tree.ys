@@ -1,0 +1,259 @@
+!ys-0
+
+# Parent and child entities in the editor (docs/editor.md, "Parents"). An
+# entity's pos, rot and scale stay local to its parent, as in the file; the
+# view shows them and moves them in the world. This file has: where an
+# entity is in the world, reparenting that keeps it there, the subtrees
+# that delete, copy and duplicate take along, and the entity list's tree.
+
+# ---- the tree in the doc
+
+# {id parent-id} for each entity whose parent is an entity of doc.
+defn ed-parents(scene doc):
+  ents =: ed-entries(scene doc)
+  ids =: set(map(first ents))
+  =>: into({} keep(\(when(contains?(ids get(second(_) "parent")) vector(first(_) get(second(_) "parent")))) ents))
+
+# The ancestors of id (nearest first) in the parents map pm; a cycle stops it.
+defn ed-up(pm id): ed-up-from(pm id get(pm id) [])
+
+defn ed-up-from(pm id p out):
+  if (p && (p != id) && (count(out) < 1000) && not(some(fn([a] (a == p)) out))):
+    then: ed-up-from(pm id get(pm p) conj(out p))
+    else: out
+
+defn ed-ancestors(scene doc id): ed-up(ed-parents(scene doc) id)
+
+# ids with every descendant of them, in file order.
+defn ed-with-kids(scene doc ids):
+  pm =: ed-parents(scene doc)
+  in =: set(ids)
+  =>: vec(filter(fn([i] (contains?(in i) || boolean(some(in ed-up(pm i))))) map(first ed-entries(scene doc))))
+
+defn ed-descendants(scene doc id):
+  vec: remove(\(_ == id) ed-with-kids(scene doc [id]))
+
+# The ids of ids that have no ancestor among them: moving those moves the rest.
+defn ed-tops(scene doc ids):
+  pm =: ed-parents(scene doc)
+  in =: set(ids)
+  =>: vec(remove(fn([i] boolean(some(in ed-up(pm i)))) ids))
+
+# The topmost ancestor of id (id itself for a root).
+defn ed-root-of(scene doc id):
+  up =: ed-ancestors(scene doc id)
+  =>: if(seq(up) last(up) id)
+
+# ---- where an entity is in the world
+
+# Is e's pose 2D (parents work in 2D only for now)?
+defn ed-2d?(e):
+  ed-pos2?(get(e "pos" [0 0])) && number?(get(e "rot" 0))
+
+# Entity e merged with its prefab and placed in the world under its
+# parent, the parent as it is drawn (posed by its timeline clip). e itself
+# is taken as it is: ed-world poses it first.
+defn ed-place-in(s doc e): ed-place-at(s doc e 0)
+
+defn ed-place-at(s doc e depth):
+  m =: ed-merged(get(s "prefabs" {}) e)
+  pw =: ed-parent-world-at(s doc e depth)
+  if (pw && ed-2d?(m)): scene-impl-compose-all(scene-impl-parent-for(pw m) m) m
+
+# The world pose of e's parent, or nil: none, not in doc, 3D, or a cycle.
+defn ed-parent-world-in(s doc e): ed-parent-world-at(s doc e 0)
+
+defn ed-parent-world-at(s doc e depth):
+  pid =: get(e "parent")
+  pe =: (depth < 64) && pid && doc && (pid != get(e "id")) && ed-entity(s.scene doc pid)
+  pw =: pe && ed-place-at(s doc ed-posed(s pe) inc(depth))
+  when (pw && ed-2d?(pw)): pw
+
+# Entity e as drawn, in the world: posed by its clip, merged, placed.
+defn ed-world(s e): ed-place-in(s ed-doc(s) ed-posed(s e))
+
+# Just its world pos, cheaper for an entity without a parent (the dots).
+defn ed-world-pos(s e):
+  if contains?(e "parent"): get(ed-world(s e) "pos") get(ed-posed(s e) "pos")
+
+# e with its pos where it is in the world (for picking near it).
+defn ed-world-at-pos(s e):
+  if contains?(e "parent"): assoc(e "pos" ed-world-pos(s e)) e
+
+# A number written back to the file: a parent's turn leaves float dust
+# (9.999999999), so local values are kept to 4 decimals.
+defn ed-tidy(x):
+  cond:
+    number?(x):
+      r =: clojure::math/round(double(x) * 10000.0) / 10000.0
+      =>: if((clojure::math/floor(r) == r) clojure::math/round(r) r)
+    vector?(x): mapv(ed-tidy x)
+    map?(x): into(hash-map() map(\(vector(key(_) ed-tidy(val(_)))) x))
+    else: x
+
+# The local pos that puts e at world point p (p itself for a root).
+defn ed-local-pos-in(s doc e p):
+  pw =: ed-parent-world-in(s doc e)
+  m =: ed-merged(get(s "prefabs" {}) e)
+  if (pw && ed-2d?(m)): ed-tidy(scene-impl-to-local(scene-impl-parent-for(pw m) p)) p
+
+# Move id to world point p.
+defn ed-set-world-pos(s doc id p):
+  e =: ed-entity(s.scene doc id)
+  if e: ed-set(s.scene doc id "pos" ed-local-pos-in(s doc e p)) doc
+
+# ---- reparent
+
+# Why id can't go under parent, or nil when it can (nil parent: a root).
+defn ed-reparent-error(scene doc id parent):
+  cond:
+    nil?(ed-index(scene doc id)): str("no entity " pr-str(id))
+    nil?(parent): nil
+    nil?(ed-index(scene doc parent)): str("no entity " pr-str(parent))
+    (parent == id): str(pr-str(id) " can't be its own parent")
+    some(\(_ == id) ed-ancestors(scene doc parent)): str(pr-str(parent) " is inside " pr-str(id) "'s subtree, so it can't be its parent")
+    else: nil
+
+# The pose of an entity that sets none of pos, rot and scale.
+ED-POSE0 =: hash-map("pos" [0 0] "rot" 0 "scale" 1)
+
+# Put id under parent (nil: make it a root), keeping where it is in the
+# world: its pos, rot and scale are worked out again under the new parent.
+# The doc unchanged when it can't (ed-reparent-error).
+defn ed-reparent(s doc id parent):
+  scene =: s.scene
+  e =: ed-entity(scene doc id)
+  cond:
+    ed-reparent-error(scene doc id parent): doc
+    (get(e "parent") == parent): doc
+    else:
+      w =: ed-place-in(s doc e)
+      d1 =: ed-set(scene doc id "parent" parent)
+      e1 =: ed-entity(scene d1 id)
+      pw =: ed-parent-world-in(s d1 e1)
+      m =: ed-merged(get(s "prefabs" {}) e1)
+      # A root without rot or scale has them all the same: an unturned
+      # entity put under a turned parent gets the turn back.
+      world =: merge(ED-POSE0 select-keys(w ["pos" "rot" "scale"]))
+      local =: if((pw && ed-2d?(m) && ed-2d?(w)) scene-impl-uncompose(pw m world) world)
+      =>: ed-put-pose(scene d1 id e1 m local)
+
+# Write the pose keys of local that change something: a key the entity
+# sets, or one whose value differs from what it has now.
+defn ed-put-pose(scene doc id e m local):
+  reduce: partial(ed-put-key scene id e m local) doc ["pos" "rot" "scale"]
+
+defn ed-put-key(scene id e m local d k):
+  v =: ed-tidy(get(local k))
+  same =: (v == ed-tidy(get(m k get(ED-POSE0 k))))
+  if (nil?(v) || (same && not(contains?(e k)))): d ed-set(scene d id k v)
+
+# Reparent several (each keeps its world pose); the ones that can't are
+# left. Returns [doc moved-ids].
+defn ed-reparent-all(s doc ids parent):
+  reduce: partial(ed-reparent-one s parent) vector(doc []) ids
+
+defn ed-reparent-one(s parent acc id):
+  d2 =: ed-reparent(s acc.0 id parent)
+  if (d2 == acc.0): acc vector(d2 conj(acc.1 id))
+
+# Move ids just before or after the entity at in the file (siblings draw
+# in file order). where is "before" or "after".
+defn ed-move-in-file(scene doc ids at where):
+  ents =: vec(ed-entries(scene doc))
+  in =: set(ids)
+  moving =: filter(\(contains?(in first(_))) ents)
+  others =: vec(remove(\(contains?(in first(_))) ents))
+  i =: first(keep-indexed(fn([j p] when((first(p) == at) j)) others))
+  i =: if(i if((where == "after") (i + 1) i) count(others))
+  out =: concat(take(i others) moving drop(i others))
+  =>: assoc(doc "entities" mapv(\(assoc(second(_) "id" first(_))) out))
+
+# ---- the entity list as a tree
+
+# A prefab instance's children ({id parent} as the scene module gives
+# them: "<instance>/<name>"), or [] (none, or a prefab that won't merge).
+defn ed-prefab-kids(s scene id e):
+  pf =: get(s "prefabs" {})
+  # Most entities have none: skip the merge then (the list draws each frame).
+  m =: when((get(e "children") || get(ed-prefab-of(pf e) "children")) ed-merged(pf e))
+  if map?(get(m "children")):
+    then:
+      kids =: try(rest(scene-impl-expand(scene pf assoc(m "id" id) 0)) catch(Exception x []))
+      =>: mapv(\(select-keys(_ ["id" "parent"])) kids)
+    else: vector()
+
+# The instance a prefab child's row belongs to, or nil for a doc entity.
+defn ed-kid-owner(s id):
+  doc =: ed-doc(s)
+  when (doc && string?(id) && nil?(ed-index(s.scene doc id))):
+    ids =: map(first ed-entries(s.scene doc))
+    =>: first(filter(\(clojure::string/starts-with?(id str(_ "/"))) ids))
+
+# The list's nodes: the doc's entities by parent, each prefab instance
+# with its children as rows that can't be dragged (their label says
+# "from <prefab>"). The filter on shows the matches flat.
+defn ed-tree-nodes(s ids):
+  doc =: ed-doc(s)
+  q =: get(s "ent-filter" "")
+  if (not(blank?(q)) || nil?(doc)):
+    then: mapv(\(hash-map("id" _)) ids)
+    else:
+      ents =: ed-entries(s.scene doc)
+      pm =: ed-parents(s.scene doc)
+      items =: mapcat(fn([p] cons(hash-map("id" first(p) "parent" get(pm first(p))) map(\(assoc(_ "kid" get(second(p) "prefab"))) ed-prefab-kids(s s.scene first(p) second(p))))) ents)
+      all =: set(map(\(get(_ "id")) items))
+      by =: group-by(\(get(_ "parent")) items)
+      # A root: no parent, or one not in the list; a cycle shows flat too.
+      root? =: fn([it] (nil?(get(it "parent")) || not(contains?(all get(it "parent"))) || some(\(_ == get(it "id")) ed-up(pm get(it "id")))))
+      =>: mapv(partial(ed-tree-node by 0) filter(root? items))
+
+defn ed-tree-node(by depth it):
+  id =: get(it "id")
+  kids =: if((depth < 64) get(by id []) [])
+  label =: if(get(it "kid") str(last(clojure::string/split(id /\//)) "  (" get(it "kid") ")") id)
+  node =: hash-map("id" id "label" label)
+  =>: if(seq(kids) assoc(node "children" mapv(partial(ed-tree-node by inc(depth)) remove(\(get(_ "id") == id) kids))) node)
+
+# A drop on the entity list: onto a row ("into") makes the dragged ones its
+# children; between rows ("before" / "after") makes them its siblings, in
+# that place in the file; below the last row makes them roots. Each keeps
+# where it is in the world. Rows of prefab children don't move or take
+# children. Returns s.
+defn ed-tree-drop(s ui d):
+  doc =: ed-doc(s)
+  sc =: s.scene
+  items =: filter(\(ed-index(sc doc _)) get(d "items" []))
+  items =: ed-tops(sc doc items)
+  onto =: get(d "onto")
+  where =: get(d "where")
+  below =: (get(d "index") == ed-tree-rows(s ui))
+  onto-ok =: onto && ed-index(sc doc onto)
+  parent =:
+    cond:
+      below: nil
+      (where == "into"): onto
+      else: onto && get(ed-entity(sc doc onto) "parent")
+  cond:
+    (get(d "from") != "ent-list"): s
+    (empty?(items) || not(s.hist)): s
+    (not(onto-ok) && not(below)): assoc(s "msg" "prefab children are edited in their prefab")
+    (some(\(_ == onto) items) && not(below)): s
+    else:
+      res =: ed-reparent-all(s doc items parent)
+      bad =: remove(set(res.1) items)
+      d2 =: if(((where != "into") && not(below) && seq(res.1)) ed-move-in-file(sc res.0 res.1 onto where) res.0)
+      d2 =: if((below && seq(res.1)) ed-move-in-file(sc d2 res.1 nil "after") d2)
+      label =: if((count(res.1) == 1) str(if(parent "Attach " "Detach ") first(res.1)) str(if(parent "Attach " "Detach ") count(res.1) " entities"))
+      s =: if((d2 == doc) s ed-edit(s d2 label nil))
+      =>: if(seq(bad) assoc(s "msg" str("can't put " clojure::string/join(", " bad) " under " parent " (it's inside their subtree)")) s)
+
+# How many rows the list shows (closed nodes hide theirs).
+defn ed-tree-rows(s ui):
+  nodes =: ed-tree-nodes(s ed-filtered-ids(s ed-entries(s.scene ed-doc(s))))
+  =>: count(ui-impl-lists-flatten(nodes (get-in(ui ["mem" "ent-list" "open"]) || hash-map()) false 0 nil))
+
+# The list's selection: a prefab child's row selects its instance.
+defn ed-tree-select(s ids):
+  own =: mapv(\(ed-kid-owner(s _) || _) ids)
+  =>: ed-list-select(s vec(distinct(own)))

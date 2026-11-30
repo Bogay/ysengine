@@ -51,8 +51,13 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   it (it asks first). Names are file names: letters, digits, `-` and `_`. The
   view shows what the game's code loads, so a new or renamed scene shows up
   there once the code asks for it by that name.
-- **Entities** (left): the open scene's entities by id. Click one to select it;
-  ctrl-click adds or removes one, shift-click selects a range.
+- **Entities** (left): the open scene's entities by id, as a tree: children
+  sit under their parent ([parents](prelude/scene.md#parent-and-child-entities)),
+  and the arrow beside a parent opens and closes it. Click one to select it;
+  ctrl-click adds or removes one, shift-click selects a range. A prefab
+  instance shows its prefab's children too (`turret  (tank)`): they are edited
+  in the prefab, so clicking one selects the instance. Dragging rows
+  reparents them (**Parents** below).
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
   each entity. Click anything an entity draws to select it, and drag to move
   it: where things overlap, the one drawn on top wins (by the engine's pick,
@@ -69,6 +74,22 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   Dragging one of several selected moves them all, and delete, ctrl+d,
   ctrl+c and the arrows act on all of them. The inspector shows the last one
   picked; the status bar counts them.
+- **Parents**: drag a row of the entity list onto another row to make it
+  that one's child, between two rows to make it their sibling (it moves there
+  in the file, which sets the draw order among siblings), or below the last
+  row to make it a root. The inspector's **Parent** menu does the same. Each
+  keeps where it is in the world: its `pos`, `rot` and `scale` are worked out
+  again under the new parent (kept to 4 decimals), so nothing jumps. A parent
+  can't go under its own child. The view shows and moves children in the
+  world: the box, the dot, picking, box select, dragging, the arrow keys and
+  the grid all work where the child is drawn, and the editor writes the local
+  values that put it there. With a parent and its child both selected, only
+  the parent moves (the child goes along). Alt+click selects the top of the
+  tree under the mouse. The inspector shows a child's world position under
+  its `pos`. Delete, duplicate, copy and cut take an entity's children with
+  it; the copies name the copied parents, and a pasted entity whose parent
+  isn't in that scene goes where it was in the world, as a root. Renaming a
+  parent fixes its children's `parent`. Children work in 2D only for now.
 - **Copy and paste**: ctrl+c copies the selected entities (and the joints
   between them), ctrl+x cuts, ctrl+v pastes them selected. Pasted where they
   came from, they go a step over (a grid cell, or 16 pixels), and each paste
@@ -571,14 +592,15 @@ stderr). A `tag` in a command comes back in its reply.
 | Command | Does |
 |---|---|
 | `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection, and the files with unsaved changes (`unsaved`) |
-| `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written and `merged` with its prefab; a prefab |
+| `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written, `merged` with its prefab, and its `world` pose (under its parents); a prefab |
 | `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
 | `{cmd: create-game}` | write the starter game in a folder with no `main.ys` |
 | `{cmd: add, entity: {...}}` | add an entity; its id is made free, and one with a `prefab` gets the size Add gives. Replies `id` |
 | `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows; `value: {$delete: true}` removes the prefab's value instead (see [prefab overrides](prelude/scene.md#prefab-overrides)) |
-| `{cmd: rename, id: x, to: y}` | rename an entity and the joints that name it |
-| `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (delete drops its joints too) |
+| `{cmd: rename, id: x, to: y}` | rename an entity and the joints and children that name it |
+| `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (both take its children; delete drops their joints too) |
+| `{cmd: attach, id: x, parent: p}` / `{cmd: detach, id: x}` | make x a child of p, or a root, keeping where it is in the world (as a drop on the entity list). Replies the `entity` and its `world` pose; a parent inside x's subtree is refused |
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does. On a layer with a `tileset`, a terrain's name is a tile like any other |
@@ -701,6 +723,8 @@ any edit.
 - The Timeline panel has no curve editor yet. Saving a clip drops the
   comments in its file, as saving a scene does.
 - The 3D tool turns around y only; other rotations are edited as numbers.
+- Parents work in 2D only: a 3D entity's `parent` shows in the list but the
+  3D tool places it by its own `pos`.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).

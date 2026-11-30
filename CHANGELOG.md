@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Parents in the editor:** the entity list is a tree (prefab instances show their children);
+  drag a row onto another to make it a child, between rows to make it a sibling, or below the
+  last row to make it a root, or pick the inspector's new **Parent**. Each keeps where it is in
+  the world. The view shows, picks, drags and nudges children where they are drawn and writes
+  their local values; alt+click selects the top ancestor. Delete, duplicate, copy and paste take
+  the children along, and renaming fixes them. New `--cmd` commands `attach` and `detach`; `get`
+  replies an entity's `world` pose. See docs/editor.md.
+
 - **Scene and prefab format 2: overriding inside lists, and saying "empty".** In a list of
   maps that all have a different `name` (a look made of parts), an entity's items now
   merge into its prefab's by name instead of replacing the whole list. Keys starting with
