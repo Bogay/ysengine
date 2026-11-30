@@ -249,7 +249,10 @@ defn ed-field-row(ctx ui i row):
     (kind == "world"):
       w =: ed-world(s e)
       p =: get(w "pos" [0 0])
-      text =: str("in the world " ed-value-text(ed-tidy(mapv(\(clojure::math/round(_ * 100.0) / 100.0) p))) ", rot " ed-value-text(ed-tidy(clojure::math/round(get(w "rot" 0) * 100.0) / 100.0)))
+      r2 =: \(clojure::math/round(_ * 100.0) / 100.0)
+      r =: get(w "rot" 0)
+      # A 3D world rot is a list (Euler angles or a quaternion).
+      text =: str("in the world " ed-value-text(ed-tidy(mapv(r2 p))) ", rot " ed-value-text(ed-tidy(if(number?(r) r2(r) mapv(r2 r)))))
       ui-label: ui text (x + LABELW) (y + 8) {"color" DIM "size" 13}
     (kind == "pos"):
       pos =: get(e "pos")

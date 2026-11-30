@@ -26,6 +26,8 @@ p3-env =::
       - id: flat
         parent: cart
         pos: [3, 0]
+      - id: plain
+        pos: [0, 0, 1]
       - id: spun
         parent: cart
         pos: [0, 0, 0]
@@ -39,6 +41,7 @@ p3-quat-near =: \(p3-near(_1 _2) || p3-near(_1 map(- _2)))
 
 p3-att =: scene-attach(p3-s "lamp" "tilted")
 p3-det =: scene-detach(p3-s "spun")
+p3-plain =: scene-attach(p3-s "plain" "tilted")
 p3-sw =: scene-set-world(p3-s "lamp" {"pos" [0 0 0]})
 p3-draw =: first(filter(\("spun" == get(_ "id")) scene-draw(p3-s)))
 
@@ -56,6 +59,7 @@ p3-draw =: first(filter(\("spun" == get(_ "id")) scene-draw(p3-s)))
   truthy("scene-to-local undoes it" \(p3-near(_ [1 0 0])) scene-to-local(p3-s "cart" [10 0 4]))
   truthy("attach keeps the world pos" \(p3-near(_ [10 2 4])) get(scene-posed(p3-att "lamp") "pos"))
   truthy("and the world rot" \(p3-quat-near(_ quat-axis-angle([0 1 0] p3-half))) get(scene-posed(p3-att "lamp") "rot"))
+  truthy("an unturned entity attached under a tilted parent stays unturned" \(p3-quat-near(_ [0 0 0 1])) get(scene-posed(p3-plain "plain") "rot"))
   truthy("detach keeps the world rot" \(p3-quat-near(_ get(p3-pose("spun") "rot"))) get(scene-entity(p3-det "spun") "rot"))
   truthy("set-world in 3D" \(p3-near(_ [0 0 0])) get(scene-posed(p3-sw "lamp") "pos"))
   expect("scene-check of a 3D tree" scene-check(p3-s) []))

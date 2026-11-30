@@ -245,7 +245,9 @@ defn scene-attach(s id parent):
     throw: ex-info(str("scene-attach" ":" " " pr-str(parent) " is inside " pr-str(id) "'s subtree, so it can't be its parent") {})
   w =: scene-posed(s id)
   s1 =: assoc-in(s ["entities" id "parent"] parent)
-  scene-set-world: s1 id select-keys(w ["pos" "rot" "scale"])
+  # An entity without rot or scale has rot 0 and scale 1 in the world: it
+  # doesn't take its new parent's turn or size.
+  scene-set-world: s1 id merge({"rot" 0 "scale" 1} select-keys(w ["pos" "rot" "scale"]))
 
 # Makes id a root again, keeping where it is in the world.
 defn scene-detach(s id):
@@ -856,7 +858,9 @@ defn scene-impl-scale3(k):
 
 defn scene-impl-quat(rot):
   cond:
-    (nil?(rot) || (number?(rot) && zero?(rot))): quat-identity
+    # Not quat-identity: 68-3d.ys defines it after this file, which libys
+    # can't resolve.
+    (nil?(rot) || (number?(rot) && zero?(rot))): vector(0 0 0 1)
     number?(rot): quat-axis-angle([0 1 0] rot)
     (count(rot) == 4): quat-norm(rot)
     else: quat-from-euler(rot)

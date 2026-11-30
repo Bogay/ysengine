@@ -91,7 +91,7 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   isn't in that scene goes where it was in the world, as a root. Renaming a
   parent fixes its children's `parent`. In 3D the 3D tool does the same:
   its arrows and ground drag move a child where it is drawn, and the ring
-  turns its own yaw.
+  turns its own yaw, about its parent's up (so it tilts with the parent).
 - **Copy and paste**: ctrl+c copies the selected entities (and the joints
   between them), ctrl+x cuts, ctrl+v pastes them selected. Pasted where they
   came from, they go a step over (a grid cell, or 16 pixels), and each paste
@@ -724,9 +724,8 @@ any edit.
 
 - The Timeline panel has no curve editor yet. Saving a clip drops the
   comments in its file, as saving a scene does.
-- The 3D tool turns around y only; other rotations are edited as numbers.
-- The 3D tool's ring turns a child's own yaw, which is about its parent's
-  up when the parent is tilted.
+- The 3D tool turns around y only (a child's ring turns about its parent's
+  up, tilted with a tilted parent); other rotations are edited as numbers.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).

@@ -136,10 +136,19 @@ defn ed-3d-turnable?(s id):
   r =: get(ed-entity(s.scene ed-doc(s) id) "rot")
   =>: nil?(r) || number?(r)
 
-# The ring around y for turning, as world points.
-defn ed-3d-ring(s p):
+# The space id's own rot turns in, as a quaternion: its parent's world rot
+# when it takes the parent's turn (identity for a root). The ring turns
+# about this space's up, so on a tilted parent it is tilted too.
+defn ed-3d-frame(s id):
+  doc =: ed-doc(s)
+  e =: doc && ed-entity(s.scene doc id)
+  pw =: e && ed-parent-world-in(s doc e)
+  =>: scene-impl-quat(pw && get(scene-impl-parent-for(pw ed-merged(get(s "prefabs" {}) e)) "rot"))
+
+# The ring around the frame's up (q, ed-3d-frame) for turning, as world points.
+defn ed-3d-ring(s p q):
   rad =: ed-3d-gizmo-len(s p) * 0.8
-  =>: map(\(v3-add(p vector((rad * clojure::math/cos(_)) 0 (rad * clojure::math/sin(_))))) map(\(_ * (clojure::math/PI / 16)) range(33)))
+  =>: map(\(v3-add(p quat-rotate(q vector((rad * clojure::math/cos(_)) 0 (rad * clojure::math/sin(_)))))) map(\(_ * (clojure::math/PI / 16)) range(33)))
 
 defn ed-3d-seg-dist(m l):
   dx =: l.2 - l.0
@@ -159,7 +168,8 @@ defn ed-3d-handle-at(s r m):
     len =: ed-3d-gizmo-len(s p)
     near =: fn([l] (l && (ed-3d-seg-dist(m l) <= 6)))
     axis =: first(keep-indexed(fn([i a] when(near(ed-3d-segment(pr p v3-add(p v3-scale(first(a) len)))) i)) ED-3D-AXES))
-    ring =: ed-3d-turnable?(s first(sel)) && some(near map(\(ed-3d-segment(pr _1 _2)) ed-3d-ring(s p) rest(ed-3d-ring(s p))))
+    pts =: ed-3d-turnable?(s first(sel)) && ed-3d-ring(s p ed-3d-frame(s first(sel)))
+    ring =: pts && some(near map(\(ed-3d-segment(pr _1 _2)) pts rest(pts)))
     cond:
       axis: hash-map("axis" axis)
       ring: hash-map("ring" true)
@@ -227,7 +237,8 @@ defn ed-3d-press(s r m):
     then:
       e =: second(sel)
       own =: ed-entity(s.scene ed-doc(s) first(sel))
-      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(own "rot" 0) "at" m "a0" ed-3d-turn-at(s r m get(e "pos"))})
+      q =: ed-3d-frame(s first(sel))
+      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(own "rot" 0) "at" m "frame" q "a0" ed-3d-turn-at(s r m get(e "pos") q)})
       =>: vector(assoc(s "drag" d) [])
     else:
       id =: ed-3d-hit(s r m)
@@ -243,9 +254,12 @@ defn ed-3d-on-plane(s r m p):
   t =: ray3-plane(ray p [0 1 0])
   when t: ray3-at(ray t)
 
-defn ed-3d-turn-at(s r m p):
-  h =: ed-3d-on-plane(s r m p)
-  when h: ed-3d-angle(p h)
+# The ring's angle under the mouse: where the ray meets the plane through p
+# square to the frame's up (q), measured in the frame.
+defn ed-3d-turn-at(s r m p q):
+  ray =: ed-3d-ray(s r m)
+  t =: ray3-plane(ray p quat-rotate(q [0 1 0]))
+  when t: ed-3d-angle([0 0 0] quat-rotate(scene-impl-quat-conj(q) v3-sub(ray3-at(ray t) p)))
 
 # pos is where it goes in the world (ed-set-world-pos writes a child's local pos).
 defn ed-3d-move(s id pos label key):
@@ -257,7 +271,7 @@ defn ed-3d-drag(s r m):
   p0 =: get(d "start")
   cond:
     get(d "ring"):
-      a =: ed-3d-turn-at(s r m p0)
+      a =: ed-3d-turn-at(s r m p0 (get(d "frame") || scene-impl-quat(nil)))
       if (a && get(d "a0")):
         then:
           turned =: get(d "turned" 0) + ed-3d-wrap((a - get(d "a0")))
@@ -339,7 +353,7 @@ defn ed-3d-gizmo(s pr):
     p =: get(e "pos")
     c =: ed-3d-screen(pr p)
     len =: ed-3d-gizmo-len(s p)
-    ring =: ed-3d-ring(s p)
+    ring =: ed-3d-ring(s p ed-3d-frame(s id))
     turn =: if(ed-3d-turnable?(s id) keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ring)) [])
     arrow =: fn([[axis color]] when-let([l ed-3d-segment(pr p v3-add(p v3-scale(axis len)))] vector(ed-3d-line(l color 3) hash-map("circle" [l.2 l.3 5] "color" color))))
     label =: if(c vector(hash-map("text" id "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
