@@ -14,7 +14,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   quaternion unless both are yaws, which add up), scales multiply per axis, and mesh looks
   draw at the world pose. `scene-attach`, `scene-detach`, `scene-set-world`,
   `scene-to-world` and `scene-to-local` work in 3D. An entity with a 3D rot and a parent was
-  an error before. See docs/prelude/scene.md#parent-and-child-entities.
+  an error before. The editor's 3D tool shows and moves children where they are drawn. See
+  docs/prelude/scene.md#parent-and-child-entities.
 
 - **Parents in the editor:** the entity list is a tree (prefab instances show their children);
   drag a row onto another to make it a child, between rows to make it a sibling, or below the

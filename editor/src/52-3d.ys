@@ -19,10 +19,16 @@ ED-3D-AXES =:: [[[1, 0, 0], '#ff5a5a'], [[0, 1, 0], '#6ee06e'], [[0, 0, 1], '#5a
 
 defn ed-pos3?(p): vector?(p) && (count(p) == 3) && every?(number? p)
 
-# [id entity] for each entity with an [x y z] pos.
+# [id entity] for each entity with an [x y z] pos, a child's pos, rot and
+# scale where it is in the world (43-tree.ys): the tool shows and moves
+# children there and writes local values.
 defn ed-3d-entries(s):
   doc =: ed-doc(s)
-  =>: if(doc filter(\(ed-pos3?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
+  ents =: if(doc filter(\(ed-pos3?(get(second(_) "pos"))) ed-entries(s.scene doc)) [])
+  =>: map(\(vector(first(_) ed-3d-placed(s second(_)))) ents)
+
+defn ed-3d-placed(s e):
+  if contains?(e "parent"): merge(e select-keys(ed-world(s e) ["pos" "rot" "scale"])) e
 
 defn ed-3d-scene?(s): boolean(seq(ed-3d-entries(s)))
 
@@ -123,9 +129,12 @@ defn ed-3d-gizmo-len(s p): v3-dist(cam3-pos(ed-3d-cam(s)) p) * 0.16
 defn ed-3d-sel(s):
   id =: s.sel
   e =: id && ed-doc(s) && ed-entity(s.scene ed-doc(s) id)
-  when (e && ed-pos3?(get(e "pos"))): vector(id e)
+  when (e && ed-pos3?(get(e "pos"))): vector(id ed-3d-placed(s e))
 
-defn ed-3d-turnable?(e): (nil?(get(e "rot")) || number?(get(e "rot")))
+# The ring turns the entity's own rot (a yaw), as the file has it.
+defn ed-3d-turnable?(s id):
+  r =: get(ed-entity(s.scene ed-doc(s) id) "rot")
+  =>: nil?(r) || number?(r)
 
 # The ring around y for turning, as world points.
 defn ed-3d-ring(s p):
@@ -150,7 +159,7 @@ defn ed-3d-handle-at(s r m):
     len =: ed-3d-gizmo-len(s p)
     near =: fn([l] (l && (ed-3d-seg-dist(m l) <= 6)))
     axis =: first(keep-indexed(fn([i a] when(near(ed-3d-segment(pr p v3-add(p v3-scale(first(a) len)))) i)) ED-3D-AXES))
-    ring =: ed-3d-turnable?(second(sel)) && some(near map(\(ed-3d-segment(pr _1 _2)) ed-3d-ring(s p) rest(ed-3d-ring(s p))))
+    ring =: ed-3d-turnable?(s first(sel)) && some(near map(\(ed-3d-segment(pr _1 _2)) ed-3d-ring(s p) rest(ed-3d-ring(s p))))
     cond:
       axis: hash-map("axis" axis)
       ring: hash-map("ring" true)
@@ -217,11 +226,13 @@ defn ed-3d-press(s r m):
   if h:
     then:
       e =: second(sel)
-      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(e "rot" 0) "at" m "a0" ed-3d-turn-at(s r m get(e "pos"))})
+      own =: ed-entity(s.scene ed-doc(s) first(sel))
+      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(own "rot" 0) "at" m "a0" ed-3d-turn-at(s r m get(e "pos"))})
       =>: vector(assoc(s "drag" d) [])
     else:
       id =: ed-3d-hit(s r m)
       e =: id && ed-entity(s.scene ed-doc(s) id)
+      e =: e && ed-3d-placed(s e)
       d =: e && hash-map("tool" "3d" "id" id "start" get(e "pos") "at" m "ground" true)
       s2 =: merge(s {"sel" id "drag" d "id-draft" nil "tags-draft" nil})
       =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
@@ -236,8 +247,9 @@ defn ed-3d-turn-at(s r m p):
   h =: ed-3d-on-plane(s r m p)
   when h: ed-3d-angle(p h)
 
+# pos is where it goes in the world (ed-set-world-pos writes a child's local pos).
 defn ed-3d-move(s id pos label key):
-  doc =: ed-set(s.scene ed-doc(s) id "pos" pos)
+  doc =: ed-set-world-pos(s ed-doc(s) id pos)
   =>: ed-edit(s doc str(label " " id) str(key ":" id))
 
 defn ed-3d-drag(s r m):
@@ -328,7 +340,7 @@ defn ed-3d-gizmo(s pr):
     c =: ed-3d-screen(pr p)
     len =: ed-3d-gizmo-len(s p)
     ring =: ed-3d-ring(s p)
-    turn =: if(ed-3d-turnable?(e) keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ring)) [])
+    turn =: if(ed-3d-turnable?(s id) keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ring)) [])
     arrow =: fn([[axis color]] when-let([l ed-3d-segment(pr p v3-add(p v3-scale(axis len)))] vector(ed-3d-line(l color 3) hash-map("circle" [l.2 l.3 5] "color" color))))
     label =: if(c vector(hash-map("text" id "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
     ring0 =: if(c vector(hash-map("circle" [c.0 c.1 7] "fill" false "line" 2 "color" "#ffd23d")) [])
