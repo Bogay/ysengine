@@ -60,6 +60,17 @@ tr-att-r =: get(first(tr-att.1) "cmd-reply")
 tr-bad-r =: get(first(ed-cmd-attach(tr-s {"cmd" "attach" "id" "base" "parent" "hand"}).1) "cmd-reply")
 tr-det =: ed-cmd-attach(tr-att.0 {"cmd" "detach" "id" "tag"})
 
+# 3D: a lamp on a cart turned a quarter (a yaw).
+tr3-doc =::
+  entities:
+  - {id: cart, pos: [10, 0, 5], rot: 1.5707963267948966}
+  - {id: lamp, parent: cart, pos: [1, 2, 0]}
+tr3-s =: tr-with(tr3-doc)
+tr3-ent =: ed-entity("lvl" tr3-doc "lamp")
+tr3-moved =: ed-3d-move(tr3-s "lamp" [10 2 3] "Move" "move")
+tr3-sel =: ed-3d-sel(merge(tr3-s {"sel" "lamp"}))
+tr3-loose =: ed-reparent(tr3-s tr3-doc "lamp" nil)
+
 =>: check(
   truthy("a child is drawn in the world" \(tr-near(_ [110 50])) tr-wpos("arm"))
   truthy("and a grandchild under the turned arm" \(tr-near(_ [110 60])) tr-wpos("hand"))
@@ -97,4 +108,8 @@ tr-det =: ed-cmd-attach(tr-att.0 {"cmd" "detach" "id" "tag"})
   expect("attach command" get-in(tr-att-r ["entity" "parent"]) "hand")
   truthy("replies the world pose" \(tr-near(_ [0 0])) get-in(tr-att-r ["world" "pos"]))
   expect("into its own subtree fails" tr-bad-r {"ok" false "cmd" "attach" "scene" "lvl" "dirty" false "error" "\"hand\" is inside \"base\"'s subtree, so it can't be its parent"})
-  expect("detach command" contains?(ed-entity("lvl" ed-doc(tr-det.0) "tag") "parent") false))
+  expect("detach command" contains?(ed-entity("lvl" ed-doc(tr-det.0) "tag") "parent") false)
+  truthy("a 3D child is in the world" \(tr-near(_ [10 2 4])) get(ed-world(tr3-s tr3-ent) "pos"))
+  truthy("the 3D tool shows it there" \(tr-near(_ [10 2 4])) get(second(tr3-sel) "pos"))
+  expect("and moves it there, writing the local pos" get(ed-entity("lvl" ed-doc(tr3-moved) "lamp") "pos") [2 2 0])
+  expect("detach in 3D keeps the world pose" mapv(\(get(ed-entity("lvl" tr3-loose "lamp") _)) ["pos" "rot"]) [[10 2 4] 1.5708]))

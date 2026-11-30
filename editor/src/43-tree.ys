@@ -46,9 +46,12 @@ defn ed-root-of(scene doc id):
 
 # ---- where an entity is in the world
 
-# Is e's pose 2D (parents work in 2D only for now)?
+# Can e's pose be composed: a 2D or 3D pos (or none) and a number or list
+# rot (the scene module composes 3D when either side is 3D).
 defn ed-2d?(e):
-  ed-pos2?(get(e "pos" [0 0])) && number?(get(e "rot" 0))
+  p =: get(e "pos" [0 0])
+  r =: get(e "rot" 0)
+  =>: (ed-pos2?(p) || ed-pos3?(p)) && (number?(r) || (vector?(r) && every?(number? r)))
 
 # Entity e merged with its prefab and placed in the world under its
 # parent, the parent as it is drawn (posed by its timeline clip). e itself
@@ -60,7 +63,7 @@ defn ed-place-at(s doc e depth):
   pw =: ed-parent-world-at(s doc e depth)
   if (pw && ed-2d?(m)): scene-impl-compose-all(scene-impl-parent-for(pw m) m) m
 
-# The world pose of e's parent, or nil: none, not in doc, 3D, or a cycle.
+# The world pose of e's parent, or nil: none, not in doc, or a cycle.
 defn ed-parent-world-in(s doc e): ed-parent-world-at(s doc e 0)
 
 defn ed-parent-world-at(s doc e depth):

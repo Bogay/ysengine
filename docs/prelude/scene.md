@@ -315,8 +315,18 @@ defn update(s in):
 - **How it composes:** world pos = parent pos + the child's pos turned by the
   parent's rot and scaled by its scale, world rot = the sum, world scale =
   the product (per axis). There is no shear: under a parent scaled
-  `[2, 1]`, a turned child keeps its shape. Parents are 2D only for now; an
-  entity with a 3D `rot` and a parent is an error.
+  `[2, 1]`, a turned child keeps its shape.
+- **In 3D** (a parent or child with an `[x y z]` pos, or a rot that is a list)
+  the same holds in three axes: the child's pos is turned by the parent's
+  rotation, rotations multiply, scales multiply per axis. As for meshes, a
+  number `rot` there is a yaw (a turn about y), `[x y z]` is Euler angles
+  (yaw, then pitch, then roll) and four numbers are a quaternion
+  `[x y z w]`. A world rot comes out as a number when both are yaws, as the
+  child's own when the parent doesn't turn, and else as a quaternion, which
+  a mesh look draws as it is. A 2D child under a 3D parent sits at z 0 of
+  the parent's space. `scene-to-world`, `scene-to-local`, `scene-attach`,
+  `scene-set-world` and kinematic bodies (`scene-follow-bodies`) work in 3D
+  too.
 - **`inherit`** narrows what a child takes from its parent: `[pos]` for name
   tags and health bars, `[pos rot]` to ignore the parent's scale, `[]` for a
   child that only goes where its parent goes when removed. The default is

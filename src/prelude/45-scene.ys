@@ -790,16 +790,18 @@ defn scene-impl-mul-scale(a b):
       b2 =: scene-impl-scale2(b)
       vector: (a2.0 * b2.0) (a2.1 * b2.1)
 
-defn scene-impl-check-2d(p e):
-  when-not (number?(get(p "rot" 0)) && number?(get(e "rot" 0))):
-    throw: ex-info(str("entity " pr-str(get(e "id")) " has a parent, but parents work in 2D only for now (a 3D rot)") {})
+# Is this pose 3D: an [x y z] pos, or a rot that is a list ([x y z] or a
+# quaternion)? A parent or child that is makes the pair compose in 3D,
+# where a number rot is a yaw (a turn about y), as a mesh takes it.
+defn scene-impl-3d?(e):
+  p =: get(e "pos")
+  =>: (sequential?(p) && (count(p) == 3)) || sequential?(get(e "rot"))
 
 # e (local pos, rot, scale) placed under the world pose p: TRS without
 # skew, so a turned child of a non-uniformly scaled parent keeps its shape.
 # p's "rot-cs" ([cos sin], set while drawing) saves the trig; without it
 # det- trig, so game logic gets the same bits on every machine.
 defn scene-impl-compose(p e):
-  scene-impl-check-2d: p e
   scene-impl-compose-all: scene-impl-parent-for(p e) e
 
 # The parts of the parent's pose that e takes ("inherit", default all).
@@ -808,10 +810,14 @@ defn scene-impl-parent-for(p e):
     then:
       inh =: scene-impl-inherits(e)
       rot =: contains?(inh "rot")
-      =>: hash-map("pos" if(contains?(inh "pos") get(p "pos" [0 0]) [0 0]) "rot" if(rot get(p "rot" 0) 0) "scale" if(contains?(inh "scale") get(p "scale" 1) 1) "rot-cs" if(rot scene-impl-cs(p) [1 0]))
+      zero =: if(scene-impl-3d?(p) [0 0 0] [0 0])
+      =>: hash-map("pos" if(contains?(inh "pos") get(p "pos" zero) zero) "rot" if(rot get(p "rot" 0) 0) "scale" if(contains?(inh "scale") get(p "scale" 1) 1) "rot-cs" if((rot && number?(get(p "rot" 0))) scene-impl-cs(p) [1 0]))
     else: p
 
 defn scene-impl-compose-all(p e):
+  if (scene-impl-3d?(p) || scene-impl-3d?(e)): scene-impl-compose-3d(p e) scene-impl-compose-2d(p e)
+
+defn scene-impl-compose-2d(p e):
   pp =: get(p "pos" [0 0])
   cs =: scene-impl-cs(p)
   c =: nth(cs 0)
@@ -836,8 +842,66 @@ defn scene-impl-cs-det(r):
 defn scene-impl-cs-host(r):
   =>: if((not(number?(r)) || zero?(r)) vector(1 0) vector(clojure::math/cos(r) clojure::math/sin(r)))
 
+# ---- 3D parents: T * R * S without skew, as in 2D. Rotations become
+# quaternions [x y z w] (det- trig) unless both are yaws, which add up.
+
+defn scene-impl-v3(p):
+  if (sequential?(p) && (count(p) == 2)): vector(nth(p 0) nth(p 1) 0) vec(p)
+
+defn scene-impl-scale3(k):
+  cond:
+    number?(k): vector(k k k)
+    (count(k) == 2): vector(nth(k 0) nth(k 1) 1)
+    else: vec(k)
+
+defn scene-impl-quat(rot):
+  cond:
+    (nil?(rot) || (number?(rot) && zero?(rot))): quat-identity
+    number?(rot): quat-axis-angle([0 1 0] rot)
+    (count(rot) == 4): quat-norm(rot)
+    else: quat-from-euler(rot)
+
+defn scene-impl-quat-conj(q): vector((0 - q.0) (0 - q.1) (0 - q.2) q.3)
+
+defn scene-impl-no-rot?(r): nil?(r) || (number?(r) && zero?(r))
+
+defn scene-impl-compose-3d(p e):
+  pp =: scene-impl-v3(get(p "pos" [0 0 0]))
+  pr =: get(p "rot")
+  er =: get(e "rot")
+  ps =: get(p "scale" 1)
+  es =: get(e "scale" 1)
+  lp =: v3-mul(scene-impl-v3(get(e "pos" [0 0 0])) scene-impl-scale3(ps))
+  off =: if(scene-impl-no-rot?(pr) lp quat-rotate(scene-impl-quat(pr) lp))
+  rot =:
+    cond:
+      scene-impl-no-rot?(pr): er
+      (number?(pr) && (nil?(er) || number?(er))): pr + (er || 0)
+      scene-impl-no-rot?(er): pr
+      else: quat-mul(scene-impl-quat(pr) scene-impl-quat(er))
+  ws =: if((number?(ps) && number?(es)) (ps * es) v3-mul(scene-impl-scale3(ps) scene-impl-scale3(es)))
+  out =: assoc(dissoc(e "rot-cs") "pos" v3-add(pp off) "scale" ws)
+  =>: if(nil?(rot) dissoc(out "rot") assoc(out "rot" rot))
+
+# The local rot under parent rot pr that gives world rot wr.
+defn scene-impl-unrot-3d(pr wr):
+  cond:
+    scene-impl-no-rot?(pr): wr
+    (number?(pr) && (nil?(wr) || number?(wr))): (wr || 0) - pr
+    else: quat-mul(scene-impl-quat-conj(scene-impl-quat(pr)) scene-impl-quat(wr))
+
+defn scene-impl-to-local-3d(w p):
+  d =: v3-sub(scene-impl-v3(p) scene-impl-v3(get(w "pos" [0 0 0])))
+  r =: get(w "rot")
+  q =: if(scene-impl-no-rot?(r) d quat-rotate(scene-impl-quat-conj(scene-impl-quat(r)) d))
+  k =: scene-impl-scale3(get(w "scale" 1))
+  =>: vector((q.0 / k.0) (q.1 / k.1) (q.2 / k.2))
+
 # A world point in the space of the world pose w.
 defn scene-impl-to-local(w p):
+  if (scene-impl-3d?(w) || (count(p) == 3)): scene-impl-to-local-3d(w p) scene-impl-to-local-2d(w p)
+
+defn scene-impl-to-local-2d(w p):
   pp =: get(w "pos" [0 0])
   s2 =: scene-impl-scale2(get(w "scale" 1))
   cs =: scene-impl-cs(w)
@@ -853,7 +917,8 @@ defn scene-impl-uncompose(pw e world):
   p =: scene-impl-parent-for(pw e)
   out =: hash-map()
   out =: if(contains?(world "pos") assoc(out "pos" scene-impl-to-local(p get(world "pos"))) out)
-  out =: if(contains?(world "rot") assoc(out "rot" (get(world "rot") - get(p "rot" 0))) out)
+  td =: scene-impl-3d?(p) || scene-impl-3d?(world) || scene-impl-3d?(e)
+  out =: if(contains?(world "rot") assoc(out "rot" if(td scene-impl-unrot-3d(get(p "rot") get(world "rot")) (get(world "rot") - get(p "rot" 0)))) out)
   if contains?(world "scale"):
     then:
       w =: get(world "scale")
@@ -862,8 +927,12 @@ defn scene-impl-uncompose(pw e world):
     else: out
 
 defn scene-impl-div-scale(a b):
-  if (number?(a) && number?(b)):
-    then: a / b
+  cond:
+    (number?(a) && number?(b)): a / b
+    ((sequential?(a) && (count(a) == 3)) || (sequential?(b) && (count(b) == 3))):
+      a3 =: scene-impl-scale3(a)
+      b3 =: scene-impl-scale3(b)
+      =>: vector((a3.0 / b3.0) (a3.1 / b3.1) (a3.2 / b3.2))
     else:
       a2 =: scene-impl-scale2(a)
       b2 =: scene-impl-scale2(b)
