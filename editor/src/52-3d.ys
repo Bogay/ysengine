@@ -271,7 +271,7 @@ defn ed-3d-drag(s r m):
   p0 =: get(d "start")
   cond:
     get(d "ring"):
-      a =: ed-3d-turn-at(s r m p0 get(d "frame" quat-identity))
+      a =: ed-3d-turn-at(s r m p0 (get(d "frame") || scene-impl-quat(nil)))
       if (a && get(d "a0")):
         then:
           turned =: get(d "turned" 0) + ed-3d-wrap((a - get(d "a0")))
