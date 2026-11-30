@@ -1,0 +1,61 @@
+# Tests for 3D parents in 45-scene.ys.
+
+p3-half =: 1.5707963267948966
+
+p3-env =::
+  seed: 1
+  scenes:
+    yard:
+      entities:
+      - id: cart
+        pos: [10, 0, 5]
+        rot:: p3-half
+        look: {mesh: crate}
+      - id: lamp
+        parent: cart
+        pos: [1, 2, 0]
+        look: {mesh: crate}
+      - id: tilted
+        pos: [0, 0, 0]
+        rot:: vector(0 p3-half 0)
+        scale: 2
+      - id: bolt
+        parent: tilted
+        pos: [1, 0, 0]
+        scale: [1, 2, 3]
+      - id: flat
+        parent: cart
+        pos: [3, 0]
+      - id: spun
+        parent: cart
+        pos: [0, 0, 0]
+        rot: [0.25, 0, 0]
+        look: {mesh: crate}
+
+p3-s =: engine-split(scene-spawn({"seed" 1} scene-file(p3-env "yard"))).0
+p3-pose =: \(scene-posed(p3-s _))
+p3-near =: \(every?(fn([d] (abs(d) < 0.000001)) map(- _1 _2)))
+p3-quat-near =: \(p3-near(_1 _2) || p3-near(_1 map(- _2)))
+
+p3-att =: scene-attach(p3-s "lamp" "tilted")
+p3-det =: scene-detach(p3-s "spun")
+p3-sw =: scene-set-world(p3-s "lamp" {"pos" [0 0 0]})
+p3-draw =: first(filter(\("spun" == get(_ "id")) scene-draw(p3-s)))
+
+=>: check(
+  truthy("a 3D child turns with its parent's yaw" \(p3-near(_ [10 2 4])) get(p3-pose("lamp") "pos"))
+  near("yaws add up" get(p3-pose("lamp") "rot") p3-half)
+  truthy("Euler rot and scale" \(p3-near(_ [0 0 -2])) get(p3-pose("bolt") "pos"))
+  expect("an unturned child keeps the parent's rot" get(p3-pose("bolt") "rot") [0 p3-half 0])
+  expect("scales multiply per axis" get(p3-pose("bolt") "scale") [2 4 6])
+  truthy("a 2D child of a 3D parent sits at z 0" \(p3-near(_ [10 0 2])) get(p3-pose("flat") "pos"))
+  truthy("a turn under a yaw is a quaternion" \(p3-quat-near(_ quat-mul(quat-axis-angle([0 1 0] p3-half) quat-from-euler([0.25 0 0])))) get(p3-pose("spun") "rot"))
+  truthy("a mesh draws at the world pose" \(p3-near(_ [10 0 5])) get(p3-draw "pos"))
+  expect("with the world rot" get(p3-draw "rot") get(p3-pose("spun") "rot"))
+  truthy("scene-to-world in 3D" \(p3-near(_ [10 0 4])) scene-to-world(p3-s "cart" [1 0 0]))
+  truthy("scene-to-local undoes it" \(p3-near(_ [1 0 0])) scene-to-local(p3-s "cart" [10 0 4]))
+  truthy("attach keeps the world pos" \(p3-near(_ [10 2 4])) get(scene-posed(p3-att "lamp") "pos"))
+  truthy("and the world rot" \(p3-quat-near(_ quat-axis-angle([0 1 0] p3-half))) get(scene-posed(p3-att "lamp") "rot"))
+  truthy("detach keeps the world rot" \(p3-quat-near(_ get(p3-pose("spun") "rot"))) get(scene-entity(p3-det "spun") "rot"))
+  truthy("set-world in 3D" \(p3-near(_ [0 0 0])) get(scene-posed(p3-sw "lamp") "pos"))
+  expect("scene-check of a 3D tree" scene-check(p3-s) []))
