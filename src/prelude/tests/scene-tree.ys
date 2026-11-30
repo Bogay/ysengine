@@ -118,6 +118,8 @@ pc-ed =: engine-split(scene-edited(pc-s {"scenes" {"yard" pc-edit}}))
 # A code entity attached to the base outlives the file, where it was.
 pc-stray =: scene-attach(assoc-in(pc-s ["entities" "coin"] {"id" "coin" "pos" [110 50]}) "coin" "base")
 pc-desp =: engine-split(scene-despawn(pc-stray "yard")).0
+# An unturned code entity attached under the turned hand stays unturned.
+pc-flat =: scene-attach(assoc-in(pc-s ["entities" "coin"] {"id" "coin" "pos" [110 50]}) "coin" "hand")
 
 # Orphans and cycles made by hand.
 pc-bad =: assoc-in(assoc-in(assoc-in(pc-s ["entities" "x"] {"id" "x" "parent" "y"}) ["entities" "y"] {"id" "y" "parent" "x"}) ["entities" "o"] {"id" "o" "parent" "gone"})
@@ -162,6 +164,8 @@ pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_
   near("scene-to-local undoes it" scene-to-local(pc-s "hand" [108 60]) [0 2])
   truthy("attach keeps the world pos" \(pc-near2(_ [100 30])) get(scene-posed(pc-att "tag") "pos"))
   expect("and sets the parent" scene-parent(pc-att "tag") "hand")
+  near("an unturned entity attached under a turned parent stays unturned" get(scene-posed(pc-flat "coin") "rot") 0)
+  near("and where it was" get(scene-posed(pc-flat "coin") "pos") [110 50])
   truthy("detach keeps it too" \(pc-near2(_ [100 30])) get(scene-posed(pc-det "tag") "pos"))
   expect("a detached entity is a root" scene-parent(pc-det "tag") nil)
   expect("attaching into its own subtree is an error" pc-cyc str("scene-attach" ":" " \"hand\" is inside \"base\"'s subtree, so it can't be its parent"))
