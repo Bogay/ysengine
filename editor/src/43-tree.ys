@@ -114,6 +114,9 @@ defn ed-reparent-error(scene doc id parent):
     some(\(_ == id) ed-ancestors(scene doc parent)): str(pr-str(parent) " is inside " pr-str(id) "'s subtree, so it can't be its parent")
     else: nil
 
+# The pose of an entity that sets none of pos, rot and scale.
+ED-POSE0 =: hash-map("pos" [0 0] "rot" 0 "scale" 1)
+
 # Put id under parent (nil: make it a root), keeping where it is in the
 # world: its pos, rot and scale are worked out again under the new parent.
 # The doc unchanged when it can't (ed-reparent-error).
@@ -129,7 +132,9 @@ defn ed-reparent(s doc id parent):
       e1 =: ed-entity(scene d1 id)
       pw =: ed-parent-world-in(s d1 e1)
       m =: ed-merged(get(s "prefabs" {}) e1)
-      world =: select-keys(w ["pos" "rot" "scale"])
+      # A root without rot or scale has them all the same: an unturned
+      # entity put under a turned parent gets the turn back.
+      world =: merge(ED-POSE0 select-keys(w ["pos" "rot" "scale"]))
       local =: if((pw && ed-2d?(m) && ed-2d?(w)) scene-impl-uncompose(pw m world) world)
       =>: ed-put-pose(scene d1 id e1 m local)
 
@@ -137,8 +142,6 @@ defn ed-reparent(s doc id parent):
 # sets, or one whose value differs from what it has now.
 defn ed-put-pose(scene doc id e m local):
   reduce: partial(ed-put-key scene id e m local) doc ["pos" "rot" "scale"]
-
-ED-POSE0 =: hash-map("pos" [0 0] "rot" 0 "scale" 1)
 
 defn ed-put-key(scene id e m local d k):
   v =: ed-tidy(get(local k))
