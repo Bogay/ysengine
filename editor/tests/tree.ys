@@ -70,6 +70,14 @@ tr3-ent =: ed-entity("lvl" tr3-doc "lamp")
 tr3-moved =: ed-3d-move(tr3-s "lamp" [10 2 3] "Move" "move")
 tr3-sel =: ed-3d-sel(merge(tr3-s {"sel" "lamp"}))
 tr3-loose =: ed-reparent(tr3-s tr3-doc "lamp" nil)
+# A child of a parent rolled a quarter about z: its up is world -x, so the
+# turning ring stands up in the y-z plane.
+tr3t-doc =::
+  entities:
+  - {id: mast, pos: [0, 0, 0], rot: [0, 0, 1.5707963267948966]}
+  - {id: flag, parent: mast, pos: [0, 1, 0]}
+tr3t-s =: tr-with(tr3t-doc)
+tr3t-ring =: ed-3d-ring(tr3t-s [0 0 0] ed-3d-frame(tr3t-s "flag"))
 
 =>: check(
   truthy("a child is drawn in the world" \(tr-near(_ [110 50])) tr-wpos("arm"))
@@ -112,4 +120,7 @@ tr3-loose =: ed-reparent(tr3-s tr3-doc "lamp" nil)
   truthy("a 3D child is in the world" \(tr-near(_ [10 2 4])) get(ed-world(tr3-s tr3-ent) "pos"))
   truthy("the 3D tool shows it there" \(tr-near(_ [10 2 4])) get(second(tr3-sel) "pos"))
   expect("and moves it there, writing the local pos" get(ed-entity("lvl" ed-doc(tr3-moved) "lamp") "pos") [2 2 0])
-  expect("detach in 3D keeps the world pose" mapv(\(get(ed-entity("lvl" tr3-loose "lamp") _)) ["pos" "rot"]) [[10 2 4] 1.5708]))
+  expect("detach in 3D keeps the world pose" mapv(\(get(ed-entity("lvl" tr3-loose "lamp") _)) ["pos" "rot"]) [[10 2 4] 1.5708])
+  expect("the ring of a root lies flat" every?(\(abs(_.1) < 0.000001) ed-3d-ring(tr3-s [0 0 0] ed-3d-frame(tr3-s "cart"))) true)
+  expect("the ring of a tilted parent's child turns about the parent's up" every?(\(abs(_.0) < 0.000001) tr3t-ring) true)
+  truthy("and still goes round" \(> _ 0.5) apply(max map(\(abs(_.1)) tr3t-ring))))

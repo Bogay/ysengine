@@ -48,7 +48,7 @@ defn ed-root-of(scene doc id):
 
 # Can e's pose be composed: a 2D or 3D pos (or none) and a number or list
 # rot (the scene module composes 3D when either side is 3D).
-defn ed-2d?(e):
+defn ed-composable?(e):
   p =: get(e "pos" [0 0])
   r =: get(e "rot" 0)
   =>: (ed-pos2?(p) || ed-pos3?(p)) && (number?(r) || (vector?(r) && every?(number? r)))
@@ -61,7 +61,7 @@ defn ed-place-in(s doc e): ed-place-at(s doc e 0)
 defn ed-place-at(s doc e depth):
   m =: ed-merged(get(s "prefabs" {}) e)
   pw =: ed-parent-world-at(s doc e depth)
-  if (pw && ed-2d?(m)): scene-impl-compose-all(scene-impl-parent-for(pw m) m) m
+  if (pw && ed-composable?(m)): scene-impl-compose-all(scene-impl-parent-for(pw m) m) m
 
 # The world pose of e's parent, or nil: none, not in doc, or a cycle.
 defn ed-parent-world-in(s doc e): ed-parent-world-at(s doc e 0)
@@ -70,7 +70,7 @@ defn ed-parent-world-at(s doc e depth):
   pid =: get(e "parent")
   pe =: (depth < 64) && pid && doc && (pid != get(e "id")) && ed-entity(s.scene doc pid)
   pw =: pe && ed-place-at(s doc ed-posed(s pe) inc(depth))
-  when (pw && ed-2d?(pw)): pw
+  when (pw && ed-composable?(pw)): pw
 
 # Entity e as drawn, in the world: posed by its clip, merged, placed.
 defn ed-world(s e): ed-place-in(s ed-doc(s) ed-posed(s e))
@@ -98,7 +98,7 @@ defn ed-tidy(x):
 defn ed-local-pos-in(s doc e p):
   pw =: ed-parent-world-in(s doc e)
   m =: ed-merged(get(s "prefabs" {}) e)
-  if (pw && ed-2d?(m)): ed-tidy(scene-impl-to-local(scene-impl-parent-for(pw m) p)) p
+  if (pw && ed-composable?(m)): ed-tidy(scene-impl-to-local(scene-impl-parent-for(pw m) p)) p
 
 # Move id to world point p.
 defn ed-set-world-pos(s doc id p):
@@ -138,7 +138,7 @@ defn ed-reparent(s doc id parent):
       # A root without rot or scale has them all the same: an unturned
       # entity put under a turned parent gets the turn back.
       world =: merge(ED-POSE0 select-keys(w ["pos" "rot" "scale"]))
-      local =: if((pw && ed-2d?(m) && ed-2d?(w)) scene-impl-uncompose(pw m world) world)
+      local =: if((pw && ed-composable?(m) && ed-composable?(w)) scene-impl-uncompose(pw m world) world)
       =>: ed-put-pose(scene d1 id e1 m local)
 
 # Write the pose keys of local that change something: a key the entity
