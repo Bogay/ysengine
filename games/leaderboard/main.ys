@@ -7,6 +7,9 @@
 #   scripts/mock-leaderboard.py           the server, in another terminal
 #   gay-engine run games/leaderboard
 #
+# or, for the real one (docs/leaderboard.md), in backend/leaderboard:
+#   npx wrangler dev                      the same address, Durable Objects and all
+#
 # Requests are off unless config() lists the host (http below). An answer
 # comes in a later input (input.http), so the game keeps running while a
 # request is out, and --record keeps the answers, so a replay plays the same
@@ -42,7 +45,7 @@ defn took-top(s in):
 
 defn no-board(err):
   if clojure::string/includes?(err "refused"):
-    then: "no board (is scripts/mock-leaderboard.py running?)"
+    then: "no board (is a leaderboard on localhost:8787?)"
     else: str("no board (" err ")")
 
 # Post the score, wait for its answer, then fetch the board again. The

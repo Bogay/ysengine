@@ -87,6 +87,14 @@ loom:
 miri:
     scripts/miri.sh
 
+# The leaderboard Worker template on http://localhost:8787 (docs/leaderboard.md)
+leaderboard:
+    cd backend/leaderboard && npx wrangler dev
+
+# Its tests: the rules, then the Worker under wrangler dev (skips without wrangler)
+leaderboard-test:
+    node --test backend/leaderboard/rules.test.mjs && node backend/leaderboard/dev.e2e.mjs
+
 # --- libys (kept one more release) -----------------------------------------------
 
 # Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s

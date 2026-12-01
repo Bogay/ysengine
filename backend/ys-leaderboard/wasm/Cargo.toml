@@ -1,0 +1,32 @@
+[package]
+name = "ys-worker"
+version = "0.1.0"
+edition = "2024"
+description = "ysc (and, with `front`, the YS front end) as a plain wasm module for a Cloudflare Worker: JSON in, JSON out"
+license = "MIT"
+publish = false
+
+# Its own workspace, like web/engine: a wasm-only module.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[features]
+# `front`: the module compiles YS itself (ys_load takes main.ys). Without it
+# the Worker ships the Clojure that build.sh compiled, and the module is smaller.
+default = ["front"]
+front = ["dep:ys-front"]
+
+[dependencies]
+serde_json = "1"
+ysc = { path = "../../../crates/ysc", default-features = false, features = ["json-order"] }
+ys-front = { path = "../../../crates/ys-front", optional = true }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
