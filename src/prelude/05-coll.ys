@@ -1,0 +1,103 @@
+# ---- coll: finding, changing and removing items in lists ----
+# Games keep enemies, bullets and items as vectors of maps. These do the
+# list chores every game writes (docs/prelude/coll.md):
+#   i =: find-index(s.enemies where("x" 3 "y" 4))
+#   s =: assoc(s "enemies" update-where(s.enemies where("id" id) \(assoc(_ "hp" 0))))
+#   s =: assoc(s "log" push-capped(s.log "You found gold." 4))
+# Every one returns a vector (or a value) and never changes its input.
+# Note: a game that defines update(s in) replaces clojure's update, so use
+# update-at for "change the item at i".
+
+# A predicate: does a map have these values? where("kind" "goblin" "hp" 3)
+defn where(& kvs):
+  partial: coll-impl-match? vec(partition(2 kvs))
+
+# The index of the first item for which pred is true, or nil.
+defn find-index(coll pred):
+  first: keep-indexed(\(when pred(_2) _1) coll)
+
+# The first item for which pred is true, or nil.
+defn find-first(coll pred): first(filter(pred coll))
+
+# How many items pred is true for.
+defn count-where(coll pred): count(filter(pred coll))
+
+# v without the item at index i (v unchanged when i is out of range or nil).
+defn remove-at(v i):
+  v =: vec(v)
+  if (int?(i) && (i >= 0) && (i < count(v))):
+    then: vec(concat(subvec(v 0 i) subvec(v (i + 1))))
+    else: v
+
+# v with x put in at index i (clamped to 0..count), moving the rest along.
+defn insert-at(v i x):
+  v =: vec(v)
+  j =: clamp(i 0 count(v))
+  =>: vec(concat(subvec(v 0 j) vector(x) subvec(v j)))
+
+# v with the item at index i replaced by f(item), extra args after it
+# (unchanged when i is out of range).
+defn update-at(v i f & args):
+  v =: vec(v)
+  if (int?(i) && (i >= 0) && (i < count(v))):
+    then: assoc(v i apply(f get(v i) args))
+    else: v
+
+# v with f(item) for every item pred is true for.
+defn update-where(v pred f & args):
+  mapv(\(if(pred(_) apply(f _ args) _)) v)
+
+# v without the items pred is true for.
+defn remove-where(v pred): vec(remove(pred v))
+
+# v with x added at the end, keeping only the last n items (a message log).
+defn push-capped(v x n): vec(take-last(n conj(vec(v) x)))
+
+# A map from each item's value at key to the item (the last one wins).
+#   index-by(s.enemies "id")  ->  {"bat1" {...} "bat2" {...}}
+defn index-by(coll k):
+  reduce(\(assoc(_1 get(_2 k) _2)) hash-map() coll)
+
+# The sum of f over coll (f a function, or a key of maps).
+defn sum-by(f coll):
+  g =: coll-impl-fn(f)
+  =>: reduce(+ 0 map(g coll))
+
+# The item with the smallest f (a function, or a key of maps), or nil for
+# an empty coll. The first of equal ones wins.
+defn min-by(f coll):
+  g =: coll-impl-fn(f)
+  when seq(coll):
+    reduce(\(if((g(_2) < g(_1)) _2 _1)) first(coll) rest(coll))
+
+# The item with the largest f, or nil. The first of equal ones wins.
+defn max-by(f coll):
+  g =: coll-impl-fn(f)
+  when seq(coll):
+    reduce(\(if((g(_2) > g(_1)) _2 _1)) first(coll) rest(coll))
+
+# The item nearest to the point [x y], or nil. An item is a map with "x"
+# and "y", or with "pos" [x y], or an [x y] pair itself.
+defn nearest(coll p):
+  min-by(\(coll-impl-dist2(coll-impl-pos(_) p)) coll)
+
+# The items within r of the point [x y], nearest first.
+defn within(coll p r):
+  near =: filter(\(coll-impl-dist2(coll-impl-pos(_) p) <= (r * r)) coll)
+  =>: vec(sort-by(\(coll-impl-dist2(coll-impl-pos(_) p)) near))
+
+defn coll-impl-match?(pairs m):
+  every?(\(get(m first(_)) == second(_)) pairs)
+
+defn coll-impl-fn(f): if(fn?(f) f \(get(_ f)))
+
+defn coll-impl-pos(it):
+  cond:
+    sequential?(it): it
+    contains?(it "pos"): get(it "pos")
+    else: vector(get(it "x") get(it "y"))
+
+defn coll-impl-dist2(a b):
+  dx =: get(a 0) - get(b 0)
+  dy =: get(a 1) - get(b 1)
+  =>: (dx * dx) + (dy * dy)

@@ -1,0 +1,32 @@
+# Tests for 05-coll.ys.
+
+co-foes =:: [{"id": "a", "x": 1, "y": 2, "hp": 3}, {"id": "b", "x": 5, "y": 5, "hp": 1}, {"id": "c", "x": 2, "y": 2, "hp": 3}]
+
+=>: check(
+  expect("where" filterv(where("hp" 3) co-foes) [co-foes.0 co-foes.2])
+  expect("where two" find-index(co-foes where("x" 2 "y" 2)) 2)
+  expect("find-index none" find-index(co-foes where("x" 9)) nil)
+  expect("find-first" get(find-first(co-foes \(_.hp < 2)) "id") "b")
+  expect("count-where" count-where(co-foes where("hp" 3)) 2)
+  expect("remove-at" mapv(\(get(_ "id")) remove-at(co-foes 1)) ["a" "c"])
+  expect("remove-at out of range" remove-at([1 2] 5) [1 2])
+  expect("remove-at nil" remove-at([1 2] nil) [1 2])
+  expect("insert-at" insert-at([1 2 3] 1 9) [1 9 2 3])
+  expect("insert-at end" insert-at([1 2] 7 9) [1 2 9])
+  expect("update-at" update-at([1 2 3] 1 + 10) [1 12 3])
+  expect("update-at out of range" update-at([1] 3 inc) [1])
+  expect("update-where" mapv(\(get(_ "hp")) update-where(co-foes where("id" "b") assoc "hp" 0)) [3 0 3])
+  expect("remove-where" count(remove-where(co-foes where("hp" 3))) 1)
+  expect("push-capped" push-capped(["a" "b" "c"] "d" 3) ["b" "c" "d"])
+  expect("push-capped nil" push-capped(nil "a" 3) ["a"])
+  expect("index-by" keys(index-by(co-foes "id")).sort() ["a" "b" "c"])
+  expect("sum-by key" sum-by("hp" co-foes) 7)
+  expect("sum-by fn" sum-by(\(_ * 2) [1 2]) 6)
+  expect("min-by" get(min-by("hp" co-foes) "id") "b")
+  expect("max-by first wins" get(max-by("hp" co-foes) "id") "a")
+  expect("min-by empty" min-by("hp" []) nil)
+  expect("nearest maps" get(nearest(co-foes [2 3]) "id") "c")
+  expect("nearest pairs" nearest([[0 0] [10 0]] [8 1]) [10 0])
+  expect("nearest pos" nearest([{"pos" [0 0]} {"pos" [3 3]}] [2 2]) {"pos" [3 3]})
+  expect("nearest empty" nearest([] [0 0]) nil)
+  expect("within" mapv(\(get(_ "id")) within(co-foes [2 2] 1.5)) ["c" "a"]))

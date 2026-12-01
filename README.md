@@ -1014,6 +1014,7 @@ Every game gets the prelude modules in `src/prelude/` (see its README for how
 modules are put together). Each module has a page in [`docs/prelude/`](docs/prelude/):
 
 - [core](docs/prelude/core.md): `fx`, `roll`, `clamp`, `hit?`
+- [coll](docs/prelude/coll.md): list chores: `where`, `find-index`, `find-first`, `remove-at`, `insert-at`, `update-at`, `update-where`, `push-capped`, `index-by`, `sum-by`, `min-by`, `max-by`, `nearest`, `within`
 - [math](docs/prelude/math.md): `lerp`, `approach`, `wrap`, `remap`, `flash`, and `v-*` 2D vectors
 - [det](docs/prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
