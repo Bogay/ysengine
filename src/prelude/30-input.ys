@@ -144,7 +144,15 @@ defn input-impl-repeat(act in binds prev):
     into {}:
       for [a t] time :when input-impl-again?(input-impl-repeat-secs(get(binds a)) old a t):
         vector: a true
-  assoc: act "time" time "repeated" again "pressed" merge(get(act "pressed") again)
+  recent =: input-impl-recent(get(prev "recent") get(act "pressed") dt)
+  assoc: act "time" time "repeated" again "pressed" merge(get(act "pressed") again) "recent" recent
+
+# The presses of the last second, oldest first, as [action age] (age in
+# seconds; at most 16). Presses in one tick go in name order.
+defn input-impl-recent(old pressed dt):
+  aged =: filter(\(get(_ 1) <= 1) map(\(vector(get(_ 0) (get(_ 1) + dt))) old))
+  now =: map(\(vector(_ 0)) sort(keys(pressed)))
+  =>: vec(take-last(16 concat(aged now)))
 
 defn input-impl-again?(r old a t):
   boolean:
@@ -185,6 +193,38 @@ defn action-pressed?(in binds action):
   input-impl-on?: get(input-impl-with-touch(in binds nil false) "pressed") binds action
 defn action-released?(in binds action):
   input-impl-on?: get(input-impl-with-touch(in binds nil false) "released") binds action
+
+# ---- buffered presses and combos (act from input-actions with prev) ----
+# Pass the last update's act as prev and act["recent"] keeps the presses of
+# the last second, so a press can count a little before the moment it is
+# needed (a jump pressed just before landing) and sequences can be matched.
+
+# Was action pressed within the last secs (this tick included), and not
+# consumed since? The usual jump buffer:
+#   if (grounded && action-buffered?(act "jump" 0.12)): jump, then action-consume
+defn action-buffered?(act action secs):
+  boolean: some(\((get(_ 0) == action) && (get(_ 1) <= secs)) get(act "recent"))
+
+# Forget the buffered presses of action (and its press this tick), so one
+# press does one thing. Returns the act to keep in the state.
+defn action-consume(act action):
+  recent =: vec(remove(\(get(_ 0) == action) get(act "recent")))
+  assoc: act "recent" recent "pressed" dissoc(get(act "pressed") action)
+
+# Did the last presses spell out actions, in order, with at most window
+# seconds between one and the next, the last one this tick? Any other
+# press in between breaks it:  input-combo?(act ["down" "right" "punch"] 0.3)
+defn input-combo?(act actions window):
+  rec =: vec(get(act "recent"))
+  n =: count(actions)
+  tail =: if((count(rec) >= n) subvec(rec (count(rec) - n)) [])
+  boolean:
+    and:
+      (n > 0)
+      (count(tail) == n)
+      (mapv(\(get(_ 0)) tail) == vec(actions))
+      contains?(get(act "pressed") last(actions))
+      every?(true? map(\((get(_1 1) - get(_2 1)) <= window) tail rest(tail)))
 
 # -1, 0 or 1 from two opposite actions in an action map (act.held, act.pressed).
 # Both on cancel out. With act.strength it gives the analog value, -1..1.

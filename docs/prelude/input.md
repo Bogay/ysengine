@@ -147,6 +147,39 @@ defn update(s in):
   if act.pressed.fire: shoot(s) s
 ```
 
+## Buffered presses and combos
+
+With `prev`, the result also keeps `"recent"`: the presses of the last second, oldest
+first, as `[action age]` (age in seconds, at most 16 entries; presses in the same tick go
+in name order). Three helpers read it:
+
+- `action-buffered?(act action secs)`: was `action` pressed within the last `secs`
+  (this tick included), and not consumed since? This is a **jump buffer**: a jump pressed
+  a few frames before landing still jumps when the player lands.
+- `action-consume(act action)`: forget the buffered presses of `action` (and its press
+  this tick), so one press does one thing. Keep the returned act in the state.
+- `input-combo?(act actions window)`: did the last presses spell out `actions`, in order,
+  each at most `window` seconds after the one before, ending this tick? Any other press in
+  between breaks it, as in a fighting game: `input-combo?(act ["down" "right" "punch"] 0.3)`.
+
+Pair the buffer with **coyote time**, `grace-tick` and `grace?` from the
+[timer](timer.md) module, so a jump also works just after running off a ledge:
+
+```yaml
+binds =:: {"jump": ["space", "up", "pad-a"]}
+
+defn hero(s in):
+  act =: input-actions(in binds s.act)
+  s =: grace-tick(s "ground" on-ground?(s) in.dt)
+  jump =: action-buffered?(act "jump" 0.12) && grace?(s "ground" 0.1)
+  act =: if(jump action-consume(act "jump") act)
+  s =: if(jump grace-end(s "ground") s)
+  s =: assoc(s "act" act)
+  =>: if(jump assoc(s "vy" -430) s)
+```
+
+`games/tumble`'s hero jumps this way.
+
 ## Rebinding menus
 
 - `input-binds-conflicts(binds)` lists keys bound to more than one action, as

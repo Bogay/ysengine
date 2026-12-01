@@ -1,0 +1,50 @@
+# Tests for the buffered presses and combos in 30-input.ys, and grace in 40-timer.ys.
+
+ib-binds =:: {"jump": ["space"], "down": ["s"], "right": ["d"], "punch": ["j"]}
+
+defn ib-step(prev keys dt):
+  m =: zipmap(keys repeat(true))
+  input-actions: hash-map("dt" dt "keys" m "pressed" m) ib-binds prev
+
+defn ib-idle(prev dt): input-actions(hash-map("dt" dt "keys" hash-map() "pressed" hash-map()) ib-binds prev)
+
+ib-a0 =: ib-step(nil ["space"] 0.016)
+ib-a1 =: ib-idle(ib-a0 0.05)
+ib-a2 =: ib-idle(ib-a1 0.05)
+ib-a3 =: ib-idle(ib-a2 0.05)
+ib-used =: action-consume(ib-a1 "jump")
+ib-old =: reduce(fn([a _] ib-idle(a 0.1)) ib-a0 range(11))
+
+ib-c1 =: ib-step(ib-idle(nil 0.016) ["s"] 0.016)
+ib-c2 =: ib-step(ib-c1 ["d"] 0.1)
+ib-c3 =: ib-step(ib-c2 ["j"] 0.1)
+ib-slow =: ib-step(ib-step(ib-step(nil ["s"] 0.016) ["d"] 0.5) ["j"] 0.1)
+ib-broken =: ib-step(ib-step(ib-step(ib-c1 ["d"] 0.1) ["space"] 0.05) ["j"] 0.05)
+ib-two =: ib-step(nil ["s" "d"] 0.016)
+
+gr-s0 =:: {"seed": 1}
+gr-a =: grace-tick(gr-s0 "ground" true 0.016)
+gr-b =: grace-tick(gr-a "ground" false 0.05)
+gr-c =: grace-tick(gr-b "ground" false 0.1)
+
+=>: check(
+  expect("pressed now is buffered" action-buffered?(ib-a0 "jump" 0.1) true)
+  expect("still buffered" action-buffered?(ib-a2 "jump" 0.12) true)
+  expect("too old" action-buffered?(ib-a3 "jump" 0.12) false)
+  expect("other action" action-buffered?(ib-a0 "down" 1) false)
+  expect("consumed" action-buffered?(ib-used "jump" 1) false)
+  expect("consume clears pressed" get(ib-used.pressed "jump") nil)
+  expect("dropped after a second" ib-old.recent [])
+  expect("without prev no recent" action-buffered?(input-actions({"keys" {} "pressed" {"space" true}} ib-binds) "jump" 1) false)
+  expect("combo" input-combo?(ib-c3 ["down" "right" "punch"] 0.3) true)
+  expect("combo needs the last press now" input-combo?(ib-idle(ib-c3 0.01) ["down" "right" "punch"] 0.3) false)
+  expect("combo too slow" input-combo?(ib-slow ["down" "right" "punch"] 0.3) false)
+  expect("combo broken by another press" input-combo?(ib-broken ["down" "right" "punch"] 0.3) false)
+  expect("combo of one" input-combo?(ib-c1 ["down"] 0.3) true)
+  expect("same tick in name order" mapv(first ib-two.recent) ["down" "right"])
+  expect("grace on" grace?(gr-a "ground" 0.1) true)
+  expect("grace just after" grace?(gr-b "ground" 0.1) true)
+  expect("grace over" grace?(gr-c "ground" 0.1) false)
+  expect("grace never" grace?(gr-s0 "ground" 0.1) false)
+  expect("grace end" grace?(grace-end(gr-b "ground") "ground" 0.1) false)
+  expect("ended stays off" grace?(grace-tick(grace-end(gr-b "ground") "ground" false 0.01) "ground" 0.1) false))
