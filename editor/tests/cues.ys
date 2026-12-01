@@ -56,6 +56,10 @@ cue-bad =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "add" bad-cue})
 cue-set =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 2 "set" {"secs" nil "t" 0.1}})
 cue-del =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 0 "delete" true})
 cue-sys =: cmd(s2 {"cmd" "vfx-cue" "vfx" "particles/dust" "index" 0 "delete" true})
+# A bad cue already there: deleting one before it renumbers its problem,
+# which is not a new one.
+with-bad =: ed-fx-put(s2 "vfx/bump" assoc(bump "cues" conj(get(bump "cues") bad-cue)))
+del-before-bad =: cmd(with-bad {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 0 "delete" true})
 saving =: cmd(set1.0 {"cmd" "vfx-save" "vfx" "vfx/bump"})
 saved =: test-update(saving.0 {"fs" {"fx-save" {"ok" true}}})
 
@@ -90,6 +94,7 @@ saved =: test-update(saving.0 {"fs" {"fx-save" {"ok" true}}})
   expect("blocks by index" get(reply(blk-idx) "error") "index is 0 to 0 (init has 1 blocks)")
   expect("vfx-set sets any key" get-in(reply(set1) ["data" "cues" 1 "shake" "px"]) 9)
   expect("unless the check says no" get(reply(set-len) "ok") false)
+  expect("deleting a cue before a bad one is not a new problem" count(get-in(reply(del-before-bad) ["data" "cues"])) 3)
   expect("vfx-cue adds a cue" last(get-in(reply(cue-add) ["data" "cues"])) {"t" 0.8 "hitstop" 0.05})
   expect("a cue naming no system changes nothing" [get(reply(cue-bad) "error") ed-fx-dirty?(cue-bad.0 "vfx/bump")] [bad-msg false])
   expect("sets and removes a cue's keys" get-in(reply(cue-set) ["data" "cues" 2]) {"t" 0.1 "flash" "#ffffff"})

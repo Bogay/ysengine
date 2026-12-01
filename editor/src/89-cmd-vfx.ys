@@ -22,11 +22,18 @@ defn ed-cmd-fx-show(s id):
   s =: assoc-in(assoc(s "tool" "assets") ["tools" "assets"] st)
   if sys?: s ed-tl-merge(s {"open" true})
 
+# A problem with its numbers blanked: deleting or moving a cue or block
+# renumbers the problems after it ("cue 3 ..." becomes "cue 2 ..."), which
+# is not a new problem.
+defn ed-cmd-fx-problem-shape(p): clojure::string/replace(str(p) /[0-9]+/ "#")
+
 # Make data id's draft, unless it makes a new problem. Returns [s fx].
 defn ed-cmd-fx-change(s c id data):
-  before =: set(ed-fx-problems(s id))
+  before =: frequencies(map(ed-cmd-fx-problem-shape ed-fx-problems(s id)))
   s2 =: ed-fx-put(s id data)
-  added =: vec(remove(\(contains?(before _)) ed-fx-problems(s2 id)))
+  after =: ed-fx-problems(s2 id)
+  grew =: some(\(get(frequencies(map(ed-cmd-fx-problem-shape after)) _ 0) > get(before _ 0)) map(ed-cmd-fx-problem-shape after))
+  added =: if(grew vec(remove(\(contains?(set(ed-fx-problems(s id)) _)) after)) [])
   if empty?(added):
     then: ed-cmd-ok(ed-cmd-fx-show(s2 id) c ed-cmd-fx-reply(s2 id {}))
     else: ed-cmd-fail(s c str("not changed - " clojure::string/join("; " added)))
