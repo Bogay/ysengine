@@ -1,0 +1,106 @@
+!ys-0
+# The Timeline's cue strip (src/46-cues.ys) and the vfx-* commands
+# (src/89-cmd-vfx.ys): an effect's cues on the ruler, selecting, dragging,
+# fields, + Cue, and the agent's changes, a rejected one changing nothing.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: dust.yaml, dir: false, size: 10}]}, fx-vlist: {entries: [{name: bump.yaml, dir: false, size: 10}]}}}
+dust =::
+  init: [{life: 0.4}]
+  output: [{shape: circle}]
+bump =::
+  length: 1
+  cues:
+  - {t: 0, particles: dust, burst: 6}
+  - {t: 0.5, shake: {px: 6, secs: 0.25}}
+  - {t: 0.2, flash: '#ffffff', secs: 0.2}
+stops =:: [{t: 0, v: 1}, {t: 1, v: 0, ease: in-quad}]
+bad-cue =:: {t: 0, particles: nope}
+bad-msg =:: 'not changed - cue 4 (particles): particles "nope" is not in particles/'
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn fxst(s): get-in(s ["tools" "assets"])
+defn cmd(s c): test-update(s {"cmd" c})
+defn reply(r): first(replies(r.1))
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: test-step(test-update(s1 lists).0 {"fs" {"fxp:dust" {"data" dust} "fxv:bump" {"data" bump}}})
+# The Effects tab on bump, the Timeline open: the panel is the cue strip.
+on =: ed-tl-merge(merge(assoc-in(s2 ["tools" "assets"] {"tab" 4 "fx" "vfx/bump"}) {"tool" "assets"}) {"open" true})
+drawn =: test-update(on {})
+r =: get(ed-lay(on) "tl")
+a =: ed-tl-area(r)
+# shake is the third row (particles, shake, flash).
+row-y =: \((a.1 + ED-TL-RULER) + (_ * ED-TL-ROWH) + 10)
+at-shake =: vector(ed-cue-x(r 1 0.5) row-y(1))
+press =: ed-cue-mouse(on {} r {"mouse" {"x" at-shake.0 "y" at-shake.1 "pressed" true "down" true}} "vfx/bump")
+dragged =: ed-cue-mouse(press {} r {"mouse" {"x" ed-cue-x(r 1 0.75) "y" at-shake.1 "down" true}} "vfx/bump")
+let-go =: ed-cue-mouse(dragged {} r {"mouse" {"x" ed-cue-x(r 1 0.75) "y" at-shake.1}} "vfx/bump")
+scrub =: ed-cue-mouse(on {} r {"mouse" {"x" ed-cue-x(r 1 0.3) "y" row-y(2) "pressed" true "down" true}} "vfx/bump")
+added =: ed-cue-add(assoc-in(on ["tools" "assets" "fx-t"] 0.4) "vfx/bump" "hitstop" 0.4)
+deleted =: ed-cue-delete(on "vfx/bump" 1)
+# The agent's commands.
+made =: cmd(s2 {"cmd" "vfx-new" "vfx" "particles/boom" "preset" "fire"})
+made-v =: cmd(s2 {"cmd" "vfx-new" "vfx" "vfx/pop" "length" 0.5})
+taken =: cmd(s2 {"cmd" "vfx-new" "vfx" "vfx/bump"})
+blk-add =: cmd(s2 {"cmd" "vfx-block" "vfx" "particles/dust" "stage" "update" "add" "drag" "value" 2})
+blk-key =: cmd(s2 {"cmd" "vfx-block" "vfx" "particles/dust" "stage" "output" "index" 0 "value" {"kind" "circle" "blend" "add"}})
+blk-off =: cmd(s2 {"cmd" "vfx-block" "vfx" "particles/dust" "stage" "init" "index" 0 "off" true})
+blk-bad =: cmd(s2 {"cmd" "vfx-block" "vfx" "particles/dust" "stage" "init" "index" 0 "value" -1})
+blk-idx =: cmd(s2 {"cmd" "vfx-block" "vfx" "particles/dust" "stage" "init" "index" 3 "delete" true})
+set1 =: cmd(s2 {"cmd" "vfx-set" "vfx" "vfx/bump" "path" "cues.1.shake.px" "value" 9})
+set-len =: cmd(s2 {"cmd" "vfx-set" "vfx" "vfx/bump" "path" "length" "value" "long"})
+cue-add =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "add" {"t" 0.8 "hitstop" 0.05}})
+cue-bad =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "add" bad-cue})
+cue-set =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 2 "set" {"secs" nil "t" 0.1}})
+cue-del =: cmd(s2 {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 0 "delete" true})
+cue-sys =: cmd(s2 {"cmd" "vfx-cue" "vfx" "particles/dust" "index" 0 "delete" true})
+# A bad cue already there: deleting one before it renumbers its problem,
+# which is not a new one.
+with-bad =: ed-fx-put(s2 "vfx/bump" assoc(bump "cues" conj(get(bump "cues") bad-cue)))
+del-before-bad =: cmd(with-bad {"cmd" "vfx-cue" "vfx" "vfx/bump" "index" 0 "delete" true})
+saving =: cmd(set1.0 {"cmd" "vfx-save" "vfx" "vfx/bump"})
+saved =: test-update(saving.0 {"fs" {"fx-save" {"ok" true}}})
+
+=>: check(
+  expect("the strip shows the effect" ed-cue-id(on) "vfx/bump")
+  expect("not for a system" ed-cue-id(assoc-in(on ["tools" "assets" "fx"] "particles/dust")) nil)
+  expect("not while the Timeline is closed" ed-cue-id(ed-tl-merge(on {"open" false})) nil)
+  expect("it draws" vector?(drawn.1) true)
+  expect("a row per kind, in order" ed-cue-rows(bump) ["particles" "shake" "flash"])
+  expect("how long cues last" mapv(ed-cue-dur get(bump "cues")) [0 0.25 0.2])
+  expect("a cue's fields" ed-cue-fields(get(get(bump "cues") 1)) [["shake" "px"] ["shake" "secs"]])
+  expect("keys over time as text" ed-cue-text(stops) "0:1, 1:0 in-quad")
+  expect("clicking a cue selects it" get(ed-tl(press) "csel") 1)
+  expect("and moves the playhead there" get(fxst(press) "fx-t") 0.5)
+  expect("dragging moves it in time" get(get(get(ed-fx-data(dragged "vfx/bump") "cues") 1) "t") 0.75)
+  expect("as a draft" ed-fx-dirty?(dragged "vfx/bump") true)
+  expect("letting go ends the drag" get(ed-tl(let-go) "cdrag") nil)
+  expect("clicking the rows scrubs" [get(fxst(scrub) "fx-t") get(ed-tl(scrub) "csel")] [0.3 nil])
+  expect("+ Cue adds one at the playhead" last(get(ed-fx-data(added "vfx/bump") "cues")) {"t" 0.4 "hitstop" 0.05})
+  expect("and selects it" get(ed-tl(added) "csel") 3)
+  expect("Delete" mapv(ed-cue-kind get(ed-fx-data(deleted "vfx/bump") "cues")) ["particles" "flash"])
+  expect("vfx-new makes a system from a preset" select-keys(reply(made) ["vfx" "dirty" "problems"]) {"vfx" "particles/boom" "dirty" true "problems" []})
+  expect("and shows its blocks" select-keys(fxst(made.0) ["tab" "fx" "fx-mode"]) {"tab" 4 "fx" "particles/boom" "fx-mode" "blocks"})
+  expect("or an effect" get(reply(made-v) "data") {"length" 0.5 "cues" []})
+  expect("shown on the Timeline" ed-cue-id(made-v.0) "vfx/pop")
+  expect("not over a file there" get(reply(taken) "error") "vfx/bump is taken")
+  expect("vfx-block adds a block" last(get-in(reply(blk-add) ["data" "update"])) {"drag" 2})
+  expect("sets one" get-in(reply(blk-key) ["data" "output" 0 "shape"]) {"kind" "circle" "blend" "add"})
+  expect("turns one off" get-in(reply(blk-off) ["data" "init" 0 "off"]) true)
+  expect("a change the check rejects" clojure::string/starts-with?(get(reply(blk-bad) "error") "not changed - init block 1 (life)") true)
+  expect("changes nothing" ed-fx-dirty?(blk-bad.0 "particles/dust") false)
+  expect("blocks by index" get(reply(blk-idx) "error") "index is 0 to 0 (init has 1 blocks)")
+  expect("vfx-set sets any key" get-in(reply(set1) ["data" "cues" 1 "shake" "px"]) 9)
+  expect("unless the check says no" get(reply(set-len) "ok") false)
+  expect("deleting a cue before a bad one is not a new problem" count(get-in(reply(del-before-bad) ["data" "cues"])) 3)
+  expect("vfx-cue adds a cue" last(get-in(reply(cue-add) ["data" "cues"])) {"t" 0.8 "hitstop" 0.05})
+  expect("a cue naming no system changes nothing" [get(reply(cue-bad) "error") ed-fx-dirty?(cue-bad.0 "vfx/bump")] [bad-msg false])
+  expect("sets and removes a cue's keys" get-in(reply(cue-set) ["data" "cues" 2]) {"t" 0.1 "flash" "#ffffff"})
+  expect("and selects it" get(ed-tl(cue-set.0) "csel") 2)
+  expect("deletes one" count(get-in(reply(cue-del) ["data" "cues"])) 2)
+  expect("cues are an effect's" clojure::string/starts-with?(get(reply(cue-sys) "error") "vfx-cue needs vfx, one of vfx/bump") true)
+  expect("vfx-save writes it" select-keys(first(filter(\(get(_ "fs") == "write") saving.1)) ["fs" "path"]) {"fs" "write" "path" "vfx/bump.yaml"})
+  expect("and replies once written" select-keys(reply(saved) ["vfx" "path"]) {"vfx" "vfx/bump" "path" "vfx/bump.yaml"})
+  expect("saved is clean" ed-fx-dirty?(saved.0 "vfx/bump") false))

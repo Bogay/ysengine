@@ -1,0 +1,161 @@
+!ys-0
+
+# Agent commands for particle systems and effects (VFX V7; docs/editor.md,
+# "Commands"): vfx-new, vfx-block, vfx-set, vfx-cue and vfx-save. Each one
+# changes the file's draft (53-assets-fxb.ys), so the Effects tab's preview
+# and the game being played get it, and shows the file in the Effects tab.
+# A change that makes a problem the file didn't have changes nothing: the
+# reply says why. Every reply has "vfx" (the id), "data" (the file as it is
+# now), "problems" and "dirty".
+
+defn ed-cmd-fx-reply(s id m):
+  merge: hash-map("vfx" id "data" ed-fx-data(s id) "problems" ed-fx-problems(s id) "dirty" ed-fx-dirty?(s id)) m
+
+# Show id in the Effects tab: a system's blocks, an effect's cues on the
+# Timeline (so a shot shows them).
+defn ed-cmd-fx-show(s id):
+  st =: get-in(s ["tools" "assets"] {})
+  same =: (get(st "fx") == id)
+  sys? =: clojure::string/starts-with?(id "particles/")
+  mode =: if(sys? "blocks" "preview")
+  st =: merge(st hash-map("tab" 4 "fx" id "fx-mode" mode "fx-t" if(same get(st "fx-t" 0) 0) "fx-playing" false "fx-ask" ED-FX-ASK "fxb-text" {}))
+  s =: assoc-in(assoc(s "tool" "assets") ["tools" "assets"] st)
+  if sys?: s ed-tl-merge(s {"open" true})
+
+# A problem with its numbers blanked: deleting or moving a cue or block
+# renumbers the problems after it ("cue 3 ..." becomes "cue 2 ..."), which
+# is not a new problem.
+defn ed-cmd-fx-problem-shape(p): clojure::string/replace(str(p) /[0-9]+/ "#")
+
+# Make data id's draft, unless it makes a new problem. Returns [s fx].
+defn ed-cmd-fx-change(s c id data):
+  before =: frequencies(map(ed-cmd-fx-problem-shape ed-fx-problems(s id)))
+  s2 =: ed-fx-put(s id data)
+  after =: ed-fx-problems(s2 id)
+  grew =: some(\(get(frequencies(map(ed-cmd-fx-problem-shape after)) _ 0) > get(before _ 0)) map(ed-cmd-fx-problem-shape after))
+  added =: if(grew vec(remove(\(contains?(set(ed-fx-problems(s id)) _)) after)) [])
+  if empty?(added):
+    then: ed-cmd-ok(ed-cmd-fx-show(s2 id) c ed-cmd-fx-reply(s2 id {}))
+    else: ed-cmd-fail(s c str("not changed - " clojure::string/join("; " added)))
+
+# The id c names, as [id error].
+defn ed-cmd-fx-id(s c kind):
+  id =: get(c "vfx")
+  ids =: ed-fx-ids(s)
+  ok =: filter(\(nil?(kind) || clojure::string/starts-with?(_ str(kind "/"))) ids)
+  cond:
+    contains?(set(ok) id): vector(id nil)
+    kind: vector(nil str(get(c "cmd") " needs vfx, one of " ed-cmd-names(ok)))
+    else: vector(nil str(get(c "cmd") " needs vfx, one of " ed-cmd-names(ids)))
+
+defn ed-cmd-with-fx(s c kind f):
+  r =: ed-cmd-fx-id(s c kind)
+  if r.0: f(s c r.0) ed-cmd-fail(s c r.1)
+
+# {vfx: particles/<name>, preset: fire} (burst by default; the presets of
+# New) or {vfx: vfx/<name>, length: 1}: a file not saved yet.
+defn ed-cmd-vfx-new(s c):
+  id =: str(get(c "vfx" ""))
+  dn =: ed-fx-split(id)
+  name =: str(dn.1)
+  preset =: get(c "preset" "burst")
+  cond:
+    not(vfx-impl-in?(dn.0 ["particles" "vfx"])): ed-cmd-fail(s c "vfx-new needs vfx, particles/<name> or vfx/<name>")
+    not(re-matches(re-pattern("[A-Za-z0-9_-]+") name)): ed-cmd-fail(s c "a name has letters, digits, - and _")
+    contains?(set(ed-fx-ids(s)) id): ed-cmd-fail(s c str(id " is taken"))
+    ((dn.0 == "particles") && nil?(get(ED-FXB-PRESETS preset))): ed-cmd-fail(s c str("preset is one of " ed-cmd-names(ed-fxb-preset-names())))
+    (contains?(c "length") && not(ed-cmd-time?(get(c "length")))): ed-cmd-fail(s c "length is a number of seconds")
+    else:
+      data =: if((dn.0 == "particles") assoc(get(ED-FXB-PRESETS preset) "format" 1) hash-map("length" get(c "length" 1) "cues" []))
+      s =: ed-fx-put(s id data)
+      =>: ed-cmd-ok(ed-cmd-fx-show(s id) c ed-cmd-fx-reply(s id {}))
+
+# A block of a system's stage: add one ({stage, add: name, value}), or
+# change block index ({stage, index, value} sets its argument, with key one
+# key of it; null removes that key; delete: true; move: -1 or 1; off: true
+# or false).
+defn ed-cmd-vfx-block-on(s c id):
+  sys =: ed-fxb-sys(ed-fx-data(s id))
+  stage =: get(c "stage")
+  bs =: get(sys stage [])
+  i =: get(c "index")
+  add =: get(c "add")
+  has-i =: integer?(i) && (i >= 0) && (i < count(bs))
+  cond:
+    not(vfx-impl-in?(stage ED-FXB-STAGES)): ed-cmd-fail(s c str("stage is one of " ed-cmd-names(ED-FXB-STAGES)))
+    add:
+      if vfx-impl-in?(add ed-fxb-offers(stage)):
+        then:
+          sys =: ed-fxb-add(sys stage add)
+          sys =: if(contains?(c "value") ed-fxb-set-arg(sys stage (count(get(sys stage)) - 1) get(c "value")) sys)
+          =>: ed-cmd-fx-change(s c id sys)
+        else: ed-cmd-fail(s c str(stage " takes " ed-cmd-names(ed-fxb-offers(stage))))
+    not(has-i): ed-cmd-fail(s c str("index is 0 to " (count(bs) - 1) " (" stage " has " count(bs) " blocks)"))
+    get(c "delete"): ed-cmd-fx-change(s c id ed-fxb-delete(sys stage i))
+    contains?(c "move"):
+      d =: get(c "move")
+      j =: if(integer?(d) (i + d) -1)
+      if ((j >= 0) && (j < count(bs))): ed-cmd-fx-change(s c id ed-fxb-move(sys stage i d)) ed-cmd-fail(s c "move is -1 or 1, inside the stage")
+    contains?(c "off"):
+      b =: nth(bs i)
+      =>: ed-cmd-fx-change(s c id if((boolean(get(c "off")) == ed-fxb-off?(b)) sys ed-fxb-toggle(sys stage i)))
+    contains?(c "value"): ed-cmd-fx-change(s c id ed-fxb-set-field(sys stage i get(c "key") get(c "value")))
+    else: ed-cmd-fail(s c "vfx-block needs add, or index with value, delete, move or off")
+
+defn ed-cmd-vfx-block(s c): ed-cmd-with-fx(s c "particles" ed-cmd-vfx-block-on)
+
+# Any key of a file: {vfx, path: init.1.life (or a list), value}; null
+# removes it.
+defn ed-cmd-vfx-set-on(s c id):
+  data =: ed-fx-data(s id)
+  path =: ed-cmd-path(get(c "path" ""))
+  v =: get(c "value")
+  head =: butlast(path)
+  cond:
+    (empty?(path) || (path == vector(""))): ed-cmd-fail(s c "vfx-set needs path")
+    not(contains?(c "value")): ed-cmd-fail(s c "vfx-set needs value (null removes the key)")
+    (seq(head) && not(coll?(get-in(data head)))): ed-cmd-fail(s c str("no " clojure::string/join("." head) " in " id))
+    (some?(v) || seq(head)):
+      d =:
+        if nil?(v):
+          then: update-in(data head \(if(map?(_) dissoc(_ last(path)) _)))
+          else: assoc-in(data path v)
+      =>: ed-cmd-fx-change(s c id d)
+    else: ed-cmd-fx-change(s c id dissoc(data last(path)))
+
+defn ed-cmd-vfx-set(s c): ed-cmd-with-fx(s c nil ed-cmd-vfx-set-on)
+
+# An effect's cues: {add: {t: 0, shake: 4}}, {index, set: {key: value}}
+# (null removes a key) or {index, delete: true}.
+defn ed-cmd-vfx-cue-on(s c id):
+  data =: ed-fx-data(s id)
+  cues =: ed-cue-cues(data)
+  i =: get(c "index")
+  has-i =: integer?(i) && (i >= 0) && (i < count(cues))
+  put =: fn([cues sel] ed-cmd-fx-select(ed-cmd-fx-change(s c id assoc(data "cues" vec(cues))) sel))
+  cond:
+    contains?(c "add"):
+      cue =: get(c "add")
+      if (map?(cue) && ed-cue-kind(cue)):
+        then: put(conj(cues merge({"t" 0} cue)) count(cues))
+        else: ed-cmd-fail(s c str("add is a cue, a map with t and one of " ed-cmd-names(ED-CUE-KINDS)))
+    not(has-i): ed-cmd-fail(s c str("index is 0 to " (count(cues) - 1) " (" id " has " count(cues) " cues)"))
+    get(c "delete"): put(concat(take(i cues) drop((i + 1) cues)) nil)
+    map?(get(c "set")):
+      cue =: reduce(fn([m kv] if(nil?(val(kv)) dissoc(m key(kv)) assoc(m key(kv) val(kv)))) nth(cues i) get(c "set"))
+      =>: put(assoc(cues i cue) i)
+    else: ed-cmd-fail(s c "vfx-cue needs add, or index with set or delete")
+
+# The cue strip selects the cue a vfx-cue changed (so a shot shows its
+# fields).
+defn ed-cmd-fx-select(r sel):
+  ok =: get(get(first(r.1) "cmd-reply") "ok")
+  if ok: vector(ed-tl-merge(r.0 hash-map("csel" sel "ctext" {})) r.1) r
+
+defn ed-cmd-vfx-cue(s c): ed-cmd-with-fx(s c "vfx" ed-cmd-vfx-cue-on)
+
+defn ed-cmd-vfx-save-on(s c id):
+  r =: ed-fx-save(ed-cmd-fx-show(s id) id)
+  =>: ed-cmd-wait(r c "fx-save" hash-map("vfx" id "path" ed-fx-path(id)))
+
+defn ed-cmd-vfx-save(s c): ed-cmd-with-fx(s c nil ed-cmd-vfx-save-on)
