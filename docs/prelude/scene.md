@@ -87,15 +87,15 @@ defn view(s): scene-draw(s)
 
 | Function | What it does |
 |---|---|
-| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"`, `"animations"` and `"tilesets"` the state kept (copy them from `env` to load later levels). An unknown scene or prefab, a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), or a tilemap layer whose tileset is missing or wrong (`tileset-check`), is an error that names it. |
+| `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"`, `"animations"` and `"tilesets"` the state kept (copy them from `env` to load later levels), and the effect and particle files `vfx-init` kept in `s["vfx"]`. An effect look naming a file that isn't there is an error too. An unknown scene or prefab, a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), or a tilemap layer whose tileset is missing or wrong (`tileset-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
-| `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
+| `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, adds its effect and particle files to `s["vfx"]` (ones `vfx-init` kept win), and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. Entities from elsewhere that were attached to them become roots where they are. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Every command carries `id` (entity id or layer name), for picking. |
+| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Effect looks draw their effect, and the effects playing on the `"world"` layer of `s["vfx"]` sort in by their `z`. Every command carries `id` (entity id or layer name), for picking. |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
-| `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). |
+| `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). An event with `vfx` plays that effect at the entity and comes back with `"vfx-id"` (see "Effects from clip events"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
 | `scene-anim-restart(s id name)` | The same, but always from the start (play a one-shot again). |
 | `scene-posed(s id)` | Entity `id` as it is drawn, in the world: where its body is, posed by its timeline clip, then placed by its parent (see "Parent and child entities"). Use it for collisions and game logic; `scene-entity` keeps the authored (local) values. nil for an unknown id. |
@@ -188,6 +188,44 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   (a fresh entity, or after `scene-anim-play` or `scene-anim-restart`). A
   body is not moved by its clip: the look is drawn posed from where physics
   has the body.
+- **Effect looks.** A look `{vfx: torch}` draws the effect
+  `vfx/torch.yaml` at the entity, posed with it (a child's at its world
+  pose), and `{particles: fire}` draws one particle system as a one-cue
+  effect (with `burst`, `rate`, `for` and `blend` as a particles cue takes
+  them). Both take `at: [dx dy]` (in the entity's space) and `params`, and
+  loop: when the effect's length (its file's `length`, else when its cues
+  and particles are done) has passed it starts again, with its own seed,
+  while the last pass's particles play out; `loop: false` plays it once. An
+  effect that streams for ever just runs. A look only draws: its sounds,
+  shakes, flashes, hitstop, slow-mo, rumbles, post cues and events are left
+  out. Its time is the player's `vfx-t`, which `scene-animate` steps by `dt`
+  times the player's `speed` (paused players stop it) and which switching
+  clips doesn't reset. A look naming a file that isn't there is an error
+  when the scene loads. See [docs/vfx.md](../vfx.md#effects-in-scenes).
+
+  ```yaml
+  # scenes/level1.yaml
+  entities:
+  - id: torch
+    parent: platform              # rides on the platform
+    pos: [-30, -14]
+    look:
+    - {rect: [4, 16], color: '#6b4f3a'}
+    - {vfx: torch, at: [0, -8]}
+  - id: coin
+    look: [{circle: 10}, {particles: glint}]
+  ```
+- **Effects from clip events.** A timeline clip's event with `vfx: dust`
+  plays `vfx/dust.yaml` at the entity when `scene-animate` passes it,
+  turned and scaled with the entity; `vfx: {name: dust, at: [40, 6],
+  params: {...}, z: 1, follow: true}` places it in the entity's space, sets
+  its params and draw order (default: the entity's look `z`) and makes it
+  move with the entity. The event comes back with `"vfx-id"`, the
+  instance's id. These effects live in `s["vfx"]`, so the game calls
+  `vfx-step` in `update` (and applies its sounds and rumbles). `scene-draw`
+  draws the `"world"` layer's instances in its `z` sort, after the looks of
+  the same `z`; `vfx-view(s "screen")` still draws the `screen` layer and
+  `post` cues.
 - **Tilemaps.** A cell is `legend[char]` (or the char without a legend entry;
   `null` is empty), so the grid is ready for `tile-at`, `tilemap-move` and
   `tilemap-path` with the layer's `size`. For a layer drawn at `x`/`y`, pass

@@ -1,0 +1,6 @@
+# The platform's bump: the slide clip's bump events play it at the end that
+# stopped (the event's at). A puff of dust and a tiny shake.
+format: 1
+cues:
+- {t: 0, particles: dust, burst: [8, 12]}
+- {t: 0, shake: {px: 2, secs: 0.12}}

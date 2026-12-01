@@ -1,0 +1,176 @@
+# Tests for effects on scene entities: effect looks, clip events that play
+# effects, follow and effect instances in scene-draw's z sort (45-scene.ys,
+# 84-vfx.ys).
+
+sv-env =::
+  seed: 1
+  particles:
+    fire:
+      space: local
+      spawn:
+      - rate: 20
+      init:
+      - life: 0.5
+      output:
+      - shape: circle
+    puff:
+      params:
+        color: '#ffffff'
+      init:
+      - life: 0.4
+      - color: $color
+      output:
+      - shape: circle
+  vfx:
+    pulse:
+      length: 0.25
+      params:
+        color: '#ffffff'
+      cues:
+      - {t: 0, particles: puff, burst: 4, color: $color}
+      - {t: 0, shake: 0.5}
+    dust:
+      cues:
+      - {t: 0, particles: puff, burst: 6}
+    aura:
+      cues:
+      - {t: 0, particles: fire}
+    nested:
+      length: 2
+      cues:
+      - {t: 0.5, vfx: dust, at: [5, 0]}
+  animations:
+    stomp:
+      length: 1
+      loop: true
+      tracks:
+      - path: pos
+        add: true
+        keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, 0]}]
+      events:
+      - {t: 0.5, name: step, vfx: dust}
+      - {t: 0.75, name: land, vfx: {name: dust, at: [10, 0], z: 3, follow: true}}
+    bad-at:
+      tracks: []
+      events:
+      - {t: 0.1, name: x, vfx: {name: dust, at: 3}}
+  scenes:
+    yard:
+      entities:
+      - id: cart
+        pos: [100, 50]
+        look: {rect: [20, 10]}
+      - id: torch
+        parent: cart
+        pos: [10, 0]
+        look: [{rect: [2, 6]}, {particles: fire, at: [0, -4]}]
+      - id: beacon
+        pos: [300, 40]
+        look: {vfx: pulse, params: {color: '#ff0000'}, z: 2}
+      - id: once
+        pos: [0, 0]
+        look: {vfx: pulse, loop: false}
+      - id: deep
+        pos: [0, 0]
+        look: {vfx: nested}
+      - id: walker
+        pos: [200, 100]
+        rot: 1.5707963267948966
+        anim: {clip: stomp}
+        look: {rect: [8, 8], z: 1}
+    lost:
+      entities:
+      - {id: a, look: {vfx: nope}}
+    lost-clip:
+      entities:
+      - {id: a, look: {particles: nope}}
+
+sv-file =: scene-file(sv-env "yard")
+sv-s0 =: engine-split(scene-spawn({"seed" 1} sv-file)).0
+sv-err =: \(first(lines(try(scene-file(sv-env _) catch(Exception e ex-message(e))))))
+
+# Step scene-animate n times by dt, then vfx-step, as a game's update does.
+defn sv-run(s n dt):
+  reduce _ vector(s []) range(n):
+    fn(acc i):
+      r =: scene-animate(acc.0 dt)
+      f =: vfx-step(r.0 dt)
+      vector: f.0 vec(concat(acc.1 r.1))
+
+defn sv-draws(s id): filter(\(get(_ "id") == id) scene-draw(s))
+defn sv-parts(s): filter(\(contains?(_ "particles")) scene-draw(s))
+defn sv-parts-of(s name): filter(\(get(_ "particles") == name) sv-parts(s))
+
+sv-1 =: sv-run(sv-s0 26 0.02)
+sv-s1 =: sv-1.0
+sv-torch =: first(sv-parts-of(sv-s1 "fire"))
+sv-beacon =: filter(\(get(_ "seed") && clojure::string/starts-with?(get(_ "seed") "pulse/")) sv-parts(sv-s1))
+
+# Past the pulse's length: the second pass plays and the first one's
+# particles still show.
+sv-2 =: sv-run(sv-s1 30 0.02)
+sv-s2 =: sv-2.0
+sv-pulses =: filter(\(clojure::string/starts-with?(get(_ "seed") "pulse/")) sv-parts(sv-s2))
+
+# The clip events: step (t 0.5) and land (t 0.75).
+sv-evs =: sv-2.1
+sv-step =: first(filter(\(get(_ "name") == "step") sv-1.1))
+sv-step-inst =: first(filter(\(get(_ "id") == get(sv-step "vfx-id")) get(get(sv-s1 "vfx") "playing")))
+sv-land =: first(filter(\(get(_ "name") == "land") sv-evs))
+sv-fx =: get(get(sv-s2 "vfx") "playing")
+sv-land-inst =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) sv-fx))
+
+# Follow: move the walker after the land effect plays.
+sv-moved =: assoc-in(sv-s2 ["entities" "walker" "pos"] [250 100])
+sv-follow =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get(get(first(vfx-step(sv-moved 0.01)) "vfx") "playing")))
+sv-gone =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get(get(first(vfx-step(assoc(sv-s2 "entities" dissoc(get(sv-s2 "entities") "walker")) 0.01)) "vfx") "playing")))
+
+# vfx-play with follow, from code.
+sv-aura =: vfx-play(sv-s0 "aura" 0 -5 {"follow" "torch" "id" "a"})
+sv-aura-i =: first(get(get(sv-aura "vfx") "playing"))
+sv-no-ent =: first(lines(try(vfx-play(sv-s0 "aura" 0 0 {"follow" "ghost"}) catch(Exception e ex-message(e)))))
+
+# Instances join the z sort: z -1 draws before every look, z 5 after.
+sv-zs =: vfx-play(vfx-play(sv-s0 "dust" 1 1 {"z" -1 "id" "under"}) "dust" 2 2 {"z" 5 "id" "over"})
+sv-zd =: scene-draw(first(vfx-step(sv-zs 0.01)))
+sv-ix =: fn([pred] first(keep-indexed(\(when(pred(_2) _1)) sv-zd)))
+sv-under =: sv-ix(\(get(_ "x") == 1))
+sv-over =: sv-ix(\(get(_ "x") == 2))
+sv-cart =: sv-ix(\(get(_ "id") == "cart"))
+
+# The look's clock isn't the clip's: restarting the clip keeps it.
+sv-restart =: scene-anim-restart(sv-s1 "walker" "stomp")
+
+=>: check(
+  truthy("the file carries the game's effects" map? get(sv-file "vfx"))
+  expect("and particle systems" sort(keys(get(sv-file "particles"))) ["fire" "puff"])
+  expect("spawning adopts them into s[vfx]" sort(keys(get(get(sv-s0 "vfx") "files"))) ["aura" "dust" "nested" "pulse"])
+  expect("a particles look draws its system" count(sv-parts-of(sv-s1 "fire")) 1)
+  near("at the child's world pos plus at" vector(get(sv-torch "x") get(sv-torch "y")) [110 46])
+  near("at the look's time" get(sv-torch "t") 0.52)
+  expect("its commands carry the entity's id" get(sv-torch "id") "torch")
+  expect("a looping effect look streams for ever when its system does" get(sv-torch "until") nil)
+  truthy("a vfx look draws its cues" seq sv-beacon)
+  expect("with the look's params" get(get(first(sv-beacon) "with") "color") "#ff0000")
+  truthy("a looping look plays its next pass while the last one's particles live" \(>= _ 2) count(distinct(map(\(get(_ "seed")) sv-pulses))))
+  expect("each pass has its own seed" count(distinct(map(\(get(_ "seed")) sv-pulses))) count(sv-pulses))
+  expect("a look with loop false plays once" count(sv-draws(sv-s2 "once")) 0)
+  truthy("a look's nested vfx cue draws too, at its at" seq filter(\(abs(get(_ "x") - 5) < 0.001) sv-parts-of(sv-s1 "puff")))
+  expect("an effect look's other cues stay out (no shake)" get(sv-s1 "juice") nil)
+  truthy("the clip's event played its effect" some? get(sv-step "vfx-id"))
+  near("at the entity" vector(get(sv-step-inst "x") get(sv-step-inst "y")) [200 100])
+  near("at turned with the entity" vector(get(sv-land-inst "x") get(sv-land-inst "y")) [200 110])
+  near("with its rot" get(sv-land-inst "rot") 1.5707963267948966)
+  expect("and the event's z" get(sv-land-inst "z") 3)
+  expect("a following effect remembers its entity" get(sv-land-inst "follow") "walker")
+  near("and moves with it" vector(get(sv-follow "x") get(sv-follow "y")) [250 110])
+  truthy("when the entity goes it stops (its particles play out)" number? get(sv-gone "stop"))
+  near("with follow, vfx-play x y is in the entity's space" vector(get(sv-aura-i "x") get(sv-aura-i "y")) [110 45])
+  expect("following an entity that isn't there" sv-no-ent "vfx \"aura\" follows entity \"ghost\", which is not there")
+  truthy("an instance under the looks" \(< _ sv-cart) sv-under)
+  truthy("an instance over them" \(> _ sv-cart) sv-over)
+  near("restarting the clip keeps the look's clock" get-in(sv-restart ["entities" "walker" "anim" "vfx-t"] 0) get-in(sv-s1 ["entities" "walker" "anim" "vfx-t"] 0))
+  expect("a look naming a missing effect" sv-err("lost") "scene \"lost\" entity \"a\" has a look that plays vfx/nope.yaml, which is not there (vfx/ has [\"aura\" \"dust\" \"nested\" \"pulse\"])")
+  expect("a look naming a missing system" sv-err("lost-clip") "scene \"lost-clip\" entity \"a\" has a look that plays particles/nope.yaml, which is not there (particles/ has [\"fire\" \"puff\"])")
+  expect("tl-check checks a clip event vfx" tl-check(get(get(sv-env "animations") "bad-at")) ["event 1 vfx at must be [dx dy]"])
+  expect("tl-check passes a good one" tl-check(get(get(sv-env "animations") "stomp")) []))

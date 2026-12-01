@@ -1,0 +1,7 @@
+# The torch's look: a flame with a short flare every second (a burst of
+# brighter sparks). The look loops it.
+format: 1
+length: 1
+cues:
+- {t: 0, particles: flame}
+- {t: 0.5, particles: dust, burst: 3, color: '#ffd27a'}

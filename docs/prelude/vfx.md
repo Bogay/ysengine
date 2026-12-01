@@ -50,7 +50,7 @@ defn view(s):
 | Function | What it does |
 |---|---|
 | `vfx-init(s env)` | Keeps `env.vfx`, `env.particles` and `env.animations` in `s["vfx"]`, checked (a wrong file is reported when it is played). Call it in `init`. Playing instances and the seed counter already there stay. |
-| `vfx-play(s name x y [opts])` | Adds an instance of `vfx/<name>.yaml` at x, y and returns `s`. `opts`: `"params"` (`{name value}` in place of the file's defaults; a name the file doesn't declare is an error), `"rot"` and `"scale"` (fixed for the play: they turn and grow the whole effect), `"layer"` (`"world"`, the default, `"screen"`, or a name of the game's own, such as `"under"` for a trail drawn under the player), `"z"` (draw order among effects), `"id"` (else `"vfx/<n>"`; playing an id that is playing replaces it) and `"clock"` (`"game"` or `"real"`). A missing or wrong file is an error that names it. |
+| `vfx-play(s name x y [opts])` | Adds an instance of `vfx/<name>.yaml` at x, y and returns `s`. `opts`: `"params"` (`{name value}` in place of the file's defaults; a name the file doesn't declare is an error), `"rot"` and `"scale"` (fixed for the play: they turn and grow the whole effect), `"layer"` (`"world"`, the default, `"screen"`, or a name of the game's own, such as `"under"` for a trail drawn under the player), `"z"` (draw order among effects), `"id"` (else `"vfx/<n>"`; playing an id that is playing replaces it), `"clock"` (`"game"` or `"real"`) and `"follow"` (a scene entity id: x, y is then a point in the entity's own space, and the effect moves with the entity until it is gone, when it stops as `vfx-stop` with a fade does). A missing or wrong file, or following an entity that isn't there, is an error that names it. |
 | `vfx-step(s dt)` | Advances every instance by `dt` (pass `in.dt`) and fires the cues whose time came. Returns `[s events effects]`: events are `{"vfx" name "id" id "name" ev}` for the file's `events` and `"end"` when an instance is done (it is then removed); effects are the sounds and rumbles of the cues that fired, to return with `fx`. Call it once per update. |
 | `vfx-view(s [layer])` | Draw commands for one layer's instances: `"world"` (put it inside the camera), `"screen"` (draw it outside; it also draws every `post` cue) or a layer of the game's own; no layer draws everything. Instances draw by `z`, then in play order. |
 | `vfx-move(s id x y)` | Moves an instance (see [moving emitters](#moving-emitters)). |
@@ -62,6 +62,7 @@ defn view(s):
 | `vfx-check(file)`, `vfx-check-with(file known)` | What is wrong with an effect file, as a list of messages (`[]` when nothing). Unknown keys are warnings: messages that start with `warning: ` (`check-warning?`, `check-errors`), which don't stop the effect. `known` (`{"particles" ... "animations" ... "vfx" ... "images" [...]}`, a key left out skips that check) also checks names, the params a cue passes, nested effects that play themselves and the latch rule. |
 | `vfx-params(file)` | The declared params, `{name {"value" v "live" bool}}`. |
 | `vfx-cue-kinds` | The kinds of cue this version has. |
+| `vfx-look?(look)`, `vfx-look-draws(v look p)` | Whether a scene look is an effect look (`{vfx: name}` or `{particles: name}`), and its draw commands for an entity posed in the world (`scene-draw` calls it; see [scene](scene.md), "Effect looks"). |
 
 ## Cues
 
@@ -175,8 +176,15 @@ see the same thing on every machine. `vfx-quality` only thins what is drawn.
   console on the web) and `s["vfx"]["warnings"]` keeps them, `{name [messages]}`. A cue of a kind the
   engine doesn't know is still an error.
 
+## Scenes
+
+Scene entities can wear an effect as a look (`look: {vfx: torch}` or
+`{particles: fire}`), and timeline clip events can play one (`vfx: dust`);
+`scene-draw` draws the `world` layer's instances in its `z` sort, so a game
+with scene files doesn't call `vfx-view` for that layer. See
+[scene](scene.md), "Effect looks" and "Effects from clip events", and
+[docs/vfx.md](../vfx.md#effects-in-scenes).
+
 ## Not in this version
 
-Effects on scene entities (`look: {vfx: torch}`), effects fired by timeline
-clip events, `follow` and instances in the `scene-draw` z sort come next (V5
-in the VFX design). The editor's Effects tab comes after that.
+The editor's Effects tab (preview, block cards, cue strip) comes next.

@@ -8,6 +8,10 @@
 # "bump" event at each end. A coin bobs, pulses and flashes. A sign steps
 # through words. Space plays a one-shot "pop" on the box, which holds its
 # last values once it is done.
+# Effects: the torch riding the platform and the coin's glint have effect
+# looks (vfx/torch.yaml, particles/glint.yaml), which scene-draw draws and
+# loops; the bump events play vfx/dust.yaml (their `vfx:` key), so update
+# calls vfx-step and juice-tick (the dust's shake) and view wraps juice-view.
 
 W =: 480
 H =: 270
@@ -21,7 +25,7 @@ defn config()::
   background: '#161a26'
 
 defn init(env):
-  s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "rings" [])
+  s0 =: vfx-init(hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "rings" []) env)
   =>: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
 
 # A ring under the platform, where it is drawn now.
@@ -30,12 +34,13 @@ defn ring-at(s ev):
   =>: hash-map("x" p.0 "y" (p.1 + 6) "age" 0)
 
 defn update(s in):
-  r =: scene-animate(s in.dt)
-  s1 =: if(in.pressed.space scene-anim-restart(r.0 "box" "pop") r.0)
+  r =: scene-animate(juice-tick(s in.dt) in.dt)
+  fxr =: vfx-step(r.0 in.dt)
+  s1 =: if(in.pressed.space scene-anim-restart(fxr.0 "box" "pop") fxr.0)
   bumps =: filter(\(get(_ "name") == "bump") r.1)
   rings =: concat(s.rings map(partial(ring-at s1) bumps))
-  assoc s1 "rings":
-    vec: filter(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings))
+  s2 =: assoc(s1 "rings" vec(filter(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings))))
+  apply fx: s2 fxr.2
 
 defn ring-view(r):
   k =: get(r "age") / 0.5
@@ -48,4 +53,4 @@ defn view(s):
   popping =: not(tl-done?(get(scene-clips(s) "pop") get(box "t" 0)))
   clock =: str("slide t = " format("%.2f" double(tl-time(slide get(plat "t" 0)))) if(popping "   popping" ""))
   hud =: vector(hash-map("text" clock "x" 8 "y" (H - 16) "size" 1) hash-map("text" HELP "x" (W - 8) "y" (H - 16) "size" 1 "align" "right"))
-  vec: concat(scene-draw(s) map(ring-view s.rings) hud)
+  vec: concat(juice-view(s W H concat(scene-draw(s) map(ring-view s.rings))) hud)
