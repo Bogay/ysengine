@@ -367,19 +367,41 @@ defn scene-tilemaps(file):
 # id: new entities are spawned, deleted ones removed, and only the fields
 # that changed in the file are written into a live entity (so state the
 # game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
-# rebuilt or removed to match, joints too. A game can define its own.
+# rebuilt or removed to match, joints too. An editor can also ask for an
+# effect to play at once (scene-fire). A game can define its own.
 defn scene-edited(s edit):
   sc =: get(edit "scenes" {})
   pc =: get(edit "prefabs" {})
   ac =: get(edit "animations" {})
   tc =: get(edit "tilesets" {})
   s1 =: scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(scene-impl-refresh(s "scenes" sc) "prefabs" pc) "animations" ac) "tilesets" tc)
-  s1 =: vfx-edited(s1 edit)
+  s1 =: scene-fire(vfx-edited(s1 edit) get(edit "fire"))
   names =: sort(keys(get(s1 "scene-files" {})))
   xc =: get(edit "vfx" {})
   pc2 =: get(edit "particles" {})
   r =: reduce(fn([acc n] scene-impl-edit-file(acc n pc sc ac tc xc pc2)) vector(s1 []) names)
   if empty?(r.1): r.0 apply(fx r.0 r.1)
+
+# An editor's "fire" in a live edit ({"kind" "vfx"|"particles" "name" "x"
+# "y"}): play that effect (vfx-play) or system (particle-play: a burst of
+# 12 for a system without spawn blocks, a second of its own stream for
+# one with them) at x, y. A wrong one changes nothing. nil: nothing to do.
+defn scene-fire(s f):
+  name =: get(f "name")
+  x =: get(f "x" 0)
+  y =: get(f "y" 0)
+  if (map?(f) && string?(name)):
+    then:
+      play =:
+        fn():
+          if (get(f "kind") == "particles"):
+            then:
+              sys =: get(get(vfx-impl-of(s) "particles") name)
+              n =: if(empty?(get(particle-stages(if(map?(sys) sys {})) "spawn" [])) 12 0)
+              =>: particle-play(s name x y n if(zero?(n) {"params" {"for" 1}} {}))
+            else: vfx-play(s name x y)
+      =>: try(play() catch(Exception e s))
+    else: s
 
 #---------------------------------------------------------------- internals
 

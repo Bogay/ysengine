@@ -1,0 +1,633 @@
+!ys-0
+
+# The Effects tab's block stack (VFX V6b): a particle system's stages as
+# cards, one per block, docs/editor.md "Assets and prefabs".
+#
+# - Blocks (beside Preview) shows the picked system's spawn, init, update,
+#   output and events stages. Each card has an on/off box, ^ and v to move
+#   it, - / + to fold it and x to delete it; + block under a stage adds one
+#   of the blocks that stage has (particle-blocks).
+# - A card's fields follow its values: a number or a [lo hi] range is two
+#   number fields with = to lock them into one number, an [x y] pair two
+#   number fields, a colour a swatch, blend / kind / facing / ease a
+#   dropdown, true / false a box, stops over life a text field with a
+#   picture of them, and anything else text (a $param, an image name).
+#   A sprite card takes an image or a region dropped from Files and a frame
+#   clip from Clips.
+# - Every change is a draft the game in the view (and the preview) gets at
+#   once (ed-shown); Save writes particles/<name>.yaml in the stage form,
+#   Revert goes back to the file. A file in flat shorthand is shown as
+#   stages and saved as stages.
+# - New makes a system from a preset (burst, fountain, fire, smoke, sparks,
+#   magic trail, hit), unsaved, and opens it.
+# - Drag a thumbnail into the view to add an entity that plays it
+#   (look {vfx: name} or {particles: name}); while the game plays,
+#   ctrl+click in the view plays the picked effect there (input.scene-edit
+#   "fire", which scene-edited passes to vfx-play).
+#
+# State: s["fx-drafts"] {"particles" {name system} "vfx" {name file}} edited
+# here, s["fx-saving"] [id data]. The tool keeps "fx-mode" ("preview" or
+# "blocks"), "fxb-scroll", "fxb-folded" (#{"stage/i"}) and "fxb-text"
+# ({field-id text} typed and not yet a value).
+
+ED-FXB-STAGES =:: [spawn, init, update, output, events]
+ED-FXB-HEAD =: 28
+ED-FXB-ROW =: 30
+ED-FXB-STAGEH =: 34
+ED-FXB-CARD =: "#1b1e29"
+ED-FXB-BLENDS =:: [alpha, add]
+ED-FXB-CHOICES =::
+  blend: [alpha, add]
+  kind: [circle, rect]
+  facing: [none, velocity]
+  space: [world, local]
+
+# The over-life blocks + block offers, besides particle-blocks.
+ED-FXB-OVERS =:: [size-over-life, color-over-life, alpha-over-life, rot-over-life]
+
+# What a new block starts as.
+ED-FXB-NEW =::
+  rate: 20
+  burst: {count: 12}
+  for: 1
+  position: {circle: 8}
+  velocity: {angle: -1.5708, spread: 0.6, speed: [30, 80]}
+  life: [0.5, 1]
+  size: 6
+  color: '#ffffff'
+  rotation: [0, 6.283]
+  spin: [-2, 2]
+  set: {}
+  gravity: [0, 100]
+  force: [20, 0]
+  drag: 1
+  orbit: 1
+  noise: {strength: 6, freq: 2}
+  rate-of: {}
+  kill: {}
+  size-over-life: [1, 0]
+  color-over-life: ['#ffffff', '#ffffff00']
+  alpha-over-life: [1, 0]
+  rot-over-life: [0, 3.14]
+  shape: circle
+  sprite: {image: glow}
+  line: {width: 2, stretch: 0.05}
+  trail: {length: 0.2, width: 2}
+  on-death: {particles: spark, burst: 8}
+
+# The New menu: a preset's name and its system.
+ED-FXB-PRESETS =::
+  burst:
+    spawn: [{burst: {count: 30}}]
+    init:
+    - velocity: {spread: 6.283, speed: [60, 160]}
+    - life: [0.4, 0.8]
+    - size: 4
+    update:
+    - drag: 2
+    - color-over-life: ['#ffffff', '#ffd23d', '#ff4f4f00']
+    output: [{shape: {kind: circle, blend: add}}]
+  fountain:
+    spawn: [{rate: 60}]
+    init:
+    - velocity: {angle: -1.5708, spread: 0.4, speed: [140, 200]}
+    - life: [1, 1.4]
+    - size: 4
+    - color: '#7ac8ff'
+    update:
+    - gravity: [0, 240]
+    - alpha-over-life: [1, 0]
+    output: [{shape: circle}]
+  fire:
+    spawn: [{rate: 40}]
+    init:
+    - position: {box: [24, 4]}
+    - velocity: {angle: -1.5708, spread: 0.6, speed: [30, 70]}
+    - life: [0.5, 0.9]
+    - size: 14
+    update:
+    - noise: {strength: 6, freq: 2}
+    - size-over-life: {stops: [1, 0.2], ease: out-quad}
+    - color-over-life: ['#fff3b0', '#ff9a3d', '#e2321c', '#40101000']
+    output: [{shape: {kind: circle, blend: add}}]
+  smoke:
+    spawn: [{rate: 12}]
+    init:
+    - position: {circle: 6}
+    - velocity: {angle: -1.5708, spread: 0.5, speed: [10, 30]}
+    - life: [1.5, 2.5]
+    - size: [12, 20]
+    - spin: [-1, 1]
+    update:
+    - force: [8, 0]
+    - noise: {strength: 10, freq: 0.8}
+    - size-over-life: [1, 2.5]
+    - color-over-life: ['#8a8a96cc', '#5a5a6400']
+    output: [{shape: rect}]
+  sparks:
+    spawn: [{burst: {count: [14, 20]}}]
+    init:
+    - velocity: {spread: 6.283, speed: [80, 220]}
+    - life: [0.3, 0.6]
+    - size: 2
+    - color: '#ffe08a'
+    update:
+    - gravity: [0, 300]
+    - alpha-over-life: [1, 0]
+    output: [{line: {width: 2, stretch: 0.04, blend: add}}]
+  magic-trail:
+    space: world
+    spawn: [{rate: 50}]
+    init:
+    - position: {circle: 5}
+    - velocity: {spread: 6.283, speed: [5, 20]}
+    - life: [0.4, 0.8]
+    - size: 6
+    update:
+    - orbit: 2
+    - size-over-life: [1, 0]
+    - color-over-life: ['#c7a0ff', '#6a8cff', '#3d3dff00']
+    output: [{shape: {kind: circle, blend: add}}]
+  hit:
+    spawn: [{burst: {count: 10}}]
+    init:
+    - position: {ring: 4}
+    - velocity: {radial: [120, 200]}
+    - life: [0.12, 0.25]
+    - size: 5
+    - color: '#ffffff'
+    update:
+    - drag: 6
+    - size-over-life: [1, 0.3]
+    output: [{shape: {kind: rect, blend: add}}]
+
+ED-FXB-PRESET-ORDER =:: [burst, fountain, fire, smoke, sparks, magic-trail, hit]
+
+defn ed-fxb-preset-names(): ED-FXB-PRESET-ORDER
+
+# ---- drafts
+
+defn ed-fx-drafts(s): get(s "fx-drafts") || {}
+
+# Changed here and not saved (a file not on disk yet counts).
+defn ed-fx-dirty?(s id):
+  dn =: ed-fx-split(id)
+  ds =: get(ed-fx-drafts(s) dn.0 {})
+  boolean: contains?(ds dn.1) && (get(ds dn.1) != get-in(ed-fx-files(s) [dn.0 dn.1]))
+
+defn ed-fx-dirty-ids(s):
+  ds =: ed-fx-drafts(s)
+  ids =: concat(map(\(str("particles/" _)) keys(get(ds "particles" {}))) map(\(str("vfx/" _)) keys(get(ds "vfx" {}))))
+  =>: vec(sort(filter(partial(ed-fx-dirty? s) ids)))
+
+defn ed-fx-path(id): str(id ".yaml")
+
+# The drafts the hosted game gets: {"particles" {...} "vfx" {...}}, only
+# the changed ones.
+defn ed-fx-host-drafts(s):
+  ds =: ed-fx-drafts(s)
+  pick =: fn([dir] into(hash-map() filter(\(ed-fx-dirty?(s str(dir "/" key(_)))) get(ds dir {}))))
+  =>: hash-map("particles" pick("particles") "vfx" pick("vfx"))
+
+# The drafts of dir a playing game gets as a live edit, given before (the
+# ed-shown of the last one): a draft gone since (reverted or saved) goes
+# back to its file, or away (nil) when it was never saved, since live edits
+# only add to what the game has.
+defn ed-fx-live-drafts(s before dir):
+  now =: get(ed-fx-host-drafts(s) dir {})
+  was =: get(get(before 3) dir {})
+  gone =: remove(\(contains?(now _)) keys(if(map?(was) was {})))
+  =>: merge(into(hash-map() map(\(vector(_ get-in(ed-fx-files(s) [dir _]))) gone)) now)
+
+# Make data the draft of id (the preview's store follows).
+defn ed-fx-put(s id data):
+  dn =: ed-fx-split(id)
+  =>: ed-fx-restore(assoc-in(s ["fx-drafts" dn.0 dn.1] data))
+
+defn ed-fx-drop-draft(s id):
+  dn =: ed-fx-split(id)
+  =>: ed-fx-restore(assoc-in(s ["fx-drafts" dn.0] dissoc(get(ed-fx-drafts(s) dn.0 {}) dn.1)))
+
+defn ed-fx-revert(s id):
+  ed-tool-set: ed-fx-drop-draft(s id) dissoc(ed-tool-state(ed-fx-drop-draft(s id)) "fxb-text")
+
+# A file as saved: empty stages left out.
+defn ed-fx-clean(data):
+  if (map?(data) && particle-staged?(data)):
+    then: into(hash-map() remove(\(vfx-impl-in?(key(_) ED-FXB-STAGES) && empty?(val(_))) data))
+    else: data
+
+# Save id. Returns [s fx].
+defn ed-fx-save(s id):
+  data =: id && ed-fx-data(s id)
+  if data:
+    then:
+      out =: ed-fx-clean(data)
+      =>: vector(merge(assoc(s "fx-saving" vector(id out)) {"msg" "saving..."}) vector(fs-write-yaml("fx-save" ed-fx-path(id) out)))
+    else: vector(s [])
+
+defn ed-fx-on-save(s in):
+  sv =: get(s "fx-saving")
+  cond:
+    fs-error(in "fx-save"): merge(s {"fx-saving" nil "msg" str("not saved - " fs-error(in "fx-save"))})
+    (fs-ok?(in "fx-save") && sv):
+      dn =: ed-fx-split(sv.0)
+      s =: assoc-in(assoc(s "fx-saving" nil) ["fx-files" dn.0 dn.1] sv.1)
+      s =: if((ed-fx-clean(get-in(ed-fx-drafts(s) [dn.0 dn.1])) == sv.1) ed-fx-drop-draft(s sv.0) ed-fx-restore(s))
+      =>: assoc(s "msg" str("saved " ed-fx-path(sv.0)))
+    else: s
+
+# ---- the system being edited, in the stage form
+
+# A system in the stage form with every stage a vector (flat shorthand
+# turned into stages; format, capacity, space, params and attrs kept).
+defn ed-fxb-sys(data):
+  st =: particle-stages(if(map?(data) data {}))
+  top =: select-keys(if(map?(data) data {}) ["format" "capacity" "space" "params" "attrs"])
+  st =: merge(st top)
+  =>: reduce(fn([m k] assoc(m k vec(get(m k [])))) st ED-FXB-STAGES)
+
+defn ed-fxb-name(b):
+  first: remove(\(_ == "off") sort(keys(if(map?(b) b {}))))
+
+defn ed-fxb-arg(b): get(b ed-fxb-name(b))
+
+defn ed-fxb-off?(b): get(b "off") == true
+
+# Change block i of stage with f (of the block); returns the system.
+defn ed-fxb-update(sys stage i f):
+  bs =: get(sys stage [])
+  if (i < count(bs)): assoc(sys stage assoc(bs i f(nth(bs i)))) sys
+
+defn ed-fxb-set-arg(sys stage i arg):
+  ed-fxb-update: sys stage i \(assoc(_ ed-fxb-name(_) arg))
+
+# Set one key of a block's map argument (nil removes it); key nil sets the
+# whole argument.
+defn ed-fxb-set-field(sys stage i key v):
+  if nil?(key):
+    then: ed-fxb-set-arg(sys stage i v)
+    else:
+      ed-fxb-update sys stage i:
+        fn(b):
+          arg =: ed-fxb-arg(b)
+          m =: if(map?(arg) arg {})
+          =>: assoc(b ed-fxb-name(b) if(nil?(v) dissoc(m key) assoc(m key v)))
+
+defn ed-fxb-toggle(sys stage i):
+  ed-fxb-update: sys stage i \(if(ed-fxb-off?(_) dissoc(_ "off") assoc(_ "off" true)))
+
+defn ed-fxb-move(sys stage i d):
+  bs =: get(sys stage [])
+  j =: i + d
+  if ((j >= 0) && (j < count(bs)) && (i < count(bs))):
+    then: assoc(sys stage assoc(assoc(bs i nth(bs j)) j nth(bs i)))
+    else: sys
+
+defn ed-fxb-delete(sys stage i):
+  bs =: get(sys stage [])
+  =>: assoc(sys stage vec(concat(take(i bs) drop((i + 1) bs))))
+
+defn ed-fxb-add(sys stage name):
+  assoc: sys stage conj(get(sys stage []) hash-map(name get(ED-FXB-NEW name 1)))
+
+# The blocks the + menu of a stage offers.
+defn ed-fxb-offers(stage):
+  vec: concat(get(particle-blocks stage []) if((stage == "update") ED-FXB-OVERS []))
+
+# ---- fields: what a card shows for its block
+
+# [key kind] per field: key nil is the whole argument.
+defn ed-fxb-fields(name arg):
+  if map?(arg):
+    then: mapv(\(vector(_ ed-fxb-kind(name _ get(arg _)))) sort(keys(arg)))
+    else: vector(vector(nil ed-fxb-kind(name nil arg)))
+
+defn ed-fxb-nums?(v): sequential?(v) && every?(number? v)
+
+defn ed-fxb-color?(v):
+  string?(v) && (clojure::string/starts-with?(v "#") || vfx-impl-in?(v ["white" "black" "red" "green" "blue" "yellow"]))
+
+# The kind of field for a value: "num" (a number or a [lo hi] range),
+# "vec" (an [x y] pair), "color", "choice", "bool", "stops", "text".
+defn ed-fxb-kind(name key v):
+  over =: clojure::string/ends-with?(str(name) "-over-life") || clojure::string/ends-with?(str(name) "-over")
+  cond:
+    contains?(ED-FXB-CHOICES key): "choice"
+    (key == "ease"): "choice"
+    boolean?(v): "bool"
+    (over && (nil?(key) || (key == "stops"))): "stops"
+    (vfx-impl-in?(name ["gravity" "force"]) && nil?(key)): "vec"
+    (vfx-impl-in?(key ["point" "box"]) && ed-fxb-nums?(v) && (count(v) == 2)): "vec"
+    ed-fxb-color?(v): "color"
+    number?(v): "num"
+    (ed-fxb-nums?(v) && (count(v) == 2) && not(vfx-impl-in?(name ["set"]))): "num"
+    else: "text"
+
+defn ed-fxb-choices(key):
+  if (key == "ease"): vec(sort(concat(keys(ease-curves) ["step"]))) get(ED-FXB-CHOICES key [])
+
+# A card's height.
+defn ed-fxb-card-h(b folded):
+  if folded: ED-FXB-HEAD (ED-FXB-HEAD + (count(ed-fxb-fields(ed-fxb-name(b) ed-fxb-arg(b))) * ED-FXB-ROW) + 6)
+
+defn ed-fxb-fold-key(stage i): str(stage "/" i)
+
+# The stack's height for sys.
+defn ed-fxb-stack-h(sys folded):
+  stage-h =: \(ED-FXB-STAGEH + reduce(+ 0 map-indexed(fn([i b] (ed-fxb-card-h(b contains?(folded ed-fxb-fold-key(_ i))) + 4)) get(sys _ []))))
+  =>: reduce(+ 0 map(stage-h ED-FXB-STAGES)) + 8
+
+# A widget id of a card's field.
+defn ed-fxb-id(stage i key part):
+  =>: str("fxb-" stage "-" i "-" (key || "arg") "-" part)
+
+# Stops as text: "1, 0.2" or "#fff, #f00"; keys as "t:v ease".
+defn ed-fxb-stops-text(v):
+  stops =: if(map?(v) get(v "stops") v)
+  key-text =: \(str(get(_ "t") ":" ed-value-text(get(_ "v")) if(get(_ "ease") str(" " get(_ "ease")) "")))
+  cond:
+    not(sequential?(stops)): ""
+    every?(map? stops): clojure::string/join(", " map(key-text stops))
+    else: clojure::string/join(", " map(ed-value-text stops))
+
+# Text back to stops (keys when every part has t:v).
+defn ed-fxb-parse-stops(text):
+  parts =: remove(blank? map(clojure::string/trim clojure::string/split(str(text) /,/)))
+  key? =: \(re-matches(/[0-9.]+:.+/ _))
+  cond:
+    (seq(parts) && every?(key? parts)):
+      mapv _ parts:
+        fn(p):
+          i =: clojure::string/index-of(p ":")
+          rest =: clojure::string/split(clojure::string/trim(subs(p (i + 1))) /\s+/)
+          k =: hash-map("t" ed-parse-value(subs(p 0 i)) "v" ed-parse-value(first(rest)))
+          =>: if(second(rest) assoc(k "ease" second(rest)) k)
+    else: mapv(ed-parse-value parts)
+
+# The value of a stops field with ease e ("linear" leaves the list form).
+defn ed-fxb-with-ease(v e):
+  stops =: if(map?(v) get(v "stops") v)
+  base =: if(map?(v) v {})
+  cond:
+    (map?(v) && (e == "linear")): if((count(dissoc(v "stops" "ease")) == 0) stops dissoc(v "ease"))
+    (e == "linear"): v
+    else: assoc(assoc(base "stops" stops) "ease" e)
+
+# ---- drawing the stack
+
+# A picture of stops over life in rect r: a gradient of colours or a curve.
+defn ed-fxb-stops-picture(v r):
+  stops =: if(map?(v) get(v "stops") v)
+  vals =: if(sequential?(stops) mapv(\(if(map?(_) get(_ "v") _)) stops) [])
+  n =: count(vals)
+  cond:
+    (n < 2): vector()
+    every?(ed-fxb-color? vals):
+      w =: r.2 / n
+      =>: vec(map-indexed(\(hash-map("rect" vector((r.0 + (_1 * w)) r.1 (w + 1) r.3) "color" _2)) vals))
+    every?(number? vals):
+      lo =: min(0 apply(min vals))
+      hi =: max(1 apply(max vals))
+      span =: if((hi > lo) (hi - lo) 1)
+      pts =: vec(map-indexed(\(vector((r.0 + ((r.2 * _1) / (n - 1))) ((r.1 + r.3) - ((r.3 * (_2 - lo)) / span)))) vals))
+      =>: vector(hash-map("rect" r "color" "#101219") hash-map("polyline" pts "color" "#ffd27a" "width" 1.5))
+    else: vector()
+
+# One field of block i of stage, at y; returns ui.
+defn ed-fxb-field(ui st stage i b f x y w):
+  key kind =: f
+  arg =: ed-fxb-arg(b)
+  v =: if(key get(arg key) arg)
+  label =: key || ed-fxb-name(b)
+  fx =: x + 70
+  fw =: w - 74
+  id =: partial(ed-fxb-id stage i key)
+  typed =: get(get(st "fxb-text" {}) id("text"))
+  ui =: ui-label(ui label (x + 4) (y + 6) {"color" "dim" "size" 13})
+  r =: vector(fx y fw 26)
+  cond:
+    (kind == "num"):
+      range =: sequential?(v)
+      # The lock box and its "=" label fit inside the card.
+      half =: (fw - 44) / 2
+      ui =: ui-number(ui id("lo") vector(fx y if(range half (fw - 44)) 26) if(range first(v) v) {"step" 0.1 "decimals" 2})
+      ui =: if(range ui-number(ui id("hi") vector(((fx + half) + 2) y (half - 2) 26) second(v) {"step" 0.1 "decimals" 2}) ui)
+      =>: ui-toggle(ui id("lock") vector(((fx + fw) - 40) y 26 26) "=" not(range))
+    (kind == "vec"):
+      half =: fw / 2
+      ui =: ui-number(ui id("x") vector(fx y (half - 2) 26) first(v) {"step" 1 "decimals" 1})
+      =>: ui-number(ui id("y") vector((fx + half) y half 26) second(v) {"step" 1 "decimals" 1})
+    (kind == "color"): ui-color(ui id("color") r v {"alpha" true})
+    (kind == "bool"): ui-toggle(ui id("bool") vector(fx y 26 26) "" boolean(v))
+    (kind == "choice"):
+      items =: ed-fxb-choices(key)
+      =>: ui-dropdown(ui id("choice") r items max(0 (first(keep-indexed(\(when((_2 == v) _1)) items)) || 0)))
+    (kind == "stops"):
+      e =: if(map?(v) get(v "ease" "linear") "linear")
+      eases =: ed-fxb-choices("ease")
+      tw =: fw - 84
+      ui =: ui-text-field(ui id("text") vector(fx y tw 26) (typed || ed-fxb-stops-text(v)) {})
+      ui =: ui-dropdown(ui id("ease") vector(((fx + tw) + 4) y 80 26) eases max(0 (first(keep-indexed(\(when((_2 == e) _1)) eases)) || 0)))
+      =>: reduce(ui-draw ui ed-fxb-stops-picture(v vector(fx (y + 26) tw 3)))
+    else: ui-text-field(ui id("text") r (typed || ed-value-text(v)) {})
+
+defn ed-fxb-card(ui st stage i b x y w):
+  fk =: ed-fxb-fold-key(stage i)
+  folded =: contains?(get(st "fxb-folded" hash-set()) fk)
+  h =: ed-fxb-card-h(b folded)
+  id =: \(str("fxb-" stage "-" i "-" _))
+  name =: ed-fxb-name(b)
+  off =: ed-fxb-off?(b)
+  ui =: ui-draw(ui hash-map("rect" vector(x y w h) "color" ED-FXB-CARD))
+  ui =: ui-toggle(ui id("on") vector((x + 4) (y + 2) 24 24) "" not(off))
+  ui =: ui-label(ui name (x + 32) (y + 5) {"color" if(off "dim" "text")})
+  bx =: (x + w) - 108
+  ui =: ui-button(ui id("up") vector(bx (y + 2) 24 24) "^")
+  ui =: ui-button(ui id("down") vector((bx + 26) (y + 2) 24 24) "v")
+  ui =: ui-button(ui id("fold") vector((bx + 52) (y + 2) 24 24) if(folded "+" "-"))
+  ui =: ui-button(ui id("del") vector((bx + 78) (y + 2) 24 24) "x")
+  ui =: if((name == "sprite") ui-drop-zone(ui id("drop") vector(x y w h) {"accept" ed-fxb-droppable?}) ui)
+  if folded:
+    then: ui
+    else:
+      fields =: ed-fxb-fields(name ed-fxb-arg(b))
+      =>: reduce(fn([u k] ed-fxb-field(u st stage i b nth(fields k) x ((y + ED-FXB-HEAD) + (k * ED-FXB-ROW)) w)) ui range(count(fields)))
+
+defn ed-fxb-droppable?(d):
+  f =: get(d "from")
+  item =: str(first(get(d "items" [])))
+  =>: (f == "as-clips") || ((f == "as-grid") && (clojure::string/starts-with?(item "image:") || clojure::string/starts-with?(item "region:")))
+
+# The stack: the stages, their cards and + menus, in a scroll view in r.
+defn ed-fxb-stack(ui s st id r):
+  sys =: ed-fxb-sys(ed-fx-data(s id))
+  folded =: get(st "fxb-folded" hash-set())
+  w =: r.2 - 12
+  ui =: ui-scroll-begin(ui "fxb-scroll" r get(st "fxb-scroll" [0 0]) {"content" ed-fxb-stack-h(sys folded)})
+  ui =:
+    first:
+      reduce _ vector(ui 4) ED-FXB-STAGES:
+        fn(acc stage):
+          ui y =: acc
+          offers =: ed-fxb-offers(stage)
+          ui =: ui-label(ui stage 2 (y + 8) {"color" "text"})
+          ui =: ui-dropdown(ui str("fxb-add-" stage) vector((w - 110) (y + 2) 110 26) vec(cons("+ block" offers)) 0)
+          y =: y + ED-FXB-STAGEH
+          bs =: get(sys stage [])
+          =>: reduce(fn([a i] vector(ed-fxb-card(a.0 st stage i nth(bs i) 0 a.1 w) ((a.1 + ed-fxb-card-h(nth(bs i) contains?(folded ed-fxb-fold-key(stage i)))) + 4))) vector(ui y) range(count(bs)))
+  =>: ui-scroll-end(ui)
+
+# The Blocks view under the grid, in b.
+defn ed-fxb-panel(ui s st id b):
+  x =: b.0
+  dirty =: ed-fx-dirty?(s id)
+  ui =: ui-label(ui str(ed-fx-path(id) if(dirty " *" "")) x (b.1 + 2) {"color" "text"})
+  y =: b.1 + 24
+  ui =: ui-button(ui "fxb-save" vector(x y 70 28) "Save" {"disabled" not(dirty)})
+  ui =: ui-button(ui "fxb-revert" vector((x + 76) y 70 28) "Revert" {"disabled" not(dirty)})
+  probs =: ed-fx-problems(s id)
+  ui =: if(seq(probs) ui-label(ui text-wrap(first(probs) (b.2 - 152) {"font" "outfit" "size" 12}) (x + 152) y {"color" ED-FX-ERR "size" 12}) ui)
+  y =: y + ROWH
+  =>: ed-fxb-stack(ui s st id vector(x y b.2 ((b.1 + b.3) - y)))
+
+# ---- what the stack's widgets did. Returns s.
+
+# The new value of one field from its widgets as [v], or nil.
+defn ed-fxb-field-change(ui st stage i b f):
+  key kind =: f
+  arg =: ed-fxb-arg(b)
+  v =: if(key get(arg key) arg)
+  id =: partial(ed-fxb-id stage i key)
+  ch =: \(ui-changed?(ui id(_)))
+  val =: \(ui-value(ui id(_) nil))
+  cond:
+    (kind == "num"):
+      cond:
+        ch("lock"): vector(if(sequential?(v) first(v) vector(v v)))
+        (ch("lo") && sequential?(v)): vector(vector(val("lo") second(v)))
+        ch("lo"): vector(val("lo"))
+        ch("hi"): vector(vector(first(v) val("hi")))
+        else: nil
+    (kind == "vec"):
+      cond:
+        ch("x"): vector(vector(val("x") second(v)))
+        ch("y"): vector(vector(first(v) val("y")))
+        else: nil
+    (kind == "color"): if(ch("color") vector(val("color")) nil)
+    (kind == "bool"): if(ch("bool") vector(boolean(val("bool"))) nil)
+    (kind == "choice"): if(ch("choice") vector(nth(ed-fxb-choices(key) val("choice"))) nil)
+    (kind == "stops"):
+      cond:
+        ui-submitted?(ui id("text")): vector(ed-fxb-with-ease(ed-fxb-parse-stops(val("text")) if(map?(v) get(v "ease" "linear") "linear")))
+        ch("ease"): vector(ed-fxb-with-ease(v nth(ed-fxb-choices("ease") val("ease"))))
+        else: nil
+    else: if(ui-submitted?(ui id("text")) vector(ed-parse-value(val("text"))) nil)
+
+# A drop on a sprite card: an image, a region (and its sheet) or a clip,
+# as [arg], or nil.
+defn ed-fxb-dropped(ui stage i b):
+  d =: ui-dropped(ui str("fxb-" stage "-" i "-drop"))
+  item =: when(d str(first(get(d "items" []))))
+  arg =: ed-fxb-arg(b)
+  m =: if(map?(arg) arg hash-map("image" arg))
+  cond:
+    nil?(d): nil
+    (get(d "from") == "as-clips"): vector(dissoc(assoc(m "anim" item) "region"))
+    clojure::string/starts-with?(item "image:"): vector(dissoc(assoc(m "image" subs(item 6)) "region"))
+    clojure::string/starts-with?(item "region:"):
+      parts =: clojure::string/split(subs(item 7) /:/)
+      =>: vector(dissoc(merge(m hash-map("image" first(parts) "region" second(parts))) "anim"))
+    else: nil
+
+# Typed text kept per field while it is not submitted.
+defn ed-fxb-texts(ui st sys):
+  ids =:
+    for [stage ED-FXB-STAGES i range(count(get(sys stage []))) f ed-fxb-fields(ed-fxb-name(nth(get(sys stage) i)) ed-fxb-arg(nth(get(sys stage) i))) :when vfx-impl-in?(f.1 ["text" "stops"])]:
+      =>: ed-fxb-id(stage i f.0 "text")
+  =>: reduce(fn([m id] if(ui-submitted?(ui id) dissoc(m id) if(ui-changed?(ui id) assoc(m id ui-value(ui id "")) m))) get(st "fxb-text" {}) ids)
+
+defn ed-fxb-keyed(f ch): when(ch vector(first(f) first(ch)))
+
+defn ed-fxb-edits(s ui id):
+  data =: ed-fx-data(s id)
+  sys0 =: ed-fxb-sys(data)
+  st =: ed-tool-state(s)
+  st =: if(ui-changed?(ui "fxb-scroll") assoc(st "fxb-scroll" ui-value(ui "fxb-scroll" [0 0])) st)
+  st =: assoc(st "fxb-text" ed-fxb-texts(ui st sys0))
+  # Card buttons and fields, stage by stage; one structural change a frame.
+  res =:
+    reduce _ vector(sys0 st) ED-FXB-STAGES:
+      fn(acc stage):
+        sys st =: acc
+        bs =: get(sys0 stage [])
+        add =: ui-value(ui str("fxb-add-" stage) 0)
+        sys =: if((ui-changed?(ui str("fxb-add-" stage)) && pos?(add)) ed-fxb-add(sys stage nth(ed-fxb-offers(stage) (add - 1))) sys)
+        reduce _ vector(sys st) range(count(bs)):
+          fn(a i):
+            sys st =: a
+            b =: nth(bs i)
+            bid =: \(str("fxb-" stage "-" i "-" _))
+            fk =: ed-fxb-fold-key(stage i)
+            folded =: get(st "fxb-folded" hash-set())
+            st =: if(ui-clicked?(ui bid("fold")) assoc(st "fxb-folded" if(contains?(folded fk) disj(folded fk) conj(folded fk))) st)
+            changes =: keep(\(ed-fxb-keyed(_ ed-fxb-field-change(ui st stage i b _))) ed-fxb-fields(ed-fxb-name(b) ed-fxb-arg(b)))
+            sys =: reduce(fn([m kv] ed-fxb-set-field(m stage i kv.0 kv.1)) sys changes)
+            drop =: ed-fxb-dropped(ui stage i b)
+            sys =: if(drop ed-fxb-set-arg(sys stage i first(drop)) sys)
+            sys =:
+              cond:
+                ui-changed?(ui bid("on")): ed-fxb-toggle(sys stage i)
+                ui-clicked?(ui bid("up")): ed-fxb-move(sys stage i -1)
+                ui-clicked?(ui bid("down")): ed-fxb-move(sys stage i 1)
+                ui-clicked?(ui bid("del")): ed-fxb-delete(sys stage i)
+                else: sys
+            =>: vector(sys st)
+  sys st =: res
+  s =: ed-tool-set(s st)
+  s =: if((sys != sys0) ed-fx-put(s id sys) s)
+  s =: if(ui-clicked?(ui "fxb-revert") ed-fx-revert(s id) s)
+  if ui-clicked?(ui "fxb-save"): ed-fx-save(s id) vector(s [])
+
+# ---- New: a system from a preset
+
+defn ed-fx-fresh(s base):
+  used =: set(ed-fx-names(s "particles"))
+  =>: first(remove(\(contains?(used _1)) cons(base map(\(str(base _1)) iterate(inc 2)))))
+
+defn ed-fx-new(s preset):
+  p =: get(ED-FXB-PRESETS preset)
+  if p:
+    then:
+      name =: ed-fx-fresh(s preset)
+      id =: str("particles/" name)
+      s =: ed-fx-put(s id assoc(p "format" 1))
+      st =: get-in(s ["tools" "assets"] {})
+      =>: assoc-in(s ["tools" "assets"] merge(st hash-map("tab" 4 "fx" id "fx-t" 0 "fx-mode" "blocks" "fxb-text" {} "fxb-folded" hash-set())))
+    else: s
+
+# ---- the view: entities from thumbnails, ctrl+click fires
+
+# The entity a thumbnail dropped in the view makes.
+defn ed-fx-entity(s id):
+  dn =: ed-fx-split(id)
+  when ed-fx-data(s id):
+    look =: if((dn.0 == "vfx") hash-map("vfx" dn.1) hash-map("particles" dn.1))
+    =>: hash-map("id" dn.1 "pos" [0 0] "look" look)
+
+# While the game plays, ctrl+click in the view plays the picked effect at
+# the mouse in the game (scene-edited's "fire"). Returns fx.
+defn ed-fx-fire(s in):
+  st =: ed-tool-state(s)
+  id =: get(st "fx")
+  m =: get(in "mouse" {})
+  k =: get(in "keys" {})
+  lay =: ed-lay(s)
+  ctrl =: boolean(get(k "ctrl") || get(k "meta"))
+  inside =: ui-impl-inside?(lay.view get(m "x" -1) get(m "y" -1))
+  if (id && ctrl && get(m "pressed") && inside && (s.mode == "play") && ed-fx-data(s id)):
+    then:
+      g =: ed-to-game(s lay.view vector(get(m "x") get(m "y")))
+      dn =: ed-fx-split(id)
+      =>: vector(host-scene-edit(GAME hash-map("fire" hash-map("kind" dn.0 "name" dn.1 "x" g.0 "y" g.1))))
+    else: vector()

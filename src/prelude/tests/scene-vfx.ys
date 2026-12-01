@@ -141,6 +141,11 @@ sv-cart =: sv-ix(\(get(_ "id") == "cart"))
 # The look's clock isn't the clip's: restarting the clip keeps it.
 sv-restart =: scene-anim-restart(sv-s1 "walker" "stomp")
 
+# An editor's fire (scene-edited): an effect or a system at x y.
+sv-fire =: scene-fire(sv-s0 {"kind" "vfx" "name" "dust" "x" 5 "y" 6})
+sv-fire-p =: scene-fire(sv-s0 {"kind" "particles" "name" "puff" "x" 1 "y" 2})
+sv-fire-i =: last(get(get(sv-fire "vfx") "playing"))
+
 =>: check(
   truthy("the file carries the game's effects" map? get(sv-file "vfx"))
   expect("and particle systems" sort(keys(get(sv-file "particles"))) ["fire" "puff"])
@@ -173,4 +178,9 @@ sv-restart =: scene-anim-restart(sv-s1 "walker" "stomp")
   expect("a look naming a missing effect" sv-err("lost") "scene \"lost\" entity \"a\" has a look that plays vfx/nope.yaml, which is not there (vfx/ has [\"aura\" \"dust\" \"nested\" \"pulse\"])")
   expect("a look naming a missing system" sv-err("lost-clip") "scene \"lost-clip\" entity \"a\" has a look that plays particles/nope.yaml, which is not there (particles/ has [\"fire\" \"puff\"])")
   expect("tl-check checks a clip event vfx" tl-check(get(get(sv-env "animations") "bad-at")) ["event 1 vfx at must be [dx dy]"])
-  expect("tl-check passes a good one" tl-check(get(get(sv-env "animations") "stomp")) []))
+  expect("tl-check passes a good one" tl-check(get(get(sv-env "animations") "stomp")) [])
+  expect("scene-fire plays an effect" get(sv-fire-i "name") "dust")
+  near("at x y" vector(get(sv-fire-i "x") get(sv-fire-i "y")) [5 6])
+  expect("a system without spawn blocks as a burst" get(first(get(get(last(get(get(sv-fire-p "vfx") "playing")) "def") "cues")) "burst") 12)
+  expect("a wrong one changes nothing" scene-fire(sv-s0 {"kind" "vfx" "name" "nope"}) sv-s0)
+  expect("nothing to fire" scene-fire(sv-s0 nil) sv-s0))

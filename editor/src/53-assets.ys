@@ -190,6 +190,7 @@ defn ed-assets-droppable?(d):
   cond:
     (get(d "from") == "as-prefabs"): true
     (get(d "from") == "as-clips"): true
+    (get(d "from") == "as-fx"): true
     (get(d "from") == "as-grid"): boolean(some(\(not(clojure::string/starts-with?(str(_) "sound:"))) items))
     else: false
 
@@ -423,6 +424,7 @@ defn ed-assets-drop(s ui lay):
         cond:
           (get(d "from") == "as-prefabs"): map(\(ed-sized(prefabs hash-map("id" _ "prefab" _ "pos" [0 0]))) get(d "items"))
           (get(d "from") == "as-clips"): keep(partial(ed-fc-entity s st) get(d "items"))
+          (get(d "from") == "as-fx"): keep(partial(ed-fx-entity s) get(d "items"))
           else: keep(\(ed-assets-entity(_ [0 0])) keep(partial(ed-assets-item st) get(d "items")))
       placed =: map-indexed(\(if(ed-pos2?(get(_2 "pos")) assoc(_2 "pos" at(_1)) _2)) ents)
       res =: reduce(fn([acc e] ed-add(s.scene acc.0 e)) vector(ed-doc(s) nil) placed)

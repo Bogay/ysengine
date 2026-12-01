@@ -101,6 +101,7 @@ defn view(s): scene-draw(s)
 | `scene-posed(s id)` | Entity `id` as it is drawn, in the world: where its body is, posed by its timeline clip, then placed by its parent (see "Parent and child entities"). Use it for collisions and game logic; `scene-entity` keeps the authored (local) values. nil for an unknown id. |
 | `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
+| `scene-fire(s fire)` | Plays the effect an editor fired at a point (see Live edits). |
 | `scene-instance(s prefab id pos [opts])` | Adds prefab `prefab` as entity `id` at `pos`, with its `children`, merged over by `opts` (any entity fields). Returns `fx(s ...)` with a `phys-add` for each body. The prefabs are `s["prefabs"]` or a spawned file's. |
 
 The functions for parents and children (`scene-attach`, `scene-to-world`,
@@ -570,7 +571,12 @@ engine calls `scene-edited(s edit)` before `update`. The default:
   the game added (say `hp`) stays; a moved entity with a body gets a
   `phys-set` of its `pos`/`rot`, a changed `body` is rebuilt with `phys-add`;
 - unjoins removed joints and (re)joins new and changed ones, and the ones on
-  a rebuilt body.
+  a rebuilt body;
+- plays an effect the editor fired (ctrl+click in its view): `"fire"` =
+  `{"kind": "vfx" | "particles", "name", "x", "y"}` goes to
+  `scene-fire(s fire)`, which calls `vfx-play` (or `particle-play`: a burst
+  of 12 for a system without spawn blocks, a second of its stream for one
+  with them) and leaves `s` as it was when the name is wrong.
 
 A game that keeps its world in another shape defines its own
 `scene-edited(s edit)`, or restarts.

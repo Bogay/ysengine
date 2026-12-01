@@ -71,6 +71,7 @@ export const fillInput = (input, dt, tick) => JSON.parse(wasm.hostFillInput(json
 function mergeEdits(older, newer) {
   for (const k of SCENE_KINDS) older[k] = { ...(older[k] ?? {}), ...(newer?.[k] ?? {}) };
   if (newer && 'input' in newer) older.input = newer.input;   // input.yaml, whole
+  if (newer && 'fire' in newer) older.fire = newer.fire;      // an editor's ctrl+click (scene-fire)
   return older;
 }
 

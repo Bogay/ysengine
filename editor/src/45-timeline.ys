@@ -132,15 +132,16 @@ defn ed-shown(s):
   id =: ed-tl-target(s)
   tl =: ed-tl(s)
   pose =: \(assoc(_ "anim" merge(dissoc(get(_ "anim") "name") hash-map("clip" get(tl "clip") "t" get(tl "t" 0) "paused" true))))
-  =>: vector(if((doc && id) ed-change(s.scene doc id pose) doc) ed-tl-drafts(s) ed-ts-all(s))
+  =>: vector(if((doc && id) ed-change(s.scene doc id pose) doc) ed-tl-drafts(s) ed-ts-all(s) ed-fx-host-drafts(s))
 
 # The host-restart options that show the scene being edited.
 defn ed-host-opts(s):
   sh =: ed-shown(s)
   # The Input tool's input.yaml as edited, too (56-input.ys).
+  fx =: nth(sh 3)
   if sh.0:
-    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
-    else: merge(hash-map("animations" sh.1 "tilesets" sh.2) ed-input-host-opts(s))
+    then: merge(hash-map("scenes" hash-map(s.scene sh.0) "animations" sh.1 "tilesets" sh.2 "particles" get(fx "particles") "vfx" get(fx "vfx")) ed-input-host-opts(s))
+    else: merge(hash-map("animations" sh.1 "tilesets" sh.2 "particles" get(fx "particles") "vfx" get(fx "vfx")) ed-input-host-opts(s))
 
 # ---- the panel's place: a strip across the bottom of the view
 

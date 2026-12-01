@@ -36,14 +36,22 @@ ED-FX-ASK =: 0.25
 # burst) previews as a burst of this many.
 ED-FX-BURST =: 12
 
+# The files as on disk.
 defn ed-fx-files(s): get(s "fx-files") || {}
 
 # Files that could not be read (bad YAML): {dir {name why}}. They are
 # listed, with why as their problem, and play nothing.
 defn ed-fx-bad(s): get(s "fx-bad") || {}
 
+# The files as edited here (53-assets-fxb.ys): each draft in place of its
+# file, and drafts not saved yet too.
+defn ed-fx-shown(s):
+  f =: ed-fx-files(s)
+  d =: get(s "fx-drafts") || {}
+  =>: hash-map("particles" merge(get(f "particles" {}) get(d "particles" {})) "vfx" merge(get(f "vfx" {}) get(d "vfx" {})))
+
 defn ed-fx-names(s dir):
-  vec: sort(distinct(concat(keys(get(ed-fx-files(s) dir {})) keys(get(ed-fx-bad(s) dir {})))))
+  vec: sort(distinct(concat(keys(get(ed-fx-shown(s) dir {})) keys(get(ed-fx-bad(s) dir {})))))
 
 # Every file the tab lists, systems first: ids "particles/<n>", "vfx/<n>".
 defn ed-fx-ids(s):
@@ -56,7 +64,7 @@ defn ed-fx-split(id):
 
 defn ed-fx-data(s id):
   dn =: ed-fx-split(id)
-  =>: get-in(ed-fx-files(s) [dn.0 dn.1])
+  =>: get-in(ed-fx-shown(s) [dn.0 dn.1])
 
 # ---- files: particles/ and vfx/
 
@@ -99,7 +107,7 @@ defn ed-fx-read-one(s a):
 
 # The store the previews play from, made again when a file changes.
 defn ed-fx-restore(s):
-  f =: ed-fx-files(s)
+  f =: ed-fx-shown(s)
   base =: hash-map("files" get(f "vfx" {}) "particles" get(f "particles" {}) "animations" ed-fc-clips(s) "n" 0 "playing" [])
   =>: assoc(s "fx-store" vfx-impl-recheck(base))
 
@@ -153,8 +161,8 @@ defn ed-fx-length(s id):
 defn ed-fx-problems(s id):
   dn =: ed-fx-split(id)
   data =: ed-fx-data(s id)
-  f =: ed-fx-files(s)
-  bad =: get-in(ed-fx-bad(s) [dn.0 dn.1])
+  f =: ed-fx-shown(s)
+  bad =: when(nil?(get-in(s ["fx-drafts" dn.0 dn.1])) get-in(ed-fx-bad(s) [dn.0 dn.1]))
   msgs =:
     cond:
       bad: vector(str("can't read it" ":" " " bad))
@@ -236,7 +244,7 @@ defn ed-fx-gizmos(sys cx cy z):
 # the cue's at.
 defn ed-fx-id-gizmos(s id cx cy z):
   dn =: ed-fx-split(id)
-  f =: ed-fx-files(s)
+  f =: ed-fx-shown(s)
   if (dn.0 == "particles"):
     then: ed-fx-gizmos(ed-fx-data(s id) cx cy z)
     else:
@@ -260,14 +268,20 @@ defn ed-fx-panel(ui s st r):
     cond:
       not(contains?(s "fx-files")): ed-assets-dim(ui "Reading particles/ and vfx/ ..." r.0 (r.1 + 6))
       empty?(ids): ed-assets-dim(ui "No particle systems or effects yet:\nparticles/<name>.yaml, vfx/<name>.yaml." r.0 (r.1 + 6))
-      else: ui-thumbs(ui "as-fx" grid mapv(partial(ed-fx-item s st) ids) if(id vector(id) []) {"cell" ED-ASSET-CELL})
-  b =: vector(r.0 (r.1 + 158) r.2 (r.3 - 158))
+      else: ui-thumbs(ui "as-fx" grid mapv(partial(ed-fx-item s st) ids) if(id vector(id) []) {"cell" ED-ASSET-CELL "drag" true})
+  y =: r.1 + 156
+  system =: id && (first(ed-fx-split(id)) == "particles") && ed-fx-data(s id)
+  blocks =: system && (get(st "fx-mode") == "blocks")
+  ui =: if(system ui-tabs(ui "fx-mode" vector(r.0 y 160 28) ["Preview" "Blocks"] if(blocks 1 0) {"pad" 8}) ui)
+  ui =: ui-dropdown(ui "fx-new" vector(((r.0 + r.2) - 120) y 120 28) vec(cons("New ..." ed-fxb-preset-names())) 0)
+  b =: vector(r.0 (y + 34) r.2 (r.3 - 190))
   cond:
+    blocks: ed-fxb-panel(ui s st id b)
     (id && ed-fx-data(s id)): ed-fx-preview(ui s st id b)
     (id && contains?(set(ids) id)):
       ui =: ui-label(ui str(id ".yaml") r.0 (b.1 + 2) {"color" "text"})
       ed-fx-problem-label: ui s id b.2 r.0 (b.1 + 26)
-    else: ed-assets-dim(ui "Click a system or an effect to preview it." r.0 (b.1 + 4))
+    else: ed-assets-dim(ui "Click a system or an effect to preview it;\ndrag one into the view to add it." r.0 (b.1 + 4))
 
 # What is wrong with id, in red under the preview (nothing when it is fine).
 defn ed-fx-problem-label(ui s id w x y):
@@ -333,7 +347,8 @@ defn ed-fx-edits(s ui in):
   st =: ed-tool-state(s)
   dt =: min(0.1 get(in "dt" 0))
   st =: assoc(st "fx-clock" mod((get(st "fx-clock" 0) + dt) 600))
-  st =: if(ui-changed?(ui "as-fx") merge(st {"fx" first(ui-value(ui "as-fx" [])) "fx-t" 0 "fx-stats" nil "fx-ask" ED-FX-ASK}) st)
+  st =: if(ui-changed?(ui "as-fx") merge(st {"fx" first(ui-value(ui "as-fx" [])) "fx-t" 0 "fx-stats" nil "fx-ask" ED-FX-ASK "fxb-text" {}}) st)
+  st =: if(ui-changed?(ui "fx-mode") assoc(st "fx-mode" if((ui-value(ui "fx-mode" 0) == 1) "blocks" "preview")) st)
   id =: get(st "fx")
   len =: if(id ed-fx-length(s id) 1)
   playing =: get(st "fx-playing" true)
@@ -350,7 +365,10 @@ defn ed-fx-edits(s ui in):
   ask =: (id && ed-fx-data(s id)) && (get(st "fx-ask" 0) >= ED-FX-ASK)
   st =: if(ask assoc(st "fx-ask" 0) assoc(st "fx-ask" (get(st "fx-ask" 0) + dt)))
   s =: ed-tool-set(s st)
-  =>: vector(s if(ask ed-fx-asks(s id get(st "fx-t" 0) len) []))
+  new =: ui-value(ui "fx-new" 0)
+  s =: if((ui-changed?(ui "fx-new") && pos?(new)) ed-fx-new(s nth(ed-fxb-preset-names() (new - 1))) s)
+  b =: if((id && (get(ed-tool-state(s) "fx-mode") == "blocks") && (first(ed-fx-split(id)) == "particles") && ed-fx-data(s id)) ed-fxb-edits(s ui id) vector(s []))
+  =>: vector(b.0 vec(concat(if(ask ed-fx-asks(s id get(st "fx-t" 0) len) []) b.1 ed-fx-fire(b.0 in))))
 
 # The one after x in xs (round to the first).
 defn ed-fx-next(xs x):
@@ -392,7 +410,7 @@ defn ed-fx-on-counts(s in):
 # Everything the engine answered for the tab. Returns [s fx].
 defn ed-fx-answers(s in):
   l =: ed-fx-on-list(s in)
-  =>: vector(ed-fx-on-counts(ed-fx-on-read(l.0 in) in) l.1)
+  =>: vector(ed-fx-on-save(ed-fx-on-counts(ed-fx-on-read(l.0 in) in) in) l.1)
 
 # Is the tab showing (the thumbnails and the preview play, so the editor
 # ticks)?

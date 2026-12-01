@@ -419,6 +419,7 @@ defn ed-unsaved(s):
       if((s.hist && undo-dirty?(s.hist)) vector(ed-scene-path(s s.scene)) [])
       map(ed-tl-path ed-tl-dirty-names(s))
       map(ed-tl-path ed-fc-dirty-names(s))
+      map(ed-fx-path ed-fx-dirty-ids(s))
       map(ed-ts-path ed-ts-dirty-names(s))
       if(ed-code-dirty?(code) vector(get(code "file")) [])
       if(ed-input-dirty?(s) vector(ED-INPUT-PATH) [])
