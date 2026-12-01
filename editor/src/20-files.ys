@@ -109,7 +109,7 @@ defn ed-sync(s before):
   sh =: ed-shown(s)
   cond:
     (nil?(sh.0) || (sh == before)): vector()
-    (s.mode == "play"): vector(host-scene-edit(GAME {"scenes" hash-map(s.scene sh.0) "prefabs" {} "animations" sh.1 "tilesets" sh.2}))
+    (s.mode == "play"): vector(host-scene-edit(GAME {"scenes" hash-map(s.scene sh.0) "prefabs" {} "animations" sh.1 "tilesets" sh.2 "particles" get(nth(sh 3) "particles") "vfx" get(nth(sh 3) "vfx")}))
     else: vector(host-restart(GAME ed-host-opts(s)) host-step(GAME))
 
 defn ed-play(s):

@@ -219,7 +219,29 @@ still selects and moves things):
   pass (for an effect, the most seen while it showed) and what working them
   out costs a frame (desktop only), then what is wrong with the file, in
   red. The preview draws the game's own systems, so a file saved elsewhere
-  shows at once.
+  shows at once. Drag a thumbnail into the view to add an entity that plays
+  it (`look: {vfx: name}`, or `{particles: name}` for a system). While the
+  game plays, ctrl+click in the view plays the picked effect there, so its
+  shake, flash, hitstop and sound are judged in the game (a scene game's
+  `scene-edited` plays it; see [scene](prelude/scene.md)).
+- **Blocks** (beside Preview, for a particle system) shows its stages
+  (`spawn`, `init`, `update`, `output`, `events`) as cards, one a block:
+  the box turns a block off (`off: true`), **^** and **v** move it, **-**
+  folds it and **x** deletes it; **+ block** under a stage adds one of the
+  blocks that stage has. A card's fields follow its values: a number or a
+  `[lo hi]` range is two number fields (drag them, or type), **=** locks
+  them into one number or unlocks a number into a range; an `[x y]` pair
+  is two number fields; a colour is a swatch with a picker; `blend`,
+  `kind`, `facing` and `ease` are dropdowns; stops over life are a text
+  field (`1, 0.2`, or keys as `0:1, 1:0 in-quad`, enter keeps them) with an
+  ease and a picture of them; anything else (a `$param`, an image) is text.
+  A sprite card takes an image or a region dropped from Files, or a frame
+  clip from Clips. Each change reaches the game in the view and the preview
+  at once; **Save** writes `particles/<name>.yaml` in the stage form (a
+  flat-shorthand file is shown and saved as stages; comments are not kept),
+  **Revert** goes back to the file. **New ...** makes a system from a
+  preset (burst, fountain, fire, smoke, sparks, magic trail, hit), unsaved,
+  and opens its blocks. Effect files (`vfx/`) are edited on the Timeline.
 
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
