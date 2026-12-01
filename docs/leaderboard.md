@@ -103,7 +103,7 @@ max = 100000
 | `keep` | `"all"` | `"all"`: every score; `"best"`: only each player's best |
 | `name_max` | 16 | the longest name, in characters |
 | `rows` | 10000 | the most scores kept; past it, the worst go |
-| `per_minute` | 10 | scores one address may send to the board in a minute |
+| `per_minute` | 10 | scores one address may send to the board in a minute (0 closes the board to new scores) |
 
 A player is their name, or their account with login tokens (below). Names lose
 control characters and the invisible ones that let one name pose as another.

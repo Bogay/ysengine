@@ -16,73 +16,87 @@ import {
 
 export default {
   async fetch(request, env) {
-    const cors = {
-      'Access-Control-Allow-Origin': env.ALLOW_ORIGIN || '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'content-type, authorization',
-      'Access-Control-Max-Age': '86400',
-      Vary: 'Origin',
-    };
-    const reply = (status, data, more = {}) => new Response(JSON.stringify(data), {
-      status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...more },
-    });
-    const refuse = (r) => reply(r.status, { error: r.error }, r.headers);
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-
-    const url = new URL(request.url);
-    if (url.pathname === '/') {
-      return new Response('GAY Engine leaderboard: GET /boards/<board>, POST /boards/<board>/scores\n', { headers: cors });
+    try {
+      return await handle(request, env);
+    } catch (e) {
+      // Anything unexpected still answers JSON with CORS, so a page can read it.
+      console.error(e);
+      return new Response(JSON.stringify({ error: 'the board failed (see the Worker log)' }), {
+        status: 500, headers: { ...corsHeaders(env), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
     }
-    const m = /^\/boards\/([^/]+)(\/scores)?\/?$/.exec(url.pathname);
-    if (!m || !BOARD_NAME.test(m[1])) return reply(404, { error: 'no such path' });
-    const board = m[1];
-    const conf = boardConfig(env.BOARDS, board);
-    if (!conf.ok) {
-      if (conf.status === 500) console.error(conf.error);
-      return refuse(conf);
-    }
-    const config = conf.config;
-    const stub = env.BOARD.get(env.BOARD.idFromName(board));
-
-    if (!m[2]) {
-      if (request.method !== 'GET' && request.method !== 'HEAD') return reply(405, { error: 'GET the board' }, { Allow: 'GET, OPTIONS' });
-      const limit = parseLimit(url.searchParams.get('limit'));
-      if (limit == null) return reply(400, { error: 'limit is 1 to 100' });
-      return reply(200, await stub.top(limit, config.order));
-    }
-    if (request.method !== 'POST') return reply(405, { error: 'POST a score' }, { Allow: 'POST, OPTIONS' });
-
-    // Who may send scores: anyone, holders of the shared key, or players
-    // with a login token signed by a key in JWT_KEY.
-    let account = null;
-    const sent = bearer(request.headers.get('Authorization'));
-    if (env.JWT_KEY) {
-      let keys;
-      try {
-        keys = await parseKeys(env.JWT_KEY);
-      } catch (e) {
-        // A key that doesn't parse refuses everyone rather than letting everyone in.
-        console.error(`JWT_KEY: ${e.message}`);
-        return reply(500, { error: 'the board cannot check login tokens (see the Worker log)' });
-      }
-      if (!sent) return reply(401, { error: 'send a login token: Authorization: Bearer <token>' });
-      const v = await verifyToken(sent, keys, Date.now() / 1000, { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
-      if (!v.ok) return refuse(v);
-      account = v.account;
-    } else if (env.SCORE_KEY) {
-      if (!sent || !sameText(sent, env.SCORE_KEY)) return reply(401, { error: 'wrong or missing key: Authorization: Bearer <key>' });
-    }
-
-    const body = await readJson(request);
-    if (!body.ok) return refuse(body);
-    const entry = checkEntry(body.value, config, account);
-    if (!entry.ok) return refuse(entry);
-    const ip = request.headers.get('CF-Connecting-IP') || 'local';
-    const r = await stub.add(entry.entry, config, ip);
-    if (!r.ok) return reply(429, { error: 'too many scores; try again in a minute' }, { 'Retry-After': String(r.retry) });
-    return reply(201, { rank: r.rank, of: r.of, kept: r.kept });
   },
 };
+
+const corsHeaders = (env) => ({
+  'Access-Control-Allow-Origin': env.ALLOW_ORIGIN || '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'content-type, authorization',
+  'Access-Control-Max-Age': '86400',
+  Vary: 'Origin',
+});
+
+async function handle(request, env) {
+  const cors = corsHeaders(env);
+  const reply = (status, data, more = {}) => new Response(JSON.stringify(data), {
+    status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...more },
+  });
+  const refuse = (r) => reply(r.status, { error: r.error }, r.headers);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+  const url = new URL(request.url);
+  if (url.pathname === '/') {
+    return new Response('GAY Engine leaderboard: GET /boards/<board>, POST /boards/<board>/scores\n', { headers: cors });
+  }
+  const m = /^\/boards\/([^/]+)(\/scores)?\/?$/.exec(url.pathname);
+  if (!m || !BOARD_NAME.test(m[1])) return reply(404, { error: 'no such path' });
+  const board = m[1];
+  const conf = boardConfig(env.BOARDS, board);
+  if (!conf.ok) {
+    if (conf.status === 500) console.error(conf.error);
+    return refuse(conf);
+  }
+  const config = conf.config;
+  const stub = env.BOARD.get(env.BOARD.idFromName(board));
+
+  if (!m[2]) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return reply(405, { error: 'GET the board' }, { Allow: 'GET, OPTIONS' });
+    const limit = parseLimit(url.searchParams.get('limit'));
+    if (limit == null) return reply(400, { error: 'limit is 1 to 100' });
+    return reply(200, await stub.top(limit, config.order));
+  }
+  if (request.method !== 'POST') return reply(405, { error: 'POST a score' }, { Allow: 'POST, OPTIONS' });
+
+  // Who may send scores: anyone, holders of the shared key, or players
+  // with a login token signed by a key in JWT_KEY.
+  let account = null;
+  const sent = bearer(request.headers.get('Authorization'));
+  if (env.JWT_KEY) {
+    let keys;
+    try {
+      keys = await parseKeys(env.JWT_KEY);
+    } catch (e) {
+      // A key that doesn't parse refuses everyone rather than letting everyone in.
+      console.error(`JWT_KEY: ${e.message}`);
+      return reply(500, { error: 'the board cannot check login tokens (see the Worker log)' });
+    }
+    if (!sent) return reply(401, { error: 'send a login token: Authorization: Bearer <token>' });
+    const v = await verifyToken(sent, keys, Date.now() / 1000, { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
+    if (!v.ok) return refuse(v);
+    account = v.account;
+  } else if (env.SCORE_KEY) {
+    if (!sent || !sameText(sent, env.SCORE_KEY)) return reply(401, { error: 'wrong or missing key: Authorization: Bearer <key>' });
+  }
+
+  const body = await readJson(request);
+  if (!body.ok) return refuse(body);
+  const entry = checkEntry(body.value, config, account);
+  if (!entry.ok) return refuse(entry);
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  const r = await stub.add(entry.entry, config, ip);
+  if (!r.ok) return reply(429, { error: 'too many scores; try again in a minute' }, { 'Retry-After': String(r.retry) });
+  return reply(201, { rank: r.rank, of: r.of, kept: r.kept });
+}
 
 /** The request body as JSON, refusing one over MAX_BODY bytes. */
 async function readJson(request) {

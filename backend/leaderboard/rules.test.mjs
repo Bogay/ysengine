@@ -119,4 +119,8 @@ test('login tokens', async () => {
   const none = `${b64(JSON.stringify({ alg: 'none' }))}.${b64(JSON.stringify(good))}.`;
   assert.match(await why(none), /not signed/);
   assert.match(await why(hs(good, edPublic.slice(8))), /not signed/);
+  // An EdDSA token with a signature of the wrong length is refused, not a crash.
+  const [h, c] = eddsa(good).split('.');
+  assert.match(await why(`${h}.${c}.AAAA`), /not signed/);
+  assert.match(await why(`${h}.${c}.`), /not signed/);
 });

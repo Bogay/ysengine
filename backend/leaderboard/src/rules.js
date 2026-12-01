@@ -64,7 +64,7 @@ export function parseLimit(text) {
 
 // Characters a name can't have: control characters, and the invisible and
 // text-direction ones that let one name pose as another (as src/auth.rs).
-const HIDDEN = /[\p{Cc}​-‏‪-‮⁠-⁩﻿]/gu;
+const HIDDEN = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
 
 /** A name as everyone sees it: hidden characters gone, trimmed. */
 export function cleanName(name, max) {
@@ -177,7 +177,9 @@ export async function verifyToken(token, keys, now, { issuer, audience } = {}) {
   let trusted = false;
   for (const k of keys) {
     if (header?.alg !== k.alg) continue;
-    if (await crypto.subtle.verify(k.algorithm, k.key, sig, signed)) { trusted = true; break; }
+    // A signature of the wrong length throws (Ed25519) rather than failing.
+    const ok = await crypto.subtle.verify(k.algorithm, k.key, sig, signed).catch(() => false);
+    if (ok) { trusted = true; break; }
   }
   if (!trusted) return bad(`not signed by a key this board trusts (${header?.alg})`);
   if (claims == null || typeof claims !== 'object' || Array.isArray(claims)) return bad('not a JWT');
