@@ -57,17 +57,18 @@ defn boom(s system x y n):
   b =: hash-map("system" system "x" x "y" y "at" s.clock "seed" s.next-seed "n" n)
   assoc: s "booms" conj(s.booms b) "next-seed" (s.next-seed + 1)
 
-# A firework every 1.5 seconds, somewhere random in the sky.
+# A firework every 1.5 seconds: a shell launched from somewhere along the
+# ground, which bursts where it dies (particles/shell.yaml's on-death).
 defn firework(s in):
   if (mod(in.tick 90) == 45):
     then:
       x s =: roll-range(s 60 (W - 60))
-      y s =: roll-range(s 40 140)
-      =>: boom(s "firework" x y 0)
+      =>: boom(s "shell" x 290 0)
     else: s
 
-# Bursts older than their longest life (1.2 s) have no particles left.
-defn alive?(s b): (s.clock - b.at) < 1.5
+# Bursts older than their longest life have no particles left (a shell:
+# 1.1 s climbing, then 1.2 s of sparks).
+defn alive?(s b): (s.clock - b.at) < 2.5
 
 defn update(s in):
   m =: in.mouse

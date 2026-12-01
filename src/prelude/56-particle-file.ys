@@ -6,8 +6,8 @@
 #                                            rotation, spin, set
 #   update  per particle, as a function of age   gravity, force, drag, orbit, noise,
 #           <attr>-over-life, <attr>-over, rate-of, kill
-#   output  how they are drawn               shape, sprite, line
-#   events  when a particle dies             (none built yet)
+#   output  how they are drawn               shape, sprite, line, trail
+#   events  when a particle dies             on-death (plays a system there)
 # plus capacity, space, params (defaults a play can override; live ones may
 # change while it plays) and attrs (custom per-particle numbers, [x y]
 # pairs or colours). The flat settings particle-emitter takes are shorthand
@@ -27,7 +27,8 @@ particle-blocks =::
   spawn: [rate, burst, for]
   init: [position, velocity, life, size, color, rotation, spin, set]
   update: [gravity, force, drag, orbit, noise, rate-of, kill]
-  output: [shape, sprite, line]
+  output: [shape, sprite, line, trail]
+  events: [on-death]
 
 # Blocks that are planned but not built: [stage why].
 particle-impl-later =::
@@ -35,7 +36,6 @@ particle-impl-later =::
   collide: [update, 'needs the stepped path, which is not built yet']
   attract: [update, 'needs the stepped path, which is not built yet']
   speed-limit: [update, 'needs the stepped path, which is not built yet']
-  trail: [output, 'is not built yet']
 
 # Attributes every particle has. A file's own attrs can't take these names.
 particle-impl-builtin =:: [pos, vel, age, life, size, color, rot, spin, seed, alpha, speed]
@@ -98,8 +98,9 @@ defn particle-check(sys):
   particle-check-with: sys {}
 
 # particle-check, also checking names against known: {"animations" clips
-# (env.animations), "images" [names in assets/], "live" [more live params,
-# such as an effect's]}. A key left out skips that check.
+# (env.animations), "images" [names in assets/], "particles" systems
+# (env.particles, for on-death), "live" [more live params, such as an
+# effect's]}. A key left out skips that check.
 defn particle-check-with(sys known):
   cond:
     not(map?(sys)): vector("a particle system should be a map of stages (spawn, init, update, output) or of particle-emitter settings")
@@ -120,7 +121,7 @@ defn particle-check-with(sys known):
 defn particle-registry(particles animations):
   anims =: if(map?(animations) animations {})
   into {}:
-    map: \(vector(first(_) particle-impl-registry-entry(second(_) anims))) particles
+    map: \(vector(first(_) particle-impl-registry-entry(second(_) anims particles))) particles
 
 # What check messages start with when they are warnings, not errors.
 check-warning-mark =: "warning: "
@@ -327,8 +328,8 @@ defn particle-impl-check-staged(sys known):
       when (contains?(sys "space") && not(particle-impl-in?(space ["world" "local"]))):
         =>: str("space should be world or local, got " pr-str(space))
   unknown =: particle-impl-check-top-keys(sys)
-  stages =: mapcat(partial(particle-impl-check-stage ctx) ["spawn" "init" "update" "output"])
-  rest =: concat(particle-impl-check-params(get(sys "params")) particle-impl-check-attrs(attrs-raw) stages particle-impl-check-events(get(sys "events")) particle-impl-check-whole(ctx))
+  stages =: mapcat(partial(particle-impl-check-stage ctx) ["spawn" "init" "update" "output" "events"])
+  rest =: concat(particle-impl-check-params(get(sys "params")) particle-impl-check-attrs(attrs-raw) stages particle-impl-check-whole(ctx))
   vec: remove(nil? concat(top unknown rest))
 
 defn particle-impl-check-top-keys(sys):
@@ -365,13 +366,6 @@ defn particle-impl-check-attr(kv):
     nil?(particle-impl-attr-kind(v)): str("attr " pr-str(k) " should start as a number, an [x y] pair or a colour, got " pr-str(v))
     else: nil
 
-defn particle-impl-check-events(evs):
-  cond:
-    nil?(evs): vector()
-    not(sequential?(evs)): vector("events should be a list")
-    seq(evs): vector("events (sub-emitters on death) are not built yet")
-    else: vector()
-
 defn particle-impl-on-blocks(sys stage):
   filter: \(not(get(_ "off") == true)) filter(map? particle-impl-list(get(sys stage)))
 
@@ -385,7 +379,8 @@ defn particle-impl-check-whole(ctx):
   upd =: particle-impl-on-blocks(sys "update")
   rated =: set(mapcat(\(keys(get(_ "rate-of"))) filter(\(map?(get(_ "rate-of"))) upd)))
   killed =: filter(\(contains?(get(ctx "attrs") _)) mapcat(\(keys(get(_ "kill"))) filter(\(map?(get(_ "kill"))) upd)))
-  empty-out =: if(empty?(outs) vector("output has nothing to draw; add a shape, sprite or line block") [])
+  quiet =: empty?(outs) && empty?(particle-impl-on-blocks(sys "events"))
+  empty-out =: if(quiet vector("output has nothing to draw; add a shape, sprite, line or trail block") [])
   concat: empty-out map(particle-impl-kill-msg remove(rated killed))
 
 defn particle-impl-check-stage(ctx stage):
@@ -431,7 +426,7 @@ defn particle-impl-over-name(name):
 
 # The stage a block name belongs to, or nil when it is no block.
 defn particle-impl-home(name):
-  built =: first(filter(\(particle-impl-in?(name get(particle-blocks _))) ["spawn" "init" "update" "output"]))
+  built =: first(filter(\(particle-impl-in?(name get(particle-blocks _))) ["spawn" "init" "update" "output" "events"]))
   cond:
     built: built
     contains?(particle-impl-later name): first(get(particle-impl-later name))
@@ -456,6 +451,7 @@ defn particle-impl-check-built(ctx stage name arg):
     (stage == "spawn"): particle-impl-check-spawn(name arg)
     (stage == "init"): particle-impl-check-init(ctx name arg)
     (stage == "update"): particle-impl-check-update(ctx name arg)
+    (stage == "events"): particle-impl-check-on-death(ctx arg)
     else: particle-impl-check-output(ctx name arg)
 
 # ---- spawn
@@ -642,6 +638,7 @@ defn particle-impl-check-output(ctx name arg):
   cond:
     (name == "shape"): particle-impl-check-shape(ctx arg)
     (name == "sprite"): particle-impl-check-sprite(ctx arg)
+    (name == "trail"): particle-impl-check-trail(ctx arg)
     else: particle-impl-check-line(ctx arg)
 
 defn particle-impl-check-shape(ctx arg):
@@ -675,6 +672,41 @@ defn particle-impl-check-line(ctx arg):
       when (m && contains?(m "width")): particle-impl-check-out-num(ctx "width" get(m "width"))
       when (m && contains?(m "stretch")): particle-impl-bad-num("stretch" get(m "stretch") particle-impl-nonneg? "0 or more (seconds of travel)")
   vec: concat(extra more particle-impl-check-out-common(ctx m))
+
+defn particle-impl-check-trail(ctx arg):
+  m =: if(map?(arg) arg nil)
+  pts =: get(m "points")
+  extra =: if(m particle-impl-check-extra(m concat(["length" "points" "width" "taper" "fade"] particle-impl-out-common)) [])
+  more =:
+    vector:
+      when-not (nil?(arg) || m): "trail should be a map with length, points, width, taper and fade"
+      when (m && contains?(m "length")): particle-impl-bad-num("length" get(m "length") particle-impl-pos? "above 0 (seconds)")
+      when (m && contains?(m "points") && not(integer?(pts) && (pts >= 2) && (pts <= 64))): "points should be a whole number from 2 to 64"
+      when (m && contains?(m "width")): particle-impl-check-out-num(ctx "width" get(m "width"))
+      when (m && contains?(m "taper")): particle-impl-bad-num("taper" get(m "taper") particle-impl-nonneg? "0 or more (the tail's share of the width)")
+      when (m && contains?(m "fade") && not(boolean?(get(m "fade")))): "fade should be true or false"
+  vec: concat(extra more particle-impl-check-out-common(ctx m))
+
+# ---- events
+
+# on-death: {particles: spark, burst: n | [lo hi], rate: r, for: secs, with: {...}}
+defn particle-impl-check-on-death(ctx arg):
+  m =: if(map?(arg) arg {})
+  name =: get(m "particles")
+  known =: get(get(ctx "known") "particles")
+  sub =: when((map?(known) && string?(name)) get(known name))
+  extra =: particle-impl-check-extra(m ["particles" "burst" "rate" "for" "with"])
+  more =:
+    vector:
+      when-not map?(arg): "on-death should be a map with particles (the system it plays)"
+      when-not string?(name): "needs particles, the name of a system in particles/"
+      when (string?(name) && map?(known) && not(contains?(known name))): str("particles " pr-str(name) " is not in particles/")
+      when (map?(sub) && seq(particle-impl-on-blocks(particle-stages(sub) "events"))): particle-impl-warn(str("particles " pr-str(name) " has on-death events of its own; they don't play"))
+      when contains?(m "burst"): particle-impl-bad-value("burst" get(m "burst") particle-impl-nonneg? "0 or more")
+      when contains?(m "rate"): particle-impl-bad-num("rate" get(m "rate") particle-impl-nonneg? "0 or more (particles a second)")
+      when contains?(m "for"): particle-impl-bad-num("for" get(m "for") particle-impl-nonneg? "0 or more (seconds its rate runs)")
+      when (contains?(m "with") && not(map?(get(m "with")))): "with should be a map of the system's params"
+  vec: concat(extra more)
 
 defn particle-impl-check-anim(ctx clip-name):
   anims =: get(get(ctx "known") "animations")
@@ -713,8 +745,8 @@ defn particle-impl-check-out-num(ctx what v):
 
 # ---- the registry
 
-defn particle-impl-registry-entry(sys anims):
-  msgs =: particle-check-with(sys hash-map("animations" anims))
+defn particle-impl-registry-entry(sys anims particles):
+  msgs =: particle-check-with(sys hash-map("animations" anims "particles" particles))
   bad =: check-errors(msgs)
   warns =: check-warnings(msgs)
   if seq(bad):

@@ -396,7 +396,26 @@ defn vfx-impl-particle-span(v inst i cue until):
   bursts =: map(partial(vfx-impl-burst-last ps) vfx-impl-blocks(st "spawn" "burst"))
   bursts =: if(until map(\(min(_ until)) bursts) bursts)
   when-not (streams && nil?(stream-end)):
-    =>: apply(max 0 concat(bursts if(streams vector(stream-end) []))) + life
+    =>: (apply(max 0 concat(bursts if(streams vector(stream-end) []))) + life) + vfx-impl-death-span(v ps st)
+
+# Seconds an on-death event's system lasts after a particle dies: what it
+# spawns until the event's for (0: only what goes off at once), plus its
+# longest life. The longest of the system's on-death events, 0 without.
+defn vfx-impl-death-span(v ps st):
+  spans =:
+    for [e vfx-impl-blocks(st "events" "on-death") :when map?(e)]:
+      sub =: get(get(v "particles") get(e "particles"))
+      sst =: particle-stages(if(map?(sub) sub {}))
+      sps =: merge(into({} map(\(vector(first(_) get(second(_) "value"))) particle-params(sub))) into({} map(\(vector(first(_) vfx-impl-deref(ps second(_)))) get(e "with" {}))))
+      lives =: map(partial(vfx-impl-hi sps) vfx-impl-blocks(sst "init" "life"))
+      life =: if(seq(lives) apply(max lives) 1)
+      until =: vfx-impl-hi(ps get(e "for" 0))
+      fors =: map(partial(vfx-impl-hi sps) vfx-impl-blocks(sst "spawn" "for"))
+      streams =: some(\(_ > 0) concat(map(partial(vfx-impl-hi sps) vfx-impl-blocks(sst "spawn" "rate")) vector(vfx-impl-hi(ps get(e "rate" 0)))))
+      stream-end =: if(seq(fors) min(apply(min fors) until) until)
+      bursts =: map(\(min(vfx-impl-burst-last(sps _) until)) vfx-impl-blocks(sst "spawn" "burst"))
+      =>: apply(max 0 concat(bursts if(streams vector(stream-end) []))) + life
+  =>: apply(max 0 spans)
 
 defn vfx-impl-burst-last(ps b):
   if map?(b):

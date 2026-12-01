@@ -45,6 +45,9 @@ pub struct Program {
 /// The runs of particles a GPU draw of `inst` covers, or why it has to be
 /// drawn on the CPU.
 pub fn plan(sys: &Sys, inst: &Instance) -> Result<Vec<Run>, String> {
+    if sys.has_trail() || !sys.events.is_empty() {
+        return Err("trail outputs and on-death events are drawn on the CPU".into());
+    }
     let rs = runs(sys, inst);
     let total: u64 = rs.iter().map(|r| r.count).sum();
     if let Some(cap) = sys.capacity
@@ -376,6 +379,8 @@ pub fn program(sys: &Sys, runs: &[Run], inst: &Instance, quality: f64, xf: [f32;
         Look::Rect => (1, false, 0.0, None, None),
         Look::Sprite { facing, clip, .. } => (2, *facing, 0.0, None, clip.as_ref().filter(|c| !c.frames.is_empty())),
         Look::Line { width, stretch } => (3, false, *stretch, width.as_ref(), None),
+        // `plan` sends trails to the CPU.
+        Look::Trail { .. } => (1, false, 0.0, None, None),
     };
     w.set(out, look);
     w.set(out + 1, facing as u32);

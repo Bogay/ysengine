@@ -1,0 +1,19 @@
+# A firework shell: it climbs from the ground with a trail behind it and,
+# when it dies at the top, bursts into a firework (an on-death event plays
+# particles/firework.yaml where it died). main.ys plays one with a
+# {particles: shell, t, seed, x, y} command per launch.
+format: 1
+spawn:
+- burst: 1
+init:
+- velocity: {angle: -1.5708, spread: 0.35, speed: [190, 230]}
+- life: [0.9, 1.1]
+- size: 3
+- color: '#fff3b0'
+update:
+- gravity: [0, 120]
+output:
+- trail: {length: 0.25, points: 10, width: 3, blend: add}
+- shape: {kind: circle, blend: add}
+events:
+- on-death: {particles: firework}
