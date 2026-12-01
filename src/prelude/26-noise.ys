@@ -1,0 +1,116 @@
+# ---- noise: smooth random values for terrain, clouds, wind and wobble ----
+# Gradient (Perlin-style) noise: the same seed and point always give the
+# same value, nearby points give nearby values, and it looks random at a
+# distance. Values are in -1..1. Integer hashing and plain arithmetic, so
+# every machine gives the same bits (docs/prelude/noise.md):
+#   h =: noise2(7 (x * 0.05) (y * 0.05))                hills
+#   h =: noise-fbm(7 [(x * 0.02) (y * 0.02)] 5)          more detail
+#   g =: noise-grid(7 64 48 0.08 4)                      a grid for a map
+#   wobble =: noise1(3 (s.t * 2))                        a shaky value over time
+# The seed is a whole number; use a constant, or the state's seed when a
+# level is made, not one that changes every tick.
+
+# A cell's hash, 0..2^31-1.
+defn noise-impl-hash(seed x y z):
+  sum =: (mod(seed 2147483648) * 1442695041) + (x * 374761393) + (y * 668265263) + (z * 1274126177)
+  h =: mod(sum 2147483648)
+  h =: mod((bit-xor(h bit-shift-right(h 13)) * 1103515245) 2147483648)
+  =>: bit-xor(h bit-shift-right(h 16))
+
+defn noise-impl-fade(t): t * t * t * ((t * ((t * 6) - 15)) + 10)
+
+defn noise-impl-lerp(a b t): a + ((b - a) * t)
+
+defn noise-impl-floor(x): long(clojure::math/floor(x))
+
+# The dot product of a corner's gradient with the offset (dx dy dz).
+defn noise-impl-grad3(h dx dy dz):
+  cond:
+    (h == 0): (dx + dy)
+    (h == 1): (dy - dx)
+    (h == 2): (dx - dy)
+    (h == 3): (0 - dx - dy)
+    (h == 4): (dx + dz)
+    (h == 5): (dz - dx)
+    (h == 6): (dx - dz)
+    (h == 7): (0 - dx - dz)
+    (h == 8): (dy + dz)
+    (h == 9): (dz - dy)
+    (h == 10): (dy - dz)
+    else: (0 - dy - dz)
+
+defn noise-impl-grad2(h dx dy):
+  cond:
+    (h == 0): (dx + dy)
+    (h == 1): (dy - dx)
+    (h == 2): (dx - dy)
+    (h == 3): (0 - dx - dy)
+    (h == 4): dx
+    (h == 5): (0 - dx)
+    (h == 6): dy
+    else: (0 - dy)
+
+defn noise-impl-clamp(v): max(-1 min(1 v))
+
+# Noise along a line: noise1(seed x).
+defn noise1(seed x): noise2(seed x 0.5)
+
+# 2D noise at (x y), -1..1. Features are about 1 unit apart, so scale the
+# point: noise2(seed (x * 0.05) (y * 0.05)) has hills about 20 pixels wide.
+defn noise2(seed x y):
+  x0 =: noise-impl-floor(x)
+  y0 =: noise-impl-floor(y)
+  fx =: x - x0
+  fy =: y - y0
+  g =: \(noise-impl-grad2(mod(noise-impl-hash(seed (x0 + _1) (y0 + _2) 0) 8) (fx - _1) (fy - _2)))
+  u =: noise-impl-fade(fx)
+  v =: noise-impl-fade(fy)
+  a =: noise-impl-lerp(g(0 0) g(1 0) u)
+  b =: noise-impl-lerp(g(0 1) g(1 1) u)
+  =>: noise-impl-clamp(noise-impl-lerp(a b v))
+
+# 3D noise at (x y z), -1..1. Use time as z to animate a 2D pattern.
+defn noise3(seed x y z):
+  x0 =: noise-impl-floor(x)
+  y0 =: noise-impl-floor(y)
+  z0 =: noise-impl-floor(z)
+  fx =: x - x0
+  fy =: y - y0
+  fz =: z - z0
+  g =: \(noise-impl-grad3(mod(noise-impl-hash(seed (x0 + _1) (y0 + _2) (z0 + _3)) 12) (fx - _1) (fy - _2) (fz - _3)))
+  u =: noise-impl-fade(fx)
+  v =: noise-impl-fade(fy)
+  w =: noise-impl-fade(fz)
+  a =: noise-impl-lerp(noise-impl-lerp(g(0 0 0) g(1 0 0) u) noise-impl-lerp(g(0 1 0) g(1 1 0) u) v)
+  b =: noise-impl-lerp(noise-impl-lerp(g(0 0 1) g(1 0 1) u) noise-impl-lerp(g(0 1 1) g(1 1 1) u) v)
+  =>: noise-impl-clamp(noise-impl-lerp(a b w))
+
+# Fractal noise: octaves layers of noise, each twice as fine and half as
+# strong (or opts "lacunarity" and "gain"), added and scaled back to -1..1.
+# p is [x], [x y] or [x y z].
+defn noise-fbm:
+  (seed p octaves): noise-fbm(seed p octaves nil)
+  (seed p octaves opts):
+    lac =: get(opts "lacunarity" 2)
+    gain =: get(opts "gain" 0.5)
+    r =:
+      reduce _ [0 0 1 1] range(max(1 octaves)):
+        fn(acc i):
+          sum norm amp freq =: acc
+          q =: mapv(\(_ * freq) p)
+          n =: noise-impl-at((seed + (i * 7919)) q)
+          vector: (sum + (amp * n)) (norm + amp) (amp * gain) (freq * lac)
+    =>: get(r 0) / get(r 1)
+
+defn noise-impl-at(seed q):
+  case count(q):
+    1: noise1(seed get(q 0))
+    2: noise2(seed get(q 0) get(q 1))
+    else: noise3(seed get(q 0) get(q 1) get(q 2))
+
+# A grid (rows of values, like the tilemap and grid modules) of cols x rows
+# fractal noise values in -1..1, cell (cx cy) sampled at (cx cy) * scale.
+#   cave =: grid-map(noise-grid(9 40 30 0.15 3) \(if((_1 > 0.1) "#" ".")))
+defn noise-grid(seed cols rows scale octaves):
+  mapv _ range(rows):
+    fn(cy): mapv(\(noise-fbm(seed vector((_ * scale) (cy * scale)) octaves)) range(cols))

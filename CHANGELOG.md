@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
