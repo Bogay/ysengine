@@ -225,6 +225,23 @@ defn tl-impl-check-track(i tr):
             str(where " (" path ") add must be true or false")
     else: vector(str(where " must be a map with path and keys"))
 
+# An event may also play an effect at its entity (scene-animate): vfx is
+# the name of a file in vfx/, or {name, at: [dx dy], params: {...}, z,
+# follow: true|false}.
 defn tl-impl-check-event(i ev):
-  when-not (tl-impl-num-t?(ev) && string?(get(ev "name"))):
-    =>: str("event " (i + 1) " must have a number t and a name")
+  where =: str("event " (i + 1))
+  fx =: when(map?(ev) get(ev "vfx"))
+  cond:
+    not(tl-impl-num-t?(ev) && string?(get(ev "name"))): str(where " must have a number t and a name")
+    (nil?(fx) || string?(fx)): nil
+    not(map?(fx) && string?(get(fx "name"))): str(where " vfx must name a file in vfx/, or be a map with name")
+    else: tl-impl-check-event-vfx(where fx)
+
+defn tl-impl-check-event-vfx(where fx):
+  at =: get(fx "at")
+  cond:
+    (contains?(fx "at") && not(sequential?(at) && (count(at) == 2) && every?(number? at))): str(where " vfx at must be [dx dy]")
+    (contains?(fx "params") && not(map?(get(fx "params")))): str(where " vfx params must be a map")
+    (contains?(fx "z") && not(number?(get(fx "z")))): str(where " vfx z must be a number")
+    (contains?(fx "follow") && not(boolean?(get(fx "follow")))): str(where " vfx follow must be true or false")
+    else: nil

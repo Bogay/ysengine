@@ -107,6 +107,66 @@ the ball and the sparks over it.
 `rot` turns the whole effect: the sparks above fly along the wall's normal.
 `vfx-stop(s id 0.3)` ends an effect gently: no new particles, the rest play out.
 
+## Effects in scenes
+
+A game with scene files can leave most of this to the scene. `games/timeline`
+does all three:
+
+```yaml
+# scenes/main.yaml: effects as looks
+- id: torch
+  parent: platform                 # a child: the flame rides with the platform
+  pos: [-30, -14]
+  look:
+  - {rect: [4, 16], color: '#6b4f3a'}
+  - {vfx: torch, at: [0, -8]}      # vfx/torch.yaml, looping
+- id: glint
+  parent: coin
+  look: {particles: glint}         # one system as a look
+
+# animations/slide.yaml: an effect from a clip event
+events:
+- {t: 1.0, name: bump, vfx: {name: dust, at: [40, 6]}}
+```
+
+```yaml
+defn init(env):
+  s =: vfx-init(hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations) env)
+  =>: engine-split(scene-spawn(s scene-file(s "main"))).0
+
+defn update(s in):
+  r =: scene-animate(juice-tick(s in.dt) in.dt)   # plays the clip events' effects
+  f =: vfx-step(r.0 in.dt)                         # steps them
+  =>: apply(fx f.0 f.2)
+
+defn view(s): juice-view(s W H scene-draw(s))       # looks and effects, in z order
+```
+
+- **Looks** (`{vfx: name}`, `{particles: name}`) loop by themselves and need
+  no code: `scene-animate` moves their clock and `scene-draw` draws them,
+  posed with the entity, a child at its world pose. Only what draws is
+  played (particles, sprites, nested effects): a looping look doesn't shake
+  the screen or play sounds every pass. Each pass has its own seed, and the
+  last pass's particles play out while the next one starts.
+- **Clip events** with `vfx:` play the effect at the entity, turned and
+  scaled with it, as `vfx-play` would; `follow: true` makes it move with the
+  entity. They are ordinary instances in `s["vfx"]`, so `vfx-step` times
+  them and returns their sounds, rumbles and events.
+- **`follow`** works from code too: `vfx-play(s "aura" 0 -8 {"follow"
+  "hero"})` plays at a point in the hero's own space and keeps it there.
+  When the entity is removed, the effect stops spawning and its particles
+  play out.
+- **Draw order.** `scene-draw` draws the instances of the `world` layer
+  among the looks, by their `z` (`vfx-play(... {"z" -1})` puts an explosion
+  behind the level's looks); call `vfx-view(s "screen")` outside the camera
+  for the `screen` layer and `post` cues.
+- **Space.** A look has no path of its own, so a `space: world` system on a
+  moving entity moves with it; for a trail, play the effect with `follow`
+  (which samples its path) or use `space: local`.
+- `vfx-init` is optional with scene files: `scene-spawn` adds the game's
+  `vfx/` and `particles/` files to `s["vfx"]` when `scene-file` was given
+  `env` (or a state that called `vfx-init`).
+
 ## What can change while it plays
 
 An effect's `spawn` and `init` values (how many particles, how fast, what
@@ -154,8 +214,6 @@ by a fraction of a pixel, the state never does.
 
 ## Not yet
 
-Effects as looks on scene entities, effects fired from timeline clip events and
-effects in the scene's draw order are next, then the editor's Effects tab
-(preview, block cards, cue strip). Particles that collide, report events to the
+The editor's Effects tab (preview, block cards, cue strip) is next. Particles that collide, report events to the
 game or are stepped frame by frame are held until a game needs them; particles
 the game logic reads stay on the [particle](prelude/particle.md) module.

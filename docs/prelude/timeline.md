@@ -52,7 +52,11 @@ events:
   replacing it. `pos` defaults to `[0 0]`, `rot` to 0 and `scale` to 1 when the
   entity doesn't set them; a number added to a list is added to each item.
   Adding needs numbers, so `add` on a colour or a string throws.
-- **`events`**: `{t, name}` plus anything else you like (`data`, ...).
+- **`events`**: `{t, name}` plus anything else you like (`data`, ...). On a
+  scene entity, `vfx: name` (or `vfx: {name, at: [dx dy], params, z, follow}`)
+  also plays that effect at the entity when `scene-animate` passes the event
+  ([scene](scene.md), "Effects from clip events"); `tl-check` checks those
+  fields.
 
 ## Functions
 

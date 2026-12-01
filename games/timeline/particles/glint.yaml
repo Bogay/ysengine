@@ -1,0 +1,15 @@
+# A few glints around the coin, as its look: they rise a little and fade.
+format: 1
+space: local
+spawn:
+- rate: 10
+init:
+- position: {circle: 14}
+- velocity: {angle: -1.5708, speed: [4, 10]}
+- life: 0.8
+- size: 3
+- color: '#fff6c8'
+update:
+- alpha-over-life: [0, 1, 0]
+output:
+- shape: {kind: circle, blend: add}

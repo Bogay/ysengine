@@ -47,6 +47,7 @@ tracks:
   keys: [{t: 0, v: '#ffd23f'}, {t: 0.6, v: '#ffffff'}, {t: 0.8, v: '#ffd23f'}]
 events:
 - {t: 0.6, name: top}
+- {t: 0.6, name: sparkle, vfx: {name: glint, at: [0, -10]}}   # plays vfx/glint.yaml there
 ```
 
 A timeline track writes one `path` of the entity: `pos`, `rot`, `scale`,
@@ -90,6 +91,9 @@ defn view(s): scene-draw(s)          # each entity posed by its clip
 
 - `scene-posed(s id)` is the entity as drawn now: use it for collisions and
   game logic. `scene-entity(s id)` keeps the authored values.
+- An event with `vfx` plays an effect at the entity (footstep dust, a
+  muzzle flash: Unreal calls these anim notifies). The game calls `vfx-step`
+  in `update` for them; see [docs/vfx.md](vfx.md#effects-in-scenes).
 - `scene-anim-play(s id name)` switches an entity to another clip (a timeline
   or a frame clip); `scene-anim-restart(s id name)` plays one again from 0.
 - Everything is arithmetic on the `dt` the game already gets, so replays,

@@ -1,14 +1,26 @@
 # Each entity's anim names the timeline clip it plays (animations/<clip>.yaml).
 # The box starts at the end of its one-shot pop, so it rests until space.
+# The torch rides on the platform (a child entity) and its look is an effect
+# (vfx/torch.yaml) that loops; the glint, a child of the coin, is a particle
+# system as a look. The slide clip's bump events play vfx/dust.yaml.
 entities:
 - id: platform
   pos: [120, 200]
   anim: {clip: slide}
   look: {rect: [80, 12], color: '#8a93b8'}
+- id: torch
+  parent: platform
+  pos: [-30, -14]
+  look:
+  - {rect: [4, 16], color: '#6b4f3a'}
+  - {vfx: torch, at: [0, -8]}
 - id: coin
   pos: [80, 110]
   anim: {clip: bob}
   look: {circle: 10, color: '#ffd23f'}
+- id: glint
+  parent: coin
+  look: {particles: glint}
 - id: sign
   pos: [240, 40]
   anim: {clip: sign}

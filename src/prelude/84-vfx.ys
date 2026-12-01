@@ -68,7 +68,10 @@ defn vfx-init(s env):
 # play), "layer" ("world", the default, "screen" or a name of the game's
 # own, see vfx-view), "z"
 # (draw order among effects), "id" (else "vfx/<n>"; playing an id that is
-# playing replaces it) and "clock" ("game" or "real"). Returns s.
+# playing replaces it), "clock" ("game" or "real") and "follow" (a scene
+# entity id: x, y is then a point in that entity's own space, and the
+# effect moves with the entity, as scene-to-world places it, until the
+# entity is gone, when it stops as vfx-stop with a fade does). Returns s.
 defn vfx-play(s name x y opts={}):
   v =: vfx-impl-of(s)
   file =: vfx-impl-file(v name)
@@ -97,6 +100,7 @@ defn vfx-step(s dt):
   v =: vfx-impl-of(s)
   turn =: boolean(get(v "turn") || (zero?(dt) && seq(get(v "playing"))))
   gdt =: juice-dt(s dt)
+  v =: assoc(v "playing" mapv(partial(vfx-impl-follow s v) get(v "playing")))
   s =: assoc(s "vfx" assoc(v "turn" turn "playing" []))
   r =: vfx-impl-step-all(vector(s [] [] []) get(v "playing") dt gdt turn 0)
   s events effects =: r
@@ -154,7 +158,7 @@ defn vfx-ids(s):
 defn vfx-view(s layer=nil):
   v =: vfx-impl-of(s)
   insts =: filter(\(nil?(layer) || (get(_ "layer") == layer)) get(v "playing"))
-  draws =: mapcat(partial(vfx-impl-inst-view v) sort-by(\(get(_ "z" 0)) insts))
+  draws =: mapcat(\(vfx-impl-inst-view(v vfx-impl-follow-now(s _))) sort-by(\(get(_ "z" 0)) insts))
   posts =: if((nil?(layer) || (layer == "screen")) vfx-impl-posts(v) [])
   vec: concat(draws posts)
 
@@ -226,7 +230,8 @@ defn vfx-impl-recheck(v):
   checked =: map(\(vector(first(_) vfx-check-with(second(_) known))) get(v "files" {}))
   bad =: keep(vfx-impl-bad-entry checked)
   warns =: into({} keep(vfx-impl-warn-entry checked))
-  assoc: v "bad" into({} bad) "warnings" warns
+  v2 =: assoc(v "bad" into({} bad) "warnings" warns)
+  assoc: v2 "spans" vfx-impl-all-spans(v2)
 
 defn vfx-impl-bad-entry(kv):
   errs =: check-errors(second(kv))
@@ -265,7 +270,12 @@ defn vfx-impl-play-params(name file ps):
 defn vfx-impl-add(s v name own file x y opts):
   n =: get(v "n") + 1
   id =: get(opts "id" str("vfx/" n))
-  inst =: vfx-impl-new(v name own file n id x y opts)
+  fid =: get(opts "follow")
+  when (some?(fid) && not(scene-entity(s fid))):
+    throw: ex-info(str("vfx " pr-str(name) " follows entity " pr-str(fid) ", which is not there") {})
+  at =: if(some?(fid) vfx-impl-follow-pos(s fid vector(x y)) vector(x y))
+  opts =: if(some?(fid) assoc(opts "follow-at" vector(x y)) opts)
+  inst =: vfx-impl-new(v name own file n id at.0 at.1 opts)
   playing =: conj(vec(remove(\(get(_ "id") == id) get(v "playing"))) inst)
   assoc: s "vfx" assoc(v "n" n "playing" playing)
 
@@ -274,6 +284,7 @@ defn vfx-impl-new(v name own file n id x y opts):
   inst =: hash-map("id" id "name" name "n" n "t" 0 "x" x "y" y "rot" get(opts "rot" 0) "scale" get(opts "scale" 1) "layer" get(opts "layer" "world") "z" get(opts "z" 0) "params" params "path" [] "new" true)
   inst =: if(own assoc(inst "def" own) inst)
   inst =: if(get(opts "parent") assoc(inst "parent" get(opts "parent")) inst)
+  inst =: if(some?(get(opts "follow")) assoc(inst "follow" get(opts "follow") "follow-at" get(opts "follow-at" [0 0])) inst)
   clock =: get(opts "clock")
   inst =: if(clock assoc(inst "clock" clock) inst)
   assoc: inst "end" vfx-impl-end(v file inst)
@@ -520,6 +531,32 @@ defn vfx-impl-cap(path):
   n =: count(path)
   if (n > vfx-impl-path-max): subvec(path (n - vfx-impl-path-max)) path
 
+# The world [x y] of point at in entity fid's own space.
+defn vfx-impl-follow-pos(s fid at):
+  p =: scene-to-world(s fid at)
+  vector: nth(p 0) nth(p 1)
+
+# Before a step: an instance that follows an entity moves with it, or
+# stops as vfx-stop with a fade does when the entity is gone.
+defn vfx-impl-follow(s v inst):
+  fid =: get(inst "follow")
+  cond:
+    nil?(fid): inst
+    scene-entity(s fid):
+      p =: vfx-impl-follow-pos(s fid get(inst "follow-at" [0 0]))
+      =>: vfx-impl-moved(inst p.0 p.1)
+    else: vfx-impl-stopped(v dissoc(inst "follow" "follow-at") 0)
+
+# An instance as drawn now: one that follows an entity is where the
+# entity is now, even if it moved after vfx-step.
+defn vfx-impl-follow-now(s inst):
+  fid =: get(inst "follow")
+  if (some?(fid) && scene-entity(s fid)):
+    then:
+      p =: vfx-impl-follow-pos(s fid get(inst "follow-at" [0 0]))
+      =>: assoc(inst "x" p.0 "y" p.1)
+    else: inst
+
 defn vfx-impl-moved(inst x y):
   path =: get(inst "path" [])
   same =: (x == get(inst "x")) && (y == get(inst "y"))
@@ -599,6 +636,9 @@ defn vfx-impl-nest(s inst i cue pos effects born):
       params =: select-keys(params keys(particle-params(file)))
       opts =: hash-map("params" params "rot" get(inst "rot") "scale" get(inst "scale") "layer" get(inst "layer") "z" get(inst "z" 0) "parent" get(inst "id"))
       opts =: if(get(inst "clock") assoc(opts "clock" get(inst "clock")) opts)
+      fat =: get(inst "follow-at")
+      cat =: get(cue "at" [0 0])
+      opts =: if(fat assoc(opts "follow" get(inst "follow") "follow-at" vector((fat.0 + cat.0) (fat.1 + cat.1))) opts)
       child =: vfx-impl-new(v name nil file n str(get(inst "id") "/" i) pos.0 pos.1 opts)
       vector: assoc(s "vfx" assoc(v "n" n)) effects conj(born child)
     else: vector(s effects born)
@@ -678,6 +718,182 @@ defn vfx-impl-posts(v):
   started =: sort-by(\(get(_ "key")) remove(nil? on))
   latest =: reduce(fn([m p] assoc(m get(get(p "cmd") "post") p)) {} started)
   =>: mapv(\(get(_ "cmd")) sort-by(\(get(_ "key")) vals(latest)))
+
+# ---- effects on scene entities (45-scene.ys draws and fires them)
+
+# True for a look that draws an effect: {vfx: name} or {particles: name}.
+defn vfx-look?(look):
+  map?(look) && (contains?(look "vfx") || contains?(look "particles"))
+
+# Draw commands for an effect look of an entity posed in the world: p has
+# "pos", "rot", "scale", "id" and the "anim" player whose "vfx-t"
+# scene-animate steps. {vfx: name} plays vfx/<name>.yaml, {particles: name}
+# a one-cue effect of that system ("burst", "rate", "for" and "blend" as a
+# particles cue takes them, "params" for the system). "at" [dx dy] places
+# it in the entity's space, "params" sets the file's params. Either loops:
+# once its length (the file's, else when its cues and particles are done)
+# has passed it starts again, while the last pass's particles play out;
+# "loop": false plays it once. An effect that streams for ever just runs.
+# A look only draws: its sounds, shakes, flashes, hitstop, slow-mo,
+# rumbles, post cues and events are left out. A name that isn't there (or
+# a file vfx-check finds wrong) draws nothing; scene-file reports it.
+defn vfx-look-draws(v look p):
+  def =: vfx-impl-look-def(v look)
+  if def:
+    then:
+      player =: get(p "anim")
+      t =: if(map?(player) get(player "vfx-t" 0) 0)
+      pos =: get(p "pos" [0 0])
+      name =: get(look "vfx") || get(look "particles")
+      rot =: vfx-impl-look-rot(get(p "rot"))
+      k =: vfx-impl-look-scale(get(p "scale" 1))
+      off =: if(contains?(look "at") vfx-impl-turn(hash-map("rot" rot "scale" k) get(look "at")) [0 0])
+      insts =: vfx-impl-look-insts(v def look name str(get(p "id")) t (nth(pos 0) + off.0) (nth(pos 1) + off.1) rot k)
+      id =: get(p "id")
+      =>: mapv(\(assoc(_ "id" id)) mapcat(partial(vfx-impl-inst-view v) mapcat(partial(vfx-impl-look-nested v 0) insts)))
+    else: vector()
+
+# Play the effect of a timeline event at entity id, turned and scaled with
+# it. fx is the event's vfx: a name, or {"name" n "at" [dx dy] (in the
+# entity's space) "params" {...} "z" z "follow" true}. z defaults to dz
+# (the entity's look z). Returns [s instance-id].
+defn vfx-impl-play-event(s id fx dz):
+  spec =: if(map?(fx) fx hash-map("name" fx))
+  at =: get(spec "at" [0 0])
+  w =: scene-posed(s id)
+  opts =: hash-map("rot" vfx-impl-look-rot(get(w "rot")) "scale" vfx-impl-look-scale(get(w "scale" 1)) "z" get(spec "z" dz))
+  opts =: if(map?(get(spec "params")) assoc(opts "params" get(spec "params")) opts)
+  iid =: str("vfx/" (get(vfx-impl-of(s) "n") + 1))
+  s2 =:
+    if (get(spec "follow") == true):
+      then: vfx-play(s get(spec "name") at.0 at.1 assoc(opts "follow" id))
+      else:
+        p =: vfx-impl-follow-pos(s id at)
+        =>: vfx-play(s get(spec "name") p.0 p.1 opts)
+  vector: s2 iid
+
+# The vfx and particle files and clips of a spawned scene file join the
+# ones s["vfx"] keeps (those win), so scene looks, clip events and vfx-play
+# find them without a vfx-init.
+defn vfx-impl-adopt(s files particles anims):
+  v =: vfx-impl-of(s)
+  fresh =: fn([m have] remove(\(contains?(have _)) keys(m)))
+  more =: seq(fresh(files get(v "files"))) || seq(fresh(particles get(v "particles"))) || seq(fresh(anims get(v "animations")))
+  if more:
+    then:
+      v2 =: assoc(v "files" merge(files get(v "files")) "particles" merge(particles get(v "particles")) "animations" merge(anims get(v "animations")))
+      =>: assoc(s "vfx" vfx-impl-recheck(v2))
+    else: s
+
+defn vfx-impl-look-rot(r): if(number?(r) r 0)
+
+# An effect takes one scale: a [sx sy] scale gives their mean size.
+defn vfx-impl-look-scale(k):
+  cond:
+    number?(k): k
+    (sequential?(k) && (count(k) >= 2) && every?(number? take(2 k))): (abs(nth(k 0)) + abs(nth(k 1))) / 2.0
+    else: 1
+
+# A number for a string, the same on every runtime.
+defn vfx-impl-str-hash(x):
+  reduce: fn([h c] vfx-impl-mix(h int(c))) 7 seq(str(x))
+
+defn vfx-impl-look-def(v look):
+  name =: get(look "vfx")
+  if some?(name):
+    then:
+      file =: get(get(v "files") name)
+      when (map?(file) && not(contains?(get(v "bad") name))): file
+    else:
+      sys =: get(look "particles")
+      own =: select-keys(look ["burst" "rate" "for" "blend"])
+      ps =: get(look "params" {})
+      cue =: merge(if(map?(ps) ps {}) own hash-map("t" 0 "particles" sys))
+      when contains?(get(v "particles") sys):
+        =>: hash-map("cues" vector(cue))
+
+# The passes of a look to draw at time t: the one playing now and the
+# earlier ones whose particles are still alive (eight at most). Each pass
+# stops spawning at the loop length and has its own seed.
+defn vfx-impl-look-insts(v def look name key t x y rot k):
+  declared =: particle-params(def)
+  own =: get(look "params" {})
+  ps =: merge(vfx-impl-defaults(def) select-keys(if(map?(own) own {}) keys(declared)))
+  base =: hash-map("id" key "name" name "def" def "t" t "x" x "y" y "rot" rot "scale" k "layer" "world" "z" 0 "params" ps "path" [])
+  h =: vfx-impl-str-hash(str(name "@" key))
+  pass =: fn([kk lt] assoc(base "n" vfx-impl-mix(h kk) "t" lt))
+  plain =: not(some(\(contains?(look _)) ["params" "burst" "rate" "for" "blend"]))
+  spans =: (plain && get(get(v "spans") vfx-impl-look-key(look))) || vfx-impl-look-spans(v def base)
+  natural once-end e =: spans
+  once =: get(look "loop") == false
+  cond:
+    (once && once-end && (t >= once-end)): vector()
+    (once || nil?(natural) || (natural <= 0)): vector(pass(0 t))
+    else:
+      cur =: int(clojure::math/floor(t / natural))
+      back =: min(7 int(clojure::math/floor(e / natural)))
+      lap =: fn([kk] (t - (kk * natural)))
+      vec: map(\(assoc(pass(_ lap(_)) "stop" natural "fade" 0)) filter(\(lap(_) < e) range(max(0 (cur - back)) (cur + 1))))
+
+# [loop once-end span] of an effect played as a look: the loop length (its
+# length, else when its cues and particles are done; nil when it streams
+# for ever), when it ends played once, and how long one pass draws when it
+# stops at the loop length. vfx-impl-recheck keeps them for every file
+# (s["vfx"]["spans"]), so a look with no params of its own doesn't work
+# them out every frame.
+defn vfx-impl-look-spans(v def base):
+  len =: get(def "length")
+  natural =: if(number?(len) len vfx-impl-end(v dissoc(def "length") base))
+  once-end =: vfx-impl-end(v def base)
+  e =:
+    when (number?(natural) && (natural > 0)):
+      stopped =: assoc(base "stop" natural "fade" 0)
+      =>: max(natural (vfx-impl-end(v dissoc(def "length") stopped) || natural) vfx-impl-nest-span(v def 0))
+  vector: natural once-end e
+
+defn vfx-impl-look-key(look):
+  if contains?(look "vfx"): str("vfx/" get(look "vfx")) str("particles/" get(look "particles"))
+
+# Spans for every good effect file and particle system, as looks without
+# params of their own play them.
+defn vfx-impl-all-spans(v):
+  base =: fn([def] hash-map("t" 0 "n" 0 "params" vfx-impl-defaults(def) "path" []))
+  span =: fn([key def] try(vector(key vfx-impl-look-spans(v def base(def))) catch(Exception e nil)))
+  good =: remove(\(contains?(get(v "bad") _)) keys(get(v "files")))
+  fx =: map(\(span(str("vfx/" _) get(get(v "files") _))) good)
+  ps =: map(\(span(str("particles/" _) hash-map("cues" vector(hash-map("t" 0 "particles" _))))) keys(get(v "particles")))
+  into: hash-map() remove(nil? concat(fx ps))
+
+# How long after it starts an effect's nested vfx cues still draw (0
+# without any), for a look's passes.
+defn vfx-impl-nest-span(v def depth):
+  spans =:
+    for [cue vfx-impl-cues(def)]:
+      file =: get(get(v "files") get(cue "vfx"))
+      when (contains?(cue "vfx") && map?(file) && (depth < vfx-impl-max-depth)):
+        base =: hash-map("t" 0 "params" vfx-impl-defaults(file) "n" 0)
+        =>: vfx-impl-cue-t(cue) + max((vfx-impl-end(v file base) || 0) vfx-impl-nest-span(v file (depth + 1)))
+  apply: max 0 remove(nil? spans)
+
+# A look's pass and the nested effects its vfx cues started (they draw the
+# same way: their particles and sprites, no other cues).
+defn vfx-impl-look-nested(v depth inst):
+  def =: vfx-impl-def(v inst)
+  cues =: vfx-impl-cues(def)
+  stop =: get(inst "stop")
+  kids =:
+    for [i range(count(cues))]:
+      cue =: nth(cues i)
+      ct =: get(inst "t") - vfx-impl-cue-t(cue)
+      file =: get(get(v "files") get(cue "vfx"))
+      when (contains?(cue "vfx") && map?(file) && (ct >= 0) && (nil?(stop) || (vfx-impl-cue-t(cue) <= stop)) && (depth < vfx-impl-max-depth)):
+        off =: vfx-impl-at(inst cue)
+        ps =: get(inst "params")
+        params =: into({} map(\(vector(first(_) vfx-impl-deref(ps second(_)))) remove(\(vfx-impl-in?(first(_) ["t" "vfx" "at"])) cue)))
+        params =: merge(vfx-impl-defaults(file) select-keys(params keys(particle-params(file))))
+        child =: hash-map("id" str(get(inst "id") "/" i) "name" get(cue "vfx") "def" file "n" vfx-impl-mix(get(inst "n") (i + 101)) "t" ct "x" (get(inst "x") + off.0) "y" (get(inst "y") + off.1) "rot" get(inst "rot") "scale" get(inst "scale") "layer" "world" "z" 0 "params" params "path" [])
+        =>: vfx-impl-look-nested(v (depth + 1) child)
+  vec: cons(inst apply(concat remove(nil? kids)))
 
 # ---- checking
 
