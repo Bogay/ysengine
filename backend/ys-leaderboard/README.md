@@ -19,7 +19,8 @@ request ─▶ src/worker.js ─▶ handle(req env) in main.ys ─▶ {"reply" .
   a reply. Plain functions of plain data, as in a game.
 - `src/worker.js`: the shim. It turns a request into data, calls `handle`,
   and does what the YS asks: read the body (`{"body" {"max" n}}`), check a
-  JWT signature with WebCrypto (`{"jwt" ..}`), or call a board's Durable
+  JWT signature with WebCrypto (`{"jwt" ..}`), compare SCORE_KEY in constant
+  time (`{"same" [a b]}`), or call a board's Durable
   Object (`{"board" ..}`), whose class keeps the board as one JSON value in
   its SQLite storage.
 - `src/server.clj`: the server prelude (two lines; the game prelude is not
@@ -51,5 +52,10 @@ LEADERBOARD_DIR=backend/ys-leaderboard WRANGLER=path/to/wrangler node backend/le
 - **A request**: about 50 µs of YS per call.
 - **A board**: the whole board goes into and out of the YS on every score,
   so the cost grows with its size: about 0.6 ms at 100 rows, 5 ms at 1,000,
-  50 ms at 10,000 (the default `rows`). Keep `rows` small (the free plan
-  allows 10 ms of CPU a request), or see the spike notes for the fix.
+  50 ms at 10,000 (the default `rows`). Keep `rows` to about 1,000 or less
+  (the free plan allows 10 ms of CPU a request). Keeping the board inside
+  the runtime between calls and inserting by binary search instead of
+  re-sorting, or keeping rows in SQLite as the JavaScript one does, would
+  fix it.
+- **A runtime error**: a panic in ysc traps the wasm instance; `src/ys.js`
+  then starts a new one and reloads the YS, so only that request fails.

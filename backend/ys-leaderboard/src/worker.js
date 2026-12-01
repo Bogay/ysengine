@@ -69,11 +69,12 @@ async function handle(request, env) {
   return new Response(body, { status: r.status, headers: r.headers });
 }
 
-/** Do what the YS asked: {"body" ..}, {"jwt" ..} or {"board" ..}. */
+/** Do what the YS asked: {"body" ..}, {"jwt" ..}, {"board" ..} or {"same" [a b]}. */
 async function perform(ask, request, env) {
   if (ask.body) return readBody(request, ask.body.max);
   if (ask.jwt) return checkToken(ask.jwt.keys, ask.jwt.token);
   if (ask.board) return env.BOARD.get(env.BOARD.idFromName(ask.board.name)).ask(ask.board.msg);
+  if (ask.same) return sameText(ask.same[0], ask.same[1]);
   throw new Error(`main.ys asked for something unknown: ${JSON.stringify(ask)}`);
 }
 
@@ -92,6 +93,15 @@ async function readBody(request, max) {
   let at = 0;
   for (const c of chunks) { bytes.set(c, at); at += c.byteLength; }
   return { text: new TextDecoder().decode(bytes) };
+}
+
+/** Compare two strings in time that doesn't depend on where they differ. */
+function sameText(a, b) {
+  const x = new TextEncoder().encode(String(a));
+  const y = new TextEncoder().encode(String(b));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
 }
 
 // ---- login tokens: only the signature is checked here; main.ys checks the
@@ -155,6 +165,8 @@ async function parseKeys(text) {
       if (raw.length !== 32) throw new Error('an ed25519 public key is 32 bytes');
       const key = await crypto.subtle.importKey('raw', raw, { name: 'Ed25519' }, false, ['verify']);
       keys.push({ alg: 'EdDSA', key, algorithm: 'Ed25519' });
+    } else if (kind === 'ed25519-secret') {
+      throw new Error('JWT_KEY takes the public ed25519:... key; keep the ed25519-secret one where tokens are made');
     } else {
       throw new Error('a key looks like hs256:<secret> or ed25519:<public key>');
     }

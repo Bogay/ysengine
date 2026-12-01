@@ -8,7 +8,24 @@ const dec = new TextDecoder();
 export class Ys {
   /** @param {WebAssembly.Module} module */
   constructor(module) {
+    this.module = module;
+    this.loaded = [];
     this.x = new WebAssembly.Instance(module, {}).exports;
+  }
+
+  // A Rust panic (or a stack overflow) traps, and the instance can't be
+  // trusted after that: start a fresh one with the same programs loaded, so
+  // one bad request fails alone instead of every later one in the isolate.
+  #guard(f) {
+    try {
+      return f();
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) {
+        this.x = new WebAssembly.Instance(this.module, {}).exports;
+        for (const [name, source] of this.loaded) this.#out(this.x.ys_load(...this.#put(name), ...this.#put(source)), name);
+      }
+      throw e;
+    }
   }
 
   #put(text) {
@@ -26,11 +43,13 @@ export class Ys {
 
   /** Run a program: YS when the name ends in .ys, else the Clojure it compiles to. */
   load(name, source) {
-    return this.#out(this.x.ys_load(...this.#put(name), ...this.#put(source)), name);
+    const out = this.#guard(() => this.#out(this.x.ys_load(...this.#put(name), ...this.#put(source)), name));
+    this.loaded.push([name, source]);
+    return out;
   }
 
   /** Call a YS function with JSON-able arguments; gives its value as JSON-able data. */
   call(name, ...args) {
-    return JSON.parse(this.#out(this.x.ys_call(...this.#put(name), ...this.#put(JSON.stringify(args))), name));
+    return JSON.parse(this.#guard(() => this.#out(this.x.ys_call(...this.#put(name), ...this.#put(JSON.stringify(args))), name)));
   }
 }

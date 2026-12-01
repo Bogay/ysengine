@@ -12,8 +12,9 @@
 #   {"reply" {"status" n "headers" {...} "json" data}}         answer with JSON
 #   {"reply" {"status" n "headers" {...} "text" t}}            answer with text
 #   {"ask" {...} "then" "fn" "with" data}                      do one thing the
-#     YS can't (read the body, check a signature, call the board's Durable
-#     Object), then call fn(data answer) and look at its answer the same way.
+#     YS can't (read the body, check a signature, compare the shared key in
+#     constant time, call the board's Durable Object), then call
+#     fn(data answer) and look at its answer the same way.
 #
 # A board's Durable Object keeps the board as one value: worker.js calls
 # board(state msg now) and stores the state it gives back.
@@ -105,7 +106,7 @@ defn check-config(board c):
 defn parse-limit(text):
   cond:
     blank?(text): 10
-    not(re-matches(/^\d{1,4}$/ text)): nil
+    not(re-matches(/^[0-9]{1,4}$/ text)): nil
     else:
       n =: parse-long(text)
       when (n >= 1) && (n <= MAX-LIMIT): n
@@ -173,8 +174,8 @@ defn check-claims(claims now issuer audience):
     not(number?(claims.exp)): bad('no expiry (exp)')
     (claims.exp + LEEWAY) <= now: bad('expired; sign in again')
     number?(claims.nbf) && (claims.nbf > (now + LEEWAY)): bad('not valid yet (nbf)')
-    issuer && (claims.iss != issuer): bad(str('not from "' issuer '" (iss)'))
-    audience && not(some(\(_ == audience) if(sequential?(aud) aud [aud]))):
+    not(blank?(issuer)) && (claims.iss != issuer): bad(str('not from "' issuer '" (iss)'))
+    not(blank?(audience)) && not(some(\(_ == audience) if(sequential?(aud) aud [aud]))):
       bad(str('not for "' audience '" (aud)'))
     blank?(id): bad('names no account (sub)')
     (count(id) > MAX-ID) || re-find(CONTROL id):
@@ -251,9 +252,14 @@ defn post(cx):
     not(blank?(get(env 'JWT_KEY'))):
       ask(hash-map('jwt' hash-map('keys' get(env 'JWT_KEY') 'token' sent)) 'got-token' cx)
     blank?(get(env 'SCORE_KEY')): read-body(cx nil)
-    not(sent) || (sent != get(env 'SCORE_KEY')):
-      reply(cx 401 hash-map('error' MSG.key))
-    else: read-body(cx nil)
+    not(sent): reply(cx 401 hash-map('error' MSG.key))
+    # worker.js compares in time that doesn't depend on where they differ.
+    else: ask(hash-map('same' vector(sent get(env 'SCORE_KEY'))) 'got-key' cx)
+
+defn got-key(cx same):
+  if same:
+    then: read-body(cx nil)
+    else: reply(cx 401 hash-map('error' MSG.key))
 
 # worker.js's answer about the token: {"error" why} for keys it can't use,
 # {"token" false} when none was sent, {"bad" true} for text that isn't a
