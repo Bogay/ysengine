@@ -824,6 +824,7 @@ ED-CMDS =::
   terrain-setup:: vector(ed-cmd-terrain-setup nil)
   anim-get:: vector(ed-cmd-anim-get nil)
   frame-clip:: vector(ed-cmd-frame-clip nil)
+  vfx-show:: vector(ed-cmd-vfx-show nil)
   anim-new:: vector(ed-cmd-anim-new nil)
   anim-set:: vector(ed-cmd-anim-set nil)
   anim-key:: vector(ed-cmd-anim-key nil)

@@ -816,11 +816,11 @@ defn ed-tl-advance(s in):
         else: ed-tl-merge(s {"t" ed-tl-num(t)})
     else: if(get(tl "playing") ed-tl-merge(s {"playing" false}) s)
 
-# The tick rate follows Play, and the Clips tab's preview (only in edit
-# mode: playing the game has its own).
+# The tick rate follows Play, and the Clips and Effects tabs' previews (only
+# in edit mode: playing the game has its own).
 defn ed-tl-tick-rate(s):
   tl =: ed-tl(s)
-  want =: boolean((get(tl "playing") && (s.mode != "play")) || ed-fc-playing?(s))
+  want =: boolean((get(tl "playing") && (s.mode != "play")) || ed-fc-playing?(s) || ed-fx-playing?(s))
   cond:
     (want == boolean(get(tl "ticking"))): vector(s [])
     want: vector(ed-tl-merge(s {"ticking" true}) [{"tick-rate" 60}])

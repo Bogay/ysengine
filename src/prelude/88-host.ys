@@ -128,6 +128,19 @@ defn host-viewport(id rect opts={}):
 #   {"sprite" host-asset("edit" "tiles") "region" "wall" "x" 0 "y" 0}
 defn host-asset(id name): str(id ":" name)
 
+# Ask the engine about hosted game id's particle system `name` (particles/
+# <name>.yaml): how many particles it has alive at opts "t" (default 0) and
+# at each of opts "times", the most of those, and how long working it out
+# took. opts also take what a {particles ...} command does: "seed", "with",
+# "burst", "rate", "until". The next input answers it under tag:
+# host-particles-of(in tag) is {"live" n "counts" [n ...] "peak" n
+# "outputs" n "ms" cost} ("ms" is missing in the browser), or {"error" why}.
+# For tools such as the editor's Effects tab; it goes unanswered online.
+defn host-particles(id tag name opts={}):
+  merge: opts hash-map("pick" "particles" "tag" tag "particles" host-asset(id name))
+
+defn host-particles-of(in tag): get(get(in "picks") tag)
+
 # A pick among its draw ids, at a point of this game's canvas.
 defn host-pick-at(id x y tag="pick"):
   hash-map("pick" vector(x y) "tag" tag "viewport" id)

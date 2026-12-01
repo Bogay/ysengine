@@ -1,0 +1,401 @@
+!ys-0
+
+# The Assets tool's Effects tab: the game's particle systems (particles/)
+# and effect files (vfx/), docs/vfx.md and docs/editor.md.
+#
+# - A thumbnail per file that plays it, looped, as a scene look would
+#   (vfx-look-draws): systems first, then effects ("fx" under the name).
+# - Click one to preview it in the frame below, over a dark, light,
+#   checker or scene background (the game's view as it is now): Play /
+#   Pause, a speed slider and a ruler to scrub. The engine counts its
+#   particles (host-particles): live now, the peak over a pass, and what
+#   working them out costs a frame. Gizmos show a system's position shape,
+#   its velocity cone and its gravity and force arrows.
+# - The preview draws the game's own systems (host-asset), so a file saved
+#   elsewhere shows at once; what is wrong with a file is listed under it.
+#
+# State: s["fx-files"] is {"particles" {name system} "vfx" {name file}} as
+# read from disk, and s["fx-store"] the vfx store (vfx-impl-recheck) the
+# previews play from. The tool (s.tools.assets) keeps "fx" (the id picked,
+# "particles/<name>" or "vfx/<name>"), "fx-t" (the preview's time),
+# "fx-playing", "fx-speed", "fx-bg", "fx-zoom", "fx-gizmos", "fx-clock" (the
+# thumbnails' time), "fx-ask" (seconds since the counts were asked for) and
+# "fx-stats" (what the engine answered).
+
+ED-FX-BOX =: 180
+ED-FX-BGS =:: [dark, light, checker, scene]
+# The preview's zooms (the Zoom button cycles them).
+ED-FX-ZOOMS =:: [1, 2, 4]
+ED-FX-ERR =: "#ff8a8a"
+ED-FX-GIZMO =: "#59c3ff"
+# Seconds between count questions while a preview shows.
+ED-FX-ASK =: 0.25
+# A system with no spawn blocks of its own (its effects' cues give the
+# burst) previews as a burst of this many.
+ED-FX-BURST =: 12
+
+defn ed-fx-files(s): get(s "fx-files") || {}
+
+defn ed-fx-names(s dir): vec(sort(keys(get(ed-fx-files(s) dir {}))))
+
+# Every file the tab lists, systems first: ids "particles/<n>", "vfx/<n>".
+defn ed-fx-ids(s):
+  vec: concat(map(\(str("particles/" _)) ed-fx-names(s "particles")) map(\(str("vfx/" _)) ed-fx-names(s "vfx")))
+
+# [dir name] of an id.
+defn ed-fx-split(id):
+  i =: clojure::string/index-of(str(id) "/")
+  if i: vector(subs(id 0 i) subs(id (i + 1))) vector(nil id)
+
+defn ed-fx-data(s id):
+  dn =: ed-fx-split(id)
+  =>: get-in(ed-fx-files(s) [dn.0 dn.1])
+
+# ---- files: particles/ and vfx/
+
+defn ed-fx-list():
+  vector: fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx")
+
+ED-FX-DIRS =:: [[particles, fx-plist, "fxp:"], [vfx, fx-vlist, "fxv:"]]
+
+# A listing came back: forget files that are gone, read every .yaml file.
+# Returns [s fx].
+defn ed-fx-on-list(s in):
+  reduce _ vector(s []) ED-FX-DIRS:
+    fn(acc d):
+      s fxs =: acc
+      dir tag pre =: d
+      if fs-answer(in tag):
+        then:
+          files =: ed-yaml-files(dir fs-entries(in tag))
+          names =: set(map(\(get(_ "name")) files))
+          kept =: into(hash-map() filter(\(contains?(names key(_))) get(ed-fx-files(s) dir {})))
+          s =: ed-fx-restore(assoc-in(s ["fx-files" dir] kept))
+          =>: vector(s vec(concat(fxs mapv(\(fs-read(str(pre get(_ "name")) get(_ "path"))) files))))
+        else: acc
+
+defn ed-fx-on-read(s in):
+  answers =: filter(\(some(fn([d] clojure::string/starts-with?(str(key(_)) d.2)) ED-FX-DIRS)) get(in "fs" {}))
+  s2 =: reduce(ed-fx-read-one s answers)
+  if seq(answers): ed-fx-restore(s2) s2
+
+defn ed-fx-read-one(s a):
+  k =: str(key(a))
+  dir =: if(clojure::string/starts-with?(k "fxp:") "particles" "vfx")
+  data =: get(val(a) "data")
+  if map?(data): assoc-in(s ["fx-files" dir subs(k 4)] data) s
+
+# The store the previews play from, made again when a file changes.
+defn ed-fx-restore(s):
+  f =: ed-fx-files(s)
+  base =: hash-map("files" get(f "vfx" {}) "particles" get(f "particles" {}) "animations" ed-fc-clips(s) "n" 0 "playing" [])
+  =>: assoc(s "fx-store" vfx-impl-recheck(base))
+
+defn ed-fx-store(s): get(s "fx-store") || get(ed-fx-restore(s) "fx-store")
+
+# ---- what an effect draws
+
+defn ed-fx-spawnless?(sys):
+  empty?: get(particle-stages(if(map?(sys) sys {})) "spawn" [])
+
+# The look that plays id: a system with no spawn blocks bursts.
+defn ed-fx-look(s id):
+  dn =: ed-fx-split(id)
+  if (dn.0 == "particles"):
+    then: if(ed-fx-spawnless?(ed-fx-data(s id)) hash-map("particles" dn.1 "burst" ED-FX-BURST) hash-map("particles" dn.1))
+    else: hash-map("vfx" dn.1)
+
+# The draw commands of id at time t around cx, cy, as the game names its
+# systems (nil when it can't be drawn).
+defn ed-fx-raw(s id t cx cy):
+  p =: hash-map("id" "fx" "pos" vector(cx cy) "anim" hash-map("vfx-t" t))
+  =>: try(mapv(\(dissoc(_ "id")) vfx-look-draws(ed-fx-store(s) ed-fx-look(s id) p)) catch(Exception e nil))
+
+# The same, naming the game's systems and sprites from the editor
+# (host-asset), ready to draw.
+defn ed-fx-draws(s id t cx cy):
+  mapv: ed-fx-scope (ed-fx-raw(s id t cx cy) || [])
+
+defn ed-fx-scope(cmd):
+  cond:
+    contains?(cmd "particles"): assoc(cmd "particles" host-asset(GAME get(cmd "particles")))
+    contains?(cmd "group"): assoc(cmd "group" mapv(ed-fx-scope get(cmd "group")))
+    string?(get(cmd "sprite")): assoc(cmd "sprite" host-asset(GAME get(cmd "sprite")))
+    else: cmd
+
+# [loop once-end span] as a look plays id (vfx-impl-look-spans), or nil.
+defn ed-fx-spans(s id):
+  v =: ed-fx-store(s)
+  look =: ed-fx-look(s id)
+  def =: vfx-impl-look-def(v look)
+  when def:
+    =>: try(vfx-impl-look-spans(v def hash-map("t" 0 "n" 0 "params" vfx-impl-defaults(def) "path" [])) catch(Exception e nil))
+
+# How long the ruler is: one pass, or 4 s for one that streams for ever.
+defn ed-fx-length(s id):
+  sp =: ed-fx-spans(s id)
+  l =: sp && sp.0
+  =>: if((number?(l) && (l > 0)) l 4)
+
+# What is wrong with id, as messages.
+defn ed-fx-problems(s id):
+  dn =: ed-fx-split(id)
+  data =: ed-fx-data(s id)
+  f =: ed-fx-files(s)
+  msgs =:
+    if (dn.0 == "particles"):
+      then: particle-check-with(data hash-map("animations" ed-fc-clips(s)))
+      else: vfx-check-with(data hash-map("particles" get(f "particles" {}) "vfx" get(f "vfx" {}) "animations" ed-fc-clips(s)))
+  =>: vec(check-errors(msgs))
+
+# ---- gizmos: a system's emitter shape, velocity cone, gravity and force
+
+# The largest value of x (a number, a range or a $param of sys).
+defn ed-fx-hi(sys x):
+  vfx-impl-hi: vfx-impl-defaults(sys) x
+
+# Gizmos draw inside the preview's zoom: z is that zoom, so their lines
+# stay 1 px wide and their arrows and cones keep their screen size.
+defn ed-fx-gizmo-line(a b z): hash-map("line" vector(a.0 a.1 b.0 b.1) "color" ED-FX-GIZMO "width" (1 / z))
+
+defn ed-fx-ring(cx cy r z): hash-map("circle" vector(cx cy r) "color" ED-FX-GIZMO "fill" false "line" (1 / z))
+
+defn ed-fx-arrow(cx cy v k z):
+  len =: clojure::math/sqrt(double((v.0 * v.0) + (v.1 * v.1)))
+  if (len > 0):
+    then:
+      l =: clamp((len * k) (12 / z) (60 / z))
+      ux =: v.0 / len
+      uy =: v.1 / len
+      tip =: vector((cx + (ux * l)) (cy + (uy * l)))
+      h =: 6 / z
+      back =: \(vector(((tip.0 - (ux * h)) + (((_ * uy) * h) * 0.66)) ((tip.1 - (uy * h)) - (((_ * ux) * h) * 0.66))))
+      =>: vector(ed-fx-gizmo-line(vector(cx cy) tip z) ed-fx-gizmo-line(tip back(1) z) ed-fx-gizmo-line(tip back(-1) z))
+    else: vector()
+
+defn ed-fx-xy(sys v):
+  cond:
+    number?(v): vector(0 v)
+    (sequential?(v) && (count(v) == 2)): vector(ed-fx-hi(sys v.0) ed-fx-hi(sys v.1))
+    else: nil
+
+# Gizmo commands for system sys drawn at cx, cy.
+defn ed-fx-gizmos(sys cx cy z):
+  st =: particle-stages(if(map?(sys) sys {}))
+  blocks =: \(keep(fn([b] when(not(get(b "off") == true) get(b _))) get(st _2 [])))
+  pos =: first(blocks("position" "init"))
+  vel =: first(blocks("velocity" "init"))
+  shape =:
+    cond:
+      not(map?(pos)): vector()
+      contains?(pos "box"):
+        b =: get(pos "box")
+        w =: ed-fx-hi(sys b.0)
+        h =: ed-fx-hi(sys b.1)
+        =>: vector(hash-map("rect" vector((cx - (w / 2)) (cy - (h / 2)) w h) "color" ED-FX-GIZMO "fill" false "line" (1 / z)))
+      contains?(pos "circle"): vector(ed-fx-ring(cx cy ed-fx-hi(sys get(pos "circle")) z))
+      contains?(pos "ring"): vector(ed-fx-ring(cx cy ed-fx-hi(sys get(pos "ring")) z))
+      contains?(pos "line"):
+        l =: get(pos "line")
+        =>: vector(ed-fx-gizmo-line(vector((cx + ed-fx-hi(sys l.0)) (cy + ed-fx-hi(sys l.1))) vector((cx + ed-fx-hi(sys l.2)) (cy + ed-fx-hi(sys l.3))) z))
+      contains?(pos "point"):
+        p =: get(pos "point")
+        x =: cx + ed-fx-hi(sys p.0)
+        y =: cy + ed-fx-hi(sys p.1)
+        d =: 4 / z
+        =>: vector(ed-fx-gizmo-line(vector((x - d) y) vector((x + d) y) z) ed-fx-gizmo-line(vector(x (y - d)) vector(x (y + d)) z))
+      else: vector()
+  cone =:
+    cond:
+      not(map?(vel)): vector()
+      contains?(vel "radial"): vector(ed-fx-ring(cx cy clamp((ed-fx-hi(sys get(vel "radial")) * 0.4) (8 / z) (60 / z)) z))
+      else:
+        a =: ed-fx-hi(sys get(vel "angle" 0))
+        sp =: ed-fx-hi(sys get(vel "spread" 0)) / 2
+        l =: clamp((ed-fx-hi(sys get(vel "speed" 0)) * 0.4) (12 / z) (70 / z))
+        end =: \(vector((cx + (l * clojure::math/cos(_))) (cy + (l * clojure::math/sin(_)))))
+        =>: vector(ed-fx-gizmo-line(vector(cx cy) end((a - sp)) z) ed-fx-gizmo-line(vector(cx cy) end((a + sp)) z))
+  pulls =: keep(partial(ed-fx-xy sys) concat(blocks("gravity" "update") blocks("force" "update")))
+  =>: vec(concat(shape cone mapcat(\(ed-fx-arrow(cx cy _ 0.2 z)) pulls)))
+
+# The gizmos of id: a system's, or each particles cue's of an effect, at
+# the cue's at.
+defn ed-fx-id-gizmos(s id cx cy z):
+  dn =: ed-fx-split(id)
+  f =: ed-fx-files(s)
+  if (dn.0 == "particles"):
+    then: ed-fx-gizmos(ed-fx-data(s id) cx cy z)
+    else:
+      cues =: filter(\(map?(_) && string?(get(_ "particles"))) get(ed-fx-data(s id) "cues" []))
+      at =: \(if(sequential?(get(_ "at")) get(_ "at") [0 0]))
+      vec: mapcat(\(ed-fx-gizmos(get(get(f "particles" {}) get(_ "particles")) (cx + at(_).0) (cy + at(_).1) z)) cues)
+
+# ---- the tab
+
+defn ed-fx-item(s st id):
+  dn =: ed-fx-split(id)
+  label =: if((dn.0 == "vfx") str(dn.1 " fx") dn.1)
+  =>: hash-map("id" id "label" label "draw" vec(cons(hash-map("rect" [0 0 80 80] "color" "#101219") ed-fx-draws(s id get(st "fx-clock" 0) 40 44))) "size" 80)
+
+defn ed-fx-panel(ui s st r):
+  ids =: ed-fx-ids(s)
+  id =: get(st "fx")
+  grid =: vector(r.0 r.1 r.2 150)
+  ui =:
+    cond:
+      not(contains?(s "fx-files")): ed-assets-dim(ui "Reading particles/ and vfx/ ..." r.0 (r.1 + 6))
+      empty?(ids): ed-assets-dim(ui "No particle systems or effects yet:\nparticles/<name>.yaml, vfx/<name>.yaml." r.0 (r.1 + 6))
+      else: ui-thumbs(ui "as-fx" grid mapv(partial(ed-fx-item s st) ids) if(id vector(id) []) {"cell" ED-ASSET-CELL})
+  b =: vector(r.0 (r.1 + 158) r.2 (r.3 - 158))
+  if (id && ed-fx-data(s id)):
+    then: ed-fx-preview(ui s st id b)
+    else: ed-assets-dim(ui "Click a system or an effect to preview it." r.0 (b.1 + 4))
+
+defn ed-fx-bg(st box):
+  bg =: get(st "fx-bg" "dark")
+  cond:
+    (bg == "light"): vector(hash-map("rect" box "color" "#e8e8ec"))
+    (bg == "scene"): vector(hash-map("rect" box "color" "#101219") host-viewport(GAME box))
+    (bg == "checker"):
+      n =: 16
+      cells =:
+        for [i range(int(clojure::math/ceil(double(box.2 / n)))) j range(int(clojure::math/ceil(double(box.3 / n)))) :when even?(i + j)]:
+          =>: hash-map("rect" vector((box.0 + (i * n)) (box.1 + (j * n)) n n) "color" "#3a3f52")
+      =>: vec(cons(hash-map("rect" box "color" "#2a2e3c") cells))
+    else: vector(hash-map("rect" box "color" "#101219"))
+
+defn ed-fx-preview(ui s st id b):
+  x =: b.0
+  dn =: ed-fx-split(id)
+  ui =: ui-label(ui str(dn.0 "/" dn.1 ".yaml") x (b.1 + 2) {"color" "text"})
+  box =: vector(x (b.1 + 24) b.2 ED-FX-BOX)
+  t =: get(st "fx-t" 0)
+  cx =: box.0 + (box.2 / 2)
+  cy =: box.1 + (box.3 / 2)
+  zoom =: get(st "fx-zoom" 2)
+  gz =: if(get(st "fx-gizmos" true) ed-fx-id-gizmos(s id 0 0 zoom) [])
+  fx =: hash-map("group" vec(concat(ed-fx-draws(s id t 0 0) gz)) "x" cx "y" cy "scale" zoom)
+  ui =: ui-draw(ui hash-map("group" conj(ed-fx-bg(st box) fx) "clip" box))
+  y =: (box.1 + box.3) + 6
+  len =: ed-fx-length(s id)
+  ui =: ui-slider(ui "fx-ruler" vector(x y (b.2 - 52) 28) mod(t len) {"min" 0 "max" len "step" 0.01})
+  ui =: ui-label(ui format("%.2f s" double(mod(t len))) ((x + b.2) - 46) (y + 7) {"color" "dim" "size" 13})
+  y =: y + ROWH
+  speed =: get(st "fx-speed" 1)
+  ui =: ui-button(ui "fx-play" vector(x y 64 28) if(get(st "fx-playing" true) "Pause" "Play"))
+  ui =: ui-label(ui format("%.1fx" double(speed)) (x + 72) (y + 7) {"color" "dim" "size" 13})
+  ui =: ui-slider(ui "fx-speed" vector((x + 108) y (b.2 - 108) 28) speed {"min" 0.1 "max" 3 "step" 0.1})
+  y =: y + ROWH
+  ui =: ui-button(ui "fx-bg" vector(x y 90 28) get(st "fx-bg" "dark"))
+  ui =: ui-button(ui "fx-zoom" vector((x + 96) y 44 28) str(zoom "x"))
+  ui =: ui-toggle(ui "fx-gizmos" vector((x + 148) y 100 28) "Gizmos" get(st "fx-gizmos" true))
+  y =: y + ROWH
+  ui =: ui-label(ui ed-fx-stats-text(st) x (y + 4) {"color" "dim" "size" 13})
+  probs =: ed-fx-problems(s id)
+  =>: if(seq(probs) ui-label(ui text-wrap(clojure::string/join("\n" take(4 probs)) b.2 {"font" "outfit" "size" 13}) x (y + 26) {"color" ED-FX-ERR "size" 13}) ui)
+
+defn ed-fx-stats-text(st):
+  m =: get(st "fx-stats")
+  cond:
+    nil?(m): "counting ..."
+    get(m "error"): str("can't count" ":" " " get(m "error"))
+    else:
+      ms =: get(m "ms")
+      =>: str("live " get(m "live" 0) "   peak " get(m "peak" 0) if(number?(ms) format("   %.3f ms a frame" double(ms)) ""))
+
+# ---- what the tab's widgets did. Returns [s fx].
+
+defn ed-fx-edits(s ui in):
+  st =: ed-tool-state(s)
+  dt =: min(0.1 get(in "dt" 0))
+  st =: assoc(st "fx-clock" mod((get(st "fx-clock" 0) + dt) 600))
+  st =: if(ui-changed?(ui "as-fx") merge(st {"fx" first(ui-value(ui "as-fx" [])) "fx-t" 0 "fx-stats" nil "fx-ask" ED-FX-ASK}) st)
+  id =: get(st "fx")
+  len =: if(id ed-fx-length(s id) 1)
+  playing =: get(st "fx-playing" true)
+  st =:
+    cond:
+      ui-clicked?(ui "fx-play"): assoc(st "fx-playing" not(playing))
+      ui-changed?(ui "fx-ruler"): merge(st {"fx-playing" false "fx-t" ui-value(ui "fx-ruler" 0)})
+      playing: assoc(st "fx-t" (get(st "fx-t" 0) + (dt * get(st "fx-speed" 1))))
+      else: st
+  st =: if(ui-changed?(ui "fx-speed") assoc(st "fx-speed" ui-value(ui "fx-speed" 1)) st)
+  st =: if(ui-clicked?(ui "fx-bg") assoc(st "fx-bg" ed-fx-next-bg(get(st "fx-bg" "dark"))) st)
+  st =: if(ui-clicked?(ui "fx-zoom") assoc(st "fx-zoom" ed-fx-next(ED-FX-ZOOMS get(st "fx-zoom" 2))) st)
+  st =: if(ui-changed?(ui "fx-gizmos") assoc(st "fx-gizmos" boolean(ui-value(ui "fx-gizmos" true))) st)
+  ask =: (id && ed-fx-data(s id)) && (get(st "fx-ask" 0) >= ED-FX-ASK)
+  st =: if(ask assoc(st "fx-ask" 0) assoc(st "fx-ask" (get(st "fx-ask" 0) + dt)))
+  s =: ed-tool-set(s st)
+  =>: vector(s if(ask ed-fx-asks(s id get(st "fx-t" 0) len) []))
+
+# The one after x in xs (round to the first).
+defn ed-fx-next(xs x):
+  i =: first(keep-indexed(\(when((_2 == x) _1)) xs))
+  =>: nth(xs mod(inc(i || 0) count(xs)))
+
+defn ed-fx-next-bg(bg): ed-fx-next(ED-FX-BGS bg)
+
+# The questions about what the preview draws: one per particles command
+# (tag "fx-info/<k>"); the first of a system also asks for the counts over
+# one pass, for the peak.
+defn ed-fx-asks(s id t len):
+  cmds =: filter(\(contains?(_ "particles")) (ed-fx-raw(s id t 0 0) || []))
+  system =: (first(ed-fx-split(id)) == "particles")
+  times =: mapv(\(t + ((_ * len) / 24.0)) range(24))
+  mapv _ range(count(cmds)) cmds:
+    fn(k c):
+      opts =: select-keys(c ["t" "seed" "x" "y" "rot" "scale" "with" "burst" "rate" "until" "path"])
+      opts =: if((system && (k == 0)) assoc(opts "times" times) opts)
+      =>: host-particles(GAME str("fx-info/" k) get(c "particles") opts)
+
+# The answers: summed over the commands. A system's peak is the engine's
+# over a pass; an effect's the most live seen while it shows.
+defn ed-fx-on-counts(s in):
+  picks =: filter(\(clojure::string/starts-with?(str(key(_)) "fx-info/")) get(in "picks" {}))
+  st =: get-in(s ["tools" "assets"] {})
+  if seq(picks):
+    then:
+      as =: map(val picks)
+      bad =: first(keep(\(get(_ "error")) as))
+      live =: reduce(+ 0 map(\(get(_ "live" 0)) as))
+      ms =: when(every?(\(number?(get(_ "ms"))) as) reduce(+ 0 map(\(get(_ "ms")) as)))
+      system =: (first(ed-fx-split(get(st "fx"))) == "particles")
+      peak =: if(system reduce(max 0 map(\(get(_ "peak" 0)) as)) max(live get(get(st "fx-stats") "peak" 0)))
+      m =: if(bad hash-map("error" bad) hash-map("live" live "peak" peak "ms" ms))
+      =>: assoc-in(s ["tools" "assets" "fx-stats"] m)
+    else: s
+
+# Everything the engine answered for the tab. Returns [s fx].
+defn ed-fx-answers(s in):
+  l =: ed-fx-on-list(s in)
+  =>: vector(ed-fx-on-counts(ed-fx-on-read(l.0 in) in) l.1)
+
+# Is the tab showing (the thumbnails and the preview play, so the editor
+# ticks)?
+defn ed-fx-playing?(s):
+  st =: get-in(s ["tools" "assets"] {})
+  boolean: (get(s "tool") == "assets") && (get(st "tab" 0) == 4) && (s.mode != "play") && not(get(st "slice")) && not(get(st "terrain"))
+
+# ---- the command: {cmd: vfx-show, vfx: particles/fire, t: 0.4, bg: checker, zoom: 4, gizmos: false}
+
+# Show a system or an effect in the Effects tab, its preview paused at t (so
+# a shot after shows it). Replies its "length" (the ruler's), "problems"
+# and the counts the engine gave last ("stats"; a vfx-show two commands
+# later has the ones for this t, once the game has loaded).
+defn ed-cmd-vfx-show(s c):
+  id =: get(c "vfx")
+  ids =: ed-fx-ids(s)
+  bg =: get(c "bg")
+  cond:
+    not(contains?(set(ids) id)): ed-cmd-fail(s c str("vfx-show needs vfx, one of " ed-cmd-names(ids)))
+    (some?(bg) && not(contains?(set(ED-FX-BGS) bg))): ed-cmd-fail(s c str("bg is one of " ed-cmd-names(ED-FX-BGS)))
+    (contains?(c "zoom") && not(contains?(set(ED-FX-ZOOMS) get(c "zoom")))): ed-cmd-fail(s c str("zoom is one of " ED-FX-ZOOMS))
+    else:
+      st =: get-in(s ["tools" "assets"] {})
+      same =: (get(st "fx") == id)
+      st =: merge(st hash-map("tab" 4 "fx" id "fx-t" get(c "t" 0) "fx-playing" false "fx-ask" ED-FX-ASK "fx-stats" if(same get(st "fx-stats") nil)))
+      st =: if(bg assoc(st "fx-bg" bg) st)
+      st =: if(contains?(c "zoom") assoc(st "fx-zoom" get(c "zoom")) st)
+      st =: if(contains?(c "gizmos") assoc(st "fx-gizmos" boolean(get(c "gizmos"))) st)
+      s =: assoc-in(assoc(s "tool" "assets") ["tools" "assets"] st)
+      ed-cmd-ok: s c hash-map("vfx" id "t" get(st "fx-t") "length" ed-fx-length(s id) "problems" ed-fx-problems(s id) "stats" get(st "fx-stats"))

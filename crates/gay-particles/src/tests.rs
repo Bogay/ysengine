@@ -293,3 +293,16 @@ fn the_pinned_command_draws_the_pinned_particles() {
     assert!(out.len() > 1000, "{out}");
     assert_eq!(format!("{:016x}", math::name_hash(&out)), pin["fnv"].as_str().unwrap(), "the pinned particles changed");
 }
+
+#[test]
+fn info_counts_live_particles_at_each_time() {
+    let mut lib = Library::new();
+    lib.set(&json!({"fire": fire()}));
+    let v = lib.info(&json!({"particles": "fire", "t": 5.0, "seed": 1}), &[0.0, 0.5, 5.0]).unwrap();
+    let live = v["live"].as_u64().unwrap();
+    assert_eq!(v["counts"][0], 1);
+    assert_eq!(v["counts"][2].as_u64().unwrap(), live);
+    assert_eq!(v["peak"].as_u64().unwrap(), v["counts"].as_array().unwrap().iter().filter_map(Value::as_u64).max().unwrap().max(live));
+    assert_eq!(v["outputs"], 1);
+    assert!(lib.info(&json!({"particles": "nope"}), &[]).is_err());
+}
