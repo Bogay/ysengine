@@ -175,6 +175,22 @@ else
   skip web-unit "no node"
 fi
 
+# --- The leaderboard Worker template (backend/leaderboard) --------------------
+# Its rules always; the Worker itself under `wrangler dev` with --full, when
+# wrangler is there (WRANGLER=path, PATH, or backend/leaderboard/node_modules).
+if command -v node >/dev/null; then
+  step leaderboard-unit node --test backend/leaderboard/rules.test.mjs
+  if [ $full = 1 ]; then
+    if [ -n "${WRANGLER:-}" ] || [ -x backend/leaderboard/node_modules/.bin/wrangler ] || command -v wrangler >/dev/null; then
+      step leaderboard-dev node backend/leaderboard/dev.e2e.mjs
+    else
+      skip leaderboard-dev "no wrangler (WRANGLER=path, or npm i wrangler in backend/leaderboard)"
+    fi
+  fi
+else
+  skip leaderboard-unit "no node"
+fi
+
 # --- Game, editor and plugin tests (gay-engine test) ---------------------------
 # Which folders: all with --full. Otherwise only the games changed since $base,
 # or all of them when the engine side (src/, editor/) changed.

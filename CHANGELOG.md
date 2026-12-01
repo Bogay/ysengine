@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Leaderboard template:** `backend/leaderboard` is a leaderboard Cloudflare Worker to deploy
+  to your own account (one Durable Object per board, on the free plan). Games use it with the
+  `http` effect: `GET /boards/<board>?limit=N` and `POST /boards/<board>/scores`, the same API
+  as `scripts/mock-leaderboard.py`. Each board sets its score range, higher or lower is better,
+  every score or each player's best, a name length, a size and a per-address rate limit;
+  sending can need a shared key or a login token (the relay's accounts). CORS for browser
+  builds. `games/leaderboard` runs against `npx wrangler dev` unchanged. See docs/leaderboard.md.
+
 - **3D parents:** `parent:` works for 3D entities too (an `[x y z]` pos, or a list rot). A
   child's pos turns with its parent's rotation, rotations multiply (a world rot is a
   quaternion unless both are yaws, which add up), scales multiply per axis, and mesh looks
