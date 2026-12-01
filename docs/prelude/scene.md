@@ -125,7 +125,7 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   look around it. A look is one map (or a list of them) with one of:
   `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,
   `polyline: [[x y] ...]` and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
-  are not scaled), `sprite: name` (`pos` is where
+  are not scaled), `light: radius` (a 2D light, see "Lights"), `sprite: name` (`pos` is where
   its pivot lands, the top left without one; scaled through `w`/`h`, or a
   `group` without them), `text: "..."` (`size` times the scale), or
   `mesh: name` (3D: `pos`, `rot` and `scale` go to the mesh as they are). The
@@ -216,6 +216,11 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   - id: coin
     look: [{circle: 10}, {particles: glint}]
   ```
+- **Light looks.** A look `{light: radius}` is a 2D light at the entity:
+  a `light2d` command (README, "2D lights") with `color`, `energy`, `cone`
+  and `soft` passed through, moved by `at: [dx dy]` in the entity's space,
+  its radius scaled with the entity and a cone pointing along the entity's
+  `rot` plus the look's own `rot`. See "Lights" below.
 - **Effects from clip events.** A timeline clip's event with `vfx: dust`
   plays `vfx/dust.yaml` at the entity when `scene-animate` passes it,
   turned and scaled with the entity; `vfx: {name: dust, at: [40, 6],
@@ -529,6 +534,44 @@ entities:
   a parallax out.
 - `games/skyline` scrolls a camera over four repeating image layers and a bush
   with its own parallax.
+
+### Lights
+
+A scene can be dark and lit by its entities' lights:
+
+```yaml
+ambient: '#262630'               # the light where no lamp reaches
+entities:
+- id: torch
+  pos: [60, 300]
+  look:
+  - {circle: 5, color: '#ffc061', unlit: true}    # the flame isn't darkened
+  - {light: 110, color: '#ff9a40'}                # a point light, radius 110
+- id: searchlight
+  pos: [600, 200]
+  rot: 3.3                                        # the way the cone points
+  look:
+  - {rect: [18, 12], color: '#5d6b80'}
+  - {light: 320, at: [10, 0], cone: 0.6, energy: 1.2, color: '#a8ccff'}
+```
+
+- A scene file with a top-level `ambient` colour, or with any light look,
+  draws as one lit group: `scene-draw` returns
+  `[{group: [...its commands...], ambient: ...}]` (white without an
+  `ambient`, so lights only brighten). Everything in it is multiplied by the
+  ambient plus the lights; add your HUD after it and it stays unlit.
+  `scene-camera-view` reaches into that group for parallax.
+- `unlit: true` on a look leaves it out of the lighting (flames, glowing
+  eyes, a lamp's own bulb).
+- Lights move with their entity, so a light on the player or on a child
+  entity follows it. Change `energy` or `radius` in the entity's look to
+  flicker or pulse (`games/lantern` flickers its torches and sweeps its
+  searchlight by turning the entity). `s["scene-files"][name]["ambient"]` is
+  the ambient `scene-draw` uses: change it there for day and night.
+- In the [editor](../editor.md) a light look shows its radius (a wedge for a
+  cone), and the selected light has a handle on its edge to resize it or
+  turn the cone; the inspector edits its radius, colour, cone and energy,
+  and the Scene section sets `ambient`.
 
 ### Tilemap layers with a tileset
 

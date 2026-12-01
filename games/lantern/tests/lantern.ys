@@ -1,0 +1,19 @@
+# Lantern tests: run with `gay-engine test games/lantern`.
+
+s0 =: test-init(1)
+v0 =: test-view(s0)
+lit =: first(v0)
+lights =: filter(\(get(_ "light2d")) get(lit "group"))
+moved =: test-run(s0 [{"keys" ["right"]} {"keys" ["right"]}])
+day =: test-step(s0 {"pressed" ["space"]})
+later =: test-idle(s0 30)
+
+=>: check(
+  expect("the scene draws as one lit group" get(lit "ambient") "#262630")
+  expect("with four lights" count(lights) 4)
+  expect("the HUD is outside it" get(last(v0) "text") "arrows move - space for daylight")
+  expect("the lantern goes with the hero" get(first(filter(\(get(_ "id") == "hero") filter(\(get(_ "light2d")) get(first(test-view(moved)) "group")))) "light2d") get-in(moved ["entities" "hero" "pos"]))
+  expect("right moves the hero" (get-in(moved ["entities" "hero" "pos"]).0 > 140) true)
+  expect("space brings the daylight" get(first(test-view(day)) "ambient") "#d8d8e0")
+  expect("the searchlight sweeps" (get-in(later ["entities" "searchlight" "rot"]) != 3.3) true)
+  expect("the torches flicker" (get-in(later ["entities" "torch1" "look" 1 "energy"]) != 1) true))

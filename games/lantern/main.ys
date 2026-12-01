@@ -1,0 +1,63 @@
+!ys-0
+
+# LANTERN: 2D lights from a scene file (docs/prelude/scene.md, "Lights").
+# The scene's ambient keeps the cellar dark; the hero carries a lantern, two
+# torches flicker and a searchlight sweeps its cone across the room.
+# Arrows move, space switches the daylight on and off.
+
+W =: 640
+H =: 360
+SPEED =: 150
+DUSK =: '#262630'
+DAY =: '#d8d8e0'
+
+defn config()::
+  title: Lantern
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#000000'
+
+defn init(env):
+  s =: hash-map("t" 0 "day" false)
+  =>: engine-split(scene-spawn(s scene-file(env "cellar"))).0
+
+defn key?(in k): boolean(get(in.keys k))
+
+# Move the hero, kept inside the walls.
+defn walk(s in):
+  dx =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+  dy =: if(key?(in "down") 1 0) - if(key?(in "up") 1 0)
+  p =: get-in(s ["entities" "hero" "pos"])
+  x =: clamp((p.0 + (dx * SPEED * in.dt)) 10 (W - 10))
+  y =: clamp((p.1 + (dy * SPEED * in.dt)) 34 (H - 34))
+  =>: assoc-in(s ["entities" "hero" "pos"] vector(x y))
+
+# A torch's light flickers: two quick waves on its energy.
+defn flicker(s id k):
+  t =: s.t
+  e =: 1 + (0.12 * det-sin((t * 13) + k)) + (0.06 * det-sin((t * 31) + (k * 2)))
+  =>: assoc-in(s ["entities" id "look" 1 "energy"] e)
+
+# The searchlight sweeps back and forth around the way the file turns it.
+defn sweep(s):
+  base =: get(scene-file(s "cellar") "entities")
+  rot0 =: get(first(filter(\(get(_ "id") == "searchlight") base)) "rot" 0)
+  =>: assoc-in(s ["entities" "searchlight" "rot"] (rot0 + (0.55 * det-sin((s.t * 0.7)))))
+
+# Daylight: the spawned scene file's ambient (scene-draw reads it).
+defn daylight(s in):
+  if get(in.pressed "space"):
+    then:
+      day =: not(s.day)
+      =>: assoc-in(assoc(s "day" day) ["scene-files" "cellar" "ambient"] if(day DAY DUSK))
+    else: s
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  s =: daylight(walk(s in) in)
+  =>: sweep(flicker(flicker(s "torch1" 0) "torch2" 2.1))
+
+defn view(s):
+  hud =: hash-map("text" "arrows move - space for daylight" "x" 12 "y" 6 "size" 1.5 "color" "#c8c8d8")
+  =>: conj(scene-draw(s) hud)

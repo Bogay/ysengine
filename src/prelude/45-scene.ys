@@ -134,7 +134,15 @@ defn scene-draw(s):
   ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0))) scene-impl-tree(s clips files))
   fxs =: if(v map-indexed(\(vector(get(_2 "z" 0) 2 _1 _2)) filter(\(get(_ "layer") == "world") get(v "playing"))) [])
   items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 2))) concat(zlayers ents fxs))
-  vec: concat(under mapcat(partial(scene-impl-draw-item s clips v) items))
+  scene-impl-lit: files vec(concat(under mapcat(partial(scene-impl-draw-item s clips v) items)))
+
+# A scene with an "ambient" colour, or with light looks, draws as one lit
+# group: its lights light it, darkened to "ambient" (white without one).
+defn scene-impl-lit(files cmds):
+  amb =: some(\(get(_ "ambient")) files)
+  if (amb || some(\(map?(_) && contains?(_ "light2d")) cmds)):
+    then: vector(hash-map("group" cmds "ambient" (amb || "white")))
+    else: cmds
 
 # ---- animated looks: look {sprite: hero, anim: run} (docs/prelude/scene.md)
 
@@ -1225,7 +1233,16 @@ defn scene-impl-cmd(look pos rot scale id):
     some?(get(look "line")): scene-impl-line(base x y r sx sy)
     some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
     some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
-    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text or mesh") {}))
+    some?(get(look "light")): scene-impl-light(base x y r sx sy)
+    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text, light or mesh") {}))
+
+# A light look {light: radius, at: [dx dy], rot, cone, color, energy,
+# soft}: a light2d at the entity (moved by "at" in its space), pointing
+# along the entity's rot plus the look's own.
+defn scene-impl-light(base x y r sx sy):
+  at =: scene-impl-xform(get(base "at" [0 0]) x y r sx sy)
+  l =: dissoc(base "light" "at")
+  assoc: l "light2d" at "radius" (get(base "light") * clojure::math/sqrt(abs(sx * sy))) "rot" (r + get(base "rot" 0))
 
 defn scene-impl-rect(base x y r sx sy):
   w =: nth(get(base "rect") 0) * sx

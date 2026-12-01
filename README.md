@@ -227,6 +227,9 @@ building, no window, no GPU, no sound, and the browser.
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](docs/prelude/tween.md).
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`games/lantern`**: [2D lights](#2d-lights) from a scene file: a dark cellar, a lantern
+  that follows the hero, flickering torches and a sweeping searchlight cone. Space toggles
+  the daylight. Open it in the editor to see and drag the light gizmos.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
@@ -607,6 +610,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `particles: name` | a [particle file](docs/prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`; cells can be flipped (see below) |
 | `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. |
+| `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2). See [2D lights](#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` | 3D, see [3D](#3d) below |
 | `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d` and `input`. See [host](docs/prelude/host.md) |
 
@@ -821,6 +825,47 @@ Text uses the built-in 8px bitmap font unless the command names a font:
 - In the browser the wgpu renderer draws TTF text as natively. A page can't list a folder, so the
   browser loads only the fonts named in `config()` under `fonts:`. Native runs load every
   font in `assets/` either way.
+
+### 2D lights
+
+A `group` with `ambient: color` is a lit group: everything it draws is multiplied by the
+ambient colour plus the `light2d` lights inside it, so the dark parts of a level stay dark
+and lamps light up their surroundings. Draw the HUD after the group and it stays unlit.
+
+```yaml
+- group:
+  - rect: [0, 0, 640, 360]       # the floor, lit
+    color: '#8a7a68'
+  - light2d: [120, 230]          # a lantern: a point light
+    radius: 150
+    color: '#ffd59a'
+  - light2d: [600, 200]          # a searchlight: a cone pointing left
+    radius: 320
+    cone: 0.6
+    rot: 3.14
+    color: '#a8ccff'
+  - circle: [60, 300, 5]         # a flame isn't darkened
+    color: '#ffc061'
+    unlit: true
+  ambient: '#262630'
+- text: HUD                      # after the group: unlit
+```
+
+- A light fades from full at its centre to nothing at `radius`. A cone is lit inside
+  `cone` radians around `rot`, its edge fading over `soft` of its half width. Lights add up
+  in linear light; `energy` above 1 (or several lights) can brighten past the colour drawn.
+- The group's `x`, `y`, `scale` and `rot` move, size and turn its lights with the rest, so a
+  camera group with `ambient` lights the world and not the HUD. A light lights only its own
+  lit group (the innermost group with `ambient` it is in); a `light2d` outside any is an error.
+- `unlit: true` on a command (or a group) inside a lit group draws it unlit. Shapes, text,
+  sprites, tilemaps, particles and `defshader` shaders are all lit (a shader's colour is lit
+  after it runs); `post` passes, 3D meshes and hosted viewports are not. Particles in a lit
+  group are worked out on the CPU.
+- A frame can hold up to 128 lights. Every pixel of a lit group adds up all of its group's
+  lights, so many big lights over a full screen cost GPU time; WebGPU, WebGL2 and the desktop
+  draw them the same.
+- Scene files light their entities with light looks and a scene `ambient`: see
+  [scene](docs/prelude/scene.md#lights). `games/lantern` is a lit cellar.
 
 ### Shaders: `defshader`
 

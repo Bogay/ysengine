@@ -19,6 +19,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   saves, hot reloads, rolls back and replays halfway through. `games/leaderboard` sends its
   score with one. See docs/prelude/task.md.
 
+- **2D lights:** a `group` with `ambient: color` is lit: what it draws is multiplied by the
+  ambient plus its `light2d` lights, point lights or cones (`radius`, `color`, `energy`,
+  `cone`, `rot`, `soft`), moved and scaled with the group. `unlit: true` skips the lights.
+  Desktop, WebGPU and WebGL2 draw them the same. Scene files light themselves with
+  `look: {light: radius}` and a top-level `ambient`, and the editor shows each light's
+  radius or cone with a handle to resize and turn it, edits radius, colour, cone and energy
+  in the inspector, adds a light from the Add menu and sets the scene's ambient. New sample
+  `games/lantern`. See the README's "2D lights" and docs/prelude/scene.md#lights.
+
 - **Leaderboard template:** `backend/leaderboard` is a leaderboard Cloudflare Worker to deploy
   to your own account (one Durable Object per board, on the free plan). Games use it with the
   `http` effect: `GET /boards/<board>?limit=N` and `POST /boards/<board>/scores`, the same API

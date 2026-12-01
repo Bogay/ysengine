@@ -1,0 +1,139 @@
+!ys-0
+# 2D lights in the view: a gizmo for every light look ({light: radius},
+# docs/prelude/scene.md "Lights") and a handle on the selected one's edge
+# that sets its radius, and for a cone the way it points.
+
+ED-LIGHT-COLOR =: "#ffd9a0"
+ED-LIGHT-DIM =: "#ffd9a060"
+
+# The look draws nothing to click on (no look, or only lights): the entity
+# is picked on its dot.
+defn ed-pickless?(look):
+  cond:
+    nil?(look): true
+    sequential?(look): every?(ed-light-look? look)
+    else: ed-light-look?(look)
+
+defn ed-light-look?(look): map?(look) && number?(get(look "light"))
+
+# The light looks of a look (a map or a list of them).
+defn ed-light-looks(look):
+  cond:
+    sequential?(look): filter(ed-light-look? look)
+    ed-light-look?(look): vector(look)
+    else: vector()
+
+# Where light look `look` of world entity m shines from, in game units:
+# {"p" [x y] "r" radius "dir" radians "cone" width}, as the scene module
+# draws it (scene-impl-light).
+defn ed-light-geom(m look):
+  pos =: get(m "pos")
+  sxy =: ed-scale2(get(m "scale" 1))
+  rot =: ed-num(get(m "rot") 0)
+  at =: get(look "at")
+  at =: if(ed-pos2?(at) at [0 0])
+  c =: clojure::math/cos(rot)
+  n =: clojure::math/sin(rot)
+  ax =: at.0 * sxy.0
+  ay =: at.1 * sxy.1
+  p =: vector((pos.0 + ((ax * c) - (ay * n))) (pos.1 + ((ax * n) + (ay * c))))
+  r =: get(look "light") * clojure::math/sqrt(abs(double((sxy.0 * sxy.1))))
+  =>: hash-map("p" p "r" r "dir" (rot + ed-num(get(look "rot") 0)) "cone" ed-num(get(look "cone") 0))
+
+defn ed-light-cone?(g): (g.cone > 0) && (g.cone < 6.283)
+
+# The game point on the light's edge where it points.
+defn ed-light-edge(g a):
+  vector: (g.p.0 + (g.r * clojure::math/cos(a))) (g.p.1 + (g.r * clojure::math/sin(a)))
+
+# Where the selected entity's own light look is: nil for a single light
+# look, else its index in the entity's own list of looks (the first light
+# look there). False when it has none (a list of looks from its prefab is
+# edited there).
+defn ed-light-slot(e m):
+  own =: get(e "look")
+  cond:
+    ed-light-look?(own): nil
+    sequential?(own): first(keep-indexed(\(when(ed-light-look?(_2) _1)) own)) || false
+    (nil?(own) && ed-light-look?(get(m "look"))): nil
+    else: false
+
+# The selected entity's light handle, or nil: its light look, or the first
+# light look in its own list of looks.
+defn ed-light-handle(s):
+  e =: s.sel && ed-doc(s) && ed-entity(s.scene ed-doc(s) s.sel)
+  m =: e && ed-world(s e)
+  i =: if(m ed-light-slot(e m) false)
+  look =: m && (i != false) && if(nil?(i) get(m "look") nth(get(e "look") i))
+  when (m && ed-pos2?(get(m "pos")) && ed-light-look?(look)):
+    =>: hash-map("id" s.sel "e" e "m" m "i" i "g" ed-light-geom(m look))
+
+# Is the mouse at m (screen) on the selected light's handle?
+defn ed-light-handle-at(s r m):
+  h =: ed-light-handle(s)
+  when h:
+    q =: ed-from-game(s r ed-light-edge(h.g h.g.dir))
+    =>: ed-dist(m q) <= 8
+
+# Drag the handle to m: the radius is how far it is from the light; a cone
+# also turns to point at it (the entity's rot, so its other looks turn too).
+defn ed-light-drag(s r m):
+  h =: ed-light-handle(s)
+  if h:
+    then:
+      q =: ed-to-game(s r m)
+      g =: h.g
+      sxy =: ed-scale2(get(h.m "scale" 1))
+      k =: clojure::math/sqrt(abs(double((sxy.0 * sxy.1))))
+      k =: if((k > 0) k 1)
+      radius =: max(1 (clojure::math/round((ed-dist(q g.p) / k) * 10.0) / 10.0))
+      radius =: if(zero?(mod(radius 1)) long(radius) radius)
+      i =: get(h "i")
+      doc =:
+        if nil?(i):
+          then: ed-set-in(s.scene ed-doc(s) h.id ["look" "light"] radius)
+          else: ed-change(s.scene ed-doc(s) h.id \(assoc(_1 "look" assoc(vec(get(_1 "look")) i assoc(nth(get(_1 "look") i) "light" radius)))))
+      turn =: clojure::math/atan2((q.1 - g.p.1) (q.0 - g.p.0)) - g.dir
+      rot =: ed-tidy(ed-num(get(h.e "rot") 0) + turn)
+      doc =: if((ed-light-cone?(g) && (ed-dist(q g.p) > 0)) ed-set(s.scene doc h.id "rot" rot) doc)
+      =>: ed-edit(s doc str("Light " h.id) str("light:" h.id))
+    else: assoc(s "light-drag" nil)
+
+# Every light look's gizmo: a ring at its radius (a wedge for a cone) and a
+# bulb in its colour; the selected ones bright, the main one with its handle.
+defn ed-light-marks(s r ents):
+  sels =: set(ed-sels(s))
+  marks =:
+    mapcat _ ents:
+      fn(pair):
+        m =: ed-world(s second(pair))
+        on =: contains?(sels first(pair))
+        if ed-pos2?(get(m "pos")):
+          then: mapcat(\(ed-light-gizmo(s r ed-light-geom(m _) get(_ "color") on)) ed-light-looks(get(m "look")))
+          else: vector()
+  h =: ed-light-handle(s)
+  handle =:
+    if h:
+      then:
+        q =: ed-from-game(s r ed-light-edge(h.g h.g.dir))
+        =>: vector(hash-map("rect" vector((q.0 - 5) (q.1 - 5) 10 10) "color" ED-SEL-COLOR) hash-map("rect" vector((q.0 - 5) (q.1 - 5) 10 10) "fill" false "line" 1 "color" "#000000"))
+      else: vector()
+  all =: concat(marks handle)
+  if seq(all): vector(hash-map("group" vec(all) "clip" r)) []
+
+defn ed-light-gizmo(s r g color on):
+  c =: ed-from-game(s r g.p)
+  line =: if(on ED-LIGHT-COLOR ED-LIGHT-DIM)
+  w =: if(on 2 1)
+  outline =:
+    if ed-light-cone?(g):
+      then:
+        a0 =: g.dir - (g.cone / 2)
+        n =: max(4 int((g.cone * 8)))
+        arc =: map(\(ed-from-game(s r ed-light-edge(g (a0 + ((g.cone * _) / n))))) range((n + 1)))
+        =>: vector(hash-map("polyline" vec(concat(vector(c) arc)) "closed" true "width" w "color" line))
+      else:
+        edge =: ed-from-game(s r ed-light-edge(g g.dir))
+        =>: vector(hash-map("circle" vector(c.0 c.1 ed-dist(c edge)) "fill" false "line" w "color" line))
+  bulb =: vector(hash-map("circle" vector(c.0 c.1 6) "color" (color || "#ffffff")) hash-map("circle" vector(c.0 c.1 6) "fill" false "line" 1 "color" line))
+  vec: concat(outline bulb)

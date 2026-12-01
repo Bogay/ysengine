@@ -42,6 +42,11 @@
 //!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst, rate, until}
 //!     the live particles of particles/<name>.yaml, `t` seconds after it
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
+//!   {group: [...], ambient: color}   a lit group: what it draws is lit by
+//!     `ambient` plus every `light2d` inside it (LightSet)
+//!   {light2d: [x y], radius: 100, color, energy: 1, cone, rot, soft: 0.2}
+//!     a point light, or with `cone` (its width in radians) a cone pointing
+//!     along `rot`; `unlit: true` on a command in a lit group skips lights.
 //! Colors: "#rgb", "#rrggbb", "#rrggbbaa", a few names, or [r g b a] in 0..1.
 //! `blend: add` on any command (or group) adds instead of covering (Blend).
 //!
@@ -102,6 +107,37 @@ pub struct Batch {
     /// Particles the GPU works out (src/particles_gpu.rs) instead of
     /// `verts`, which is then empty.
     pub particles: Option<Box<ParticleDraw>>,
+    /// Lit by this entry of `Builder::lights` (drawn in a lit group), or
+    /// None: unlit.
+    pub lit: Option<u32>,
+}
+
+/// Most `light2d` lights one frame can have: the size of the renderer's
+/// light array (src/gpu.rs). Lights past it are left out, with a message.
+pub const MAX_LIGHTS: usize = 128;
+
+/// A `light2d` command, in logical canvas pixels after group transforms
+/// and with its colour in linear light (times `energy`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light2d {
+    pub pos: [f32; 2],
+    pub radius: f32,
+    pub color: [f32; 3],
+    /// The way a cone points (a unit vector; [1 0] for a point light).
+    pub dir: [f32; 2],
+    /// Cosines of the cone's half width and of where its soft edge starts:
+    /// fully lit where the angle's cosine is above the second, dark below
+    /// the first. A point light has [-2 -1] (always lit).
+    pub cone: [f32; 2],
+}
+
+/// The lights of one lit group (`group` with `ambient`): what it draws is
+/// multiplied by `ambient` plus the sum of `lights` at each pixel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LightSet {
+    /// Linear RGB.
+    pub ambient: [f32; 3],
+    pub lights: Vec<Light2d>,
 }
 
 /// One output block of a `{particles ...}` command, drawn on the GPU: its
@@ -265,6 +301,11 @@ fn batch_rots<'a, N: Node<'a>>(cmd: N, n: usize, what: &str) -> Result<Option<Ve
             Ok(Some(r))
         }
     }
+}
+
+/// `unlit: true` on a command: drawn without the lit group's lights.
+fn unlit<'a, N: Node<'a>>(cmd: N) -> bool {
+    cmd.get("unlit").and_then(N::as_bool).unwrap_or(false)
 }
 
 fn num<'a, N: Node<'a>>(cmd: N, k: &str, d: f32) -> f32 {
@@ -461,6 +502,14 @@ pub struct Builder<'a> {
     pub linear: bool,
     /// The blend of the command being drawn (a group's for its children).
     blend: Blend,
+    /// The lit groups' lights, in the order the groups started (see
+    /// `Batch::lit`).
+    pub lights: Vec<LightSet>,
+    /// The lit group being drawn into (None: unlit, or `unlit: true`).
+    lit: Option<u32>,
+    /// The lit group `light2d` commands add to now (`unlit: true` doesn't
+    /// change it: an unlit lamp sprite can still hold its light).
+    light_set: Option<u32>,
 }
 
 /// Where a command with an `id` was drawn: the convex hull of everything it
@@ -549,6 +598,9 @@ impl<'a> Builder<'a> {
             no_ids: false,
             linear: false,
             blend: Blend::Alpha,
+            lights: Vec::new(),
+            lit: None,
+            light_set: None,
         }
     }
 
@@ -649,13 +701,13 @@ impl<'a> Builder<'a> {
 
     /// The batch to add vertices to, sampling `texture` smoothly or not.
     fn out_filtered(&mut self, texture: u32, linear: bool) -> &mut Vec<Vertex> {
-        let key = (texture, self.shader, self.params, self.clip, linear, self.blend);
+        let key = (texture, self.shader, self.params, self.clip, linear, self.blend, self.lit);
         // 2D after a 3D scene starts a new batch: it draws on top.
         if std::mem::take(&mut self.cut)
-            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend)) != Some(key)
+            || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit)) != Some(key)
         {
-            let (shader, params, clip, blend) = (self.shader, self.params, self.clip, self.blend);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None });
+            let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
+            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -1032,11 +1084,25 @@ impl<'a> Builder<'a> {
             let own = self.group_clip(cmd)?;
             // A group's blend is its children's, unless they name their own.
             let blend = Blend::of(cmd)?;
+            let ambient = match cmd.get("ambient").filter(|a| !a.is_null()) {
+                None => None,
+                Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
+            };
             let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
+            let (outer_lit, outer_set) = (self.lit, self.light_set);
             self.blend = blend.unwrap_or(outer_blend);
             self.xf = compose(outer, group_transform(cmd));
             if let Some((rect, clip)) = own {
                 (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
+            }
+            if let Some([r, g, b, _]) = ambient {
+                // A lit group: its own lights, the outer group's don't reach in.
+                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new() });
+                let k = (self.lights.len() - 1) as u32;
+                (self.lit, self.light_set) = (Some(k), Some(k));
+            }
+            if unlit(cmd) {
+                self.lit = None;
             }
             let mut problem = Ok(());
             for c in children {
@@ -1046,7 +1112,11 @@ impl<'a> Builder<'a> {
                 }
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
+            (self.lit, self.light_set) = (outer_lit, outer_set);
             return problem;
+        }
+        if let Some(p) = cmd.get("light2d") {
+            return self.light2d(p, cmd);
         }
         if cmd.get("particles").is_some() {
             return self.particles(cmd);
@@ -1074,7 +1144,10 @@ impl<'a> Builder<'a> {
         if let Some(name) = cmd.get("shader").and_then(N::as_str) {
             problem = self.use_shader(name, cmd);
         }
-        let outer_blend = self.blend;
+        let (outer_blend, outer_lit) = (self.blend, self.lit);
+        if unlit(cmd) {
+            self.lit = None;
+        }
         let r = match Blend::of(cmd) {
             Ok(b) => {
                 self.blend = b.unwrap_or(outer_blend);
@@ -1082,7 +1155,7 @@ impl<'a> Builder<'a> {
             }
             Err(e) => Err(e),
         };
-        self.blend = outer_blend;
+        (self.blend, self.lit) = (outer_blend, outer_lit);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         r.and(problem)
     }
@@ -1184,14 +1257,20 @@ impl<'a> Builder<'a> {
             _ => None,
         };
         v["particles"] = Value::String(scoped);
-        let outer = self.blend;
+        let (outer, outer_lit) = (self.blend, self.lit);
         self.blend = Blend::of(cmd)?.unwrap_or(outer);
+        if unlit(cmd) {
+            self.lit = None;
+        }
         // Swapped only past the last early return, so it is always put back.
         let saved_scope = hosted_scope.map(|p| std::mem::replace(&mut self.scope, p));
         // Picking needs the particles' vertices: a command with an id is
         // worked out on the CPU.
         let picked = self.ids.is_some() && !self.no_ids && cmd.get("id").is_some();
-        let r = match self.textures.particle_plan(&v).filter(|_| !picked) {
+        // The GPU particle shader has no lights: lit particles are worked
+        // out on the CPU too.
+        let lit = self.lit.is_some();
+        let r = match self.textures.particle_plan(&v).filter(|_| !picked && !lit) {
             Some(Err(e)) => Err(e),
             Some(Ok(plan)) => match self.gpu_particles(&plan) {
                 Some(r) => r,
@@ -1199,7 +1278,7 @@ impl<'a> Builder<'a> {
             },
             None => self.cpu_particles(&v),
         };
-        self.blend = outer;
+        (self.blend, self.lit) = (outer, outer_lit);
         if let Some(sc) = saved_scope {
             self.scope = sc;
         }
@@ -1274,6 +1353,7 @@ impl<'a> Builder<'a> {
                 linear,
                 blend,
                 particles: Some(Box::new(ParticleDraw { words: p.words, count: p.count })),
+                lit: self.lit,
             });
         }
         Some(Ok(()))
@@ -1329,6 +1409,8 @@ impl<'a> Builder<'a> {
         (self.clip, self.rect, self.pass) = (Some(clip), Some(canvas), Some(None));
         let saved = (std::mem::replace(&mut self.scope, scope_prefix(id)), self.no_ids, self.linear, self.blend);
         (self.no_ids, self.linear, self.blend) = (true, game.linear, Blend::Alpha);
+        // The host's lights don't reach into a hosted game's view.
+        let saved_lit = (self.lit.take(), self.light_set.take());
         let mut r = Ok(());
         for c in &children {
             if let Err(e) = self.command(c)
@@ -1337,6 +1419,7 @@ impl<'a> Builder<'a> {
             }
         }
         (self.scope, self.no_ids, self.linear, self.blend) = saved;
+        (self.lit, self.light_set) = saved_lit;
         (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
         if let Some(e) = &game.error {
             // The hosted game's error, on a red bar along the top of the rect.
@@ -1348,6 +1431,53 @@ impl<'a> Builder<'a> {
             self.text(&shown, x + 4.0, y + 3.0, size, [1.0; 4]);
         }
         r
+    }
+
+    /// `{light2d: [x y], radius, color, energy, cone, rot, soft}`: a light
+    /// for the lit group it is in, placed by the group transforms.
+    fn light2d<'v, N: Node<'v>>(&mut self, p: N, cmd: N) -> Result<(), String> {
+        let Some([x, y]) = fixed(Some(p)) else { return Err("light2d needs [x y]".into()) };
+        let Some(set) = self.light_set else {
+            return Err("light2d outside a lit group does nothing: put it in a group with ambient".into());
+        };
+        let color = match cmd.get("color").filter(|c| !c.is_null()) {
+            None => [1.0; 4],
+            Some(c) => parse_color(c).ok_or_else(|| format!("light2d: bad color {}", c.to_json()))?,
+        };
+        let energy = num(cmd, "energy", 1.0).max(0.0);
+        let radius = num(cmd, "radius", 100.0);
+        if !(radius > 0.0) {
+            return Err(format!("light2d radius must be above 0, not {radius}"));
+        }
+        let cone = num(cmd, "cone", 0.0);
+        let soft = num(cmd, "soft", 0.2).clamp(0.0, 1.0);
+        let rot = num(cmd, "rot", 0.0);
+        let total: usize = self.lights.iter().map(|s| s.lights.len()).sum();
+        if total >= MAX_LIGHTS {
+            return Err(format!("more than {MAX_LIGHTS} light2d lights in one frame: the rest are left out"));
+        }
+        let m = self.xf;
+        // The radius grows with the group's scale (its average, when the
+        // two axes differ); the direction turns and flips with it.
+        let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+        let (s, c) = rot.sin_cos();
+        let d = [m[0] * c + m[2] * s, m[1] * c + m[3] * s];
+        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let dir = if len > 1e-9 { [d[0] / len, d[1] / len] } else { [1.0, 0.0] };
+        let half = cone / 2.0;
+        let cone = if cone > 0.0 && half < std::f32::consts::PI {
+            [half.cos(), (half * (1.0 - soft)).cos().max(half.cos() + 1e-4)]
+        } else {
+            [-2.0, -1.0]
+        };
+        self.lights[set as usize].lights.push(Light2d {
+            pos: apply(m, [x, y]),
+            radius: radius * k,
+            color: [color[0] * energy, color[1] * energy, color[2] * energy],
+            dir,
+            cone,
+        });
+        Ok(())
     }
 
     /// A sprite or tilemap's `filter:` (`nearest` or `linear`), else the
@@ -2809,6 +2939,58 @@ mod tests {
         assert!(b.command(&json!({"circles": [1, 2, "x"]})).unwrap_err().contains("not a number"));
         assert!(b.command(&json!({"rects": [0, 0, 1, 1], "colors": ["red", "blue"]})).unwrap_err().contains("1 items but 2 colors"));
         assert!(b.command(&json!({"circles": [0, 0, 1], "colors": ["nope"]})).unwrap_err().contains("bad color"));
+    }
+
+    /// A group with `ambient` is lit: its batches name its light set, which
+    /// holds its `light2d` lights placed by the group transforms.
+    #[test]
+    fn lit_groups_and_lights() {
+        let mut t = NoTextures;
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"rect": [0, 0, 4, 4]})).unwrap();
+        b.command(&json!({"group": [
+            {"rect": [0, 0, 4, 4]},
+            {"light2d": [10, 0], "radius": 20, "color": "white", "energy": 2},
+            {"rect": [0, 0, 4, 4], "unlit": true},
+            {"group": [{"light2d": [0, 0], "cone": 1.0, "rot": 0, "soft": 0}, {"rect": [0, 0, 1, 1]}], "unlit": true},
+        ], "ambient": "black", "x": 100, "y": 50, "scale": 2, "rot": std::f32::consts::FRAC_PI_2})).unwrap();
+        b.command(&json!({"text": "hud"})).unwrap();
+        // The unlit rect, the unlit group's rect and the HUD share a batch.
+        let lit: Vec<Option<u32>> = b.batches.iter().map(|x| x.lit).collect();
+        assert_eq!(lit, [None, Some(0), None]);
+        assert_eq!(b.lights.len(), 1);
+        let set = &b.lights[0];
+        assert_eq!(set.ambient, [0.0; 3]);
+        assert_eq!(set.lights.len(), 2, "an unlit group's light still counts");
+        let [p, c] = [&set.lights[0], &set.lights[1]];
+        // Turned a quarter and doubled: [10 0] lands 20 below the origin.
+        assert!((p.pos[0] - 100.0).abs() < 1e-4 && (p.pos[1] - 70.0).abs() < 1e-4, "{:?}", p.pos);
+        assert!((p.radius - 40.0).abs() < 1e-4);
+        assert_eq!((p.color, p.cone), ([2.0; 3], [-2.0, -1.0]));
+        // A cone pointing along +x turns to point down.
+        assert!(c.dir[0].abs() < 1e-6 && (c.dir[1] - 1.0).abs() < 1e-6, "{:?}", c.dir);
+        assert!((c.cone[0] - 0.5f32.cos()).abs() < 1e-6);
+        // Each lit group has its own set; the inner one's lights stay inside.
+        let mut b = Builder::new(&mut t);
+        b.command(&json!({"group": [
+            {"light2d": [0, 0]},
+            {"group": [{"light2d": [1, 1]}, {"rect": [0, 0, 1, 1]}], "ambient": "#808080"},
+            {"rect": [0, 0, 1, 1], "color": "red"},
+        ], "ambient": [0.1, 0.1, 0.1]})).unwrap();
+        assert_eq!(b.lights.iter().map(|s| s.lights.len()).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(b.batches.iter().map(|x| x.lit).collect::<Vec<_>>(), [Some(1), Some(0)]);
+        // Mistakes.
+        let mut b = Builder::new(&mut t);
+        let e = b.command(&json!({"light2d": [0, 0]})).unwrap_err();
+        assert!(e.contains("outside a lit group"), "{e}");
+        assert!(b.command(&json!({"group": [{"light2d": 3}], "ambient": "black"})).unwrap_err().contains("needs [x y]"));
+        assert!(b.command(&json!({"group": [{"light2d": [0, 0], "radius": 0}], "ambient": "black"})).unwrap_err().contains("radius"));
+        assert!(b.command(&json!({"group": [{"light2d": [0, 0], "color": "nope"}], "ambient": "black"})).unwrap_err().contains("bad color"));
+        assert!(b.command(&json!({"group": [], "ambient": "nope"})).unwrap_err().contains("ambient"));
+        let many: Vec<Value> = (0..MAX_LIGHTS + 2).map(|i| json!({"light2d": [i, 0]})).collect();
+        let e = b.command(&json!({"group": many, "ambient": "black"})).unwrap_err();
+        assert!(e.contains(&format!("more than {MAX_LIGHTS}")), "{e}");
+        assert_eq!(b.lights.iter().map(|s| s.lights.len()).sum::<usize>(), MAX_LIGHTS);
     }
 
     #[test]

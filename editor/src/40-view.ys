@@ -225,7 +225,7 @@ defn ed-pick-hit(s ids):
   g =: d.g
   ents =: if(doc ed-entries(s.scene doc) [])
   known =: set(map(first ents))
-  bare =: filter(\(nil?(get(ed-merged(get(s "prefabs" {}) second(_)) "look"))) ents)
+  bare =: filter(\(ed-pickless?(get(ed-merged(get(s "prefabs" {}) second(_)) "look"))) ents)
   # Children are near where they are in the world.
   bare =: map(\(vector(first(_) ed-world-at-pos(s second(_)))) bare)
   ents =: map(\(vector(first(_) ed-world-at-pos(s second(_)))) ents)
@@ -288,7 +288,11 @@ defn ed-view-keys(s ui r in):
 defn ed-select-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
   inside =: ed-in-view?(ui r m)
+  down =: get-in(in ["mouse" "down"])
   cond:
+    (get(s "light-drag") && down): vector(ed-light-drag(s r m) [])
+    get(s "light-drag"): vector(merge(s {"light-drag" nil "hist" undo-seal(s.hist)}) [])
+    (inside && get-in(in ["mouse" "pressed"]) && ed-light-handle-at(s r m)): vector(assoc(s "light-drag" true) [])
     (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
     (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
     not(inside): vector(s [])
@@ -335,7 +339,7 @@ defn ed-markers(s r):
   boxes =: if(seq(boxes) vector(hash-map("group" vec(boxes) "clip" r)) [])
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
   ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
-  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) map(dot ents) boxes ring ed-box-marks(s r) ed-zoom-label(s r))))
+  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) ed-light-marks(s r ents) map(dot ents) boxes ring ed-box-marks(s r) ed-zoom-label(s r))))
 
 # The edges of an entity's box (screen lines).
 defn ed-sel-box(s r e color):
