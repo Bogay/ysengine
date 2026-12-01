@@ -30,3 +30,100 @@ defn roll-shuffle(state coll):
       v s =: acc
       j s2 =: roll-int(s 0 i)
       vector: assoc(v i get(v j) j get(v i)) s2
+
+# An item picked by weight. weights is a map {item weight} (taken in key
+# order) or a list of [item weight] pairs; heavier items come up more often
+# (roll-weighted(s {"sword" 1 "potion" 5 "gold" 10})). Weights of 0 or less
+# never come up. nil when they add up to 0 (the seed still advances).
+defn roll-weighted(state weights):
+  pairs =: if(map?(weights) sort-by(\(str(key(_))) seq(weights)) seq(weights))
+  pairs =: filter(\(get(_ 1) > 0) pairs)
+  total =: reduce(+ 0 map(\(get(_ 1)) pairs))
+  r s =: roll(state)
+  pick =: reduce(partial(rng-impl-weigh (r * total)) vector(0 nil false) pairs)
+  =>: vector(if((total > 0) if(get(pick 2) get(pick 1) get(last(pairs) 0)) nil) s)
+
+# acc is [weight so far, item, found?].
+defn rng-impl-weigh(target acc p):
+  cond:
+    get(acc 2): acc
+    (target < (get(acc 0) + get(p 1))): vector(get(acc 0) get(p 0) true)
+    else: vector((get(acc 0) + get(p 1)) nil false)
+
+# A float from a normal (bell curve) distribution with this mean and
+# standard deviation: most values near the mean, a few far out. Uses two
+# rolls (Box-Muller) and det-log / det-cos, so every machine agrees.
+defn roll-normal(state mean sd):
+  a s =: roll(state)
+  b s =: roll(s)
+  z =: sqrt((-2 * det-log((1 - a)))) * det-cos((2 * clojure::math/PI * b))
+  vector: (mean + (sd * z)) s
+
+# The total of n dice with sides sides each: roll-dice(s 2 6) is 2d6.
+defn roll-dice(state n sides):
+  reduce _ [0 state] range(n):
+    fn(acc _):
+      t s =: acc
+      d s2 =: roll-int(s 1 sides)
+      vector: (t + d) s2
+
+# A point [x y] spread evenly over the disc of radius r around center.
+defn roll-in-circle(state center r):
+  a s =: roll(state)
+  b s =: roll(s)
+  d =: r * sqrt(a)
+  t =: 2 * clojure::math/PI * b
+  vector: vector((get(center 0) + (d * det-cos(t))) (get(center 1) + (d * det-sin(t)))) s
+
+# A point [x y] inside a rect, {"x" "y" "w" "h"} or [x y w h].
+defn roll-in-rect(state rect):
+  q =: if(map?(rect) vector(get(rect "x") get(rect "y") get(rect "w") get(rect "h")) rect)
+  a s =: roll(state)
+  b s =: roll(s)
+  vector: vector((get(q 0) + (a * get(q 2))) (get(q 1) + (b * get(q 3)))) s
+
+# ---- shuffle bags: fair randomness ----
+# Draw items one at a time from a shuffled bag; when it is empty, it is
+# refilled and shuffled again. Every item comes up once per round, so there
+# are no long droughts (the "7-bag" of falling-block games). Bags live in
+# state "bags" by name.
+#   piece s =: bag-draw(s "pieces" ["I" "J" "L" "O" "S" "T" "Z"])
+
+# The next item of the named bag of items, and the new state. Changing
+# items starts a new round.
+defn bag-draw(state name items):
+  items =: vec(items)
+  bag =: get(get(state "bags") name)
+  fresh =: not(bag) || (get(bag "items") != items) || empty?(get(bag "left"))
+  left s =: if(fresh roll-shuffle(state items) vector(get(bag "left") state))
+  if empty?(left):
+    then: vector(nil s)
+    else:
+      bags =: assoc((get(s "bags") || hash-map()) name hash-map("items" items "left" vec(rest(left))))
+      vector: first(left) assoc(s "bags" bags)
+
+# What is left in the named bag this round (nil before the first draw).
+defn bag-left(state name): get(get(get(state "bags") name) "left")
+
+# ---- streams: separate sequences of random numbers ----
+# Every roll-* takes state.seed, so one extra roll (a spark, a sound pick)
+# changes every roll after it. Give cosmetic or per-system randomness its
+# own stream and the gameplay rolls stay the same (handy for replays and
+# rollback, and when tuning effects shouldn't change a level). Streams live
+# in state "seeds" by name; a new stream starts from state.seed and its name.
+#   n s =: roll-on(s "loot" roll-int 1 6)
+#   p s =: roll-on(s "fx" roll-in-circle [x y] 8)
+
+# Call f (roll, roll-int, roll-pick, any function that reads and writes
+# only "seed") with the stream's seed and args. Returns [value state]:
+# state.seed is unchanged and the stream moves on.
+defn roll-on(state stream f & args):
+  seed =: get(get(state "seeds") stream) || rng-impl-stream-seed(get(state "seed" 0) stream)
+  r =: apply(f hash-map("seed" seed) args)
+  seeds =: assoc((get(state "seeds") || hash-map()) stream get(get(r 1) "seed"))
+  vector: get(r 0) assoc(state "seeds" seeds)
+
+# A stream's first seed: the state's seed mixed with the name's characters.
+defn rng-impl-stream-seed(seed name):
+  h =: reduce(\(mod(((_1 * 31) + int(_2)) 2147483648)) 7 seq(str(name)))
+  =>: mod((h + (seed * 2654435)) 2147483648)

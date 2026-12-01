@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
+  `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
+  every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
+  so cosmetic rolls don't change the gameplay ones. See [docs/prelude/rng.md](docs/prelude/rng.md).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
