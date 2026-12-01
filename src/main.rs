@@ -209,7 +209,20 @@ fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), in
         return;
     }
     input["picks"] = match gpu {
-        Some(g) => g.pick(game.view.nodes(), logical, &game.picks),
+        Some(g) => {
+            // A question about a particle system (host-particles) needs the
+            // systems as they are now, hosted games' too, even before the
+            // first frame drew them.
+            if game.picks.iter().any(draw::is_particle_ask) {
+                g.set_particles(&hosts.particles(&game.particles));
+            }
+            g.pick(game.view.nodes(), logical, &game.picks)
+        }
+        None if game.picks.iter().any(draw::is_particle_ask) => {
+            let mut lib = gay_particles::Library::new();
+            lib.set(&hosts.particles(&game.particles));
+            draw::pick_view_with(&mut draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
+        }
         None => draw::pick_view_with(&mut draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
     };
 }

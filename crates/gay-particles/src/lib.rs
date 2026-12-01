@@ -119,6 +119,23 @@ impl Library {
         Ok(commands(&sys, &particles(&sys, &inst, quality)))
     }
 
+    /// How many particles a `{particles ...}` command has alive: at its own
+    /// `t` (`"live"`), at each of `times` (`"counts"`, in order) and the most
+    /// of those (`"peak"`, with `"live"`), at full quality. For tools (the
+    /// editor's Effects tab, `host-particles`); the game never reads it.
+    pub fn info(&self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
+        let sys = self.system_for(cmd)?;
+        let mut inst = instance(cmd)?;
+        let live = particles(&sys, &inst, 1.0).len();
+        let mut counts = Vec::with_capacity(times.len());
+        for &t in times.iter().filter(|t| t.is_finite()) {
+            inst.t = t;
+            counts.push(particles(&sys, &inst, 1.0).len());
+        }
+        let peak = counts.iter().copied().chain([live]).max().unwrap_or(0);
+        Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len()}))
+    }
+
     /// The system a `{particles: name, with, burst}` command draws: its
     /// params from `with`, and `burst: n` as n more particles at the start
     /// (for a system without spawn blocks of its own, such as a firework

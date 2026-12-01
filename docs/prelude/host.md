@@ -135,6 +135,15 @@ game can't host games itself.
   `{"sprite" host-asset("game" "tiles") "region" "wall" "x" 0 "y" 0}`. The
   spelling only means this while game `id` is open; otherwise the name is
   used as it is.
+- `host-particles(id tag name [opts])` asks the engine about the hosted
+  game's particle system `name` (`particles/<name>.yaml`): how many particles
+  are alive at `opts` `"t"` (default 0) and at each of `opts` `"times"`, the
+  most of those, and what working it out once costs. `opts` also take what a
+  `particles` command does (`"seed"`, `"with"`, `"burst"`, `"rate"`,
+  `"until"`). The next input answers under the tag:
+  `host-particles-of(in tag)` is `{"live" n "counts" [n ...] "peak" n
+  "outputs" n "ms" cost}` (`"ms"` is missing in the browser) or `{"error"
+  why}`. The editor's Effects tab counts with it. It goes unanswered online.
 - `host-to-game(cmd config [x y])` turns a point of your canvas into the
   hosted game's canvas, for the viewport command `cmd` and the game's config
   (`host-config`); `host-from-game(cmd config [x y])` goes the other way, to

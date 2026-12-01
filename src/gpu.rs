@@ -1642,6 +1642,10 @@ impl Textures for Gpu {
         self.particles.expand(cmd, self.vfx_quality)
     }
 
+    fn particle_info(&mut self, cmd: &serde_json::Value, times: &[f64]) -> Result<serde_json::Value, String> {
+        draw::particle_info_with(&self.particles, cmd, times)
+    }
+
     fn particle_plan(&mut self, cmd: &serde_json::Value) -> Option<Result<draw::ParticlePlan, String>> {
         if !self.gpu_particles {
             return None;

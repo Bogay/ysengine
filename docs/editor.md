@@ -205,6 +205,21 @@ still selects and moves things):
   default's text; type the translation and **Add** (or enter) adds the line
   `"key": "text"` at the end of `lang/<code>.yaml`, so the file's own layout
   and comments stay. The game in the view shows it at once.
+- **Effects**: the particle systems in `particles/` and the effect files in
+  `vfx/` (see [vfx](vfx.md)), each a thumbnail that plays it, looped, as an
+  entity's `look` would (systems first, then effects, marked "fx"; a system
+  with no spawn blocks of its own plays as a burst of 12). Click one to
+  preview it in the frame below: **Play**/**Pause**, a speed slider (0.1x to
+  3x) and a ruler to scrub (an effect's pass, or 4 s for a system that
+  streams for ever). The background button cycles dark, light, checker and
+  **scene** (the game's view as it is now); the zoom button cycles 1x, 2x and
+  4x. **Gizmos** draws a system's position shape, its velocity cone and its
+  gravity and force arrows (an effect's, at each particles cue's `at`). Under
+  the preview the engine's count of the particles alive, the peak over a
+  pass (for an effect, the most seen while it showed) and what working them
+  out costs a frame (desktop only), then what is wrong with the file, in
+  red. The preview draws the game's own systems, so a file saved elsewhere
+  shows at once.
 
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
@@ -623,6 +638,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-save}` | write `animations/<clip>.yaml` (replies once it is written) |
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
+| `{cmd: vfx-show, vfx: particles/fire, t: 0.4}` | show a particle system (`particles/<name>`) or an effect (`vfx/<name>`) in the Assets tool's Effects tab, its preview paused at `t` (so a `shot` after shows it). `bg: checker` (dark, light, checker, scene), `zoom: 4` (1, 2, 4) and `gizmos: false` change the preview. Replies its `length` (the ruler's), `problems` and `stats`, the engine's last counts (`live`, `peak`, `ms`): a `vfx-show` two commands later has the ones for this `t`, once the game has loaded |
 | `{cmd: frame-clip, clip: run, t: 0.2}` | show a frame clip in the Assets tool's Clips tab, its preview at `t` (so a `shot` after shows it). `set: {fps: 12, loop: false}` changes keys (`null` removes one; `frames` makes a new clip), `save: true` writes `animations/<clip>.yaml` (replies once written). Replies the clip as edited (`data`), the frame at `t` (`index`, `frame`), its `sheet`, `problems` and `clip-dirty` |
 | `{cmd: lang-get}` | the string tables: the `default` language, every language (`locales`) and the keys each lacks (`missing`, `{de: [menu.quit]}`) |
 | `{cmd: lang-add, locale: de, key: menu.quit, text: Beenden}` | add a translation, as the Text tab's Add does: the line goes at the end of `lang/<locale>.yaml` (replies once written, with `path`) |

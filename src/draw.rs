@@ -326,6 +326,13 @@ pub trait Textures {
     fn particle_plan(&mut self, _cmd: &Value) -> Option<Result<ParticlePlan, String>> {
         None
     }
+    /// What a `{particles ...}` command (its name already scoped) has alive
+    /// now and at `times` (`gay_particles::Library::info`), with `"ms"`, the
+    /// time one evaluation of it took where the renderer can tell: the
+    /// answer to a `{"pick" "particles"}` effect (`host-particles`).
+    fn particle_info(&mut self, _cmd: &Value, _times: &[f64]) -> Result<Value, String> {
+        Err("no particle systems here".into())
+    }
     /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
     /// `assets/<name>.glb|.gltf|.obj`.
     fn mesh(&mut self, _name: &str) -> Result<u32, String> {
@@ -1170,9 +1177,17 @@ impl<'a> Builder<'a> {
         let mut v = cmd.to_json();
         let Some(name) = v.get("particles").and_then(Value::as_str) else { return Err("particles needs a system name".into()) };
         let scoped = self.sc(name).into_owned();
+        // A hosted game's system drawn by its host ("id:name", host-asset):
+        // its sprites are that game's assets too.
+        let hosted_scope = match name.split_once(':') {
+            Some((id, _)) if self.scope.is_empty() && self.hosted.contains_key(id) => Some(scope_prefix(id)),
+            _ => None,
+        };
         v["particles"] = Value::String(scoped);
         let outer = self.blend;
         self.blend = Blend::of(cmd)?.unwrap_or(outer);
+        // Swapped only past the last early return, so it is always put back.
+        let saved_scope = hosted_scope.map(|p| std::mem::replace(&mut self.scope, p));
         // Picking needs the particles' vertices: a command with an id is
         // worked out on the CPU.
         let picked = self.ids.is_some() && !self.no_ids && cmd.get("id").is_some();
@@ -1185,6 +1200,9 @@ impl<'a> Builder<'a> {
             None => self.cpu_particles(&v),
         };
         self.blend = outer;
+        if let Some(sc) = saved_scope {
+            self.scope = sc;
+        }
         r
     }
 
@@ -2323,8 +2341,13 @@ pub fn pick_view_with<'v, N: Node<'v>>(
     picks: &[Value],
     hosted: &Hosted,
 ) -> Value {
+    let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e));
+    let mut asked = serde_json::Map::new();
+    for e in asks {
+        asked.insert(pick_tag(e), particle_answer(textures, e, hosted));
+    }
     let (through, plain): (Vec<&Value>, Vec<&Value>) =
-        picks.iter().partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
+        picks.into_iter().partition(|e| e.get("viewport").is_some_and(|v| !v.is_null()));
     let plain: Vec<Value> = plain.into_iter().cloned().collect();
     let mut out = if plain.is_empty() {
         serde_json::Map::new()
@@ -2342,6 +2365,7 @@ pub fn pick_view_with<'v, N: Node<'v>>(
             _ => serde_json::Map::new(),
         }
     };
+    out.extend(asked);
     if through.is_empty() {
         return Value::Object(out);
     }
@@ -2387,6 +2411,67 @@ pub fn pick_hosted(textures: &mut dyn Textures, game: &HostedView, id: &str, sca
     }
     let shapes = b.take_ids(game.size);
     answer_picks(&shapes, picks)
+}
+
+/// A `{"pick" "particles" "tag" t "particles" name ...}` effect: not a
+/// point to pick but a question about a particle system (`host-particles`).
+pub fn is_particle_ask(e: &Value) -> bool {
+    e.get("pick").and_then(Value::as_str) == Some("particles")
+}
+
+/// The answer to a particle question: `Textures::particle_info` for the
+/// command it carries (`"id:name"` names hosted game id's system, as
+/// `host-asset` does), or `{"error" why}`.
+fn particle_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hosted) -> Value {
+    let mut cmd = e.clone();
+    if let Some(o) = cmd.as_object_mut() {
+        for k in ["pick", "tag", "times"] {
+            o.remove(k);
+        }
+    }
+    let name = cmd.get("particles").and_then(Value::as_str).unwrap_or("").to_string();
+    if let Some((id, bare)) = name.split_once(':')
+        && hosted.contains_key(id) {
+        cmd["particles"] = Value::String(format!("{}{bare}", scope_prefix(id)));
+    }
+    let times: Vec<f64> = e.get("times").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).take(256).collect()).unwrap_or_default();
+    match textures.particle_info(&cmd, &times) {
+        Ok(v) => v,
+        Err(why) => serde_json::json!({"error": why}),
+    }
+}
+
+/// `Textures::particle_info` from a particle library: its counts, and on
+/// the desktop what one evaluation at the command's t costs.
+pub fn particle_info_with(lib: &gay_particles::Library, cmd: &Value, times: &[f64]) -> Result<Value, String> {
+    let mut v = lib.info(cmd, times)?;
+    // Timed where there is a clock (not in the browser's wasm).
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let start = std::time::Instant::now();
+        let mut n = 0u32;
+        while n < 50 && (n == 0 || start.elapsed().as_secs_f64() < 0.002) {
+            lib.expand(cmd, 1.0)?;
+            n += 1;
+        }
+        v["ms"] = serde_json::json!(start.elapsed().as_secs_f64() * 1000.0 / f64::from(n));
+    }
+    Ok(v)
+}
+
+/// Textures that know only particle systems: for answering particle
+/// questions (`host-particles`) without a renderer (the editor's `--cmd`
+/// runs before its first shot).
+pub struct ParticlesOnly(pub gay_particles::Library);
+
+impl Textures for ParticlesOnly {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+
+    fn particle_info(&mut self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
+        particle_info_with(&self.0, cmd, times)
+    }
 }
 
 /// Is this effect a `pick` (answered by the engine in the next input)?
@@ -3466,6 +3551,37 @@ mod tests {
         // The hosted game's own picks, in its own canvas.
         let own = pick_hosted(&mut NoTextures, &hosted["g"], "g", 1.0, &[json!({"pick": [350, 50]})]);
         assert_eq!(own["pick"], json!(["box", "floor"]));
+    }
+
+    #[test]
+    fn particle_questions_are_answered_beside_picks() {
+        // A hosted game's system under its scoped name, as Hosts::particles gives it.
+        let mut lib = gay_particles::Library::new();
+        let sys = json!({"spawn": [{"rate": 20}], "init": [{"life": 1}], "output": [{"shape": "circle"}]});
+        let mut systems = serde_json::Map::new();
+        systems.insert(format!("{}flame", scope_prefix("g")), sys);
+        lib.set(&Value::Object(systems));
+        let hosted = hosted_one(json!([]));
+        let view = vec![json!({"rect": [0, 0, 10, 10], "id": "r"})];
+        let picks = [
+            json!({"pick": "particles", "tag": "n", "particles": "g:flame", "t": 0.5, "times": [0.25, 2]}),
+            json!({"pick": "particles", "tag": "lost", "particles": "g:nope"}),
+            json!({"pick": [5, 5], "tag": "plain"}),
+        ];
+        let a = pick_view_with(&mut ParticlesOnly(lib), &view, 1.0, (100, 100), &picks, &hosted);
+        // 20 a second for a second's life: about 10 alive at 0.5, 5 at
+        // 0.25, 20 once the first die.
+        let n = |v: &Value| v.as_u64().unwrap();
+        let (live, counts) = (n(&a["n"]["live"]), a["n"]["counts"].as_array().unwrap().clone());
+        assert!((10..=11).contains(&live), "{live}");
+        assert!((5..=6).contains(&n(&counts[0])) && (20..=21).contains(&n(&counts[1])), "{counts:?}");
+        assert_eq!(a["n"]["peak"], counts[1]);
+        assert!(a["n"]["ms"].as_f64().is_some());
+        assert!(a["lost"]["error"].as_str().unwrap().contains("nope"));
+        assert_eq!(a["plain"], json!(["r"]));
+        // Without systems the question gets an error, not a panic.
+        let none = pick_view_with(&mut NoTextures, &view, 1.0, (100, 100), &picks[..1], &hosted);
+        assert!(none["n"]["error"].is_string());
     }
 
     #[test]

@@ -173,13 +173,14 @@ defn ed-assets-panel(ui s r):
 
 defn ed-assets-browse-panel(ui s st b):
   tab =: get(st "tab" 0)
-  ui =: ui-tabs(ui "as-tabs" vector(b.0 b.1 b.2 28) ["Files" "Prefabs" "Clips" "Text"] tab)
+  ui =: ui-tabs(ui "as-tabs" vector(b.0 b.1 b.2 28) ["Files" "Prefabs" "Clips" "Text" "Effects"] tab {"pad" 7})
   body =: vector(b.0 (b.1 + 34) b.2 (b.3 - 34))
   ui =:
     cond:
       (tab == 0): ed-assets-files-panel(ui s st body)
       (tab == 1): ed-assets-prefabs-panel(ui s st body)
       (tab == 3): ed-lt-panel(ui s st body)
+      (tab == 4): ed-fx-panel(ui s st body)
       else: ed-fc-panel(ui s st body)
   lay =: ed-lay(s)
   =>: ui-drop-zone(ui "as-drop" lay.view {"accept" ed-assets-droppable?})
@@ -289,7 +290,8 @@ defn ed-assets-edits(s ui in lay):
   s =: if(ui-clicked?(ui "as-clip") ed-fc-new(s) s)
   fc =: if((get(ed-tool-state(s) "tab" 0) == 2) ed-fc-edits(s ui in) vector(s []))
   lt =: if((get(ed-tool-state(fc.0) "tab" 0) == 3) ed-lt-edits(fc.0 ui) vector(fc.0 []))
-  s =: lt.0
+  fxe =: if((get(ed-tool-state(lt.0) "tab" 0) == 4) ed-fx-edits(lt.0 ui in) vector(lt.0 []))
+  s =: fxe.0
   d =: ed-assets-drop(s ui lay)
   n =: ed-assets-new-clicked(d.0 ui in)
   sv =: ed-assets-save(n.0 ui)
@@ -300,7 +302,7 @@ defn ed-assets-edits(s ui in lay):
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) fc.1 lt.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
 
 # Slicing (53-assets-slice.ys): Slice opens the selected sheet; then its
 # panel's widgets. Returns [s effects].

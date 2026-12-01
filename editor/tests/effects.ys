@@ -1,0 +1,99 @@
+!ys-0
+# The Assets tool's Effects tab (src/53-assets-fx.ys): particles/ and vfx/
+# read from disk, thumbnails and the preview drawing the game's systems,
+# gizmos, the engine's counts and the vfx-show command.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+doc =:: {entities: [{id: b, pos: [50, 50]}]}
+lists =:: {fs: {fx-plist: {entries: [{name: flame.yaml, dir: false, size: 10}, {name: dust.yaml, dir: false, size: 10}, {name: notes.txt, dir: false, size: 3}]}, fx-vlist: {entries: [{name: bump.yaml, dir: false, size: 10}]}}}
+flame =::
+  spawn: [{rate: 50}]
+  init:
+  - position: {box: [4, 2]}
+  - velocity: {angle: -1.5708, spread: 0.5, speed: [24, 44]}
+  - life: 0.5
+  update:
+  - gravity: [0, 100]
+  output: [{shape: circle}]
+dust =::
+  init: [{life: 0.4}]
+  output: [{shape: circle}]
+bump =::
+  length: 0.5
+  cues:
+  - {t: 0, particles: dust, burst: 6, at: [10, 0]}
+  - {t: 0, shake: 1}
+bad =::
+  cues:
+  - {t: 0, particles: nope}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn fxst(s): get-in(s ["tools" "assets"])
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+read =: test-update(s1 lists)
+s2 =: test-step(read.0 {"fs" {"fxp:flame" {"data" flame} "fxp:dust" {"data" dust} "fxv:bump" {"data" bump}}})
+reads =: sort(map(\(get(_ "path")) filter(\(get(_ "fs") == "read") read.1)))
+# The tab showing flame, paused at 0.3.
+shown =: test-update(s2 {"cmd" {"cmd" "vfx-show" "vfx" "particles/flame" "t" 0.3 "bg" "checker" "zoom" 4}})
+s3 =: shown.0
+asks =: ed-fx-asks(s3 "particles/flame" 0.3 4)
+asked =: test-update(s3 {"dt" 0.02})
+bump-asks =: ed-fx-asks(s3 "vfx/bump" 0.1 0.5)
+answered =: test-step(s3 {"picks" {"fx-info/0" {"live" 15 "counts" [0 15 25] "peak" 25 "outputs" 1 "ms" 0.01}}})
+fx-answered =: test-step(assoc-in(s3 ["tools" "assets" "fx"] "vfx/bump") {"picks" {"fx-info/0" {"live" 4 "peak" 4 "ms" 0.01} "fx-info/1" {"live" 2 "peak" 2 "ms" 0.02}}})
+failed =: test-step(s3 {"picks" {"fx-info/0" {"error" "no particle system"}}})
+draws =: ed-fx-draws(s3 "particles/flame" 0.3 0 0)
+bump-draws =: ed-fx-draws(s3 "vfx/bump" 0.1 0 0)
+gz =: ed-fx-gizmos(flame 0 0 1)
+gz4 =: ed-fx-gizmos(flame 0 0 4)
+# The tab plays: the editor ticks while it shows.
+ticked =: test-update(assoc-in(s3 ["tools" "assets" "fx-playing"] true) {})
+moved =: test-step(assoc-in(s3 ["tools" "assets" "fx-playing"] true) {"dt" 0.05})
+# A file gone from the listing goes from the tab.
+gone =: test-step(s2 {"fs" {"fx-plist" {"entries" [{"name" "dust.yaml" "dir" false "size" 10}]} "fx-vlist" {"entries" []}}})
+# A file that no longer reads (bad YAML) stays listed, with why, and plays nothing.
+broken =: test-step(s2 {"fs" {"fxp:flame" {"error" str("line 3" ":" " bad indent")}}})
+mended =: test-step(broken {"fs" {"fxp:flame" {"data" flame}}})
+with-bad =: ed-fx-restore(assoc-in(s2 ["fx-files" "vfx" "bad"] bad))
+cmd-bad =: replies(test-update(s2 {"cmd" {"cmd" "vfx-show" "vfx" "vfx/nope"}}).1)
+cmd-bg =: replies(test-update(s2 {"cmd" {"cmd" "vfx-show" "vfx" "vfx/bump" "bg" "pink"}}).1)
+
+=>: check(
+  expect("it lists particles/ and vfx/, reading each .yaml file" reads ["particles/dust.yaml" "particles/flame.yaml" "vfx/bump.yaml"])
+  expect("systems first, then effects" ed-fx-ids(s2) ["particles/dust" "particles/flame" "vfx/bump"])
+  expect("a thumbnail per file, an effect's labelled fx" mapv(\(get(ed-fx-item(s2 {} _) "label")) ed-fx-ids(s2)) ["dust" "flame" "bump fx"])
+  expect("a system with spawn blocks plays as it is" ed-fx-look(s2 "particles/flame") {"particles" "flame"})
+  expect("one without (its effects' cues give the burst) bursts" ed-fx-look(s2 "particles/dust") {"particles" "dust" "burst" 12})
+  expect("an effect plays as a vfx look" ed-fx-look(s2 "vfx/bump") {"vfx" "bump"})
+  expect("the preview draws the game's system, scoped" mapv(\(get(_ "particles")) draws) [host-asset(GAME "flame")])
+  near("at the preview's time" get(first(draws) "t") 0.3)
+  expect("an effect draws its particles cues, at their at" mapv(\(vector(get(_ "particles") get(_ "x"))) bump-draws) [[host-asset(GAME "dust") 10.0]])
+  expect("an effect's other cues stay out (no shake)" count(bump-draws) 1)
+  expect("the ruler is an effect's pass" ed-fx-length(s2 "vfx/bump") 0.5)
+  expect("4 s for a system that streams for ever" ed-fx-length(s2 "particles/flame") 4)
+  expect("vfx-show shows it in the Effects tab" select-keys(fxst(s3) ["tab" "fx" "fx-t" "fx-playing" "fx-bg" "fx-zoom"]) {"tab" 4 "fx" "particles/flame" "fx-t" 0.3 "fx-playing" false "fx-bg" "checker" "fx-zoom" 4})
+  expect("and replies its length and problems" select-keys(first(replies(shown.1)) ["ok" "vfx" "length" "problems"]) {"ok" true "vfx" "particles/flame" "length" 4 "problems" []})
+  expect("then asks the engine for its counts" mapv(\(get(_ "pick")) filter(\(get(_ "pick")) asked.1)) ["particles"])
+  expect("about the game's system, over one pass for the peak" select-keys(first(asks) ["tag" "particles" "t"]) {"tag" "fx-info/0" "particles" host-asset(GAME "flame") "t" 0.3})
+  expect("24 times over the pass" count(get(first(asks) "times")) 24)
+  expect("an effect asks once per particles cue" mapv(\(get(_ "tag")) bump-asks) ["fx-info/0"])
+  expect("the answer shows under the preview" get(fxst(answered) "fx-stats") {"live" 15 "peak" 25 "ms" 0.01})
+  expect("an effect's counts are summed" get(fxst(fx-answered) "fx-stats") {"live" 6 "peak" 6 "ms" 0.03})
+  expect("an error answer shows" get(fxst(failed) "fx-stats") {"error" "no particle system"})
+  expect("stats text" ed-fx-stats-text(answered.tools.assets) "live 15   peak 25   0.010 ms a frame")
+  expect("gizmos are the box, the velocity cone, the gravity arrow" count(gz) 6)
+  expect("the box in the system's units" get(first(gz) "rect") [-2 -1 4 2])
+  expect("lines stay 1 px wide when zoomed" get(last(gz4) "width") 0.25)
+  truthy("Play ticks the editor" some? some(\(_ == {"tick-rate" 60}) ticked.1))
+  near("and moves the preview on" get(fxst(moved) "fx-t") 0.35)
+  expect("the bg button cycles" mapv(ed-fx-next-bg ["dark" "scene"]) ["light" "dark"])
+  expect("a file gone from the listing goes" ed-fx-ids(gone) ["particles/dust"])
+  expect("a file that can't be read stays listed" ed-fx-ids(broken) ["particles/dust" "particles/flame" "vfx/bump"])
+  expect("with why as its problem" ed-fx-problems(broken "particles/flame") [str("can't read it" ":" " line 3" ":" " bad indent")])
+  expect("and its old settings gone" ed-fx-data(broken "particles/flame") nil)
+  expect("read again, it is back" [ed-fx-problems(mended "particles/flame") ed-fx-data(mended "particles/flame")] [[] flame])
+  expect("a thumbnail at 2x, cut to its cell" select-keys(second(get(ed-fx-item(s2 {} "particles/flame") "draw")) ["scale" "clip"]) {"scale" 2 "clip" [0 0 80 80]})
+  expect("what is wrong with an effect" first(ed-fx-problems(with-bad "vfx/bad")) str("cue 1 (particles)" ":" " particles \"nope\" is not in particles/"))
+  expect("vfx-show needs a file there" get(first(cmd-bad) "error") "vfx-show needs vfx, one of particles/dust, particles/flame, vfx/bump")
+  expect("and a known bg" get(first(cmd-bg) "error") "bg is one of dark, light, checker, scene"))
