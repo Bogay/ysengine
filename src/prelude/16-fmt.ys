@@ -1,0 +1,109 @@
+# ---- fmt: numbers and times as text for HUDs and menus ----
+# Plain arithmetic, so the same number gives the same text on every
+# machine (docs/prelude/fmt.md):
+#   fmt-time(83.4)        "1:23"         fmt-time(83.456 2)   "1:23.45"
+#   fmt-int(1234567)      "1,234,567"    fmt-fixed(3.14159 2) "3.14"
+#   fmt-pad(7 3 "0")      "007"          fmt-percent(0.456)   "46%"
+#   fmt-signed(3)         "+3"           fmt-compact(12500)   "12.5K"
+#   fmt-ordinal(22)       "22nd"
+
+# x rounded to a whole number (halves away from zero), as an integer.
+defn fmt-impl-round(x):
+  if (x < 0):
+    then: 0 - long(clojure::math/floor(((0 - x) + 0.5)))
+    else: long(clojure::math/floor((x + 0.5)))
+
+# x with digits decimal places, rounded: fmt-fixed(2.5 2) is "2.50". No
+# exponent, whatever the size.
+defn fmt-fixed:
+  (x): fmt-fixed(x 0)
+  (x digits):
+    p =: long(apply(* repeat(digits 10)))
+    n =: fmt-impl-round((x * p))
+    neg =: n < 0
+    a =: abs(n)
+    whole =: quot(a p)
+    frac =: str(rem(a p))
+    sign =: if((neg && (a > 0)) "-" "")
+    if (digits > 0):
+      then: str(sign whole "." apply(str repeat((digits - count(frac)) "0")) frac)
+      else: str(sign whole)
+
+# A whole number with a separator every three digits: 1234567 -> "1,234,567".
+# sep defaults to ","; x is rounded first.
+defn fmt-int:
+  (x): fmt-int(x ",")
+  (x sep):
+    n =: fmt-impl-round(x)
+    digits =: str(abs(n))
+    groups =: reverse(map(\(apply(str reverse(_))) partition-all(3 reverse(digits))))
+    =>: str(if((n < 0) "-" "") clojure::string/join(sep groups))
+
+# x as text, padded on the left to width with ch (default a space):
+# fmt-pad(7 3 "0") is "007". Longer text is left as it is.
+defn fmt-pad:
+  (x width): fmt-pad(x width " ")
+  (x width ch):
+    t =: str(x)
+    =>: str(apply(str repeat((width - count(t)) ch)) t)
+
+# Seconds as a clock: "m:ss", or "h:mm:ss" from an hour up. With digits,
+# that many decimals on the seconds: fmt-time(83.456 2) is "1:23.45".
+# Seconds are cut, not rounded, so a clock never shows a time early; for a
+# countdown, pass ceil(t) to show 0:01 until it is really over.
+defn fmt-time:
+  (secs): fmt-time(secs 0)
+  (secs digits):
+    neg =: secs < 0
+    p =: long(apply(* repeat(digits 10)))
+    total =: long(clojure::math/floor((abs(secs) * p)))
+    whole =: quot(total p)
+    h =: quot(whole 3600)
+    m =: quot(rem(whole 3600) 60)
+    sec =: rem(whole 60)
+    frac =: if((digits > 0) str("." fmt-pad(rem(total p) digits "0")) "")
+    clock =: if((h > 0) str(h ":" fmt-pad(m 2 "0") ":" fmt-pad(sec 2 "0")) str(m ":" fmt-pad(sec 2 "0")))
+    =>: str(if((neg && (total > 0)) "-" "") clock frac)
+
+# x (1 = 100%) as a percentage: fmt-percent(0.456) is "46%".
+defn fmt-percent:
+  (x): fmt-percent(x 0)
+  (x digits): str(fmt-fixed((x * 100) digits) "%")
+
+# A number with its sign, "+3", "-3" or "0" (with digits decimals:
+# fmt-signed(1.5 1) is "+1.5").
+defn fmt-signed:
+  (x): fmt-signed(x 0)
+  (x digits):
+    t =: fmt-fixed(x digits)
+    up =: (x > 0) && (t != fmt-fixed(0 digits))
+    =>: if(up str("+" t) t)
+
+fmt-impl-units =:: [[1000000000000, T], [1000000000, B], [1000000, M], [1000, K]]
+
+# Big numbers short: 950 -> "950", 12500 -> "12.5K", 3400000 -> "3.4M",
+# then "B" and "T"; one decimal below 100 of a unit, none above.
+defn fmt-compact(x):
+  a =: abs(x)
+  u =: first(filter(\(a >= get(_ 0)) fmt-impl-units))
+  if u:
+    then:
+      v =: x / get(u 0)
+      t =: if((abs(v) < 100) fmt-fixed(v 1) fmt-fixed(v 0))
+      t =: if(clojure::string/ends-with?(t ".0") subs(t 0 (count(t) - 2)) t)
+      =>: str(t get(u 1))
+    else: fmt-int(x "")
+
+# English ordinals: 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st ...
+defn fmt-ordinal(n):
+  n =: fmt-impl-round(n)
+  last2 =: rem(abs(n) 100)
+  last1 =: rem(abs(n) 10)
+  suffix =:
+    cond:
+      ((last2 >= 11) && (last2 <= 13)): "th"
+      (last1 == 1): "st"
+      (last1 == 2): "nd"
+      (last1 == 3): "rd"
+      else: "th"
+  =>: str(n suffix)
