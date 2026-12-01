@@ -153,11 +153,13 @@ defn tasks-step(s in dt=nil):
   vector: s r.2 r.3
 
 # Step one task, after acc = [s kept effects events].
+# A paused task still collects answers, so one that comes back while it is
+# paused isn't lost.
 defn task-impl-step-one(in dt acc task):
+  task =: task-impl-collect(in task)
   if get(task "paused"):
     then: vector(acc.0 conj(acc.1 task) acc.2 acc.3)
     else:
-      task =: task-impl-collect(in task)
       ctx =: hash-map("s" acc.0 "in" in "dt" dt "fx" acc.2 "ev" acc.3 "name" get(task "name") "inbox" get(task "inbox") "pending" get(task "pending") "used" boolean(get(task "fresh")) "n" 0)
       r =: task-impl-run-root(ctx get(task "root"))
       c =: r.0
