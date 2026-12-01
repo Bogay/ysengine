@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Tasks (`81-task.ys`): step lists that wait across ticks.** YAMLScript has no async/await;
+  a task is the way to write "wait a second, send a request, wait for its answer, wait for a
+  key, then go on" as one list, like a promise chain. `task-run(s name steps)` starts one,
+  `tasks-step(s in)` moves them on each update and returns `[s effects events]`. Steps:
+  `task-call`, `task-fx`, `task-set`, `task-wait`, `task-await` (http and fs answers, with
+  `timeout`, `into` and `or`), `task-until` (input), `task-wait-signal`, `task-tween`,
+  `task-all`, `task-any`, `task-if` and `task-loop`. A task is plain data in the state, so it
+  saves, hot reloads, rolls back and replays halfway through. `games/leaderboard` sends its
+  score with one. See docs/prelude/task.md.
+
 - **3D parents:** `parent:` works for 3D entities too (an `[x y z]` pos, or a list rot). A
   child's pos turns with its parent's rotation, rotations multiply (a world rot is a
   quaternion unless both are yaws, which add up), scales multiply per axis, and mesh looks

@@ -11,6 +11,8 @@
 # comes in a later input (input.http), so the game keeps running while a
 # request is out, and --record keeps the answers, so a replay plays the same
 # without the server. Without the server the board says it can't reach it.
+# Sending a score is a task (81-task.ys): post, wait for the answer, then
+# fetch the board again, written as one list of steps.
 
 W =: 480
 H =: 360
@@ -43,28 +45,44 @@ defn no-board(err):
     then: "no board (is scripts/mock-leaderboard.py running?)"
     else: str("no board (" err ")")
 
-# The score went in: show its rank and fetch the board again.
-defn sent(s in):
-  if http-ok?(in "sent"):
-    then: fx(sent-ok(s in) http-get("top" str(BOARD "?limit=10")))
-    else: merge(s {"mode" "name" "status" str("not sent (" http-error(in "sent") "), enter tries again")})
+# Post the score, wait for its answer, then fetch the board again. The
+# answer comes to on-task as a "sent" event; an answer that isn't ok stops
+# the task with a "failed" event instead of going on.
+defn send-score(s name):
+  task-run s "send":
+    vector:
+      task-fx(http-post("sent" str(BOARD "/scores") {"name" name "score" s.count}))
+      task-await("http" "sent")
+      task-fx(http-get("top" str(BOARD "?limit=10")))
 
-defn sent-ok(s in):
+defn on-task(s e):
+  cond:
+    (e.name == "sent") && task-ok?(e.answer): sent-ok(s get(e.answer "body"))
+    e.name == "failed": merge(s {"mode" "name" "status" str("not sent (" send-error(e.answer) "), enter tries again")})
+    else: s
+
+defn send-error(a):
+  or: get(a "error") str("HTTP " get(a "status"))
+
+# The score went in: show its rank (the board is on its way).
+defn sent-ok(s body):
   merge s::
     mode: ready
-    rank:: get(http-body(in "sent") "rank")
+    rank:: get(body "rank")
     status: loading the board...
 
 # ---- playing
 
 defn update(s in):
   s =: took-top(s in)
-  cond:
-    http-answer(in "sent"): sent(s in)
-    s.mode == "ready": start(s in)
-    s.mode == "play": play(s in)
-    s.mode == "name": naming(s in)
-    else: s
+  s =:
+    cond:
+      s.mode == "ready": start(s in)
+      s.mode == "play": play(s in)
+      s.mode == "name": naming(s in)
+      else: s
+  r =: tasks-step(s in)
+  =>: apply(fx reduce(on-task r.0 r.2) r.1)
 
 defn start(s in):
   if get-in(in ["pressed" "space"]):
@@ -82,7 +100,7 @@ defn naming(s in):
   name =: subs(type-into(s.name in) 0 min(12 count(type-into(s.name in))))
   ready =: get-in(in ["pressed" "enter"]) && (count(name) > 0)
   if ready:
-    then: fx(merge(s {"name" name "mode" "sending" "status" "sending..."}) http-post("sent" str(BOARD "/scores") {"name" name "score" s.count}))
+    then: send-score(merge(s {"name" name "mode" "sending" "status" "sending..."}) name)
     else: assoc(s "name" name)
 
 # ---- drawing

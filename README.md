@@ -281,7 +281,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
   thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
 - **`games/leaderboard`**: the `http` effect. Mash space for five seconds, then send the
-  score to a small server (`scripts/mock-leaderboard.py`) and show its top ten.
+  score to a small server (`scripts/mock-leaderboard.py`) and show its top ten. Sending is
+  a [task](docs/prelude/task.md): post, wait for the answer, fetch the board again.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
 
@@ -986,6 +987,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [camera](docs/prelude/camera.md): a 2D camera with a dead zone, smoothing, limits, trauma shake and pixel snap (`camera-step`, `camera-shake`), and a scene file's `camera:` (`scene-camera-init`, `scene-camera-step`, `scene-camera-view`, `camera-mouse`)
 - [sprite](docs/prelude/sprite.md): frame animation over atlas regions (`anim-play`, `anim-step`, `anim-region`)
 - [timeline](docs/prelude/timeline.md): keyframe clips that animate an entity's `pos`, `rot`, `scale`, `look` and `props`, with eases, colours and events (`tl-sample`, `tl-apply`, `tl-events`, `tl-done?`)
+- [task](docs/prelude/task.md): step lists that wait across ticks, the engine's async/await: waits, request answers, keys, signals and tweens, side by side or in turn, kept in the state (`task-run`, `tasks-step`, `task-wait`, `task-await`, `task-until`, `task-all`, `task-any`)
 - [tween](docs/prelude/tween.md): one-line tweens of entity fields and state values, with sequences, parallel steps, delays, loops, yoyo and events (`tween-to`, `tween-run`, `tween-seq`, `tween-par`, `tweens-step`)
 - [save](docs/prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](docs/prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)

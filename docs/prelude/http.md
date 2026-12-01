@@ -21,6 +21,10 @@ defn update(s in):
     else: s
 ```
 
+To send a request and wait for its answer as one step of a longer sequence
+(post the score, then fetch the board), use a [task](task.md):
+`task-fx(http-post(...))` then `task-await("http" "sent")`.
+
 ## Allowed hosts
 
 Requests are **off** until `config()` lists the hosts the game may reach.
