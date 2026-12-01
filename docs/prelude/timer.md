@@ -29,3 +29,7 @@ defn try-shoot(s):
 | `timer-left(s name)` | Time left, or 0 when it isn't running. |
 | `timer-progress(s name)` | 0 when just started, rising to 1; 1 when it isn't running. Handy for fades and bars. |
 | `cooldown-try(s name secs)` | Returns `[ready? s']`. When the `name` timer isn't running it starts it and returns `true`; otherwise `false` and the state unchanged. |
+
+To wait and then go on with more steps ("wait a second, then show the
+title, then wait for a key"), a [task](task.md) keeps the whole sequence in
+one list.

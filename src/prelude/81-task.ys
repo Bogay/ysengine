@@ -1,0 +1,352 @@
+# ---- task: step lists that wait across ticks, kept in the state ----
+# A task is a list of steps that runs over many ticks: wait a second, send
+# a request and wait for its answer, wait for a key, then go on. It works
+# like a promise chain, but the task is plain data in state "tasks" (the
+# steps and where it is), so it saves, hot reloads, rolls back and replays
+# like everything else. Code between steps runs in update, as events.
+#   s =: task-run s "intro":
+#     vector:
+#       task-call("fade-in")
+#       task-wait(1)
+#       task-fx(http-get("motd" "https://news.example.com/motd"))
+#       task-await("http" "motd" {"timeout" 5})
+#       task-until("pressed" "enter")
+#       task-call("start")
+#   # in update, once per tick, after the code that may start a task:
+#   r =: tasks-step(s in)    # [s effects events]
+#   s =: reduce(on-task-event r.0 r.2)   # {"task" "intro" "name" "start"}
+#   =>: apply(fx s r.1)
+# A step list is a vector of steps; anywhere a step goes, a vector of steps
+# works too (it runs them in order).
+
+# ---- steps
+# Each step is a map. Steps that don't wait run at once, one after another,
+# in the same tick; a waiting step ends the task's tick.
+
+# Fire an event {"task" <task> "name" name "data" data} from tasks-step.
+defn task-call(name data=nil):
+  if nil?(data):
+    then: hash-map("task" "call" "name" name)
+    else: hash-map("task" "call" "name" name "data" data)
+
+# Send effects (http-get, fs-read, sound, ...): tasks-step returns them.
+# An http or fs request's answer is kept for a task-await on its id, even
+# when it comes back while the task is still at an earlier step.
+defn task-fx(& effects): hash-map("task" "fx" "fx" vec(effects))
+
+# Write value into the state at path (a key or a list of keys).
+defn task-set(path value): hash-map("task" "set" "path" task-impl-path(path) "value" value)
+
+# Wait secs of input.dt (turns in a turn-based game that steps with dt 1).
+defn task-wait(secs): hash-map("task" "wait" "secs" task-impl-secs("task-wait" secs))
+
+# Wait for the answer to a request: input[kind][id], kind "http" or "fs".
+# Fires {"task" t "name" (opts "as", else id) "answer" answer}. Options:
+# "timeout" (seconds; then the answer is {"ok" false "status" 0 "error"
+# "timeout"}), "into" (a state path to write the answer to), "or" (steps run
+# instead of the rest of the task when the answer isn't ok). An answer that
+# isn't ok (an "error", or "ok" false) stops the task with a "failed" event
+# unless there are "or" steps. Online games drop http requests, so an http
+# await there fails at once.
+defn task-await(kind id opts=nil):
+  o =: opts || hash-map()
+  when-not map?(o):
+    throw: ex-info(str("task-await options must be a map, got " pr-str(opts)) {})
+  base =: hash-map("task" "await" "kind" kind "id" id "as" get(o "as" id))
+  base =: if(contains?(o "timeout") assoc(base "timeout" task-impl-secs("task-await timeout" get(o "timeout"))) base)
+  base =: if(contains?(o "into") assoc(base "into" task-impl-path(get(o "into"))) base)
+  if contains?(o "or"):
+    then: assoc(base "or" task-impl-norm(get(o "or")))
+    else: base
+
+# Wait until input has a truthy value at this path: task-until("pressed"
+# "enter"), task-until("mouse" "pressed"). Two task-until steps of a task
+# never pass in the same tick, so two in a row need two presses, and none
+# passes in a new task's first step.
+defn task-until(& path): hash-map("task" "until" "path" vec(path))
+
+# Wait for task-signal(s name), sent from update.
+defn task-wait-signal(name): hash-map("task" "signal" "name" name)
+
+# Start a tween (tween-run(s name step opts)) and wait for it to end.
+# Call tweens-step in update as usual.
+defn task-tween(name step opts=nil): hash-map("task" "tween" "name" name "step" step "opts" opts)
+
+# Steps one after another (a vector of steps does the same).
+defn task-seq(& steps): task-impl-norm(vec(steps))
+
+# Steps side by side; done when all are. One that fails fails them all.
+defn task-all(& steps): hash-map("task" "all" "kids" mapv(task-impl-norm steps))
+
+# Steps side by side; done when the first one is (the others stop), like a
+# race: task-any(task-await("http" "a") task-wait(3)).
+defn task-any(& steps): hash-map("task" "any" "kids" mapv(task-impl-norm steps))
+
+# Run then-steps when the state has a truthy value at path, else
+# else-steps (nothing when left out). Looked at when the task gets there.
+defn task-if(path then-steps else-steps=nil):
+  =>: hash-map("task" "if" "path" task-impl-path(path) "then" task-impl-norm(then-steps) "else" task-impl-norm((else-steps || vector())))
+
+# Run steps n times (-1: forever). A loop that never waits is an error.
+defn task-loop(n & steps):
+  when-not integer?(n):
+    throw: ex-info(str("task-loop count must be a whole number, got " pr-str(n)) {})
+  =>: hash-map("task" "loop" "n" n "body" task-impl-norm(vec(steps)))
+
+defn task-impl-path(path):
+  =>: if(sequential?(path) vec(path) vector(path))
+
+defn task-impl-secs(what v):
+  when-not (number?(v) && (v >= 0)):
+    throw: ex-info(str(what " must be a number of seconds from 0, got " pr-str(v)) {})
+  =>: v
+
+# A step, or a vector of steps as one seq step.
+defn task-impl-norm(x):
+  cond:
+    sequential?(x): hash-map("task" "seq" "steps" mapv(task-impl-norm x))
+    (map?(x) && string?(get(x "task"))): x
+    else: throw(ex-info(str("not a task step, got " pr-str(x)) {}))
+
+# ---- running
+
+defn task-impl-list(s): get(s "tasks" [])
+
+# Start steps (a step or a vector of steps) as the task called name. A
+# running task with the same name is replaced. It starts at the next
+# tasks-step, and its task-until steps don't pass in that first step, so the
+# press that started it doesn't count.
+defn task-run(s name steps):
+  root =: task-impl-norm(steps)
+  others =: filterv(\(get(_ "name") != name) task-impl-list(s))
+  assoc s "tasks": conj(others hash-map("name" name "root" root "pending" [] "inbox" hash-map() "fresh" true))
+
+defn task-running?(s name):
+  boolean: some(\(get(_ "name") == name) task-impl-list(s))
+
+# Stop a task where it is (no event; its effects already sent stay sent).
+defn task-stop(s name):
+  assoc s "tasks": filterv(\(get(_ "name") != name) task-impl-list(s))
+
+# Pause (true) or resume (false) a task.
+defn task-pause(s name paused):
+  assoc s "tasks": mapv(partial(task-impl-paused name boolean(paused)) task-impl-list(s))
+
+defn task-impl-paused(name paused task):
+  =>: if((get(task "name") == name) assoc(task "paused" paused) task)
+
+# Wake the task-wait-signal steps waiting for name, at the next tasks-step.
+defn task-signal(s name):
+  assoc s "task-signals": conj(vec(get(s "task-signals" [])) name)
+
+# Move every task on by this input (dt: in.dt unless given; pass 1 per turn
+# in a turn-based game). Returns [s effects events]. Events are maps
+# {"task" name "name" ev ...}: task-call names, task-await answers, "done"
+# when a task ends (it is then removed) and "failed" (with "answer") when an
+# await's answer wasn't ok. Call it once per update, after the code that
+# starts tasks, so a task started in this update moves at once.
+defn tasks-step(s in dt=nil):
+  d =: if(nil?(dt) get(in "dt" 0) dt)
+  r =: reduce(partial(task-impl-step-one in d) vector(s [] [] []) task-impl-list(s))
+  s =: assoc(r.0 "tasks" r.1)
+  s =: if(contains?(s "task-signals") dissoc(s "task-signals") s)
+  vector: s r.2 r.3
+
+# Step one task, after acc = [s kept effects events].
+# A paused task still collects answers, so one that comes back while it is
+# paused isn't lost.
+defn task-impl-step-one(in dt acc task):
+  task =: task-impl-collect(in task)
+  if get(task "paused"):
+    then: vector(acc.0 conj(acc.1 task) acc.2 acc.3)
+    else:
+      ctx =: hash-map("s" acc.0 "in" in "dt" dt "fx" acc.2 "ev" acc.3 "name" get(task "name") "inbox" get(task "inbox") "pending" get(task "pending") "used" boolean(get(task "fresh")) "n" 0)
+      r =: task-impl-run-root(ctx get(task "root"))
+      c =: r.0
+      name =: get(task "name")
+      cond:
+        (r.1 == "wait"):
+          kept =: dissoc(assoc(task "root" r.2 "inbox" get(c "inbox") "pending" get(c "pending")) "fresh")
+          vector: get(c "s") conj(acc.1 kept) get(c "fx") get(c "ev")
+        (r.1 == "done"):
+          vector: get(c "s") acc.1 get(c "fx") conj(get(c "ev") hash-map("task" name "name" "done"))
+        else:
+          vector: get(c "s") acc.1 get(c "fx") conj(get(c "ev") hash-map("task" name "name" "failed" "answer" get(c "answer")))
+
+# Run the root; a failed await with "or" steps swaps the root for them.
+defn task-impl-run-root(ctx root):
+  r =: task-impl-exec(ctx root)
+  c =: r.0
+  if ((r.1 == "fail") && contains?(c "or")):
+    then: task-impl-run-root(dissoc(c "or" "answer") get(c "or"))
+    else: r
+
+# Move answers to the task's requests from the input into its inbox.
+defn task-impl-collect(in task):
+  =>: reduce(partial(task-impl-take in) assoc(task "pending" []) get(task "pending"))
+
+defn task-impl-take(in task req):
+  a =: get-in(in req)
+  if nil?(a):
+    then: update-in(task ["pending"] conj req)
+    else: assoc-in(task concat(["inbox"] req) a)
+
+# Run node by ctx: returns [ctx status node], status "wait", "done" or "fail".
+defn task-impl-exec(ctx node):
+  k =: get(node "task")
+  cond:
+    (k == "seq"): task-impl-seq(ctx node)
+    (k == "call"): vector(assoc(ctx "ev" conj(get(ctx "ev") task-impl-event(ctx node))) "done" node)
+    (k == "fx"): vector(task-impl-send(ctx get(node "fx")) "done" node)
+    (k == "set"): vector(assoc(ctx "s" assoc-in(get(ctx "s") get(node "path") get(node "value"))) "done" node)
+    (k == "wait"): task-impl-wait(ctx node)
+    (k == "await"): task-impl-await(ctx node)
+    (k == "until"): task-impl-until(ctx node)
+    (k == "signal"): task-impl-signal(ctx node)
+    (k == "tween"): task-impl-tween(ctx node)
+    (k == "all"): task-impl-kids(ctx node false)
+    (k == "any"): task-impl-kids(ctx node true)
+    (k == "if"): task-impl-exec(ctx get(node if(get-in(get(ctx "s") get(node "path")) "then" "else")))
+    (k == "loop"): task-impl-loop(ctx node)
+    else: throw(ex-info(str("task " pr-str(get(ctx "name")) " has an unknown step " pr-str(k)) {}))
+
+defn task-impl-event(ctx node):
+  e =: hash-map("task" get(ctx "name") "name" get(node "name"))
+  =>: if(contains?(node "data") assoc(e "data" get(node "data")) e)
+
+# Queue effects, and remember the http and fs requests among them.
+defn task-impl-send(ctx effects):
+  reqs =: remove(nil? map(task-impl-request effects))
+  =>: assoc(ctx "fx" vec(concat(get(ctx "fx") effects)) "pending" vec(concat(get(ctx "pending") reqs)))
+
+defn task-impl-request(e):
+  cond:
+    not(map?(e)): nil
+    contains?(e "http"): vector("http" get(e "id" "http"))
+    contains?(e "fs"): vector("fs" get(e "id"))
+    else: nil
+
+defn task-impl-seq(ctx node):
+  i =: get(node "i" 0)
+  steps =: get(node "steps")
+  if (i >= count(steps)):
+    then: vector(ctx "done" node)
+    else:
+      r =: task-impl-exec(ctx (get(node "cur") || get(steps i)))
+      if (r.1 == "done"):
+        then: recur(r.0 assoc(node "i" (i + 1) "cur" nil))
+        else: vector(r.0 r.1 assoc(node "cur" r.2))
+
+# Spend dt on a countdown: [ctx done? left].
+defn task-impl-spend(ctx left):
+  rest =: left - get(ctx "dt")
+  if (rest > 0.000000001):
+    then: vector(assoc(ctx "dt" 0) false rest)
+    else: vector(assoc(ctx "dt" max(0 (- rest))) true 0)
+
+defn task-impl-wait(ctx node):
+  r =: task-impl-spend(ctx get(node "left" get(node "secs")))
+  if r.1:
+    then: vector(r.0 "done" dissoc(node "left"))
+    else: vector(r.0 "wait" assoc(node "left" r.2))
+
+defn task-impl-waiting(ctx node): vector(assoc(ctx "dt" 0) "wait" node)
+
+defn task-impl-until(ctx node):
+  if (get(ctx "used") || not(get-in(get(ctx "in") get(node "path")))):
+    then: task-impl-waiting(ctx node)
+    else: vector(assoc(ctx "used" true) "done" node)
+
+defn task-impl-signal(ctx node):
+  if some(\(_ == get(node "name")) get(get(ctx "s") "task-signals" [])):
+    then: vector(ctx "done" node)
+    else: task-impl-waiting(ctx node)
+
+defn task-impl-tween(ctx node):
+  s =: get(ctx "s")
+  name =: get(node "name")
+  cond:
+    not(get(node "started")):
+      s2 =: tween-run(s name get(node "step") get(node "opts"))
+      =>: task-impl-waiting(assoc(ctx "s" s2) assoc(node "started" true))
+    tween-running?(s name): task-impl-waiting(ctx node)
+    else: vector(ctx "done" node)
+
+defn task-impl-online-http?(ctx node):
+  =>: (get(node "kind") == "http") && contains?(get(ctx "in") "players")
+
+defn task-impl-await(ctx node):
+  req =: vector(get(node "kind") get(node "id"))
+  got =: get-in(get(ctx "inbox") req)
+  ctx =: if(nil?(got) ctx assoc(ctx "inbox" update-in(get(ctx "inbox") [get(node "kind")] dissoc get(node "id"))))
+  ans =: got || get-in(get(ctx "in") req)
+  cond:
+    ans: task-impl-answer(ctx node ans)
+    task-impl-online-http?(ctx node):
+      task-impl-answer(ctx node hash-map("ok" false "status" 0 "error" str("http:" " online games drop http requests")))
+    contains?(node "timeout"):
+      r =: task-impl-spend(ctx get(node "left" get(node "timeout")))
+      if r.1:
+        then: task-impl-answer(r.0 node hash-map("ok" false "status" 0 "error" "timeout"))
+        else: vector(r.0 "wait" assoc(node "left" r.2))
+    else: task-impl-waiting(ctx node)
+
+# Is a task-await answer (an event's "answer") ok: no "error" and "ok" not
+# false?
+defn task-ok?(a):
+  =>: map?(a) && not(contains?(a "error")) && (get(a "ok" true) != false)
+
+defn task-impl-answer(ctx node ans):
+  ctx =: if(contains?(node "into") assoc(ctx "s" assoc-in(get(ctx "s") get(node "into") ans)) ctx)
+  ctx =: assoc(ctx "ev" conj(get(ctx "ev") hash-map("task" get(ctx "name") "name" get(node "as") "answer" ans)))
+  cond:
+    task-ok?(ans): vector(ctx "done" node)
+    contains?(node "or"): vector(assoc(ctx "or" get(node "or") "answer" ans) "fail" node)
+    else: vector(assoc(ctx "answer" ans) "fail" node)
+
+# all / any: run every kid still going with the same dt. acc is
+# [ctx kids dt-left status] while walking kid i.
+defn task-impl-kids(ctx node any):
+  dt0 =: get(ctx "dt")
+  used0 =: get(ctx "used")
+  r =: task-impl-kid(dt0 used0 any vector(ctx get(node "kids") nil false nil) 0)
+  c =: r.0
+  kids =: r.1
+  cond:
+    (r.4 == "fail"): vector(c "fail" node)
+    (r.4 == "won"): vector(assoc(c "dt" r.2) "done" node)
+    every?(nil? kids): vector(assoc(c "dt" (r.2 || dt0)) "done" node)
+    else: vector(assoc(c "dt" 0) "wait" assoc(node "kids" kids))
+
+# acc: [ctx kids smallest-dt-left used-any end], end nil, "fail" or "won".
+defn task-impl-kid(dt0 used0 any acc i):
+  kids =: acc.1
+  cond:
+    acc.4: acc
+    (i >= count(kids)): acc
+    nil?(get(kids i)): task-impl-kid(dt0 used0 any acc (i + 1))
+    else:
+      r =: task-impl-exec(assoc(acc.0 "dt" dt0 "used" used0) get(kids i))
+      c =: r.0
+      used =: acc.3 || get(c "used")
+      c =: assoc(c "used" used)
+      left =: get(c "dt")
+      cond:
+        (r.1 == "fail"): vector(c kids acc.2 used "fail")
+        ((r.1 == "done") && any): vector(c kids left used "won")
+        (r.1 == "done"):
+          =>: task-impl-kid(dt0 used0 any vector(c assoc(kids i nil) if(nil?(acc.2) left min(acc.2 left)) used nil) (i + 1))
+        else: task-impl-kid(dt0 used0 any vector(c assoc(kids i r.2) acc.2 used nil) (i + 1))
+
+defn task-impl-loop(ctx node):
+  n =: get(node "n")
+  pass =: get(node "pass" 0)
+  cond:
+    ((n >= 0) && (pass >= n)): vector(ctx "done" dissoc(node "pass" "cur"))
+    (get(ctx "n") > 10000):
+      throw: ex-info(str("task " pr-str(get(ctx "name")) " ran a task-loop 10000 passes in one tick; put a task-wait in it") {})
+    else:
+      r =: task-impl-exec(ctx (get(node "cur") || get(node "body")))
+      if (r.1 == "done"):
+        then: recur(assoc(r.0 "n" (get(r.0 "n") + 1)) assoc(node "pass" (pass + 1) "cur" nil))
+        else: vector(r.0 r.1 assoc(node "cur" r.2))

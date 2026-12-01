@@ -1,0 +1,145 @@
+# Tests for 81-task.ys.
+
+# Step s once per input (each a map; "dt" 0.5 unless given). Returns
+# [s effects events], effects and events of every step joined.
+defn tk-t-run(s ins):
+  reduce: tk-t-run-one vector(s [] []) ins
+
+defn tk-t-run-one(acc in):
+  r =: tasks-step(acc.0 merge(hash-map("dt" 0.5) in))
+  vector: r.0 vec(concat(acc.1 r.1)) vec(concat(acc.2 r.2))
+
+defn tk-t-names(evs): mapv(\(get(_ "name")) evs)
+
+defn tk-t-err(f):
+  try f():
+    catch e: ex-message(e)
+
+tk-t-s0 =: hash-map("hud" hash-map("alpha" 1))
+tk-t-e =: hash-map()
+
+# a sequence of calls and waits; leftover dt carries into the next wait
+tk-t-seq =: task-run(tk-t-s0 "intro" [task-call("a") task-wait(1) task-call("b" {"n" 1}) task-wait(0.25) task-call("c")])
+tk-t-seq1 =: tk-t-run(tk-t-seq [tk-t-e])
+tk-t-seq2 =: tk-t-run(tk-t-seq1.0 [tk-t-e])
+tk-t-seq3 =: tk-t-run(tk-t-seq2.0 [tk-t-e])
+tk-t-big =: tk-t-run(tk-t-seq [{"dt" 10}])
+
+# effects, set, and an http answer that comes back during a wait
+tk-t-req =: task-run(tk-t-s0 "net" [task-fx(http-get("top" "https://x.test/top") {"sound" "beep"}) task-set(["hud" "alpha"] 0) task-wait(2) task-await("http" "top" {"into" ["top"]}) task-call("shown")])
+tk-t-req1 =: tk-t-run(tk-t-req [tk-t-e])
+tk-t-ans =: hash-map("ok" true "status" 200 "body" [1 2])
+tk-t-req2 =: tk-t-run(tk-t-req1.0 [{"http" {"top" tk-t-ans}}])
+tk-t-req3 =: tk-t-run(tk-t-req2.0 [tk-t-e tk-t-e])
+
+# awaiting an answer to a request the game sent itself
+tk-t-own =: task-run(tk-t-s0 "own" [task-await("fs" "lvl" {"as" "level"})])
+tk-t-own1 =: tk-t-run(tk-t-own [tk-t-e tk-t-e])
+tk-t-own2 =: tk-t-run(tk-t-own1.0 [{"fs" {"lvl" {"data" 5}}}])
+
+# failures: timeout, an answer that isn't ok, "or" steps, online http
+tk-t-to =: tk-t-run(task-run(tk-t-s0 "t" [task-await("http" "x" {"timeout" 1}) task-call("never")]) [tk-t-e tk-t-e tk-t-e])
+tk-t-404 =: tk-t-run(task-run(tk-t-s0 "t" [task-await("http" "x") task-call("never")]) [{"http" {"x" {"ok" false "status" 404}}}])
+tk-t-or =: tk-t-run(task-run(tk-t-s0 "t" [task-await("http" "x" {"or" [task-call("sorry")]}) task-call("never")]) [{"http" {"x" {"ok" false "status" 0 "error" "refused"}}}])
+tk-t-online =: tk-t-run(task-run(tk-t-s0 "t" [task-await("http" "x")]) [{"players" [{}]}])
+tk-t-fsok =: tk-t-run(task-run(tk-t-s0 "t" [task-await("fs" "a")]) [{"fs" {"a" {"error" "no such file"}}}])
+
+# input waits: two in a row need two presses
+tk-t-keys =: task-run(tk-t-s0 "k" [task-until("pressed" "enter") task-call("one") task-until("pressed" "enter") task-call("two")])
+tk-t-keys1 =: tk-t-run(tk-t-keys [tk-t-e {"pressed" {"enter" true}}])
+tk-t-fresh =: tk-t-run(tk-t-keys [{"pressed" {"enter" true}}])
+tk-t-keys2 =: tk-t-run(tk-t-keys1.0 [{"pressed" {"enter" true}}])
+
+# signals
+tk-t-sig =: task-run(tk-t-s0 "g" [task-wait-signal("open") task-call("opened")])
+tk-t-sig1 =: tk-t-run(tk-t-sig [tk-t-e])
+tk-t-sig2 =: tk-t-run(task-signal(tk-t-sig1.0 "open") [tk-t-e])
+
+# all / any
+tk-t-all =: task-run(tk-t-s0 "all" [task-all(task-wait(1) [task-wait(0.5) task-call("half")]) task-call("both")])
+tk-t-all1 =: tk-t-run(tk-t-all [tk-t-e])
+tk-t-all2 =: tk-t-run(tk-t-all1.0 [tk-t-e])
+tk-t-any =: task-run(tk-t-s0 "any" [task-any(task-await("http" "slow") [task-wait(1) task-call("late")]) task-call("over")])
+tk-t-any1 =: tk-t-run(tk-t-any [tk-t-e tk-t-e])
+tk-t-anyw =: tk-t-run(tk-t-any [{"http" {"slow" tk-t-ans}} tk-t-e tk-t-e])
+tk-t-allf =: tk-t-run(task-run(tk-t-s0 "f" [task-all(task-await("http" "a") task-wait(5))]) [{"http" {"a" {"ok" false "status" 500}}}])
+
+# if and loop
+tk-t-if =: task-run(tk-t-s0 "if" [task-if(["hud" "alpha"] [task-call("yes")] [task-call("no")]) task-set("flag" false) task-if("flag" task-call("on")) task-call("end")])
+tk-t-if1 =: tk-t-run(tk-t-if [tk-t-e])
+tk-t-loop =: tk-t-run(task-run(tk-t-s0 "l" [task-loop(3 task-call("beep"))]) [tk-t-e])
+tk-t-blink =: task-run(tk-t-s0 "b" task-loop(-1 task-call("on") task-wait(1)))
+tk-t-blink1 =: tk-t-run(tk-t-blink [{"dt" 3.5}])
+tk-t-spin =: tk-t-err(\(tasks-step(task-run(tk-t-s0 "spin" task-loop(-1 task-call("x"))) {"dt" 0.5})))
+
+# a tween step
+tk-t-tw =: task-run(tk-t-s0 "tw" [task-tween("fade" tween-prop(["hud"] "alpha" 0 1)) task-call("faded")])
+defn tk-t-tw-step(acc in):
+  r =: tasks-step(first(tweens-step(acc.0 0.5)) merge({"dt" 0.5} in))
+  vector: r.0 vec(concat(acc.1 r.1)) vec(concat(acc.2 r.2))
+tk-t-tw1 =: reduce(tk-t-tw-step vector(tk-t-tw [] []) [tk-t-e tk-t-e])
+tk-t-tw2 =: reduce(tk-t-tw-step tk-t-tw1 [tk-t-e])
+
+# control
+tk-t-two =: task-run(task-run(tk-t-s0 "a" [task-wait(1)]) "b" [task-wait(1)])
+tk-t-again =: task-run(tk-t-two "a" [task-call("new")])
+tk-t-paused =: tk-t-run(task-pause(tk-t-seq "intro" true) [tk-t-e tk-t-e])
+tk-t-resumed =: tk-t-run(task-pause(tk-t-paused.0 "intro" false) [tk-t-e])
+tk-t-preq =: task-pause(tk-t-run(tk-t-req [tk-t-e]).0 "net" true)
+tk-t-preq1 =: tk-t-run(tk-t-preq [{"http" {"top" tk-t-ans}} tk-t-e tk-t-e tk-t-e tk-t-e])
+tk-t-preq2 =: tk-t-run(task-pause(tk-t-preq1.0 "net" false) [tk-t-e tk-t-e tk-t-e tk-t-e])
+tk-t-turns =: tasks-step(task-run(tk-t-s0 "t" [task-wait(2) task-call("go")]) {"dt" 0} 2)
+tk-t-bad =: tk-t-err(\(task-run(tk-t-s0 "x" [{"wait" 1}])))
+tk-t-badwait =: tk-t-err(\(task-wait(-1)))
+
+=>: check(
+  expect("calls before the first wait run at once" tk-t-names(tk-t-seq1.2) ["a"])
+  expect("call event carries the task name" tk-t-seq1.2 [{"task" "intro" "name" "a"}])
+  expect("waiting" tk-t-names(tk-t-seq2.2) ["b"])
+  expect("call data" get(first(tk-t-seq2.2) "data") {"n" 1})
+  expect("leftover dt runs the short wait" tk-t-names(tk-t-seq3.2) ["c" "done"])
+  expect("ended tasks are removed" task-running?(tk-t-seq3.0 "intro") false)
+  expect("one big step runs it all" tk-t-names(tk-t-big.2) ["a" "b" "c" "done"])
+  expect("fx sends effects" tk-t-req1.1 [{"http" "get" "id" "top" "url" "https://x.test/top"} {"sound" "beep"}])
+  expect("set writes the state" get-in(tk-t-req1.0 ["hud" "alpha"]) 0)
+  expect("an answer during a wait is kept" tk-t-names(tk-t-req2.2) [])
+  expect("then awaited" tk-t-names(tk-t-req3.2) ["top" "shown" "done"])
+  expect("await event has the answer" get(first(tk-t-req3.2) "answer") tk-t-ans)
+  expect("into writes the answer" get(tk-t-req3.0 "top") tk-t-ans)
+  expect("game's own request, still waiting" tk-t-names(tk-t-own1.2) [])
+  expect("game's own request, answered under as" tk-t-names(tk-t-own2.2) ["level" "done"])
+  expect("timeout fails" tk-t-names(tk-t-to.2) ["x" "failed"])
+  expect("timeout answer" get(last(tk-t-to.2) "answer") {"ok" false "status" 0 "error" "timeout"})
+  expect("not ok stops the task" tk-t-names(tk-t-404.2) ["x" "failed"])
+  expect("or steps replace the rest" tk-t-names(tk-t-or.2) ["x" "sorry" "done"])
+  expect("online http fails at once" get-in(last(tk-t-online.2) ["answer" "error"]) str("http:" " online games drop http requests"))
+  expect("an fs error is not ok" tk-t-names(tk-t-fsok.2) ["a" "failed"])
+  expect("the press in a new task's first step doesn't count" tk-t-names(tk-t-fresh.2) [])
+  expect("task-ok?" mapv(task-ok? [tk-t-ans {"ok" false} {"error" "x"} {"data" 1}]) [true false false true])
+  expect("first press" tk-t-names(tk-t-keys1.2) ["one"])
+  expect("second press" tk-t-names(tk-t-keys2.2) ["two" "done"])
+  expect("signal not sent" tk-t-names(tk-t-sig1.2) [])
+  expect("signal wakes it" tk-t-names(tk-t-sig2.2) ["opened" "done"])
+  expect("signals last one step" contains?(tk-t-sig2.0 "task-signals") false)
+  expect("all, one branch done" tk-t-names(tk-t-all1.2) ["half"])
+  expect("all, both done" tk-t-names(tk-t-all2.2) ["both" "done"])
+  expect("any, the wait wins" tk-t-names(tk-t-any1.2) ["late" "over" "done"])
+  expect("any, the answer wins" tk-t-names(tk-t-anyw.2) ["slow" "over" "done"])
+  expect("all, a failure fails it" tk-t-names(tk-t-allf.2) ["a" "failed"])
+  expect("if picks by the state" tk-t-names(tk-t-if1.2) ["yes" "end" "done"])
+  expect("loop n times" tk-t-names(tk-t-loop.2) ["beep" "beep" "beep" "done"])
+  expect("loop forever with a wait" tk-t-names(tk-t-blink1.2) ["on" "on" "on" "on"])
+  expect("forever loop keeps running" task-running?(tk-t-blink1.0 "b") true)
+  truthy("loop without a wait is an error" \(re-find(/task "spin" ran a task-loop 10000 passes/ _)) tk-t-spin)
+  expect("tween step waits" tk-t-names(tk-t-tw1.2) [])
+  expect("tween step ends with the tween" tk-t-names(tk-t-tw2.2) ["faded" "done"])
+  expect("tween ran" get-in(tk-t-tw2.0 ["hud" "alpha"]) 0)
+  expect("same name replaces" mapv(\(get(_ "name")) get(tk-t-again "tasks")) ["b" "a"])
+  expect("task-stop" mapv(\(get(_ "name")) get(task-stop(tk-t-two "a") "tasks")) ["b"])
+  expect("paused waits" tk-t-names(tk-t-paused.2) [])
+  expect("resumed" tk-t-names(tk-t-resumed.2) ["a"])
+  expect("an answer while paused is kept" tk-t-names(tk-t-preq2.2) ["top" "shown" "done"])
+  expect("dt given for turns" tk-t-names(tk-t-turns.2) ["go" "done"])
+  truthy("not a step" \(re-find(/not a task step/ _)) tk-t-bad)
+  truthy("bad wait" \(re-find(/task-wait must be a number/ _)) tk-t-badwait)
+  expect("same steps, same state" (tk-t-run(tk-t-req [tk-t-e]) == tk-t-req1) true))
