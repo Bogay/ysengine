@@ -1,0 +1,31 @@
+# The leaderboard of backend/leaderboard, written in YS (src/main.ys) and run
+# by ysc compiled to wasm. Experimental: see README.md.
+name = "gay-leaderboard-ys"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# build.sh builds wasm/ into ys.wasm (needs cargo and the wasm32 target).
+[build]
+command = "sh build.sh"
+watch_dir = ["src", "wasm/src"]
+
+# main.ys and server.clj are imported as text; ys.wasm as a WebAssembly.Module.
+[[rules]]
+type = "Text"
+globs = ["**/*.ys", "**/*.clj"]
+fallthrough = true
+
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Board"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Board"]
+
+[vars]
+ALLOW_ORIGIN = "*"
+
+# The same board settings as backend/leaderboard/wrangler.toml.
+[vars.BOARDS.mash]
+max = 500

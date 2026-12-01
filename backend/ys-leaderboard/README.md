@@ -1,0 +1,55 @@
+# The leaderboard Worker, in YS (experimental)
+
+`backend/leaderboard` written in YS: the same API, rules and settings
+([docs/leaderboard.md](../../docs/leaderboard.md)), with the logic in
+[`src/main.ys`](src/main.ys) and run on Cloudflare Workers by ysc, the
+engine's YS runtime, compiled to wasm. It passes the same 42 checks as the
+JavaScript one under `wrangler dev`. It is an experiment: use
+`backend/leaderboard` for a real board.
+
+```
+request ─▶ src/worker.js ─▶ handle(req env) in main.ys ─▶ {"reply" ..}  ─▶ response
+                 ▲                                    └─▶ {"ask" .. "then" fn "with" data}
+                 └──── does the ask, calls fn(data answer) ◀──────────┘
+```
+
+- `src/main.ys`: routes, board settings, score and name checks, login token
+  claims, CORS, every answer; and `board(state msg now)`, a board's Durable
+  Object as a pure function from its state and a message to a new state and
+  a reply. Plain functions of plain data, as in a game.
+- `src/worker.js`: the shim. It turns a request into data, calls `handle`,
+  and does what the YS asks: read the body (`{"body" {"max" n}}`), check a
+  JWT signature with WebCrypto (`{"jwt" ..}`), or call a board's Durable
+  Object (`{"board" ..}`), whose class keeps the board as one JSON value in
+  its SQLite storage.
+- `src/server.clj`: the server prelude (two lines; the game prelude is not
+  loaded).
+- `src/ys.js` and `wasm/`: ysc and the YS front end as a plain wasm module
+  with no imports and no wasm-bindgen: JSON in, JSON out.
+
+## Run it
+
+```bash
+cd backend/ys-leaderboard
+npx wrangler dev        # build.sh builds wasm/ into ys.wasm first (cargo + wasm32 target)
+```
+
+`games/leaderboard` works against it unchanged. To run the 42 checks:
+
+```bash
+LEADERBOARD_DIR=backend/ys-leaderboard WRANGLER=path/to/wrangler node backend/leaderboard/dev.e2e.mjs
+```
+
+## What it costs
+
+- **Upload**: 571 KB gzipped (ys.wasm is 1.5 MB raw), within the free plan's
+  3 MB. Built without the front end (`YS_PRECOMPILED=1 sh build.sh`), the
+  module is 336 KB gzipped, but the Worker would then need main.ys compiled
+  to Clojure at build time, which isn't wired up.
+- **Startup**: about 21 ms to instantiate the module and compile and load
+  main.ys (3 ms with precompiled Clojure), once per isolate, at startup.
+- **A request**: about 50 µs of YS per call.
+- **A board**: the whole board goes into and out of the YS on every score,
+  so the cost grows with its size: about 0.6 ms at 100 rows, 5 ms at 1,000,
+  50 ms at 10,000 (the default `rows`). Keep `rows` small (the free plan
+  allows 10 ms of CPU a request), or see the spike notes for the fix.

@@ -201,6 +201,14 @@ login tokens) and checks every rule over HTTP. It finds wrangler through
 skips without it. `scripts/check.sh` runs the first always and the second with
 `--full`.
 
+## The same board in YS (experimental)
+
+`backend/ys-leaderboard` is this Worker with its logic written in YS and run
+by ysc compiled to wasm: the same API and settings, and the same checks
+(`LEADERBOARD_DIR=backend/ys-leaderboard node backend/leaderboard/dev.e2e.mjs`).
+It is an experiment; its [README](../backend/ys-leaderboard/README.md) says
+what it costs.
+
 ## Later
 
 Daily seeds and fetched content (often a static JSON file is enough), crash
