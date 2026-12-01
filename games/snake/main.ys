@@ -7,7 +7,7 @@
 # Things to try in the browser REPL:
 #   S.snake.count()                how long the snake is
 #   :set assoc(S "step" 0.05)      a much faster snake
-#   :set assoc(S "mode" "play")    undo a crash
+#   :set assoc(S "mode" fsm-new("play"))    undo a crash
 #   :set assoc(S "binds" bind-key(S.binds "left" "j"))   steer left with J
 
 COLS =: 20
@@ -32,7 +32,8 @@ defn init(env):
     timer: 0
     step: 0.12
     score: 0
-    mode: play
+    # The game's mode as a state machine (docs/prelude/fsm.md): "play" or "over".
+    mode:: fsm-new("play")
     # Keys for each action (see docs/prelude/input.md). They live in the
     # state so they can be rebound, and they survive a restart.
     binds:: env.binds || default-actions
@@ -48,9 +49,12 @@ defn place-food(s):
 
 #----------------------------------------------------------------------- update
 
+MODES =:: {"play": {"crash": "over"}, "over": {"restart": "play"}}
+
 defn update(s in):
+  s =: assoc(s "mode" fsm-step(s.mode MODES in.dt))
   cond:
-    s.mode == 'over':
+    fsm-in?(s.mode "over"):
       if action-pressed?(in snake-binds(s) "confirm"): merge(init(s) {"best" s.best}) s
     else: advance(steer(s in) in.dt)
 
@@ -95,7 +99,7 @@ defn move(s):
 
 # A new best score goes into the save slot right away.
 defn crash(s):
-  over =: assoc(s "mode" "over")
+  over =: assoc(s "mode" fsm-send(s.mode MODES "crash"))
   if s.score > s.best:
     fx: assoc(over "best" s.score) hash-map("sound" "crash") save-effect({"best" s.score})
     fx: over hash-map("sound" "crash")
@@ -125,9 +129,9 @@ defn hud(s)::
   y:: (ROWS * CELL) + 12
   size: 2
   color: '#7be08a'
-- text:: if((s.mode == 'over') 'CRASH! SPACE TO RESTART' "BEST $(s.best)")
+- text:: if(fsm-in?(s.mode "over") 'CRASH! SPACE TO RESTART' "BEST $(s.best)")
   x:: (COLS * CELL) - 12
   y:: (ROWS * CELL) + 16
   size: 1.5
   align: right
-  color:: if((s.mode == 'over') '#ff6a5c' '#4f9a5c')
+  color:: if(fsm-in?(s.mode "over") '#ff6a5c' '#4f9a5c')
