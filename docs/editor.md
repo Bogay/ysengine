@@ -130,8 +130,8 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   one of the prefabs, in the middle of the view.
 - **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring
   at its radius, or a wedge for a cone, with a bulb in its colour (bright when
-  selected). The selected light has a square handle on its edge: drag it to set the
-  radius, and for a cone to turn it (the entity's `rot`, so its other looks turn
+  selected). The selected light has a square handle on its edge (on the first light
+  of an entity's own list of looks): drag it to set the radius, and for a cone to turn it (the entity's `rot`, so its other looks turn
   too); each drag is one undo step. A light draws nothing to click on, so a click near
   its bulb picks it. **Add** has **light** (a point light), and with nothing selected
   the Scene section's **Ambient** sets how dark the scene is between lights.

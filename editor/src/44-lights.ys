@@ -46,14 +46,27 @@ defn ed-light-cone?(g): (g.cone > 0) && (g.cone < 6.283)
 defn ed-light-edge(g a):
   vector: (g.p.0 + (g.r * clojure::math/cos(a))) (g.p.1 + (g.r * clojure::math/sin(a)))
 
-# The selected entity's light handle, or nil: one light look of its own
-# (a list of looks is edited in the YAML).
+# Where the selected entity's own light look is: nil for a single light
+# look, else its index in the entity's own list of looks (the first light
+# look there). False when it has none (a list of looks from its prefab is
+# edited there).
+defn ed-light-slot(e m):
+  own =: get(e "look")
+  cond:
+    ed-light-look?(own): nil
+    sequential?(own): first(keep-indexed(\(when(ed-light-look?(_2) _1)) own)) || false
+    (nil?(own) && ed-light-look?(get(m "look"))): nil
+    else: false
+
+# The selected entity's light handle, or nil: its light look, or the first
+# light look in its own list of looks.
 defn ed-light-handle(s):
   e =: s.sel && ed-doc(s) && ed-entity(s.scene ed-doc(s) s.sel)
   m =: e && ed-world(s e)
-  look =: m && get(m "look")
+  i =: if(m ed-light-slot(e m) false)
+  look =: m && (i != false) && if(nil?(i) get(m "look") nth(get(e "look") i))
   when (m && ed-pos2?(get(m "pos")) && ed-light-look?(look)):
-    =>: hash-map("id" s.sel "e" e "m" m "g" ed-light-geom(m look))
+    =>: hash-map("id" s.sel "e" e "m" m "i" i "g" ed-light-geom(m look))
 
 # Is the mouse at m (screen) on the selected light's handle?
 defn ed-light-handle-at(s r m):
@@ -75,7 +88,11 @@ defn ed-light-drag(s r m):
       k =: if((k > 0) k 1)
       radius =: max(1 (clojure::math/round((ed-dist(q g.p) / k) * 10.0) / 10.0))
       radius =: if(zero?(mod(radius 1)) long(radius) radius)
-      doc =: ed-set-in(s.scene ed-doc(s) h.id ["look" "light"] radius)
+      i =: get(h "i")
+      doc =:
+        if nil?(i):
+          then: ed-set-in(s.scene ed-doc(s) h.id ["look" "light"] radius)
+          else: ed-change(s.scene ed-doc(s) h.id \(assoc(_1 "look" assoc(vec(get(_1 "look")) i assoc(nth(get(_1 "look") i) "light" radius)))))
       turn =: clojure::math/atan2((q.1 - g.p.1) (q.0 - g.p.0)) - g.dir
       rot =: ed-tidy(ed-num(get(h.e "rot") 0) + turn)
       doc =: if((ed-light-cone?(g) && (ed-dist(q g.p) > 0)) ed-set(s.scene doc h.id "rot" rot) doc)

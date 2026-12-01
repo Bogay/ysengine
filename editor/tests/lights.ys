@@ -38,6 +38,9 @@ let-go =: test-step(pulled up(at([180 100])))
 # The spot is a cone: the handle also turns it, by its rot.
 sel-spot =: merge(s2 {"sel" "spot"})
 turned =: test-step(test-step(test-step(sel-spot press(at([240 100]))) hold(at([200 160]))) up(at([200 160])))
+# The torch's light is in a list of looks: its handle drags that look.
+sel-torch =: merge(s2 {"sel" "torch"})
+torch-drag =: test-step(test-step(test-step(sel-torch press(at([70 36]))) hold(at([80 36]))) up(at([80 36])))
 # Gizmos: a ring for the lamp, a wedge for the spot, one for the torch's light look.
 rings =: filter(\(get(_ "circle") && (nth(get(_ "circle") 2) > 6) && contains?(set([ED-LIGHT-COLOR ED-LIGHT-DIM]) get(_ "color"))) marks(sel-lamp))
 wedges =: filter(\(get(_ "polyline")) marks(sel-lamp))
@@ -59,7 +62,10 @@ amb-gone =: ed-scene-edits(no-sel in-ui(no-sel [{"id" "sc-ambient-reset" "type" 
   expect("lights are pickless, a look with a rect is not" vector(ed-pickless?({"light" 3}) ed-pickless?([{"light" 3}]) ed-pickless?([{"light" 3} {"rect" [1 1]}])) [true true false])
   expect("the handle is found on the ring" boolean(ed-light-handle-at(sel-lamp r handle)) true)
   expect("dragging it sets the radius" look(let-go "lamp") {"light" 80 "color" "#ffcc88"})
-  expect("one undo step" get(get(let-go "light-drag") "x" nil) nil)
+  expect("one undo step" get(get(ed-ents(undo-doc(undo-undo(let-go.hist))) 0) "look") {"light" 50 "color" "#ffcc88"})
+  expect("the drag ends" get(let-go "light-drag") nil)
+  expect("a light in a list of looks has a handle too" get(look(torch-drag "torch") 1) {"light" 40 "at" [0 -4]})
+  expect("its other looks stay" get(look(torch-drag "torch") 0) {"rect" [4 8]})
   expect("and leaves the lamp where it is" get(ed-entity("level" ed-doc(let-go) "lamp") "pos") [100 100])
   near("a cone turns to point at the handle" get(ed-entity("level" ed-doc(turned) "spot") "rot") 1.5708)
   expect("and takes the distance as its radius" get(look(turned "spot") "light") 60)
