@@ -214,8 +214,8 @@ by a fraction of a pixel, the state never does.
 
 ## Not yet
 
-The editor's Effects tab previews systems and effects (docs/editor.md,
-"Assets and prefabs"); editing their blocks there and the Timeline's cue strip
-are next. Particles that collide, report events to the
+The editor edits systems as block cards and effects as cues on the Timeline
+(docs/editor.md, "Assets and prefabs" and "Cues of an effect"). Particles that
+collide, report their deaths to the
 game or are stepped frame by frame are held until a game needs them; particles
 the game logic reads stay on the [particle](prelude/particle.md) module.

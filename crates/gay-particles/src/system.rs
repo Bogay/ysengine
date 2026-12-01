@@ -183,6 +183,11 @@ pub enum Look {
     Rect,
     Sprite { image: String, region: Option<String>, clip: Option<Clip>, facing: bool },
     Line { width: Option<OutNum>, stretch: f64 },
+    /// A ribbon through where the particle was over the last `length`
+    /// seconds, sampled from its formula at `points` earlier ages; `width`
+    /// at the head (its size by default) narrowing to `taper` times that at
+    /// the tail, fading out along it when `fade`.
+    Trail { length: f64, points: usize, width: Option<OutNum>, taper: f64, fade: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,6 +196,20 @@ pub struct Output {
     pub blend: Option<String>,
     pub alpha: Option<OutNum>,
     pub size: Option<OutNum>,
+}
+
+/// An `on-death` events block: when a particle dies, system `name` plays
+/// where it died, as a `{particles ...}` command with `with`, `burst` and
+/// `rate` would, spawning until `until` seconds in (0 by default: only
+/// what goes off at the start). Its seed is the dead particle's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub tag: u64,
+    pub name: String,
+    pub with: Option<Map<String, Value>>,
+    pub burst: Option<Value>,
+    pub rate: Option<Value>,
+    pub until: f64,
 }
 
 /// A frame clip (src/prelude/70-sprite.ys): regions and their timing.
@@ -261,10 +280,38 @@ pub struct Sys {
     /// (attr slot, the value where the particle dies)
     pub kill: Vec<(usize, f64)>,
     pub outputs: Vec<Output>,
+    pub events: Vec<Event>,
     pub attrs: Vec<Attr>,
     pub slots: usize,
     /// No particle lives longer than this (seconds): the spawn window.
     pub max_life: f64,
+}
+
+impl Sys {
+    /// Has it a `trail` output (whose particles carry where they were)?
+    pub fn has_trail(&self) -> bool {
+        self.outputs.iter().any(|o| matches!(o.look, Look::Trail { .. }))
+    }
+
+    /// Seconds from its start until nothing of it is left, with spawning
+    /// stopped at `until`: the last spawn plus the longest life. Infinite
+    /// while a rate runs for ever.
+    pub fn span(&self, until: f64) -> f64 {
+        let mut last: f64 = 0.0;
+        for (_, sp) in &self.spawn {
+            match sp {
+                Spawn::Rate(r) => {
+                    if r.hi() > 0.0 {
+                        last = last.max(self.for_secs.unwrap_or(f64::INFINITY).min(until));
+                    }
+                }
+                Spawn::Burst { at, repeat, every, .. } => {
+                    last = last.max((at + repeat.saturating_sub(1) as f64 * every).min(until));
+                }
+            }
+        }
+        last + self.max_life
+    }
 }
 
 /// Every particle lives this long when the system has no `life` block.
@@ -656,6 +703,23 @@ impl Sys {
                     width: g("width").map(|w| out_num(w, "line width")).transpose()?,
                     stretch: g("stretch").map(|s| num(s, "line stretch")).transpose()?.unwrap_or(0.05),
                 },
+                "trail" => {
+                    let points = match g("points") {
+                        None => 8,
+                        Some(p) => p.as_u64().filter(|p| (2..=64).contains(p)).ok_or_else(|| format!("trail points should be a whole number from 2 to 64, got {p}"))? as usize,
+                    };
+                    let length = g("length").map(|l| num(l, "trail length")).transpose()?.unwrap_or(0.2);
+                    if !(length > 0.0) {
+                        return Err(format!("trail length should be above 0 (seconds), got {length}"));
+                    }
+                    Look::Trail {
+                        length,
+                        points,
+                        width: g("width").map(|w| out_num(w, "trail width")).transpose()?,
+                        taper: g("taper").map(|t| num(t, "trail taper")).transpose()?.unwrap_or(0.0),
+                        fade: g("fade").map(|f| f.as_bool().ok_or_else(|| format!("trail fade should be true or false, got {f}"))).transpose()?.unwrap_or(true),
+                    }
+                }
                 _ => return Err(format!("output has no block {name}")),
             };
             outputs.push(Output {
@@ -663,6 +727,24 @@ impl Sys {
                 blend: g("blend").and_then(Value::as_str).map(String::from),
                 alpha: g("alpha").map(|a| out_num(a, "alpha")).transpose()?,
                 size: g("size").map(|s| out_num(s, "size")).transpose()?,
+            });
+        }
+        let mut events = Vec::new();
+        for (name, arg) in blocks(sys, "events")? {
+            if name != "on-death" {
+                return Err(format!("events has no block {name}"));
+            }
+            let tag = tags.tag("events", name);
+            let m = arg.as_object().ok_or("on-death should be a map with particles")?;
+            let g = |k: &str| m.get(k).filter(|v| !v.is_null());
+            let until = g("for").map(|f| num(f, "on-death for")).transpose()?.unwrap_or(0.0);
+            events.push(Event {
+                tag,
+                name: g("particles").and_then(Value::as_str).ok_or("on-death needs particles, a system's name")?.to_string(),
+                with: g("with").and_then(Value::as_object).cloned(),
+                burst: g("burst").cloned(),
+                rate: g("rate").cloned(),
+                until,
             });
         }
         Ok(Sys {
@@ -676,6 +758,7 @@ impl Sys {
             update,
             kill,
             outputs,
+            events,
             attrs,
             slots,
             max_life: max_life.unwrap_or(DEFAULT_LIFE),

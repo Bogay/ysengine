@@ -75,6 +75,17 @@ pf-bad =::
   events:
   - on: death
 
+pf-bad-trail-msgs =:: ['output block 1 (trail): length should be above 0 (seconds)', 'output block 1 (trail): points should be a whole number from 2 to 64', 'output block 1 (trail): fade should be true or false']
+pf-shell-msgs =:: ['events block 1 (on-death): particles "spark" is not in particles/']
+pf-bad-death-msgs =:: ['events block 1 (on-death): needs particles, the name of a system in particles/', 'events block 1 (on-death): burst should be 0 or more', 'events block 1 (on-death): for should be a number or a param, got "x"', 'events block 1 (on-death): with should be a map of the system''s params']
+
+pf-shell =::
+  spawn: [{burst: 3}]
+  init: [{life: 1}]
+  output: [{trail: {length: 0.2}}]
+  events:
+  - on-death: {particles: spark, burst: [4, 6], with: {color: '#ff0000'}, for: 0.1, rate: 20}
+
 pf-flat =: particle-stages({"rate" 20 "gravity" 100 "size" [4 0] "color" "#ff0000" "area" [10 0]})
 pf-flat-default =: particle-stages({})
 pf-bad-msgs =: particle-check(pf-bad)
@@ -128,7 +139,15 @@ defn has?(msgs & parts): boolean(some(fn([m] every?(\(clojure::string/includes?(
   expect("bad shape" has?(pf-bad-msgs "shape should be circle or rect") true)
   expect("off is a boolean" has?(pf-bad-msgs "off should be true or false") true)
   expect("blend not built" has?(pf-bad-msgs "blend multiply is not built yet") true)
-  expect("events not built" has?(pf-bad-msgs "events (sub-emitters on death) are not built yet") true)
+  expect("an unknown events block" has?(pf-bad-msgs "events block 1 (on)" "unknown block; events has on-death") true)
+  expect("a trail" particle-check({"output" [{"trail" {"length" 0.3 "points" 6 "width" [{"t" 0 "v" 2} {"t" 1 "v" 0}] "taper" 0.2 "fade" false "blend" "add"}}]}) [])
+  expect("a bad trail" particle-check({"output" [{"trail" {"length" 0 "points" 1 "fade" "yes"}}]}) pf-bad-trail-msgs)
+  expect("on-death" particle-check-with(pf-shell {"particles" {"spark" pf-ember}}) [])
+  expect("a system with only on-death draws nothing itself" particle-check({"events" [{"on-death" {"particles" "spark"}}]}) [])
+  expect("on-death names a system there" particle-check-with(pf-shell {"particles" {}}) pf-shell-msgs)
+  expect("a bad on-death" particle-check({"output" [{"shape" "circle"}] "events" [{"on-death" {"burst" -1 "for" "x" "with" 3}}]}) pf-bad-death-msgs)
+  expect("its system's own on-death don't play" check-warnings(particle-check-with(pf-shell {"particles" {"spark" pf-shell}})) [pf-w("events block 1 (on-death)" "particles \"spark\" has on-death events of its own; they don't play")])
+  expect("the registry checks on-death names" get(get(particle-registry({"shell" pf-shell} {}) "shell") "error") first(pf-shell-msgs))
   expect("nothing to draw" has?(particle-check({"spawn" [{"rate" 3}]}) "output has nothing to draw") true)
   expect("an off output draws nothing" has?(particle-check({"output" [{"shape" "circle" "off" true}]}) "output has nothing to draw") true)
   expect("latch rule" has?(particle-check(assoc(pf-live "init" [{"size" str("$" "glow")} {"color" str("$" "color")}])) "init block 1 (size)" "glow, a live param") true)

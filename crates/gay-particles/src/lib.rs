@@ -114,9 +114,55 @@ impl Library {
 
     /// Draw commands for a `{particles: name, ...}` command at `quality`.
     pub fn expand(&self, cmd: &Value, quality: f64) -> Result<Vec<Value>, String> {
+        Ok(self.live(cmd, quality)?.iter().flat_map(|(sys, ps)| commands(sys, ps)).collect())
+    }
+
+    /// The particles a command shows: its system's, then each `on-death`
+    /// event's (the system it plays, with every particle of every death).
+    pub fn live(&self, cmd: &Value, quality: f64) -> Result<Vec<(Arc<Sys>, Vec<Particle>)>, String> {
         let inst = instance(cmd)?;
         let sys = self.system_for(cmd)?;
-        Ok(commands(&sys, &particles(&sys, &inst, quality)))
+        let mut out = vec![(sys.clone(), particles(&sys, &inst, quality))];
+        let name = cmd.get("particles").and_then(Value::as_str).unwrap_or("");
+        for ev in &sys.events {
+            let sub = self.event_system(name, ev)?;
+            let span = sub.span(ev.until);
+            let mut ps = Vec::new();
+            for d in eval::deaths(&sys, &inst, quality, span) {
+                let at = Instance {
+                    t: inst.t - d.at,
+                    seed: math::hash(d.key, ev.tag),
+                    x: d.x,
+                    y: d.y,
+                    rot: 0.0,
+                    scale: inst.scale,
+                    path: Vec::new(),
+                    until: ev.until,
+                };
+                ps.extend(particles(&sub, &at, quality));
+            }
+            out.push((sub, ps));
+        }
+        Ok(out)
+    }
+
+    /// The system an `on-death` event of system `parent` plays: named as
+    /// `parent`'s own files are (a hosted game's under its scope), with the
+    /// event's `with`, `burst` and `rate`. Its own events don't play.
+    fn event_system(&self, parent: &str, ev: &system::Event) -> Result<Arc<Sys>, String> {
+        let scope = parent.strip_prefix('\u{1}').and_then(|r| r.find('\u{1}')).map_or("", |i| &parent[..i + 2]);
+        let mut cmd = Map::new();
+        cmd.insert("particles".into(), json!(format!("{scope}{}", ev.name)));
+        if let Some(w) = &ev.with {
+            cmd.insert("with".into(), Value::Object(w.clone()));
+        }
+        if let Some(b) = &ev.burst {
+            cmd.insert("burst".into(), b.clone());
+        }
+        if let Some(r) = &ev.rate {
+            cmd.insert("rate".into(), r.clone());
+        }
+        self.system_for(&Value::Object(cmd)).map_err(|e| format!("on-death in {parent}: {e}"))
     }
 
     /// How many particles a `{particles ...}` command has alive: at its own
@@ -125,12 +171,14 @@ impl Library {
     /// editor's Effects tab, `host-particles`); the game never reads it.
     pub fn info(&self, cmd: &Value, times: &[f64]) -> Result<Value, String> {
         let sys = self.system_for(cmd)?;
-        let mut inst = instance(cmd)?;
-        let live = particles(&sys, &inst, 1.0).len();
+        // Every particle drawn: the system's and its on-death systems'.
+        let count = |cmd: &Value| -> Result<usize, String> { Ok(self.live(cmd, 1.0)?.iter().map(|(_, ps)| ps.len()).sum()) };
+        let live = count(cmd)?;
+        let mut at = cmd.clone();
         let mut counts = Vec::with_capacity(times.len());
         for &t in times.iter().filter(|t| t.is_finite()) {
-            inst.t = t;
-            counts.push(particles(&sys, &inst, 1.0).len());
+            at["t"] = json!(t);
+            counts.push(count(&at)?);
         }
         let peak = counts.iter().copied().chain([live]).max().unwrap_or(0);
         Ok(json!({"live": live, "counts": counts, "peak": peak, "outputs": sys.outputs.len()}))
@@ -159,9 +207,14 @@ impl Library {
         }
         let mut sys = self.system(name, with)?;
         if let Some(b) = burst {
-            let n = b.as_f64().filter(|n| *n >= 0.0).ok_or_else(|| format!("particles burst should be a count, got {b}"))?;
+            let n = |v: &Value| v.as_f64().filter(|n| *n >= 0.0 && n.is_finite());
+            let count = match b.as_array().map(Vec::as_slice) {
+                Some([lo, hi]) => n(lo).zip(n(hi)).map(|(lo, hi)| system::V::R(lo, hi)),
+                _ => n(b).map(system::V::C),
+            }
+            .ok_or_else(|| format!("particles burst should be a count or a [lo hi] range, got {b}"))?;
             let tag = math::hash(math::name_hash("command/burst"), 0);
-            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Burst { count: system::V::C(n), at: 0.0, repeat: 1, every: 0.0 }));
+            Arc::make_mut(&mut sys).spawn.push((tag, system::Spawn::Burst { count, at: 0.0, repeat: 1, every: 0.0 }));
         }
         if let Some(r) = rate {
             let n = r.as_f64().filter(|n| *n >= 0.0 && n.is_finite()).ok_or_else(|| format!("particles rate should be particles a second, got {r}"))?;
@@ -222,7 +275,12 @@ fn rgba(c: [f64; 4]) -> Value {
 /// draw on top). Particles with no size or no alpha are left out.
 pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
     let mut out = Vec::new();
+    let mut trail_n = 0;
     for o in &sys.outputs {
+        let trail = matches!(o.look, Look::Trail { .. }).then(|| {
+            trail_n += 1;
+            trail_n - 1
+        });
         let mut nums = Vec::with_capacity(ps.len() * 4);
         let mut colors = Vec::with_capacity(ps.len());
         let mut rots = Vec::with_capacity(ps.len());
@@ -230,7 +288,7 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
         for p in ps {
             let size = p.size * o.size.as_ref().map_or(1.0, |n| eval::out_num(n, p));
             let a = p.color[3] * o.alpha.as_ref().map_or(1.0, |n| eval::out_num(n, p));
-            if !(a > 0.0) || !(size > 0.0) && !matches!(o.look, Look::Line { .. }) {
+            if !(a > 0.0) || !(size > 0.0) && !matches!(o.look, Look::Line { .. } | Look::Trail { .. }) {
                 continue;
             }
             let c = [p.color[0], p.color[1], p.color[2], a];
@@ -259,6 +317,32 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
                     nums.extend([cx - len / 2.0, cy - w / 2.0, len, w]);
                     rots.push(libm::atan2(p.vy, p.vx));
                 }
+                Look::Trail { points, width, taper, fade, .. } => {
+                    let w = width.as_ref().map_or(size, |n| eval::out_num(n, p));
+                    let Some(pts) = trail.and_then(|i| p.trails.get(i)) else { continue };
+                    if !(w > 0.0) {
+                        continue;
+                    }
+                    // A rect a segment, narrowing and fading towards the tail.
+                    for (k, seg) in pts.windows(2).enumerate() {
+                        let (dx, dy) = (seg[0][0] - seg[1][0], seg[0][1] - seg[1][1]);
+                        let len = libm::sqrt(dx * dx + dy * dy);
+                        if !(len > 1e-6) {
+                            continue;
+                        }
+                        let f = (k as f64 + 0.5) / (*points - 1) as f64;
+                        let wk = w * (1.0 - f * (1.0 - taper));
+                        let ak = if *fade { a * (1.0 - f) } else { a };
+                        if !(wk > 0.0) || !(ak > 0.0) {
+                            continue;
+                        }
+                        let (cx, cy) = ((seg[0][0] + seg[1][0]) / 2.0, (seg[0][1] + seg[1][1]) / 2.0);
+                        nums.extend([cx - len / 2.0, cy - wk / 2.0, len, wk]);
+                        rots.push(libm::atan2(dy, dx));
+                        colors.push(rgba([c[0], c[1], c[2], ak]));
+                    }
+                    continue;
+                }
             }
             colors.push(rgba(c));
         }
@@ -270,7 +354,7 @@ pub fn commands(sys: &Sys, ps: &[Particle]) -> Vec<Value> {
             Look::Circle => {
                 cmd.insert("circles".into(), json!(nums));
             }
-            Look::Rect | Look::Line { .. } => {
+            Look::Rect | Look::Line { .. } | Look::Trail { .. } => {
                 cmd.insert("rects".into(), json!(nums));
                 cmd.insert("rots".into(), json!(rots));
             }

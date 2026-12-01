@@ -306,3 +306,78 @@ fn info_counts_live_particles_at_each_time() {
     assert_eq!(v["outputs"], 1);
     assert!(lib.info(&json!({"particles": "nope"}), &[]).is_err());
 }
+
+#[test]
+fn a_trail_follows_where_the_particle_was() {
+    // One particle at 100 px/s along x, a 0.2 s trail of 5 points.
+    let s = sys(json!({"spawn": [{"burst": 1}], "init": [{"velocity": {"angle": 0, "speed": 100}}, {"life": 2}, {"size": 4}],
+        "output": [{"trail": {"length": 0.2, "points": 5, "width": 2, "taper": 0.5}}, {"shape": "circle"}]}));
+    let ps = particles(&s, &Instance { t: 1.0, ..Default::default() }, 1.0);
+    let tr = &ps[0].trails[0];
+    assert_eq!(tr.len(), 5);
+    for (k, p) in tr.iter().enumerate() {
+        assert!((p[0] - (100.0 - 5.0 * k as f64)).abs() < 1e-9 && p[1].abs() < 1e-9, "{tr:?}");
+    }
+    let c = commands(&s, &ps);
+    assert_eq!(c.len(), 2);
+    // Four segments, each 5 px long, narrowing from 2 towards 1 and fading.
+    let r: Vec<f64> = c[0]["rects"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    assert_eq!(r.len(), 16);
+    assert!((r[2] - 5.0).abs() < 1e-9 && (r[3] - 1.875).abs() < 1e-9 && (r[15] - 1.125).abs() < 1e-9, "{r:?}");
+    let alpha = |i: usize| c[0]["colors"][i][3].as_f64().unwrap();
+    assert!(alpha(0) > alpha(3) && (alpha(0) - 0.875).abs() < 1e-9);
+    // A newborn particle has no past: its trail stops at its birth.
+    let young = particles(&s, &Instance { t: 0.06, ..Default::default() }, 1.0);
+    assert_eq!(young[0].trails[0].len(), 3);
+    assert_eq!(*young[0].trails[0].last().unwrap(), [0.0, 0.0]);
+    // Without a trail output, particles carry none.
+    assert!(at(&sys(fire()), 1.0, 1).iter().all(|p| p.trails.is_empty()));
+    assert!(Sys::from_json(&json!({"output": [{"trail": {"points": 1}}]})).is_err());
+}
+
+#[test]
+fn on_death_plays_a_system_where_each_particle_died() {
+    let mut lib = Library::new();
+    lib.set(&json!({
+        "shell": {"spawn": [{"burst": 2}], "init": [{"velocity": {"angle": 0, "speed": [50, 100]}}, {"life": 1}, {"size": 2}],
+                  "output": [{"shape": "circle"}], "events": [{"on-death": {"particles": "spark", "burst": 5, "with": {"c": "#00ff00"}}}]},
+        "spark": {"params": {"c": "#ff0000"}, "spawn": [], "init": [{"life": 0.5}, {"size": 1}, {"color": "$c"}], "output": [{"shape": "rect"}]},
+    }));
+    let draw = |t: f64| lib.expand(&json!({"particles": "shell", "t": t, "x": 10, "y": 20, "seed": 3}), 1.0).unwrap();
+    // Before the shells die: only the shells.
+    let c = draw(0.9);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0]["circles"].as_array().unwrap().len(), 6);
+    // After: 5 sparks at each shell's last place, green from the event's with.
+    let shells: Vec<[f64; 2]> = {
+        let c = draw(0.999_999);
+        c[0]["circles"].as_array().unwrap().chunks(3).map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect()
+    };
+    let c = draw(1.2);
+    assert_eq!(c.len(), 1, "the shells are gone");
+    let sparks: Vec<f64> = c[0]["rects"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    assert_eq!(sparks.len(), 40);
+    for s in sparks.chunks(4) {
+        let (x, y) = (s[0] + s[2] / 2.0, s[1] + s[3] / 2.0);
+        assert!(shells.iter().any(|p| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3), "{x} {y} {shells:?}");
+    }
+    assert_eq!(c[0]["colors"][0], json!([0.0, 1.0, 0.0, 1.0]));
+    // Each death gets its own seed, the same every time.
+    assert_eq!(draw(1.2), c);
+    // The sparks are gone half a second after.
+    assert!(draw(1.6).is_empty());
+    // A missing system is an error that says where.
+    lib.set(&json!({"shell": {"spawn": [{"burst": 1}], "output": [{"shape": "circle"}], "events": [{"on-death": {"particles": "nope"}}]}}));
+    assert!(lib.expand(&json!({"particles": "shell", "t": 2}), 1.0).unwrap_err().contains("on-death in shell"));
+}
+
+#[test]
+fn a_hosted_games_on_death_plays_its_own_system() {
+    let mut lib = Library::new();
+    lib.set(&json!({
+        "\u{1}g\u{1}shell": {"spawn": [{"burst": 1}], "init": [{"life": 1}], "output": [{"shape": "circle"}], "events": [{"on-death": {"particles": "spark", "burst": [2, 2]}}]},
+        "\u{1}g\u{1}spark": {"init": [{"life": 1}], "output": [{"shape": "rect"}]},
+    }));
+    let c = lib.expand(&json!({"particles": "\u{1}g\u{1}shell", "t": 1.5}), 1.0).unwrap();
+    assert_eq!(c[0]["rects"].as_array().unwrap().len(), 8);
+}

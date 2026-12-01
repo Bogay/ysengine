@@ -67,8 +67,8 @@ attribute) and `boom` (flat shorthand).
 | `spawn` | decides when particles are born | `rate`, `burst`, `for` | `per-distance` |
 | `init` | once per new particle | `position`, `velocity`, `life`, `size`, `color`, `rotation`, `spin`, `set` | |
 | `update` | per particle, as a function of its age | `gravity`, `force`, `drag`, `orbit`, `noise`, `<attr>-over-life`, `<attr>-over`, `rate-of`, `kill` | `collide`, `attract`, `speed-limit` (need a stepped path) |
-| `output` | when drawn | `shape`, `sprite`, `line` | `trail` |
-| `events` | when a particle dies | none yet | `on: death` sub-emitters |
+| `output` | when drawn | `shape`, `sprite`, `line`, `trail` | |
+| `events` | when a particle dies | `on-death` (plays a system where it died) | `report` to game code (held) |
 
 Each block is one line, `- name: arguments`. `off: true` next to it turns it
 off without deleting it: `- {drag: 1, off: true}`. Several `output` blocks draw
@@ -135,10 +135,41 @@ and attribute blocks after those, each in list order.
 | `shape` | `circle` or `rect`, or `{kind, blend, z, alpha, size}` |
 | `sprite` | an image name, or `{image, region or anim, facing, blend, z, alpha, size}`; `anim` names a frame clip in `animations/`; `facing: velocity` turns it along its path |
 | `line` | `{width, stretch, blend, z, alpha}`: a line along the velocity, `stretch` seconds of travel long |
+| `trail` | `{length, points, width, taper, fade, blend, z, alpha}`: a ribbon through where the particle was over the last `length` seconds (0.2), worked out from its own formula at `points` (8, from 2 to 64) earlier ages, never before its birth. `width` (the particle's size by default) narrows to `taper` times that at the tail (0); `fade` (true) fades it out along the way |
+
+A trail costs a particle `points` evaluations, so it suits tens or hundreds
+of particles (sparks, comets, a magic trail behind a `space: local` emitter),
+not thousands.
 
 `blend` is `alpha` (the default) or `add` (`multiply` and `screen` are planned).
 `alpha`, `size` and `width` can be a number, keys over life, a `$param` or the
 name of a number attr (`alpha: heat`).
+
+### events
+
+| Block | Arguments |
+|---|---|
+| `on-death` | `{particles, burst, rate, for, with}`: when a particle dies (at its `life`, or where a `kill` attr runs out), system `particles` plays where it died, as a `{particles ...}` command would: `burst: n` (or a `[lo hi]` range) goes off at once, `rate` streams for `for` seconds (0 by default), `with` sets its params (and can pass this system's `$params` on) |
+
+```yaml
+# particles/shell.yaml: a firework shell that bursts into sparks
+spawn: [{burst: 1}]
+init:
+- velocity: {angle: -1.5708, spread: 0.3, speed: 220}
+- life: 1
+update: [{gravity: [0, 150]}]
+output: [{trail: {length: 0.3, width: 3}}]
+events:
+- on-death: {particles: spark, burst: [30, 40], with: {color: '#ffd23d'}}
+```
+
+Each death's system is seeded from the dead particle, so the same play draws
+the same sparks every time, and nothing is kept between frames: the deaths of
+the last few moments are worked out again from the formula. The played
+system's own `on-death` events don't play (a warning says so), and its angles
+are the world's (the emitter's `rot` doesn't turn it). A system with only an
+`on-death` block needs no `output` of its own. Systems with `trail` or
+`on-death` are drawn on the CPU (docs/performance.md).
 
 ## Custom attributes
 
@@ -266,8 +297,8 @@ running the game. `--times 0,0.1,0.5,1` picks the ages, `--seed`, `--with
 
 ### Limits in this version
 
-Systems are formula only: no `collide`, no stepped particles, no `events`
-reported to the game and no `defblock` blocks yet. A particle can't read
+Systems are formula only: no `collide`, no stepped particles, no particle
+deaths reported to the game and no `defblock` blocks yet. A particle can't read
 another one.
 
 ## Functions
@@ -278,7 +309,7 @@ another one.
 | `particle-stages(sys)` | `sys` in the stage form: flat shorthand turned into stages, or a staged system with every stage there. |
 | `particle-staged?(sys)` | True when `sys` has a stage key, false for flat shorthand. |
 | `particle-check(sys)` | What is wrong, as a list of messages (`[]` when nothing): unknown blocks, a block in the wrong stage or not built yet, bad values and colours, undeclared params and attrs, `kill` without `rate-of`, nothing to draw, and the latch rule. Unknown keys are listed too, as warnings: messages that start with `warning: `, which the engine ignores. |
-| `particle-check-with(sys known)` | The same, also checking names against `known`: `"animations"` (clips, such as `env.animations`), `"images"` (image names) and `"live"` (more live params, such as an effect's). A key left out skips that check. |
+| `particle-check-with(sys known)` | The same, also checking names against `known`: `"animations"` (clips, such as `env.animations`), `"images"` (image names), `"particles"` (systems, for `on-death`) and `"live"` (more live params, such as an effect's). A key left out skips that check. |
 | `particle-params(sys)` | The declared params, `{name {"value" v "live" bool}}`. |
 | `particle-registry(particles animations)` | Every system in the stage form, ready to draw (the engine calls it): `anim` names resolved to their clips, unknown top-level keys left out and `particle-check`'s warnings under `"warnings"` (the engine prints them), or `{"error" why}` for a file `particle-check` finds errors in. |
 | `check-warning?(msg)` | True when a message from `particle-check` or `vfx-check` is a warning (it starts with `warning: `). |

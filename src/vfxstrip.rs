@@ -84,9 +84,9 @@ pub fn run(dir: &Path, name: &str, out: &Path, o: &Opts, seed: Option<u64>, qual
     let mut counts = Vec::new();
     for cell in &view {
         let p = &cell["group"][0];
-        let sys = lib.system_for(p).map_err(anyhow::Error::msg)?;
-        let inst = gay_particles::instance(p).map_err(anyhow::Error::msg)?;
-        counts.push(gay_particles::particles(&sys, &inst, 1.0).len());
+        // Its own particles and those of its on-death events.
+        let live = lib.live(p, 1.0).map_err(anyhow::Error::msg)?;
+        counts.push(live.iter().map(|(_, ps)| ps.len()).sum());
     }
     let (view, _) = sheet(name, &counts, o, seed);
     let instance = gpu::instance();

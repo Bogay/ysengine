@@ -68,6 +68,10 @@ pub struct Particle {
     pub age: f64,
     pub life: f64,
     pub attrs: Vec<f64>,
+    /// Where it was before, head first, one list per `trail` output (empty
+    /// when the system has none): its formula at earlier ages, back to its
+    /// birth at most.
+    pub trails: Vec<Vec<[f64; 2]>>,
 }
 
 /// More would-be particles than this in one spawn block's window are not
@@ -119,12 +123,16 @@ impl Run {
 
 /// The runs of particles spawned in (t - max_life, t], block by block.
 pub fn runs(sys: &Sys, inst: &Instance) -> Vec<Run> {
+    runs_since(sys, inst, inst.t - sys.max_life)
+}
+
+/// The runs of particles spawned in (from, t].
+fn runs_since(sys: &Sys, inst: &Instance, from: f64) -> Vec<Run> {
     let t = inst.t;
     let mut out = Vec::new();
     if !(t >= 0.0) {
         return out;
     }
-    let from = t - sys.max_life;
     for (b, (tag, sp)) in sys.spawn.iter().enumerate() {
         let bkey = hash(inst.seed, *tag);
         match sp {
@@ -181,10 +189,10 @@ pub fn runs(sys: &Sys, inst: &Instance) -> Vec<Run> {
     out
 }
 
-/// The particles spawned in (t - max_life, t], in spawn order.
-fn schedule(sys: &Sys, inst: &Instance) -> Vec<Born> {
+/// The particles spawned in (from, t], in spawn order.
+fn schedule(sys: &Sys, inst: &Instance, from: f64) -> Vec<Born> {
     let mut out = Vec::new();
-    for r in runs(sys, inst) {
+    for r in runs_since(sys, inst, from) {
         for j in 0..r.count {
             let i = r.first + j;
             out.push(Born { s: r.s(j), block: r.block, n: (r.k << 32) | i, key: hash(r.base, i) });
@@ -429,7 +437,28 @@ fn particle(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f
         age: a,
         life: st.life,
         attrs,
+        trails: Vec::new(),
     }
+}
+
+/// Where a particle was over each `trail` output's length, head first.
+fn trails(sys: &Sys, inst: &Instance, key: u64, st: &Start, a: f64, anchor: [f64; 2], head: &Particle) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for o in &sys.outputs {
+        if let Look::Trail { length, points, .. } = o.look {
+            let mut pts = vec![[head.x, head.y]];
+            for k in 1..points {
+                let back = a - length * k as f64 / (points - 1) as f64;
+                let p = particle(sys, inst, key, st, back.max(0.0), anchor);
+                pts.push([p.x, p.y]);
+                if back <= 0.0 {
+                    break;
+                }
+            }
+            out.push(pts);
+        }
+    }
+    out
 }
 
 /// Every particle of `sys` alive at `inst.t`, oldest first, at `quality`
@@ -439,7 +468,7 @@ pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
     // Which particles quality keeps doesn't depend on the rest, so without a
     // capacity (which counts every live particle) the rest are never worked out.
     let kept = |b: &Born| q >= 1.0 || unit(hash(b.key, F_QUALITY)) < q;
-    let mut born = schedule(sys, inst);
+    let mut born = schedule(sys, inst, inst.t - sys.max_life);
     if sys.capacity.is_none() {
         born.retain(kept);
     }
@@ -463,7 +492,44 @@ pub fn particles(sys: &Sys, inst: &Instance, quality: f64) -> Vec<Particle> {
             continue;
         }
         let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
-        out.push(particle(sys, inst, b.key, &st, a, anchor));
+        let mut p = particle(sys, inst, b.key, &st, a, anchor);
+        if sys.has_trail() {
+            p.trails = trails(sys, inst, b.key, &st, a, anchor, &p);
+        }
+        out.push(p);
+    }
+    out
+}
+
+/// A particle that died: when (instance time), where and who.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Death {
+    pub key: u64,
+    pub at: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The particles of `sys` that died less than `span` seconds before
+/// `inst.t`, in spawn order, at `quality` (the ones quality leaves out
+/// don't die visibly either). `on-death` events play where these died.
+pub fn deaths(sys: &Sys, inst: &Instance, quality: f64, span: f64) -> Vec<Death> {
+    let q = quality.clamp(0.0, 1.0);
+    let span = if span.is_finite() { span.max(0.0) } else { 0.0 };
+    let mut out = Vec::new();
+    for b in schedule(sys, inst, inst.t - sys.max_life - span) {
+        if !(q >= 1.0 || unit(hash(b.key, F_QUALITY)) < q) {
+            continue;
+        }
+        let st = start(sys, b.key);
+        let d = death(sys, &st);
+        let at = b.s + d;
+        if !(at <= inst.t && inst.t - at < span) {
+            continue;
+        }
+        let anchor = if sys.local { [0.0, 0.0] } else { inst.at(b.s) };
+        let p = particle(sys, inst, b.key, &st, d, anchor);
+        out.push(Death { key: b.key, at, x: p.x, y: p.y });
     }
     out
 }
