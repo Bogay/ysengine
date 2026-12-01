@@ -1,0 +1,79 @@
+# ---- events: a queue of named events in the state, run by handlers ----
+# Any code can emit an event; once per update, events-run hands each one
+# to the handler for its name. The queue is plain data in state "events"
+# (a vector of maps, each with a "name"), so it saves, replays and rolls
+# back with the rest of the state. Handlers are functions in your code,
+# never in the state (docs/prelude/events.md):
+#   defn on-hit(s ev): update-in(s ["hp"] \(_ - ev.damage))
+#   handlers =: hash-map("hit" on-hit "tween.done" on-tween-done)
+#   defn update(s in):
+#     s =: if(touching?(s) emit(s "hit" {"damage" 2}) s)
+#     tw =: tweens-step(s in.dt)
+#     s =: events-add(tw.0 tw.1 "tween")      # {"name" "done"} -> "tween.done"
+#     r =: events-run(s handlers)              # [s effects]
+#     =>: apply(fx r.0 r.1)
+
+# Queue an event: a map with "name" and the keys of data (optional, a map).
+defn emit:
+  (s name): emit(s name nil)
+  (s name data):
+    ev =: assoc(if(map?(data) data hash-map()) "name" name)
+    =>: assoc(s "events" conj(events-impl-queue(s) ev))
+
+# Queue a list of events, such as the ones tweens-step, vfx-step,
+# scene-animate or ui-events return. An event's name is its "name" (or a
+# ui event's "type"); a string is an event with that name (timers-fired).
+# With prefix, each name becomes prefix.name ("tween.done", "ui.click").
+defn events-add:
+  (s evs): events-add(s evs nil)
+  (s evs prefix):
+    added =: map(\(events-impl-named(_ prefix)) evs)
+    =>: assoc(s "events" vec(concat(events-impl-queue(s) added)))
+
+# The queued events, oldest first.
+defn events(s): events-impl-queue(s)
+
+# The queued events with this name.
+defn events-named(s name): filterv(\(get(_ "name") == name) events-impl-queue(s))
+
+# Is an event with this name queued?
+defn event?(s name): boolean(some(\(get(_ "name") == name) events-impl-queue(s)))
+
+# Empty the queue.
+defn events-clear(s): assoc(s "events" vector())
+
+# Hand every queued event, oldest first, to handlers: a map of name ->
+# fn(s ev). "*" catches names without their own handler; an event with no
+# handler is dropped. A handler returns the new state, or fx(state
+# effect...) to also send effects. Events a handler emits run in the same
+# call, after the ones already queued (at most 1000 events in one call; any
+# left over wait in the queue for the next one). Returns [s effects], with
+# the queue empty unless that limit was hit.
+defn events-run(s handlers):
+  start =: vector(assoc(s "events" vector()) events-impl-queue(s) vector())
+  r =: reduce(partial(events-impl-step handlers) start range(1000))
+  s2 todo effects =: r
+  vector: assoc(s2 "events" vec(concat(todo events-impl-queue(s2)))) effects
+
+defn events-impl-queue(s): vec(get(s "events" []))
+
+defn events-impl-named(e prefix):
+  ev =: if(map?(e) e hash-map("name" e))
+  name =: get(ev "name") || get(ev "type")
+  =>: assoc(ev "name" if(prefix str(prefix "." name) name))
+
+# One event: acc is [s todo effects]; the events the handler emitted join
+# the end of todo. A reduce over a fixed range, so a long chain of events
+# doesn't nest calls.
+defn events-impl-step(handlers acc _):
+  s todo effects =: acc
+  if empty?(todo):
+    then: reduced(acc)
+    else:
+      ev =: first(todo)
+      h =: get(handlers get(ev "name")) || get(handlers "*")
+      out =: if(h h(s ev) s)
+      wrapped =: map?(out) && contains?(out "__state")
+      s2 =: if(wrapped get(out "__state") out)
+      fx2 =: if(wrapped vec(concat(effects get(out "__fx"))) effects)
+      vector: assoc(s2 "events" vector()) vec(concat(rest(todo) events-impl-queue(s2))) fx2

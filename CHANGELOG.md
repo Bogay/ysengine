@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Events:** a new `events` prelude module: `emit(s "hit" {"damage" 2})` queues a named
+  event in the state, `events-add` queues the events tweens, effects, clips, timers and
+  ui widgets return (with a prefix such as `"tween.done"`), and `events-run(s handlers)`
+  hands each one to its handler by name, including events the handlers emit, and returns
+  `[s effects]`. See [docs/prelude/events.md](docs/prelude/events.md).
+
 - **Tasks (`81-task.ys`): step lists that wait across ticks.** YAMLScript has no async/await;
   a task is the way to write "wait a second, send a request, wait for its answer, wait for a
   key, then go on" as one list, like a promise chain. `task-run(s name steps)` starts one,
