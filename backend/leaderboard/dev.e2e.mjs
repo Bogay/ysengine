@@ -7,16 +7,18 @@
 // Three Workers start in turn, each with its own settings: open boards
 // (every rule of a board), a shared key (SCORE_KEY) and login tokens (JWT_KEY,
 // tokens from `gay-engine token new` when target/release/gay-engine exists).
+// LEADERBOARD_DIR=backend/ys-leaderboard runs the same checks on the YS port.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHmac } from 'node:crypto';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
+const worker = process.env.LEADERBOARD_DIR ? resolve(process.env.LEADERBOARD_DIR) : here;
 
 function findWrangler() {
   if (process.env.WRANGLER) return process.env.WRANGLER;
@@ -54,7 +56,7 @@ async function withWorker(vars, body) {
   const state = mkdtempSync(join(tmpdir(), 'gay-leaderboard-'));
   const args = ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
   for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${typeof v === 'string' ? v : JSON.stringify(v)}`);
-  const child = spawn(wrangler, args, { cwd: here, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  const child = spawn(wrangler, args, { cwd: worker, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });
