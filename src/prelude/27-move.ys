@@ -1,0 +1,111 @@
+# ---- move: smooth followers, springs, angles and steering ----
+# Motion helpers for cameras, UI, enemies and flocks. Each takes the value
+# and its velocity and returns the next ones, so both live in the state
+# (docs/prelude/move.md):
+#   x vx =: smooth-damp(s.x target s.vx 0.3 in.dt)       ease in, never overshoot
+#   y vy =: spring-step(s.y target s.vy 200 12 in.dt)     bouncy
+#   v =: v-steer(e.vel steer-arrive(e.pos goal 120 60) (400 * in.dt))
+# Only + - * / and sqrt (and det-sin / det-cos), so every machine agrees.
+
+# Move value toward target like a critically damped spring: fast at first,
+# slowing as it arrives, never overshooting. smooth-time is about the time
+# it takes to get there. vel is the value's speed, kept in the state (start
+# at 0). Returns [value vel] (Unity's SmoothDamp).
+defn smooth-damp(value target vel smooth-time dt):
+  if (dt <= 0):
+    then: vector(value vel)
+    else:
+      omega =: 2 / max(smooth-time 0.0001)
+      x =: omega * dt
+      k =: 1 / (1 + x + (0.48 * x * x) + (0.235 * x * x * x))
+      change =: value - target
+      temp =: (vel + (omega * change)) * dt
+      vel2 =: (vel - (omega * temp)) * k
+      out =: target + ((change + temp) * k)
+      # Never past the target.
+      past =: ((target - value) > 0) == (out > target)
+      =>: if(past vector(target 0) vector(out vel2))
+
+# smooth-damp for [x y] points: vel is an [x y] too. Returns [point vel].
+defn v-smooth-damp(p target vel smooth-time dt):
+  a =: smooth-damp(get(p 0) get(target 0) get(vel 0) smooth-time dt)
+  b =: smooth-damp(get(p 1) get(target 1) get(vel 1) smooth-time dt)
+  vector: vector(get(a 0) get(b 0)) vector(get(a 1) get(b 1))
+
+# One step of a spring pulling value toward target: stiffness is how hard
+# it pulls, damping how fast the bounce dies down (damping near
+# 2 * sqrt(stiffness) stops without bouncing). Returns [value vel].
+defn spring-step(value target vel stiffness damping dt):
+  acc =: (stiffness * (target - value)) - (damping * vel)
+  vel2 =: vel + (acc * dt)
+  =>: vector((value + (vel2 * dt)) vel2)
+
+# spring-step for [x y] points. Returns [point vel].
+defn v-spring-step(p target vel stiffness damping dt):
+  a =: spring-step(get(p 0) get(target 0) get(vel 0) stiffness damping dt)
+  b =: spring-step(get(p 1) get(target 1) get(vel 1) stiffness damping dt)
+  vector: vector(get(a 0) get(b 0)) vector(get(a 1) get(b 1))
+
+# Point a moved toward b by at most step (it stops at b).
+defn v-approach(a b step):
+  d =: v-sub(b a)
+  l =: v-len(d)
+  =>: if((l <= step) b v-add(a v-scale(d (step / l))))
+
+# v made no longer than max.
+defn v-limit(v max-len):
+  l =: v-len(v)
+  =>: if((l > max-len) v-scale(v (max-len / l)) v)
+
+# The turn from angle a to angle b the short way round, in (-pi, pi].
+defn angle-diff(a b):
+  d =: wrap((b - a) (0 - clojure::math/PI) clojure::math/PI)
+  =>: if((d == (0 - clojure::math/PI)) clojure::math/PI d)
+
+# Angle a turned toward b by at most step, the short way round.
+defn angle-approach(a b step):
+  d =: angle-diff(a b)
+  =>: if((abs(d) <= step) (a + d) (a + (step * sign(d))))
+
+# The angle from point a to point b (radians, 0 is +x, y grows down).
+defn angle-to(a b): det-atan2((get(b 1) - get(a 1)) (get(b 0) - get(a 0)))
+
+# ---- steering: the velocity something wants, then turn toward it ----
+# Each steer-* gives a desired velocity; v-steer turns the current one
+# toward it by a limited amount per tick, which gives smooth, believable
+# turns. Add several (v-add) to mix behaviours.
+
+# Straight at target, at speed.
+defn steer-seek(pos target speed): v-scale(v-norm(v-sub(target pos)) speed)
+
+# Straight away from threat, at speed.
+defn steer-flee(pos threat speed): v-scale(v-norm(v-sub(pos threat)) speed)
+
+# Toward target, slowing down inside radius so it stops there.
+defn steer-arrive(pos target speed radius):
+  d =: v-sub(target pos)
+  l =: v-len(d)
+  =>: if(zero?(l) vector(0 0) v-scale(d ((speed * min(1 (l / max(radius 0.0001)))) / l)))
+
+# Away from the others ([x y] points) closer than radius, harder the
+# closer they are: keeps a crowd from piling up. [0 0] with none near.
+defn steer-separate(pos others radius speed):
+  push =:
+    reduce _ [0 0] others:
+      fn(acc o):
+        d =: v-sub(pos o)
+        l =: v-len(d)
+        if ((l > 0) && (l < radius)):
+          then: v-add(acc v-scale(d (((radius - l) / radius) / l)))
+          else: acc
+  =>: v-scale(v-limit(push 1) speed)
+
+# Wander: a heading that drifts randomly by up to turn radians per call.
+# Returns [heading state]; move along v-from-angle(heading speed).
+defn steer-wander(state heading turn):
+  d s =: roll-range(state (0 - turn) turn)
+  vector: (heading + d) s
+
+# vel turned toward desired by at most max-change (max acceleration * dt).
+defn v-steer(vel desired max-change):
+  v-add: vel v-limit(v-sub(desired vel) max-change)

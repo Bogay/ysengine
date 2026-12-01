@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Smooth motion and steering:** a new `move` prelude module: `smooth-damp` (ease toward a
+  target without overshoot, like Unity's SmoothDamp) and `spring-step` for numbers and
+  points, `v-approach`, `v-limit`, `angle-diff`, `angle-approach` and `angle-to`, and
+  steering behaviours (`steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`,
+  `steer-wander`, `v-steer`). See [docs/prelude/move.md](docs/prelude/move.md).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
