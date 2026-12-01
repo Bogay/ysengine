@@ -30,7 +30,7 @@ defn ed-lay(s):
   lay =: ed-tl-layout(s ed-layout(s.screen.0 s.screen.1))
   =>: ed-tool-call(s "layout" [s lay] lay)
 
-defn ed-add-items(s): vec(cons("plain box" get(s "prefab-names" [])))
+defn ed-add-items(s): vec(concat(["plain box" "light"] get(s "prefab-names" [])))
 
 defn ed-toolbar-play(ui s x y):
   hist =: get(s "play-hist" [0 0])
@@ -184,6 +184,7 @@ defn ed-field-rows(s e):
       vector(vector("head" "Look") vector("shape"))
       if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
       if(shape vector(vector("color")) [])
+      if((shape == "light") [["cone"] ["energy"]] [])
       vector(vector("head" "Props"))
       map(\(vector("prop" _)) pkeys)
       vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
@@ -286,6 +287,15 @@ defn ed-field-row(ctx ui i row):
       o =: ed-origin(pf e ["look" "color"])
       ui =: ed-label-from(ui ctx "Colour" i o "f-color")
       ed-greyed: ui (get(o "from") == "prefab") "f-color" \(ui-color(_ "f-color" ed-row-r(b i) (ed-color(pf e) || "#ffffff")))
+    (kind == "cone"):
+      o =: ed-origin(pf e ["look" "cone"])
+      ui =: ed-label-from(ui ctx "Cone" i o "f-cone")
+      ui =: ed-greyed(ui (get(o "from") == "prefab") "f-cone" \(ui-number(_ "f-cone" ed-row-r(b i) ed-num(get-in(m ["look" "cone"]) 0) {"label" "rad" "min" 0 "max" 6.28 "step" 0.05 "decimals" 2})))
+      ui-tooltip: ui "f-cone-hint" ed-row-r(b i) "The cone's width in radians, pointing along the entity's rot; 0 - a point light"
+    (kind == "energy"):
+      o =: ed-origin(pf e ["look" "energy"])
+      ui =: ed-label-from(ui ctx "Energy" i o "f-energy")
+      ed-greyed: ui (get(o "from") == "prefab") "f-energy" \(ui-number(_ "f-energy" ed-row-r(b i) ed-num(get-in(m ["look" "energy"]) 1) {"min" 0 "step" 0.05 "decimals" 2}))
     (kind == "prop"): ed-prop-row(ctx ui i second(row))
     (kind == "new-prop"): ed-new-prop-row(ctx ui i)
     (kind == "body"):
@@ -316,7 +326,7 @@ defn ed-heading(ui text x y b):
   ui =: ui-draw(ui hash-map("rect" vector(x (y + 30) b.2 1) "color" "#2a2f3d"))
   ui-label: ui text x (y + 12) {"color" "text" "size" 14}
 
-# The look's shape: (none), rect or circle; other shapes (sprite, text,
+# The look's shape: (none), rect, circle or light; other shapes (sprite, text,
 # mesh...) show their name and are edited in the YAML or the assets tool.
 defn ed-shape-row(ctx ui i):
   e =: get(ctx "e")
@@ -351,6 +361,8 @@ defn ed-size-row(ctx ui i):
       ed-greyed: ui grey "f-size" \(ui-vector(_ "f-size" r v {"labels" ["w" "h"] "min" 0 "decimals" 2}))
     ((shape == "circle") && number?(v)):
       ed-greyed: ui grey "f-size" \(ui-number(_ "f-size" r v {"label" "r" "min" 0 "decimals" 2}))
+    ((shape == "light") && number?(v)):
+      ed-greyed: ui grey "f-size" \(ui-number(_ "f-size" r v {"label" "radius" "min" 1 "decimals" 1}))
     else: ui
 
 # The text a prop field shows: a draft being typed, else the value.
