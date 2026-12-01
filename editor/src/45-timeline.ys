@@ -486,6 +486,10 @@ defn ed-tl-follow(s):
 defn ed-tl-off?(s): boolean((s.mode == "play") || nil?(s.hist))
 
 defn ed-tl-panel(ui s r):
+  cue =: ed-cue-id(s)
+  if cue: ed-cue-panel(ui s r cue) ed-tl-clip-panel(ui s r)
+
+defn ed-tl-clip-panel(ui s r):
   tl =: ed-tl(s)
   name =: get(tl "clip")
   clip =: ed-tl-clip-of(s name)
@@ -623,7 +627,11 @@ defn ed-tl-edits(s ui):
   tl =: ed-tl(s)
   s =: if(ui-changed?(ui "tl-open") ed-tl-merge(s {"open" ui-value(ui "tl-open" false) "playing" false}) s)
   s =: if(ui-clicked?(ui "tl-close") ed-tl-merge(s {"open" false "playing" false}) s)
-  if (get(ed-tl(s) "open") && not(ed-tl-off?(s))): ed-tl-panel-edits(s ui) vector(s [])
+  cue =: ed-cue-id(s)
+  cond:
+    cue: ed-cue-edits(s ui cue)
+    (get(ed-tl(s) "open") && not(ed-tl-off?(s))): ed-tl-panel-edits(s ui)
+    else: vector(s [])
 
 defn ed-tl-panel-edits(s ui):
   names =: ed-tl-names(s)
@@ -833,7 +841,8 @@ defn ed-tl-input(s ui lay in):
   e =: ed-tl-edits(s ui)
   s =: e.0
   r =: get(ed-lay(s) "tl")
-  s =: if((r && not(ed-tl-off?(s))) ed-tl-mouse(s ui r in) s)
+  cue =: ed-cue-id(s)
+  s =: if((cue && r) ed-cue-mouse(s ui r in cue) if((r && not(ed-tl-off?(s))) ed-tl-mouse(s ui r in) s))
   s =: ed-tl-advance(s in)
   k =: ed-tl-tick-rate(s)
   =>: vector(k.0 vec(concat(e.1 k.1)))

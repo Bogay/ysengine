@@ -241,7 +241,8 @@ still selects and moves things):
   flat-shorthand file is shown and saved as stages; comments are not kept),
   **Revert** goes back to the file. **New ...** makes a system from a
   preset (burst, fountain, fire, smoke, sparks, magic trail, hit), unsaved,
-  and opens its blocks. Effect files (`vfx/`) are edited on the Timeline.
+  and opens its blocks. Effect files (`vfx/`) are edited on the
+  [Timeline](#cues-of-an-effect).
 
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
@@ -485,6 +486,26 @@ Undo and Redo take back the last timeline edit when that was the last edit
 made; each clip has its own history. [Animation](animation.md) shows how
 clip files, scenes, this panel and the `anim-*` commands fit together.
 
+### Cues of an effect
+
+With the Assets tool's Effects tab showing an effect (`vfx/<name>`), the
+Timeline panel shows that effect's cues in place of a clip ([VFX](vfx.md)):
+
+- A row for each kind of cue the effect has (particles, sprite, vfx, sound,
+  shake, flash, hitstop, slowmo, rumble, post), each cue a diamond at its
+  `t`, with a bar for the time it lasts (`for`, `secs`). The playhead is the
+  Effects tab's preview: click or drag the ruler or the rows to scrub it.
+- Click a cue to select it and drag it along the row to move it in time
+  (shift snaps to 0.1 s). Its `t` and its keys show above the rows as fields
+  (a map's keys one by one, keys over time as `0:1, 1:0 in-quad`); enter
+  keeps a field, `null` removes the key. **Delete** removes the cue.
+- **+ Cue** adds a cue of a kind at the playhead, with a starting value
+  (a particles or vfx cue names the first file there). **Length** sets the
+  effect's `length`.
+- Changes are the effect's draft, as in the Effects tab: the preview and
+  the game get them at once; **Save** writes `vfx/<name>.yaml`, **Revert**
+  goes back to the file.
+
 ## Code
 
 Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
@@ -661,6 +682,11 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
 | `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
 | `{cmd: vfx-show, vfx: particles/fire, t: 0.4}` | show a particle system (`particles/<name>`) or an effect (`vfx/<name>`) in the Assets tool's Effects tab, its preview paused at `t` (so a `shot` after shows it). `bg: checker` (dark, light, checker, scene), `zoom: 4` (1, 2, 4) and `gizmos: false` change the preview. Replies its `length` (the ruler's), `problems` and `stats`, the engine's last counts (`live`, `peak`, `ms`): a `vfx-show` two commands later has the ones for this `t`, once the game has loaded |
+| `{cmd: vfx-new, vfx: particles/boom, preset: fire}` | a new particle system from a preset (`burst` unless given; the presets of **New**), or `{vfx: vfx/pop, length: 1}` a new effect with no cues; unsaved until `vfx-save` |
+| `{cmd: vfx-block, vfx: particles/fire, stage: update, add: drag, value: 2}` | change a system's blocks: `add` one to `stage` (`value` its argument), or block `index` of `stage`: `value` sets its argument (with `key`, one key of it; `null` removes that key), `delete: true`, `move: -1` / `1`, `off: true` / `false` |
+| `{cmd: vfx-set, vfx: vfx/hit, path: cues.1.shake.px, value: 9}` | set any key of a system or effect (`path` dotted or a list; `null` removes the key) |
+| `{cmd: vfx-cue, vfx: vfx/hit, add: {t: 0.2, shake: 4}}` | change an effect's cues: `add` one, or cue `index`: `set: {key: value}` (`null` removes a key) or `delete: true`. Each `vfx-*` command shows the file (a system's blocks in the Effects tab, an effect's cues on the Timeline); each change is the file's draft (the preview and the game get it) and replies the file as it is now (`data`), its `problems` and `dirty`; a change that adds a problem the file didn't have changes nothing, and the error says why |
+| `{cmd: vfx-save, vfx: vfx/hit}` | write the file (replies once it is written, with `path`) |
 | `{cmd: frame-clip, clip: run, t: 0.2}` | show a frame clip in the Assets tool's Clips tab, its preview at `t` (so a `shot` after shows it). `set: {fps: 12, loop: false}` changes keys (`null` removes one; `frames` makes a new clip), `save: true` writes `animations/<clip>.yaml` (replies once written). Replies the clip as edited (`data`), the frame at `t` (`index`, `frame`), its `sheet`, `problems` and `clip-dirty` |
 | `{cmd: lang-get}` | the string tables: the `default` language, every language (`locales`) and the keys each lacks (`missing`, `{de: [menu.quit]}`) |
 | `{cmd: lang-add, locale: de, key: menu.quit, text: Beenden}` | add a translation, as the Text tab's Add does: the line goes at the end of `lang/<locale>.yaml` (replies once written, with `path`) |

@@ -1,0 +1,272 @@
+!ys-0
+
+# The Timeline panel's cue strip (VFX V7): with the Assets tool's Effects
+# tab on an effect file (vfx/<name>.yaml) and the Timeline open, the panel
+# shows that effect's cues on its ruler in place of a clip (docs/editor.md,
+# "Timeline").
+#
+# - A row per kind of cue (particles, sprite, vfx, sound, shake, flash,
+#   hitstop, slowmo, rumble, post), each cue a diamond at its t, with a bar
+#   for the seconds it lasts (for, secs). The playhead is the Effects
+#   preview's: click or drag the ruler (or empty rows) to scrub it.
+# - Click a cue to select it, drag it in time (shift snaps to 0.1 s); its
+#   fields show above the rows: t, and each of its keys as text (a map's
+#   keys one by one, keys over time as "t:v ease"); enter keeps a field.
+#   Delete removes it. + Cue adds a cue of a kind at the
+#   playhead; Length sets the effect's length.
+# - Every change is the effect's draft (53-assets-fxb.ys): the preview and
+#   the game get it at once; Save and Revert as in the Effects tab.
+#
+# State: s.tl "csel" (the selected cue's index), "cdrag" (a drag in the
+# rows: {"kind" "scrub"|"move" "at" "t0" "moved"}) and "ctext" ({field
+# text} typed and not kept yet).
+
+ED-CUE-KINDS =:: [particles, sprite, vfx, sound, shake, flash, hitstop, slowmo, rumble, post]
+ED-CUE-COLOR =: '#c9a0ff'
+ED-CUE-FIELDW =: 140
+
+# What a new cue of a kind starts as (particles and vfx name a file there).
+ED-CUE-NEW =::
+  particles: {burst: 10}
+  sprite: {sprite: glow, for: 0.3}
+  vfx: {}
+  sound: {sound: hit}
+  shake: {shake: {px: 6, secs: 0.25}}
+  flash: {flash: '#ffffff', secs: 0.2}
+  hitstop: {hitstop: 0.05}
+  slowmo: {slowmo: [0.5, 1]}
+  rumble: {rumble: {strong: 0.5, weak: 0.5, secs: 0.2}}
+  post: {post: punch, for: 0.3}
+
+# The effect the strip shows: the Effects tab's vfx file, while the panel
+# is open and the game is not playing.
+defn ed-cue-id(s):
+  st =: get-in(s ["tools" "assets"] {})
+  id =: get(st "fx")
+  when (get(ed-tl(s) "open") && (get(s "tool") == "assets") && (get(st "tab") == 4) && (s.mode != "play") && string?(id) && clojure::string/starts-with?(id "vfx/") && map?(ed-fx-data(s id))): id
+
+defn ed-cue-cues(file): vec(filter(map? get(file "cues" [])))
+
+defn ed-cue-kind(cue): first(filter(\(contains?(cue _)) ED-CUE-KINDS))
+
+# The kinds the effect has, in ED-CUE-KINDS order: one row each.
+defn ed-cue-rows(file):
+  have =: set(keep(ed-cue-kind ed-cue-cues(file)))
+  =>: vec(filter(\(contains?(have _)) ED-CUE-KINDS))
+
+# Seconds a cue lasts on the strip (0: a moment).
+defn ed-cue-dur(cue):
+  v =: get(cue "for") || get(cue "secs") || get(get(cue "shake") "secs") || get(get(cue "rumble") "secs") || when(number?(get(cue "hitstop")) get(cue "hitstop")) || when(sequential?(get(cue "slowmo")) second(get(cue "slowmo")))
+  if number?(v): v 0
+
+# A row's height: the Timeline's, or less so that every row fits.
+defn ed-cue-rowh(r n):
+  room =: (ed-tl-area(r).3 - ED-TL-RULER) - 2
+  =>: max(10 min(ED-TL-ROWH quot(int(room) max(1 n))))
+
+defn ed-cue-x(r len t):
+  sp =: ed-tl-span(r)
+  =>: sp.0 + ((t / len) * sp.1)
+
+defn ed-cue-t-at(r len x):
+  sp =: ed-tl-span(r)
+  =>: clamp((((x - sp.0) / sp.1) * len) 0 len)
+
+# ---- the cue's fields: [path text-or-number]
+
+# A cue's fields, after t: each key (a map's keys one by one).
+defn ed-cue-fields(cue):
+  ks =: remove(\(_ == "t") sort(keys(cue)))
+  vec:
+    mapcat _ ks:
+      fn(k):
+        v =: get(cue k)
+        if (map?(v) && every?(\(not(map?(val(_)))) v)): map(\(vector(k _)) sort(keys(v))) vector(vector(k))
+
+defn ed-cue-text(v):
+  if (sequential?(v) && seq(v) && every?(map? v)): ed-fxb-stops-text(v) ed-value-text(v)
+
+defn ed-cue-parse(old text):
+  if (sequential?(old) && seq(old) && every?(map? old)): ed-fxb-parse-stops(text) ed-parse-value(text)
+
+defn ed-cue-field-id(path): str("cue-f-" clojure::string/join("." path))
+
+# ---- changes
+
+defn ed-cue-put(s id file): ed-fx-put(s id file)
+
+defn ed-cue-update(s id i f):
+  file =: ed-fx-data(s id)
+  cues =: ed-cue-cues(file)
+  if (i < count(cues)): ed-cue-put(s id assoc(file "cues" assoc(cues i f(nth(cues i))))) s
+
+# A cue of kind at t: its file named after the first system or effect there.
+defn ed-cue-new(s kind t):
+  base =: get(ED-CUE-NEW kind {})
+  name =:
+    cond:
+      (kind == "particles"): first(ed-fx-names(s "particles"))
+      (kind == "vfx"): first(remove(\(_ == second(ed-fx-split(get-in(s ["tools" "assets" "fx"])))) ed-fx-names(s "vfx")))
+      else: nil
+  cue =: if(((kind == "particles") || (kind == "vfx")) assoc(base kind (name || "")) base)
+  =>: merge(hash-map("t" t) cue)
+
+defn ed-cue-add(s id kind t):
+  file =: ed-fx-data(s id)
+  cues =: conj(ed-cue-cues(file) ed-cue-new(s kind t))
+  s =: ed-cue-put(s id assoc(file "cues" cues))
+  =>: ed-tl-merge(s hash-map("csel" (count(cues) - 1) "ctext" {}))
+
+defn ed-cue-delete(s id i):
+  file =: ed-fx-data(s id)
+  cues =: ed-cue-cues(file)
+  s =: ed-cue-put(s id assoc(file "cues" vec(concat(take(i cues) drop((i + 1) cues)))))
+  =>: ed-tl-merge(s {"csel" nil "ctext" {}})
+
+# ---- drawing
+
+defn ed-cue-panel(ui s r id):
+  tl =: ed-tl(s)
+  file =: ed-fx-data(s id)
+  dirty =: ed-fx-dirty?(s id)
+  x =: r.0 + 6
+  y =: r.1 + 6
+  ui =: ui-draw(ui hash-map("rect" r "color" "#141720") hash-map("rect" vector(r.0 r.1 r.2 2) "color" ED-CUE-COLOR))
+  ui =: ui-label(ui str(ed-fx-path(id) if(dirty " *" "")) x (y + 4) {"color" "text"})
+  ui =: ui-button(ui "cue-save" [(x + 200) y 56 26] if(dirty "Save*" "Save") {"disabled" not(dirty)})
+  ui =: ui-button(ui "cue-revert" [(x + 260) y 62 26] "Revert" {"disabled" not(dirty)})
+  ui =: ui-dropdown(ui "cue-add" [(x + 328) y 110 26] vec(cons("+ Cue" ED-CUE-KINDS)) 0)
+  ui =: ui-label(ui "Length" (x + 446) (y + 5) {"color" DIM "size" 13})
+  ui =: ui-number(ui "cue-len" [(x + 496) y 70 26] get(file "length" ed-fx-length(s id)) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ui-button(ui "tl-close" [((r.0 + r.2) - 32) y 26 26] "×" {"size" 14})
+  ui =: ed-cue-sel-row(ui s r tl id file)
+  =>: ed-cue-rows-draw(ui s r tl id file)
+
+# The selected cue's fields, on the second row.
+defn ed-cue-sel-row(ui s r tl id file):
+  cues =: ed-cue-cues(file)
+  i =: get(tl "csel")
+  y =: r.1 + 36
+  x =: r.0 + 6
+  if (number?(i) && (i < count(cues))):
+    then:
+      cue =: nth(cues i)
+      ui =: ui-label(ui str(ed-cue-kind(cue) " " (i + 1)) x (y + 5) {"color" ED-CUE-COLOR "size" 13})
+      ui =: ui-number(ui "cue-t" [(x + 90) y 70 26] get(cue "t" 0) {"step" 0.01 "min" 0 "decimals" 2 "label" "t"})
+      fields =: ed-cue-fields(cue)
+      room =: max(0 quot(int((r.2 - 330)) ED-CUE-FIELDW))
+      shown =: take(room fields)
+      ui =:
+        reduce _ ui range(count(shown)):
+          fn(u k):
+            path =: nth(shown k)
+            fx =: (x + 166) + (k * ED-CUE-FIELDW)
+            fid =: ed-cue-field-id(path)
+            typed =: get(get(tl "ctext" {}) fid)
+            lw =: min(48 (text-width(last(path) {"size" 11}) + 4))
+            u =: ui-label(u last(path) fx (y + 7) {"color" GREY "size" 11})
+            =>: ui-text-field(u fid vector((fx + lw) y ((ED-CUE-FIELDW - 6) - lw) 26) (typed || ed-cue-text(get-in(cue path))) {})
+      more =: count(fields) - count(shown)
+      ui =: if((more > 0) ui-label(ui str("+" more) ((x + 166) + (count(shown) * ED-CUE-FIELDW)) (y + 5) {"color" GREY "size" 12}) ui)
+      =>: ui-button(ui "cue-delete" [((r.0 + r.2) - 80) y 70 26] "Delete")
+    else: ui-label(ui "Click a cue to edit it; + Cue adds one at the playhead." x (y + 5) {"color" DIM "size" 13})
+
+defn ed-cue-rows-draw(ui s r tl id file):
+  a =: ed-tl-area(r)
+  len =: ed-fx-length(s id)
+  rows =: ed-cue-rows(file)
+  cues =: ed-cue-cues(file)
+  sel =: get(tl "csel")
+  rh =: ed-cue-rowh(r count(rows))
+  ui =: ui-draw(ui hash-map("rect" a "color" "#0f1118"))
+  ui =: ui-draw(ui hash-map("group" vec(ed-tl-ruler(r {"length" len "tracks" [] "events" []})) "clip" a))
+  ui =:
+    reduce _ ui range(count(rows)):
+      fn(u k):
+        kind =: nth(rows k)
+        y =: (a.1 + ED-TL-RULER) + (k * rh)
+        cy =: y + quot(rh 2)
+        u =: ui-draw(u hash-map("rect" vector(a.0 y a.2 (rh - 1)) "color" if(even?(k) "#151923" "#12151d")))
+        u =: ui-label(u kind (a.0 + 8) (y + 1) hash-map("color" "#c8cddb" "size" min(13 (rh - 2))))
+        mine =: filter(\(ed-cue-kind(second(_)) == kind) map-indexed(vector cues))
+        bars =: keep(\(when(pos?(ed-cue-dur(second(_))) hash-map("rect" vector(ed-cue-x(r len get(second(_) "t" 0)) (cy - 2) max(2 (ed-cue-x(r len (get(second(_) "t" 0) + ed-cue-dur(second(_)))) - ed-cue-x(r len get(second(_) "t" 0)))) 4) "color" "#5b4d7a"))) mine)
+        marks =: map(\(ed-tl-diamond(ed-cue-x(r len get(second(_) "t" 0)) cy min(6 quot(rh 2)) if((first(_) == sel) ED-SEL-COLOR ED-CUE-COLOR))) mine)
+        =>: ui-draw(u hash-map("group" vec(concat(bars marks)) "clip" a))
+  ui =: if(empty?(rows) ui-label(ui "No cues yet - + Cue adds one." (a.0 + 8) ((a.1 + ED-TL-RULER) + 4) {"color" DIM "size" 13}) ui)
+  t =: get-in(s ["tools" "assets" "fx-t"] 0)
+  hx =: ed-cue-x(r len mod(t len))
+  =>: ui-draw(ui hash-map("rect" vector((hx - 1) a.1 2 a.3) "color" ED-TL-HEAD) hash-map("poly" vector(vector((hx - 6) a.1) vector((hx + 6) a.1) vector(hx (a.1 + 8))) "color" ED-TL-HEAD))
+
+# ---- widgets and the mouse. Returns [s fx].
+
+defn ed-cue-edits(s ui id):
+  tl =: ed-tl(s)
+  file =: ed-fx-data(s id)
+  cues =: ed-cue-cues(file)
+  i =: get(tl "csel")
+  i =: when((number?(i) && (i < count(cues))) i)
+  s =: if(ui-clicked?(ui "tl-close") ed-tl-merge(s {"open" false}) s)
+  add =: ui-value(ui "cue-add" 0)
+  t =: get-in(s ["tools" "assets" "fx-t"] 0)
+  len =: ed-fx-length(s id)
+  s =: if((ui-changed?(ui "cue-add") && pos?(add)) ed-cue-add(s id nth(ED-CUE-KINDS (add - 1)) ed-tl-num(mod(t len))) s)
+  s =: if(ui-changed?(ui "cue-len") ed-cue-put(s id assoc(ed-fx-data(s id) "length" ui-value(ui "cue-len" 1))) s)
+  s =: if((i && ui-changed?(ui "cue-t")) ed-cue-update(s id i \(assoc(_ "t" ui-value(ui "cue-t" 0)))) s)
+  s =: if(i ed-cue-field-edits(s ui id i nth(cues i)) s)
+  s =: if((i && ui-clicked?(ui "cue-delete")) ed-cue-delete(s id i) s)
+  s =: if(ui-clicked?(ui "cue-revert") ed-tl-merge(ed-fx-revert(s id) {"csel" nil "ctext" {}}) s)
+  if ui-clicked?(ui "cue-save"): ed-fx-save(s id) vector(s [])
+
+defn ed-cue-field-edits(s ui id i cue):
+  fields =: ed-cue-fields(cue)
+  reduce _ s fields:
+    fn(s path):
+      fid =: ed-cue-field-id(path)
+      cond:
+        ui-submitted?(ui fid):
+          v =: ed-cue-parse(get-in(cue path) ui-value(ui fid ""))
+          s =: ed-cue-update(s id i \(if(nil?(v) if((count(path) == 1) dissoc(_ first(path)) assoc(_ first(path) dissoc(get(_ first(path)) second(path)))) assoc-in(_ path v))))
+          =>: ed-tl-merge(s hash-map("ctext" dissoc(get(ed-tl(s) "ctext" {}) fid)))
+        ui-changed?(ui fid): ed-tl-merge(s hash-map("ctext" assoc(get(ed-tl(s) "ctext" {}) fid ui-value(ui fid ""))))
+        else: s
+
+# The cue at m, as its index, or nil.
+defn ed-cue-hit(r len file m):
+  a =: ed-tl-area(r)
+  rows =: ed-cue-rows(file)
+  k =: quot(int(((m.1 - a.1) - ED-TL-RULER)) ed-cue-rowh(r count(rows)))
+  kind =: when(((m.1 >= (a.1 + ED-TL-RULER)) && (k >= 0) && (k < count(rows))) nth(rows k))
+  near =: filter(\((ed-cue-kind(second(_)) == kind) && (abs((ed-cue-x(r len get(second(_) "t" 0)) - m.0)) <= 7)) map-indexed(vector ed-cue-cues(file)))
+  =>: first(last(near))
+
+defn ed-cue-scrub(s t):
+  assoc-in: s ["tools" "assets"] merge(get-in(s ["tools" "assets"] {}) {"fx-t" t "fx-playing" false})
+
+defn ed-cue-mouse(s ui r in id):
+  tl =: ed-tl(s)
+  file =: ed-fx-data(s id)
+  len =: ed-fx-length(s id)
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  a =: ed-tl-area(r)
+  d =: get(tl "cdrag")
+  down =: get-in(in ["mouse" "down"])
+  cond:
+    (d && down && (get(d "kind") == "scrub")): ed-cue-scrub(s ed-tl-snap(ed-cue-t-at(r len m.0) in))
+    (d && down):
+      sp =: ed-tl-span(r)
+      t =: ed-tl-snap(clamp((get(d "t0") + (((m.0 - d.at.0) / sp.1) * len)) 0 len) in)
+      moved =: get(d "moved") || (abs((m.0 - d.at.0)) >= ED-MOVE)
+      if moved:
+        then: ed-tl-merge(ed-cue-scrub(ed-cue-update(s id get(tl "csel") \(assoc(_ "t" t))) t) hash-map("cdrag" assoc(d "moved" true)))
+        else: s
+    d: ed-tl-merge(s {"cdrag" nil})
+    not(ed-in-view?(ui a m)): s
+    get-in(in ["mouse" "pressed"]):
+      hit =: ed-cue-hit(r len file m)
+      cond:
+        hit:
+          t0 =: get(nth(ed-cue-cues(file) hit) "t" 0)
+          =>: ed-tl-merge(ed-cue-scrub(s t0) hash-map("csel" hit "ctext" {} "cdrag" hash-map("kind" "move" "at" m "t0" t0)))
+        (m.0 >= (r.0 + ED-TL-LABELW)): ed-tl-merge(ed-cue-scrub(s ed-tl-snap(ed-cue-t-at(r len m.0) in)) hash-map("csel" nil "cdrag" hash-map("kind" "scrub")))
+        else: s
+    else: s
