@@ -41,6 +41,10 @@ saving =: ed-fx-save(edited id)
 saved =: test-step(saving.0 {"fs" {"fx-save" {"ok" true}}})
 reverted =: ed-fx-revert(edited id)
 made =: ed-fx-new(s2 "fire")
+# While playing, a draft gone (reverted) goes back to its file in the game,
+# and an unsaved one goes away.
+live-back =: ed-fx-live-drafts(reverted ed-shown(edited) "particles")
+live-gone =: ed-fx-live-drafts(s2 ed-shown(made) "particles")
 made2 =: ed-fx-new(made "fire")
 # The view: a thumbnail dropped, ctrl+click while playing.
 playing =: merge(assoc-in(s2 ["tools" "assets"] {"tab" 4 "fx" "vfx/bump"}) {"tool" "assets" "mode" "play"})
@@ -79,6 +83,8 @@ not-fired =: ed-fx-fire(assoc(playing "mode" "edit") {"mouse" {"x" mid.0 "y" mid
   expect("saved is clean" ed-fx-dirty?(saved id) false)
   expect("and on disk" get-in(ed-fx-files(saved) ["particles" "flame" "init" 1 "life"]) [0.4 0.8])
   expect("Revert goes back to the file" ed-fx-data(reverted id) flame)
+  expect("a playing game gets the file back on Revert" live-back {"flame" flame})
+  expect("and loses a draft never saved" live-gone {"fire" nil})
   expect("New makes an unsaved system from a preset" ed-fx-dirty-ids(made) ["particles/fire"])
   expect("and opens its blocks" select-keys(fxst(made) ["tab" "fx" "fx-mode"]) {"tab" 4 "fx" "particles/fire" "fx-mode" "blocks"})
   expect("a free name each time" ed-fx-dirty-ids(made2) ["particles/fire" "particles/fire2"])

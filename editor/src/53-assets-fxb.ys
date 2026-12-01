@@ -189,6 +189,16 @@ defn ed-fx-host-drafts(s):
   pick =: fn([dir] into(hash-map() filter(\(ed-fx-dirty?(s str(dir "/" key(_)))) get(ds dir {}))))
   =>: hash-map("particles" pick("particles") "vfx" pick("vfx"))
 
+# The drafts of dir a playing game gets as a live edit, given before (the
+# ed-shown of the last one): a draft gone since (reverted or saved) goes
+# back to its file, or away (nil) when it was never saved, since live edits
+# only add to what the game has.
+defn ed-fx-live-drafts(s before dir):
+  now =: get(ed-fx-host-drafts(s) dir {})
+  was =: get(get(before 3) dir {})
+  gone =: remove(\(contains?(now _)) keys(if(map?(was) was {})))
+  =>: merge(into(hash-map() map(\(vector(_ get-in(ed-fx-files(s) [dir _]))) gone)) now)
+
 # Make data the draft of id (the preview's store follows).
 defn ed-fx-put(s id data):
   dn =: ed-fx-split(id)
@@ -399,10 +409,11 @@ defn ed-fxb-field(ui st stage i b f x y w):
   cond:
     (kind == "num"):
       range =: sequential?(v)
-      half =: (fw - 30) / 2
-      ui =: ui-number(ui id("lo") vector(fx y if(range half (fw - 30)) 26) if(range first(v) v) {"step" 0.1 "decimals" 2})
+      # The lock box and its "=" label fit inside the card.
+      half =: (fw - 44) / 2
+      ui =: ui-number(ui id("lo") vector(fx y if(range half (fw - 44)) 26) if(range first(v) v) {"step" 0.1 "decimals" 2})
       ui =: if(range ui-number(ui id("hi") vector(((fx + half) + 2) y (half - 2) 26) second(v) {"step" 0.1 "decimals" 2}) ui)
-      =>: ui-toggle(ui id("lock") vector(((fx + fw) - 26) y 26 26) "=" not(range))
+      =>: ui-toggle(ui id("lock") vector(((fx + fw) - 40) y 26 26) "=" not(range))
     (kind == "vec"):
       half =: fw / 2
       ui =: ui-number(ui id("x") vector(fx y (half - 2) 26) first(v) {"step" 1 "decimals" 1})

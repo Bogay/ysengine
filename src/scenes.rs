@@ -188,16 +188,26 @@ fn input_files(disk: &dyn Disk, game_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Fold a later edit into an earlier one that the game hasn't seen yet.
+/// A kind the earlier edit lacks is taken whole; an editor's `fire` (an
+/// effect to play now, scene-fire) is the later one's.
 pub fn merge_edits(older: &mut Value, newer: Value) {
+    let Some(old) = older.as_object_mut() else {
+        *older = newer;
+        return;
+    };
     for kind in KINDS {
-        if let (Some(o), Some(Value::Object(n))) = (older.get_mut(kind).and_then(Value::as_object_mut), newer.get(kind)) {
-            for (k, v) in n {
-                o.insert(k.clone(), v.clone());
+        let Some(Value::Object(n)) = newer.get(kind) else { continue };
+        match old.get_mut(kind).and_then(Value::as_object_mut) {
+            Some(o) => o.extend(n.iter().map(|(k, v)| (k.clone(), v.clone()))),
+            None => {
+                old.insert(kind.to_string(), Value::Object(n.clone()));
             }
         }
     }
-    if let (Some(o), Some(input)) = (older.as_object_mut(), newer.get(INPUT)) {
-        o.insert(INPUT.to_string(), input.clone());
+    for key in [INPUT, "fire"] {
+        if let Some(v) = newer.get(key) {
+            old.insert(key.to_string(), v.clone());
+        }
     }
 }
 
@@ -445,5 +455,16 @@ cues: []
         assert_eq!(m, json!({"scenes": {"two": null, "three": {}}, "prefabs": {"p": null, "q": {}}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
         assert_ne!(a.hash(), b.hash());
         assert_eq!(a.hash(), a.clone().hash());
+    }
+
+    #[test]
+    fn merged_edits_keep_a_fire_and_kinds_the_first_lacked() {
+        // An editor's ctrl+click (fire only), then a scene change the same frame.
+        let mut m = json!({"fire": {"kind": "vfx", "name": "dust", "x": 1, "y": 2}});
+        merge_edits(&mut m, json!({"scenes": {"one": {"n": 1}}}));
+        assert_eq!(m, json!({"fire": {"kind": "vfx", "name": "dust", "x": 1, "y": 2}, "scenes": {"one": {"n": 1}}}));
+        merge_edits(&mut m, json!({"fire": {"kind": "particles", "name": "puff"}, "scenes": {"two": {}}}));
+        assert_eq!(m["fire"]["name"], "puff");
+        assert_eq!(m["scenes"], json!({"one": {"n": 1}, "two": {}}));
     }
 }
