@@ -281,7 +281,8 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
   thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
 - **`games/leaderboard`**: the `http` effect. Mash space for five seconds, then send the
-  score to a small server (`scripts/mock-leaderboard.py`) and show its top ten.
+  score to a leaderboard and show its top ten: `scripts/mock-leaderboard.py`, or the
+  [Cloudflare Worker template](docs/leaderboard.md) under `npx wrangler dev`.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
 
@@ -1125,6 +1126,7 @@ players on the same runtime.
 | [docs/animation.md](docs/animation.md) | Sprite animation clips and the timeline |
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
+| [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md) | Editor plugins, the LDtk importer |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |

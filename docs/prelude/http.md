@@ -3,7 +3,8 @@
 GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
 seed, news, playtest stats. This is a plain client. The engine hosts nothing;
 the game calls whatever server its author already uses (a Cloudflare Worker,
-Supabase, a small server of your own). `games/leaderboard` is a full example.
+Supabase, a small server of your own). For a leaderboard, the repository has a
+[template to deploy yourself](../leaderboard.md). `games/leaderboard` is a full example.
 
 ```yaml
 defn config()::
@@ -112,5 +113,7 @@ gay-engine run games/leaderboard
 
 It answers `GET /boards/<board>?limit=N` with the best scores and
 `POST /boards/<board>/scores` (`{"name" n "score" s}`) with `{"rank" r "of" total}`.
-A self-hostable leaderboard template for real use is
-[issue #242](https://github.com/Bogay/ysengine/issues/242).
+For real use, `backend/leaderboard` is a leaderboard with the same API that
+you deploy to your own Cloudflare account, with per-board score ranges, a rate
+limit and optional keys or login tokens: see [docs/leaderboard.md](../leaderboard.md).
+`npx wrangler dev` in that folder serves it on the same address as the mock.

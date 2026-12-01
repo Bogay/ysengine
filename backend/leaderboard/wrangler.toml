@@ -1,0 +1,43 @@
+# GAY Engine's leaderboard on Cloudflare Workers. See docs/leaderboard.md.
+name = "gay-leaderboard"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# One Durable Object per board, keeping its scores in SQLite.
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Board"
+
+# SQLite-backed Durable Objects work on the Workers free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Board"]
+
+[vars]
+# Which origins' pages may call the board ("*": any; or "https://mygame.pages.dev").
+ALLOW_ORIGIN = "*"
+
+# The boards it takes, and each one's rules. A board not listed here answers
+# 404, unless a "*" entry gives rules for every other board. Every setting is
+# optional; these are the defaults:
+#   min = 0, max = 1000000000    the scores it takes (whole numbers)
+#   order = "high"               "high": bigger is better; "low": smaller (times)
+#   keep = "all"                 "all": every score; "best": each player's best
+#   name_max = 16                the longest name, in characters
+#   rows = 10000                 the most scores kept; the worst go first
+#   per_minute = 10              scores one address may send to it in a minute
+[vars.BOARDS.mash]                # games/leaderboard
+max = 500
+
+# [vars.BOARDS.speedrun]          # times in milliseconds, lower is better
+# order = "low"
+# min = 1000
+# keep = "best"
+
+# [vars.BOARDS."*"]             # every board not named above
+# max = 100000
+
+# Secrets (npx wrangler secret put NAME; .dev.vars for wrangler dev):
+#   SCORE_KEY   a shared key POSTs must send as "Authorization: Bearer <key>"
+#   JWT_KEY     login-token keys (hs256:... or ed25519:...); POSTs then need a
+#               player's login token, and the name comes from it
