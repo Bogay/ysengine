@@ -23,6 +23,8 @@
 # "fx-stats" (what the engine answered).
 
 ED-FX-BOX =: 180
+# The thumbnails' zoom (most effects are a few pixels across at 1x).
+ED-FX-THUMB-ZOOM =: 2
 ED-FX-BGS =:: [dark, light, checker, scene]
 # The preview's zooms (the Zoom button cycles them).
 ED-FX-ZOOMS =:: [1, 2, 4]
@@ -36,7 +38,12 @@ ED-FX-BURST =: 12
 
 defn ed-fx-files(s): get(s "fx-files") || {}
 
-defn ed-fx-names(s dir): vec(sort(keys(get(ed-fx-files(s) dir {}))))
+# Files that could not be read (bad YAML): {dir {name why}}. They are
+# listed, with why as their problem, and play nothing.
+defn ed-fx-bad(s): get(s "fx-bad") || {}
+
+defn ed-fx-names(s dir):
+  vec: sort(distinct(concat(keys(get(ed-fx-files(s) dir {})) keys(get(ed-fx-bad(s) dir {})))))
 
 # Every file the tab lists, systems first: ids "particles/<n>", "vfx/<n>".
 defn ed-fx-ids(s):
@@ -69,8 +76,9 @@ defn ed-fx-on-list(s in):
         then:
           files =: ed-yaml-files(dir fs-entries(in tag))
           names =: set(map(\(get(_ "name")) files))
-          kept =: into(hash-map() filter(\(contains?(names key(_))) get(ed-fx-files(s) dir {})))
-          s =: ed-fx-restore(assoc-in(s ["fx-files" dir] kept))
+          kept =: \(into(hash-map() filter(\(contains?(names key(_))) get(_ dir {}))))
+          s =: assoc-in(s ["fx-bad" dir] kept(ed-fx-bad(s)))
+          s =: ed-fx-restore(assoc-in(s ["fx-files" dir] kept(ed-fx-files(s))))
           =>: vector(s vec(concat(fxs mapv(\(fs-read(str(pre get(_ "name")) get(_ "path"))) files))))
         else: acc
 
@@ -82,8 +90,12 @@ defn ed-fx-on-read(s in):
 defn ed-fx-read-one(s a):
   k =: str(key(a))
   dir =: if(clojure::string/starts-with?(k "fxp:") "particles" "vfx")
+  name =: subs(k 4)
   data =: get(val(a) "data")
-  if map?(data): assoc-in(s ["fx-files" dir subs(k 4)] data) s
+  why =: get(val(a) "error") || "not a map of settings"
+  if map?(data):
+    then: update-in(assoc-in(s ["fx-files" dir name] data) ["fx-bad" dir] \(dissoc(_ name)))
+    else: update-in(assoc-in(s ["fx-bad" dir name] str(why)) ["fx-files" dir] \(dissoc(_ name)))
 
 # The store the previews play from, made again when a file changes.
 defn ed-fx-restore(s):
@@ -142,9 +154,11 @@ defn ed-fx-problems(s id):
   dn =: ed-fx-split(id)
   data =: ed-fx-data(s id)
   f =: ed-fx-files(s)
+  bad =: get-in(ed-fx-bad(s) [dn.0 dn.1])
   msgs =:
-    if (dn.0 == "particles"):
-      then: particle-check-with(data hash-map("animations" ed-fc-clips(s)))
+    cond:
+      bad: vector(str("can't read it" ":" " " bad))
+      (dn.0 == "particles"): particle-check-with(data hash-map("animations" ed-fc-clips(s)))
       else: vfx-check-with(data hash-map("particles" get(f "particles" {}) "vfx" get(f "vfx" {}) "animations" ed-fc-clips(s)))
   =>: vec(check-errors(msgs))
 
@@ -235,7 +249,8 @@ defn ed-fx-id-gizmos(s id cx cy z):
 defn ed-fx-item(s st id):
   dn =: ed-fx-split(id)
   label =: if((dn.0 == "vfx") str(dn.1 " fx") dn.1)
-  =>: hash-map("id" id "label" label "draw" vec(cons(hash-map("rect" [0 0 80 80] "color" "#101219") ed-fx-draws(s id get(st "fx-clock" 0) 40 44))) "size" 80)
+  fx =: hash-map("group" ed-fx-draws(s id get(st "fx-clock" 0) 0 0) "x" 40 "y" 44 "scale" ED-FX-THUMB-ZOOM "clip" [0 0 80 80])
+  =>: hash-map("id" id "label" label "draw" vector(hash-map("rect" [0 0 80 80] "color" "#101219") fx) "size" 80)
 
 defn ed-fx-panel(ui s st r):
   ids =: ed-fx-ids(s)
@@ -247,9 +262,19 @@ defn ed-fx-panel(ui s st r):
       empty?(ids): ed-assets-dim(ui "No particle systems or effects yet:\nparticles/<name>.yaml, vfx/<name>.yaml." r.0 (r.1 + 6))
       else: ui-thumbs(ui "as-fx" grid mapv(partial(ed-fx-item s st) ids) if(id vector(id) []) {"cell" ED-ASSET-CELL})
   b =: vector(r.0 (r.1 + 158) r.2 (r.3 - 158))
-  if (id && ed-fx-data(s id)):
-    then: ed-fx-preview(ui s st id b)
+  cond:
+    (id && ed-fx-data(s id)): ed-fx-preview(ui s st id b)
+    (id && contains?(set(ids) id)):
+      ui =: ui-label(ui str(id ".yaml") r.0 (b.1 + 2) {"color" "text"})
+      ed-fx-problem-label: ui s id b.2 r.0 (b.1 + 26)
     else: ed-assets-dim(ui "Click a system or an effect to preview it." r.0 (b.1 + 4))
+
+# What is wrong with id, in red under the preview (nothing when it is fine).
+defn ed-fx-problem-label(ui s id w x y):
+  probs =: ed-fx-problems(s id)
+  if seq(probs):
+    then: ui-label(ui text-wrap(clojure::string/join("\n" take(4 probs)) w {"font" "outfit" "size" 13}) x y {"color" ED-FX-ERR "size" 13})
+    else: ui
 
 defn ed-fx-bg(st box):
   bg =: get(st "fx-bg" "dark")
@@ -291,8 +316,7 @@ defn ed-fx-preview(ui s st id b):
   ui =: ui-toggle(ui "fx-gizmos" vector((x + 148) y 100 28) "Gizmos" get(st "fx-gizmos" true))
   y =: y + ROWH
   ui =: ui-label(ui ed-fx-stats-text(st) x (y + 4) {"color" "dim" "size" 13})
-  probs =: ed-fx-problems(s id)
-  =>: if(seq(probs) ui-label(ui text-wrap(clojure::string/join("\n" take(4 probs)) b.2 {"font" "outfit" "size" 13}) x (y + 26) {"color" ED-FX-ERR "size" 13}) ui)
+  =>: ed-fx-problem-label(ui s id b.2 x (y + 26))
 
 defn ed-fx-stats-text(st):
   m =: get(st "fx-stats")

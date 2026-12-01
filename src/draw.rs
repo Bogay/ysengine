@@ -1184,9 +1184,10 @@ impl<'a> Builder<'a> {
             _ => None,
         };
         v["particles"] = Value::String(scoped);
-        let saved_scope = hosted_scope.map(|p| std::mem::replace(&mut self.scope, p));
         let outer = self.blend;
         self.blend = Blend::of(cmd)?.unwrap_or(outer);
+        // Swapped only past the last early return, so it is always put back.
+        let saved_scope = hosted_scope.map(|p| std::mem::replace(&mut self.scope, p));
         // Picking needs the particles' vertices: a command with an id is
         // worked out on the CPU.
         let picked = self.ids.is_some() && !self.no_ids && cmd.get("id").is_some();
