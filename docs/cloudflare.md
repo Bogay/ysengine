@@ -1,6 +1,7 @@
 # Hosting online games on Cloudflare
 
-Two pieces go on Cloudflare, and both fit the free plan:
+Two pieces go on Cloudflare, and both fit the free plan (a third, a
+[leaderboard](leaderboard.md) for any game, is in its own guide):
 
 | | what | where |
 |---|---|---|

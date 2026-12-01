@@ -16,7 +16,7 @@ refused =: test-step(sending.0 {"http" {"sent" {"ok" false "status" 500 "body" n
 =>: check(
   expect("init asks for the board" engine-split(init(engine-env)).1 [{"http" "get" "id" "top" "url" "http://localhost:8787/boards/mash?limit=10"}])
   expect("the board shows" shown.top top)
-  expect("a refused board says why" down.status "no board (is scripts/mock-leaderboard.py running?)")
+  expect("a refused board says why" down.status "no board (is a leaderboard on localhost:8787?)")
   expect("mashing counts" played.count 2)
   expect("time up asks for a name" played.mode "name")
   expect("typing names" named.name "anne")
