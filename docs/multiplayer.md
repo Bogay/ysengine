@@ -619,11 +619,12 @@ all) over WebSockets alone, and never with WebTransport. The test
 
 Rollback games (`netcode: rollback`) gain the same way. With the same 5%
 loss and the relay's test lag at 30 ms ± 10 ms, a 60-second two-player
-rollback match over WebSockets alone stalled about 20 times per player at the
-edge of the 8-tick window (up to 160 ms each, 1.1-1.8 s in all), and its
-rollbacks went up to 8 ticks deep. With WebTransport it never stalled, and
-no rollback went deeper than 2 ticks, as without loss. The test
-`rollback_under_loss` in src/net.rs measures this.
+rollback match over WebSockets alone stalled 17 to 37 times per player at the
+edge of the 8-tick window (1 to 5 s in all; the longest stall went from 160 ms
+to 3 s from run to run, as TCP waited to resend), and its rollbacks went up
+to 8 ticks deep. With WebTransport it stalled at most once (116 ms) in four
+runs, and rollbacks were rarely deeper than 2 ticks, as without loss. The test
+`rollback_under_loss` in src/net.rs measures this; numbers vary between runs.
 
 ## Player accounts
 
