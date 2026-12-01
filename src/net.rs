@@ -2285,6 +2285,132 @@ mod tests {
         out
     }
 
+    /// `stalls_under_loss` for a rollback match (`netcode: rollback`, delay
+    /// 2, an 8-tick window): how often guesses were wrong, how many ticks
+    /// ran again, and how long the game stalled at the window's edge, over
+    /// WebSockets alone and then with WebTransport. Drop packets as for
+    /// `stalls_under_loss` (port 7980 here); `GAY_LOSS_LAG` (ms, default 30)
+    /// and `GAY_LOSS_JITTER` (default 10) set the relay's test lag, so
+    /// inputs arrive after their tick and guesses are made.
+    ///
+    /// ```sh
+    /// GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture rollback_under_loss
+    /// ```
+    #[test]
+    #[ignore = "a measurement; see its comment"]
+    fn rollback_under_loss() {
+        let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
+        let secs = env("GAY_LOSS_SECS", 20);
+        let port = env("GAY_LOSS_PORT", 7980) as u16;
+        let lag = relay::Lag { ms: env("GAY_LOSS_LAG", 30), jitter: env("GAY_LOSS_JITTER", 10), seed: 1 };
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let base = format!("ws://{}", listener.local_addr().unwrap());
+        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
+        let w = wt.clone();
+        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
+        // Both ways through the relay's lag, in ticks.
+        let rtt = (2 * lag.ms) as f64 * 60.0 / 1000.0;
+        let delay = crate::netcode::ROLLBACK_DELAY;
+        for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
+            let how = Transports { webtransport, ws_inputs: true };
+            let url = format!("{base}/rb-loss-{name}");
+            let players: Vec<_> = (0..2)
+                .map(|_| {
+                    let c = Client::connect_with(&url, how).unwrap();
+                    c.send(crate::netcode::with_netcode(hello(&room_of(&url), "Test", 2, delay, &url), true));
+                    c
+                })
+                .collect();
+            let mut runs = vec![];
+            for c in players {
+                let me = expect(&c, "welcome")["player"].as_u64().unwrap() as usize;
+                expect(&c, "start");
+                runs.push(std::thread::spawn(move || play_rollback(c, me, delay, rtt, Duration::from_secs(secs))));
+            }
+            for (p, r) in runs.into_iter().enumerate() {
+                let s = r.join().unwrap();
+                let over = |ms: u128| s.stalls.iter().filter(|d| d.as_millis() > ms).count();
+                let total: Duration = s.stalls.iter().sum();
+                println!(
+                    "{name:12} player {}: {} ticks, {} rollbacks ({} ticks re-run, deepest {}), {} skips, {} stalls ({} over 100 ms), {} ms stalled, longest {} ms, datagrams {}",
+                    p + 1, s.ticks, s.rollbacks, s.reran, s.deepest, s.skips, s.stalls.len(), over(100),
+                    total.as_millis(), s.stalls.iter().max().unwrap_or(&Duration::ZERO).as_millis(), s.datagrams,
+                );
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct RolledBack {
+        ticks: u64,
+        rollbacks: u64,
+        reran: u64,
+        deepest: u64,
+        skips: u64,
+        stalls: Vec<Duration>,
+        datagrams: bool,
+    }
+
+    /// What the engine's rollback net_step does (src/rollplay.rs), without a
+    /// game: run ticks on guesses, re-run them when a guess was wrong, and
+    /// stall only when `window` ticks run ahead of the confirmed frontier.
+    /// The input changes every 15 ticks, as a held key would.
+    fn play_rollback(c: Client, me: usize, delay: u64, rtt: f64, length: Duration) -> RolledBack {
+        let dt = Duration::from_micros(16_667);
+        let mut r = Rollback::new(me, 2, delay, crate::netcode::ROLLBACK_WINDOW, &json!({}));
+        let (start, mut last, mut acc) = (Instant::now(), Instant::now(), Duration::ZERO);
+        let mut stalled: Option<Instant> = None;
+        let mut out = RolledBack::default();
+        let mut sampled = 0u64;
+        while start.elapsed() < length {
+            while let Some(ev) = c.poll() {
+                match ev {
+                    Event::Message(m) if m["type"] == "input" => {
+                        let (p, t) = (m["player"].as_u64().unwrap(), m["tick"].as_u64().unwrap());
+                        r.receive(p as usize, t, m["input"].clone());
+                    }
+                    Event::Message(_) => {}
+                    Event::Closed(why) => panic!("closed: {why}"),
+                }
+            }
+            if let Some(t) = r.rollback_to() {
+                out.rollbacks += 1;
+                out.reran += r.next - t;
+                out.deepest = out.deepest.max(r.next - t);
+                for u in t..r.next {
+                    r.run(u);
+                }
+            }
+            acc += last.elapsed();
+            last = Instant::now();
+            if acc >= dt && r.should_skip(rtt) {
+                out.skips += 1;
+                acc -= dt;
+            }
+            while acc >= dt {
+                if !r.can_advance() {
+                    stalled.get_or_insert_with(Instant::now);
+                    acc = acc.min(dt);
+                    break;
+                }
+                if let Some(s) = stalled.take() {
+                    out.stalls.push(s.elapsed());
+                }
+                let input = json!({"keys": {"up": (sampled / 15).is_multiple_of(2)}, "pressed": {}});
+                sampled += 1;
+                if let Some(tick) = r.local(input.clone()) {
+                    c.send(json!({"type": "input", "tick": tick, "input": input}));
+                }
+                r.run(r.next);
+                out.ticks += 1;
+                acc -= dt;
+            }
+            out.datagrams |= c.datagrams();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        out
+    }
+
     /// A relay with accounts (signing with `key`, which it trusts): logins
     /// are checked, and every player learns everyone's account.
     fn accounts_conformance(base: &str, key: &auth::Key, tag: &str) {
