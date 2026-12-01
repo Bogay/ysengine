@@ -80,7 +80,7 @@ defn ed-rename(scene doc id new):
       =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
 
 # The keys that give a look its shape.
-ED-SHAPES =:: [rect, circle, poly, polyline, line, sprite, text, mesh]
+ED-SHAPES =:: [rect, circle, poly, polyline, line, sprite, text, mesh, light]
 
 # The entity with its prefab merged under it, as the scene module does
 # (scene-merge: maps key by key, named list items by name, anything else
@@ -146,8 +146,9 @@ defn ed-assoc-in(m path value):
 defn ed-shape(look):
   when map?(look): first(filter(\(not(nil?(get(look _)))) ED-SHAPES))
 
-# The shapes the inspector edits, and the size each starts with.
-ED-EDIT-SHAPES =:: [rect, circle]
+# The shapes the inspector edits, and the size each starts with (a
+# light's is its radius).
+ED-EDIT-SHAPES =:: [rect, circle, light]
 
 defn ed-shape-size(shape look):
   old =: ed-shape(look)
@@ -161,6 +162,7 @@ defn ed-shape-size(shape look):
       cond:
         (old == "rect"): (max(v.0 v.1) / 2)
         else: 16
+    (shape == "light"): 120
     else: nil
 
 # Give the entity a rect or a circle look (nil: no look). The prefab's
@@ -180,7 +182,8 @@ defn ed-shaped(prefabs e shape):
       hide =: filter(\((_ != shape) && not(nil?(get(pf-look _)))) if(map?(pf-look) ED-SHAPES []))
       base =: reduce(\(assoc(_1 _2 ED-DELETE)) base hide)
       sized =: assoc(base shape ed-shape-size(shape look))
-      =>: assoc(e "look" if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" "#8fb6ff"))))
+      color =: if((shape == "light") "#ffd9a0" "#8fb6ff")
+      =>: assoc(e "look" if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" color))))
 
 # Reset the shape: the entity's own shape keys (and an own "no look") go,
 # so the prefab's look shows again.

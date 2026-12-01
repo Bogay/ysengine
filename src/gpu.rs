@@ -56,6 +56,35 @@ struct U { size: vec2<f32>, time: f32, _pad: f32 };
 
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32>, @location(2) xy: vec2<f32> };
 
+// 2D lights (draw::Light2d): a: x y radius, c: linear rgb, d: dir x y and
+// the cone's two cosines.
+struct YsLight { a: vec4<f32>, c: vec4<f32>, d: vec4<f32> };
+struct YsLights { l: array<YsLight, MAX_LIGHTS> };
+@group(0) @binding(1) var<uniform> ys_lights: YsLights;
+
+// A lit batch's colour times its group's ambient plus each of its lights
+// (ys_params.ys_lit: 1, first light, how many). Unlit batches as they are.
+fn ys_light(c: vec4<f32>, xy: vec2<f32>) -> vec4<f32> {
+    let info = ys_params.ys_lit;
+    if info.x < 0.5 {
+        return c;
+    }
+    var sum = ys_params.ys_ambient.rgb;
+    let first = u32(info.y);
+    let n = u32(info.z);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let l = ys_lights.l[min(first + i, MAX_LIGHTS - 1u)];
+        let v = xy - l.a.xy;
+        let d = length(v);
+        let t = clamp(d / l.a.z, 0.0, 1.0);
+        let fall = (1.0 - t * t) * (1.0 - t * t);
+        let along = select(1.0, dot(v / max(d, 1e-6), l.d.xy), d > 1e-4);
+        let cone = smoothstep(l.d.z, l.d.w, along);
+        sum = sum + l.c.rgb * (fall * cone);
+    }
+    return vec4<f32>(c.rgb * sum, c.a);
+}
+
 @vertex fn vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VOut {
     var o: VOut;
     o.pos = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, 1.0 - pos.y / u.size.y * 2.0, 0.0, 1.0);
@@ -67,10 +96,17 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @lo
 "#;
 
 const DEFAULT_FS: &str = r#"
+struct YsParams { p0: vec4<f32>, p1: vec4<f32>, ys_ambient: vec4<f32>, ys_lit: vec4<f32> };
+@group(2) @binding(0) var<uniform> ys_params: YsParams;
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
-    return textureSample(tex, samp, i.uv) * i.color;
+    return ys_light(textureSample(tex, samp, i.uv) * i.color, i.xy);
 }
 "#;
+
+/// The shared WGSL with the light array's size filled in.
+fn common() -> String {
+    COMMON.replace("MAX_LIGHTS", &format!("{}u", draw::MAX_LIGHTS))
+}
 
 /// Wrap a `defshader` body (WGSL statements made by the prelude) into a
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
@@ -82,9 +118,14 @@ fn shader_module_source(body: &str, fields: &[String]) -> String {
     for i in fields.len()..draw::MAX_PARAMS {
         decl.push_str(&format!("ys_pad{i}: f32, "));
     }
+    // Then the lit batches' light (see `ys_light`); the game's shader runs
+    // first and its colour is lit after.
     format!(
-        "{COMMON}struct YsParams {{ {decl}}};\n@group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
-         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n{body}}}\n"
+        "{}struct YsParams {{ {decl}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+         fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
+         @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy);\n}}\n",
+        common()
     )
 }
 
@@ -176,6 +217,8 @@ pub struct Gpu {
     /// Seconds of game time, passed to shaders as `time`.
     pub time: f32,
     uniform: wgpu::Buffer,
+    /// The frame's `light2d` lights (draw::MAX_LIGHTS slots), group 0 binding 1.
+    lights: wgpu::Buffer,
     uniform_bind: wgpu::BindGroup,
     tex_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -563,16 +606,29 @@ impl Gpu {
 
         let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                // The frame's 2D lights.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(LIGHTS_SIZE),
+                    },
+                    count: None,
+                },
+            ],
         });
         let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -613,17 +669,26 @@ impl Gpu {
             bind_group_layouts: &[Some(&uniform_layout), Some(&tex_layout), Some(&params_layout)],
             ..Default::default()
         });
-        let pipeline = make_pipelines(&device, &layout, format, &format!("{COMMON}{DEFAULT_FS}"));
+        let pipeline = make_pipelines(&device, &layout, format, &format!("{}{DEFAULT_FS}", common()));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let lights = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lights"),
+            size: LIGHTS_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniform_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &uniform_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: lights.as_entire_binding() },
+            ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Nearest,
@@ -652,6 +717,7 @@ impl Gpu {
             uniform_layout,
             time: 0.0,
             uniform,
+            lights,
             uniform_bind,
             tex_layout,
             sampler,
@@ -852,7 +918,7 @@ impl Gpu {
         self.last_scale = scale;
         let hosted = self.hosted.clone();
         let linear = self.linear;
-        let (scene, posts, scenes3d) = {
+        let (scene, posts, scenes3d, mut lights) = {
             let mut b = draw::Builder::new(self);
             b.scale = scale;
             b.hosted = hosted;
@@ -864,7 +930,7 @@ impl Gpu {
             }
             let mut scenes3d = vec![b.scene];
             scenes3d.append(&mut b.clipped);
-            (b.batches, b.posts, scenes3d)
+            (b.batches, b.posts, scenes3d, b.lights)
         };
         // The dev HUD and the error overlay are drawn after post-processing.
         let hud = std::mem::take(&mut self.hud);
@@ -877,13 +943,19 @@ impl Gpu {
             if let Some(msg) = overlay {
                 error_overlay(&mut b, msg, logical);
             }
+            // Lit groups in the HUD come after the view's.
+            let first = lights.len() as u32;
+            for batch in &mut b.batches {
+                batch.lit = batch.lit.map(|k| k + first);
+            }
+            lights.append(&mut b.lights);
             b.batches
         };
         self.hud = hud;
         if posts.is_empty() {
             let mut all = scene;
             all.extend(over);
-            self.draw_batches(target, target_size, logical, background, &all, &scenes3d);
+            self.draw_batches(target, target_size, logical, background, &all, &lights, &scenes3d);
             return problems;
         }
         // Render to texture: draw the scene offscreen at the size the canvas
@@ -900,18 +972,18 @@ impl Gpu {
             self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
         let saved = self.scaling;
         self.scaling = Scaling::Stretch;
-        self.draw_batches(&views[0], px, logical, background, &scene, &scenes3d);
+        self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         for (i, &(shader, params)) in posts.iter().enumerate() {
             let batch =
-                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None };
+                Batch { texture: POST_TEXTURE + (i % 2) as u32, shader, params, verts: quad.clone(), clip: None, linear: false, blend: draw::Blend::Alpha, particles: None, lit: None };
             if i + 1 == posts.len() {
                 self.scaling = saved;
                 let mut all = vec![batch];
                 all.extend(over);
-                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &[]);
+                self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &lights, &[]);
                 break;
             }
-            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], &[]);
+            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &[batch], &[], &[]);
         }
         self.scaling = saved;
         problems
@@ -1045,6 +1117,7 @@ impl Gpu {
         logical: (u32, u32),
         bg: [f32; 4],
         batches: &[Batch],
+        lights: &[draw::LightSet],
         scenes3d: &[draw::Scene3d],
     ) {
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
@@ -1062,10 +1135,32 @@ impl Gpu {
         });
         // One aligned slot of shader parameters per batch (slot 0: background).
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
+        // The lit groups' lights, one after another; each group's first.
+        let mut firsts = Vec::with_capacity(lights.len());
+        let mut packed: Vec<f32> = Vec::new();
+        for set in lights {
+            firsts.push(packed.len() / 12);
+            for l in &set.lights {
+                packed.extend([l.pos[0], l.pos[1], l.radius, 0.0, l.color[0], l.color[1], l.color[2], 0.0]);
+                packed.extend([l.dir[0], l.dir[1], l.cone[0], l.cone[1]]);
+            }
+        }
+        packed.truncate(draw::MAX_LIGHTS * 12);
+        if !packed.is_empty() {
+            self.queue.write_buffer(&self.lights, 0, bytemuck::cast_slice(&packed));
+        }
         let mut params = vec![0u8; (stride * (batches.len() as u64 + 1)) as usize];
         for (i, b) in batches.iter().enumerate() {
             let at = stride as usize * (i + 1);
-            params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&b.params));
+            let mut slot = [0.0f32; draw::MAX_PARAMS + 8];
+            slot[..draw::MAX_PARAMS].copy_from_slice(&b.params);
+            if let Some(set) = b.lit.and_then(|k| lights.get(k as usize)) {
+                let first = firsts[b.lit.unwrap() as usize].min(draw::MAX_LIGHTS);
+                let n = set.lights.len().min(draw::MAX_LIGHTS - first);
+                let [r, g, bl] = set.ambient;
+                slot[draw::MAX_PARAMS..].copy_from_slice(&[r, g, bl, 1.0, 1.0, first as f32, n as f32, 0.0]);
+            }
+            params[at..at + PARAMS_SIZE as usize].copy_from_slice(bytemuck::cast_slice(&slot));
         }
         let pbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -1485,7 +1580,13 @@ impl Gpu {
     }
 }
 
-const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4) as u64;
+/// A batch's uniform slot: its shader's parameters, then its lit group's
+/// ambient and which lights it gets (`YsParams` in the shaders).
+const PARAMS_SIZE: u64 = (draw::MAX_PARAMS * 4 + 32) as u64;
+
+/// One `YsLight` is three vec4s.
+const LIGHT_SIZE: u64 = 48;
+const LIGHTS_SIZE: u64 = LIGHT_SIZE * draw::MAX_LIGHTS as u64;
 
 /// Turns a batch's or scene's clip (x0 y0 x1 y1, logical pixels) into a
 /// scissor box x y w h in the target's pixels, edges rounded so that clips
@@ -2197,6 +2298,55 @@ mod tests {
         assert!(ms > 0.0 && ms < 4000.0, "{ms} ms");
         assert!(gpu.gpu_ms().is_some_and(|m| m > 0.0));
         assert_eq!(gpu.gpu_time_take(false), Some((0.0, 0)), "a take empties the sum");
+    }
+
+    /// A lit group is darkened to its ambient and brightened by its lights;
+    /// 2D outside it, `unlit` commands and `defshader` shaders as expected.
+    #[test]
+    fn lights_2d() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-lights-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\ndefshader flat(uv color): vec4(1.0 1.0 1.0 1.0)\n").unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(gpu.set_shaders(&game.shaders).is_empty());
+        let white = [1, 1, 1, 1];
+        let view = serde_json::json!([
+            {"rect": [0, 0, 64, 32], "color": white},
+            {"group": [
+                {"rect": [0, 0, 64, 32], "color": white},
+                // A point light at the left, a cone at the right pointing down.
+                {"light2d": [16, 16], "radius": 12, "color": [1, 0, 0, 1]},
+                {"light2d": [48, 0], "radius": 40, "cone": 1.0, "rot": std::f32::consts::FRAC_PI_2, "color": [0, 1, 0, 1], "soft": 0},
+                {"rect": [30, 28, 4, 4], "color": white, "unlit": true},
+                {"rect": [0, 28, 4, 4], "shader": "flat"},
+            ], "ambient": [0.2, 0.2, 0.2, 1], "clip": [0, 0, 64, 32]},
+            {"rect": [60, 0, 4, 4], "color": white},
+        ]);
+        let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let px = |x, y| img.get_pixel(x, y).0;
+        // Colours are sRGB, as everywhere: white times 0.2 grey is 0.2 grey.
+        let amb = px(16, 30);
+        assert_eq!(amb, [51, 51, 51, 255], "ambient");
+        let red = px(16, 16);
+        assert_eq!(red[0], 255, "the point light's centre: ambient plus full red {red:?}");
+        assert_eq!(red[1], amb[1]);
+        let near = px(16, 22);
+        assert!(near[0] > amb[0] && near[0] < 255, "it fades with distance {near:?}");
+        assert_eq!(px(16, 29), amb, "past its radius");
+        let green = px(48, 20);
+        assert!(green[1] > 180 && green[0] == amb[0], "in the cone {green:?}");
+        assert_eq!(px(30, 4), amb, "beside the cone");
+        assert_eq!(px(31, 29), [255; 4], "unlit");
+        assert_eq!(px(1, 29), amb, "a defshader shader is lit too");
+        assert_eq!(px(61, 1), [255; 4], "outside the group: unlit");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

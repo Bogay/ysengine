@@ -220,7 +220,7 @@ defn ed-scene-edit(s path value label):
 ED-LIMITS =:: [none, tilemap, rect]
 
 # The rows: [kind ...], each ROWH tall.
-ED-SCENE-TOP =:: [[head, Scene], [size], [head, Camera]]
+ED-SCENE-TOP =:: [[head, Scene], [size], [ambient], [head, Camera]]
 ED-SCENE-CAM =:: [[follow], [offset], [zoom], [smoothing], [drag], [limits]]
 ED-SCENE-CAM2 =:: [[snap], [shake], [cam-buttons]]
 
@@ -264,6 +264,11 @@ defn ed-sc-row(s b ui i row):
       ui =: ed-scene-label(ui b i "Size" "The scene's size (size:), for the game to use; grey - the game's window")
       ui =: if(own ed-reset(ui "sc-size-reset" vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "Drop the scene's size") ui)
       ed-greyed: ui not(own) "sc-size" \(ui-vector(_ "sc-size" ed-row-r(b i) if(own get(doc "size") ed-game-wh(s)) {"labels" ["w" "h"] "min" 0 "decimals" 0}))
+    (kind == "ambient"):
+      own =: some?(get(doc "ambient"))
+      ui =: ed-scene-label(ui b i "Ambient" "The light in the dark between 2D lights (ambient); grey - none, so full brightness")
+      ui =: if(own ed-reset(ui "sc-ambient-reset" vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "Drop the scene's ambient") ui)
+      ed-greyed: ui not(own) "sc-ambient" \(ui-color(_ "sc-ambient" ed-row-r(b i) if(string?(get(doc "ambient")) get(doc "ambient") "#ffffff")))
     (kind == "follow"):
       ids =: ed-ids(s)
       idx =: first(keep-indexed(\(when((_2 == get(cam "follow")) _1)) ids))
@@ -318,6 +323,8 @@ defn ed-scene-edits(s ui):
   s =: if(ch("scene-scroll") assoc(s "scene-scroll" ui-value(ui "scene-scroll" [0 0])) s)
   s =: if(ch("sc-size") ed-scene-edit(s ["size"] v("sc-size") "Scene size") s)
   s =: if(ui-clicked?(ui "sc-size-reset") ed-scene-edit(s ["size"] nil "Scene size") s)
+  s =: if(ch("sc-ambient") ed-scene-edit(s ["ambient"] v("sc-ambient") "Scene ambient") s)
+  s =: if(ui-clicked?(ui "sc-ambient-reset") ed-scene-edit(s ["ambient"] nil "Scene ambient") s)
   s =: if(ui-clicked?(ui "sc-add-cam") ed-scene-edit(s ["camera"] {"zoom" 1} "Add camera") s)
   s =: if(ui-clicked?(ui "sc-del-cam") ed-scene-edit(s ["camera"] nil "Remove camera") s)
   s =: if(ui-clicked?(ui "sc-preview") ed-cam-preview(s) s)

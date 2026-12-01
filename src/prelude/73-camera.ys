@@ -227,18 +227,23 @@ defn camera-impl-layer-rect(layer):
 defn camera-impl-parallax(cam w h cmd):
   p =: map?(cmd) && get(cmd "parallax")
   e =: map?(cmd) && get(cmd "endless")
-  if (p || e):
-    then:
-      pp =: camera-impl-pair(p 1)
-      home =: get(cam "home" [0 0])
-      shift =:
-        if cam:
-          then: vector(((1 - pp.0) * (get(cam "x" 0) - home.0)) ((1 - pp.1) * (get(cam "y" 0) - home.1)))
-          else: vector(0 0)
-      base =: dissoc(cmd "parallax" "endless")
-      drawn =: if(e camera-impl-endless(cam w h shift base e) base)
-      =>: if((cam && p) hash-map("group" vector(drawn) "x" shift.0 "y" shift.1 "parallax" pp) drawn)
+  cond:
+    (p || e): camera-impl-parallax-one(cam w h cmd p e)
+    # A scene's lit group (scene-draw with lights): its commands shift.
+    (map?(cmd) && contains?(cmd "ambient") && sequential?(get(cmd "group"))):
+      assoc: cmd "group" vec(map(partial(camera-impl-parallax cam w h) get(cmd "group")))
     else: cmd
+
+defn camera-impl-parallax-one(cam w h cmd p e):
+  pp =: camera-impl-pair(p 1)
+  home =: get(cam "home" [0 0])
+  shift =:
+    if cam:
+      then: vector(((1 - pp.0) * (get(cam "x" 0) - home.0)) ((1 - pp.1) * (get(cam "y" 0) - home.1)))
+      else: vector(0 0)
+  base =: dissoc(cmd "parallax" "endless")
+  drawn =: if(e camera-impl-endless(cam w h shift base e) base)
+  =>: if((cam && p) hash-map("group" vector(drawn) "x" shift.0 "y" shift.1 "parallax" pp) drawn)
 
 # A repeating image across the view: e is {"axes" [x? y?] "at" [x y]
 # "offset" [u v]}. With a camera it covers the circle around the camera's

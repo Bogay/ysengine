@@ -1,0 +1,74 @@
+!ys-0
+# 2D lights in the editor (src/44-lights.ys): the gizmo, the radius and
+# direction handle, the inspector's light rows, Add light and the scene's
+# ambient.
+
+doc =::
+  ambient: '#202030'
+  entities:
+  - {id: lamp, pos: [100, 100], look: {light: 50, color: '#ffcc88'}}
+  - {id: spot, pos: [200, 100], rot: 0, look: {light: 40, cone: 1}}
+  - {id: torch, pos: [40, 40], look: [{rect: [4, 8]}, {light: 30, at: [0, -4]}]}
+  - {id: box, pos: [300, 300], look: {rect: [10, 10]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+r =: lay.view
+at =: \(ed-from-game(s2 r _))
+press =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "pressed" true "down" true}))
+hold =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "down" true}))
+up =: fn([p] hash-map("mouse" {"x" p.0 "y" p.1 "released" true}))
+answer =: fn([p ids] hash-map("picks" {"sel" ids} "mouse" {"x" p.0 "y" p.1 "down" true}))
+look =: \(get(ed-entity("level" ed-doc(_1) _2) "look"))
+marks =: \(mapcat(\(get(_ "group" vector(_))) ed-markers(_ r)))
+
+# A light draws nothing to click: a press near it picks it even over a box.
+on-lamp =: test-step(test-step(s2 press(at([101 101]))) answer(at([101 101]) []))
+# The selected lamp's handle sits on its ring where it points (+x): drag it
+# out to 80 game units.
+sel-lamp =: test-step(test-step(on-lamp up(at([101 101]))) {})
+handle =: at([150 100])
+grabbed =: test-step(sel-lamp press(handle))
+pulled =: test-step(grabbed hold(at([180 100])))
+let-go =: test-step(pulled up(at([180 100])))
+# The spot is a cone: the handle also turns it, by its rot.
+sel-spot =: merge(s2 {"sel" "spot"})
+turned =: test-step(test-step(test-step(sel-spot press(at([240 100]))) hold(at([200 160]))) up(at([200 160])))
+# Gizmos: a ring for the lamp, a wedge for the spot, one for the torch's light look.
+rings =: filter(\(get(_ "circle") && (nth(get(_ "circle") 2) > 6) && contains?(set([ED-LIGHT-COLOR ED-LIGHT-DIM]) get(_ "color"))) marks(sel-lamp))
+wedges =: filter(\(get(_ "polyline")) marks(sel-lamp))
+geom =: ed-light-geom(ed-world(s2 ed-entity("level" ed-doc(s2) "torch")) {"light" 30 "at" [0 -4]})
+# The inspector: shape light, its radius, cone and energy; Add light.
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+box-s =: merge(s2 {"sel" "box"})
+lit-box =: ed-field-edits(box-s in-ui(box-s [{"id" "f-shape" "type" "change"}] {"f-shape" 3}) "box" ed-doc(box-s))
+coned =: ed-field-edits(lit-box in-ui(lit-box [{"id" "f-cone" "type" "change"} {"id" "f-energy" "type" "change"}] {"f-cone" 0.5 "f-energy" 2}) "box" ed-doc(lit-box))
+rows =: ed-field-rows(coned ed-entity("level" ed-doc(coned) "box"))
+added =: ed-add-entity(merge(s2 {"add" 1}) lay)
+# The Scene section's ambient.
+no-sel =: merge(s2 {"sel" nil})
+amb =: ed-scene-edits(no-sel in-ui(no-sel [{"id" "sc-ambient" "type" "change"}] {"sc-ambient" "#000000"}))
+amb-gone =: ed-scene-edits(no-sel in-ui(no-sel [{"id" "sc-ambient-reset" "type" "click"}] {}))
+
+=>: check(
+  expect("a press near a light picks it" on-lamp.sel "lamp")
+  expect("lights are pickless, a look with a rect is not" vector(ed-pickless?({"light" 3}) ed-pickless?([{"light" 3}]) ed-pickless?([{"light" 3} {"rect" [1 1]}])) [true true false])
+  expect("the handle is found on the ring" boolean(ed-light-handle-at(sel-lamp r handle)) true)
+  expect("dragging it sets the radius" look(let-go "lamp") {"light" 80 "color" "#ffcc88"})
+  expect("one undo step" get(get(let-go "light-drag") "x" nil) nil)
+  expect("and leaves the lamp where it is" get(ed-entity("level" ed-doc(let-go) "lamp") "pos") [100 100])
+  near("a cone turns to point at the handle" get(ed-entity("level" ed-doc(turned) "spot") "rot") 1.5708)
+  expect("and takes the distance as its radius" get(look(turned "spot") "light") 60)
+  expect("a ring for the lamp and the torch" count(rings) 2)
+  expect("a wedge for the spot" count(wedges) 1)
+  near("the torch's light is placed by at" geom.p [40 36])
+  expect("shape light gives the box a light" look(lit-box "box") {"light" 120 "color" "#ffd9a0"})
+  expect("cone and energy" select-keys(look(coned "box") ["cone" "energy"]) {"cone" 0.5 "energy" 2})
+  expect("the inspector shows them" filter(\(contains?(set(["size" "color" "cone" "energy"]) first(_))) rows) [["size"] ["color"] ["cone"] ["energy"]])
+  expect("Add light" look(added "light") {"light" 120 "color" "#ffd9a0"})
+  expect("the scene's ambient" get(ed-doc(amb) "ambient") "#000000")
+  expect("and dropping it" contains?(ed-doc(amb-gone) "ambient") false))

@@ -103,7 +103,8 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   with the grid on (shift: 10 cells). Each press is one undo step. A text
   field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
-  scale and tags; its look's shape (none, rect or circle), size and colour;
+  scale and tags; its look's shape (none, rect, circle or light), size and colour
+  (a light's radius, plus its cone width and energy);
   and its `props`. Dragging a number or the colour is one undo step. Enter
   keeps a new id, tag list or prop value; renaming an entity fixes the joints
   that name it. A value the entity gets from its prefab shows grey; editing it
@@ -125,8 +126,15 @@ wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as 
   one. Save writes the scene file. **Grid** shows a grid over the view in cells of
   the size beside it (8 pixels at first; a far zoom draws every 2nd or 4th
   line) and snaps dragged and added positions, and the arrow keys, to it. Add
-  puts a plain box, or
+  puts a plain box, a light, or
   one of the prefabs, in the middle of the view.
+- **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring
+  at its radius, or a wedge for a cone, with a bulb in its colour (bright when
+  selected). The selected light has a square handle on its edge: drag it to set the
+  radius, and for a cone to turn it (the entity's `rot`, so its other looks turn
+  too); each drag is one undo step. A light draws nothing to click on, so a click near
+  its bulb picks it. **Add** has **light** (a point light), and with nothing selected
+  the Scene section's **Ambient** sets how dark the scene is between lights.
 - **Scene camera**: with nothing selected, the inspector shows the **Scene**:
   its `size` (grey: the game's window, until you set one; **×** drops it) and
   its `camera:` ([camera](prelude/camera.md#scene-camera)): the entity it

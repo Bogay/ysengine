@@ -116,7 +116,11 @@ defn ed-add-entity(s lay):
   what =: nth(ed-add-items(s) get(s "add" 0))
   grid =: ed-grid(s) || 8
   pos =: vector(ed-snap(grid c.0) ed-snap(grid c.1))
-  e =: if((get(s "add" 0) == 0) hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"}) ed-sized(get(s "prefabs" {}) hash-map("id" what "prefab" what "pos" pos)))
+  e =:
+    case get(s "add" 0):
+      0: hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"})
+      1: hash-map("id" "light" "pos" pos "look" {"light" 120 "color" "#ffd9a0"})
+      else: ed-sized(get(s "prefabs" {}) hash-map("id" what "prefab" what "pos" pos))
   res =: ed-add(s.scene ed-doc(s) e)
   =>: ed-select(ed-edit(s res.0 str("Add " res.1) nil) [res.1] res.1)
 
@@ -154,6 +158,8 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-color") ed-edit(s ed-set-color(sc ed-doc(s) id ui-value(ui "f-color" nil)) str("Colour " id) str("color:" id)) s)
   s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-shape(pf sc ed-doc(s) id get(ED-EDIT-SHAPES (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
+  s =: if(ui-changed?(ui "f-cone") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "cone"] max(0 ui-value(ui "f-cone" 0))) str("Cone " id) str("cone:" id)) s)
+  s =: if(ui-changed?(ui "f-energy") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "energy"] max(0 ui-value(ui "f-energy" 1))) str("Energy " id) str("energy:" id)) s)
   s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
   pi =: ui-value(ui "f-prefab" 0)
   prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
@@ -186,6 +192,8 @@ ED-RESETS =::
   f-scale-reset: [scale]
   f-tags-reset: [tags]
   f-color-reset: [look, color]
+  f-cone-reset: [look, cone]
+  f-energy-reset: [look, energy]
 
 defn ed-reset-edits(s ui id):
   sc =: s.scene

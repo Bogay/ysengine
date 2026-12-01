@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **2D lights:** a `group` with `ambient: color` is lit: what it draws is multiplied by the
+  ambient plus its `light2d` lights, point lights or cones (`radius`, `color`, `energy`,
+  `cone`, `rot`, `soft`), moved and scaled with the group. `unlit: true` skips the lights.
+  Desktop, WebGPU and WebGL2 draw them the same. Scene files light themselves with
+  `look: {light: radius}` and a top-level `ambient`, and the editor shows each light's
+  radius or cone with a handle to resize and turn it, edits radius, colour, cone and energy
+  in the inspector, adds a light from the Add menu and sets the scene's ambient. New sample
+  `games/lantern`. See the README's "2D lights" and docs/prelude/scene.md#lights.
+
 - **3D parents:** `parent:` works for 3D entities too (an `[x y z]` pos, or a list rot). A
   child's pos turns with its parent's rotation, rotations multiply (a world rot is a
   quaternion unless both are yaws, which add up), scales multiply per axis, and mesh looks
