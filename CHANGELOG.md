@@ -23,6 +23,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   real. `backend/server-leaderboard` is the leaderboard on gay-server, every score a row: it
   passes the Worker's 42 checks and takes a score in ~3 ms at 10,000 rows.
 
+- **gay-server one-file builds and streamed replies:** `gay-server build <app>` makes one file
+  (the binary with the app inside) to copy to a server, and `crates/gay-server/Dockerfile`
+  makes an image of it. `stream`, `chunk` and `event-stream`/`sse` send a reply in parts, such
+  as server-sent events, natively and on Workers.
+
 - **gay-server in production:** SIGTERM drains requests in flight before stopping
   (`limits.drain-ms`), `--tls cert key` serves HTTPS, `--metrics ADDR` serves Prometheus
   metrics, and `limits.memory-mb` stops a runaway request alone instead of the whole server.

@@ -107,9 +107,32 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     let mut step = iso.begin(req);
     let mut answers = case.answers.iter();
     let mut n = 0;
+    // A streamed reply's head, and its body so far.
+    let mut streamed: Option<(Reply, String)> = None;
     let reply = loop {
         match step? {
             Step::Reply(r) => break r,
+            Step::Stream { reply, k } => {
+                streamed = Some((reply, String::new()));
+                step = iso.part(k, &Value::Null);
+            }
+            Step::Chunk { text, k } => {
+                let Some((_, body)) = streamed.as_mut() else { return Err("a chunk without a streamed reply".into()) };
+                body.push_str(&text);
+                step = match k {
+                    Some(k) => iso.part(k, &Value::Null),
+                    None => Ok(Step::End),
+                };
+            }
+            Step::End => {
+                let Some((mut r, body)) = streamed.take() else { return Err("the end of a stream that never started".into()) };
+                // Checked as a text reply with the whole body.
+                if let Value::Object(m) = &mut r.data {
+                    m.insert("text".into(), Value::String(body.clone()));
+                }
+                r.body = body.into_bytes();
+                break r;
+            }
             Step::Ask { effect, k, all } => {
                 if let Some(db) = db {
                     let real = if all {
@@ -118,7 +141,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                         local(&effect, db, case.now)
                     };
                     if let Some(a) = real {
-                        step = iso.resume(k, &a);
+                        step = if streamed.is_some() { iso.part(k, &a) } else { iso.resume(k, &a) };
                         continue;
                     }
                 }
@@ -131,7 +154,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 {
                     return Err(format!("ask {n} is {effect}\n  the test wants {w}"));
                 }
-                step = iso.resume(k, answer);
+                step = if streamed.is_some() { iso.part(k, answer) } else { iso.resume(k, answer) };
             }
         }
     };

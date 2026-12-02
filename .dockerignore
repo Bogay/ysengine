@@ -1,0 +1,11 @@
+# Docker builds (crates/gay-server/Dockerfile) send the repository as their
+# context: not the build output, downloads or local data.
+target
+**/target
+lib
+out
+web/ys.wasm.gz
+**/node_modules
+**/.data
+**/dist
+.git

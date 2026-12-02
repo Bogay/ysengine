@@ -251,3 +251,10 @@ path = "fuzz_targets/tls-pem.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "server-bundle"
+path = "fuzz_targets/server-bundle.rs"
+test = false
+doc = false
+bench = false

@@ -139,6 +139,15 @@ pub enum Step {
     /// An effect (or a list of them, when `all`) for the host to do; then
     /// `k` gets the answer (a list of answers, when `all`).
     Ask { effect: Json, all: bool, k: Value },
+    /// A reply sent in parts (`stream`): send the status and headers, then
+    /// get each part with [`Isolate::part`] from `k` (nil in, as with an
+    /// ask's answer).
+    Stream { reply: Reply, k: Value },
+    /// A part of a streamed reply; `k` gives the next one ([`Isolate::part`]),
+    /// None: this was the last.
+    Chunk { text: String, k: Option<Value> },
+    /// The streamed reply is complete.
+    End,
 }
 
 /// A route of the table, as `gay-server routes` lists it.
@@ -303,18 +312,68 @@ impl Isolate {
         self.run(k, from_json(answer))
     }
 
-    fn run(&mut self, f: Value, arg: Value) -> Result<Step, String> {
+    /// The next part of a streamed reply: `k` (from [`Step::Stream`],
+    /// [`Step::Chunk`], or an ask made while streaming) with `answer` (nil
+    /// when pulling a part). Gives Chunk, Ask or End.
+    pub fn part(&mut self, k: Value, answer: &Json) -> Result<Step, String> {
+        let r = self.call(k, from_json(answer)).and_then(|v| self.inst.call_values("server-impl-part", &[v]).map_err(|e| e.to_string()))?;
+        let parts = items(&r).unwrap_or_default();
+        let then = |v: Option<&Value>| match v {
+            None | Some(Value::Nil) => Ok(None),
+            Some(f @ (Value::Fn(_) | Value::Var(_))) => Ok(Some(f.clone())),
+            Some(other) => Err(format!("a chunk's then is a function, not {}", to_json(other))),
+        };
+        match parts.first() {
+            Some(Value::Str(k)) if &**k == "chunk" => {
+                let text = match &parts[1] {
+                    Value::Str(t) => t.to_string(),
+                    other => to_json(other).to_string(),
+                };
+                Ok(Step::Chunk { text, k: then(parts.get(2))? })
+            }
+            Some(Value::Str(k)) if &**k == "end" => Ok(Step::End),
+            Some(Value::Str(k)) if &**k == "ask" => match then(parts.get(2))? {
+                Some(k_fn) => Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn }),
+                None => Err("an ask's then is a function, not nil".into()),
+            },
+            _ => Err(format!(
+                "a streamed reply's part is chunk(text then), an ask, done() or nil, not {}",
+                parts.get(1).map(to_json).unwrap_or(Json::Null)
+            )),
+        }
+    }
+
+    /// Call `f` with `arg` under the app's CPU and memory limits: from
+    /// here, this call may keep memory_mb more (with gay-server's counting
+    /// allocator; nothing counts in a Worker).
+    fn call(&mut self, f: Value, arg: Value) -> Result<Value, String> {
         let cpu = self.cpu_ms;
-        // From here, this call may keep memory_mb more (with gay-server's
-        // counting allocator; nothing counts in a Worker).
         ysc::mem::set_thread_budget(Some(self.memory_mb << 20));
         let inst = &mut self.inst;
-        let r = ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg]))
-            .and_then(|v| self.inst.call_values("server-impl-split", &[v]))
-            .map_err(|e| e.to_string())?;
+        ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg])).map_err(|e| e.to_string())
+    }
+
+    fn run(&mut self, f: Value, arg: Value) -> Result<Step, String> {
+        let r = self.call(f, arg).and_then(|v| self.inst.call_values("server-impl-split", &[v]).map_err(|e| e.to_string()))?;
         let parts = items(&r).unwrap_or_default();
         match parts.first() {
-            Some(Value::Str(k)) if &**k == "reply" => Reply::from_data(to_json(&parts[1])).map(Step::Reply),
+            Some(Value::Str(k)) if &**k == "reply" => {
+                // A streamed reply's function stays here; the rest is data.
+                if let Value::Map(m) = &parts[1]
+                    && let Some(k_fn) = m.get(&Value::str("stream"))
+                    && !matches!(k_fn, Value::Nil)
+                {
+                    if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {
+                        return Err(format!("a stream's next is a function, not {}", to_json(k_fn)));
+                    }
+                    let k_fn = k_fn.clone();
+                    let mut rest = (**m).clone();
+                    rest.remove(&Value::str("stream"));
+                    let rest = Value::Map(std::rc::Rc::new(rest));
+                    return Reply::from_data(to_json(&rest)).map(|reply| Step::Stream { reply, k: k_fn });
+                }
+                Reply::from_data(to_json(&parts[1])).map(Step::Reply)
+            }
             Some(Value::Str(k)) if &**k == "ask" => {
                 let k_fn = parts[2].clone();
                 if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {

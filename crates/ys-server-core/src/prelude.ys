@@ -154,6 +154,37 @@ defn not-allowed(req):
   allow =: clojure::string/join(', ' req.allow)
   json: 405 hash-map("error" str(req.method " is not allowed here")) hash-map("allow" allow)
 
+# ---- replies sent in parts
+
+# A reply sent in parts (server-sent events, a long export): the status and
+# headers go out at once, then each part as `next` gives it. `next` gets nil
+# and gives back chunk(text then) (`then` gives the part after it; without
+# it the reply ends), an ask (whose function gives the next part), done(),
+# or nil (the end). A plain string is a last chunk. Middleware sees the
+# reply as usual (`after`, `add-headers`).
+defn stream:
+  (next): stream(200 {} next)
+  (status headers next): hash-map("reply" hash-map("status" status "headers" headers "stream" next))
+
+defn chunk:
+  (t): hash-map("chunk" str(t))
+  (t then): hash-map("chunk" str(t) "then" then)
+
+defn done(): hash-map("end" true)
+
+# A stream of server-sent events (text/event-stream); send each with sse.
+defn event-stream(next):
+  stream(200 hash-map("content-type" "text/event-stream" "cache-control" "no-cache") next)
+
+# One server-sent event: its data as JSON (or text), with an event name.
+defn sse:
+  (data): str("data:" " " server-impl-sse-text(data) "\n\n")
+  (event data): str("event:" " " event "\n" "data:" " " server-impl-sse-text(data) "\n\n")
+
+defn server-impl-sse-text(data):
+  t =: if(string?(data) data json/dump(data))
+  =>: clojure::string/replace(t "\n" str("\n" "data:" " "))
+
 # ---- for the server
 
 defn server-impl-normalize(x):
@@ -169,3 +200,15 @@ defn server-impl-split(result):
   if contains?(r "ask"):
     vector('ask' get(r "ask") get(r "then") boolean(get(r "all")))
     vector('reply' get(r "reply"))
+
+# A part of a streamed reply: ["chunk" text then], ["ask" effect k all?],
+# ["end"], or ["bad" what].
+defn server-impl-part(x):
+  cond:
+    nil?(x): vector('end')
+    string?(x): vector('chunk' x nil)
+    not(map?(x)): vector('bad' x)
+    contains?(x "ask"): vector('ask' get(x "ask") get(x "then") boolean(get(x "all")))
+    contains?(x "chunk"): vector('chunk' str(get(x "chunk")) get(x "then"))
+    contains?(x "end"): vector('end')
+    else: vector('bad' x)

@@ -60,3 +60,15 @@
 - name: no admin key set means no admin
   request: {path: /admin}
   reply: {status: 401}
+
+- name: ticks, streamed as server-sent events
+  request: {path: /ticks}
+  answers:
+  - ask: {sleep: 100}
+    answer: null
+  - ask: {sleep: 100}
+    answer: null
+  reply:
+    status: 200
+    headers: {content-type: text/event-stream}
+    text: "event: tick\ndata: {\"n\":1}\n\nevent: tick\ndata: {\"n\":2}\n\nevent: tick\ndata: {\"n\":3}\n\n"

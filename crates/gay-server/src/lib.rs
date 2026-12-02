@@ -14,6 +14,7 @@
 pub use ys_server_core::{auth, config, crypto, http, isolate, load, request, router};
 
 pub mod asks;
+pub mod bundle;
 pub mod metrics;
 pub mod server;
 pub mod storage;
