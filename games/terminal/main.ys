@@ -3,18 +3,25 @@
 # TERMINAL: a terminal-style dashboard drawn with the tui native plugin
 # (`requires: [tui]`, docs/tui.md): ratatui's layouts and widgets, described
 # as plain data, laid out by the plugin and drawn as ordinary draw commands.
-# There is no terminal. Up and down pick a job; enter opens its details.
+# There is no terminal. Up and down, the wheel or a click pick a job; enter
+# or a double click opens its details, where you can type a note.
+#
+# update calls tui too, for what is under the mouse: tui-hit gives the ids
+# there, tui-row the list's or table's row, and their scroll offsets are
+# kept from its state (so a list doesn't jump back to the top when the pick
+# moves up).
 #
 # Things to try in the browser REPL:
 #   tui-text(tui-buffer(ui(S) OPTS))     the screen as text
 #   S.sel                                the job picked
+#   S.over                               the ids under the mouse
 
 W =: 640
 H =: 360
 # The bitmap font at size 1: 8 x 8 glyphs, in 8 x 12 cells (80 x 30).
 OPTS =:: {cols: 80, rows: 30, cell: [8, 12], size: 1, bg: '#101418', fg: '#c8d0d8'}
 
-JOBS =:: [build, test, lint, fuzz, docs, bundle, deploy]
+JOBS =:: [build, test, lint, fuzz, docs, bundle, deploy, bench, audit, release, notify, cleanup]
 
 defn config()::
   title: Terminal
@@ -26,16 +33,45 @@ defn config()::
 
 defn init(env)::
   sel: 0
+  off: 0
+  table-off: 0
   open: false
+  notes: {}
+  over: []
   tick: 0
 
-defn update(s in):
-  n =: count(JOBS)
+defn over?(ids id):
+  boolean(some(fn([i] (i == id)) ids))
+
+# With the details open: type into the note; escape, enter or a click
+# outside closes them.
+defn update-open(s in ids):
   p =: in.pressed
-  merge s::
-    sel:: if(p.down mod(inc(s.sel) n) if(p.up mod((s.sel + n - 1) n) s.sel))
-    open:: if(p.enter not(s.open) if(p.escape false s.open))
-    tick:: inc(s.tick)
+  click =: get(in.mouse "pressed")
+  close =: (p.escape || p.enter || (click && not(over?(ids "details"))))
+  note =: type-into(get(s.notes s.sel "") in)
+  =>: merge(s {"open" not(close) "notes" assoc(s.notes s.sel note)})
+
+# Otherwise: keys, the wheel and clicks move the pick.
+defn update-closed(s in r ids):
+  p =: in.pressed
+  m =: in.mouse
+  n =: count(JOBS)
+  row =: if(over?(ids "jobs") tui-row(r "jobs" m.x m.y) if(over?(ids "progress") tui-row(r "progress" m.x m.y) nil))
+  step =: if(p.down 1 if(p.up -1 0))
+  wheel =: get(m "wheel" 0)
+  sel =: if((get(m "pressed") && row) row mod((s.sel + step + n) n))
+  sel =: max(0 min((n - 1) (sel + if((wheel > 0) 1 if((wheel < 0) -1 0)))))
+  =>: merge(s {"sel" sel "open" boolean(p.enter || ((get(m "clicks" 0) == 2) && row))})
+
+defn update(s in):
+  # The screen as the player sees it now: what is under the mouse, and the
+  # list's offset after ratatui kept the pick in view.
+  r =: tui(ui(s) OPTS)
+  hit =: tui-hit(r get(in.mouse "x" -1) get(in.mouse "y" -1))
+  ids =: if(hit get(hit "ids") [])
+  s2 =: if(s.open update-open(s in ids) update-closed(s in r ids))
+  =>: merge(s2 {"tick" inc(s.tick) "over" ids "off" get-in(r ["states" "jobs" "offset"]) "table-off" get-in(r ["states" "progress" "offset"])})
 
 # How far along job i is, 0 to 1, as the ticks go by.
 defn progress(s i):
@@ -61,6 +97,7 @@ defn log-line(s i):
   =>: vector(vector(format("%05d " k) {"fg" "dark-gray"}) vector(job {"fg" "cyan"}) " " note)
 
 defn header()::
+  id: title
   paragraph:
   - - ['GAY Engine ', {fg: light-magenta, bold: true}]
     - 'tui plugin: ratatui widgets, drawn with draw commands'
@@ -68,17 +105,22 @@ defn header()::
   block: {borders: all, border-type: double, border-style: {fg: magenta}}
 
 defn middle(s)::
+  id: middle
   cols: ['35%', fill]
   children:
-  - list:: JOBS
+  - list:: vec(map-indexed(fn([i name] if(empty?(get(s.notes i "")) name str(name " *"))) JOBS))
+    id: jobs
     selected:: s.sel
+    offset:: s.off
     symbol: '> '
     highlight: {fg: black, bg: light-yellow, bold: true}
     block: {borders: all, border-type: rounded, title: ' Jobs ', title-style: {fg: yellow}}
   - table:: vec(map-indexed(fn([i name] job-row(s i name)) JOBS))
+    id: progress
     header: [job, progress, done]
     widths: [8, 20, 4]
     selected:: s.sel
+    offset:: s.table-off
     highlight: {bg: '#26303c'}
     block: {borders: all, border-type: rounded, title: ' Progress ', title-align: right}
 
@@ -87,13 +129,16 @@ defn load(t):
   (4 + (3 * clojure::math/sin(t / 9)) + clojure::math/sin(t / 2.3))
 
 defn graphs(s)::
+  id: graphs
   cols: [fill, fill, 24]
   children:
-  - sparkline:: mapv(fn([i] int(load((s.tick - 40) + i) * 10)) range(40))
+  - id: throughput
+    sparkline:: mapv(fn([i] int(load((s.tick - 40) + i) * 10)) range(40))
     max: 80
     style: {fg: light-cyan}
     block: {borders: all, title: ' Throughput '}
-  - chart:
+  - id: load
+    chart:
     - name: load
       type: line
       style: {fg: light-magenta}
@@ -122,26 +167,30 @@ defn graphs(s)::
       marker: braille
 
 defn log(s)::
+  id: log
   paragraph:: mapv(fn([i] log-line(s i)) range(5))
   block: {borders: [top], title: ' Log ', border-type: thick, border-style: {fg: dark-gray}}
 
-defn status()::
-  paragraph:
-  - - [' up/down ', {fg: black, bg: gray}]
-    - ' pick  '
-    - [' enter ', {fg: black, bg: gray}]
-    - ' details    '
-    - ['─ ═ ━ ┼ ╋ ╬ ░ ▒ ▓ █ ⣿ ⡇ ▖▗▘▝ 漢字', {fg: dark-gray}]
+# The keys, and the ids under the mouse (innermost first, from tui-hit).
+defn status(s):
+  key =: fn([k] vector(str(" " k " ") {"fg" "black" "bg" "gray"}))
+  under =: vector(str("  under the mouse " clojure::string/join(" < " s.over)) {"fg" "dark-gray"})
+  =>: hash-map("paragraph" vector(vector(key("↑↓") " pick " key("enter") " details " key("wheel") " " key("click") under)))
 
-# Drawn over the rest where area says, with its area blanked first.
-defn details(s)::
-  paragraph:: vector(vector(vector("job " {"fg" "gray"}) vector(get(JOBS s.sel) {"fg" "light-yellow" "bold" true})) "" str(int(progress(s s.sel) * 100) "% done") "" vector("escape or enter closes this" {"dim" true}))
-  area: [20, 9, 40, 9]
-  block: {borders: all, border-type: double, title: ' Details ', padding: 1, style: {bg: '#1c2430'}}
+# Drawn over the rest where area says, with its area blanked first. The
+# note is a text field: the game keeps the string, and cursor puts the
+# terminal's cursor after it.
+defn details(s):
+  note =: get(s.notes s.sel "")
+  info =: vector(vector(vector("job " {"fg" "gray"}) vector(get(JOBS s.sel) {"fg" "light-yellow" "bold" true})) str(int(progress(s s.sel) * 100) "% done"))
+  field =: hash-map("paragraph" note "cursor" count(note) "scroll" vector(0 max(0 (count(note) - 37))) "block" hash-map("borders" "all" "title" " note " "border-style" hash-map("fg" "gray")))
+  hint =: hash-map("paragraph" vector(vector("type a note; escape or enter closes this" {"dim" true})))
+  =>: hash-map("id" "details" "area" [18 8 44 11] "rows" [2 3 "fill"] "margin" [1 1] "children" vector(hash-map("paragraph" info) field hint) "block" hash-map("borders" "all" "border-type" "double" "title" " Details " "style" hash-map("bg" "#1c2430")))
 
 defn ui(s)::
   rows: [3, 11, fill, 6, 1]
-  children:: vector(header() middle(s) graphs(s) log(s) status() if(s.open details(s) nil))
+  children:: vector(header() middle(s) graphs(s) log(s) status(s) if(s.open details(s) nil))
 
+# t makes the cursor blink.
 defn view(s):
-  get(tui(ui(s) OPTS) "view")
+  get(tui(ui(s) assoc(OPTS "t" (s.tick / 30))) "view")

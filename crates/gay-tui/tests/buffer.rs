@@ -214,10 +214,15 @@ fn node() -> impl Strategy<Value = Json> {
                     m.insert("list".into(), json!([t.clone(), t]));
                     m.insert("selected".into(), n1);
                     m.insert("offset".into(), n2);
+                    m.insert("id".into(), json!("list"));
                 }
                 "paragraph" => {
                     m.insert("paragraph".into(), t);
-                    m.insert("wrap".into(), json!(true));
+                    if n1 == json!(3) {
+                        m.insert("cursor".into(), n2.clone());
+                    } else {
+                        m.insert("wrap".into(), json!(true));
+                    }
                     m.insert("scroll".into(), json!([n1, n2]));
                 }
                 "clear" => {
@@ -230,6 +235,7 @@ fn node() -> impl Strategy<Value = Json> {
                     m.insert("selected".into(), n2.clone());
                     m.insert("offset".into(), n1);
                     m.insert("column-spacing".into(), n2);
+                    m.insert("id".into(), json!("table"));
                 }
                 "tabs" => {
                     m.insert("tabs".into(), json!([t.clone(), "x", t]));
@@ -298,8 +304,16 @@ fn node() -> impl Strategy<Value = Json> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
     #[test]
-    fn no_ui_panics(ui in node(), cols in 1u16..90, rows in 1u16..40) {
-        let _ = buffer(ui, json!({"cols": cols, "rows": rows}));
+    fn no_ui_panics(ui in node(), cols in 1u16..90, rows in 1u16..40, x in -10.0..800.0f64, y in -10.0..400.0f64) {
+        let _ = buffer(ui.clone(), json!({"cols": cols, "rows": rows}));
+        // And what tui gives back works with tui-hit and tui-row.
+        if let Ok(r) = call("tui", &[from_json(&ui), from_json(&json!({"cols": cols, "rows": rows}))]) {
+            let (x, y) = (Value::Float(x), Value::Float(y));
+            prop_assert!(call("tui-hit", &[r.clone(), x.clone(), y.clone()]).is_ok());
+            for id in ["list", "table"] {
+                let _ = call("tui-row", &[r.clone(), Value::str(id), x.clone(), y.clone()]);
+            }
+        }
     }
 }
 

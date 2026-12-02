@@ -292,7 +292,8 @@ building, no window, no GPU, no sound, and the browser.
   three hundred chasers on one flow field find their way to you around walls and mud. Point at
   a cell to see the path there, click to build or knock down a wall.
 - **`games/terminal`**: a terminal-style dashboard drawn with ratatui's widgets by the
-  [tui](docs/tui.md) native plugin (`requires: [tui]`): up and down pick a job, enter opens a popup.
+  [tui](docs/tui.md) native plugin (`requires: [tui]`): keys, clicks and the wheel pick a job,
+  enter or a double click opens a popup with a note field.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D

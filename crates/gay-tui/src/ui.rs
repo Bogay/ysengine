@@ -29,8 +29,19 @@ const MAX_DEPTH: usize = 64;
 /// stateful widget's state after drawing, in the order they were drawn.
 #[derive(Default)]
 pub struct Out {
-    pub areas: Vec<(Value, Rect)>,
+    /// (id, area, layer): the layer is 0 for the tree, n for the n-th node
+    /// placed with `area:` (and what is inside it).
+    pub areas: Vec<(Value, Rect, usize)>,
+    /// Each layer's area: the whole grid, then each placed node's.
+    pub layers: Vec<Rect>,
     pub states: Vec<(Value, Vec<(&'static str, Value)>)>,
+}
+
+impl Out {
+    /// Each visible item's index and area, for `tui-row`: a state's `rows`.
+    pub fn rows(items: &[(usize, Rect)]) -> Value {
+        Value::vec(items.iter().map(|(i, r)| Value::vec([*i as i64, r.x as i64, r.y as i64, r.width as i64, r.height as i64].map(Value::Int).to_vec())).collect())
+    }
 }
 
 const KINDS: [&str; 15] = [
@@ -57,6 +68,8 @@ pub struct Walker {
     pub out: Out,
     /// Nodes with `area:`, drawn after the tree: (node, area, path).
     later: Vec<(Value, Rect, String)>,
+    /// The layer being drawn (see [`Out::areas`]).
+    layer: usize,
 }
 
 impl Walker {
@@ -64,10 +77,13 @@ impl Walker {
     /// (theirs too, in turn).
     pub fn draw(&mut self, f: &mut Frame, ui: &Value, fname: &str) -> R<()> {
         let full = f.area();
+        self.out.layers.push(full);
         self.node(f, ui, full, &format!("{fname}: ui"), 0, false)?;
         let mut i = 0;
         while i < self.later.len() {
             let (v, area, path) = self.later[i].clone();
+            self.layer = i + 1;
+            self.out.layers.push(area);
             self.node(f, &v, area, &path, 0, true)?;
             i += 1;
         }
@@ -95,7 +111,7 @@ impl Walker {
             .iter()
             .chain(match kind {
                 "rows" | "cols" => &["children", "margin", "spacing", "flex"][..],
-                "paragraph" => &["style", "wrap", "scroll", "align"][..],
+                "paragraph" => &["style", "wrap", "scroll", "align", "cursor"][..],
                 "list" => &["style", "selected", "offset", "highlight", "symbol", "direction"][..],
                 other => crate::widgets::fields(other),
             })
@@ -115,7 +131,10 @@ impl Walker {
             f.render_widget(Clear, slot);
         }
         if let Some(id) = fields.get("id") {
-            self.out.areas.push((id.clone(), slot));
+            if self.out.areas.iter().any(|(i, _, _)| i == id) {
+                return err(format!("{path}.id: {} is the id of another node too", show(id)));
+            }
+            self.out.areas.push((id.clone(), slot, self.layer));
         }
         // A block wraps any kind; alone, it is the kind.
         let block = fields.get("block").map(|b| block(&fields.at("block"), b)).transpose()?;
@@ -161,21 +180,34 @@ impl Walker {
                         }
                     }
                 }
-                if let Some(s) = fields.get("scroll") {
-                    let (y, x) = match s {
-                        Value::Vec(_) | Value::List(_) => {
-                            let s = read::seq(&at("scroll"), s)?;
-                            let (Some(y), Some(x), 2) = (s.first(), s.get(1), s.len()) else {
-                                return err(format!("{path}.scroll must be a row, or [row col]"));
-                            };
-                            (cells(&at("scroll[0]"), y)?, cells(&at("scroll[1]"), x)?)
-                        }
-                        _ => (cells(&at("scroll"), s)?, 0),
-                    };
-                    p = p.scroll((y, x));
+                if fields.get("scroll").is_some() {
+                    p = p.scroll(paragraph_scroll(&fields, path)?);
                 }
-                if let Some(a) = fields.get("align") {
-                    p = p.alignment(alignment(&at("align"), a)?);
+                let align = fields.get("align").map(|a| alignment(&at("align"), a)).transpose()?;
+                if let Some(a) = align {
+                    p = p.alignment(a);
+                }
+                if let Some(c) = fields.get("cursor") {
+                    if fields.get("wrap").is_some_and(|w| !matches!(w, Value::Bool(false))) {
+                        return err(format!("{path}: cursor can't go with wrap"));
+                    }
+                    let inner = block_inner(&fields, slot)?;
+                    let text = read::text(&at("paragraph"), fields.get("paragraph").unwrap())?;
+                    let (line, col, width) = text_cursor(&text, count(&at("cursor"), c)?);
+                    let shift = match text.lines.get(line).and_then(|l| l.alignment).or(align).unwrap_or(Alignment::Left) {
+                        Alignment::Left => 0,
+                        Alignment::Center => (inner.width as usize).saturating_sub(width) / 2,
+                        Alignment::Right => (inner.width as usize).saturating_sub(width),
+                    };
+                    let (sy, sx) = paragraph_scroll(&fields, path)?;
+                    let x = (inner.x as usize + shift + col).checked_sub(sx as usize);
+                    let y = (inner.y as usize + line).checked_sub(sy as usize);
+                    if let (Some(x), Some(y)) = (x, y)
+                        && x < inner.right() as usize
+                        && y < inner.bottom() as usize
+                    {
+                        f.set_cursor_position((x as u16, y as u16));
+                    }
                 }
                 f.render_widget(p, slot);
                 Ok(())
@@ -187,6 +219,7 @@ impl Walker {
                     .enumerate()
                     .map(|(i, t)| read::text(&format!("{path}.list[{i}]"), t).map(ListItem::new))
                     .collect::<R<Vec<_>>>()?;
+                let heights: Vec<usize> = items.iter().map(|i| i.height()).collect();
                 let n = items.len();
                 let mut l = List::new(items).style(style_of(&fields, "style")?).highlight_style(style_of(&fields, "highlight")?);
                 if let Some(b) = block {
@@ -195,18 +228,34 @@ impl Walker {
                 if let Some(s) = fields.get("symbol") {
                     l = l.highlight_symbol(read::line(&at("symbol"), s)?);
                 }
-                if let Some(d) = fields.get("direction")
-                    && read::name(&at("direction"), d, &["top-to-bottom", "bottom-to-top"])? == "bottom-to-top"
-                {
+                let up = match fields.get("direction") {
+                    Some(d) => read::name(&at("direction"), d, &["top-to-bottom", "bottom-to-top"])? == "bottom-to-top",
+                    None => false,
+                };
+                if up {
                     l = l.direction(ListDirection::BottomToTop);
                 }
                 let selected = fields.get("selected").map(|s| count(&at("selected"), s)).transpose()?;
                 let offset = fields.get("offset").map(|o| count(&at("offset"), o)).transpose()?.unwrap_or(0);
+                let inner = block_inner(&fields, slot)?;
                 let mut state = ListState::default().with_offset(offset.min(n.saturating_sub(1))).with_selected(selected);
                 f.render_stateful_widget(l, slot, &mut state);
                 if let Some(id) = fields.get("id") {
+                    // Where each item went: only whole items are drawn,
+                    // from the top, or from the bottom up.
+                    let mut rows = vec![];
+                    let mut used = 0u16;
+                    for (i, h) in heights.iter().enumerate().skip(state.offset()) {
+                        let h = (*h).min(u16::MAX as usize) as u16;
+                        if used as usize + h as usize > inner.height as usize {
+                            break;
+                        }
+                        let y = if up { inner.bottom() - used - h } else { inner.y + used };
+                        rows.push((i, Rect::new(inner.x, y, inner.width, h)));
+                        used += h;
+                    }
                     let sel = state.selected().map_or(Value::Nil, |s| Value::Int(s as i64));
-                    self.out.states.push((id.clone(), vec![("selected", sel), ("offset", Value::Int(state.offset() as i64))]));
+                    self.out.states.push((id.clone(), vec![("selected", sel), ("offset", Value::Int(state.offset() as i64)), ("rows", Out::rows(&rows))]));
                 }
                 Ok(())
             }
@@ -268,6 +317,48 @@ impl Walker {
         }
         Ok(())
     }
+}
+
+/// A paragraph's `scroll`: a row, or `[row col]`; (0, 0) without one.
+fn paragraph_scroll(fields: &Fields, path: &str) -> R<(u16, u16)> {
+    let at = |k: &str| format!("{path}.{k}");
+    Ok(match fields.get("scroll") {
+        None => (0, 0),
+        Some(s @ (Value::Vec(_) | Value::List(_))) => {
+            let s = read::seq(&at("scroll"), s)?;
+            let (Some(y), Some(x), 2) = (s.first(), s.get(1), s.len()) else {
+                return err(format!("{path}.scroll must be a row, or [row col]"));
+            };
+            (cells(&at("scroll[0]"), y)?, cells(&at("scroll[1]"), x)?)
+        }
+        Some(s) => (cells(&at("scroll"), s)?, 0),
+    })
+}
+
+/// Where the `n`th character (grapheme) of `text` is, a newline counting as
+/// one: (line, column in cells, that line's width). Past the end is the end
+/// of the last line.
+fn text_cursor(text: &ratatui_core::text::Text, mut n: usize) -> (usize, usize, usize) {
+    use unicode_segmentation::UnicodeSegmentation;
+    let last = text.lines.len().saturating_sub(1);
+    for (i, line) in text.lines.iter().enumerate() {
+        let s: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        let gs: Vec<&str> = s.graphemes(true).collect();
+        if n <= gs.len() || i == last {
+            let col = gs.iter().take(n).map(|g| crate::grid::width(g)).sum();
+            return (i, col, line.width());
+        }
+        n -= gs.len() + 1;
+    }
+    (0, 0, 0)
+}
+
+/// The area inside a node's block (all of it without one).
+pub(crate) fn block_inner(fields: &Fields, slot: Rect) -> R<Rect> {
+    Ok(match fields.get("block") {
+        Some(b) => block(&fields.at("block"), b)?.inner(slot),
+        None => slot,
+    })
 }
 
 /// The node without its `area`, to draw where `area` put it.

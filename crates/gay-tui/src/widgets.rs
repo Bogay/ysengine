@@ -217,8 +217,9 @@ fn marker(path: &str, v: &Value) -> R<Marker> {
     })
 }
 
-/// A table row: a vector of cells (text), or `{cells style height}`.
-fn row(path: &str, v: &Value) -> R<Row<'static>> {
+/// A table row: a vector of cells (text), or `{cells style height}`; and
+/// its height.
+fn row(path: &str, v: &Value) -> R<(Row<'static>, u16)> {
     let (cells_v, style, height) = match v {
         Value::Map(_) => {
             let f = Fields::new(v, path, "a row", &["cells", "style", "height"])?;
@@ -229,18 +230,16 @@ fn row(path: &str, v: &Value) -> R<Row<'static>> {
         _ => (v.clone(), Style::new(), None),
     };
     let cs = read::seq(path, &cells_v)?.iter().enumerate().map(|(i, c)| read::text(&format!("{path}[{i}]"), c).map(Cell::new)).collect::<R<Vec<_>>>()?;
-    let mut r = Row::new(cs).style(style);
-    if let Some(h) = height {
-        r = r.height(h.clamp(1, crate::opts::MAX_SIDE));
-    }
-    Ok(r)
+    let h = height.map_or(1, |h| h.clamp(1, crate::opts::MAX_SIDE));
+    Ok((Row::new(cs).style(style).height(h), h))
 }
 
 fn table(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'static>>, out: &mut Out) -> R<()> {
     let at = |k: &str| f.at(k);
     let rows = read::seq(&at("table"), f.get("table").unwrap())?;
-    let rows = rows.iter().enumerate().map(|(i, r)| row(&format!("{}[{i}]", at("table")), r)).collect::<R<Vec<_>>>()?;
+    let (rows, heights): (Vec<_>, Vec<_>) = rows.iter().enumerate().map(|(i, r)| row(&format!("{}[{i}]", at("table")), r)).collect::<R<Vec<_>>>()?.into_iter().unzip();
     let header = f.get("header").map(|h| row(&at("header"), h)).transpose()?;
+    let footer = f.get("footer").map(|h| row(&at("footer"), h)).transpose()?;
     let columns = match (f.get("header"), f.get("table")) {
         (Some(h), _) => read::seq(&at("header"), &row_cells(h))?.len(),
         (None, Some(t)) => read::seq(&at("table"), t)?.first().map_or(Ok(0), |r| read::seq(&at("table[0]"), &row_cells(r)).map(|c| c.len()))?,
@@ -253,11 +252,12 @@ fn table(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'static>
     let n = rows.len();
     let mut t = Table::new(rows, widths).style(style_of(f, "style")?).row_highlight_style(style_of(f, "highlight")?);
     t = t.column_highlight_style(style_of(f, "column-highlight")?).cell_highlight_style(style_of(f, "cell-highlight")?);
-    if let Some(h) = header {
+    let (top, bottom) = (header.as_ref().map_or(0, |h| h.1), footer.as_ref().map_or(0, |h| h.1));
+    if let Some((h, _)) = header {
         t = t.header(h);
     }
-    if let Some(r) = f.get("footer") {
-        t = t.footer(row(&at("footer"), r)?);
+    if let Some((r, _)) = footer {
+        t = t.footer(r);
     }
     if let Some(s) = f.get("symbol") {
         t = t.highlight_symbol(read::text(&at("symbol"), s)?);
@@ -265,6 +265,7 @@ fn table(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'static>
     if let Some(s) = f.get("column-spacing") {
         t = t.column_spacing(cells(&at("column-spacing"), s)?.min(slot.width));
     }
+    let inner = crate::ui::block_inner(f, slot)?;
     if let Some(b) = block {
         t = t.block(b);
     }
@@ -275,7 +276,19 @@ fn table(f: &Fields, frame: &mut Frame, slot: Rect, block: Option<Block<'static>
     frame.render_stateful_widget(t, slot, &mut state);
     if let Some(id) = f.get("id") {
         let opt = |o: Option<usize>| o.map_or(Value::Nil, |s| Value::Int(s as i64));
-        out.states.push((id.clone(), vec![("selected", opt(state.selected())), ("offset", Value::Int(state.offset() as i64)), ("selected-column", opt(state.selected_column()))]));
+        // Where each row went: from the offset down, the last one cut.
+        let mut y = inner.y.saturating_add(top);
+        let end = inner.bottom().saturating_sub(bottom);
+        let mut visible = vec![];
+        for (i, h) in heights.iter().enumerate().skip(state.offset()) {
+            if y >= end {
+                break;
+            }
+            visible.push((i, Rect::new(inner.x, y, inner.width, (*h).min(end - y))));
+            y = y.saturating_add(*h);
+        }
+        let s = vec![("selected", opt(state.selected())), ("offset", Value::Int(state.offset() as i64)), ("selected-column", opt(state.selected_column())), ("rows", Out::rows(&visible))];
+        out.states.push((id.clone(), s));
     }
     Ok(())
 }

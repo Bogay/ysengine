@@ -31,7 +31,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and in the browser. Box drawing, blocks and braille are drawn as shapes, so borders join at any
   size even with the bitmap font; wide (CJK) characters take two cells and can have their own
   font. `tui-buffer` and `tui-view` do the two halves, `tui-text(g)` gives a grid as text.
-  `games/terminal` is a dashboard made with it. See [docs/tui.md](docs/tui.md).
+  For the mouse and keys, `tui` also gives each `id`'s area and each list's and table's state
+  (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a point and `tui-row` the
+  item there; a paragraph's `cursor` places the text cursor for text fields.
+  `games/terminal` is a dashboard made with it, driven by keys, clicks, the wheel and a note field. See [docs/tui.md](docs/tui.md).
 
 - **Deprecated: libys.** `--runtime libys` (`GAY_ENGINE_RUNTIME=libys`), `?runtime=libys`
   (ys.wasm), `bundle --libys` and `bundle --web --wasm` still work in 0.2.0 and print a
