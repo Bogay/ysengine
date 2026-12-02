@@ -80,6 +80,7 @@ const ABOUT = {
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.',
+  horde: 'Three hundred chasers on one flow field from the pathfinding native plugin. Arrow keys move, point at a cell to see the path there, click to build or knock down a wall.',
   swarm: 'A thousand dots and which of them touch, found each tick by the spatial hash native plugin. Move the mouse to see the dots near it.',
   terminal: 'A terminal-style dashboard drawn with ratatui widgets by the tui native plugin. Up/down pick a job, enter opens its details.',
   hexes: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.',

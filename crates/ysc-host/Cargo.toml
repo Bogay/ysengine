@@ -18,10 +18,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 gay-plugin = { path = "../gay-plugin" }
 gay-spatial = { path = "../gay-spatial", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
+gay-nav = { path = "../gay-nav", optional = true }
 
 [features]
-default = ["spatial", "tui"]
+default = ["spatial", "tui", "nav"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
 tui = ["dep:gay-tui"]
+# Pathfinding: nav-grid, nav-path, nav-flow, nav-step, nav-reach.
+nav = ["dep:gay-nav"]

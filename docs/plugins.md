@@ -482,6 +482,7 @@ This engine has these:
 | Name | Functions | Docs |
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
+| `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |
 | `tui` | `tui(ui opts)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
 
 - They run on **ysc**, the default runtime, on the desktop and in the browser
@@ -516,7 +517,8 @@ plugins, above). Make `crates/gay-<name>/` and:
    `crates/ysc-host/src/plugins.rs`. The desktop engine and the browser's module
    (`web/engine`) both get it from there: no JavaScript to write.
 3. Test it in its crate, and against a YS reference if it has one
-   (`crates/ysc-host/tests/spatial.rs`).
+   (`crates/ysc-host/tests/spatial.rs`; `crates/ysc-host/tests/nav.rs` loads the
+   prelude and a built-in package to test against those).
 
 Keep each function pure and deterministic: no clocks, files or randomness of
 its own, the same float maths everywhere, lists in a fixed order. A function

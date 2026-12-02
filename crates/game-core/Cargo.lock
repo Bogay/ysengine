@@ -358,6 +358,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-nav"
+version = "0.1.0"
+dependencies = [
+ "gay-plugin",
+ "ysc",
+]
+
+[[package]]
 name = "gay-particles"
 version = "0.1.0"
 dependencies = [
@@ -1616,6 +1624,7 @@ dependencies = [
 name = "ysc-host"
 version = "0.1.0"
 dependencies = [
+ "gay-nav",
  "gay-plugin",
  "gay-spatial",
  "gay-tui",

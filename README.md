@@ -288,6 +288,9 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/swarm`**: the [spatial hash](docs/spatial.md) native plugin (`requires: [spatial]`):
   a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
   from `grid-near`.
+- **`games/horde`**: the [pathfinding](docs/pathfinding.md) native plugin (`requires: [nav]`):
+  three hundred chasers on one flow field find their way to you around walls and mud. Point at
+  a cell to see the path there, click to build or knock down a wall.
 - **`games/terminal`**: a terminal-style dashboard drawn with ratatui's widgets by the
   [tui](docs/tui.md) native plugin (`requires: [tui]`): up and down pick a job, enter opens a popup.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
@@ -1225,6 +1228,7 @@ players on the same runtime.
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
 | [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
+| [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |

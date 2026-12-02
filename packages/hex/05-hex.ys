@@ -194,7 +194,7 @@ defn hex-impl-astar(start goal ok? cost limit):
 # sorted-set takes time in proportion to its size for `first`, so the search
 # keeps its own).
 defn hex-impl-push(hp x):
-  =>: (loop [hp (conj hp x) i (count hp)]
+  =>: (loop [hp (conj hp x) i (dec (count hp))]
     (if (zero? i)
       hp
       (let [p (quot (dec i) 2) pv (nth hp p)]

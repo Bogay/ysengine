@@ -236,6 +236,11 @@ reaches a new cell), not every tick; share one flow field between chasers;
 and cap long searches with `"max"`. `src/game.rs` has a test that prints these
 numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 
+For big maps or many searches a tick, the [pathfinding native plugin](../pathfinding.md)
+(`requires: [nav]`) does the same searches in Rust, about a hundred times faster, with the
+same answers: `nav-path` for `tilemap-path`, and `nav-flow`, `nav-step` and `nav-dist` for
+`tilemap-flow`, `flow-step` and `flow-dist`.
+
 ## Drawing
 
 - `tilemap-view(grid opts)`: a `tilemap` draw command for the grid. `opts` holds
