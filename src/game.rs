@@ -3325,6 +3325,9 @@ bx-walk =: \(_ != "#")
                 let game = Game::open(&dir, 1, Saves::default()).unwrap();
                 let e = game.error.clone().unwrap_or_default();
                 assert!(e.contains("spatial (native plugins run only on ysc"), "{e}");
+                // libys keeps one runtime for the whole process: leave no
+                // config() behind that asks for spatial in the next test's game.
+                game.eval("!ys-0\ndefn config():: {}\n=>: nil\n").unwrap();
             });
         }
         let _ = std::fs::remove_dir_all(&dir);
