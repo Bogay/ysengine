@@ -42,6 +42,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
   `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
 
+- **Scene stack and fades:** `scene-push(s "pause")` puts a scene over the current one (only
+  the top one updates, every one draws, bottom first) and `scene-pop` goes back;
+  `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
+  and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
