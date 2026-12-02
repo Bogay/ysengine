@@ -21,6 +21,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   are translated from `lang/` as `dialogue.<file>.<id>`. It passes Yarn Spinner's own test
   scripts. `games/dialogue` now uses it. See [docs/packages/yarn.md](docs/packages/yarn.md).
 
+## 0.2.0 (2026-12-03)
+
 - **Pathfinding native plugin** (`requires: [nav]`): `nav-grid` makes a grid from rows of tiles
   (square cells, or hexes with `{"hex" "odd-r"}`), `nav-path` finds the cheapest way (A*),
   `nav-flow` makes one flow field that any number of chasers follow with `nav-step` and

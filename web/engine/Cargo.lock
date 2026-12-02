@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "gay-engine-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "gay-nav"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gay-plugin",
  "ysc",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "gay-particles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "serde_json",
@@ -402,14 +402,14 @@ dependencies = [
 
 [[package]]
 name = "gay-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ysc",
 ]
 
 [[package]]
 name = "gay-spatial"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gay-plugin",
  "ysc",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "gay-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gay-plugin",
  "ratatui-core",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "gay-yarn"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gay-plugin",
  "serde_json",
@@ -1870,7 +1870,7 @@ dependencies = [
 
 [[package]]
 name = "ys-front"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "ysc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "ysc-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gay-nav",
  "gay-plugin",

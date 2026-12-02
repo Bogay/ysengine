@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "gay-particles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "serde_json",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "ys-front"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "ysc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -1267,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "ysc-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "thiserror",

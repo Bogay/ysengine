@@ -1,6 +1,6 @@
 [package]
 name = "ysc-host"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Runs YS source on ysc: the Rust front end (ys-front) compiles it, ysc runs it, errors come out as the engine's text. Shared by the desktop engine and the browser (web/engine)."
 license = "MIT"
