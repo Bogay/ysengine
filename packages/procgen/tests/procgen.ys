@@ -48,6 +48,7 @@ pg-spot-d2 =: mapcat(fn([a] map(\(procgen-impl-d2(a _)) remove(\(_ == a) pg-spot
   expect("rooms, all connected" count(grid-regions(pg-dun-grid pg-floor?)) 1)
   expect("rooms, room cells are floor" every?(\(grid-get(pg-dun-grid _) == ".") procgen-rect-cells(first(pg-dun.rooms))) true)
   expect("rooms, depth 0 is one room" count(procgen-rooms(pg-s 20 12 {"depth" 0}).0.rooms) 1)
+  expect("rooms, max-room below min-room is min-room" set(map(\(vector(_.w _.h)) procgen-rooms(pg-s 30 20 {"min-room" 5 "max-room" 2}).0.rooms)) hash-set([5 5]))
   expect("walk, size" grid-size(pg-walk) [30 20])
   expect("walk, ratio of the inside dug" count(pg-walk-floor) 152)
   expect("walk, all connected" count(grid-regions(pg-walk pg-floor?)) 1)

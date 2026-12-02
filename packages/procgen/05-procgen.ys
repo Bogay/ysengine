@@ -119,7 +119,8 @@ defn procgen-impl-nearest(cells c):
 # Rooms and halls by binary space partition: the grid is cut in two, and
 # each half again, opts "depth" (4) times or until a part is too small to
 # hold two rooms; each part gets one room (opts "min-room" 3 to
-# "max-room" cells a side), and the two halves of every cut are joined by a
+# "max-room" cells a side, smaller only when the grid is too small for
+# min-room), and the two halves of every cut are joined by a
 # bent hall between their nearest rooms. Returns
 # [{"grid" g "rooms" [{"x" "y" "w" "h"} ...] "halls" [cells ...]} state],
 # rooms in the order of the cuts (left or top first) and every room
@@ -130,7 +131,7 @@ defn procgen-rooms:
     wall =: get(opts "wall" "#")
     floor =: get(opts "floor" ".")
     min-room =: get(opts "min-room" 3)
-    sizes =: vector(min-room get(opts "max-room" (cols + rows)))
+    sizes =: vector(min-room max(min-room get(opts "max-room" (cols + rows))))
     root =: hash-map("x" 0 "y" 0 "w" cols "h" rows)
     tree s =: procgen-impl-bsp(s root 0 (min-room + 2) get(opts "depth" 4))
     tree s =: procgen-impl-place(s tree sizes)
