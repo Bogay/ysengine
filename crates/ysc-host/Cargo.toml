@@ -17,8 +17,11 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # YS native functions. Each is a feature, on by default; `plugins` lists them.
 gay-plugin = { path = "../gay-plugin" }
 gay-spatial = { path = "../gay-spatial", optional = true }
+gay-yarn = { path = "../gay-yarn", optional = true }
 
 [features]
-default = ["spatial"]
+default = ["spatial", "yarn"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
+# Yarn-compatible dialogue: yarn-compile, yarn-line, yarn-command (#317).
+yarn = ["dep:gay-yarn"]

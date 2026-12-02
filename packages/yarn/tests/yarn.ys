@@ -1,0 +1,42 @@
+# The yarn package: lines, options, variables, jumps and detours, played
+# from scripts compiled by the yarn native plugin (requires: [yarn]).
+
+SCRIPT =:: |
+  title: Start
+  ---
+  <<declare $gold = 5>>
+  <<declare $name = "">>
+  Mae: Hi {$name}! #line:hi
+  -> Buy a pie <<if $gold >= 3>>
+      <<set $gold -= 3>>
+      Mae: Enjoy!
+  -> Too dear <<if $gold < 3>>
+  -> Leave
+  <<detour Bye>>
+  <<shake 0.5>>
+  Done with {$gold} gold.
+  ===
+  title: Bye
+  ---
+  Mae: Bye!
+  ===
+
+s0 =: dlg-set(dlg-load(hash-map("seed" 1) hash-map("shop" SCRIPT)) "name" "Ana")
+s1 =: dlg-start(s0 "Start")
+s2 =: dlg-step(s1)
+s3 =: dlg-choose(s2 0)
+s4 =: dlg-step(s3)
+s5 =: dlg-step(s4)
+
+=>: check(
+  expect("a line with its speaker" dlg-line(s1) hash-map("speaker" "Mae" "text" "Hi Ana!" "full" str("Mae:" " Hi Ana!") "rich" "Hi Ana!" "id" "line:hi" "tags" ["line:hi"] "node" "Start"))
+  expect("then options" map(\(get(_ "text")) dlg-options(s2)) ["Buy a pie" "Too dear" "Leave"])
+  expect("disabled by their condition" map(\(get(_ "enabled")) dlg-options(s2)) [true false true])
+  expect("the option's body" get(dlg-line(s3) "text") "Enjoy!")
+  expect("variables in the state" dlg-var(s3 "gold") 2.0)
+  expect("a detour" get(dlg-line(s4) "text") "Bye!")
+  expect("a command is an event" events(s5) vector(hash-map("args" [0.5] "text" "shake 0.5" "command" "shake" "name" "dlg.shake")))
+  expect("and on" get(dlg-line(s5) "full") "Done with 2 gold.")
+  expect("visits" dlg-visits(s5 "Bye") 1)
+  truthy("the end" dlg-done? dlg-step(s5))
+  expect("a node visited once" dlg-visits(dlg-step(s5) "Start") 1))

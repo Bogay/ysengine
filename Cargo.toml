@@ -91,7 +91,7 @@ clipboard = ["dep:arboard"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/fuzz-cases", "crates/gay-particles", "crates/gay-plugin", "crates/gay-spatial", "crates/gay-server", "crates/loom-tests", "crates/ys-front", "crates/ys-server-core", "crates/ysc", "crates/ysc-host"]
+members = ["crates/fuzz-cases", "crates/gay-particles", "crates/gay-plugin", "crates/gay-spatial", "crates/gay-yarn", "crates/gay-server", "crates/loom-tests", "crates/ys-front", "crates/ys-server-core", "crates/ysc", "crates/ysc-host"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 exclude = ["fuzz", "crates/game-core"]
 

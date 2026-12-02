@@ -1164,6 +1164,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-yarn"
+version = "0.1.0"
+dependencies = [
+ "gay-plugin",
+ "serde_json",
+ "ysc",
+]
+
+[[package]]
 name = "generator"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5401,6 +5410,7 @@ version = "0.1.0"
 dependencies = [
  "gay-plugin",
  "gay-spatial",
+ "gay-yarn",
  "serde_json",
  "thiserror 2.0.21",
  "ys-front",
