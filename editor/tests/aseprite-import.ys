@@ -1,0 +1,154 @@
+!ys-0
+# The aseprite-import plugin (editor/plugins/aseprite-import/):
+# aseprite-convert on small hand-made exports, and the aseprite-import /
+# aseprite-info commands and the panel with their file answers.
+# tests/aseprite.rs runs it on games/aseprite-demo.
+
+# Four 8x8 frames in a row, the last two trimmed; tags of every direction.
+sheet =::
+  frames:
+  - {filename: s 0.aseprite, frame: {x: 0, y: 0, w: 8, h: 8}, rotated: false, trimmed: false, spriteSourceSize: {x: 0, y: 0, w: 8, h: 8}, sourceSize: {w: 8, h: 8}, duration: 100}
+  - {filename: s 1.aseprite, frame: {x: 8, y: 0, w: 8, h: 8}, rotated: false, trimmed: false, spriteSourceSize: {x: 0, y: 0, w: 8, h: 8}, sourceSize: {w: 8, h: 8}, duration: 100}
+  - {filename: s 2.aseprite, frame: {x: 16, y: 0, w: 4, h: 6}, rotated: false, trimmed: true, spriteSourceSize: {x: 2, y: 2, w: 4, h: 6}, sourceSize: {w: 8, h: 8}, duration: 50}
+  - {filename: s 3.aseprite, frame: {x: 20, y: 0, w: 4, h: 6}, rotated: false, trimmed: true, spriteSourceSize: {x: 2, y: 2, w: 4, h: 6}, sourceSize: {w: 8, h: 8}, duration: 150}
+  meta:
+    app: https://www.aseprite.org/
+    image: ../assets/s.png
+    size: {w: 24, h: 8}
+    frameTags:
+    - {name: walk, from: 0, to: 2, direction: pingpong}
+    - {name: back, from: 0, to: 2, direction: pingpong_reverse}
+    - {name: Hit Me, from: 2, to: 3, direction: reverse, repeat: '2'}
+    - {name: walk, from: 1, to: 1, direction: sideways}
+    slices:
+    - name: feet
+      keys:
+      - {frame: 0, bounds: {x: 0, y: 6, w: 8, h: 2}, pivot: {x: 4, y: 2}}
+      - {frame: 2, bounds: {x: 2, y: 6, w: 4, h: 2}, pivot: {x: 2, y: 2}}
+    - name: walk-0
+      keys: [{frame: 1, bounds: {x: 0, y: 0, w: 8, h: 8}, center: {x: 2, y: 3, w: 4, h: 2}, pivot: {x: 4, y: 8}}]
+    - name: hitbox
+      keys: [{frame: 0, bounds: {x: 1, y: 1, w: 6, h: 6}}]
+
+opts =: hash-map("source" "aseprite/s.json" "images" {"assets/s.png" [24 8]})
+r =: aseprite-convert(sheet opts)
+atlas =: get-in(r ["files" "assets/s.atlas.json" "regions"])
+defn clip(name): get-in(r ["files" str("animations/" name ".yaml")])
+
+# TexturePacker's JSON (Hash): no tags, no durations, frames by number.
+tp =:: {frames: {"run_10.png": {frame: {x: 0, y: 8, w: 4, h: 4}}, "run_2.png": {frame: {x: 4, y: 8, w: 4, h: 4}}, "run_1.png": {frame: {x: 8, y: 8, w: 4, h: 4}}}, meta: {app: 'https://www.codeandweb.com/texturepacker', image: run.png, size: {w: 16, h: 16}}}
+rt =: aseprite-convert(tp {"source" "art/run.json" "images" {"assets/run.png" [16 16]}})
+
+# Trimmed with no pivot slice: pivots keep the canvas top-left.
+loose =: aseprite-convert(update-in(sheet ["meta"] dissoc "slices") opts)
+
+# Expected text: ~ stands for a colon and a space (which YS code can't hold).
+defn q(t): clojure::string/replace(t "~" str(":" " "))
+
+defn errs(doc o): get(aseprite-convert(doc o) "errors")
+
+# The commands, with the files answered by hand.
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn ids(fx): set(keep(\(get(_ "id")) fx))
+NF =: str(":" " not found")
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+s0 =: test-step(test-init(1) listed)
+walk =: clip("s-walk")
+asked =: test-update(s0 {"cmd" {"cmd" "aseprite-import" "file" "aseprite/s.json" "dry-run" true}})
+started =: test-update(asked.0 {"fs" {"ase:doc" {"data" sheet} "ase:state" {"error" str("read .aseprite-import.yaml" NF)}}})
+imaged =: test-update(started.0 {"fs" {"ase:image" {"data" {"size" [24 8]}}}})
+olds =: into(hash-map() map(\(vector(str("ase:old:" _) {"error" str("read " _ NF)})) keys(get(r "files"))))
+olds =: assoc(olds "ase:old:animations/s-walk.yaml" {"data" walk} "ase:old:animations/s-back.yaml" {"data" assoc(clip("s-back") "fps" 3)})
+dry =: test-update(imaged.0 {"fs" olds})
+reply =: first(replies(dry.1))
+state =: hash-map("imports" {"aseprite/s.json" {"files" {"animations/s-back.yaml" ase-hash(clip("s-back")) "animations/s-gone.yaml" 1}}})
+go =: test-update(s0 {"cmd" {"cmd" "aseprite-import" "file" "aseprite/s.json"}})
+go1 =: test-update(go.0 {"fs" {"ase:doc" {"data" sheet} "ase:state" {"data" state}}})
+go2 =: test-update(go1.0 {"fs" {"ase:image" {"data" {"size" [24 8]}}}})
+go3 =: test-update(go2.0 {"fs" olds})
+writes =: filter(\(get(_ "fs") == "write") go3.1)
+wpaths =: mapv(\(get(_ "path")) writes)
+atlas-write =: first(filter(\(get(_ "path") == "assets/s.atlas.json") writes))
+go4 =: test-update(go3.0 {"fs" into(hash-map() map(\(vector(get(_ "id") {"ok" true})) writes))})
+done =: first(replies(go4.1))
+info =: test-update(test-update(test-update(s0 {"cmd" {"cmd" "aseprite-info" "file" "aseprite/s.json"}}).0 {"fs" {"ase:doc" {"data" sheet} "ase:state" {"data" {}}}}).0 {"fs" {"ase:image" {"error" str("read assets/s.png" NF)}}})
+info-r =: first(replies(info.1))
+
+# ---- the panel (60-aseprite-import.ys): find the exports, check one,
+# import, Watch. Its reads carry a "panel/" prefix and wait apart from
+# commands.
+p0 =: assoc(s0 "tool" "aseprite-import")
+pl =: test-update(p0 {})
+pl1 =: test-update(pl.0 {"fs" {"ase-list:" {"entries" [{"name" "aseprite" "dir" true "size" 0} {"name" ".git" "dir" true "size" 0} {"name" "main.ys" "dir" false "size" 9}]}}})
+pl2 =: test-update(pl1.0 {"fs" {"ase-list:aseprite" {"entries" [{"name" "s.json" "dir" false "size" 9} {"name" "notes.json" "dir" false "size" 9} {"name" "s.atlas.json" "dir" false "size" 9}]}}})
+pl3 =: test-update(pl2.0 {"fs" {"ase-probe:aseprite/s.json" {"data" sheet} "ase-probe:aseprite/notes.json" {"data" {"todo" 1}}}})
+pc1 =: test-update(pl3.0 {"fs" {"panel/ase:doc" {"data" sheet} "panel/ase:state" {"data" {}}}})
+pc2 =: test-update(pc1.0 {"fs" {"panel/ase:image" {"data" {"size" [24 8]}}}})
+pc3 =: test-update(pc2.0 {"fs" into(hash-map() map(\(vector(str("panel/" key(_)) val(_))) olds))})
+checked =: ase-st(pc3.0)
+shown =: str(view(pc3.0))
+pw =: ase-rewatch(ase-merge(pc3.0 {"watch" true}))
+saved =: test-update(pw.0 {"fs" {"ase-watch" {"changed" ["assets/s.png"]}}})
+saved2 =: test-update(saved.0 {"fs" {"ase-watch" {"changed" ["aseprite/s.json"]}}})
+off =: ase-rewatch(ase-merge(pw.0 {"watch" false}))
+none =: test-update(test-update(pl.0 {"fs" {"ase-list:" {"entries" [{"name" "main.ys" "dir" false "size" 9}]}}}).0 {})
+
+=>: check(
+  expect("no errors or surprises" [get(r "errors") get(r "warnings")] [[] ["tag \"Hit Me\" is called Hit-Me here" "tag walk-2 plays \"sideways\", which the importer doesn't know (played forward)" "tag \"walk\" is called walk-2 here" "2 slices have a pivot; the first, feet, gives the frames theirs" "slice walk-0 is region walk-0-slice, as a frame has that name"]])
+  expect("the files" sort(keys(get(r "files"))) ["animations/s-Hit-Me.yaml" "animations/s-back.yaml" "animations/s-walk-2.yaml" "animations/s-walk.yaml" "assets/s.atlas.json"])
+  expect("a region per frame of each tag, pivots from the feet slice's keys" select-keys(atlas ["walk-0" "walk-2" "Hit-Me-0" "Hit-Me-1"]) {"walk-0" {"rect" [0 0 8 8] "pivot" [0.5 1]} "walk-2" {"rect" [16 0 4 6] "pivot" [0.5 1]} "Hit-Me-0" {"rect" [16 0 4 6] "pivot" [0.5 1]} "Hit-Me-1" {"rect" [20 0 4 6] "pivot" [0.5 1]}})
+  expect("frames in no tag" contains?(atlas "frame-3") false)
+  expect("a 9-patch slice is a region with its slice and pivot" get(atlas "walk-0-slice") {"rect" [8 0 8 8] "slice" [2 3 2 3] "pivot" [0.5 1]})
+  expect("a slice with neither is left out" contains?(atlas "hitbox") false)
+  expect("ping-pong" walk {"sheet" "s" "frames" ["walk-0" "walk-1" "walk-2" "walk-1"] "durations" [0.1 0.1 0.05 0.1] "loop" true})
+  expect("ping-pong reverse" get(clip("s-back") "frames") ["back-2" "back-1" "back-0" "back-1"])
+  expect("reverse, twice, then held" select-keys(clip("s-Hit-Me") ["frames" "durations" "loop"]) {"frames" ["Hit-Me-1" "Hit-Me-0" "Hit-Me-1" "Hit-Me-0"] "durations" [0.15 0.05 0.15 0.05] "loop" false})
+  expect("the same time for every frame is fps" select-keys(clip("s-walk-2") ["frames" "fps"]) {"frames" ["walk-2-0"] "fps" 10})
+  expect("the reply names the sheet and clips" [get(r "sheet") get(r "clips")] ["s" ["s-walk" "s-back" "s-Hit-Me" "s-walk-2"]])
+  expect("TexturePacker hash - in number order, one clip, 100 ms" [get(rt "errors") get-in(rt ["files" "assets/run.atlas.json" "regions"]) get-in(rt ["files" "animations/run.yaml"])] [[] {"frame-0" [8 8 4 4] "frame-1" [4 8 4 4] "frame-2" [0 8 4 4]} {"sheet" "run" "frames" ["frame-0" "frame-1" "frame-2"] "fps" 10 "loop" true}])
+  expect("its image is looked for in assets/" ase-image-path("art/run.json" tp) "assets/run.png")
+  expect("trimmed without a pivot slice - the canvas's top-left stays put" [get-in(loose ["files" "assets/s.atlas.json" "regions" "walk-0"]) get-in(loose ["files" "assets/s.atlas.json" "regions" "walk-2"])] [{"rect" [0 0 8 8] "pivot" [0 0]} {"rect" [16 0 4 6] "pivot" [-0.5 -0.3333]}])
+  expect("and says so" last(get(loose "warnings")) "the frames are trimmed and no slice has a pivot; each frame's pivot keeps its canvas top-left at x y (add a pivot slice to turn and flip them around their feet)")
+  expect("ping-pong repeat - each pass is one, as in Aseprite" mapv(\(ase-steps(hash-map("from" 0 "to" 2 "direction" "pingpong" "repeat" _))) [1 2 3]) [[0 1 2] [0 1 2 1 0] [0 1 2 1 0 1 2]])
+  expect("ping-pong reverse repeat 2" ase-steps({"from" 1 "to" 3 "direction" "pingpong_reverse" "repeat" 2}) [3 2 1 2 3])
+  expect("forward repeat 2" ase-steps({"from" 1 "to" 2 "direction" "forward" "repeat" 2}) [1 2 1 2])
+  expect("hash - by the name before the number, then the number" mapv(\(get(_ "filename")) ase-frame-list({"frames" {"run_1.png" {} "idle_2.png" {} "idle_10.png" {} "run_0.png" {} "x.png" {}}})) ["idle_2.png" "idle_10.png" "run_0.png" "run_1.png" "x.png"])
+  expect("not an export" errs({"levels" []} opts) ["not a sprite-sheet export (no frames and meta); export from Aseprite with --format json-array, or File > Export Sprite Sheet > Output > JSON Data"])
+  expect("a missing image" errs(sheet assoc(opts "images" {"assets/s.png" nil})) ["the sheet image assets/s.png is missing; export the sheet into the game's assets/ folder"])
+  expect("an image of another size" errs(sheet assoc(opts "images" {"assets/s.png" [32 8]})) ["assets/s.png is 32x8 but the export says 24x8; export the sheet and the JSON together"])
+  expect("rotated frames" errs(assoc-in(sheet ["frames" 1 "rotated"] true) opts) ["1 frame rotated in the sheet; export without rotation"])
+  expect("a tag past the frames" errs(assoc-in(sheet ["meta" "frameTags" 0 "to"] 9) opts) ["tag \"walk\" has frames 0..9, but the sheet has 4 frames"])
+  expect("not a PNG" errs(assoc-in(sheet ["meta" "image"] "s.gif") opts) ["the sheet image assets/s.gif is not a PNG; export the sheet as PNG"])
+  expect("no image named" errs(update-in(sheet ["meta"] dissoc "image") opts) ["the export doesn't name its sheet image (meta.image); export the sheet as a PNG too"])
+  expect("same data, same hash, whatever the order" ase-hash({"a" 1 "b" [2.0 nil]}) ase-hash({"b" [2 nil] "a" 1}))
+  expect("the atlas text, a region per line" ase-atlas-text({"regions" {"b-10" [0 0 1 1] "b-2" {"slice" [1 1 1 1] "rect" [1 2 3 4]}}}) q("{\"regions\"~{\n  \"b-2\"~{\"rect\"~[1, 2, 3, 4], \"slice\"~[1, 1, 1, 1]},\n  \"b-10\"~[0, 0, 1, 1]\n}}\n"))
+  expect("import reads the export and its record" ids(asked.1) hash-set("ase:doc" "ase:state"))
+  expect("then the sheet image" ids(started.1) hash-set("ase:image"))
+  expect("then what is on disk" count(ids(imaged.1)) 5)
+  expect("a dry run says what would change" select-keys(reply ["ok" "dry-run" "new" "changed" "unchanged" "sources"]) {"ok" true "dry-run" true "new" ["animations/s-Hit-Me.yaml" "animations/s-walk-2.yaml" "assets/s.atlas.json"] "changed" ["animations/s-back.yaml"] "unchanged" ["animations/s-walk.yaml"] "sources" ["aseprite/s.json" "assets/s.png"]})
+  expect("and writes nothing" filter(\(get(_ "fs") == "write") dry.1) [])
+  expect("import writes what changed, and its record" wpaths ["animations/s-Hit-Me.yaml" "animations/s-back.yaml" "animations/s-walk-2.yaml" "assets/s.atlas.json" ".aseprite-import.yaml"])
+  expect("clips with the header" get(first(writes) "header") "Generated from aseprite/s.json by aseprite-import. Export the sprite from Aseprite\nagain and import; changes made here are replaced by the next import.")
+  expect("the atlas as text" clojure::string/starts-with?(get(atlas-write "text") q("{\"regions\"~{\n  \"Hit-Me-0\"~{\"rect\"~[16, 0, 4, 6], \"pivot\"~[0.5, 1]},\n")) true)
+  expect("then replies" select-keys(done ["ok" "written" "hand-edited"]) {"ok" true "written" ["animations/s-Hit-Me.yaml" "animations/s-back.yaml" "animations/s-walk-2.yaml" "assets/s.atlas.json"] "hand-edited" ["animations/s-back.yaml"]})
+  expect("warns about hand edits and files it no longer makes" take-last(2 get(done "warnings")) ["edited by hand since the last import, and replaced by this one -- animations/s-back.yaml" "imported before but not made any more (delete them if they are not needed) -- animations/s-gone.yaml"])
+  expect("and reads the clips again" contains?(ids(go4.1) "tl-list") true)
+  expect("info" select-keys(info-r ["ok" "format" "frames" "sheet" "trimmed" "writes" "errors"]) {"ok" true "format" "aseprite json-array" "frames" 4 "sheet" "s" "trimmed" true "writes" [] "errors" ["the sheet image assets/s.png is missing; export the sheet into the game's assets/ folder"]})
+  expect("info's tags" mapv(\(vector(get(_ "clip") get(_ "seconds"))) get(info-r "tags")) [["s-walk" 0.35] ["s-back" 0.35] ["s-Hit-Me" 0.4] ["s-walk-2" 0.1]])
+  expect("info's slices" get(info-r "slices") [{"name" "feet" "nine-slice" false "pivot" true} {"name" "walk-0" "nine-slice" true "pivot" true} {"name" "hitbox" "nine-slice" false "pivot" false}])
+  expect("needs file" get(first(replies(test-update(s0 {"cmd" {"cmd" "aseprite-info"}}).1)) "error") "aseprite-info needs file, the JSON Aseprite exported (such as aseprite/hero.json)")
+  expect("a JSON that is no export" get(first(replies(test-update(asked.0 {"fs" {"ase:doc" {"data" {"a" 1}} "ase:state" {"data" {}}}}).1)) "error") "aseprite/s.json is not a sprite-sheet export (no frames and meta); export from Aseprite with --format json-array, or File > Export Sprite Sheet > Output > JSON Data")
+  expect("the panel looks for exports" ids(pl.1) hash-set("ase-list:"))
+  expect("in the folders of the top one, not hidden ones" ids(pl1.1) hash-set("ase-list:aseprite"))
+  expect("reads the .json files but not atlases" ids(pl2.1) hash-set("ase-probe:aseprite/s.json" "ase-probe:aseprite/notes.json"))
+  expect("keeps the exports, picks one and checks it" [get(ase-st(pl3.0) "files") get(ase-st(pl3.0) "running") ids(pl3.1)] [["aseprite/s.json"] "check" hash-set("panel/ase:doc" "panel/ase:state")])
+  expect("an agent's command doesn't wait for the panel" get(first(replies(test-update(pl3.0 {"cmd" {"cmd" "scenes"}}).1)) "ok") true)
+  expect("the check" select-keys(get(checked "result") ["ok" "dry-run" "changed" "unchanged"]) {"ok" true "dry-run" true "changed" ["animations/s-back.yaml"] "unchanged" ["animations/s-walk.yaml"]})
+  expect("no reply to an agent" replies(pc3.1) [])
+  expect("the panel shows it" mapv(\(clojure::string/includes?(shown _)) ["An import would write 4 files" "+ assets/s.atlas.json" "~ animations/s-back.yaml" "1 file unchanged" "Sheet s, clips s-walk"]) [true true true true true])
+  expect("Watch watches the export and its image" pw.1 [{"fs" "watch" "id" "ase-watch" "paths" ["aseprite/s.json" "assets/s.png"]}])
+  expect("a save imports again" [get(ase-st(saved.0) "running") contains?(ids(saved.1) "panel/ase:doc")] ["import" true])
+  expect("a save during a run waits for it" [get(ase-st(saved2.0) "again") ids(saved2.1)] ["import" hash-set()])
+  expect("Watch off stops watching" off.1 [{"fs" "watch" "id" "ase-watch" "paths" []}])
+  expect("no exports" [get(ase-st(none.0) "files") clojure::string/includes?(str(view(none.0)) "No sprite-sheet export")] [[] true])
+  )

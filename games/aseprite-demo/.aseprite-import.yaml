@@ -1,0 +1,6 @@
+# What aseprite-import wrote last, so it can tell files edited by hand.
+imports:
+  aseprite/hero.json:
+    files: {animations/hero-attack.yaml: 3954135469, animations/hero-idle.yaml: 1276144487, animations/hero-moonwalk.yaml: 1333940300, animations/hero-run.yaml: 2561912048, assets/hero.atlas.json: 1649976870}
+  aseprite/ui.json:
+    files: {assets/ui.atlas.json: 2284481096}
