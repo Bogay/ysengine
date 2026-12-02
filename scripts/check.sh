@@ -239,25 +239,37 @@ fi
 
 # On ysc, the default runtime.
 jobs=$(nproc 2>/dev/null || echo 2)
-# game_tests_on RUNTIME: every suite, side by side (they are independent processes).
+# game_tests_on RUNTIME SUITE...: the suites, side by side (they are independent processes).
 game_tests_on() {
-  printf '%s\n' "${suites[@]}" |
-    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime "$3" > "$2/test-$3-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$3-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs" "$1"
+  local rt="$1"; shift
+  printf '%s\n' "$@" |
+    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" --runtime "$3" > "$2/test-$3-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$3-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs" "$rt"
 }
 if [ ${#suites[@]} = 0 ]; then
   skip game-tests "no changed game has tests"
 else
   echo "game tests: ${suites[*]}"
-  step game-tests game_tests_on ysc
+  step game-tests game_tests_on ysc "${suites[@]}"
 fi
 
-# The same suites on libys (`--runtime libys`, kept for one more release).
+# The same suites on libys (`--runtime libys`, kept for one more release),
+# but for games that need a native plugin (`requires: [spatial]`): only ysc
+# has those, and on libys such a game stops at config() by design.
+native_plugins=$(grep -h -A1 'fn name(&self)' crates/gay-*/src/lib.rs | grep -oE '"[a-z0-9-]+"' | tr -d '"')
+libys_suites=()
+for s in "${suites[@]}"; do
+  if [ -n "$native_plugins" ] && grep -qE "requires:.*\b($(echo $native_plugins | tr ' ' '|'))\b" "$s/main.ys" 2>/dev/null; then
+    echo "game tests on libys: skipping $s (needs a native plugin)"
+  else
+    libys_suites+=("$s")
+  fi
+done
 if [ $have_libys = 0 ]; then
   skip game-tests-libys "no libys"
-elif [ ${#suites[@]} = 0 ]; then
-  skip game-tests-libys "no changed game has tests"
+elif [ ${#libys_suites[@]} = 0 ]; then
+  skip game-tests-libys "no changed game has tests libys can run"
 else
-  step game-tests-libys game_tests_on libys
+  step game-tests-libys game_tests_on libys "${libys_suites[@]}"
 fi
 
 # Built-in packages (packages/<name>/): their tests in a throwaway game, and

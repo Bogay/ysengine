@@ -123,3 +123,14 @@ fn bad_arguments_are_errors_that_say_what() {
         assert!(e.contains(says), "{src}: {e}");
     }
 }
+
+/// Lists of positions, which YS code makes with list() or map(), work as
+/// vectors do, in the plugin and the reference alike.
+#[test]
+fn lists_are_positions_too() {
+    let (mut native, mut reference) = both();
+    let src = "!ys-0\n=>: spatial-grid(list(list(1 2) hash-map(\"pos\" list(30 4)) [5 6]) 4)\n";
+    let (a, b) = (native.eval(src).unwrap(), reference.eval(src).unwrap());
+    assert_eq!(a, b);
+    assert_eq!(a["xs"], json!([1.0, 30.0, 5.0]));
+}

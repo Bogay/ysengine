@@ -309,6 +309,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-plugin"
+version = "0.1.0"
+dependencies = [
+ "ysc",
+]
+
+[[package]]
+name = "gay-spatial"
+version = "0.1.0"
+dependencies = [
+ "gay-plugin",
+ "ysc",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1366,6 +1381,8 @@ dependencies = [
 name = "ysc-host"
 version = "0.1.0"
 dependencies = [
+ "gay-plugin",
+ "gay-spatial",
  "serde_json",
  "thiserror",
  "ys-front",

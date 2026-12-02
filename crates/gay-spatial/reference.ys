@@ -18,7 +18,7 @@ defn spatial-impl-pos(e):
       sequential?(e): e
       contains?(e "pos"): get(e "pos")
       else: vector(get(e "x") get(e "y"))
-  =>: vector(double(get(p 0)) double(get(p 1)))
+  =>: vector(double(nth(p 0)) double(nth(p 1)))
 
 defn spatial-impl-cell(v cell): long(clojure::math/floor(v / cell))
 
