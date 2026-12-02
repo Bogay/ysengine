@@ -5,19 +5,30 @@ s0 =: test-init(1)
 typing =: test-idle(s0 30)
 full =: test-step(typing {"pressed" ["space"]})
 next =: test-step(full {"pressed" ["space"]})
-# Back to line 1 after the last one.
-wrap =: test-step(assoc(full "line" 6 "shown" 1000) {"pressed" ["space"]})
-# Every line parses into its tags: no tag shows as text except the one the
-# line is about ([sparkle]) and the escaped [b].
-plain =: mapv(\(rich-plain(line-text(_1) {"binds" binds})) range(1 7))
-leftover =: filterv(\(clojure::string/includes?(_1 "[")) plain)
+# To the market: past the first three lines.
+skip =: \(test-step(test-step(_ {"pressed" ["space"]}) {"pressed" ["space"]}))
+market =: skip(skip(skip(s0)))
+offer =: skip(market)
+# Down to "Who are you?", then pick it; Bo answers and asks again.
+who =: test-step(test-step(offer {"pressed" ["down"]}) {"pressed" ["space"]})
+again =: skip(skip(who))
+# Buy a heart with 3 coins: back at the market with 1 left, you can't.
+bought =: test-step(offer {"pressed" ["1"]})
+shook =: test-step(bought {})
+poor =: skip(skip(bought))
 
 =>: check(
-  expect("starts on line 1" s0.line 1)
-  near("types 40 letters a second" typing.shown 20)
-  expect("space shows the whole line" full.shown rich-length(line-text(1) LINE))
-  expect("then the next line" vector(next.line next.shown) [2 0])
-  expect("after the last line, the first" wrap.line 1)
-  expect("the hero tag expands" first(plain) "Welcome, Ana! Press Space to go on.")
-  expect("only the lines about brackets keep them" leftover ["A tag nobody knows, like [sparkle], stays as text. Write [b] to show a bracket."])
+  expect("starts with the first line" get(dlg-line(s0) "speaker") "Narrator")
+  expect("the hero tag expands" rich-plain(get(dlg-line(s0) "rich") {"binds" binds}) "Welcome, Ana! Press Space to go on.")
+  near("types 40 letters a second" get(typing.dlg "shown") 20)
+  truthy("space shows the whole line" \(_ > 100) get(full.dlg "shown"))
+  expect("then the next line" get(dlg-line(next) "id") "line:styles")
+  expect("a coin found" dlg-var(market "coins") 3.0)
+  expect("[plural] in the line" get(dlg-line(skip(skip(s0))) "rich") "You found a [icon coin]. Now you have 3 coins.")
+  expect("three options" map(\(get(_ "text")) dlg-options(offer)) ["Yes, please!" "Who are you?" "No, thanks."])
+  expect("who first" get(dlg-line(who) "speaker") "Bo")
+  expect("asked once, it is gone" map(\(get(_ "enabled")) dlg-options(again)) [true false true])
+  expect("a heart bought" vector(dlg-var(bought "coins") dlg-var(bought "hearts")) [1.0 1.0])
+  truthy("<<shake>> shakes the box" \(_ > 0) get(shook "shake"))
+  expect("too poor to buy another" map(\(get(_ "enabled")) dlg-options(poor)) [false true true])
   expect("L asks for Spanish" test-effects(s0 {"pressed" ["l"]}) [{"locale" "es"}]))

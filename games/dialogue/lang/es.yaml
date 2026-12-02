@@ -1,11 +1,19 @@
 lang:
   name: Español
-title: Texto enriquecido
+title: Diálogo
 hint: '[key next] siguiente   [key lang] idioma'
-line:
-  1: '¡Hola, [hero]! Pulsa [key next] para seguir.'
-  2: '[b]Negrita[/b], [i]cursiva[/i], [b][i]ambas[/i][/b], [color=gold]oro[/color] y [color=#7cc4ff]cualquier color[/color].'
-  3: 'Las letras pueden [wave]ondular[/wave] o [shake]temblar de miedo[/shake].'
-  4: 'Encontraste {coins} [icon coin], un [icon heart] y una [icon gem]. Las [rainbow]etiquetas propias[/rainbow] son del juego.'
-  5: 'Una etiqueta desconocida, como [sparkle], queda como texto. Escribe [lb]b] para mostrar un corchete.'
-  6: '[npc Bo] dice: las líneas largas se cortan solas en los espacios, y los [color=gold]colores[/color] y [wave amp=2]efectos[/wave] siguen a las palabras.'
+# The script's lines (dialogue/intro.yarn), by their #line: ids. {0} is the
+# line's first {expression}, as in Yarn Spinner's string tables.
+dialogue:
+  intro:
+    welcome: 'Narrador: ¡Hola, [hero]! Pulsa [key next] para seguir.'
+    styles: 'Narrador: [b]Negrita[/b], [i]cursiva[/i], [color=gold]oro[/color] y [color=#7cc4ff]cualquier color[/color]. Las letras pueden [wave]ondular[/wave] o [shake]temblar de miedo[/shake].'
+    found: 'Narrador: Encontraste una [icon coin]. Ahora tienes [plural value={0} one="% moneda" other="% monedas"/].'
+    offer: 'Bo: ¿Un [icon heart] por 2 [icon coin]?'
+    'yes': '¡Sí, por favor!'
+    thanks: 'Bo: [rainbow]¡Gracias![/rainbow] Ya tienes {0} [icon heart].'
+    who: '¿Quién eres?'
+    bo: 'Bo: [npc Bo], a tu servicio. Las líneas largas se cortan solas en los espacios, y los [color=gold]colores[/color] y [wave amp=2]efectos[/wave] siguen a las palabras.'
+    'no': 'No, gracias.'
+    later: 'Bo: Vuelve cuando tengas más [icon coin].'
+    end: 'Narrador: Fin. Pulsa [key next] para jugar otra vez.'

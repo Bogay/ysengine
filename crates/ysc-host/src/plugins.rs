@@ -14,6 +14,8 @@ pub fn all() -> &'static [&'static dyn NativePlugin] {
         &gay_nav::Nav,
         #[cfg(feature = "tui")]
         &gay_tui::Tui,
+        #[cfg(feature = "yarn")]
+        &gay_yarn::Yarn,
     ]
 }
 

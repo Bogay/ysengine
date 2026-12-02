@@ -16,6 +16,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the same `id` are now an error (in 0.2.0 ids did nothing yet); give each node its own id. `games/terminal` is driven by keys, clicks, the wheel and a note field.
   See [docs/tui.md](docs/tui.md#input-and-state).
 
+- **Yarn-compatible dialogue** ([#317](https://github.com/Bogay/ysengine/issues/317)):
+  `requires: [yarn]` plays branching dialogue written in Yarn Spinner's script language from a
+  game's `dialogue/*.yarn` files: lines with speakers, options with conditions, `<<if>>`,
+  `<<declare>>`/`<<set>>`, `<<jump>>`, `<<detour>>`, commands, `<<once>>`, node and line groups
+  with saliency, smart variables, enums, markup with `[select]`/`[plural]`, and a type checker
+  whose errors name the file and line. A native plugin parses the scripts (again when one is
+  saved); the `yarn` package runs them with `dlg-start`, `dlg-step`, `dlg-choose`, `dlg-line`
+  and `dlg-options`, keeping all its state in the game's state, and draws a default box with
+  `dlg-update`/`dlg-view`. Unhandled `<<commands>>` become `dlg.<name>` events; `#line:` ids
+  are translated from `lang/` as `dialogue.<file>.<id>`. It passes Yarn Spinner's own test
+  scripts. `games/dialogue` now uses it. See [docs/packages/yarn.md](docs/packages/yarn.md).
+
 ## 0.2.0 (2026-12-03)
 
 - **Pathfinding native plugin** (`requires: [nav]`): `nav-grid` makes a grid from rows of tiles
