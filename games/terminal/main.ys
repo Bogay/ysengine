@@ -48,11 +48,11 @@ defn bar(f w):
   tail =: if(((part > 0) && (full < w)) get(["" "▏" "▎" "▍" "▌" "▋" "▊" "▉"] part) "")
   =>: str(apply(str repeat(full "█")) tail)
 
-defn job-line(s i name):
+# Job i's row in the progress table: its name, a bar and the percentage.
+defn job-row(s i name):
   f =: progress(s i)
-  done =: f >= 1
-  name =: vector(format("%-8s" name) {"bold" true})
-  =>: vector(name vector(bar(f 20) {"fg" if(done "light-green" "light-blue")}) vector(format(" %3d%%" int(f * 100)) {"fg" if(done "light-green" "gray")}))
+  color =: if((f >= 1) "light-green" "light-blue")
+  =>: vector(vector(name {"bold" true}) vector(bar(f 20) {"fg" color}) vector(format("%3d%%" int(f * 100)) {"fg" color}))
 
 defn log-line(s i):
   k =: max((s.tick - (i * 17)) 0)
@@ -75,11 +75,54 @@ defn middle(s)::
     symbol: '> '
     highlight: {fg: black, bg: light-yellow, bold: true}
     block: {borders: all, border-type: rounded, title: ' Jobs ', title-style: {fg: yellow}}
-  - paragraph:: vec(map-indexed(fn([i name] job-line(s i name)) JOBS))
+  - table:: vec(map-indexed(fn([i name] job-row(s i name)) JOBS))
+    header: [job, progress, done]
+    widths: [8, 20, 4]
+    selected:: s.sel
+    highlight: {bg: '#26303c'}
     block: {borders: all, border-type: rounded, title: ' Progress ', title-align: right}
 
+# Made-up work done per tick, a wave, for the sparkline and the chart.
+defn load(t):
+  (4 + (3 * clojure::math/sin(t / 9)) + clojure::math/sin(t / 2.3))
+
+defn graphs(s)::
+  cols: [fill, fill, 24]
+  children:
+  - sparkline:: mapv(fn([i] int(load((s.tick - 40) + i) * 10)) range(40))
+    max: 80
+    style: {fg: light-cyan}
+    block: {borders: all, title: ' Throughput '}
+  - chart:
+    - name: load
+      type: line
+      style: {fg: light-magenta}
+      data:: mapv(fn([i] vector(i load((s.tick - 60) + i))) range(60))
+    x-axis: {bounds: [0, 59]}
+    y-axis:
+      bounds: [0, 8]
+      labels: ['0', '4', '8']
+      style: {fg: dark-gray}
+    block: {borders: all, title: ' Load '}
+  - rows: [1, 1, 1, 1, fill]
+    children:
+    - tabs: [cpu, mem, net]
+      selected:: mod(quot(s.tick 60) 3)
+      highlight: {fg: black, bg: cyan}
+    - line-gauge:: (load(s.tick) / 8)
+      filled: {fg: cyan}
+      unfilled: {fg: dark-gray}
+    - gauge:: (load(s.tick + 30) / 8)
+      bar: {fg: magenta, bg: '#202830'}
+      unicode: true
+    - null
+    - canvas:: vector({"circle" vector(5 5 (2 + (mod(s.tick 30) / 10))) "color" "yellow"} {"line" [0 0 10 10] "color" "dark-gray"})
+      x-bounds: [0, 10]
+      y-bounds: [0, 10]
+      marker: braille
+
 defn log(s)::
-  paragraph:: mapv(fn([i] log-line(s i)) range(8))
+  paragraph:: mapv(fn([i] log-line(s i)) range(5))
   block: {borders: [top], title: ' Log ', border-type: thick, border-style: {fg: dark-gray}}
 
 defn status()::
@@ -97,8 +140,8 @@ defn details(s)::
   block: {borders: all, border-type: double, title: ' Details ', padding: 1, style: {bg: '#1c2430'}}
 
 defn ui(s)::
-  rows: [3, fill, 9, 1]
-  children:: vector(header() middle(s) log(s) status() if(s.open details(s) nil))
+  rows: [3, 11, fill, 6, 1]
+  children:: vector(header() middle(s) graphs(s) log(s) status() if(s.open details(s) nil))
 
 defn view(s):
   get(tui(ui(s) OPTS) "view")

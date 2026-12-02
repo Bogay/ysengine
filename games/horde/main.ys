@@ -1,0 +1,150 @@
+!ys-0
+
+# HORDE: three hundred chasers find their way to you through walls and mud,
+# all on one flow field from the pathfinding native plugin
+# (`requires: [nav]`, docs/pathfinding.md). Arrow keys or WASD move. Point
+# at a cell to see the cheapest path there; click it to build or knock
+# down a wall, and the horde goes around. The pale cells are where you
+# could walk for 12 moves.
+#
+# Things to try in the browser REPL:
+#   nav-path(S.nav S.player [60 30])          the cells from you to [60 30]
+#   nav-dist(S.flow [1 1])                    how far [1 1] is from you
+#   count(nav-reach(S.nav S.player 20))       the cells 20 moves away or nearer
+
+T =: 10
+GW =: 64
+GH =: 36
+W =: GW * T
+H =: GH * T
+N =: 300
+# Seconds between a chaser's steps, and the player's while a key is held.
+STEP =: 0.12
+PSTEP =: 0.07
+REACH =: 12
+# Entering mud costs this much, so paths go around it when they can.
+MUD =: 4
+NAV-OPTS =:: {diagonal: true}
+
+defn config()::
+  title: Horde
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  requires: [nav]
+
+# The tile at a cell: walls around the edge, wall columns with doors, and
+# scattered rocks and mud, the same every run.
+defn tile(x y):
+  k =: ((x * 7919) + (y * 104729) + ((x * y) * 31)) % 97
+  cond:
+    (x == 0) || (y == 0) || (x == (GW - 1)) || (y == (GH - 1)): '#'
+    ((x % 16) == 8) && (((y + x) % 12) > 3): '#'
+    k < 9: '#'
+    k < 19: '~'
+    else: '.'
+
+defn level(): vec(for([y range(GH)] vec(for([x range(GW)] tile(x y)))))
+
+defn walls(rows):
+  vec: for([y range(GH) x range(GW) :when (nth(nth(rows y) x) == "#") v [(x * T) (y * T) T T]] v)
+
+defn muds(rows):
+  vec: for([y range(GH) x range(GW) :when (nth(nth(rows y) x) == "~") v [(x * T) (y * T) T T]] v)
+
+defn init(env):
+  rows =: level()
+  nav =: nav-grid(rows ["." "~"] {"cost" {"~" MUD}})
+  player =: vector(4 18)
+  # The open cells far from the player, a chaser on every so many.
+  far =: vec(filter(\(nav-cost(nav _) && ((abs(_.0 - player.0) + abs(_.1 - player.1)) > 30)) for([y range(GH) x range(GW)] vector(x y))))
+  chasers =: vec(distinct(map(\(nth(far mod((_ * 7919) count(far)))) range(N))))
+  =>: hash-map("rows" rows "nav" nav "walls" walls(rows) "muds" muds(rows) "player" player
+    "chasers" chasers "flow" nav-flow(nav [player] NAV-OPTS) "t" 0 "pt" 0 "path" [] "reach" [] "caught" 0)
+
+#---------------------------------------------------------------------- update
+
+defn update(s in):
+  s2 =: chasers-step(click(move(s in) in) in.dt)
+  m =: mouse-cell(in)
+  merge s2::
+    path:: if(m (nav-path(s2.nav s2.player m NAV-OPTS) || []) [])
+    reach:: nav-reach(s2.nav s2.player REACH NAV-OPTS)
+    caught:: count(filter(\(next-to?(_ s2.player)) s2.chasers))
+
+defn next-to?(a b): (abs(a.0 - b.0) <= 1) && (abs(a.1 - b.1) <= 1)
+
+defn mouse-cell(in):
+  mo =: in.mouse
+  when mo && (mo.x >= 0) && (mo.y >= 0) && (mo.x < W) && (mo.y < H):
+    vector: int(mo.x / T) int(mo.y / T)
+
+# One cell at a time while a key is held, into open cells only.
+defn move(s in):
+  k =: in.keys
+  dx =: if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)
+  dy =: if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)
+  t =: s.pt + in.dt
+  to =: vector((s.player.0 + dx) (s.player.1 + dy))
+  cond:
+    ((dx == 0) && (dy == 0)): assoc(s "pt" PSTEP)
+    t < PSTEP: assoc(s "pt" t)
+    nav-cost(s.nav to): merge(s hash-map("player" to "pt" 0))
+    else: assoc(s "pt" 0)
+
+# A click builds a wall on an open cell or knocks one down (not where you
+# or a chaser stand, and never the edge).
+defn click(s in):
+  m =: mouse-cell(in)
+  edge? =: m && ((m.0 == 0) || (m.1 == 0) || (m.0 == (GW - 1)) || (m.1 == (GH - 1)))
+  if in.mouse.pressed && m && not(edge?) && (m != s.player) && not(some(\(_ == m) s.chasers)):
+    then:
+      open =: nav-cost(s.nav m)
+      rows =: assoc-in(s.rows [m.1 m.0] if(open "#" "."))
+      =>: merge(s hash-map("rows" rows "nav" nav-set(s.nav m if(open nil 1)) "walls" walls(rows) "muds" muds(rows)))
+    else: s
+
+# Every STEP seconds: one flow field toward the player, and each chaser
+# takes its next step, around the cells the others hold.
+defn chasers-step(s dt):
+  t =: s.t + dt
+  if t < STEP:
+    then: assoc(s "t" t)
+    else:
+      flow =: nav-flow(s.nav [s.player] NAV-OPTS)
+      moved =: reduce(partial(chaser-move flow) vector([] set(s.chasers)) s.chasers)
+      =>: merge(s hash-map("t" (t - STEP) "flow" flow "chasers" moved.0))
+
+defn chaser-move(flow acc c):
+  moved taken =: acc
+  n =: nav-step(flow c taken) || c
+  =>: vector(conj(moved n) conj(disj(taken c) n))
+
+#---------------------------------------------------------------------- view
+
+defn centre(c): vector(((c.0 * T) + (T / 2)) ((c.1 * T) + (T / 2)))
+
+defn cell-rects(cells pad): vec(mapcat(\(list(((_.0 * T) + pad) ((_.1 * T) + pad) (T - (pad * 2)) (T - (pad * 2)))) cells))
+
+defn view(s):
+  me =: centre(s.player)
+  path =: if((count(s.path) > 1) [{"polyline" mapv(centre s.path) "color" "#7cc4ffaa" "width" 2}] [])
+  =>: concat(view-base(s me) path)
+
+defn view-base(s me)::
+- rects:: cell-rects(s.reach 0)
+  color: '#1f2a3a'
+- rects:: s.muds
+  color: '#4a3a24'
+- rects:: s.walls
+  color: '#5b6378'
+- circles:: vec(mapcat(\(concat(centre(_) [3.5])) s.chasers))
+  color: '#ff6b5b'
+- circle:: concat(me [4.5])
+  color: '#7cf0b4'
+- text:: "$(count(s.chasers)) chasers, $(s.caught) next to you"
+  x: 8
+  y: 8
+  size: 1.5
+  color: '#c8cede'

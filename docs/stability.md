@@ -50,7 +50,7 @@ The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gam
 and `clipboard` (README's config section says what each means in the browser). A name the
 running engine doesn't know stops the game too (*config requires: unknown capability or
 package "x"; a newer GAY Engine may have it*). The same list names built-in packages
-(`packages/<name>/`, docs/plugins.md) and native plugins (`spatial`), which follow the same rule, so a new capability needs no format change: name
+(`packages/<name>/`, docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`), which follow the same rule, so a new capability needs no format change: name
 the engine that added it in `engine` as well. Names are public: one is never removed or
 renamed within a major version.
 

@@ -36,7 +36,7 @@ Items: 3
 ╰────────────╯
 ```
 
-> **Work in progress.** The rest of ratatui's widgets, and mouse and widget state, come next.
+> **Work in progress.** Mouse and widget state come next.
 
 | Function | Gives |
 | --- | --- |
@@ -70,8 +70,21 @@ explain how they share space.
 | --- | --- |
 | `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, or `[rows cols]`), `align` (`left center right`) |
 | `list: [text ...]` | `style`, `selected` (an index, or nil), `offset` (the first item shown), `highlight` (the selected item's style), `symbol` (put before the selected item, `'> '`), `direction` (`top-to-bottom` or `bottom-to-top`) |
+| `table: [row ...]` | a row is a vector of cells (text), or `{cells style height}`. `header` and `footer` (rows), `widths` (sizes, as a layout's; default equal), `column-spacing`, `style`, `selected`, `offset`, `highlight` (the selected row's style), `symbol`, `selected-column`, `column-highlight`, `cell-highlight` |
+| `tabs: [title ...]` | `selected`, `style`, `highlight`, `divider` (default `│`), `padding` (`[left right]`, default `[' ' ' ']`) |
+| `gauge: ratio` | a bar filled 0 to 1 (outside that, clamped): `label` (default the percentage), `style`, `bar` (the filled part's style; its `bg` is the empty part), `unicode` (`true` fills the last cell in eighths) |
+| `line-gauge: ratio` | a one-line gauge: `label`, `filled`, `unfilled` (styles), `line` (`plain thick double`), `style` |
+| `sparkline: [n ...]` | a bar per number (0 or more; nil is a gap): `max` (default the biggest), `direction` (`left-to-right` or `right-to-left`), `absent` (a gap's style), `style` |
+| `bar-chart: [bar ...]` | a bar is `[label value]` or `{label value style value-style text}`; or give groups, `{group: label, bars: [...]}`. `max`, `bar-width`, `bar-gap`, `group-gap`, `bar-style`, `value-style`, `label-style`, `direction` (`vertical` or `horizontal`), `style` |
+| `chart: [dataset ...]` | a dataset is `{name data marker type style}`: `data` is `[[x y] ...]`, `type` is `scatter` (default), `line` or `bar`, `marker` (below). `x-axis` and `y-axis` are `{title bounds labels style align}`, `bounds` `[low high]`; `legend` (`top-right` (default), `top-left`, `top`, `bottom-right`, `bottom-left`, `bottom`, `left`, `right`, `none`), `style` |
+| `canvas: [shape ...]` | a shape is `{line: [x1 y1 x2 y2]}`, `{rect: [x y w h]}`, `{circle: [x y r]}`, `{points: [[x y] ...]}` or `{label: text, x, y}`, each with a `color`. `x-bounds` and `y-bounds` (`[low high]`, default the area's cells; y goes up), `marker`, `background` (a colour) |
+| `scrollbar: position` | `length` (how many there are to scroll through), `viewport` (how many show), `orientation` (`right` (default), `left`, `bottom`, `top`), `thumb`, `track` (styles), `arrows` (`false` drops the end arrows) |
 | `block: {...}` | a block alone: a border and titles |
 | `clear: true` | blanks its area |
+
+A `marker` is how charts and canvases draw points: `braille` (the default: 2 x 4 dots a
+cell), `dot`, `block`, `bar`, `half-block` (2 a cell), `quadrant` (2 x 2), `sextant` (2 x 3) or
+`octant` (2 x 4, solid).
 
 **Every node** also takes:
 
@@ -130,12 +143,14 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
 - **Backgrounds**: one `rect` for the whole grid in `bg`, then one `rects` with a rect for each
   run of cells on a row with another background.
 - **Lines, blocks and braille as shapes.** Box drawing (`─ │ ┌ ╋ ═ ╔ ╭ ┄ ╱` and the rest of
-  U+2500 to U+257F), block elements (`▀ ▄ █ ▌ ▏ ░ ▒ ▓ ▖ ▟`, U+2580 to U+259F) and braille
-  (`⣿`, U+2800 to U+28FF) are drawn as rects, as kitty, WezTerm and Alacritty do, not as
-  glyphs. Borders join exactly at any cell size, gauges and bars fill their cells, and the
+  U+2500 to U+257F), block elements (`▀ ▄ █ ▌ ▏ ░ ▒ ▓ ▖ ▟`, U+2580 to U+259F), braille
+  (`⣿`, U+2800 to U+28FF), the canvas's sextants and octants, and the arrows, triangles and
+  bullet that scrollbars, lists and charts use (`← ↑ → ↓ ▲ ▶ ▼ ◀ •`) are drawn as shapes, as
+  kitty, WezTerm and Alacritty do, not as glyphs. Borders join exactly at any cell size, gauges and bars fill their cells, and the
   bitmap font, which is ASCII only, needs none of them. A line along a row or down a column is
   one rect, so a border is four. They share one `rects` command with underlines and
-  strike-throughs; rounded corners are a `polyline` each, diagonals a `line`.
+  strike-throughs; rounded corners are a `polyline` each, diagonals a `line`, arrowheads and
+  triangles a `poly`.
 - **Text**: one `text` command for each run of ASCII characters on a row that look the same
   (colour, bold, italic, dim). That relies on every character being one cell wide, as in a
   monospace font. Any other character gets its own command, centred on its cell, or on its
@@ -150,7 +165,7 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
 The bitmap font is centred in cells taller than it (`cell: [8, 12]` at size 1 leaves a line
 of space between rows, as `games/terminal` does). A TTF's line starts at the top of its cell.
 
-**Speed**: `games/terminal` (80 x 30 cells, a dozen widgets) takes about 0.3 ms to lay out
+**Speed**: `games/terminal` (80 x 30 cells, a dozen widgets, before its chart and gauges) takes about 0.3 ms to lay out
 and draw into the grid and 0.3 ms to turn into its ~70 commands on a desktop release build:
 call `tui` once a frame, in `view`.
 
@@ -168,8 +183,10 @@ call `tui` once a frame, in `view`.
 
 ## Notes
 
-- The plugin keeps nothing between calls. A list's `selected` and `offset` live in the
-  game's state and go into the ui each time.
+- The plugin keeps nothing between calls. A list's or table's `selected` and `offset` live
+  in the game's state and go into the ui each time.
+- Numbers ratatui can't take are cut to what fits (a gauge past 1, a bar wider than its
+  area, a row taller than the grid), and a proptest of random uis checks no ui can crash it.
 - The same ui gives the same grid on every machine and in the browser.
 - On `--runtime libys` a game that asks for `tui` stops and says so. There is no YS
   version: ratatui's layout solver and widgets are too big to copy into YS.

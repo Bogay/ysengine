@@ -191,7 +191,22 @@ fn node() -> impl Strategy<Value = Json> {
     let txt = prop_oneof![Just(json!("hi")), Just(json!("世界\twide\u{200b}\n\u{301}x")), Just(json!(["a", ["b", {"fg": "red"}]])), Just(json!(""))];
     let block = prop_oneof![Just(json!(true)), Just(json!({"borders": "all", "padding": 70000, "title": "t"})), Just(json!({"borders": ["top", "left"], "border-type": "quadrant-outside"}))];
     let area = prop::collection::vec(num.clone(), 4).prop_map(Json::from);
-    let leaf = (prop_oneof![Just("paragraph"), Just("list"), Just("clear"), Just("block")], txt.clone(), prop::option::of(block.clone()), prop::option::of(area.clone()), num.clone(), num.clone())
+    let kinds = prop_oneof![
+        Just("paragraph"),
+        Just("list"),
+        Just("clear"),
+        Just("block"),
+        Just("table"),
+        Just("tabs"),
+        Just("gauge"),
+        Just("line-gauge"),
+        Just("sparkline"),
+        Just("bar-chart"),
+        Just("chart"),
+        Just("canvas"),
+        Just("scrollbar"),
+    ];
+    let leaf = (kinds, txt.clone(), prop::option::of(block.clone()), prop::option::of(area.clone()), num.clone(), num.clone())
         .prop_map(|(k, t, b, a, n1, n2)| {
             let mut m = serde_json::Map::new();
             match k {
@@ -207,6 +222,49 @@ fn node() -> impl Strategy<Value = Json> {
                 }
                 "clear" => {
                     m.insert("clear".into(), json!(true));
+                }
+                "table" => {
+                    m.insert("table".into(), json!([[t.clone(), t.clone()], {"cells": [t.clone()], "height": n1.clone()}]));
+                    m.insert("header".into(), json!([t.clone(), "h"]));
+                    m.insert("widths".into(), json!([n1.clone(), "fill"]));
+                    m.insert("selected".into(), n2.clone());
+                    m.insert("offset".into(), n1);
+                    m.insert("column-spacing".into(), n2);
+                }
+                "tabs" => {
+                    m.insert("tabs".into(), json!([t.clone(), "x", t]));
+                    m.insert("selected".into(), n1);
+                }
+                "gauge" => {
+                    m.insert("gauge".into(), n1);
+                    m.insert("label".into(), json!("g"));
+                    m.insert("unicode".into(), json!(true));
+                }
+                "line-gauge" => {
+                    m.insert("line-gauge".into(), n1);
+                }
+                "sparkline" => {
+                    m.insert("sparkline".into(), json!([n1.clone(), null, n2.clone(), 0]));
+                    m.insert("max".into(), n2);
+                }
+                "bar-chart" => {
+                    m.insert("bar-chart".into(), json!([[t.clone(), n1.clone()], {"value": n2.clone(), "label": "b"}]));
+                    m.insert("bar-width".into(), n1);
+                    m.insert("bar-gap".into(), n2);
+                }
+                "chart" => {
+                    m.insert("chart".into(), json!([{"data": [[n1.clone(), n2.clone()], [0, 1e9], [-5, 3]], "type": "line", "name": t, "marker": "octant"}]));
+                    m.insert("x-axis".into(), json!({"bounds": [0, 1], "labels": ["a", "b"], "title": "x"}));
+                    m.insert("y-axis".into(), json!({"bounds": [-1e12, 1e12], "labels": ["lo", "mid", "hi"]}));
+                }
+                "canvas" => {
+                    m.insert("canvas".into(), json!([{"line": [n1.clone(), 0, 1e9, n2.clone()]}, {"circle": [0, 0, n1.clone()]}, {"rect": [n2.clone(), 0, 1e9, n1.clone()]}, {"points": [[n1.clone(), n2.clone()]]}, {"label": t, "x": n1, "y": n2}]));
+                    m.insert("marker".into(), json!("sextant"));
+                }
+                "scrollbar" => {
+                    m.insert("scrollbar".into(), n1);
+                    m.insert("length".into(), n2.clone());
+                    m.insert("viewport".into(), n2);
                 }
                 _ => {
                     m.insert("block".into(), b.clone().unwrap_or(json!(true)));
@@ -238,10 +296,11 @@ fn node() -> impl Strategy<Value = Json> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(400))]
+    #![proptest_config(ProptestConfig::with_cases(2000))]
     #[test]
     fn no_ui_panics(ui in node(), cols in 1u16..90, rows in 1u16..40) {
         let _ = buffer(ui, json!({"cols": cols, "rows": rows}));
     }
 }
+
 

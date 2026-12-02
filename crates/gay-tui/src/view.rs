@@ -471,6 +471,77 @@ fn block_or_braille(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
     true
 }
 
+/// Sextants and octants (the canvas's finer markers): which of a 2 x 3 or
+/// 2 x 4 grid of sub-cells each fills, from ratatui's own tables.
+fn pixels(c: u32) -> Option<(usize, usize, u8)> {
+    use ratatui_core::symbols::pixel::{OCTANTS, SEXTANTS};
+    static MAP: OnceLock<HashMap<u32, (usize, usize, u8)>> = OnceLock::new();
+    let m = MAP.get_or_init(|| {
+        let mut m = HashMap::new();
+        for (bits, ch) in OCTANTS.iter().enumerate() {
+            m.insert(*ch as u32, (2, 4, bits as u8));
+        }
+        for (bits, ch) in SEXTANTS.iter().enumerate() {
+            m.insert(*ch as u32, (2, 3, bits as u8));
+        }
+        m
+    });
+    m.get(&c).copied()
+}
+
+/// Sub-cell patterns, arrows, triangles and the bullet as shapes; false if
+/// `c` is none of them.
+fn other_shapes(c: u32, b: Bx, color: Rgba, sh: &mut Shapes) -> bool {
+    let poly = |sh: &mut Shapes, pts: &[(f64, f64)]| {
+        let pts = pts.iter().map(|(x, y)| Value::vec(vec![f(b.x + x * b.w), f(b.y + y * b.h)])).collect();
+        sh.others.push(cmd(vec![("poly", Value::vec(pts)), ("color", hex(color.0, color.1))]));
+    };
+    match c {
+        0x2022 => {
+            // • a dot in the middle
+            let d = (b.w.min(b.h) * 0.4).max(1.0);
+            sh.rect(b.x + (b.w - d) / 2.0, b.y + (b.h - d) / 2.0, d, d, color);
+        }
+        0x25b2 | 0x25b4 => poly(sh, &[(0.5, 0.25), (0.85, 0.75), (0.15, 0.75)]),
+        0x25bc | 0x25be => poly(sh, &[(0.15, 0.25), (0.85, 0.25), (0.5, 0.75)]),
+        0x25b6 | 0x25b8 | 0x25ba => poly(sh, &[(0.2, 0.25), (0.85, 0.5), (0.2, 0.75)]),
+        0x25c0 | 0x25c2 | 0x25c4 => poly(sh, &[(0.8, 0.25), (0.15, 0.5), (0.8, 0.75)]),
+        0x2190..=0x2193 => {
+            // ← ↑ → ↓: a shaft and a head.
+            let t = b.lw;
+            let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+            match c {
+                0x2190 => {
+                    sh.rect(b.x + b.w * 0.3, cy - t / 2.0, b.w * 0.6, t, color);
+                    poly(sh, &[(0.1, 0.5), (0.45, 0.3), (0.45, 0.7)]);
+                }
+                0x2192 => {
+                    sh.rect(b.x + b.w * 0.1, cy - t / 2.0, b.w * 0.6, t, color);
+                    poly(sh, &[(0.9, 0.5), (0.55, 0.3), (0.55, 0.7)]);
+                }
+                0x2191 => {
+                    sh.rect(cx - t / 2.0, b.y + b.h * 0.35, t, b.h * 0.45, color);
+                    poly(sh, &[(0.5, 0.2), (0.85, 0.42), (0.15, 0.42)]);
+                }
+                _ => {
+                    sh.rect(cx - t / 2.0, b.y + b.h * 0.2, t, b.h * 0.45, color);
+                    poly(sh, &[(0.5, 0.8), (0.85, 0.58), (0.15, 0.58)]);
+                }
+            }
+        }
+        _ => {
+            let Some((w, h, bits)) = pixels(c) else { return false };
+            let (dw, dh) = (b.w / w as f64, b.h / h as f64);
+            for i in 0..w * h {
+                if bits & (1 << i) != 0 {
+                    sh.rect(b.x + (i % w) as f64 * dw, b.y + (i / w) as f64 * dh, dw, dh, color);
+                }
+            }
+        }
+    }
+    true
+}
+
 // ---------------------------------------------------------------- the view
 
 /// The draw commands for `cells` (cols x rows) with the cursor at `cursor`.
@@ -555,7 +626,7 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
                 continue;
             }
             if let Some(u) = one
-                && (box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh))
+                && (box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh) || other_shapes(u, b, color, &mut sh))
             {
                 flush(&mut run, &mut texts);
                 spaces = 0;
@@ -623,7 +694,7 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
             let b = Bx { x, y, w: span, h: ch, lw };
             let one = cell.sym.chars().next().map(|c| c as u32).filter(|_| cell.sym.chars().count() == 1);
             let color = (bg, 255);
-            let drawn = one.is_some_and(|u| box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh));
+            let drawn = one.is_some_and(|u| box_drawing(u, b, color, &mut sh) || block_or_braille(u, b, color, &mut sh) || other_shapes(u, b, color, &mut sh));
             if drawn {
                 out.extend(sh.command());
             } else if !(bitmap && !cell.sym.is_ascii()) {
@@ -709,5 +780,21 @@ mod tests {
         let mut sh = Shapes::default();
         assert!(block_or_braille(0x2847, Bx { x: 0.0, y: 0.0, w: 8.0, h: 12.0, lw: 1.0 }, red, &mut sh)); // ⡇ left column
         assert_eq!(rects(&sh), vec![[1.0, 1.0, 2.0, 2.0], [1.0, 4.0, 2.0, 2.0], [1.0, 7.0, 2.0, 2.0], [1.0, 10.0, 2.0, 2.0]]);
+    }
+
+    #[test]
+    fn sextants_arrows_and_triangles() {
+        let b = Bx { x: 0.0, y: 0.0, w: 8.0, h: 12.0, lw: 1.0 };
+        let red = (0xff0000, 255);
+        let mut sh = Shapes::default();
+        assert!(other_shapes(0x1fb00, b, red, &mut sh)); // 🬀: the top left sixth
+        assert_eq!(rects(&sh), vec![[0.0, 0.0, 4.0, 4.0]]);
+        let mut sh = Shapes::default();
+        assert!(other_shapes(0x25b2, b, red, &mut sh)); // ▲
+        assert!(other_shapes(0x2193, b, red, &mut sh)); // ↓
+        assert!(other_shapes(0x2022, b, red, &mut sh)); // •
+        assert_eq!(sh.others.len(), 2);
+        assert_eq!(sh.rects.len(), 2);
+        assert!(!other_shapes('x' as u32, b, red, &mut sh));
     }
 }

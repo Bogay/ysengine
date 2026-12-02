@@ -268,7 +268,7 @@ defn tilemap-impl-trace(came c):
 # such as [f h index], all distinct). Glojure's sorted-set takes time in
 # proportion to its size for `first`, so searches use this instead.
 defn tilemap-impl-push(hp x):
-  =>: (loop [hp (conj hp x) i (count hp)]
+  =>: (loop [hp (conj hp x) i (dec (count hp))]
     (if (zero? i)
       hp
       (let [p (quot (dec i) 2) pv (nth hp p)]

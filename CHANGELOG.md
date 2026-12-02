@@ -21,9 +21,24 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   are translated from `lang/` as `dialogue.<file>.<id>`. It passes Yarn Spinner's own test
   scripts. `games/dialogue` now uses it. See [docs/packages/yarn.md](docs/packages/yarn.md).
 
+- **Pathfinding native plugin** (`requires: [nav]`): `nav-grid` makes a grid from rows of tiles
+  (square cells, or hexes with `{"hex" "odd-r"}`), `nav-path` finds the cheapest way (A*),
+  `nav-flow` makes one flow field that any number of chasers follow with `nav-step` and
+  `nav-dist`, `nav-reach` lists where a unit can move for so much, and `nav-set` opens and
+  closes cells. It gives the same paths as `tilemap-path`, `tilemap-flow` and the hex package's
+  `hex-path`, about a hundred times faster. `games/horde` shows three hundred chasers on one
+  flow field. See [docs/pathfinding.md](docs/pathfinding.md).
+
+- **Fixed:** `tilemap-path`, `tilemap-flow`, `grid-path`, `graph-path` and the hex package's
+  `hex-path` kept their search's queue out of order (a new entry went one place past the end),
+  so now and then a path was a step longer than the cheapest. They now always find the
+  cheapest path. On random maps about 2 paths in 100 take another way than before (a few of
+  them shorter, the rest equally cheap), so a replay recorded with an older engine may go
+  differently where a game follows them.
+
 - **Terminal UIs** (`requires: [tui]`), a native plugin built on [ratatui](https://ratatui.rs):
-  a game describes panels, lists and text as plain data (`rows:`/`cols:` layouts, `paragraph`,
-  `list`, `block`, `clear`, popups with `area:`), and `tui(ui opts)` lays it out, draws it into a
+  a game describes panels, lists, tables, tabs, gauges, sparklines, bar charts, charts,
+  canvases and scrollbars as plain data (`rows:`/`cols:` layouts, popups with `area:`), and `tui(ui opts)` lays it out, draws it into a
   grid of cells with no terminal, and turns the grid into draw commands, the same on the desktop
   and in the browser. Box drawing, blocks and braille are drawn as shapes, so borders join at any
   size even with the bitmap font; wide (CJK) characters take two cells and can have their own

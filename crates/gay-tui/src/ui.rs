@@ -33,7 +33,23 @@ pub struct Out {
     pub states: Vec<(Value, Vec<(&'static str, Value)>)>,
 }
 
-const KINDS: [&str; 6] = ["rows", "cols", "paragraph", "list", "clear", "block"];
+const KINDS: [&str; 15] = [
+    "rows",
+    "cols",
+    "paragraph",
+    "list",
+    "clear",
+    "block",
+    "table",
+    "tabs",
+    "gauge",
+    "line-gauge",
+    "sparkline",
+    "bar-chart",
+    "chart",
+    "canvas",
+    "scrollbar",
+];
 const COMMON: [&str; 3] = ["id", "area", "block"];
 
 #[derive(Default)]
@@ -81,7 +97,7 @@ impl Walker {
                 "rows" | "cols" => &["children", "margin", "spacing", "flex"][..],
                 "paragraph" => &["style", "wrap", "scroll", "align"][..],
                 "list" => &["style", "selected", "offset", "highlight", "symbol", "direction"][..],
-                _ => &[][..],
+                other => crate::widgets::fields(other),
             })
             .chain(std::iter::once(&kind))
             .copied()
@@ -194,7 +210,7 @@ impl Walker {
                 }
                 Ok(())
             }
-            _ => unreachable!("kinds are listed in KINDS"),
+            other => crate::widgets::draw(other, &fields, f, slot, block, &mut self.out),
         }
     }
 
@@ -290,7 +306,7 @@ fn pair(path: &str, v: &Value) -> R<(u16, u16)> {
 
 /// A size in a layout: `3` (cells), `'40%'`, `'1/3'`, `fill`, `'fill 2'`,
 /// `'min 5'` or `'max 10'`.
-fn constraint(path: &str, v: &Value) -> R<Constraint> {
+pub(crate) fn constraint(path: &str, v: &Value) -> R<Constraint> {
     let bad = || err(format!("{path} must be a size: a number of cells, '40%', '1/3', fill, 'fill 2', 'min 5' or 'max 10', got {}", show(v)));
     let s = match v {
         Value::Int(_) | Value::Float(_) => return Ok(Constraint::Length(cells(path, v)?)),
@@ -319,7 +335,7 @@ fn constraint(path: &str, v: &Value) -> R<Constraint> {
     }
 }
 
-fn alignment(path: &str, v: &Value) -> R<Alignment> {
+pub(crate) fn alignment(path: &str, v: &Value) -> R<Alignment> {
     Ok(match read::name(path, v, &["left", "center", "right"])? {
         "center" => Alignment::Center,
         "right" => Alignment::Right,
