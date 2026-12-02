@@ -58,8 +58,22 @@ static FUNCTIONS: &[NativeFunction] = &[
         name: "tui",
         args: "ui opts",
         min_args: 2,
-        doc: "The ui drawn: {view cursor cols rows cell}, view being the draw commands (one group at opts' x y).",
+        doc: "The ui drawn: {view areas states cursor cols rows cell x y}, view being the draw commands (one group at opts' x y), areas each id's [col row w h], states each list's and table's state after drawing.",
         f: tui,
+    },
+    NativeFunction {
+        name: "tui-hit",
+        args: "r x y",
+        min_args: 3,
+        doc: "For a result of tui and a point on the canvas (such as the mouse): {cell ids}, the cell [col row] there and the ids of the nodes over it, innermost first; nil off the grid.",
+        f: tui_hit,
+    },
+    NativeFunction {
+        name: "tui-row",
+        args: "r id x y",
+        min_args: 4,
+        doc: "For a result of tui, a list's or table's id and a point on the canvas: the index of the item or row there, or nil.",
+        f: tui_row,
     },
     NativeFunction {
         name: "tui-view",
@@ -83,7 +97,7 @@ impl NativePlugin for Tui {
     }
 
     fn description(&self) -> &'static str {
-        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui-buffer, tui-view, tui-text)."
+        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui-hit, tui-row, tui-buffer, tui-view, tui-text)."
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
@@ -142,13 +156,100 @@ fn tui(a: &[Value]) -> R<Value> {
     let cells = view::from_cells(&d.cells, &o);
     let cursor = d.cursor.filter(|p| p.x < o.cols && p.y < o.rows).map(|p| (p.x, p.y));
     let pos = |c: Option<(u16, u16)>| c.map_or(Value::Nil, |(x, y)| Value::vec(vec![Value::Int(x as i64), Value::Int(y as i64)]));
-    Ok(Value::map(ysc::map::Map::from_distinct(vec![
+    let rect = |r: &Rect| Value::vec([r.x, r.y, r.width, r.height].map(|n| Value::Int(n as i64)).to_vec());
+    let map = |pairs: Vec<(Value, Value)>| Value::map(ysc::map::Map::from_distinct(pairs));
+    let areas = map(d.out.areas.iter().map(|(id, r, _)| (id.clone(), rect(r))).collect());
+    let states = map(d.out.states.iter().map(|(id, s)| (id.clone(), map(s.iter().map(|(k, v)| (Value::str(k), v.clone())).collect()))).collect());
+    // For tui-hit: [layer id] per area, in the order drawn, and the layers.
+    let hits = Value::vec(d.out.areas.iter().map(|(id, _, l)| Value::vec(vec![Value::Int(*l as i64), id.clone()])).collect());
+    let layers = Value::vec(d.out.layers.iter().map(rect).collect());
+    Ok(map(vec![
         (Value::str("view"), view::view(&cells, cursor, &o)),
+        (Value::str("areas"), areas),
+        (Value::str("states"), states),
         (Value::str("cursor"), pos(cursor)),
         (Value::str("cols"), Value::Int(o.cols as i64)),
         (Value::str("rows"), Value::Int(o.rows as i64)),
         (Value::str("cell"), Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)])),
-    ])))
+        (Value::str("x"), Value::Float(o.x)),
+        (Value::str("y"), Value::Float(o.y)),
+        (Value::str("hits"), hits),
+        (Value::str("layers"), layers),
+    ]))
+}
+
+/// A field of a result of `tui`.
+fn field<'a>(fname: &str, r: &'a Value, k: &str) -> R<&'a Value> {
+    match r {
+        Value::Map(m) => match m.get(&Value::str(k)) {
+            Some(v) => Ok(v),
+            None => err(format!("{fname}: want a result of tui, with {k}")),
+        },
+        other => err(format!("{fname}: want a result of tui, got {}", read::show(other))),
+    }
+}
+
+/// `[col row w h]` from a result of `tui`.
+fn rect_of(fname: &str, v: &Value) -> R<Rect> {
+    let n = read::seq(fname, v)?.iter().map(|n| read::cells(fname, n)).collect::<R<Vec<u16>>>()?;
+    match n.as_slice() {
+        [x, y, w, h] => Ok(Rect::new(*x, *y, *w, *h)),
+        _ => err(format!("{fname}: want a result of tui, an area of [col row w h]")),
+    }
+}
+
+/// The cell under canvas point (x, y), or None off the grid.
+fn cell_at(fname: &str, r: &Value, x: &Value, y: &Value) -> R<Option<Position>> {
+    let n = |k: &str| read::num(&format!("{fname}: r.{k}"), field(fname, r, k)?);
+    let cell = read::seq(fname, field(fname, r, "cell")?)?;
+    let [cw, ch] = cell.as_slice() else { return err(format!("{fname}: want a result of tui, with cell [w h]")) };
+    let (cw, ch) = (read::num(fname, cw)?, read::num(fname, ch)?);
+    let (x, y) = (read::num(&format!("{fname}: x"), x)?, read::num(&format!("{fname}: y"), y)?);
+    let col = ((x - n("x")?) / cw).floor();
+    let row = ((y - n("y")?) / ch).floor();
+    if !(col >= 0.0 && row >= 0.0 && col < n("cols")? && row < n("rows")?) {
+        return Ok(None);
+    }
+    Ok(Some(Position::new(col as u16, row as u16)))
+}
+
+fn tui_hit(a: &[Value]) -> R<Value> {
+    const F: &str = "tui-hit";
+    let r = &a[0];
+    let Some(p) = cell_at(F, r, &a[1], &a[2])? else { return Ok(Value::Nil) };
+    // The top layer there covers the rest.
+    let layers = read::seq(F, field(F, r, "layers")?)?.iter().map(|l| rect_of(F, l)).collect::<R<Vec<_>>>()?;
+    let top = layers.iter().rposition(|l| l.contains(p)).unwrap_or(0);
+    let Value::Map(areas) = field(F, r, "areas")? else { return err(format!("{F}: want a result of tui")) };
+    let mut ids = vec![];
+    for h in read::seq(F, field(F, r, "hits")?)?.iter().rev() {
+        let h = read::seq(F, h)?;
+        let [layer, id] = h.as_slice() else { return err(format!("{F}: want a result of tui")) };
+        if read::count(F, layer)? == top && areas.get(id).map(|a| rect_of(F, a)).transpose()?.is_some_and(|a| a.contains(p)) {
+            ids.push(id.clone());
+        }
+    }
+    let cell = Value::vec(vec![Value::Int(p.x as i64), Value::Int(p.y as i64)]);
+    Ok(Value::map(ysc::map::Map::from_distinct(vec![(Value::str("cell"), cell), (Value::str("ids"), Value::vec(ids))])))
+}
+
+fn tui_row(a: &[Value]) -> R<Value> {
+    const F: &str = "tui-row";
+    let r = &a[0];
+    let Value::Map(states) = field(F, r, "states")? else { return err(format!("{F}: want a result of tui")) };
+    let Some(Value::Map(state)) = states.get(&a[1]) else {
+        return err(format!("{F}: no list or table with id {} was drawn", read::show(&a[1])));
+    };
+    let Some(p) = cell_at(F, r, &a[2], &a[3])? else { return Ok(Value::Nil) };
+    let Some(rows) = state.get(&Value::str("rows")) else { return Ok(Value::Nil) };
+    for row in read::seq(F, rows)? {
+        let row = read::seq(F, &row)?;
+        let [i, rest @ ..] = row.as_slice() else { continue };
+        if rect_of(F, &Value::vec(rest.to_vec()))?.contains(p) {
+            return Ok(i.clone());
+        }
+    }
+    Ok(Value::Nil)
 }
 
 fn tui_view(a: &[Value]) -> R<Value> {

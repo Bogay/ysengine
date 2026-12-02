@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
+  list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
+  point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
+  there; a paragraph's `cursor` places the text cursor for text fields. **Breaking**: two nodes with
+  the same `id` are now an error (in 0.2.0 ids did nothing yet); give each node its own id. `games/terminal` is driven by keys, clicks, the wheel and a note field.
+  See [docs/tui.md](docs/tui.md#input-and-state).
+
 - **Yarn-compatible dialogue** ([#317](https://github.com/Bogay/ysengine/issues/317)):
   `requires: [yarn]` plays branching dialogue written in Yarn Spinner's script language from a
   game's `dialogue/*.yarn` files: lines with speakers, options with conditions, `<<if>>`,

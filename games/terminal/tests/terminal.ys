@@ -1,11 +1,19 @@
 # The terminal dashboard: run with `gay-engine test games/terminal`.
 
 s0 =: test-init(1)
-down =: hash-map("dt" (1 / 30) "pressed" hash-map("down" true))
-enter =: hash-map("dt" (1 / 30) "pressed" hash-map("enter" true))
-s1 =: test-run(s0 [down down enter])
+key =: fn([k] hash-map("dt" (1 / 30) "pressed" hash-map(k true)))
+typed =: fn([t] hash-map("dt" (1 / 30) "text" t "pressed" {}))
+# The mouse over the jobs list's item i (cells of 8 x 12, the list's
+# inside from col 1, row 4).
+mouse =: fn([i m] hash-map("dt" (1 / 30) "pressed" {} "mouse" merge(hash-map("x" 20 "y" (((4 + i) * 12) + 6)) m)))
+s1 =: test-run(s0 [key("down") key("down") key("enter")])
 screen =: tui-text(tui-buffer(ui(s1) OPTS))
 lines =: clojure::string/split-lines(screen)
+s2 =: test-run(s1 [typed("hi") typed("!") key("escape")])
+s3 =: test-run(s2 [mouse(5 {"pressed" true "clicks" 1})])
+s4 =: test-run(s3 [mouse(5 {"wheel" 3})])
+s5 =: test-run(s4 [mouse(1 {"pressed" true "clicks" 2})])
+r5 =: tui(ui(s5) OPTS)
 
 =>: check(
   expect("down twice picks the third job" s1.sel 2)
@@ -14,4 +22,12 @@ lines =: clojure::string/split-lines(screen)
   expect("the header is in a double border" clojure::string/starts-with?(first(lines) "╔") true)
   expect("the picked job is marked" clojure::string/includes?(screen "> lint") true)
   expect("the details popup shows the job" clojure::string/includes?(screen "job lint") true)
+  expect("typing goes into the note" get(s2.notes 2) "hi!")
+  expect("escape closes the details" s2.open false)
+  expect("a job with a note is marked" clojure::string/includes?(tui-text(tui-buffer(ui(s2) OPTS)) "lint *") true)
+  expect("a click picks the row under it" s3.sel 5)
+  expect("the mouse is over the list" s3.over ["jobs" "middle"])
+  expect("the wheel moves the pick" s4.sel 6)
+  expect("a double click picks and opens" [s5.sel s5.open] [1 true])
+  expect("the note field has the cursor" get(r5 "cursor") [21 13])
   expect("the view is one group" count(view(s1)) 1))
