@@ -126,7 +126,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
 tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
 is the example (with a manifest): drag in the view to measure a distance in
-game units.
+game units. The importers are bigger ones, each a tool with commands
+for agents: `editor/plugins/ldtk-import/` ([LDtk](ldtk.md)) and
+`editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
 
 ```yaml
 !ys-0

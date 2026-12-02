@@ -1,0 +1,389 @@
+!ys-0
+
+# ---- aseprite-import: Aseprite sprite sheets as atlases and clips ----
+# (docs/aseprite.md). One way: Aseprite stays the source, and each import
+# writes ordinary files the engine already reads.
+#
+#   aseprite-convert(doc opts) -> {"files" {path data} "warnings" [...]
+#                                  "errors" [...] "sheet" "image" "clips"}
+#
+# is pure: doc is the JSON that Aseprite's sprite-sheet export writes
+# (--format json-array or json-hash, with --list-tags and --list-slices),
+# or TexturePacker's JSON (Hash) / JSON (Array), and opts:
+#   "source"  the JSON's path in the game folder (aseprite/hero.json)
+#   "images"  {path size-or-nil}: the sheet image (ase-image-path) and its
+#             size, nil when it is missing; leave it out to not check
+# With errors, files is empty. The commands (91-aseprite-cmd.ys) read the
+# files and write what this returns.
+#
+# What becomes what:
+# - the sheet image (meta.image, which must be a PNG in assets/):
+#   assets/<sheet>.atlas.json beside it, a region per frame. A frame in a tag
+#   is <tag>-<n> (n from 0 in the tag, so a frame in two tags is two
+#   regions), one in no tag frame-<i> (i from 0 in the sheet).
+# - pivots: a slice with a pivot (the first one) gives each frame its pivot,
+#   as Aseprite's slice keys say from which frame on. Without one, a sheet
+#   with trimmed frames gets the pivots that keep each frame's canvas
+#   top-left at x y, so the frames don't jump.
+# - a tag: animations/<base>-<tag>.yaml, a frame clip (base is the image's
+#   file name). Durations become fps when every frame is the same whole
+#   fraction of a second, else durations. Forward, reverse, ping-pong and
+#   ping-pong reverse become the frame order; a tag's repeat count plays the
+#   order that many times (each pass of a ping-pong counts, as in Aseprite)
+#   and holds the last frame (loop false). No tags:
+#   one clip animations/<base>.yaml with every frame (none for one frame).
+# - a slice with a 9-patch centre: a region named after the slice, with its
+#   slice [left top right bottom] (and pivot), from its first key's frame.
+
+#---------------------------------------------------------------- small helpers
+
+defn ase-dir(path):
+  i =: clojure::string/last-index-of(str(path) "/")
+  if i: subs(path 0 i) ""
+
+defn ase-base(path): last(clojure::string/split(str(path) /\//))
+
+defn ase-stem(path): clojure::string/replace(ase-base(path) /\.[^.]*$/ "")
+
+# rel (a path relative to dir, with .. and .) as a path from the game
+# folder; it starts with .. when it leaves the folder.
+defn ase-join(dir rel):
+  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\//)) clojure::string/split(str(rel) /\//))
+  =>: clojure::string/join("/" reduce(ase-path-step vector() parts))
+
+defn ase-path-step(acc p):
+  cond:
+    ((p == "") || (p == ".")): acc
+    ((p == "..") && seq(acc) && (peek(acc) != "..")): pop(acc)
+    else: conj(acc p)
+
+# A name usable as a region, clip and file name.
+defn ase-name(s):
+  n =: clojure::string/replace(str(s) /[^A-Za-z0-9_-]+/ "-")
+  =>: if(empty?(n) "x" n)
+
+defn ase-num(x):
+  if (float?(x) && (x == clojure::math/floor(x)) && (abs(x) < 1.0e15)): long(x) x
+
+# x to 4 places, whole numbers as ints.
+defn ase-round(x): ase-num((clojure::math/round((x * 10000.0)) / 10000.0))
+
+defn ase-rect(m):
+  when map?(m): mapv(\(ase-num(get(m _))) ["x" "y" "w" "h"])
+
+# A number from the export, or 0.
+defn ase-n(x): if(number?(x) ase-num(x) 0)
+
+defn ase-rect-ok?(r):
+  boolean: sequential?(r) && (count(r) == 4) && every?(integer? r) && (r.0 >= 0) && (r.1 >= 0) && (r.2 > 0) && (r.3 > 0)
+
+defn ase-count(n what): str(n " " what if((n == 1) "" "s"))
+
+#---------------------------------------------------------------- the export
+
+# Which tool wrote it, for ase-describe.
+defn ase-format(doc):
+  app =: str(get-in(doc ["meta" "app"]))
+  hash =: map?(get(doc "frames"))
+  cond:
+    clojure::string/includes?(app "aseprite"): if(hash "aseprite json-hash" "aseprite json-array")
+    clojure::string/includes?(app "texturepacker"): if(hash "texturepacker json-hash" "texturepacker json-array")
+    else: if(hash "json-hash" "json-array")
+
+# Does doc look like a sprite-sheet export at all?
+defn ase-export?(doc):
+  boolean: map?(doc) && map?(get(doc "meta")) && (sequential?(get(doc "frames")) || map?(get(doc "frames")))
+
+# A json-hash's frames in order: by the name before the last number, then
+# by that number ("hero 3.aseprite", TexturePacker's "idle_0003.png" before
+# "run_0001.png"), names without one last.
+defn ase-frame-key(name):
+  m =: re-find(/^(.*?)(\d+)(\D*)$/ str(name))
+  =>: vector(if(m 0 1) if(m m.1 "") if(m parse-long(m.2) 0) str(name))
+
+defn ase-frame-list(doc):
+  fr =: get(doc "frames")
+  if sequential?(fr):
+    then: vec(fr)
+    else: mapv(\(if(map?(val(_)) assoc(val(_) "filename" key(_)) val(_))) sort-by(\(ase-frame-key(key(_))) seq(fr)))
+
+# One frame: its rect in the sheet, src (the part of the canvas it keeps:
+# spriteSourceSize), canvas [w h] (sourceSize), ms and rotated.
+defn ase-frame(i f):
+  m =: if(map?(f) f hash-map())
+  r =: ase-rect(get(m "frame"))
+  ok =: ase-rect-ok?(r)
+  sss =: ase-rect(get(m "spriteSourceSize"))
+  sz =: get(m "sourceSize")
+  cv =: when(map?(sz) vector(ase-num(get(sz "w")) ase-num(get(sz "h"))))
+  canvas =: if(every?(integer? (cv || [nil])) cv (ok && vector(r.2 r.3)))
+  ms =: get(m "duration")
+  =>: hash-map("i" i "name" get(m "filename") "rect" when(ok r) "src" if(ase-rect-ok?(sss) sss (ok && vector(0 0 r.2 r.3))) "canvas" canvas "ms" if((number?(ms) && (ms > 0)) ms 100) "rotated" boolean(get(m "rotated")))
+
+defn ase-trimmed?(f):
+  c =: get(f "canvas")
+  =>: boolean(sequential?(c) && (get(f "src") != vector(0 0 c.0 c.1)))
+
+# The tags, with names made safe and unique, frames checked against n.
+defn ase-tag(n acc t):
+  m =: if(map?(t) t hash-map())
+  base =: ase-name(get(m "name" "tag"))
+  name =: first(remove(\(contains?(get(acc "names") _)) cons(base map(\(str(base "-" _)) iterate(inc 2)))))
+  from =: ase-num(get(m "from"))
+  to =: ase-num(get(m "to"))
+  dir =: clojure::string/lower-case(str(get(m "direction" "forward")))
+  rep =: get(m "repeat")
+  reps =: if(string?(rep) parse-long(rep) if(integer?(ase-num(rep)) ase-num(rep) nil))
+  ok =: integer?(from) && integer?(to) && (from >= 0) && (from <= to) && (to < n)
+  known =: contains?(hash-set("forward" "reverse" "pingpong" "pingpong_reverse") dir)
+  tag =: hash-map("name" name "aseprite" get(m "name") "from" from "to" to "direction" if(known dir "forward") "repeat" when((reps && (reps > 0)) reps))
+  problems =:
+    vec:
+      concat:
+        if(ok [] vector(str("tag " pr-str(get(m "name")) " has frames " pr-str(from) ".." pr-str(to) ", but the sheet has " ase-count(n "frame"))))
+        if(known [] vector(str("tag " name " plays " pr-str(get(m "direction")) ", which the importer doesn't know (played forward)")))
+        if((name == str(get(m "name"))) [] vector(str("tag " pr-str(get(m "name")) " is called " name " here")))
+  =>: hash-map("names" conj(get(acc "names") name) "tags" if(ok conj(get(acc "tags") tag) get(acc "tags")) "errors" if(ok get(acc "errors") conj(get(acc "errors") first(problems))) "warnings" vec(concat(get(acc "warnings") if(ok problems []))))
+
+defn ase-tags(doc n):
+  ts =: get-in(doc ["meta" "frameTags"])
+  =>: reduce(partial(ase-tag n) hash-map("names" hash-set() "tags" [] "errors" [] "warnings" []) if(sequential?(ts) ts []))
+
+# The order a tag plays its frames in.
+defn ase-order(t):
+  fwd =: vec(range(get(t "from") (get(t "to") + 1)))
+  rev =: vec(reverse(fwd))
+  dir =: get(t "direction")
+  cond:
+    (dir == "reverse"): rev
+    (dir == "pingpong"): vec(concat(fwd butlast(rest(rev))))
+    (dir == "pingpong_reverse"): vec(concat(rev butlast(rest(fwd))))
+    else: fwd
+
+#---------------------------------------------------------------- the context
+
+# Where the sheet image is: meta.image relative to the JSON when that is a
+# PNG in assets/, else assets/<its file name>. nil without meta.image.
+defn ase-image-path(source doc):
+  img =: get-in(doc ["meta" "image"])
+  when (string?(img) && seq(img)):
+    p =: ase-join(ase-dir(source) img)
+    =>: if(ase-in-assets?(p) p str("assets/" ase-base(img)))
+
+defn ase-in-assets?(p):
+  boolean: clojure::string/starts-with?(p "assets/") && clojure::string/ends-with?(clojure::string/lower-case(p) ".png")
+
+defn ase-sheet(image): subs(image count("assets/") (count(image) - 4))
+
+# The region names of each frame: [[name frame-index]...] in sheet order.
+defn ase-region-names(tags n):
+  tagged =: mapcat(\(map(fn([j] vector(str(get(_ "name") "-" (j - get(_ "from"))) j)) range(get(_ "from") (get(_ "to") + 1)))) tags)
+  inside =: set(map(second tagged))
+  loose =: map(\(vector(str("frame-" _) _)) remove(\(contains?(inside _)) range(n)))
+  =>: vec(sort-by(\(vector(second(_) first(_))) concat(tagged loose)))
+
+# A slice's keys (the maps among them).
+defn ase-keys(sl):
+  ks =: get(sl "keys")
+  =>: vec(filter(map? if(sequential?(ks) ks [])))
+
+# The key of a slice that holds at frame i: the last one from i or before.
+defn ase-key-at(sl i):
+  ks =: sort-by(\(ase-n(get(_ "frame"))) ase-keys(sl))
+  =>: last(filter(\(ase-n(get(_ "frame")) <= i) ks))
+
+defn ase-pivot-slices(slices):
+  filter: \(some(fn([k] map?(get(k "pivot"))) ase-keys(_))) slices
+
+# A point of the canvas as a pivot of frame f (0..1 of its rect; outside
+# that when the point is trimmed away).
+defn ase-pivot-of(f px py):
+  src =: get(f "src")
+  =>: vector(ase-round(((px - src.0) * 1.0) / src.2) ase-round(((py - src.1) * 1.0) / src.3))
+
+defn ase-frame-pivot(cx f):
+  ps =: get(cx "pivot-slice")
+  k =: ps && ase-key-at(ps get(f "i"))
+  b =: k && ase-rect(get(k "bounds"))
+  p =: k && get(k "pivot")
+  cond:
+    (map?(p) && ase-rect-ok?(b)): ase-pivot-of(f (b.0 + ase-n(get(p "x"))) (b.1 + ase-n(get(p "y"))))
+    get(cx "trimmed"): ase-pivot-of(f 0 0)
+    else: nil
+
+defn ase-region(cx f):
+  pv =: ase-frame-pivot(cx f)
+  if pv: hash-map("rect" get(f "rect") "pivot" pv) get(f "rect")
+
+# A slice with a 9-patch centre as [name region warnings], from its first
+# key's frame.
+defn ase-nine(cx sl):
+  k =: first(sort-by(\(ase-n(get(_ "frame"))) ase-keys(sl)))
+  fi =: ase-n(get(k "frame"))
+  f =: when(integer?(fi) nth(get(cx "frames") fi nil))
+  b =: ase-rect(get(k "bounds"))
+  c =: ase-rect(get(k "center"))
+  name =: ase-name(get(sl "name" "slice"))
+  src =: get(f "src")
+  inside =: f && ase-rect-ok?(b) && (b.0 >= src.0) && (b.1 >= src.1) && ((b.0 + b.2) <= (src.0 + src.2)) && ((b.1 + b.3) <= (src.1 + src.3))
+  cond:
+    not(f && ase-rect-ok?(b) && sequential?(c) && every?(integer? c)): vector(name nil vector(str("slice " name " has no usable bounds or centre; left out")))
+    not(inside): vector(name nil vector(str("slice " name " is partly trimmed away in frame " fi "; export without Trim (or with the slice inside the drawn pixels)")))
+    else:
+      r =: get(f "rect")
+      rect =: vector((r.0 + (b.0 - src.0)) (r.1 + (b.1 - src.1)) b.2 b.3)
+      sl9 =: vector(c.0 c.1 max(0 ((b.2 - c.0) - c.2)) max(0 ((b.3 - c.1) - c.3)))
+      p =: get(k "pivot")
+      pv =: when(map?(p) vector(ase-round((ase-n(get(p "x")) * 1.0) / b.2) ase-round((ase-n(get(p "y")) * 1.0) / b.3)))
+      many =: count(ase-keys(sl)) > 1
+      w =: if(many vector(str("slice " name " changes over the frames; the region is its frame " fi " key")) [])
+      =>: vector(name merge(hash-map("rect" rect "slice" sl9) if(pv hash-map("pivot" pv) hash-map())) w)
+
+defn ase-context(doc opts):
+  source =: get(opts "source" "aseprite/sprite.json")
+  raw =: ase-frame-list(doc)
+  frames =: vec(map-indexed(ase-frame raw))
+  n =: count(frames)
+  image =: ase-image-path(source doc)
+  slices =: vec(filter(map? (get-in(doc ["meta" "slices"]) || [])))
+  pivots =: ase-pivot-slices(slices)
+  tg =: ase-tags(doc n)
+  =>: hash-map("source" source
+    "frames" frames
+    "image" image
+    "sheet" when(image ase-sheet(image))
+    "base" when(image ase-name(ase-stem(image)))
+    "size" when(image get(get(opts "images" {}) image))
+    "check-image" contains?(get(opts "images" {}) image)
+    "meta-size" vector(ase-num(get-in(doc ["meta" "size" "w"])) ase-num(get-in(doc ["meta" "size" "h"])))
+    "slices" slices
+    "pivot-slice" first(pivots)
+    "pivot-slices" count(pivots)
+    "trimmed" boolean(some(ase-trimmed? frames))
+    "tags" get(tg "tags")
+    "tag-errors" get(tg "errors")
+    "tag-warnings" get(tg "warnings")
+    "hash-unnumbered" boolean(map?(get(doc "frames")) && some(\(nil?(re-find(/\d/ str(key(_))))) get(doc "frames"))))
+
+#---------------------------------------------------------------- checks
+
+defn ase-errors(cx):
+  frames =: get(cx "frames")
+  image =: get(cx "image")
+  size =: get(cx "size")
+  bad =: filter(\(nil?(get(_ "rect"))) frames)
+  rot =: filter(\(get(_ "rotated")) frames)
+  outside =: when(sequential?(size) filter(\(let([r get(_ "rect")] (r && (((r.0 + r.2) > size.0) || ((r.1 + r.3) > size.1))))) frames))
+  ms =: get(cx "meta-size")
+  vec:
+    concat:
+      if(empty?(frames) vector("the export has no frames") [])
+      if(seq(bad) vector(str(ase-count(count(bad) "frame") " without a frame rect (" clojure::string/join(", " map(\(get(_ "i")) bad)) ")")) [])
+      if(seq(rot) vector(str(ase-count(count(rot) "frame") " rotated in the sheet; export without rotation")) [])
+      if(nil?(image) vector("the export doesn't name its sheet image (meta.image); export the sheet as a PNG too") [])
+      if((image && not(ase-in-assets?(image))) vector(str("the sheet image " image " is not a PNG; export the sheet as PNG")) [])
+      if((image && get(cx "check-image") && nil?(size)) vector(str("the sheet image " image " is missing; export the sheet into the game's assets/ folder")) [])
+      if((sequential?(size) && every?(integer? ms) && (vec(size) != ms)) vector(str(image " is " size.0 "x" size.1 " but the export says " ms.0 "x" ms.1 "; export the sheet and the JSON together")) [])
+      if(seq(outside) vector(str(ase-count(count(outside) "frame") " outside " image)) [])
+      get(cx "tag-errors")
+
+defn ase-warnings(cx):
+  vec:
+    concat:
+      get(cx "tag-warnings")
+      if(get(cx "hash-unnumbered") vector("some frame names have no number, so their order is a guess; export with --format json-array") [])
+      if((get(cx "pivot-slices") > 1) vector(str(ase-count(get(cx "pivot-slices") "slice") " have a pivot; the first, " get(get(cx "pivot-slice") "name") ", gives the frames theirs")) [])
+      if((get(cx "trimmed") && nil?(get(cx "pivot-slice"))) vector("the frames are trimmed and no slice has a pivot; each frame's pivot keeps its canvas top-left at x y (add a pivot slice to turn and flip them around their feet)") [])
+
+#---------------------------------------------------------------- the files
+
+defn ase-timing(ms):
+  d =: first(ms)
+  if (integer?(d) && every?(\(_ == d) ms) && (rem(1000 d) == 0)):
+    then: hash-map("fps" quot(1000 d))
+    else: hash-map("durations" mapv(\(ase-round((_ * 1.0) / 1000.0)) ms))
+
+# The frames a tag's clip shows: its order, played repeat times. As in
+# Aseprite, each pass of a ping-pong is one repeat (2: there and back), and
+# a pass after a bounce doesn't show the frame it bounced on again.
+defn ase-steps(t):
+  reps =: get(t "repeat")
+  dir =: get(t "direction")
+  fwd =: vec(range(get(t "from") (get(t "to") + 1)))
+  cond:
+    nil?(reps): ase-order(t)
+    ((dir == "pingpong") || (dir == "pingpong_reverse")):
+      passes =: take(reps cycle(if((dir == "pingpong") vector(fwd reverse(fwd)) vector(reverse(fwd) fwd))))
+      =>: vec(concat(first(passes) mapcat(rest rest(passes))))
+    else: vec(apply(concat repeat(reps ase-order(t))))
+
+defn ase-clip(cx t):
+  reps =: get(t "repeat")
+  steps =: ase-steps(t)
+  frames =: get(cx "frames")
+  names =: mapv(\(str(get(t "name") "-" (_ - get(t "from")))) steps)
+  =>: merge(hash-map("sheet" get(cx "sheet") "frames" names "loop" nil?(reps)) ase-timing(mapv(\(get(nth(frames _) "ms")) steps)))
+
+defn ase-clips(cx):
+  tags =: get(cx "tags")
+  base =: get(cx "base")
+  frames =: get(cx "frames")
+  cond:
+    seq(tags): mapv(\(vector(str(base "-" get(_ "name")) ase-clip(cx _))) tags)
+    (count(frames) > 1):
+      all =: hash-map("name" "frame" "from" 0 "to" (count(frames) - 1) "direction" "forward")
+      =>: vector(vector(base ase-clip(cx all)))
+    else: vector()
+
+# The atlas's regions and the slices' warnings.
+defn ase-regions(cx):
+  frames =: get(cx "frames")
+  named =: ase-region-names(get(cx "tags") count(frames))
+  regions =: into(hash-map() map(\(vector(first(_) ase-region(cx nth(frames second(_))))) named))
+  nines =: map(partial(ase-nine cx) filter(\(some(fn([k] map?(get(k "center"))) ase-keys(_))) get(cx "slices")))
+  step =: fn([acc x]
+    let([name first(x) rg second(x) taken contains?(get(acc "regions") name) n2 if(taken str(name "-slice") name)]
+      hash-map("regions" if(rg assoc(get(acc "regions") n2 rg) get(acc "regions")) "warnings" vec(concat(get(acc "warnings") get(x 2) if((rg && taken) vector(str("slice " name " is region " n2 ", as a frame has that name")) []))))))
+  =>: reduce(step hash-map("regions" regions "warnings" []) nines)
+
+#---------------------------------------------------------------- the function
+
+defn aseprite-convert(doc opts):
+  opts =: opts || hash-map()
+  if not(ase-export?(doc)):
+    then: hash-map("files" hash-map() "warnings" vector() "errors" vector("not a sprite-sheet export (no frames and meta); export from Aseprite with --format json-array, or File > Export Sprite Sheet > Output > JSON Data"))
+    else:
+      cx =: ase-context(doc opts)
+      errs =: ase-errors(cx)
+      if seq(errs):
+        then: hash-map("files" hash-map() "warnings" ase-warnings(cx) "errors" errs "image" get(cx "image"))
+        else:
+          rg =: ase-regions(cx)
+          clips =: ase-clips(cx)
+          atlas =: hash-map(str("assets/" get(cx "sheet") ".atlas.json") hash-map("regions" get(rg "regions")))
+          files =: into(atlas map(\(vector(str("animations/" first(_) ".yaml") second(_))) clips))
+          =>: hash-map("files" files "warnings" vec(concat(ase-warnings(cx) get(rg "warnings"))) "errors" vector() "image" get(cx "image") "sheet" get(cx "sheet") "clips" mapv(first clips))
+
+#---------------------------------------------------------------- info
+
+# What an export holds, for aseprite-info.
+defn ase-describe(doc opts):
+  if not(ase-export?(doc)):
+    then: hash-map("errors" get(aseprite-convert(doc opts) "errors"))
+    else:
+      cx =: ase-context(doc (opts || hash-map()))
+      r =: aseprite-convert(doc opts)
+      frames =: get(cx "frames")
+      ms =: \(reduce(+ 0 map(fn([i] get(nth(frames i) "ms")) ase-steps(_))))
+      =>: hash-map("format" ase-format(doc)
+        "app" get-in(doc ["meta" "app"])
+        "image" get(cx "image")
+        "sheet" get(cx "sheet")
+        "size" get(cx "meta-size")
+        "frames" count(frames)
+        "trimmed" get(cx "trimmed")
+        "tags" mapv(\(hash-map("name" get(_ "name") "frames" vector(get(_ "from") get(_ "to")) "direction" get(_ "direction") "repeat" get(_ "repeat") "clip" str(get(cx "base") "-" get(_ "name")) "seconds" ase-round((ms(_) * 1.0) / 1000.0))) get(cx "tags"))
+        "slices" mapv(\(hash-map("name" get(_ "name") "nine-slice" boolean(some(fn([k] map?(get(k "center"))) ase-keys(_))) "pivot" boolean(some(fn([k] map?(get(k "pivot"))) ase-keys(_))))) get(cx "slices"))
+        "writes" vec(sort(keys(get(r "files"))))
+        "warnings" get(r "warnings")
+        "errors" get(r "errors"))
