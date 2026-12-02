@@ -24,6 +24,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
   it. See [docs/packages/hex.md](docs/packages/hex.md).
 
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
