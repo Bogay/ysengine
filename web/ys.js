@@ -38,7 +38,7 @@ export function runtimeMode() {
 export class Ys {
   constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
     this.kind = 'libys';
-    console.warn(LIBYS_DEPRECATED);
+    if (!Ys.warned) { Ys.warned = true; console.warn(LIBYS_DEPRECATED); }   // once per page
     this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) loads the same
     this.mode = runtimeMode();
     if (!this.mode) {

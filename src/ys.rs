@@ -204,11 +204,22 @@ pub const LIBYS_DEPRECATED: &str =
     "warning: libys (--runtime libys) is deprecated and will be removed in gay-engine 0.3.0; \
      games run on ysc, the default. See README.md, \"libys (deprecated)\".";
 
+#[cfg(not(target_arch = "wasm32"))]
+static LIBYS_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Print [`LIBYS_DEPRECATED`] to stderr, once per process.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn warn_libys_deprecated() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| eprintln!("{LIBYS_DEPRECATED}"));
+    if !LIBYS_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("{LIBYS_DEPRECATED}");
+    }
+}
+
+/// Leave the warning out: a bundle made for libys runs on it without saying
+/// so, since its players can't act on it (`bundle` warned whoever made it).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn quiet_libys_deprecated() {
+    LIBYS_WARNED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The libys shared library, loaded, with one isolate.

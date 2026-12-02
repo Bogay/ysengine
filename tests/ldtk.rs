@@ -12,7 +12,6 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-
 /// A game folder with tests/ldtk/<name>.ldtk (and its level files) in ldtk/,
 /// and a placeholder PNG in assets/ for each tileset image.
 fn game(name: &str, tag: &str) -> PathBuf {
