@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6445f433754f8330af51e84d026e274c8f65e606c247aa5f5297eeebda74f71c # shrinks to ui = Object {"children": Array [Object {"area": Array [Number(3), Number(3), Number(1000000000.0), Number(1000000000.0)], "bar-chart": Array [Array [String("hi"), Number(65536)], Object {"label": String("b"), "value": Number(3)}], "bar-gap": Number(3), "bar-width": Number(65536)}], "cols": Array [Number(0)], "flex": String("space-around"), "margin": Number(0), "spacing": Number(1)}, cols = 4, rows = 4
+cc 06c73da6ee512b9c774ff922f23dcdf335196d97aa840d825a32af4120616b24 # shrinks to ui = Object {"children": Array [Object {"children": Array [Object {"column-spacing": Number(0), "header": Array [String("hi"), String("h")], "offset": Number(1000000000.0), "selected": Number(0), "table": Array [Array [String("hi"), String("hi")], Object {"cells": Array [String("hi")], "height": Number(1000000000.0)}], "widths": Array [Number(1000000000.0), String("fill")]}], "cols": Array [String("fill")], "flex": String("space-around"), "margin": Number(0), "spacing": Number(1)}], "cols": Array [String("fill")], "flex": String("space-around"), "margin": Number(0), "spacing": Number(1)}, cols = 5, rows = 2

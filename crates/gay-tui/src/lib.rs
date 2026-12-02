@@ -32,6 +32,7 @@ pub mod opts;
 pub mod read;
 pub mod ui;
 pub mod view;
+pub mod widgets;
 
 use backend::{GayBackend, TuiError};
 use gay_plugin::{NativeFunction, NativePlugin};
