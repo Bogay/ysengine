@@ -182,6 +182,9 @@ impl Runtime {
         {
             let _g = enter(&env);
             core::install();
+            // YS reads `ys.v0.json/load` as a chain of dots, so `json/load`
+            // and `json/dump` are the names YS code can write.
+            env.aliases.borrow_mut().insert("json".into(), "ys.v0.json".into());
         }
         Runtime {
             env,

@@ -22,6 +22,33 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   prelude doesn't have to hold everything. They load like plugins, in the browser and in
   bundles too, and a game's own `plugins/<name>/` copy wins. See
   [docs/plugins.md](docs/plugins.md#built-in-packages).
+- **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
+  as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
+  matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.
+  Script classes such as `\p{Greek}` are still libys-only.
+- **`json/load` and `json/dump`** can be called by those names (ysc only; libys has no short name).
+
+- **procgen package:** an optional package in `packages/procgen/` (not in the prelude) with
+  seeded level makers that return plain grids and points: cellular-automata caves
+  (`procgen-caves`, keeping the biggest cave or tunnelling to it), BSP rooms and halls
+  (`procgen-rooms`), random walks (`procgen-walk`), Poisson-disc points (`procgen-poisson`),
+  `procgen-scatter` for spreading things over a level, and `procgen-bands` for noise grids.
+  All randomness goes through `roll` on the state, so a seed always makes the same level.
+  `games/delve` now has 6 levels, the last 3 made by it. `scripts/test-packages.sh` runs
+  package tests. See [docs/packages/procgen.md](docs/packages/procgen.md).
+
+- **Fix:** on ysc, a `sorted-set` now stays sorted as items are added (`conj`, `into`) and
+  after `empty`, as on libys and in Clojure; before, only the items it was made with were
+  sorted and later ones went at the end. Adding an item that doesn't compare with the others
+  (a string to a set of numbers) is an error, as in Clojure, and `contains?`, `get` and `disj`
+  find an item that compares equal (`1.0` finds `1`).
+
+- **Asset packs and `.gay` files:** `pkg add`, `pkg pack` and `pkg show` refuse a
+  `kind: assets` package that has a `.ys` file. `pkg pack` now writes `.gay/index.yaml` (every file's size and
+  SHA-256, and the package's hash) and the zip comment `gay-package 1`, and stores images and
+  sounds uncompressed; `pkg add` checks a `.gay` against its index and names a file changed
+  after packing. `gay-engine pkg show <source>` lists a package's manifest, licence, hash and
+  files without installing it. See [docs/plugins.md](docs/plugins.md#the-gay-file).
 
 - **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
   (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
@@ -99,6 +126,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
   `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
   [docs/prelude/grid.md](docs/prelude/grid.md).
+
+- **Number and time formatting:** a new `fmt` prelude module for HUDs: `fmt-time(83.4)` is
+  `"1:23"`, `fmt-int(12345)` is `"12,345"`, and `fmt-fixed`, `fmt-pad`, `fmt-percent`,
+  `fmt-signed`, `fmt-compact` (`"12.5K"`) and `fmt-ordinal`. See [docs/prelude/fmt.md](docs/prelude/fmt.md).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or

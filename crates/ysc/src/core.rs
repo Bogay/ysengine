@@ -222,13 +222,10 @@ fn seq_out(v: Vec<Value>) -> Value {
 pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
     match m {
         Value::Map(mm) => mm.get(k).cloned().unwrap_or(d),
-        Value::Set(s) => {
-            if s.contains(k) {
-                k.clone()
-            } else {
-                d
-            }
-        }
+        Value::Set(s) => match set_find(s, k) {
+            Some(i) => s[i].clone(),
+            None => d,
+        },
         Value::Vec(v) => match k {
             Value::Int(i) if *i >= 0 && (*i as usize) < v.len() => v[*i as usize].clone(),
             _ => d,
@@ -248,7 +245,7 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
 fn contains(m: &Value, k: &Value) -> bool {
     match m {
         Value::Map(mm) => mm.contains_key(k),
-        Value::Set(s) => s.contains(k),
+        Value::Set(s) => set_find(s, k).is_some(),
         Value::Vec(v) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < v.len()),
         Value::Str(s) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < s.chars().count()),
         _ => false,
@@ -333,9 +330,7 @@ pub fn conj_mut(c: &mut Value, x: Value) -> R<()> {
             v.extend_from_slice(l.as_slice());
             *c = Value::list(v);
         }
-        Value::Set(s) => {
-            Rc::make_mut(s).insert(x);
-        }
+        Value::Set(s) => set_insert(Rc::make_mut(s), x)?,
         Value::Map(mm) => match &x {
             Value::Vec(kv) if kv.len() == 2 => {
                 Rc::make_mut(mm).insert(kv[0].clone(), kv[1].clone());
@@ -439,6 +434,50 @@ fn cmp_num(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
             .partial_cmp(&flt(b)?)
             .map_or_else(|| Ok(std::cmp::Ordering::Less), Ok),
     }
+}
+
+/// Add x to a set: at the end of an ordinary set (insertion order), or in
+/// `compare` order in a sorted one, as Clojure's sorted sets keep it.
+fn set_insert(s: &mut Set, x: Value) -> R<()> {
+    if !s.sorted {
+        s.insert(x);
+        return Ok(());
+    }
+    // Binary search; an item that compares equal is already there (so, as
+    // in Clojure, 1 and 1.0 are one item of a sorted set).
+    let (mut lo, mut hi) = (0, s.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        match compare(&s[mid], &x)? {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Ok(()),
+        }
+    }
+    s.shift_insert(lo, x);
+    Ok(())
+}
+
+/// Where x is in a set. A sorted set also finds an item that compares equal
+/// (1.0 finds 1), as Clojure's does; an x that doesn't compare with the
+/// items isn't there.
+fn set_find(s: &Set, x: &Value) -> Option<usize> {
+    if let Some(i) = s.get_index_of(x) {
+        return Some(i);
+    }
+    if !s.sorted {
+        return None;
+    }
+    let (mut lo, mut hi) = (0, s.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        match compare(&s[mid], x).ok()? {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Some(mid),
+        }
+    }
+    None
 }
 
 fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
@@ -730,7 +769,7 @@ fn into_mut(mut out: Value, from: &Value) -> R<Value> {
         (Value::Set(s), _) => {
             let ss = Rc::make_mut(s);
             for_each_finite(from, |x| {
-                ss.insert(x);
+                set_insert(ss, x)?;
                 Ok(true)
             })?;
             return Ok(out);
@@ -753,13 +792,13 @@ fn into_mut(mut out: Value, from: &Value) -> R<Value> {
     Ok(out)
 }
 
-fn regex_of(v: &Value) -> R<Rc<regex::Regex>> {
+fn regex_of(v: &Value) -> R<Rc<Re>> {
     match v {
         Value::Regex(r) => Ok(r.clone()),
         Value::Str(s) => {
             // Games split on the same few strings every frame: compile each once.
             thread_local! {
-                static CACHE: RefCell<std::collections::HashMap<Rc<str>, Rc<regex::Regex>>> = RefCell::new(Default::default());
+                static CACHE: RefCell<std::collections::HashMap<Rc<str>, Rc<Re>>> = RefCell::new(Default::default());
             }
             if let Some(r) = CACHE.with(|c| c.borrow().get(&**s).cloned()) {
                 return Ok(r);
@@ -778,28 +817,123 @@ fn regex_of(v: &Value) -> R<Rc<regex::Regex>> {
     }
 }
 
+/// A compiled regex and the RE2 text it was written as, which is what
+/// printing and hashing show (the text `regex` compiles is translated).
+pub struct Re {
+    re: regex::Regex,
+    src: Box<str>,
+}
+
+impl Re {
+    /// The pattern as the program wrote it.
+    pub fn source(&self) -> &str {
+        &self.src
+    }
+}
+
+impl std::ops::Deref for Re {
+    type Target = regex::Regex;
+    fn deref(&self) -> &regex::Regex {
+        &self.re
+    }
+}
+
 /// A regex in RE2 syntax (Go's, which Glojure uses), compiled by Rust's
-/// `regex`. The one RE2 feature `regex` lacks is `\Q...\E` quoting: the
-/// quoted text is escaped here.
-pub fn compile_regex(src: &str) -> Result<regex::Regex, String> {
-    let mut pat = String::with_capacity(src.len());
-    let mut rest = src;
-    while let Some(i) = rest.find("\\Q") {
-        // Only an unescaped \Q starts a quote.
-        let backslashes = rest[..i].chars().rev().take_while(|&c| c == '\\').count();
-        if backslashes % 2 == 1 {
-            pat.push_str(&rest[..i + 2]);
-            rest = &rest[i + 2..];
+/// `regex`. Where the two read the same text differently, the text is
+/// translated so it matches what it matches on libys:
+/// - `\Q...\E` quoting (`regex` lacks it) is escaped;
+/// - `\d \w \s` and their negations are ASCII-only in Go but Unicode in
+///   `regex`, and `\s` has no `\v`: they become explicit ASCII classes;
+///   `\b \B` become `regex`'s ASCII word boundaries;
+/// - in a class, `[` (not `[:alpha:]`), `&` and `~` are plain characters in
+///   Go but nesting and set operators in `regex`: they are escaped.
+pub fn compile_regex(src: &str) -> Result<Re, String> {
+    let pat = go_to_rust_regex(src);
+    regex::Regex::new(&pat)
+        .map(|re| Re { re, src: src.into() })
+        .map_err(|e| format!("bad regex {src:?}: {e}"))
+}
+
+fn go_to_rust_regex(src: &str) -> String {
+    let cs: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len() + 8);
+    let mut i = 0;
+    let mut in_class = false;
+    // Right after `[` or `[^`, where `]` is a plain character.
+    let mut class_start = false;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '\\' && i + 1 < cs.len() {
+            let d = cs[i + 1];
+            i += 2;
+            class_start = false;
+            match d {
+                'Q' => {
+                    let rest: String = cs[i..].iter().collect();
+                    let end = rest.find("\\E").unwrap_or(rest.len());
+                    out.push_str(&regex::escape(&rest[..end]));
+                    i += rest[..end].chars().count() + if end < rest.len() { 2 } else { 0 };
+                }
+                'd' | 'D' | 'w' | 'W' | 's' | 'S' => {
+                    let set = match d.to_ascii_lowercase() {
+                        'd' => "0-9",
+                        'w' => "0-9A-Za-z_",
+                        _ => "\\t\\n\\f\\r\\x20",
+                    };
+                    match (d.is_ascii_uppercase(), in_class) {
+                        (false, true) => out.push_str(set),
+                        (false, false) => out.push_str(&format!("[{set}]")),
+                        (true, _) => out.push_str(&format!("[^{set}]")),
+                    }
+                }
+                'b' | 'B' if !in_class => {
+                    out.push_str(if d == 'b' { "(?-u:\\b)" } else { "(?-u:\\B)" });
+                }
+                _ => {
+                    out.push('\\');
+                    out.push(d);
+                }
+            }
             continue;
         }
-        pat.push_str(&rest[..i]);
-        let quoted = &rest[i + 2..];
-        let end = quoted.find("\\E").unwrap_or(quoted.len());
-        pat.push_str(&regex::escape(&quoted[..end]));
-        rest = quoted.get(end + 2..).unwrap_or("");
+        i += 1;
+        if !in_class {
+            out.push(c);
+            if c == '[' {
+                in_class = true;
+                class_start = true;
+                if cs.get(i) == Some(&'^') {
+                    out.push('^');
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        match c {
+            ']' if !class_start => {
+                in_class = false;
+                out.push(']');
+            }
+            '[' if cs.get(i) == Some(&':') => {
+                // A POSIX class such as [:alpha:], which `regex` reads the same.
+                out.push('[');
+                while i < cs.len() {
+                    out.push(cs[i]);
+                    i += 1;
+                    if cs[i - 1] == ']' {
+                        break;
+                    }
+                }
+            }
+            '[' | '&' | '~' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+        class_start = false;
     }
-    pat.push_str(rest);
-    regex::Regex::new(&pat).map_err(|e| format!("bad regex {src:?}: {e}"))
+    out
 }
 
 /// Go's regexp.Split, which Glojure's clojure.string/split uses: trailing
@@ -1476,8 +1610,8 @@ pub fn install() {
                 }
             }
             Value::Set(s) => {
-                if s.contains(k) {
-                    k.clone()
+                if let Some(i) = set_find(s, k) {
+                    s[i].clone()
                 } else if let Value::Sym(n) = k {
                     let st = Value::Str(n.clone());
                     if s.contains(&st) { st } else { Value::Nil }
@@ -1789,9 +1923,11 @@ pub fn install() {
         a.iter().cloned().collect()
     ))));
     native!("sorted-set", |a| {
-        let mut v = a.to_vec();
-        sort_values(&mut v, None)?;
-        Ok(Value::Set(Rc::new(v.into_iter().collect())))
+        let mut s = Set::new_sorted();
+        for x in a {
+            set_insert(&mut s, x.clone())?;
+        }
+        Ok(Value::Set(Rc::new(s)))
     });
     native_mut!("disj", |a| {
         let (head, rest) = a.split_first_mut().unwrap();
@@ -1799,10 +1935,12 @@ pub fn install() {
         let Value::Set(s) = &mut out else {
             return err("disj takes a set");
         };
-        if rest.iter().any(|x| s.contains(x)) {
+        if rest.iter().any(|x| set_find(s, x).is_some()) {
             let ss = Rc::make_mut(s);
             for x in rest {
-                ss.shift_remove(x);
+                if let Some(i) = set_find(ss, x) {
+                    ss.shift_remove_index(i);
+                }
             }
         }
         Ok(out)
@@ -1821,6 +1959,7 @@ pub fn install() {
     native!("empty", |a| Ok(match &a[0] {
         Value::Vec(_) => Value::vec(vec![]),
         Value::Map(_) => Value::map(Map::default()),
+        Value::Set(s) if s.sorted => Value::Set(Rc::new(Set::new_sorted())),
         Value::Set(_) => Value::Set(Rc::new(Set::default())),
         Value::List(_) => Value::list(vec![]),
         _ => Value::Nil,
@@ -2455,8 +2594,9 @@ pub fn install() {
         Ok(Value::vec(v))
     });
     native!("words", |a| {
+        // Go's \s+: ASCII white space only.
         thread_local! {
-            static WS: Rc<regex::Regex> = Rc::new(regex::Regex::new("\\s+").unwrap());
+            static WS: Rc<regex::Regex> = Rc::new(regex::Regex::new("[\\t\\n\\f\\r ]+").unwrap());
         }
         let Value::Str(s) = &a[0] else {
             return err("words takes a string");

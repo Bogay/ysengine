@@ -135,6 +135,33 @@ and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
 folder under `<name>-<version>/`, the same bytes every time for the same files.
 It prints the files' hash, which others can pass to `pkg add --hash`.
 
+### The `.gay` file
+
+A `.gay` is a zip, so any zip tool opens it, and it can be renamed `.zip`
+(some mail filters block unknown extensions): `pkg add` tells it by its bytes.
+`pkg pack` writes it the same way every time:
+
+- every file under `<name>-<version>/`, in path order, with fixed timestamps;
+- images, sounds, meshes and archives (`png`, `jpg`, `webp`, `ogg`, `mp3`,
+  `glb`, ...) stored as they are, the rest compressed, so a file can be read
+  straight out of the archive;
+- `.gay/index.yaml`: the format, the package's name, version and kind, its
+  hash, and each file's path, size and SHA-256;
+- the zip comment `gay-package 1`, which tells a `.gay` from a renamed zip.
+
+`pkg add` and `pkg show` check a `.gay` against its index and name the first
+file that was changed or is missing. The index is not trusted for the hash:
+the lock's hash is always worked out from the files, and the `.gay/` folder
+is not installed. A `.gay` from a newer engine (`gay-package 2`) is refused
+with a message that says so.
+
+`gay-engine pkg show <source>` shows what a package holds without installing
+it: its name, version, kind, licence, description, hash and every file with
+its size. It takes anything `pkg add` takes, such as a `.gay` file or URL.
+
+An asset pack (`kind: assets`, above) with a `.ys` file in it is refused by
+`pkg add`, `pkg pack` and `pkg show`, so adding one never brings in code.
+
 `--subdir DIR` takes a package that is one folder of a bigger repository or
 archive. The package's name is the `name` in its `plugin.yaml`, else the last
 part of the source (without `.git`, the archive's extension such as `.gay`,

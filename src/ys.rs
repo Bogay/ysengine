@@ -382,4 +382,47 @@ mod tests {
         }
         assert!(held() <= FORGET_STREAM_EVERY as u64 + 1, "the stream holds {} values", held());
     }
+
+    /// A sorted set stays sorted as it grows: conj and disj on ysc as on
+    /// libys. ysc used to sort only when the set was made, then keep
+    /// insertion order, so a game using a sorted set as a priority queue
+    /// worked on libys and not on ysc. Checked on both runtimes (libys's part
+    /// is skipped when it isn't there).
+    #[test]
+    fn sorted_sets_stay_sorted_on_both_runtimes() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let src = "!ys-0\n\
+            a =: sorted-set(5 1 3)\n\
+            b =: conj(a 4 0 9 3)\n\
+            c =: reduce(conj b [7 2 -1])\n\
+            d =: disj(c 4)\n\
+            f =: reduce(conj sorted-set() [[2 1] [1 9] [1 2]])\n\
+            g =: conj(sorted-set(\"b\") \"c\" \"a\")\n\
+            =>: vector(vec(b) vec(c) first(c) vec(d) first(disj(d -1)) vec(f) vec(g) (b == hash-set(0 1 3 4 5 9)))\n";
+        let want = serde_json::json!([
+            [0, 1, 3, 4, 5, 9],
+            [-1, 0, 1, 2, 3, 4, 5, 7, 9],
+            -1,
+            [-1, 0, 1, 2, 3, 5, 7, 9],
+            0,
+            [[1, 2], [1, 9], [2, 1]],
+            ["a", "b", "c"],
+            true
+        ]);
+        let ysc = Ys::open_runtime(Runtime::Ysc).unwrap().eval(src).unwrap();
+        assert_eq!(ysc, want, "ysc");
+        if let Ok(libys) = Ys::open_runtime(Runtime::Libys) {
+            assert_eq!(libys.eval(src).unwrap(), want, "libys");
+        } else {
+            eprintln!("libys not found; checked ysc only");
+        }
+        // Where libys (Glojure) differs from Clojure, ysc follows Clojure:
+        // into and empty keep a sorted set sorted (libys gives a hash set),
+        // and 1 and 1.0 compare equal, so they are one item (libys keeps both).
+        let clj = "!ys-0\n\
+            b =: sorted-set(5 1 3)\n\
+            =>: vector(vec(into(b [4 0])) vec(conj(empty(b) 8 6)) vec(conj(sorted-set(2 1) 1.0)))\n";
+        let ysc = Ys::open_runtime(Runtime::Ysc).unwrap().eval(clj).unwrap();
+        assert_eq!(ysc, serde_json::json!([[0, 1, 3, 4, 5], [6, 8], [1, 2]]));
+    }
 }

@@ -560,6 +560,12 @@ fn package_archive(data: &[u8]) -> Result<(), Finding> {
         return Err(Finding(format!("dropping the top folder gave the path {p:?}")));
     }
     let _ = package::tree_hash(&files);
+    // The .gay index is checked against the files, and the zip comment read.
+    let (files, index) = package::split_meta(files);
+    if let Some(i) = index {
+        let _ = package::check_index(&i, &files);
+    }
+    let _ = load_archive::zip_comment(data);
     Ok(())
 }
 

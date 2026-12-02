@@ -43,9 +43,9 @@ LEADERBOARD_DIR=backend/ys-leaderboard WRANGLER=path/to/wrangler node backend/le
 
 ## What it costs
 
-- **Upload**: 571 KB gzipped (ys.wasm is 1.5 MB raw), within the free plan's
+- **Upload**: 605 KB gzipped (ys.wasm is 1.7 MB raw), within the free plan's
   3 MB. Built without the front end (`YS_PRECOMPILED=1 sh build.sh`), the
-  module is 336 KB gzipped, but the Worker would then need main.ys compiled
+  module is 369 KB gzipped, but the Worker would then need main.ys compiled
   to Clojure at build time, which isn't wired up.
 - **Startup**: about 21 ms to instantiate the module and compile and load
   main.ys (3 ms with precompiled Clojure), once per isolate, at startup.
