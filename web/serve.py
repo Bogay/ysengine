@@ -179,7 +179,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # A built-in package's file, as a game's sources.json names it, or
         # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).
         m = re.fullmatch(r'/(?:games/[\w-]+|editor)/packages/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
-        if m and '..' not in m.group(2).split('/') and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
+        if m and m.group(1) not in ('.', '..') and '..' not in m.group(2).split('/') and os.path.isfile(os.path.join('packages', m.group(1), m.group(2))):
             body = open(os.path.join('packages', m.group(1), m.group(2)), 'rb').read()
             self.send_response(200)
             self.send_header('Content-Type', self.guess_type(m.group(2)) if m.group(2).startswith('assets/') else 'text/plain; charset=utf-8')

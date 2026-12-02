@@ -83,7 +83,7 @@ impl Scenes {
                 for (name, p) in yaml_files(disk, &dir.join(kind)) {
                     let key = format!("{}{pack}/{name}", crate::packs::SCHEME);
                     if m.contains_key(&key) {
-                        anyhow::bail!("plugins/{pack}/{kind}/{name}: both a .yaml and a .yml file");
+                        anyhow::bail!("{}: both a .yaml and a .yml file", dir.join(kind).join(&name).display());
                     }
                     let v = read_yaml(disk, &p)?;
                     crate::version::check_format(&format!("{pack}/{kind}/{}", p.file_name().unwrap_or_default().to_string_lossy()), &v, crate::version::FILE_FORMAT)?;

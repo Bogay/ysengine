@@ -2484,7 +2484,7 @@ export class Game {
 export function packDir(file, names) {
   if (!file.startsWith('pack://')) return undefined;
   const m = /^pack:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/(.+)$/.exec(file);
-  if (!m || m[2].includes('\\') || m[2].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
+  if (!m || /[\\:%?#]/.test(m[2]) || m[2].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
   const dir = ['plugins', 'packages'].map((d) => `${d}/${m[1]}/`).find((d) => names.some((n) => n.startsWith(d)));
   return dir ? `${dir}assets/${m[2]}` : null;
 }

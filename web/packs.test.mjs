@@ -14,7 +14,7 @@ check('a plain name is the game\'s', packDir('hero.png', names), undefined);
 check('a plugin\'s asset', packDir('pack://ui/buttons/blue.png', names), 'plugins/ui/assets/buttons/blue.png');
 check('a built-in package\'s asset', packDir('pack://hex/tile.png', names), 'packages/hex/assets/tile.png');
 check('a package the game lacks', packDir('pack://nope/x.png', names), null);
-for (const bad of ['pack://ui/../x.png', 'pack://ui//x.png', 'pack://ui/', 'pack://../x', 'pack://ui/a\\b.png']) {
+for (const bad of ['pack://ui/../x.png', 'pack://ui//x.png', 'pack://ui/', 'pack://../x', 'pack://ui/a\\b.png', 'pack://ui/%2e%2e/%2e%2e/x.png', 'pack://ui/C:x.png', 'pack://ui/a?b.png', 'pack://ui/a#b.png']) {
   check(`refused: ${bad}`, packDir(bad, names), null);
 }
 

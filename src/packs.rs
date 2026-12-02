@@ -21,12 +21,15 @@ fn valid_name(name: &str) -> bool {
 
 /// Split an address into (pack, path), or None for a plain name. A pack
 /// name is a plugin name (src/package.rs `valid_name`); the path is
-/// relative, with no empty, `.` or `..` parts.
+/// relative, with no empty, `.` or `..` parts, and none of `\ : % ? #`
+/// (a drive prefix on Windows; in the browser, where the address becomes a
+/// URL, `%2e%2e` is a `..` part and `?`/`#` would cut the path short, so
+/// web/engine.js packDir refuses the same addresses).
 pub fn split(name: &str) -> Option<(&str, &str)> {
     let rest = name.strip_prefix(SCHEME)?;
     let (pack, path) = rest.split_once('/')?;
     let ok_pack = valid_name(pack);
-    let ok_path = !path.is_empty() && !path.contains('\\') && path.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
+    let ok_path = !path.is_empty() && !path.contains(['\\', ':', '%', '?', '#']) && path.split('/').all(|s| !s.is_empty() && s != "." && s != "..");
     (ok_pack && ok_path).then_some((pack, path))
 }
 
@@ -150,7 +153,7 @@ mod tests {
     fn addresses_name_a_pack_and_a_path() {
         assert_eq!(split("pack://kenney-ui/buttons/blue"), Some(("kenney-ui", "buttons/blue")));
         assert_eq!(split("blue"), None);
-        for bad in ["pack://", "pack://ui", "pack://ui/", "pack://ui/../x", "pack://ui//x", "pack://../x", "pack://UI x/y", "pack://ui/a\\b"] {
+        for bad in ["pack://", "pack://ui", "pack://ui/", "pack://ui/../x", "pack://ui//x", "pack://../x", "pack://UI x/y", "pack://ui/a\\b", "pack://ui/C:x", "pack://ui/%2e%2e/x", "pack://ui/a?b", "pack://ui/a#b"] {
             assert_eq!(split(bad), None, "{bad}");
         }
     }
