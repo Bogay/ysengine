@@ -1,6 +1,6 @@
 # Tests for the buffered presses and combos in 30-input.ys, and grace in 40-timer.ys.
 
-ib-binds =:: {"jump": ["space"], "down": ["s"], "right": ["d"], "punch": ["j"]}
+ib-binds =:: {"jump": ["space"], "down": ["s"], "right": ["d"], "punch": ["j"], "kick": {"keys": ["k"], "repeat": 0.1}}
 
 defn ib-step(prev keys dt):
   m =: zipmap(keys repeat(true))
@@ -21,6 +21,8 @@ ib-c3 =: ib-step(ib-c2 ["j"] 0.1)
 ib-slow =: ib-step(ib-step(ib-step(nil ["s"] 0.016) ["d"] 0.5) ["j"] 0.1)
 ib-broken =: ib-step(ib-step(ib-step(ib-c1 ["d"] 0.1) ["space"] 0.05) ["j"] 0.05)
 ib-two =: ib-step(nil ["s" "d"] 0.016)
+# kick held: its repeats are in pressed but not in recent, so they don't end a combo.
+ib-held =: input-actions(hash-map("dt" 0.15 "keys" {"k" true} "pressed" hash-map()) ib-binds ib-step(ib-step(nil ["s"] 0.016) ["k"] 0.05))
 
 gr-s0 =:: {"seed": 1}
 gr-a =: grace-tick(gr-s0 "ground" true 0.016)
@@ -41,6 +43,8 @@ gr-c =: grace-tick(gr-b "ground" false 0.1)
   expect("combo too slow" input-combo?(ib-slow ["down" "right" "punch"] 0.3) false)
   expect("combo broken by another press" input-combo?(ib-broken ["down" "right" "punch"] 0.3) false)
   expect("combo of one" input-combo?(ib-c1 ["down"] 0.3) true)
+  expect("repeat is pressed" get(ib-held.pressed "kick") true)
+  expect("repeat does not end a combo" input-combo?(ib-held ["down" "kick"] 0.3) false)
   expect("same tick in name order" mapv(first ib-two.recent) ["down" "right"])
   expect("grace on" grace?(gr-a "ground" 0.1) true)
   expect("grace just after" grace?(gr-b "ground" 0.1) true)

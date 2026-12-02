@@ -160,7 +160,7 @@ in name order). Three helpers read it:
   this tick), so one press does one thing. Keep the returned act in the state.
 - `input-combo?(act actions window)`: did the last presses spell out `actions`, in order,
   each at most `window` seconds after the one before, ending this tick? Any other press in
-  between breaks it, as in a fighting game: `input-combo?(act ["down" "right" "punch"] 0.3)`.
+  between breaks it, as in a fighting game. Only real presses count, not `repeat`s: `input-combo?(act ["down" "right" "punch"] 0.3)`.
 
 Pair the buffer with **coyote time**, `grace-tick` and `grace?` from the
 [timer](timer.md) module, so a jump also works just after running off a ledge:
