@@ -75,7 +75,7 @@ class Core {
     if (code !== 0) return { error: dec.decode(all), status: 500, log: [] };
     const nl = all.indexOf(10);
     const head = JSON.parse(dec.decode(nl < 0 ? all : all.subarray(0, nl)));
-    if (head.reply) head.body = nl < 0 ? new Uint8Array() : all.subarray(nl + 1);
+    if (head.reply || head.chunk) head.body = nl < 0 ? new Uint8Array() : all.subarray(nl + 1);
     head.generation = generation;
     return head;
   }
@@ -158,19 +158,29 @@ async function handle(request, env) {
     env: plainEnv(env),
   };
   const deadline = Date.now() + s['deadline-ms'];
-  let out = core.begin(meta, body);
+  let out = await settle(core.begin(meta, body), env, deadline, id);
+  if (out.late) return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
+  // The runtime frames the body itself, as gay-server does: the app's own values go.
+  const own = (headers) => headers.filter(([k]) => !FRAMING.includes(k));
+  if (out.reply) {
+    const empty = [101, 204, 205, 304].includes(out.reply.status);
+    return new Response(empty ? null : out.body, { status: out.reply.status, headers: own(out.reply.headers) });
+  }
+  if (out.stream) return new Response(parts(out, env, id), { status: out.stream.status, headers: own(out.stream.headers) });
+  if (out.status === 400) return jsonReply(400, { error: out.error });
+  console.error(`[${app.main}] request ${id}: ${out.error}`);
+  return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
+}
+
+/** Do the jobs a step hands out until it is something else: a reply, a
+ * streamed reply's head, a chunk, the end, an error, or {late} after the
+ * deadline. */
+async function settle(out, env, deadline, id) {
   for (;;) {
     for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
-    if (out.reply) {
-      const empty = [101, 204, 205, 304].includes(out.reply.status);
-      // The runtime frames the body itself, as gay-server does: the app's own values go.
-      const headers = out.reply.headers.filter(([k]) => !FRAMING.includes(k));
-      return new Response(empty ? null : out.body, { status: out.reply.status, headers });
-    }
-    if (out.error !== undefined) {
-      if (out.status === 400) return jsonReply(400, { error: out.error });
-      console.error(`[${app.main}] request ${id}: ${out.error}`);
-      return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
+    if (!out.jobs) {
+      if (out.error !== undefined && out.status !== 400) out.id = id;
+      return out;
     }
     const { k, generation } = out;
     let timer;
@@ -179,10 +189,37 @@ async function handle(request, env) {
     clearTimeout(timer);
     if (answers === null) {
       core.drop(k, generation);
-      return jsonReply(504, { error: `no answer in ${s['deadline-ms']} ms (app.yaml limits.deadline-ms)`, id });
+      return { late: true };
     }
     out = core.resume(k, generation, answers);
   }
+}
+
+/** A streamed reply's body: each part pulled from the module as the client
+ * reads (so a slow client holds the stream back, not the isolate). */
+function parts(head, env, id) {
+  let k = head.k;
+  const { generation } = head;
+  return new ReadableStream({
+    async pull(controller) {
+      const deadline = Date.now() + core.settings['deadline-ms'];
+      const out = await settle(core.resume(k, generation, []), env, deadline, id);
+      if (out.chunk) {
+        if (out.body.length) controller.enqueue(out.body);
+        if (out.k === null) controller.close();
+        else k = out.k;
+      } else if (out.end) {
+        controller.close();
+      } else {
+        const why = out.late ? 'no part before the deadline' : out.error;
+        console.error(`[${app.main}] request ${id}: ${why}`);
+        controller.error(new Error(why));
+      }
+    },
+    cancel() {
+      core.drop(k, generation);
+    },
+  });
 }
 
 const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });

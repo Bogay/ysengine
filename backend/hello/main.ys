@@ -15,6 +15,7 @@ routes =::
 - [GET,  /slow,            slow]
 - [GET,  /weather/:city,   weather]
 - [GET,  /admin,           admin, [need-key]]
+- [GET,  /ticks,           ticks]
 
 # For every route, outermost first.
 middleware =:: [cors]
@@ -51,3 +52,15 @@ defn need-key(next):
       json(401 hash-map("error" "send Authorization with the admin key"))
 
 defn admin(req): json(hash-map("admin" true))
+
+# Server-sent events: three ticks, 100 ms apart, sent as they happen.
+defn ticks(req):
+  event-stream: \(tick(1))
+
+defn tick(n):
+  event =: sse('tick' hash-map('n' n))
+  if n < 3:
+    chunk(event \(wait-then-tick(inc(n))))
+    chunk(event)
+
+defn wait-then-tick(n): ask(sleep(100) \(tick(n)))

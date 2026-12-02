@@ -210,6 +210,27 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 }
             }
         }
+        InputKind::ServerBundle => {
+            // What read reads back the same when written again; no name leaves the app folder.
+            let Ok(load::ServerBundle(files)) = load::<load::ServerBundle>(data) else { return Ok(()) };
+            let mut body = load::BUNDLE_MAGIC.to_vec();
+            for (name, bytes) in &files {
+                if name.starts_with('/') || name.split('/').any(|p| p == ".." || p.is_empty()) {
+                    return Err(Finding(format!("a bundle file name leaves the app: {name:?}")));
+                }
+                body.extend_from_slice(&(name.len() as u32).to_le_bytes());
+                body.extend_from_slice(name.as_bytes());
+                body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+                body.extend_from_slice(bytes);
+            }
+            let len = body.len() as u64;
+            body.extend_from_slice(&len.to_le_bytes());
+            body.extend_from_slice(load::BUNDLE_TRAILER);
+            let again = load::<load::ServerBundle>(&body[..]).map_err(|e| Finding(format!("a bundle doesn't read back: {e}")))?;
+            if again.0 != files {
+                return Err(Finding("a bundle reads back different".into()));
+            }
+        }
         InputKind::GameData | InputKind::Save => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
@@ -387,6 +408,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
         InputKind::ServerRequest => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
+        InputKind::ServerBundle => vec![],
     });
     out
 }

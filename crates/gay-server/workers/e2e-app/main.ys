@@ -13,6 +13,7 @@ routes =::
 - [GET,  /fetch,  refused]
 - [GET,  /boom,   boom]
 - [POST, /echo,   echo]
+- [GET,  /stream, streamed]
 
 defn kv-steps(req):
   ask kv-put('a' hash-map('n' 1) 60):
@@ -82,3 +83,14 @@ defn refused(req):
 defn boom(req): die('boom')
 
 defn echo(req): json(hash-map('body' req.body 'ip' string?(req.ip)))
+
+# A reply in parts, with an ask between them.
+defn streamed(req):
+  stream(200 hash-map('content-type' 'text/plain') \(part(1)))
+
+defn part(n):
+  if n < 3:
+    chunk(str('part ' n "\n") \(ask-then-part(inc(n))))
+    chunk('last')
+
+defn ask-then-part(n): ask(sha256(str(n)) \(part(n)))

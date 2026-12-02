@@ -87,6 +87,33 @@ reply(204)       reply(status headers)   redirect(url)   redirect(301 url)
 
 A plain value works too: a string is text, nil is a 204, any other value is JSON.
 
+### Replies in parts
+
+`stream(status headers next)` sends the status and headers at once, then the body in parts
+as they are ready: server-sent events, a long export, a slow computation's progress. `next`
+gives the first part; each part is `chunk(text then)`, where `then` gives the next one (no
+`then`: that chunk is the last), or an ask whose function gives the next part, or `done()`.
+`event-stream(next)` is a stream with the server-sent events headers, and `sse(event data)`
+formats one event (data as JSON unless it is a string).
+
+```yaml
+defn ticks(req):
+  event-stream: \(tick(1))
+
+defn tick(n):
+  event =: sse('tick' hash-map('n' n))
+  if n < 3:
+    chunk(event \(wait-then-tick(inc(n))))
+    chunk(event)
+
+defn wait-then-tick(n): ask(sleep(1000) \(tick(n)))
+```
+
+A part is pulled once the one before it is on its way, so a slow client holds the stream
+back without holding the isolate, and a client that goes away stops it. Middleware sees a
+streamed reply like any other (`add-headers` works). `deadline-ms` applies to the head and
+then to each part; `asks` to each part. `gay-server test` checks the whole body as `text`.
+
 ### Asks: I/O without async
 
 A handler that needs something from outside returns an **ask**: what to do, and the
@@ -253,6 +280,29 @@ the log with the request's id), and:
   in flight, a latency histogram, asks by kind, reloads, isolate restarts and the memory
   the process holds.
 
+### One file, and Docker
+
+```bash
+target/release/gay-server build my-api                 # my-api/dist/my-api: gay-server with the app inside
+./my-api --port 8080                                   # what gay-server run my-api --port 8080 does
+```
+
+`build` copies the gay-server binary and appends the app's files (what `dev` watches: not
+`test/`, `dist/`, hidden files or databases), so deploying is copying one file; `--out FILE`
+names it. The binary unpacks the app once into a folder in the temp directory and runs it
+with `run`'s options. Its database (app.yaml `db:`) is relative to the directory it is
+started in, not the app's.
+
+`crates/gay-server/Dockerfile` builds any app into an image from the repository's root:
+
+```bash
+docker build -f crates/gay-server/Dockerfile --build-arg APP=backend/hello -t hello .
+docker run --rm -p 8787:8787 -v hello-data:/data hello
+```
+
+It holds only that one file on distroless (about 58 MB), runs as a user that isn't root, keeps
+the database in the `/data` volume, and drains on `docker stop`.
+
 `scripts/soak-server.py` keeps load on `backend/server-leaderboard` (wrk with reads and
 scores mixed, or Python threads without wrk) for an hour and fails if its memory grows or
 any request gets a 5xx.
@@ -333,4 +383,5 @@ leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
-Streaming bodies, WebSockets and one-file builds are later phases of the plan.
+Request bodies arrive whole (up to `body-kb`); only replies stream. WebSockets wait for
+issue #248.

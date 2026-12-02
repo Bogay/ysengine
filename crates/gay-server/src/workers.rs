@@ -65,8 +65,8 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
     t
 }
 
-/// A Worker's name from the app folder's: lower case, letters, digits and dashes.
-fn worker_name(dir: &Path) -> String {
+/// A Worker's (or a one-file build's) name from the app folder's: lower case, letters, digits and dashes.
+pub fn worker_name(dir: &Path) -> String {
     let base = std::fs::canonicalize(dir).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
     let mut n: String = base.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     n = n.trim_matches('-').to_string();

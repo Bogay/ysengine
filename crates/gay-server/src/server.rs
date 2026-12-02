@@ -23,7 +23,7 @@ use crate::isolate::{App, Isolate, Reply, Step};
 use crate::request::{build, Incoming};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::Incoming as Body;
+use hyper::body::Incoming as Incoming_;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
@@ -67,10 +67,62 @@ const FRAMING: &[&str] = &["content-length", "transfer-encoding", "connection", 
 const STACK: usize = 64 << 20;
 
 enum Job {
-    Request { req: Map<String, Json>, reply: oneshot::Sender<Reply> },
+    Request { req: Map<String, Json>, reply: oneshot::Sender<Answer> },
     Answer { id: u64, answer: Json },
     Stop,
 }
+
+/// A part of a streamed reply's body, or why it broke off.
+type Part = Result<Bytes, std::io::Error>;
+
+/// What a worker hands back for a request: the reply, and for a streamed
+/// one the body's parts as they come.
+pub struct Answer {
+    pub reply: Reply,
+    pub parts: Option<tokio::sync::mpsc::Receiver<Part>>,
+}
+
+impl From<Reply> for Answer {
+    fn from(reply: Reply) -> Answer {
+        Answer { reply, parts: None }
+    }
+}
+
+/// Where a request's result goes: its reply, or (once a streamed reply's
+/// head is sent) its parts.
+enum Out {
+    Reply(oneshot::Sender<Answer>),
+    Stream(tokio::sync::mpsc::Sender<Part>),
+}
+
+impl Out {
+    fn closed(&self) -> bool {
+        match self {
+            Out::Reply(r) => r.is_closed(),
+            Out::Stream(s) => s.is_closed(),
+        }
+    }
+
+    /// The request failed: a 500, or a streamed body broken off.
+    fn fail(self, dev: bool, id: &str, e: &str, rt: &tokio::runtime::Handle) {
+        match self {
+            Out::Reply(r) => {
+                let _ = r.send(fail(dev, id, e).into());
+            }
+            Out::Stream(s) => {
+                // Waits behind parts not yet sent: dropping the sender
+                // without the error would end the body as if complete.
+                let e = std::io::Error::other(e.to_string());
+                rt.spawn(async move {
+                    let _ = s.send(Err(e)).await;
+                });
+            }
+        }
+    }
+}
+
+/// Parts of a streamed reply that may wait to be sent, per request.
+const STREAM_BUFFER: usize = 8;
 
 struct Worker {
     tx: mpsc::Sender<Job>,
@@ -123,22 +175,23 @@ impl Pool {
     }
 
     /// Hand a request to the least busy worker.
-    fn dispatch(&self, req: Map<String, Json>) -> oneshot::Receiver<Reply> {
+    fn dispatch(&self, req: Map<String, Json>) -> oneshot::Receiver<Answer> {
         let (tx, rx) = oneshot::channel();
         let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
         w.load.fetch_add(1, Ordering::Relaxed);
         if let Err(mpsc::SendError(Job::Request { reply, .. })) = w.tx.send(Job::Request { req, reply: tx }) {
             w.load.fetch_sub(1, Ordering::Relaxed);
-            let _ = reply.send(Reply::error(503, json!({"error": "the server is restarting"})));
+            let _ = reply.send(Reply::error(503, json!({"error": "the server is restarting"})).into());
         }
         rx
     }
 }
 
-/// A request waiting for an ask's answer.
+/// A request waiting for an ask's answer (or, streaming, for its next part
+/// to be pulled).
 struct Pending {
     k: ysc::value::Value,
-    reply: oneshot::Sender<Reply>,
+    out: Out,
     asks: usize,
     deadline: Instant,
     id: String,
@@ -149,7 +202,7 @@ fn worker(
     app: Arc<App>,
     ctx: Arc<Ctx>,
     rx: mpsc::Receiver<Job>,
-    tx: mpsc::Sender<Job>,
+    self_tx: mpsc::Sender<Job>,
     load: Arc<AtomicUsize>,
     rt: tokio::runtime::Handle,
     ready: mpsc::Sender<Result<(), String>>,
@@ -176,7 +229,7 @@ fn worker(
             return;
         }
         let Ok(job) = rx.recv() else { return };
-        let (step, reply, asks, deadline, id) = match job {
+        let (step, out, asks, deadline, id) = match job {
             Job::Stop => {
                 stopping = true;
                 continue;
@@ -184,44 +237,98 @@ fn worker(
             Job::Request { req, reply } => {
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), reply, 0, deadline, id)
+                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id)
             }
             Job::Answer { id, answer } => {
                 let Some(p) = pending.remove(&id) else { continue };
-                if p.reply.is_closed() {
+                if p.out.closed() {
                     done(&load);
                     continue;
                 }
-                (catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))), p.reply, p.asks, p.deadline, p.id)
+                let step = match p.out {
+                    Out::Reply(_) => catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))),
+                    Out::Stream(_) => catch_unwind(AssertUnwindSafe(|| iso.part(p.k, &answer))),
+                };
+                (step, p.out, p.asks, p.deadline, p.id)
             }
         };
         for line in iso.take_log() {
             eprintln!("[{}] {line}", app.main_name);
         }
+        // Wait for `k` again: as the answer to an ask, or to pull a part.
+        let mut wait = |k, out, asks, deadline, id| {
+            let n = next;
+            next += 1;
+            pending.insert(n, Pending { k, out, asks, deadline, id });
+            n
+        };
         match step {
             Ok(Ok(Step::Reply(r))) => {
-                let _ = reply.send(r);
+                match out {
+                    Out::Reply(tx) => {
+                        let _ = tx.send(r.into());
+                    }
+                    out @ Out::Stream(_) => out.fail(dev, &id, "a reply in the middle of a streamed one", &rt),
+                }
+                done(&load);
+            }
+            Ok(Ok(Step::Stream { reply, k })) => {
+                let Out::Reply(tx) = out else {
+                    out.fail(dev, &id, "a streamed reply in the middle of a streamed one", &rt);
+                    done(&load);
+                    continue;
+                };
+                let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
+                let _ = tx.send(Answer { reply, parts: Some(prx) });
+                let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
+                let n = wait(k, Out::Stream(ptx), 0, deadline, id);
+                let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
+            }
+            Ok(Ok(Step::Chunk { text, k })) => {
+                let Out::Stream(ptx) = out else {
+                    out.fail(dev, &id, "a chunk without a streamed reply", &rt);
+                    done(&load);
+                    continue;
+                };
+                // The next part is pulled once this one is on its way, so a
+                // slow client holds the stream back, not the isolate.
+                let n = match k {
+                    Some(k) => Some(wait(k, Out::Stream(ptx.clone()), 0, Instant::now() + Duration::from_millis(config.deadline_ms), id)),
+                    None => {
+                        done(&load);
+                        None
+                    }
+                };
+                let me = self_tx.clone();
+                rt.spawn(async move {
+                    let _ = ptx.send(Ok(Bytes::from(text))).await;
+                    if let Some(n) = n {
+                        let _ = me.send(Job::Answer { id: n, answer: Json::Null });
+                    }
+                });
+            }
+            Ok(Ok(Step::End)) => {
+                // Dropping `out` ends the body.
+                drop(out);
                 done(&load);
             }
             Ok(Ok(Step::Ask { effect, all, k })) => {
                 ctx.metrics.asked(&effect, all);
                 if asks >= config.asks {
-                    let _ = reply.send(fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks)));
+                    out.fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks), &rt);
                     done(&load);
                     continue;
                 }
-                let n = next;
-                next += 1;
-                pending.insert(n, Pending { k, reply, asks: asks + 1, deadline, id });
-                let (tx, ctx) = (tx.clone(), ctx.clone());
+                let n = wait(k, out, asks + 1, deadline, id);
+                let (me, ctx) = (self_tx.clone(), ctx.clone());
                 rt.spawn(async move {
                     let answer = if all { perform_all(effect, ctx, deadline).await } else { perform(effect, ctx, deadline).await };
-                    let _ = tx.send(Job::Answer { id: n, answer });
+                    let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
             Ok(Err(e)) => {
                 eprintln!("[{}] request {id}: {e}", app.main_name);
-                let _ = reply.send(fail(dev, &id, &e));
+                out.fail(dev, &id, &e, &rt);
                 done(&load);
             }
             Err(_) => {
@@ -229,10 +336,10 @@ fn worker(
                 // the requests waiting on it fail and a fresh one loads.
                 eprintln!("[{}] request {id}: the runtime panicked; reloading this isolate", app.main_name);
                 ctx.metrics.isolate_restarted();
-                let _ = reply.send(fail(dev, &id, "the runtime panicked"));
+                out.fail(dev, &id, "the runtime panicked", &rt);
                 done(&load);
                 for (_, p) in pending.drain() {
-                    let _ = p.reply.send(fail(dev, &p.id, "the runtime panicked"));
+                    p.out.fail(dev, &p.id, "the runtime panicked", &rt);
                     done(&load);
                 }
                 match catch_unwind(|| Isolate::load(&app)) {
@@ -478,7 +585,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
 
 /// Every file of the app folder (not test/, dist/, hidden ones or databases),
 /// with size and time.
-fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
+pub fn app_files(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -503,33 +610,58 @@ fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
 }
 
 async fn watch(st: Arc<State>, dir: PathBuf, rt: tokio::runtime::Handle) {
-    let mut last = fingerprint(&dir);
+    let mut last = app_files(&dir);
     loop {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        if fingerprint(&dir) != last {
+        if app_files(&dir) != last {
             // Let an editor finish writing.
             tokio::time::sleep(Duration::from_millis(50)).await;
-            last = fingerprint(&dir);
+            last = app_files(&dir);
             reload(&st, &dir, rt.clone()).await;
         }
     }
 }
 
-fn respond(r: Reply, head: bool) -> Response<Full<Bytes>> {
+/// A response body: the whole reply, or a streamed one's parts.
+type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
+
+fn whole(b: Bytes) -> Body {
+    Full::new(b).map_err(|never| match never {}).boxed()
+}
+
+/// A streamed reply's body: each part as the worker sends it.
+struct Parts(tokio::sync::mpsc::Receiver<Part>);
+
+impl hyper::body::Body for Parts {
+    type Data = Bytes;
+    type Error = std::io::Error;
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, std::io::Error>>> {
+        self.0.poll_recv(cx).map(|p| p.map(|r| r.map(hyper::body::Frame::data)))
+    }
+}
+
+fn respond(a: Answer, head: bool) -> Response<Body> {
+    let r = a.reply;
     let mut b = Response::builder().status(r.status);
     for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
         b = b.header(k.as_str(), v.as_str());
     }
-    let body = if head {
+    let body = match a.parts {
         // What a GET would send, without the bytes.
-        b = b.header("content-length", r.body.len());
-        Bytes::new()
-    } else {
-        Bytes::from(r.body)
+        Some(_) if head => whole(Bytes::new()),
+        None if head => {
+            b = b.header("content-length", r.body.len());
+            whole(Bytes::new())
+        }
+        Some(parts) => Parts(parts).boxed(),
+        None => whole(Bytes::from(r.body)),
     };
-    b.body(Full::new(body)).unwrap_or_else(|e| {
+    b.body(body).unwrap_or_else(|e| {
         let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")}));
-        Response::builder().status(500).header("content-type", "application/json").body(Full::new(Bytes::from(r.body))).expect("plain reply")
+        Response::builder().status(500).header("content-type", "application/json").body(whole(Bytes::from(r.body))).expect("plain reply")
     })
 }
 
@@ -546,7 +678,7 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, 
             };
             let m = metrics.clone();
             tokio::spawn(async move {
-                let svc = service_fn(move |req: Request<Body>| {
+                let svc = service_fn(move |req: Request<Incoming_>| {
                     let m = m.clone();
                     async move {
                         let r = if req.uri().path() == "/metrics" {
@@ -564,21 +696,22 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, 
     Ok(at)
 }
 
-async fn handle(req: Request<Body>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
+async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
     let t0 = Instant::now();
     let method = req.method().as_str().to_string();
     let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
     let in_flight = st.metrics.started();
-    let reply = answer(req, &st, peer).await;
-    st.metrics.finished(reply.status, t0.elapsed());
+    let a = answer(req, &st, peer).await;
+    st.metrics.finished(a.reply.status, t0.elapsed());
     drop(in_flight);
     if !st.opts.quiet {
-        eprintln!("{method} {target} {} {:.1} ms", reply.status, t0.elapsed().as_secs_f64() * 1000.0);
+        let streamed = if a.parts.is_some() { " (streaming)" } else { "" };
+        eprintln!("{method} {target} {}{streamed} {:.1} ms", a.reply.status, t0.elapsed().as_secs_f64() * 1000.0);
     }
-    Ok(respond(reply, method == "HEAD"))
+    Ok(respond(a, method == "HEAD"))
 }
 
-async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply {
+async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr) -> Answer {
     let (body_kb, deadline_ms, trust_proxy) = {
         let c = st.config.read().unwrap();
         (c.body_kb, c.deadline_ms, c.trust_proxy)
@@ -586,7 +719,7 @@ async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply 
     let pool = st.pool.read().unwrap().clone();
     let Some(pool) = pool else {
         let why = st.broken.read().unwrap().clone().unwrap_or_default();
-        return Reply::error(500, json!({"error": "the app doesn't load", "why": why}));
+        return Reply::error(500, json!({"error": "the app doesn't load", "why": why})).into();
     };
     let (parts, body) = req.into_parts();
     let headers: Vec<(String, String)> = parts
@@ -600,10 +733,10 @@ async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply 
     let body = match tokio::time::timeout_at(deadline.into(), Limited::new(body, body_kb << 10).collect()).await {
         Ok(Ok(b)) => b.to_bytes(),
         Ok(Err(e)) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => {
-            return Reply::error(413, json!({"error": format!("the body is more than {body_kb} KB")}));
+            return Reply::error(413, json!({"error": format!("the body is more than {body_kb} KB")})).into();
         }
-        Ok(Err(e)) => return Reply::error(400, json!({"error": format!("reading the body: {e}")})),
-        Err(_) => return Reply::error(408, json!({"error": format!("the body didn't arrive in {deadline_ms} ms (app.yaml limits.deadline-ms)")})),
+        Ok(Err(e)) => return Reply::error(400, json!({"error": format!("reading the body: {e}")})).into(),
+        Err(_) => return Reply::error(408, json!({"error": format!("the body didn't arrive in {deadline_ms} ms (app.yaml limits.deadline-ms)")})).into(),
     };
     // The last address is the one the proxy added; the ones before it are
     // whatever the client sent.
@@ -619,13 +752,13 @@ async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply 
     let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env };
     let req = match build(&incoming) {
         Ok(r) => r,
-        Err(e) => return Reply::error(400, json!({"error": e})),
+        Err(e) => return Reply::error(400, json!({"error": e})).into(),
     };
     let rx = pool.dispatch(req);
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
-        Ok(Ok(r)) => r,
-        Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})),
-        Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})),
+        Ok(Ok(a)) => a,
+        Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
+        Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
     }
 }

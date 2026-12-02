@@ -139,6 +139,8 @@ input_kinds! {
     ServerRequest = "server-request",
     /// The certificate and key files of `gay-server --tls` (PEM).
     TlsPem = "tls-pem",
+    /// An app appended to a gay-server binary (`gay-server build`): its files.
+    ServerBundle = "server-bundle",
 }
 
 /// The data-file folders, in the order they appear in env and in edits
@@ -526,6 +528,73 @@ impl Fuzzable for Pem {
             return Err(LoadError("no PEM blocks (-----BEGIN ...-----)".into()));
         }
         Ok(Pem(out))
+    }
+}
+
+/// The app `gay-server build` appends to a copy of the binary: its files
+/// (path relative to the app folder, and bytes). The end of the binary is
+///
+/// ```text
+/// "GAYAPP1\n" { u32 path length, path, u32 data length, data } ...  u64 payload length  "GAYSRVB1"
+/// ```
+///
+/// with lengths little-endian; the payload length counts from the first
+/// magic to the end of the last file. The input is the file's tail: at
+/// least the payload and the 16 trailer bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerBundle(pub Vec<(String, Vec<u8>)>);
+
+pub const BUNDLE_MAGIC: &[u8; 8] = b"GAYAPP1\n";
+pub const BUNDLE_TRAILER: &[u8; 8] = b"GAYSRVB1";
+/// The most files and bytes a bundled app may have.
+const MAX_BUNDLE_FILES: usize = 10_000;
+pub const MAX_BUNDLE_BYTES: u64 = 256 << 20;
+
+impl Fuzzable for ServerBundle {
+    const KINDS: &'static [InputKind] = &[InputKind::ServerBundle];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<ServerBundle, LoadError> {
+        let bad = |why: &str| LoadError(format!("the app inside this binary: {why}"));
+        let n = bytes.len();
+        if n < 16 || &bytes[n - 8..] != BUNDLE_TRAILER {
+            return Err(bad("there is none"));
+        }
+        let len = u64::from_le_bytes(bytes[n - 16..n - 8].try_into().expect("8 bytes"));
+        if len > MAX_BUNDLE_BYTES || len as usize > n - 16 {
+            return Err(bad("its length is wrong"));
+        }
+        let body = &bytes[n - 16 - len as usize..n - 16];
+        if !body.starts_with(BUNDLE_MAGIC) {
+            return Err(bad("it doesn't start where its length says"));
+        }
+        let mut at = BUNDLE_MAGIC.len();
+        let take = |at: &mut usize, k: usize| -> Result<&[u8], LoadError> {
+            let end = at.checked_add(k).filter(|e| *e <= body.len()).ok_or_else(|| bad("it is cut short"))?;
+            let part = &body[*at..end];
+            *at = end;
+            Ok(part)
+        };
+        let mut files = Vec::new();
+        while at < body.len() {
+            let name_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let name = std::str::from_utf8(take(&mut at, name_len)?).map_err(|_| bad("a file name isn't UTF-8"))?.to_string();
+            let data_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let data = take(&mut at, data_len)?.to_vec();
+            let ok_name = !name.is_empty()
+                && name.len() <= 1024
+                && !name.starts_with('/')
+                && !name.contains('\\')
+                && !name.contains('\0')
+                && name.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+            if !ok_name {
+                return Err(bad(&format!("a file name like {name:?} isn't a path inside the app")));
+            }
+            if files.len() >= MAX_BUNDLE_FILES {
+                return Err(bad(&format!("more than {MAX_BUNDLE_FILES} files")));
+            }
+            files.push((name, data));
+        }
+        Ok(ServerBundle(files))
     }
 }
 

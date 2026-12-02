@@ -103,6 +103,8 @@ async function checks(base, where) {
   check(`${where}: not found`, await getJson(base, '/nope'), [404, { error: 'no route for GET /nope' }]);
   const wrong = await fetch(base + '/kv', { method: 'POST' });
   check(`${where}: wrong method`, [wrong.status, wrong.headers.get('allow')], [405, 'GET, HEAD']);
+  const streamed = await fetch(base + '/stream');
+  check(`${where}: a streamed reply`, [streamed.status, streamed.headers.get('content-type'), await streamed.text()], [200, 'text/plain', 'part 1\npart 2\nlast']);
   const head = await fetch(base + '/crypto', { method: 'HEAD' });
   check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
 }

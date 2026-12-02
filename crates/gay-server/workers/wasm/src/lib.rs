@@ -18,6 +18,11 @@
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
 //!   bad ones are answered here and never show up as jobs.
 //! - `{"error" text "status" 400|500 "log" [..]}`: the request failed.
+//! - `{"stream" {"status" n "headers" [[k v]]} "k" n "log" [..]}`: a reply
+//!   sent in parts; gs_resume(n, []) pulls the first part, which is
+//! - `{"chunk" true "k" n|null "log" [..]}` `\n` text: a part, and how to
+//!   pull the next (null: that was the last), or jobs as above, or
+//! - `{"end" true "log" [..]}`: the streamed reply is complete.
 //!
 //! The asks limit (app.yaml `limits.asks`) is kept here; the deadline and
 //! body limit in worker.js. ysc's CPU limit needs a clock, which a Worker
@@ -50,6 +55,8 @@ struct Pending {
     all: bool,
     asks: usize,
     now: u64,
+    /// Part of a streamed reply ([`Isolate::part`] rather than resume).
+    part: bool,
 }
 
 struct State {
@@ -165,7 +172,7 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             Err(e) => return Ok(error(400, &e, st)),
         };
         let step = st.iso.begin(req);
-        Ok(next(st, step, 0, now))
+        Ok(next(st, step, 0, now, false))
     }))
 }
 
@@ -184,8 +191,8 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
         }
         let answers: Vec<Json> = p.answers.into_iter().map(|a| a.unwrap_or_else(|| failed("no answer"))).collect();
         let answer = if p.all { Json::Array(answers) } else { answers.into_iter().next().unwrap_or(Json::Null) };
-        let step = st.iso.resume(p.k, &answer);
-        Ok(next(st, step, p.asks, p.now))
+        let step = if p.part { st.iso.part(p.k, &answer) } else { st.iso.resume(p.k, &answer) };
+        Ok(next(st, step, p.asks, p.now, p.part))
     }))
 }
 
@@ -219,10 +226,32 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
 
 /// Answer what the app gave: a reply, jobs for the Worker, or (with every
 /// ask answered here) straight on into the app again.
-fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64) -> Vec<u8> {
+fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool) -> Vec<u8> {
+    // Wait for k with nothing to answer but nil: pulling a part.
+    let pull = |st: &mut State, k| {
+        let n = st.next;
+        st.next += 1;
+        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], fetches: Vec::new(), all: false, asks: 0, now, part: true });
+        n
+    };
     loop {
         let (effect, all, k) = match step {
             Err(e) => return error(500, &e, st),
+            Ok(Step::Stream { reply, k }) if !part => {
+                let n = pull(st, k);
+                let head = json!({"stream": {"status": reply.status, "headers": reply.headers}, "k": n, "log": st.iso.take_log()});
+                return head.to_string().into_bytes();
+            }
+            Ok(Step::Chunk { text, k }) if part => {
+                let n = k.map(|k| pull(st, k));
+                let mut out = json!({"chunk": true, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
+                out.push(b'\n');
+                out.extend_from_slice(text.as_bytes());
+                return out;
+            }
+            Ok(Step::End) if part => return json!({"end": true, "log": st.iso.take_log()}).to_string().into_bytes(),
+            Ok(Step::Stream { .. } | Step::Chunk { .. } | Step::End) => return error(500, "a streamed reply's part out of place", st),
+            Ok(Step::Reply(_)) if part => return error(500, "a reply in the middle of a streamed one", st),
             Ok(Step::Reply(r)) => {
                 let head = json!({"reply": {"status": r.status, "headers": r.headers}, "log": st.iso.take_log()});
                 let mut out = head.to_string().into_bytes();
@@ -240,7 +269,8 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             (false, e) => vec![e],
             (true, Json::Array(list)) => list,
             (true, _) => {
-                step = st.iso.resume(k, &failed("ask-all wants a list of asks"));
+                let a = failed("ask-all wants a list of asks");
+                step = if part { st.iso.part(k, &a) } else { st.iso.resume(k, &a) };
                 continue;
             }
         };
@@ -291,12 +321,12 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         if jobs.is_empty() {
             let answers: Vec<Json> = answers.into_iter().map(Option::unwrap_or_default).collect();
             let answer = if all { Json::Array(answers) } else { answers.into_iter().next().unwrap_or(Json::Null) };
-            step = st.iso.resume(k, &answer);
+            step = if part { st.iso.part(k, &answer) } else { st.iso.resume(k, &answer) };
             continue;
         }
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers, fetches, all, asks, now });
+        st.pending.insert(n, Pending { k, answers, fetches, all, asks, now, part });
         return json!({"jobs": jobs, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
     }
 }
