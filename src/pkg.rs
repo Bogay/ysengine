@@ -606,7 +606,7 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     };
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
-    let index = package::index_yaml(&package::index(&name, version.as_deref(), kind, &files));
+    let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     z.set_comment(package::GAY_COMMENT)?;
     let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
@@ -623,6 +623,23 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
         eprintln!("warning: {name} has no {}: add one with name and version so others can tell versions apart", plugin_manifest::FILE);
     }
     Ok(())
+}
+
+/// [`package::index`] as the YAML `pkg pack` writes: the package's name, format,
+/// hash and so on first, and the (long) file list last, so a person
+/// reading `.gay/index.yaml` sees the hash without scrolling.
+fn index_yaml(index: &Value) -> String {
+    use crate::yaml_out::{keys, to_yaml};
+    let Some(m) = index.as_object() else { return to_yaml(index) };
+    let mut out = String::new();
+    for k in keys(m).into_iter().filter(|k| *k != "files") {
+        out.push_str(&format!("{k}: {}", to_yaml(&m[k.as_str()])));
+    }
+    match m.get("files").and_then(Value::as_array) {
+        Some(a) if !a.is_empty() => out.push_str(&to_yaml(&serde_json::json!({"files": a}))),
+        _ => out.push_str("files: []\n"),
+    }
+    out
 }
 
 /// Files that are compressed already (images, sounds, meshes, archives)
@@ -935,6 +952,17 @@ mod tests {
         fs::write(&newer, zip_with(&entries, "gay-package 2")).unwrap();
         let e = run(args(&["show", newer.to_str().unwrap()])).unwrap_err().to_string();
         assert!(e.contains("format 2") && e.contains("newer GAY Engine"), "{e}");
+    }
+
+    #[test]
+    fn the_index_yaml_puts_the_hash_before_the_files() {
+        let files: Files = vec![("b.png".into(), b"bb".to_vec()), ("a.ys".into(), b"a".to_vec())];
+        let text = index_yaml(&package::index("t", Some("1.0"), Some("ys"), &files));
+        assert!(text.starts_with("name: t\nformat: 1\nhash: ") && text.contains("\nfiles:\n- "), "{text}");
+        package::check_index(text.as_bytes(), &files).unwrap();
+        let empty = index_yaml(&package::index("e", None, None, &[]));
+        assert!(empty.ends_with("files: []\n"), "{empty}");
+        package::check_index(empty.as_bytes(), &[]).unwrap();
     }
 
     #[test]

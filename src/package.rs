@@ -214,22 +214,6 @@ pub fn index(name: &str, version: Option<&str>, kind: Option<&str>, files: &[(St
     Value::Object(m)
 }
 
-/// [`index`] as the YAML `pkg pack` writes: the package's name, format,
-/// hash and so on first, and the (long) file list last, so a person
-/// reading `.gay/index.yaml` sees the hash without scrolling.
-pub fn index_yaml(index: &Value) -> String {
-    use crate::yaml_out::{keys, to_yaml};
-    let Some(m) = index.as_object() else { return to_yaml(index) };
-    let mut out = String::new();
-    for k in keys(m).into_iter().filter(|k| *k != "files") {
-        out.push_str(&format!("{k}: {}", to_yaml(&m[k.as_str()])));
-    }
-    match m.get("files").and_then(Value::as_array) {
-        Some(a) if !a.is_empty() => out.push_str(&to_yaml(&json!({"files": a}))),
-        _ => out.push_str("files: []\n"),
-    }
-    out
-}
 
 /// Check a `.gay` index (`text`) against the files that came with it. The
 /// hash is always worked out again from the files; the index only lets a
@@ -436,10 +420,8 @@ mod tests {
         let i = index("t", Some("1.0"), Some("ys"), &files);
         assert_eq!(i["hash"], tree_hash(&files));
         assert_eq!(i["files"][0], json!({"path": "a.ys", "size": 1, "sha256": sha256_hex(b"a")}));
-        let text = index_yaml(&i);
-        assert!(text.starts_with("name: t\nformat: 1\nhash: ") && text.contains("\nfiles:\n- "), "{text}");
+        let text = serde_json::to_string(&i).unwrap();
         check_index(text.as_bytes(), &files).unwrap();
-        check_index(index_yaml(&index("e", None, None, &[])).as_bytes(), &[]).unwrap();
         let mut changed = files.clone();
         changed[0].1 = b"cc".to_vec();
         assert!(check_index(text.as_bytes(), &changed).unwrap_err().contains("b.png changed"));
