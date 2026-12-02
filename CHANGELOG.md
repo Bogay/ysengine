@@ -23,6 +23,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   real. `backend/server-leaderboard` is the leaderboard on gay-server, every score a row: it
   passes the Worker's 42 checks and takes a score in ~3 ms at 10,000 rows.
 
+- **gay-server in production:** SIGTERM drains requests in flight before stopping
+  (`limits.drain-ms`), `--tls cert key` serves HTTPS, `--metrics ADDR` serves Prometheus
+  metrics, and `limits.memory-mb` stops a runaway request alone instead of the whole server.
+  `scripts/soak-server.py` checks that memory stays flat under load for an hour.
+
 - **gay-server apps on Cloudflare Workers:** `gay-server build <app> --target workers` makes
   the same app a Worker (`npx wrangler deploy` from the output folder): the server's core as a
   wasm module, with D1 for `sql` and `kv`. `backend/server-leaderboard` passes the

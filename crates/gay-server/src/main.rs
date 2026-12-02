@@ -1,7 +1,7 @@
 //! gay-server: run a YS app that answers HTTP (docs/server.md).
 //!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]
-//!   gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]
+//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--quiet]
+//!   gay-server run <app> (the same options)
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
 //!   gay-server build <app> --target workers [--out DIR] [--wasm FILE]
@@ -12,9 +12,16 @@ use gay_server::server::{start, Options};
 use std::path::PathBuf;
 use std::process::exit;
 
+// Counts allocations for each isolate's memory limit (app.yaml limits.memory-mb).
+#[global_allocator]
+static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+
 const USAGE: &str = "usage:
-  gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]   reload on save, errors in replies
-  gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]   production (SIGHUP reloads)
+  gay-server dev <app> [options]       reload on save, errors in replies
+  gay-server run <app> [options]       production: SIGHUP reloads, SIGTERM drains then stops
+      --port N  --host ADDR  --isolates N  --db FILE  --quiet
+      --tls CERT KEY                   HTTPS with these PEM files (or app.yaml tls)
+      --metrics ADDR                   Prometheus metrics at http://ADDR/metrics (or app.yaml metrics)
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server routes <app>                                                  print the route table
   gay-server build <app> --target workers [--out DIR] [--wasm FILE]        a Cloudflare Worker (in <app>/dist)
@@ -48,6 +55,13 @@ fn main() {
                     "--port" => opts.port = Some(val().parse().unwrap_or_else(|_| die("--port wants a number"))),
                     "--host" => opts.host = Some(val()),
                     "--db" => opts.db = Some(PathBuf::from(val())),
+                    "--metrics" => opts.metrics = Some(val()),
+                    "--tls" => {
+                        let key = rest.get(i + 2).cloned().unwrap_or_else(|| die("--tls wants two files: CERT KEY"));
+                        opts.tls = Some((PathBuf::from(val()), PathBuf::from(key)));
+                        i += 3;
+                        continue;
+                    }
                     "--isolates" => opts.isolates = Some(val().parse().unwrap_or_else(|_| die("--isolates wants a number"))),
                     "--quiet" => {
                         opts.quiet = true;
@@ -62,7 +76,8 @@ fn main() {
                 eprintln!("{e}");
                 exit(1)
             });
-            eprintln!("[gay-server] {} on http://{}", dir.display(), running.addr);
+            let scheme = if running.https { "https" } else { "http" };
+            eprintln!("[gay-server] {} on {scheme}://{}", dir.display(), running.addr);
             running.wait();
         }
         "test" => {

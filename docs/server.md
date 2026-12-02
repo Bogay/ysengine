@@ -192,11 +192,15 @@ fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
+tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
+metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
+  memory-mb: 128      # memory one call into YS may allocate and keep
   body-kb: 1024       # larger bodies get a 413
   deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
+  drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
 ```
 
 A key it doesn't know is an error that lists the ones it does.
@@ -213,7 +217,10 @@ is fine for a constant or a cache, but not for data every request must see: that
 storage.
 
 A handler that runs past `cpu-ms` (an endless loop) stops with a 500, and the isolate goes
-on. A crash inside the runtime fails the requests that isolate holds and loads it again.
+on. So does one that allocates more than `memory-mb` in one call (a runaway list): what it
+built is freed, and other isolates never notice. The budget is per call into YS (the
+handler, or one ask's function), counted on the isolate's thread. A crash inside the
+runtime fails the requests that isolate holds and loads it again.
 
 ## Errors and reloads
 
@@ -224,6 +231,31 @@ with the YS file and line. With `dev`, the reply has it too.
 isolates, sends new requests there, and lets the old ones finish. If the new code doesn't
 load, the old version keeps serving and the log says why. `run` reloads the same way on
 `SIGHUP`.
+
+## In production
+
+`gay-server run` is the production mode: no reload on save, short 500s (the error goes to
+the log with the request's id), and:
+
+- **Stopping:** SIGTERM or Ctrl-C stops taking connections and lets the requests in flight
+  finish, for up to `limits.drain-ms` (10 s), then exits. That is what `docker stop` and
+  systemd send.
+- **Reloading:** SIGHUP loads the app again (main.ys, app.yaml, migrations) into new
+  isolates; the old ones finish their requests. A version that doesn't load leaves the old
+  one serving.
+- **HTTPS:** a proxy in front (Caddy, nginx, a tunnel) is the usual way, with `trust-proxy:
+  true` so `req.ip` is the client's. For a small setup, `--tls cert.pem key.pem` (or
+  app.yaml `tls:`) serves HTTPS itself with rustls, HTTP/2 included. The files are PEM: a
+  certificate chain, and a PKCS#8, RSA or EC key that isn't encrypted. A SIGHUP doesn't
+  read them again; restart for a new certificate.
+- **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
+  at `/metrics` on an address of its own, away from the app's: requests by status class,
+  in flight, a latency histogram, asks by kind, reloads, isolate restarts and the memory
+  the process holds.
+
+`scripts/soak-server.py` keeps load on `backend/server-leaderboard` (wrk with reads and
+scores mixed, or Python threads without wrk) for an hour and fails if its memory grows or
+any request gets a 5xx.
 
 ## Tests
 
@@ -301,5 +333,4 @@ leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
-TLS (run it behind a proxy such as Caddy or nginx), streaming bodies, WebSockets and
-one-file builds are later phases of the plan.
+Streaming bodies, WebSockets and one-file builds are later phases of the plan.

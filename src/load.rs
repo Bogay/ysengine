@@ -128,6 +128,8 @@ input_kinds! {
     /// An HTTP request's target (path and query) and body, as the app sees
     /// them.
     ServerRequest = "server-request",
+    /// The certificate and key files of `gay-server --tls` (PEM).
+    TlsPem = "tls-pem",
 }
 
 /// The data-file folders, in the order they appear in env and in edits
@@ -419,6 +421,63 @@ impl Fuzzable for ServerRequest {
             out.insert("text".into(), text());
         }
         Ok(ServerRequest(Value::Object(out)))
+    }
+}
+
+/// PEM text (a TLS certificate chain or key, `gay-server --tls`): each
+/// `-----BEGIN LABEL-----` .. `-----END LABEL-----` block's label and DER
+/// bytes, in order. Text outside blocks is skipped, as OpenSSL does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pem(pub Vec<(String, Vec<u8>)>);
+
+/// The most blocks one PEM file may hold (a long chain is a handful).
+const MAX_PEM_BLOCKS: usize = 64;
+
+impl Fuzzable for Pem {
+    const KINDS: &'static [InputKind] = &[InputKind::TlsPem];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<Pem, LoadError> {
+        use base64::Engine;
+        let text = std::str::from_utf8(bytes).map_err(|_| LoadError("a PEM file is text".into()))?;
+        let mut out = Vec::new();
+        let mut open: Option<(String, String)> = None;
+        for line in text.lines() {
+            let line = line.trim();
+            match &mut open {
+                None => {
+                    if let Some(label) = line.strip_prefix("-----BEGIN ").and_then(|l| l.strip_suffix("-----")) {
+                        open = Some((label.to_string(), String::new()));
+                    }
+                }
+                Some((label, body)) => {
+                    if let Some(end) = line.strip_prefix("-----END ").and_then(|l| l.strip_suffix("-----")) {
+                        if end != label {
+                            return Err(LoadError(format!("PEM: BEGIN {label} ends with END {end}")));
+                        }
+                        let der = base64::engine::general_purpose::STANDARD
+                            .decode(body.as_bytes())
+                            .map_err(|e| LoadError(format!("PEM {label}: {e}")))?;
+                        if out.len() >= MAX_PEM_BLOCKS {
+                            return Err(LoadError(format!("PEM: more than {MAX_PEM_BLOCKS} blocks")));
+                        }
+                        out.push((std::mem::take(label), der));
+                        open = None;
+                    } else if !line.contains(':') {
+                        // Headers such as Proc-Type: are old-style encryption, which isn't read.
+                        body.push_str(line);
+                    } else {
+                        return Err(LoadError(format!("PEM {label}: encrypted keys aren't read (decrypt it first)")));
+                    }
+                }
+            }
+        }
+        if let Some((label, _)) = open {
+            return Err(LoadError(format!("PEM: BEGIN {label} has no END")));
+        }
+        if out.is_empty() {
+            return Err(LoadError("no PEM blocks (-----BEGIN ...-----)".into()));
+        }
+        Ok(Pem(out))
     }
 }
 

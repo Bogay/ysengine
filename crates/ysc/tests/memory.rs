@@ -73,4 +73,28 @@ fn runaway() {
     ysc::mem::set_limit(None);
     let ok = ysc::eval::with_time_limit(60_000.0, || rt.load("(count (vec (range 3000000)))"));
     assert_eq!(ok.unwrap(), Value::Int(3_000_000));
+
+    // A thread's own budget (gay-server's isolates): it stops that thread's
+    // runaway, and another thread's calls go on.
+    let other = std::thread::Builder::new()
+        .stack_size(64 * MB)
+        .spawn(|| {
+            let mut rt = Runtime::new();
+            rt.load("(defn grow [] (loop [v []] (recur (conj v [1 2 3])))) (defn small [] (count (range 1000)))").unwrap();
+            let base = ysc::mem::thread_live();
+            assert!(base > 0, "a thread counts its own allocations");
+            ysc::mem::set_thread_budget(Some(32 * MB));
+            let e = ysc::eval::with_time_limit(60_000.0, || rt.call("grow", &[])).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::OutOfMemory, "{e}");
+            assert!(e.message.contains("this call allocated more than its 32 MB"), "{e}");
+            assert!(ysc::mem::thread_live() < base + 8 * MB, "freed on the way out");
+            let ok = ysc::eval::with_time_limit(60_000.0, || rt.call("small", &[]));
+            assert_eq!(ok.unwrap(), Value::Int(1000));
+        })
+        .unwrap();
+    other.join().unwrap();
+    // This thread has no limit of its own: 64 MB more is fine here.
+    assert_eq!(ysc::mem::thread_budget(), None);
+    let ok = ysc::eval::with_time_limit(60_000.0, || rt.load("(count (vec (range 3000000)))"));
+    assert_eq!(ok.unwrap(), Value::Int(3_000_000));
 }

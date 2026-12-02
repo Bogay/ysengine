@@ -158,6 +158,7 @@ pub struct Isolate {
     not_found: Value,
     not_allowed: Value,
     cpu_ms: f64,
+    memory_mb: usize,
 }
 
 /// A function named in route data: its name (looked up) or the function.
@@ -216,6 +217,7 @@ impl Isolate {
             not_found: Value::Nil,
             not_allowed: Value::Nil,
             cpu_ms: app.config.cpu_ms,
+            memory_mb: app.config.memory_mb,
         };
         for (i, row) in rows.iter().enumerate() {
             let at = format!("{m}: route {}", i + 1);
@@ -303,6 +305,9 @@ impl Isolate {
 
     fn run(&mut self, f: Value, arg: Value) -> Result<Step, String> {
         let cpu = self.cpu_ms;
+        // From here, this call may keep memory_mb more (with gay-server's
+        // counting allocator; nothing counts in a Worker).
+        ysc::mem::set_thread_budget(Some(self.memory_mb << 20));
         let inst = &mut self.inst;
         let r = ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg]))
             .and_then(|v| self.inst.call_values("server-impl-split", &[v]))

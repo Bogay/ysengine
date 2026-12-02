@@ -11,10 +11,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use ys_server_core::asks::{failed, reword, sort, Sorted, KINDS};
 
-/// What asks need from the server: the app's settings and database.
+/// What asks need from the server: the app's settings and database (and
+/// the server's metrics, which count them).
 pub struct Ctx {
     pub config: AppConfig,
     pub db: Slot,
+    pub metrics: Arc<crate::metrics::Metrics>,
 }
 
 fn now_ms() -> u64 {
