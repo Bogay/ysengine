@@ -13,6 +13,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   after `empty`, as on libys and in Clojure; before, only the items it was made with were
   sorted and later ones went at the end. Adding an item that doesn't compare with the others
   (a string to a set of numbers) is an error, as in Clojure.
+- **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
+  `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
+  slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
+  `animations/`, with frame durations, forward / reverse / ping-pong order and repeat
+  counts. A slice's pivot becomes the frames' pivots, and 9-patch slices become nine-slice
+  regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
+  [docs/aseprite.md](docs/aseprite.md).
+
+- **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
+  not part of the prelude): axial and cube coordinates, offset maps stored as rows
+  (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
+  `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy
+  and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
+  it. See [docs/packages/hex.md](docs/packages/hex.md).
 
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
@@ -31,6 +45,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
   `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
   `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
+
+- **Scene stack and fades:** `scene-push(s "pause")` puts a scene over the current one (only
+  the top one updates, every one draws, bottom first) and `scene-pop` goes back;
+  `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
+  and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or

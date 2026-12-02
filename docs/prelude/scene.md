@@ -20,10 +20,10 @@ defn view(s):
 
 | Function | What it does |
 |---|---|
-| `scene-go(s name)` | Switch scenes. The old scene is kept in `s["scene-prev"]`. |
+| `scene-go(s name)` | Switch scenes. The old scene is kept in `s["scene-prev"]`, and pushed scenes are dropped. |
 | `scene-is?(s name)` | Is `name` the current scene? |
 | `scene-update(s input table)` | Call `table[scene](s input)`. Whatever it returns, including `fx(...)`, is passed through. |
-| `scene-view(s table)` | Call `table[scene](s)`. |
+| `scene-view(s table)` | Call `table[scene](s)`. With pushed scenes, each one's view draws, bottom first; a fade draws over everything. |
 
 A scene with no entry in the table is an error that names the scene and the
 known ones. Build the table with `hash-map(...)`: a bare `{...}` flow map on
@@ -31,6 +31,46 @@ its own line is parsed as YAML, not code.
 
 Setup for a new scene (resetting a level, starting a timer) is ordinary code
 next to the switch: `start-level(scene-go(s "play"))`.
+
+### Pushing a scene over another
+
+A pause menu, an inventory or a dialogue box often goes *over* the game: the game stays
+on screen, frozen, until the menu closes.
+
+```yaml
+defn play-update(s input):
+  if input.pressed.escape: scene-push(s "pause") (step-game s input)
+
+defn pause-update(s input):
+  if input.pressed.escape: scene-pop(s) s
+```
+
+| Function | What it does |
+|---|---|
+| `scene-push(s name)` | Put scene `name` over the current one. Only the top scene updates; `scene-view` draws every scene in the stack, bottom first, so the game shows under its pause menu. |
+| `scene-pop(s)` | Back to the scene underneath (unchanged when there is none). |
+| `scene-stack(s)` | The scenes under the current one, bottom first (`s["scene-stack"]`, `[]` when none). |
+| `scene-under(s)` | The scene right under the current one, or nil. |
+
+### Fades between scenes
+
+`scene-fade-to(s "play" 0.6)` fades the screen to black over the first half, switches
+scene in the middle, and fades back in over the second half. The fade lives in
+`s["scene-fade"]` and moves on inside `scene-update` by `input.dt`, so it needs a game
+with real time (not `tick-rate: 0`); the scenes keep updating while it runs.
+`scene-view` draws it on top, as a rect over the whole screen.
+
+| Function | What it does |
+|---|---|
+| `scene-fade-to(s name secs)`, `(s name secs opts)` | Fade out, switch, fade in, over `secs` in all. `opts`: `"color"` (default `"#000000"`) and `"how"`: `"go"` (default), `"push"` or `"pop"`. A new fade replaces a running one. |
+| `scene-fade-pop(s secs)`, `(s secs opts)` | `scene-pop` behind a fade. |
+| `scene-fading?(s)` | Is a fade running? Handy to ignore input meanwhile. |
+| `scene-fade-alpha(s)` | How much the fade covers the screen, 0..1. |
+
+```yaml
+defn title-update(s input):
+  if (input.pressed.enter && not(scene-fading?(s))): scene-fade-to(s "play" 0.6) s
+```
 
 ## Scene files
 
