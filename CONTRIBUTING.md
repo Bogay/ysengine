@@ -97,6 +97,27 @@ takes about 30 minutes in a cloud container.
 File format numbers (`FILE_FORMAT`, `RECORDING_FORMAT`) change only with a format change,
 never with a release.
 
+### From GitHub Actions
+
+The **Release** workflow (`.github/workflows/release.yml`) does the same from the Actions
+tab, and runs only when started by hand (Actions > Release > Run workflow):
+
+1. `step: prepare`, `version: minor` (or `patch`, `major`, `0.3.0`) runs `scripts/release.sh`
+   on `main`, pushes the `Release <version>` commit to `release/v<version>` and opens a pull
+   request. `skip_checks` leaves out `scripts/check.sh --full` (about an hour on a GitHub
+   runner; its logs are kept as the `check-logs` artifact); `dry_run` only shows the plan.
+   Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to
+   create and approve pull requests"; without it the run pushes the branch and links the page
+   that opens one.
+2. Merge it, then `step: publish`, `ref: main` (or any branch, tag or commit) releases the
+   version in that commit's `Cargo.toml`: it builds `gay-engine` for Linux x86_64, macOS
+   (Apple silicon) and Windows x86_64 with the example games, and the browser REPL bundle,
+   tags the commit `v<version>` (annotated), and makes a GitHub Release with those files,
+   `SHA256SUMS` and the version's CHANGELOG section as its notes. It stops if the commit has no
+   `## <version>` CHANGELOG section, if the tag already points elsewhere, or if the release
+   exists; a rerun after a failed run keeps an existing tag on the same commit. `dry_run`
+   builds everything without tagging; `draft` makes the release a draft.
+
 ## Docs
 
 - A new prelude function gets a `#` comment above its definition (`gay-engine doc` turns
