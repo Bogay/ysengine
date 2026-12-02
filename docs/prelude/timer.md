@@ -33,3 +33,22 @@ defn try-shoot(s):
 To wait and then go on with more steps ("wait a second, then show the
 title, then wait for a key"), a [task](task.md) keeps the whole sequence in
 one list.
+
+## Grace: coyote time
+
+A condition that still counts for a moment after it stops being true. The usual use is
+coyote time: a player who runs off a ledge can still jump for a few frames. Times live
+under `"grace"`, by name.
+
+```yaml
+s =: grace-tick(s "ground" on-ground? in.dt)
+if (pressed-jump && grace?(s "ground" 0.1)): jump(grace-end(s "ground")) s
+```
+
+| Function | What it does |
+|---|---|
+| `grace-tick(s name on? dt)` | Record whether the condition is true this tick, counting the time since it last was. Call it once per update. |
+| `grace?(s name secs)` | Is the condition true now, or was it within the last `secs`? False if it never was. |
+| `grace-end(s name)` | Use the grace up (after the coyote jump), so it doesn't count again until the condition is true again. |
+
+See [input](input.md#buffered-presses-and-combos) for the jump buffer that goes with it.

@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Jump buffers, coyote time and combos:** `input-actions` with `prev` now keeps the last
+  second of presses in `"recent"`. `action-buffered?(act "jump" 0.12)` is true for a press a
+  little before it is needed, `action-consume` uses it up, and `input-combo?(act ["down"
+  "right" "punch"] 0.3)` matches a sequence. In the timer module, `grace-tick` / `grace?` /
+  `grace-end` give coyote time. `games/tumble`'s hero jumps with both. See
+  [input](docs/prelude/input.md#buffered-presses-and-combos) and [timer](docs/prelude/timer.md#grace-coyote-time).
+
 - **List helpers:** a new `coll` prelude module for the list chores games write by hand:
   `find-index(s.enemies where("x" 3 "y" 4))`, `find-first`, `count-where`, `remove-at`,
   `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
