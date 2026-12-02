@@ -9,6 +9,24 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
+  `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
+  every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
+  so cosmetic rolls don't change the gameplay ones. See [docs/prelude/rng.md](docs/prelude/rng.md).
+
+- **Jump buffers, coyote time and combos:** `input-actions` with `prev` now keeps the last
+  second of presses in `"recent"`. `action-buffered?(act "jump" 0.12)` is true for a press a
+  little before it is needed, `action-consume` uses it up, and `input-combo?(act ["down"
+  "right" "punch"] 0.3)` matches a sequence. In the timer module, `grace-tick` / `grace?` /
+  `grace-end` give coyote time. `games/tumble`'s hero jumps with both. See
+  [input](docs/prelude/input.md#buffered-presses-and-combos) and [timer](docs/prelude/timer.md#grace-coyote-time).
+
+- **List helpers:** a new `coll` prelude module for the list chores games write by hand:
+  `find-index(s.enemies where("x" 3 "y" 4))`, `find-first`, `count-where`, `remove-at`,
+  `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
+  `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
+  `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
+
 - **Number and time formatting:** a new `fmt` prelude module for HUDs: `fmt-time(83.4)` is
   `"1:23"`, `fmt-int(12345)` is `"12,345"`, and `fmt-fixed`, `fmt-pad`, `fmt-percent`,
   `fmt-signed`, `fmt-compact` (`"12.5K"`) and `fmt-ordinal`. See [docs/prelude/fmt.md](docs/prelude/fmt.md).
