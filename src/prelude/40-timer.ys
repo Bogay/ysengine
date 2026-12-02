@@ -72,3 +72,28 @@ defn cooldown-try(state name secs):
   if timer-on?(state name):
     vector(false state)
     vector(true timer-start(state name secs))
+
+# ---- grace: a condition that still counts for a moment after it ends ----
+# Coyote time: a player who runs off a ledge can still jump for a few
+# frames. Track the condition each tick with grace-tick, then ask grace?.
+# Times live in state "grace" as name -> seconds since it was last true.
+#   s =: grace-tick(s "ground" on-ground? in.dt)
+#   if (action-buffered?(act "jump" 0.12) && grace?(s "ground" 0.1)): jump
+
+# Record whether the condition is true this tick (on?), counting the time
+# since it was last true.
+defn grace-tick(state name on? dt):
+  g =: get(state "grace") || hash-map()
+  old =: get(g name)
+  t =: if(on? 0 if(nil?(old) nil (old + dt)))
+  =>: assoc(state "grace" if(nil?(t) dissoc(g name) assoc(g name t)))
+
+# Is the condition true now, or was it within the last secs?
+defn grace?(state name secs):
+  t =: get(get(state "grace") name)
+  =>: not(nil?(t)) && (t <= secs)
+
+# Use the grace up (after a coyote jump, say), so it doesn't count again
+# until the condition is true again.
+defn grace-end(state name):
+  assoc: state "grace" dissoc((get(state "grace") || hash-map()) name)

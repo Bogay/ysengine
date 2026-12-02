@@ -1,0 +1,17 @@
+# Pinned results for the roll helpers in 25-rng.ys. They must never change:
+# saves, replays and online matches rely on a seed giving the same rolls,
+# and both runtimes run this file, so they must agree on every value.
+
+rp-s0 =:: {"seed": 42}
+
+=>: check(
+  expect("weighted pinned" roll-weighted(rp-s0 {"a" 1, "b" 2, "c" 3}) ["c" {"seed" 1250496027}])
+  expect("normal pinned" roll-normal(rp-s0 10 2) [7.377722326743649 {"seed" 1116302264}])
+  expect("dice pinned" roll-dice(rp-s0 3 6) [11 {"seed" 1000676753}])
+  expect("circle pinned" roll-in-circle(rp-s0 [0 0] 10)
+    [[-7.571820421945706 -0.9477839777129057] {"seed" 1116302264}])
+  expect("rect pinned" roll-in-rect(rp-s0 [0 0 10 10]) [[5.823075897060335 5.198187492787838] {"seed" 1116302264}])
+  expect("bag pinned" bag-draw(rp-s0 "p" ["x" "y" "z"])
+    ["x" {"seed" 1116302264, "bags" {"p" {"items" ["x" "y" "z"], "left" ["z" "y"]}}}])
+  expect("stream pinned" roll-on(rp-s0 "fx" roll-int 1 100) [66 {"seed" 42, "seeds" {"fx" 1408119620}}])
+  expect("stream seed pinned" rng-impl-stream-seed(42 "fx") 111496279))
