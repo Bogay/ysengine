@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Built-in packages:** optional modules that ship with the engine in `packages/<name>/`
+  load only into games that name them in config's `requires:` (`requires: [hex]`), so the
+  prelude doesn't have to hold everything. They load like plugins, in the browser and in
+  bundles too, and a game's own `plugins/<name>/` copy wins. See
+  [docs/plugins.md](docs/plugins.md#built-in-packages).
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
   matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.
@@ -62,7 +67,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
   [docs/aseprite.md](docs/aseprite.md).
 
-- **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
+- **Hex grids:** a new built-in package in `packages/hex/` (`requires: [hex]`;
   not part of the prelude): axial and cube coordinates, offset maps stored as rows
   (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
   `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy

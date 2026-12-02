@@ -212,6 +212,38 @@ asset pack promises it has no code.
 A pack's own files don't load yet (see below): for now `kind: assets` only
 makes that promise, which the engine checks when the game loads.
 
+## Built-in packages
+
+Some optional modules ship with the engine as **built-in packages**: plugin
+folders in the repository's `packages/<name>/`, built into the engine (and the
+browser's files), that load only into a game that asks for them in config's
+`requires:`, next to the capabilities:
+
+```yaml
+defn config():
+  title: Hexes
+  requires: [hex]      # loads packages/hex/ before the game's own files
+```
+
+- **Write the list on one line** (`requires: [hex, procgen]`). The engine reads
+  it from the game's source before running any of it, so it can load the
+  package's code first; a `requires:` that config() builds some other way stops
+  the game with an error that says so.
+- A built-in package loads exactly like a plugin in `plugins/<name>/`: its
+  files join the game's by file name, `plugins()` and `plugin-info` list it,
+  and `plugins:` in config holds its settings. The built-in packages it
+  `requires` in its own `plugin.yaml` load too.
+- **The game's own copy wins:** a game with a `plugins/hex/` folder (say, a
+  vendored copy, or one with local changes) uses that and not the built-in.
+- Asking for a name that is neither a capability nor a built-in package is
+  an error, as for any unknown capability: a newer engine may have it.
+- The same works in the browser and in bundles (`bundle` and `bundle --web`).
+
+A built-in package is laid out as any plugin: `plugin.yaml` (name, version,
+description), top-level `NN-name.ys` files, and `tests/` and a README beside
+them (subfolders don't load). Keep its public names prefixed with its name.
+Copied into a game's `plugins/`, it works there too.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
