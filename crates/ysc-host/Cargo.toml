@@ -17,8 +17,11 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # YS native functions. Each is a feature, on by default; `plugins` lists them.
 gay-plugin = { path = "../gay-plugin" }
 gay-spatial = { path = "../gay-spatial", optional = true }
+gay-nav = { path = "../gay-nav", optional = true }
 
 [features]
-default = ["spatial"]
+default = ["spatial", "nav"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
+# Pathfinding: nav-grid, nav-path, nav-flow, nav-step, nav-reach.
+nav = ["dep:gay-nav"]

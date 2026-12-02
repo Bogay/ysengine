@@ -1,0 +1,30 @@
+# Horde with the pathfinding plugin: run with `gay-engine test games/horde`.
+
+s0 =: test-init(1)
+idle =: repeat(60 hash-map("dt" (1 / 60)))
+s1 =: test-run(s0 idle)
+
+# How far every chaser is from the player, on the flow field.
+defn total(s): reduce(+ map(\(nav-dist(s.flow _) || 0) s.chasers))
+
+# A click on an open cell next to the player builds a wall there.
+spot =: first(filter(\(nav-cost(s1.nav _)) [[5 18] [3 18] [4 17] [4 19]]))
+press =: hash-map("dt" (1 / 60) "mouse" hash-map("x" ((spot.0 * T) + 5) "y" ((spot.1 * T) + 5) "pressed" true))
+s2 =: test-step(s1 press)
+# Pointing at an open cell shows the path there.
+goal =: first(filter(\(nav-cost(s1.nav _) && not(some(\(_ == %) s1.chasers))) for([x range(30 60) y [20 10 30]] vector(x y))))
+s4 =: test-step(s1 hash-map("dt" (1 / 60) "mouse" hash-map("x" ((goal.0 * T) + 5) "y" ((goal.1 * T) + 5))))
+# Holding right moves the player one cell at a time.
+s3 =: test-run(s1 repeat(10 hash-map("dt" (1 / 60) "keys" hash-map("right" true))))
+
+=>: check(
+  expect("three hundred chasers" count(s0.chasers) N)
+  expect("each on its own open cell" count(filter(\(nav-cost(s0.nav _)) distinct(s0.chasers))) N)
+  expect("they close in" (total(s1) < total(test-step(s0 hash-map("dt" (1 / 60))))) true)
+  expect("no two share a cell" count(distinct(s1.chasers)) N)
+  expect("the click built a wall" nav-cost(s2.nav spot) nil)
+  expect("and the tiles say so" get-in(s2.rows [spot.1 spot.0]) "#")
+  expect("the path goes from the player" first(s4.path) s4.player)
+  expect("to the mouse" last(s4.path) goal)
+  expect("the player moved right" (s3.player.0 > s1.player.0) true)
+  expect("the player can reach some cells" (count(s1.reach) > 10) true))

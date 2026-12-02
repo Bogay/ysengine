@@ -9,6 +9,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Pathfinding native plugin** (`requires: [nav]`): `nav-grid` makes a grid from rows of tiles
+  (square cells, or hexes with `{"hex" "odd-r"}`), `nav-path` finds the cheapest way (A*),
+  `nav-flow` makes one flow field that any number of chasers follow with `nav-step` and
+  `nav-dist`, `nav-reach` lists where a unit can move for so much, and `nav-set` opens and
+  closes cells. It gives the same paths as `tilemap-path`, `tilemap-flow` and the hex package's
+  `hex-path`, about a hundred times faster. `games/horde` shows three hundred chasers on one
+  flow field. See [docs/pathfinding.md](docs/pathfinding.md).
+
+- **Fixed:** `tilemap-path`, `tilemap-flow`, `grid-path`, `graph-path` and the hex package's
+  `hex-path` kept their search's queue out of order (a new entry went one place past the end),
+  so now and then a path was a step longer than the cheapest. They now always find the
+  cheapest path. On random maps about 2 paths in 100 take another way than before (a few of
+  them shorter, the rest equally cheap), so a replay recorded with an older engine may go
+  differently where a game follows them.
+
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the
   desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on
