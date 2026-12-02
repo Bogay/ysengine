@@ -1,6 +1,6 @@
 [package]
 name = "gay-tui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "GAY Engine's tui native plugin: ratatui widgets and layouts, described as YS data, drawn into a cell grid through a GAY Engine ratatui backend."
 license = "MIT"

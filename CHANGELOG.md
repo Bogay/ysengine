@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The `tui` plugin answers the mouse and keys.** `tui` also gives each `id`'s area and each
+  list's and table's state (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a
+  point (a popup covers what is under it) and `tui-row(r id x y)` the list item or table row
+  there; a paragraph's `cursor` places the text cursor for text fields. Two nodes with the same
+  `id` are now an error. `games/terminal` is driven by keys, clicks, the wheel and a note field.
+  See [docs/tui.md](docs/tui.md#input-and-state).
+
+## 0.2.0 (2026-12-03)
+
 - **Pathfinding native plugin** (`requires: [nav]`): `nav-grid` makes a grid from rows of tiles
   (square cells, or hexes with `{"hex" "odd-r"}`), `nav-path` finds the cheapest way (A*),
   `nav-flow` makes one flow field that any number of chasers follow with `nav-step` and
@@ -31,10 +40,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and in the browser. Box drawing, blocks and braille are drawn as shapes, so borders join at any
   size even with the bitmap font; wide (CJK) characters take two cells and can have their own
   font. `tui-buffer` and `tui-view` do the two halves, `tui-text(g)` gives a grid as text.
-  For the mouse and keys, `tui` also gives each `id`'s area and each list's and table's state
-  (scroll offset, rows on screen), `tui-hit(r x y)` the ids under a point and `tui-row` the
-  item there; a paragraph's `cursor` places the text cursor for text fields.
-  `games/terminal` is a dashboard made with it, driven by keys, clicks, the wheel and a note field. See [docs/tui.md](docs/tui.md).
+  `games/terminal` is a dashboard made with it. See [docs/tui.md](docs/tui.md).
 
 - **Deprecated: libys.** `--runtime libys` (`GAY_ENGINE_RUNTIME=libys`), `?runtime=libys`
   (ys.wasm), `bundle --libys` and `bundle --web --wasm` still work in 0.2.0 and print a

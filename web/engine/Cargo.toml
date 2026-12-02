@@ -1,6 +1,6 @@
 [package]
 name = "gay-engine-web"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "GAY Engine in the browser: the YS runtime (ys-front + ysc) and the wgpu renderer (src/gpu.rs, src/draw.rs), as one wasm module"
 license = "MIT"
