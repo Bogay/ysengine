@@ -129,7 +129,10 @@ defn get-user(req):
 ```
 
 - `sql(query arg ..)`: `{"ok" true "rows" [{column value}] "changes" n "last-id" id}`
-  (at most 10,000 rows), or `{"ok" false "error" ..}`.
+  (at most 10,000 rows), or `{"ok" false "error" ..}`. One statement per call, with `?`
+  for every value: a query with a second statement in it is refused. `changes` counts
+  what this statement changed (0 for a read) and `last-id` is the row it inserted (nil
+  when it inserted none).
 - `sql-batch([[query arg ..] ..])`: the statements in one transaction:
   `{"ok" true "results" [..]}`, or none of them and `{"ok" false "error" .. "at" i}`.
   Logic that must not interleave with other requests goes in one batch (SQL can do a

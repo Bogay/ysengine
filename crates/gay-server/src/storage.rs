@@ -17,7 +17,7 @@
 //! threads, `gay-server test --db` directly.
 
 use rusqlite::types::{Value as Sql, ValueRef};
-use rusqlite::{params_from_iter, Connection, OpenFlags};
+use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -53,14 +53,16 @@ impl Store {
         )
         .map_err(|e| format!("{}: {e}", path.display()))?;
         for (name, sql) in migrations {
-            let done: bool = c
+            // Checked inside the write lock, so two servers on one file
+            // (or a dev reload beside the old pool) never both run it.
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+            let done: bool = tx
                 .query_row("SELECT count(*) FROM _migrations WHERE name = ?1", [name], |r| r.get::<_, i64>(0))
                 .map(|n| n > 0)
                 .map_err(|e| e.to_string())?;
             if done {
                 continue;
             }
-            let tx = c.transaction().map_err(|e| e.to_string())?;
             tx.execute_batch(sql).map_err(|e| format!("migrations/{name}: {e}"))?;
             tx.execute("INSERT INTO _migrations (name, at) VALUES (?1, strftime('%s','now'))", [name])
                 .map_err(|e| e.to_string())?;
@@ -152,6 +154,12 @@ fn from_sql(v: ValueRef) -> Value {
 fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
     let mut st = c.prepare(q).map_err(|e| e.to_string())?;
     let names: Vec<String> = st.column_names().map(|s| s.to_string()).collect();
+    // changes() and last_insert_rowid() belong to the connection, which the
+    // pool shares between requests: only what this statement did counts.
+    let total = c.total_changes();
+    // SAFETY: the handle is this open connection's, and nothing else uses
+    // it while this call has it (the pool hands a connection to one call).
+    unsafe { rusqlite::ffi::sqlite3_set_last_insert_rowid(c.handle(), 0) };
     let mut rows = st.query(params_from_iter(args)).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
@@ -165,7 +173,10 @@ fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
         out.push(Value::Object(m));
     }
     drop(rows);
-    Ok(json!({"ok": true, "rows": out, "changes": c.changes(), "last-id": c.last_insert_rowid()}))
+    let changes = if st.readonly() || c.total_changes() == total { 0 } else { c.changes() };
+    // (A row inserted with the id 0 itself reads as none.)
+    let last_id = Some(c.last_insert_rowid()).filter(|id| *id != 0);
+    Ok(json!({"ok": true, "rows": out, "changes": changes, "last-id": last_id}))
 }
 
 fn one(c: &mut Connection, body: &Value) -> Result<Value, String> {
@@ -200,7 +211,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
     if let Some(k) = m.get("get") {
         let k = k.as_str().ok_or("kv get wants a text key")?;
         let mut st = c.prepare(&format!("SELECT value FROM _kv WHERE key = ?1 AND {live}")).map_err(|e| e.to_string())?;
-        let v: Option<String> = st.query_row(rusqlite::params![k, now], |r| r.get(0)).ok();
+        let v: Option<String> = st.query_row(rusqlite::params![k, now], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
         let value = v.map(|t| crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null));
         return Ok(json!({"ok": true, "value": value}));
     }
@@ -323,6 +334,15 @@ mod tests {
             .perform(&json!({"sql-batch": [{"query": "INSERT INTO t (name) VALUES ('b')"}, {"query": "INSERT INTO nope VALUES (1)"}]}), 0)
             .unwrap();
         assert_eq!((r["ok"].clone(), r["at"].clone()), (json!(false), json!(1)));
+        assert_eq!(s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0).unwrap()["rows"][0]["n"], json!(1));
+        // A read reports no changes and no id, whatever the connection did before.
+        let r = s.perform(&json!({"sql": "SELECT name FROM t"}), 0).unwrap();
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(0), Value::Null));
+        let r = s.perform(&json!({"sql": {"query": "UPDATE t SET n = 2 WHERE name = ?", "args": ["a"]}}), 0).unwrap();
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(1), Value::Null));
+        // One statement per sql: a second one (an injected `; DROP ..`) is refused.
+        let r = s.perform(&json!({"sql": "SELECT 1; DROP TABLE t"}), 0).unwrap();
+        assert_eq!(r["ok"], json!(false));
         assert_eq!(s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0).unwrap()["rows"][0]["n"], json!(1));
         let r = s.perform(&json!({"sql": "SELEC"}), 0).unwrap();
         assert_eq!(r["ok"], json!(false));
