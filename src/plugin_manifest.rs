@@ -100,6 +100,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
+    crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
 }
 
@@ -443,6 +444,12 @@ mod tests {
         assert!(e.contains("without a version"), "{e}");
         assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
         assert!(check("trail", &yaml("requires: [{name: m, version: \"x\"}]")).unwrap_err().contains("version should be"));
+    }
+
+    #[test]
+    fn exports_must_be_paths() {
+        assert!(check("ui", &yaml("exports: [buttons/**, click]\n")).is_ok());
+        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("list of paths"));
     }
 
     #[test]

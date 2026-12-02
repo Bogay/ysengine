@@ -41,6 +41,9 @@ mod wire;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 mod version;
+#[path = "../../../src/pack_exports.rs"]
+#[allow(dead_code)]
+pub mod pack_exports;
 #[path = "../../../src/plugin_manifest.rs"]
 #[allow(dead_code)]
 mod plugin_manifest;

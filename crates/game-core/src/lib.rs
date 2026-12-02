@@ -41,6 +41,8 @@ mod load_media;
 mod mesh;
 #[path = "../../../src/node.rs"]
 mod node;
+#[path = "../../../src/pack_exports.rs"]
+mod pack_exports;
 #[path = "../../../src/pack_override.rs"]
 mod pack_override;
 #[path = "../../../src/packs.rs"]
