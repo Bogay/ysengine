@@ -213,7 +213,10 @@ what it costs.
 hosting on your own machine instead of Cloudflare: YS rules, every score a row in SQLite,
 and the same 42 checks (`GAY_SERVER=target/release/gay-server
 LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs`; its
-[README](../backend/server-leaderboard/README.md)).
+[README](../backend/server-leaderboard/README.md)). `gay-server build
+backend/server-leaderboard --target workers` makes it a Worker again, with D1 for the rows,
+and it passes the same checks there (`LEADERBOARD_DIR=backend/server-leaderboard/dist node
+backend/leaderboard/dev.e2e.mjs`).
 
 ## Later
 

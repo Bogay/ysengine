@@ -1,0 +1,5 @@
+# crates/gay-server/workers/e2e.mjs's app.
+fetch: [api.example.com]
+db: .data/e2e.sqlite
+limits:
+  body-kb: 1

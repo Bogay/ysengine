@@ -1,0 +1,26 @@
+[package]
+name = "ys-server-core"
+version = "0.1.0"
+edition = "2024"
+description = "gay-server's core with no I/O: the request protocol on ysc isolates, routes, app.yaml, crypto asks. Builds for wasm32 (the Workers target) as well as natively."
+license = "MIT"
+publish = false
+
+[dependencies]
+ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
+ysc-host = { path = "../ysc-host" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# src/load.rs (included) reads app.yaml and test files.
+serde_yaml_ng = "0.10"
+# src/http.rs (included): the fetch ask's checks (allow-list, headers).
+url = "2"
+# Crypto asks: src/auth.rs (included) and its crates, as the engine has them.
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+hmac = "0.12"
+sha2 = "0.10"
+thiserror = "2"
+
+# src/http.rs sends requests natively with ureq.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }

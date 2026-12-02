@@ -1115,22 +1115,16 @@ name = "gay-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "bytes",
- "ed25519-dalek",
  "getrandom 0.3.4",
- "hmac",
  "http-body-util",
  "hyper",
  "hyper-util",
  "rusqlite",
  "serde_json",
- "serde_yaml_ng",
- "sha2 0.10.9",
- "thiserror 2.0.21",
  "tokio",
  "ureq",
- "url",
+ "ys-server-core",
  "ysc",
  "ysc-host",
 ]
@@ -5311,6 +5305,23 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "ysc",
+]
+
+[[package]]
+name = "ys-server-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "hmac",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "ureq",
+ "url",
+ "ysc",
+ "ysc-host",
 ]
 
 [[package]]

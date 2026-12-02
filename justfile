@@ -99,6 +99,10 @@ leaderboard-test:
 server app="backend/hello":
     cargo run --release -p gay-server -- dev {{app}}
 
+# An app as a Cloudflare Worker, in <app>/dist (docs/server.md): just server-workers backend/hello
+server-workers app="backend/hello":
+    cargo run --release -p gay-server -- build {{app}} --target workers
+
 # An app's tests (test/*.yaml): no network, no clock
 server-test app="backend/hello":
     cargo run --release -p gay-server -- test {{app}}
