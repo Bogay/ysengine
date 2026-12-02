@@ -198,6 +198,18 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = server_config::check_tests("t.yaml", &d);
         }
         InputKind::ServerRequest => server_request(data)?,
+        InputKind::TlsPem => {
+            // Each block read back from its own text gives the same block.
+            use base64::Engine;
+            let Ok(load::Pem(blocks)) = load::<load::Pem>(data) else { return Ok(()) };
+            for (label, der) in &blocks {
+                let text = format!("-----BEGIN {label}-----\n{}\n-----END {label}-----\n", base64::engine::general_purpose::STANDARD.encode(der));
+                let again = load::<load::Pem>(text.as_bytes()).map_err(|e| Finding(format!("a PEM block doesn't read back: {e}")))?;
+                if again.0 != [(label.clone(), der.clone())] {
+                    return Err(Finding(format!("PEM block {label} reads back different")));
+                }
+            }
+        }
         InputKind::GameData | InputKind::Save => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
@@ -374,6 +386,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
         InputKind::ServerRequest => vec![],
+        InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
     });
     out
 }

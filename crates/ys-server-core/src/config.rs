@@ -32,6 +32,14 @@ pub struct AppConfig {
     pub trust_proxy: bool,
     /// The SQLite file of the `sql` and `kv` asks, relative to the app.
     pub db: String,
+    /// How much one call into YS may allocate and keep (a runaway stops there).
+    pub memory_mb: usize,
+    /// On SIGTERM or Ctrl-C, how long requests in flight get to finish.
+    pub drain_ms: u64,
+    /// Serve HTTPS with this certificate chain and key (PEM files, relative to the app).
+    pub tls: Option<(String, String)>,
+    /// Where to serve Prometheus metrics (`127.0.0.1:9090`); none by default.
+    pub metrics: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -49,13 +57,17 @@ impl Default for AppConfig {
             env: Vec::new(),
             trust_proxy: false,
             db: ".data/app.sqlite".into(),
+            memory_mb: 128,
+            drain_ms: 10_000,
+            tls: None,
+            metrics: None,
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db"];
-const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics"];
+const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
     format!("{what}: unknown key {k:?} (known: {})", known.join(", "))
@@ -111,6 +123,8 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                         "body-kb" => c.body_kb = whole(v, "limits.body-kb", 0, 1 << 20)? as usize,
                         "deadline-ms" => c.deadline_ms = whole(v, "limits.deadline-ms", 1, 3_600_000)?,
                         "asks" => c.asks = whole(v, "limits.asks", 0, 100_000)? as usize,
+                        "memory-mb" => c.memory_mb = whole(v, "limits.memory-mb", 1, 1 << 20)? as usize,
+                        "drain-ms" => c.drain_ms = whole(v, "limits.drain-ms", 0, 3_600_000)?,
                         k => return Err(unknown("app.yaml limits", k, LIMIT_KEYS)),
                     }
                 }
@@ -123,6 +137,21 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             }
             "env" => c.env = names(v, "env")?,
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
+            "tls" => {
+                let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
+                match (v, file("cert"), file("key")) {
+                    (Value::Null, ..) => c.tls = None,
+                    (Value::Object(m), Some(cert), Some(key)) if m.len() == 2 => c.tls = Some((cert, key)),
+                    _ => return Err(format!("app.yaml: tls wants {{cert: cert.pem, key: key.pem}}, not {v}")),
+                }
+            }
+            "metrics" => {
+                c.metrics = match v {
+                    Value::Null | Value::Bool(false) => None,
+                    Value::String(a) if a.parse::<std::net::SocketAddr>().is_ok() => Some(a.clone()),
+                    _ => return Err(format!("app.yaml: metrics wants an address like 127.0.0.1:9090, not {v}")),
+                }
+            }
             "trust-proxy" => c.trust_proxy = v.as_bool().ok_or("app.yaml: trust-proxy wants true or false")?,
             k => return Err(unknown("app.yaml", k, KEYS)),
         }
@@ -282,6 +311,10 @@ mod tests {
         assert!(check_config(&json!({"port": 70000})).is_err());
         assert!(check_config(&json!({"main": "../x.ys"})).is_err());
         assert!(check_config(&json!({"fetch": ["https://x.com/"]})).is_err());
+        let c = check_config(&json!({"limits": {"memory-mb": 64, "drain-ms": 0}, "tls": {"cert": "c.pem", "key": "k.pem"}, "metrics": "127.0.0.1:9090"})).unwrap();
+        assert_eq!((c.memory_mb, c.drain_ms, c.tls, c.metrics), (64, 0, Some(("c.pem".into(), "k.pem".into())), Some("127.0.0.1:9090".into())));
+        assert!(check_config(&json!({"tls": {"cert": "c.pem"}})).is_err());
+        assert!(check_config(&json!({"metrics": "localhost"})).is_err());
     }
 
     #[test]

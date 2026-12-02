@@ -24,7 +24,10 @@ ys-server-core = { path = "../ys-server-core" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }
-hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "server-graceful", "http1", "http2"] }
+# --tls: rustls with ring, as ureq already brings it.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 http-body-util = "0.1"
 bytes = "1"
 # The sql and kv asks: one SQLite file per app, built in (no system library).

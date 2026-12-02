@@ -16,6 +16,13 @@
 //! that build a large collection in one go (`range`, `repeat`, string `mul+`)
 //! call `eval::reserve` before they start.
 //!
+//! A thread can have a limit of its own too ([`set_thread_budget`]): how
+//! much more it may allocate (and not free) from now on. gay-server sets
+//! one before each call into an isolate (a thread with its own runtime), so
+//! a runaway request fails alone rather than everyone's. It is a budget from
+//! now, not a total, because memory one thread allocates and another frees
+//! (a reply handed to the network) counts for the first one forever.
+//!
 //! Without [`Counting`] installed, the count stays 0 and nothing is stopped.
 
 use std::alloc::{GlobalAlloc, Layout};
@@ -38,6 +45,11 @@ thread_local! {
     /// allocator may use it). What a thread holds here when it ends is lost,
     /// at most [`BATCH`] bytes per thread.
     static PENDING: Cell<isize> = const { Cell::new(0) };
+    /// This thread's own count (exact), the count it may reach
+    /// ([`set_thread_budget`]; `usize::MAX` is none), and the budget.
+    static OWN: Cell<isize> = const { Cell::new(0) };
+    static OWN_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
+    static OWN_BUDGET: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A global allocator that counts the bytes `A` hands out, for the limit:
@@ -87,6 +99,17 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
 
 #[inline]
 fn add(n: isize) {
+    let own = OWN.try_with(|o| {
+        let v = o.get() + n;
+        o.set(v);
+        v
+    });
+    if n > 0
+        && let Ok(v) = own
+        && v.max(0) as usize > OWN_LIMIT.try_with(Cell::get).unwrap_or(usize::MAX)
+    {
+        crate::eval::look_now();
+    }
     let flush = PENDING.try_with(|p| {
         let v = p.get() + n;
         if v.abs() < BATCH {
@@ -128,14 +151,37 @@ pub fn live() -> usize {
     LIVE.load(Relaxed).max(0) as usize
 }
 
-/// Whether the count is over the limit.
+/// Let this thread allocate `bytes` more (and keep them) from now on;
+/// `None`: no limit of its own.
+pub fn set_thread_budget(bytes: Option<usize>) {
+    let limit = bytes.map_or(usize::MAX, |b| thread_live().saturating_add(b));
+    OWN_LIMIT.with(|l| l.set(limit));
+    OWN_BUDGET.with(|l| l.set(bytes.unwrap_or(0)));
+}
+
+/// This thread's budget in bytes ([`set_thread_budget`]), if it has one.
+pub fn thread_budget() -> Option<usize> {
+    Some(OWN_LIMIT.with(Cell::get)).filter(|&l| l != usize::MAX).map(|_| OWN_BUDGET.with(Cell::get))
+}
+
+/// Bytes this thread allocated and not freed (0 without [`Counting`]).
+pub fn thread_live() -> usize {
+    OWN.with(Cell::get).max(0) as usize
+}
+
+/// Whether this thread went over its budget.
+pub fn thread_over() -> bool {
+    thread_live() > OWN_LIMIT.with(Cell::get)
+}
+
+/// Whether the count is over the limit (the process's, or this thread's).
 pub fn over() -> bool {
-    live() > LIMIT.load(Relaxed)
+    live() > LIMIT.load(Relaxed) || thread_over()
 }
 
 /// Whether `more` bytes on top of what is allocated would go over the limit.
 pub(crate) fn would_exceed(more: usize) -> bool {
-    live().saturating_add(more) > LIMIT.load(Relaxed)
+    live().saturating_add(more) > LIMIT.load(Relaxed) || thread_live().saturating_add(more) > OWN_LIMIT.with(Cell::get)
 }
 
 /// `bytes` as whole megabytes, for messages.

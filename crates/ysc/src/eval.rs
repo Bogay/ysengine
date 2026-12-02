@@ -1073,10 +1073,16 @@ fn stop(why: Stop) -> R<()> {
             "stopped after {:.0} s: this kept running (an endless loop?)",
             DEADLINE.with(|d| d.get()).1 / 1000.0
         )),
-        Stop::Memory => err(format!(
-            "stopped: the game's memory went over its limit of {} MB (a runaway allocation?)",
-            crate::mem::limit().map_or(0, crate::mem::mb)
-        )),
+        Stop::Memory => match crate::mem::thread_budget().filter(|_| crate::mem::thread_over()) {
+            Some(own) => err(format!(
+                "stopped: this call allocated more than its {} MB (a runaway allocation?)",
+                crate::mem::mb(own)
+            )),
+            None => err(format!(
+                "stopped: the game's memory went over its limit of {} MB (a runaway allocation?)",
+                crate::mem::limit().map_or(0, crate::mem::mb)
+            )),
+        },
     }
 }
 

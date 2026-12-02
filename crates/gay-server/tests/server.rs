@@ -7,6 +7,10 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+// As gay-server's main.rs: counts allocations for limits.memory-mb.
+#[global_allocator]
+static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
+
 fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gay-server-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -95,6 +99,87 @@ fn limits() {
     assert_eq!(r.status().as_u16(), 413);
     let mut r = agent.post(format!("http://{}/in", s.addr)).send("hey").unwrap();
     assert_eq!(r.body_mut().read_to_string().unwrap(), "3");
+}
+
+#[test]
+fn memory_limit() {
+    let main = "routes =::\n- [GET, /grow, grow]\n- [GET, /ok, ok]\n\
+                defn grow(req): reduce(\\(conj(_1 vector(_2 _2 _2))) vector() take(50000000 range()))\n\
+                defn ok(req): text(count(range(100000)))\n";
+    let dir = app("memory", main, "limits: {cpu-ms: 20000, memory-mb: 16}\n");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, dev: true, ..Options::default() }).unwrap();
+    let t = Instant::now();
+    let (status, body) = get(&s, "/grow");
+    assert_eq!(status, 500, "{body}");
+    assert!(body.contains("allocated more than its 16 MB"), "{body}");
+    assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    // The same isolate goes on, and what it built was freed.
+    assert_eq!(get(&s, "/ok"), (200, "100000".into()));
+    let before = ysc::mem::live();
+    for _ in 0..3 {
+        assert_eq!(get(&s, "/grow").0, 500);
+    }
+    assert!(ysc::mem::live() < before + (8 << 20), "{} MB more", (ysc::mem::live() - before) >> 20);
+}
+
+#[test]
+fn drains_on_shutdown() {
+    let main = "routes =::\n- [GET, /slow, slow]\n- [GET, /ok, ok]\n\
+                defn slow(req): ask(sleep(600) \\(text('done')))\n\
+                defn ok(req): text('ok')\n";
+    let dir = app("drain", main, "limits: {drain-ms: 5000}\n");
+    let s = serve(&dir, 1);
+    let addr = s.addr;
+    let slow = std::thread::spawn(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let mut r = agent.get(format!("http://{addr}/slow")).call().unwrap();
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    let t = Instant::now();
+    assert!(s.shutdown(), "every request finished");
+    assert!(t.elapsed() >= Duration::from_millis(300), "it waited for /slow: {:?}", t.elapsed());
+    assert_eq!(slow.join().unwrap(), (200, "done".into()));
+    assert!(std::net::TcpStream::connect(addr).is_err(), "no new connections");
+}
+
+#[test]
+fn metrics() {
+    let main = "routes =::\n- [GET, /ok, ok]\n- [GET, /nap, nap]\n\
+                defn ok(req): text('ok')\n\
+                defn nap(req): ask(sleep(1) \\(text('ok')))\n";
+    let dir = app("metrics", main, "metrics: 127.0.0.1:0\n");
+    let s = serve(&dir, 1);
+    get(&s, "/ok");
+    get(&s, "/nap");
+    get(&s, "/nope");
+    let m = s.metrics_addr.expect("metrics are on");
+    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+    let text = agent.get(format!("http://{m}/metrics")).call().unwrap().body_mut().read_to_string().unwrap();
+    for line in ["gay_server_requests_total{class=\"2xx\"} 2", "gay_server_requests_total{class=\"4xx\"} 1", "gay_server_asks_total{kind=\"sleep\"} 1", "gay_server_request_seconds_count 3"] {
+        assert!(text.lines().any(|l| l == line), "{line} in:\n{text}");
+    }
+}
+
+#[test]
+fn https() {
+    use gay_server::load::{load, Pem};
+    let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
+    let dir = app("tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('secure')\n", "");
+    let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
+    assert!(s.https);
+    let pem = std::fs::read(tls.join("ca.pem")).unwrap();
+    let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
+    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into();
+    let url = format!("https://localhost:{}/", s.addr.port());
+    assert_eq!(agent.get(&url).call().unwrap().body_mut().read_to_string().unwrap(), "secure");
+    // Plain HTTP to the TLS port gets nowhere.
+    let plain: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
+    assert!(plain.get(format!("http://{}/", s.addr)).call().is_err());
+    // A key that isn't one says so.
+    let e = start(&dir, Options { port: Some(0), tls: Some((tls.join("cert.pem"), tls.join("cert.pem"))), ..Options::default() }).err().unwrap();
+    assert!(e.contains("no PRIVATE KEY"), "{e}");
 }
 
 #[test]

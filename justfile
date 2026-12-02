@@ -71,6 +71,10 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
+# gay-server under load for an hour (backend/server-leaderboard): its memory stays flat
+soak-server *args:
+    scripts/soak-server.py {{args}}
+
 # Fuzz every kind of outside input (nightly + cargo-fuzz): just fuzz [target] [secs], or just fuzz --all 30 --jobs 4
 fuzz *args:
     scripts/fuzz.sh {{args}}

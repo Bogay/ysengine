@@ -16,6 +16,7 @@
 //! stop once their requests are done.
 
 use crate::asks::{perform, perform_all, Ctx};
+use crate::metrics::Metrics;
 use crate::storage::Slot;
 use crate::config::AppConfig;
 use crate::isolate::{App, Isolate, Reply, Step};
@@ -35,7 +36,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 /// How `gay-server dev` / `run` starts.
 #[derive(Debug, Clone, Default)]
@@ -49,6 +50,10 @@ pub struct Options {
     pub quiet: bool,
     /// The database file, instead of app.yaml `db`.
     pub db: Option<PathBuf>,
+    /// HTTPS with this certificate chain and key, instead of app.yaml `tls`.
+    pub tls: Option<(PathBuf, PathBuf)>,
+    /// Serve metrics here, instead of app.yaml `metrics`.
+    pub metrics: Option<String>,
 }
 
 /// How long a client may take to send a request's headers (slowloris).
@@ -89,8 +94,8 @@ impl Drop for Pool {
 
 impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
-    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>) -> Result<Pool, String> {
-        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone() });
+    pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, metrics: Arc<Metrics>) -> Result<Pool, String> {
+        let ctx = Arc::new(Ctx { db: Slot::for_app(&app.dir, &app.config.db, db)?, config: app.config.clone(), metrics });
         let app = Arc::new(app);
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut workers = Vec::new();
@@ -199,6 +204,7 @@ fn worker(
                 done(&load);
             }
             Ok(Ok(Step::Ask { effect, all, k })) => {
+                ctx.metrics.asked(&effect, all);
                 if asks >= config.asks {
                     let _ = reply.send(fail(dev, &id, &format!("more than {} asks in one request (app.yaml limits.asks)", config.asks)));
                     done(&load);
@@ -222,6 +228,7 @@ fn worker(
                 // A panic inside ysc: its runtime may be in any state, so
                 // the requests waiting on it fail and a fresh one loads.
                 eprintln!("[{}] request {id}: the runtime panicked; reloading this isolate", app.main_name);
+                ctx.metrics.isolate_restarted();
                 let _ = reply.send(fail(dev, &id, "the runtime panicked"));
                 done(&load);
                 for (_, p) in pending.drain() {
@@ -260,18 +267,25 @@ struct State {
     opts: Options,
     next_id: AtomicU64,
     started: u64,
+    metrics: Arc<Metrics>,
 }
 
-/// A running server; dropping it stops it.
+/// A running server; dropping it stops it at once.
 pub struct Running {
     pub addr: SocketAddr,
+    /// Where metrics are served, when they are.
+    pub metrics_addr: Option<SocketAddr>,
+    /// Serving HTTPS (`--tls`).
+    pub https: bool,
     rt: Option<tokio::runtime::Runtime>,
+    stop: watch::Sender<bool>,
+    drained: Option<oneshot::Receiver<bool>>,
 }
 
 impl Running {
-    /// Serve until Ctrl-C (or SIGTERM).
-    pub fn wait(mut self) {
-        let rt = self.rt.take().expect("running");
+    /// Serve until Ctrl-C or SIGTERM, then drain ([`Running::shutdown`]).
+    pub fn wait(self) {
+        let rt = self.rt.as_ref().expect("running");
         rt.block_on(async {
             #[cfg(unix)]
             {
@@ -285,7 +299,21 @@ impl Running {
             #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
         });
+        eprintln!("[gay-server] stopping: no new connections; waiting for requests in flight");
+        if !self.shutdown() {
+            eprintln!("[gay-server] some requests didn't finish within limits.drain-ms");
+        }
+    }
+
+    /// Stop taking connections, let requests in flight finish (up to app.yaml
+    /// `limits.drain-ms`), then stop. False when some didn't finish in time.
+    pub fn shutdown(mut self) -> bool {
+        let _ = self.stop.send(true);
+        let rt = self.rt.take().expect("running");
+        let drained = self.drained.take().expect("running");
+        let all = rt.block_on(async { drained.await.unwrap_or(false) });
         rt.shutdown_timeout(Duration::from_secs(1));
+        all
     }
 }
 
@@ -309,11 +337,12 @@ fn isolates(config: &AppConfig, opts: &Options) -> usize {
 /// Load the app in `dir` and serve it.
 pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let metrics = Arc::new(Metrics::default());
     let (pool, broken, config) = match App::read(dir) {
         Ok(app) => {
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref()) {
+            match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), metrics.clone()) {
                 Ok(p) => (Some(Arc::new(p)), None, config),
                 Err(e) if opts.dev => (None, Some(e), config),
                 Err(e) => return Err(e),
@@ -327,10 +356,19 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     }
     let host = opts.host.clone().unwrap_or(config.host.clone());
     let port = opts.port.unwrap_or(config.port);
+    let tls_files = opts.tls.clone().or_else(|| config.tls.as_ref().map(|(c, k)| (dir.join(c), dir.join(k))));
+    let tls = match &tls_files {
+        Some((cert, key)) => Some(crate::tls::acceptor(cert, key)?),
+        None => None,
+    };
     let listener = rt
         .block_on(tokio::net::TcpListener::bind((host.as_str(), port)))
         .map_err(|e| format!("listening on {host}:{port}: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let metrics_addr = match opts.metrics.clone().or(config.metrics.clone()) {
+        Some(a) => Some(rt.block_on(serve_metrics(&a, metrics.clone()))?),
+        None => None,
+    };
     let state = Arc::new(State {
         pool: RwLock::new(pool),
         broken: RwLock::new(broken),
@@ -339,28 +377,47 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         opts: opts.clone(),
         next_id: AtomicU64::new(0),
         started: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        metrics,
     });
+    let (stop, mut stopping) = watch::channel(false);
+    let (drained_tx, drained) = oneshot::channel();
     let st = state.clone();
     rt.spawn(async move {
+        let graceful = hyper_util::server::graceful::GracefulShutdown::new();
         loop {
-            let (stream, peer) = match listener.accept().await {
-                Ok(c) => c,
-                Err(e) => {
-                    // Out of file descriptors, say: wait rather than spin.
-                    eprintln!("[gay-server] accept: {e}");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
+            let (stream, peer) = tokio::select! {
+                r = listener.accept() => match r {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // Out of file descriptors, say: wait rather than spin.
+                        eprintln!("[gay-server] accept: {e}");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                },
+                _ = stopping.changed() => break,
             };
-            let st = st.clone();
+            let (st, tls, watcher) = (st.clone(), tls.clone(), graceful.watcher());
             tokio::spawn(async move {
                 let svc = service_fn(move |req| handle(req, st.clone(), peer));
                 let mut b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
                 b.http1().timer(TokioTimer::new()).header_read_timeout(HEADER_TIMEOUT);
                 b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
-                let _ = b.serve_connection(TokioIo::new(stream), svc).await;
+                match tls {
+                    None => {
+                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
+                    }
+                    Some(acceptor) => {
+                        let Ok(Ok(stream)) = tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await else { return };
+                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
+                    }
+                }
             });
         }
+        drop(listener);
+        let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
+        let all = tokio::time::timeout(drain, graceful.shutdown()).await.is_ok();
+        let _ = drained_tx.send(all);
     });
     let handle = rt.handle().clone();
     if opts.dev {
@@ -380,19 +437,23 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
             });
         }
     }
-    Ok(Running { addr, rt: Some(rt) })
+    if let Some(m) = metrics_addr {
+        eprintln!("[gay-server] metrics on http://{m}/metrics");
+    }
+    let https = tls_files.is_some();
+    Ok(Running { addr, metrics_addr, https, rt: Some(rt), stop, drained: Some(drained) })
 }
 
 /// Load the app again into a new generation of workers; on an error keep
 /// the old one.
 async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
-    let (dir2, opts, dev) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev);
+    let (dir2, opts, dev, metrics) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone());
     let started = Instant::now();
     let r = tokio::task::spawn_blocking(move || {
         let app = App::read(&dir2)?;
         let config = app.config.clone();
         let n = isolates(&config, &opts);
-        Pool::start(app, n, rt, dev, opts.db.as_deref()).map(|p| (p, config))
+        Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics).map(|p| (p, config))
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));
@@ -402,10 +463,12 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
             *st.config.write().unwrap() = config;
             *st.pool.write().unwrap() = Some(Arc::new(pool));
             *st.broken.write().unwrap() = None;
+            st.metrics.reloaded(true);
             eprintln!("[gay-server] reloaded in {} ms", started.elapsed().as_millis());
         }
         Err(e) => {
             eprintln!("[gay-server] reload failed, still serving the last version:\n{e}");
+            st.metrics.reloaded(false);
             if st.pool.read().unwrap().is_none() {
                 *st.broken.write().unwrap() = Some(e);
             }
@@ -470,11 +533,45 @@ fn respond(r: Reply, head: bool) -> Response<Full<Bytes>> {
     })
 }
 
+/// Serve `/metrics` on `addr`; the address it got.
+async fn serve_metrics(addr: &str, metrics: Arc<Metrics>) -> Result<SocketAddr, String> {
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("metrics on {addr}: {e}"))?;
+    let at = listener.local_addr().map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                // Out of file descriptors, say: wait rather than spin.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
+            let m = metrics.clone();
+            tokio::spawn(async move {
+                let svc = service_fn(move |req: Request<Body>| {
+                    let m = m.clone();
+                    async move {
+                        let r = if req.uri().path() == "/metrics" {
+                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render())))
+                        } else {
+                            Response::builder().status(404).body(Full::new(Bytes::from_static(b"metrics are at /metrics\n")))
+                        };
+                        Ok::<_, std::convert::Infallible>(r.expect("a plain response"))
+                    }
+                });
+                let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(stream), svc).await;
+            });
+        }
+    });
+    Ok(at)
+}
+
 async fn handle(req: Request<Body>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
     let t0 = Instant::now();
     let method = req.method().as_str().to_string();
     let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
+    let in_flight = st.metrics.started();
     let reply = answer(req, &st, peer).await;
+    st.metrics.finished(reply.status, t0.elapsed());
+    drop(in_flight);
     if !st.opts.quiet {
         eprintln!("{method} {target} {} {:.1} ms", reply.status, t0.elapsed().as_secs_f64() * 1000.0);
     }

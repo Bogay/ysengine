@@ -1,0 +1,135 @@
+//! Prometheus metrics (app.yaml `metrics: 127.0.0.1:9090`, or `--metrics`):
+//! plain text at `/metrics` on an address of its own, so it isn't public
+//! when the app is.
+
+use crate::asks::KINDS;
+use serde_json::Value;
+use std::fmt::Write;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::time::Duration;
+
+/// Request latency buckets, in seconds.
+const BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0];
+
+#[derive(Default)]
+pub struct Metrics {
+    /// Replies by status class: 1xx .. 5xx.
+    statuses: [AtomicU64; 5],
+    in_flight: AtomicI64,
+    /// Requests at or under each bucket, then all of them.
+    latency: [AtomicU64; BUCKETS.len() + 1],
+    latency_us: AtomicU64,
+    /// Asks by kind (in [`KINDS`] order), then unknown kinds.
+    asks: [AtomicU64; KINDS.len() + 1],
+    /// App reloads (dev on save, SIGHUP), and the ones that failed.
+    reloads: AtomicU64,
+    reload_failures: AtomicU64,
+    /// Isolates loaded again after a panic in the runtime.
+    isolate_restarts: AtomicU64,
+}
+
+impl Metrics {
+    /// A request came in; it counts as in flight until the guard drops,
+    /// so one whose client hung up (hyper drops its future) leaves too.
+    pub fn started(&self) -> InFlight<'_> {
+        self.in_flight.fetch_add(1, Relaxed);
+        InFlight(self)
+    }
+
+    /// A reply went out after `took`.
+    pub fn finished(&self, status: u16, took: Duration) {
+        let class = (status / 100).clamp(1, 5) as usize - 1;
+        self.statuses[class].fetch_add(1, Relaxed);
+        let secs = took.as_secs_f64();
+        for (i, b) in BUCKETS.iter().enumerate() {
+            if secs <= *b {
+                self.latency[i].fetch_add(1, Relaxed);
+            }
+        }
+        self.latency[BUCKETS.len()].fetch_add(1, Relaxed);
+        self.latency_us.fetch_add(took.as_micros() as u64, Relaxed);
+    }
+
+    /// An ask (or, with `all`, a list of them) the app made.
+    pub fn asked(&self, effect: &Value, all: bool) {
+        let one = |e: &Value| {
+            let kind = e.as_object().and_then(|m| m.keys().next()).map(String::as_str).unwrap_or("");
+            let i = KINDS.iter().position(|k| *k == kind).unwrap_or(KINDS.len());
+            self.asks[i].fetch_add(1, Relaxed);
+        };
+        match (all, effect) {
+            (true, Value::Array(list)) => list.iter().for_each(one),
+            _ => one(effect),
+        }
+    }
+
+    pub fn reloaded(&self, ok: bool) {
+        self.reloads.fetch_add(1, Relaxed);
+        if !ok {
+            self.reload_failures.fetch_add(1, Relaxed);
+        }
+    }
+
+    pub fn isolate_restarted(&self) {
+        self.isolate_restarts.fetch_add(1, Relaxed);
+    }
+
+    /// The Prometheus text format.
+    pub fn render(&self) -> String {
+        let mut o = String::new();
+        let mut counter = |name: &str, help: &str, kind: &str, rows: &[(String, String)]| {
+            let _ = writeln!(o, "# HELP {name} {help}\n# TYPE {name} {kind}");
+            for (labels, v) in rows {
+                let _ = writeln!(o, "{name}{labels} {v}");
+            }
+        };
+        let g = |a: &AtomicU64| a.load(Relaxed).to_string();
+        let statuses: Vec<_> = self.statuses.iter().enumerate().map(|(i, a)| (format!("{{class=\"{}xx\"}}", i + 1), g(a))).collect();
+        counter("gay_server_requests_total", "Requests answered, by status class.", "counter", &statuses);
+        counter("gay_server_requests_in_flight", "Requests not answered yet.", "gauge", &[(String::new(), self.in_flight.load(Relaxed).to_string())]);
+        let mut hist: Vec<_> = BUCKETS.iter().zip(&self.latency).map(|(b, a)| (format!("_bucket{{le=\"{b}\"}}"), g(a))).collect();
+        hist.push(("_bucket{le=\"+Inf\"}".into(), g(&self.latency[BUCKETS.len()])));
+        hist.push(("_sum".into(), format!("{}", self.latency_us.load(Relaxed) as f64 / 1e6)));
+        hist.push(("_count".into(), g(&self.latency[BUCKETS.len()])));
+        counter("gay_server_request_seconds", "Time from the request to the reply.", "histogram", &hist);
+        let asks: Vec<_> = KINDS.iter().chain(&["unknown"]).zip(&self.asks).map(|(k, a)| (format!("{{kind=\"{k}\"}}"), g(a))).collect();
+        counter("gay_server_asks_total", "Asks apps made, by kind.", "counter", &asks);
+        counter("gay_server_reloads_total", "App reloads (on save in dev, SIGHUP in run).", "counter", &[(String::new(), g(&self.reloads))]);
+        counter("gay_server_reload_failures_total", "Reloads that kept the old version.", "counter", &[(String::new(), g(&self.reload_failures))]);
+        counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
+        counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
+        o
+    }
+}
+
+/// A request in flight ([`Metrics::started`]).
+pub struct InFlight<'a>(&'a Metrics);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn renders() {
+        let m = Metrics::default();
+        drop(m.started());
+        m.finished(200, Duration::from_millis(3));
+        let _waiting = m.started();
+        // A request whose client went away before the reply.
+        drop(m.started());
+        m.asked(&json!([{"sql": {}}, {"fetch": {}}, {"nope": 1}]), true);
+        let t = m.render();
+        assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
+        assert!(t.contains("gay_server_requests_in_flight 1\n"), "{t}");
+        assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"), "{t}");
+        assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"), "{t}");
+        assert!(t.contains("gay_server_asks_total{kind=\"sql\"} 1\n") && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"), "{t}");
+    }
+}
