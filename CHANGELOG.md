@@ -17,6 +17,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   with scripted answers, without the network. `backend/hello` is an example. See
   [docs/server.md](docs/server.md).
 
+- **gay-server storage and crypto:** apps get a SQLite database (`sql`, `sql-batch`,
+  `kv-get`/`kv-put`/..., `migrations/*.sql`) and crypto asks (`sha256`, `hmac-sha256`,
+  `same-secret`, `random-hex`, `verify-jwt`, `sign-jwt`). `gay-server test --db` runs them for
+  real. `backend/server-leaderboard` is the leaderboard on gay-server, every score a row: it
+  passes the Worker's 42 checks and takes a score in ~3 ms at 10,000 rows.
+
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `json/load` and `json/dump` can be called by those names.
 

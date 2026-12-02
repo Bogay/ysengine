@@ -13,3 +13,6 @@ crash.log
 /fuzz/corpus
 /fuzz/artifacts
 /fuzz/coverage
+
+# gay-server app databases (app.yaml db: .data/...)
+.data/

@@ -7,6 +7,7 @@
 //! - [`server`]: worker threads, one isolate each, behind hyper; asks run
 //!   on tokio; hot reload swaps in a new set of isolates.
 //! - [`testrun`]: `gay-server test`, requests with scripted answers.
+//! - [`storage`], [`crypto`]: the `sql`, `kv` and crypto asks.
 //! - [`router`], [`config`]: the route table and `app.yaml`, plain data.
 
 #[path = "../../../src/load.rs"]
@@ -14,6 +15,9 @@ pub mod load;
 #[path = "../../../src/http.rs"]
 #[allow(dead_code)]
 mod http;
+#[path = "../../../src/auth.rs"]
+#[allow(dead_code)]
+mod auth;
 /// For src/http.rs's user agent.
 mod version {
     pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -21,8 +25,10 @@ mod version {
 
 pub mod asks;
 pub mod config;
+pub mod crypto;
 pub mod isolate;
 pub mod request;
 pub mod router;
 pub mod server;
+pub mod storage;
 pub mod testrun;

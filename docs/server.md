@@ -9,7 +9,7 @@ with no window, GPU, sound or JavaScript. The design and the plan for what comes
 ```bash
 cargo build --release -p gay-server
 target/release/gay-server dev backend/hello      # http://127.0.0.1:8787, reloads on save
-target/release/gay-server test backend/hello     # the app's tests, no network
+target/release/gay-server test backend/hello     # the app's tests, no network (--db: storage for real)
 target/release/gay-server routes backend/hello   # the route table
 target/release/gay-server run backend/hello      # production: no reload on save, SIGHUP reloads
 ```
@@ -107,9 +107,52 @@ defn weather(req):
   for now (it is the engine's `http` effect client).
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers.
+- Storage and crypto: see below.
 
 An ask's function can return another ask, as many as `limits.asks` per request. While a
 request waits for an answer, its isolate goes on with other requests.
+
+### Storage: SQL and key-values
+
+Every app has one SQLite file (`app.yaml` `db:`, `.data/app.sqlite` by default, or
+`--db FILE`), shared by all isolates, opened on first use. `migrations/*.sql` run in
+name order when the server starts or reloads, each once.
+
+```yaml
+defn get-user(req):
+  ask sql('SELECT id, name FROM users WHERE id = ?' req.params.id):
+    fn(r):
+      if empty?(r.rows):
+        json(404 hash-map("error" "no such user"))
+        json(first(r.rows))
+```
+
+- `sql(query arg ..)`: `{"ok" true "rows" [{column value}] "changes" n "last-id" id}`
+  (at most 10,000 rows), or `{"ok" false "error" ..}`.
+- `sql-batch([[query arg ..] ..])`: the statements in one transaction:
+  `{"ok" true "results" [..]}`, or none of them and `{"ok" false "error" .. "at" i}`.
+  Logic that must not interleave with other requests goes in one batch (SQL can do a
+  lot: `INSERT .. SELECT .. WHERE NOT EXISTS`, `ON CONFLICT`).
+- `kv-get(key)` (`{"ok" true "value" v}`, nil when missing), `kv-put(key value)`,
+  `kv-put(key value ttl-seconds)`, `kv-delete(key)`, `kv-list(prefix)` /
+  `kv-list(prefix limit)` (`{"ok" true "keys" [..]}`). Values are any data, kept as JSON
+  in the table `_kv`.
+
+`backend/server-leaderboard` keeps its scores this way.
+
+### Crypto
+
+Done by the server, so secrets are compared and checked the safe way:
+
+- `sha256(text)`, `hmac-sha256(key text)`: hex digests.
+- `same-secret(a b)`: true when equal, compared in time that doesn't depend on where they
+  differ (use it for keys, not `==`).
+- `random-hex(n)`: n random bytes as hex.
+- `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})`: a login
+  token checked as the relay checks them (signature, expiry, issuer, audience, account;
+  keys as `gay-engine token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
+  `{"ok" false "error" ..}`.
+- `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
 
 ### Middleware
 
@@ -144,6 +187,7 @@ main: main.ys
 fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
 trust-proxy: false    # read the client address from X-Forwarded-For
+db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   body-kb: 1024       # larger bodies get a 413
@@ -157,8 +201,8 @@ A key it doesn't know is an error that lists the ones it does.
 
 Each isolate is a thread with its own runtime and its own copy of the app: nothing is
 shared between them, and the order requests reach them is not fixed. A global in main.ys
-is fine for a constant or a cache, but not for data every request must see. Storage
-(SQLite and key-value asks) is the next step of the plan.
+is fine for a constant or a cache, but not for data every request must see: that goes in
+storage.
 
 A handler that runs past `cpu-ms` (an endless loop) stops with a 500, and the isolate goes
 on. A crash inside the runtime fails the requests that isolate holds and loads it again.
@@ -199,6 +243,11 @@ its asks get (in order), and what the reply must have. Nothing goes to the netwo
 - Each test runs in a fresh isolate. `scripts/check.sh` runs the tests of every
   `backend/*/` app.
 
+With `--db`, storage and crypto asks run for real instead of taking scripted answers:
+each test file gets a fresh database (with the migrations), and its tests share it in
+order, so one test can post what the next reads. `answers` then lists only the other
+asks (fetch, sleep).
+
 ## Speed
 
 `backend/hello` on a 4-core cloud container, `wrk -t2 -c32` on the same machine, 4
@@ -209,6 +258,5 @@ isolate. Loading the app into an isolate takes about 20 ms.
 
 ## Not yet
 
-TLS (run it behind a proxy such as Caddy or nginx), storage asks, crypto asks, streaming
-bodies, WebSockets, one-file builds and a Cloudflare Workers target are later phases of the
-plan.
+TLS (run it behind a proxy such as Caddy or nginx), streaming bodies, WebSockets,
+one-file builds and a Cloudflare Workers target are later phases of the plan.

@@ -6,3 +6,4 @@ limits: {cpu-ms: 20, body-kb: 64, deadline-ms: 5000, asks: 8}
 fetch: [api.example.com, "*.example.org", "localhost:8080"]
 env: [KEY]
 trust-proxy: true
+db: data/board.sqlite
