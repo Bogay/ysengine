@@ -9,16 +9,19 @@ doesn't use it doesn't get its names.
 
 ## Using it
 
-Copy the folder into the game's `plugins/` (leave out `tests/`):
+Name it in `config()`'s `requires:` (as [`games/delve`](../../games/delve)
+does for levels 4 to 6):
 
-```bash
-cp -r packages/procgen games/mygame/plugins/ && rm -r games/mygame/plugins/procgen/tests
+```yaml
+defn config()::
+  title: My game
+  requires: [procgen]
 ```
 
-When the engine's built-in packages land, `requires: [procgen]` in `config()`
-will load it without a copy. [`games/delve`](../../games/delve) uses it for
-levels 4 to 6 and keeps a copy in `games/delve/plugins/procgen/`;
-`scripts/test-packages.sh` fails if that copy and `packages/procgen/` differ.
+It loads like any [plugin](../plugins.md#built-in-packages), on the desktop,
+in the browser and in bundles. Keep the list on one line: the engine reads it
+before the game runs. To change the package, copy `packages/procgen/` into
+your game's `plugins/procgen/`; the game's own copy wins.
 
 It builds on the prelude's [grid](../prelude/grid.md) helpers (flood fill,
 regions, lines) and works with [noise](../prelude/noise.md) grids.

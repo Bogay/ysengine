@@ -1,0 +1,22 @@
+//! gay-server: runs a YS app (a folder with main.ys) that answers HTTP.
+//! The design is /mnt/project-files/ys-server/design.md; the guide is
+//! docs/server.md.
+//!
+//! The parts with no I/O are crates/ys-server-core (isolates, routes,
+//! app.yaml, crypto), shared with the Workers target. Here:
+//!
+//! - [`server`]: worker threads, one isolate each, behind hyper; asks run
+//!   on tokio; hot reload swaps in a new set of isolates.
+//! - [`asks`], [`storage`]: what the app asks for (fetch, sleep, SQLite).
+//! - [`testrun`]: `gay-server test`, requests with scripted answers.
+//! - [`workers`]: `gay-server build --target workers`.
+
+pub use ys_server_core::{auth, config, crypto, http, isolate, load, request, router};
+
+pub mod asks;
+pub mod metrics;
+pub mod server;
+pub mod storage;
+pub mod testrun;
+pub mod tls;
+pub mod workers;

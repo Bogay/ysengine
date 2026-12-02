@@ -1,0 +1,6 @@
+# gay-server settings (docs/server.md); every key is optional.
+port: 8787
+fetch: [api.example.com]
+env: [ADMIN_KEY]
+limits:
+  cpu-ms: 50

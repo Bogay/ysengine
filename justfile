@@ -71,6 +71,10 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
+# gay-server under load for an hour (backend/server-leaderboard): its memory stays flat
+soak-server *args:
+    scripts/soak-server.py {{args}}
+
 # Fuzz every kind of outside input (nightly + cargo-fuzz): just fuzz [target] [secs], or just fuzz --all 30 --jobs 4
 fuzz *args:
     scripts/fuzz.sh {{args}}
@@ -94,6 +98,18 @@ leaderboard:
 # Its tests: the rules, then the Worker under wrangler dev (skips without wrangler)
 leaderboard-test:
     node --test backend/leaderboard/rules.test.mjs && node backend/leaderboard/dev.e2e.mjs
+
+# A YS app that answers HTTP, reloading on save (docs/server.md): just server backend/hello
+server app="backend/hello":
+    cargo run --release -p gay-server -- dev {{app}}
+
+# An app as a Cloudflare Worker, in <app>/dist (docs/server.md): just server-workers backend/hello
+server-workers app="backend/hello":
+    cargo run --release -p gay-server -- build {{app}} --target workers
+
+# An app's tests (test/*.yaml): no network, no clock
+server-test app="backend/hello":
+    cargo run --release -p gay-server -- test {{app}}
 
 # --- libys (kept one more release) -----------------------------------------------
 

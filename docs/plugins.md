@@ -209,8 +209,85 @@ its folder stops the game with an error naming the file, so adding an asset
 pack can never run anything. A `kind: ys` plugin may carry assets too; only an
 asset pack promises it has no code.
 
-A pack's own files don't load yet (see below): for now `kind: assets` only
-makes that promise, which the engine checks when the game loads.
+Games use a pack's files by address, `pack://<name>/<path>` (see
+[Package assets](#package-assets)).
+
+## Built-in packages
+
+Some optional modules ship with the engine as **built-in packages**: plugin
+folders in the repository's `packages/<name>/`, built into the engine (and the
+browser's files), that load only into a game that asks for them in config's
+`requires:`, next to the capabilities:
+
+```yaml
+defn config():
+  title: Hexes
+  requires: [hex]      # loads packages/hex/ before the game's own files
+```
+
+- **Write the list on one line** (`requires: [hex, procgen]`). The engine reads
+  it from the game's source before running any of it, so it can load the
+  package's code first; a `requires:` that config() builds some other way stops
+  the game with an error that says so.
+- A built-in package loads exactly like a plugin in `plugins/<name>/`: its
+  files join the game's by file name, `plugins()` and `plugin-info` list it,
+  and `plugins:` in config holds its settings. The built-in packages it
+  `requires` in its own `plugin.yaml` load too.
+- **The game's own copy wins:** a game with a `plugins/hex/` folder (say, a
+  vendored copy, or one with local changes) uses that and not the built-in.
+- Asking for a name that is neither a capability nor a built-in package is
+  an error, as for any unknown capability: a newer engine may have it.
+- The same works in the browser and in bundles (`bundle` and `bundle --web`).
+
+A built-in package is laid out as any plugin: `plugin.yaml` (name, version,
+description), top-level `NN-name.ys` files, and `tests/` and a README beside
+them (subfolders don't load). Keep its public names prefixed with its name.
+Copied into a game's `plugins/`, it works there too.
+
+## Package assets
+
+A plugin or built-in package can carry art, sounds, fonts and data files,
+laid out as a game's are:
+
+```
+plugins/kenney-ui/
+  plugin.yaml
+  assets/buttons/blue.png      # subfolders are fine in assets/
+  assets/click.ogg
+  assets/future.ttf
+  prefabs/button.yaml
+  lang/en.yaml
+```
+
+Anything that takes an asset name takes a **pack address**,
+`pack://<package>/<path>`, which reads `<path>` from that package's folder
+with the usual rules for the kind: a sprite `pack://kenney-ui/buttons/blue`
+is `assets/buttons/blue.png` (and its `.atlas.json`), a sound
+`pack://kenney-ui/click` tries `.wav`, `.ogg` and `.mp3`. That covers
+`sprite`, `sprites`, `text`'s `font`, `sound`, `music`, `mesh`, cursor
+images, config's `icon`, tile sheets and particle sprites. In code,
+`pack-asset("kenney-ui" "buttons/blue")` builds one.
+
+- **Data files** (`scenes/`, `prefabs/`, `animations/`, `tilesets/`,
+  `particles/`, `vfx/`) join `env` under their address:
+  `env.prefabs["pack://kenney-ui/button"]`, and a scene's `prefab:
+  pack://kenney-ui/button` uses it. The game's own `prefabs/button.yaml` stays
+  `button`, so nothing clashes.
+- **String tables** (`lang/<locale>.yaml`) go under the game's: the game's
+  keys win. Start a package's keys with its name (`kenney-ui.ok`).
+- **Fonts** at the top of its `assets/` are measured for `text-width` as
+  `pack://<package>/<stem>`. In the browser, list them in config's `fonts:`
+  as for the game's own.
+- Inside a package, files name each other by full address
+  (`sprite: pack://kenney-ui/buttons/blue` in its prefab).
+- A package is the game's `plugins/<name>/`, or a built-in package the game
+  `requires:`. An address naming any other package is an error that says
+  which, and how to add it. A built-in package's files are found next to the
+  game (where `bundle` puts them), next to the engine binary, or in the
+  engine's source tree.
+- It works the same in the browser, in hosted games (`host-asset("edit"
+  "pack://kenney-ui/blue")`) and in `bundle` and `bundle --web`, which ship
+  the packages' files. `pack` can't be a hosted game's id.
 
 ## Settings
 
@@ -290,8 +367,8 @@ doesn't make the plugin a tool.
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay-engine test editor ruler`.
 
-A plugin's own assets don't load yet: images and sounds still go in the
-game's `assets/` folder.
+An editor plugin's own assets don't load yet; a game plugin's do (see
+[Package assets](#package-assets)).
 
 `games/sparks/plugins/trail/` is the example game plugin: a library with a
 manifest and settings, which the game uses for the mouse's trail.

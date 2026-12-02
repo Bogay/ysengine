@@ -98,6 +98,28 @@ if ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
 fi
 
+# gay-server apps (docs/server.md): each backend/*/ with a test/ folder
+# (storage and crypto asks for real), the leaderboard's 42 HTTP checks on
+# backend/server-leaderboard, and every kind of ask on gay-server and (with
+# wrangler on PATH or in WRANGLER) as a Cloudflare Worker.
+server_apps() {
+  cargo build --release --quiet -p gay-server || return 1
+  local rc=0
+  for t in backend/*/test; do
+    [ -d "$t" ] || continue
+    echo "== ${t%/test}"
+    target/release/gay-server test "${t%/test}" --db || rc=1
+  done
+  if command -v node >/dev/null; then
+    echo "== backend/server-leaderboard: dev.e2e.mjs"
+    GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs || rc=1
+    echo "== crates/gay-server/workers: e2e.mjs"
+    node crates/gay-server/workers/e2e.mjs || rc=1
+  fi
+  return $rc
+}
+step server-apps server_apps
+
 # The game core (src/game.rs and the modules it needs) builds for the
 # browser: crates/game-core compiles them for wasm32 (web-unify G1).
 if rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown$'; then

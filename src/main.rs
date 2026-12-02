@@ -57,6 +57,7 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod packs;
 mod package;
 mod pkg;
 mod netcode;
@@ -1484,7 +1485,7 @@ impl App {
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
         let (gpu, adapter) =
-            pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, self.game.dir.join("assets")))
+            pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
                 .context(NO_GPU)?;
         let size = window.inner_size();
         let mut surface_config = surface
@@ -1940,15 +1941,10 @@ fn dump(args: Args) -> Result<()> {
     if let Some(e) = &game.error {
         bail!("{e}");
     }
-    let mut texts = Vec::new();
-    for p in game::sources(&platform::Native, &args.dir) {
-        let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-        texts.push((name, text));
-    }
-    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str())).map_err(anyhow::Error::msg)?.line;
+    let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
+    let (fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
     println!(
         "{}",
         json!({
@@ -2492,7 +2488,7 @@ impl Headless {
             bail!("--profile needs the ysc runtime (not --runtime libys)");
         }
         let instance = gpu::instance();
-        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, args.dir.join("assets")))?;
+        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&args.dir)))?;
         // Pictures to compare draw every particle, whatever the game's config.
         gpu.vfx_quality = args.vfx_quality.unwrap_or(1.0);
         let size = (game.config.width, game.config.height);

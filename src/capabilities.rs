@@ -1,5 +1,6 @@
 //! Config `requires:`: the capabilities a game can't run without, such as
-//! `requires: [webgpu, physics]`. The engine checks them before the game
+//! `requires: [webgpu, physics]`, and the built-in packages it loads
+//! (`requires: [hex]`, docs/plugins.md). The engine checks them before the game
 //! starts and refuses with a message that names what is missing, instead of
 //! the game running without it. An unknown name is an error too: it means
 //! the game was made for a newer engine.
@@ -27,14 +28,23 @@ fn native_missing(name: &str) -> Option<String> {
     Some(why.to_string())
 }
 
-/// Check config `requires:` against this desktop engine.
-pub fn check_requires(need: Option<&Value>) -> Result<()> {
-    check_requires_with(need, native_missing, "engine")
+/// Check config `requires:` against this desktop engine. `loaded` are the
+/// plugins the game loaded (built-in packages and its own `plugins/<name>/`,
+/// which stands in for the built-in of that name), `builtin` all the
+/// built-in packages this engine has.
+pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str]) -> Result<()> {
+    check_requires_with(need, native_missing, "engine", loaded, builtin)
 }
 
 /// `missing(name)` says why a known capability is missing, or None. `host`
 /// names what runs the game in the message: "engine" or "browser".
-pub fn check_requires_with(need: Option<&Value>, missing: impl Fn(&str) -> Option<String>, host: &str) -> Result<()> {
+pub fn check_requires_with(
+    need: Option<&Value>,
+    missing: impl Fn(&str) -> Option<String>,
+    host: &str,
+    loaded: &[String],
+    builtin: &[&str],
+) -> Result<()> {
     let names = match need {
         None | Some(Value::Null) => return Ok(()),
         Some(Value::Array(a)) => a,
@@ -45,10 +55,20 @@ pub fn check_requires_with(need: Option<&Value>, missing: impl Fn(&str) -> Optio
         let Some(name) = n.as_str() else {
             bail!("config requires: want capability names like physics, got {n}");
         };
+        if loaded.iter().any(|l| l == name) {
+            continue;
+        }
+        if builtin.contains(&name) {
+            bail!(
+                "config requires the built-in package {name}, but it wasn't loaded: write the list on one line \
+                 in config(), like requires: [{name}], so the engine sees it before running the game"
+            );
+        }
         if !ALL.contains(&name) {
             bail!(
-                "config requires: unknown capability {name:?}; a newer GAY Engine may have it (this one knows {})",
-                ALL.join(", ")
+                "config requires: unknown capability or package {name:?}; a newer GAY Engine may have it (this one knows {}{})",
+                ALL.join(", "),
+                builtin.iter().map(|b| format!(", {b}")).collect::<String>()
             );
         }
         if let Some(why) = missing(name) {
@@ -72,23 +92,34 @@ mod tests {
 
     #[test]
     fn requires() {
-        let check = |v: Value| check_requires_with(Some(&v), without_audio, "engine");
-        assert!(check_requires_with(None, without_audio, "engine").is_ok());
+        let check = |v: Value| check_requires_with(Some(&v), without_audio, "engine", &[], &[]);
+        assert!(check_requires_with(None, without_audio, "engine", &[], &[]).is_ok());
         assert!(check(json!(null)).is_ok());
         assert!(check(json!([])).is_ok());
         assert!(check(json!(["webgpu", "physics", "3d"])).is_ok());
         let e = check(json!(["physics", "audio"])).unwrap_err().to_string();
         assert_eq!(e, "this game needs audio (built without it), which this engine doesn't have");
-        let e = check_requires_with(Some(&json!(["audio"])), without_audio, "browser").unwrap_err().to_string();
+        let e = check_requires_with(Some(&json!(["audio"])), without_audio, "browser", &[], &[]).unwrap_err().to_string();
         assert_eq!(e, "this game needs audio (built without it), which this browser doesn't have");
         let e = check(json!(["teleport"])).unwrap_err().to_string();
-        assert!(e.contains("unknown capability \"teleport\"") && e.contains("newer GAY Engine") && e.contains("webgpu"), "{e}");
+        assert!(e.contains("unknown capability or package \"teleport\"") && e.contains("newer GAY Engine") && e.contains("webgpu"), "{e}");
         assert!(check(json!("physics")).unwrap_err().to_string().contains("want a list"));
         assert!(check(json!([1])).unwrap_err().to_string().contains("want capability names"));
         // The desktop engine built with its default features has them all.
         if cfg!(all(feature = "audio", feature = "gamepad", feature = "clipboard")) {
-            assert!(check_requires(Some(&json!(ALL))).is_ok());
+            assert!(check_requires(Some(&json!(ALL)), &[], &[]).is_ok());
         }
+    }
+
+    #[test]
+    fn requires_names_built_in_packages() {
+        let loaded = ["hex".to_string()];
+        let check = |v: Value| check_requires_with(Some(&v), without_audio, "engine", &loaded, &["hex", "procgen"]);
+        assert!(check(json!(["physics", "hex"])).is_ok());
+        let e = check(json!(["procgen"])).unwrap_err().to_string();
+        assert!(e.contains("built-in package procgen") && e.contains("requires: [procgen]"), "{e}");
+        let e = check(json!(["teleport"])).unwrap_err().to_string();
+        assert!(e.contains("procgen"), "{e}");
     }
 
     #[test]

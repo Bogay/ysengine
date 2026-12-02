@@ -1,0 +1,53 @@
+!ys-0
+
+# A small gay-server app (docs/server.md): routes as data, handlers as
+# plain functions, CORS as middleware, and an ask for the one thing that
+# isn't plain data (fetching another server).
+#
+#   gay-server dev backend/hello        then  curl localhost:8787/hello/ann
+#   gay-server test backend/hello
+
+# method, path, handler [middleware for this route only]
+routes =::
+- [GET,  /,                home]
+- [GET,  /hello/:name,     hello]
+- [POST, /echo,            echo]
+- [GET,  /slow,            slow]
+- [GET,  /weather/:city,   weather]
+- [GET,  /admin,           admin, [need-key]]
+
+# For every route, outermost first.
+middleware =:: [cors]
+
+defn home(req): text("hello from YS\n")
+
+defn hello(req):
+  json: hash-map("hello" req.params.name "page" get(req.query "page" "1"))
+
+# The JSON body back, or 400 when it isn't JSON.
+defn echo(req):
+  if req.body-error:
+    json(400 hash-map("error" req.body-error))
+    json(201 hash-map("you-sent" req.body "at" req.now))
+
+# An ask: wait 20 ms, then answer.
+defn slow(req):
+  ask sleep(20): \(text("done\n"))
+
+# Another server's answer, passed on (app.yaml lets fetch reach it).
+defn weather(req):
+  url =: "https://api.example.com/weather/$(req.params.city)"
+  ask fetch(url):
+    fn(res):
+      if res.ok:
+        json(hash-map("city" req.params.city "weather" res.body))
+        json(502 hash-map("error" "the weather service didn't answer"))
+
+# Middleware: a handler in, a handler out.
+defn need-key(next):
+  fn(req):
+    if req.env.ADMIN_KEY && (bearer(req) == req.env.ADMIN_KEY):
+      next(req)
+      json(401 hash-map("error" "send Authorization with the admin key"))
+
+defn admin(req): json(hash-map("admin" true))

@@ -32,8 +32,10 @@ function ramp(param, value, secs) {
 }
 
 export class GameAudio {
-  constructor({ gameUrl, log }) {
+  constructor({ gameUrl, log, assetUrl }) {
     Object.assign(this, { gameUrl, log });
+    // assets/<file>, or a package's file for a pack:// name (web/engine.js assetUrl).
+    this.assetUrl = assetUrl ?? ((file) => new URL(`assets/${file}`, gameUrl));
     this.rules = null;        // AudioRules, once the module is loaded
     this.queue = [];          // calls waiting for it
     this.loading = false;
@@ -134,7 +136,9 @@ export class GameAudio {
       p = (async () => {
         for (const file of c.files) {
           try {
-            const r = await fetch(new URL(`assets/${file}`, this.gameUrl));
+            const url = this.assetUrl(file);
+            if (!url) continue;
+            const r = await fetch(url);
             if (!r.ok) continue;
             return await ctx.decodeAudioData(await r.arrayBuffer());
           } catch (e) {

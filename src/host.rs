@@ -1029,7 +1029,9 @@ impl Hosts {
         self.games.remove(id);
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
         let mut h = Host::new(self.root.join(rel), self.wait, e.clone());
-        if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
+        if id == "pack" {
+            h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
+        } else if rel.is_empty() || Path::new(rel).is_absolute() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
             h.error = Some(format!("game open: dir must be a relative path inside the root, not {rel:?}"));
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
@@ -1126,7 +1128,7 @@ impl Hosts {
         }
         for (id, h) in &self.games {
             if self.mounted.get(id) != Some(&h.dir) {
-                gpu.mount(id, h.dir.join("assets"));
+                gpu.mount(id, crate::packs::GameAssets::of(&h.dir));
                 self.mounted.insert(id.clone(), h.dir.clone());
             }
         }

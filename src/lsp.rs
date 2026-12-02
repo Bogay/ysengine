@@ -279,6 +279,7 @@ impl Server {
                         disk.push((rel, t));
                     }
                 }
+                crate::game::add_builtin_texts(&mut disk);
                 for (p, d) in &self.docs {
                     if let Ok(rel) = p.strip_prefix(root) {
                         let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");

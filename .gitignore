@@ -7,9 +7,14 @@
 /web/physics/target
 /web/physics/pkg
 /crates/*/target
+/crates/gay-server/workers/wasm/target
 __pycache__/
 crash.log
 /fuzz/target
 /fuzz/corpus
 /fuzz/artifacts
 /fuzz/coverage
+
+# gay-server app databases (app.yaml db: .data/...)
+.data/
+/backend/*/dist

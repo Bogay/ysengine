@@ -1,0 +1,62 @@
+# gay-server test backend/hello
+- name: home
+  request: {path: /}
+  reply: {status: 200, text: "hello from YS\n"}
+
+- name: params and query
+  request: {path: /hello/ann%20lee?page=2}
+  reply: {status: 200, json: {hello: ann lee, page: "2"}, headers: {access-control-allow-origin: "*"}}
+
+- name: echo
+  request: {method: POST, path: /echo, body: {a: [1, 2]}, now: 1000}
+  reply: {status: 201, json: {you-sent: {a: [1, 2]}, at: 1000}}
+
+- name: echo refuses bad JSON
+  request: {method: POST, path: /echo, body: "{nope", headers: {content-type: application/json}}
+  reply: {status: 400}
+
+- name: an ask
+  request: {path: /slow}
+  answers:
+  - ask: {sleep: 20}
+    answer: null
+  reply: {text: "done\n"}
+
+- name: fetch passes the answer on
+  request: {path: /weather/taipei}
+  answers:
+  - ask: {fetch: {url: https://api.example.com/weather/taipei}}
+    answer: {ok: true, status: 200, body: {sky: rain}}
+  reply: {status: 200, json: {city: taipei, weather: {sky: rain}}}
+
+- name: fetch failing is a 502
+  request: {path: /weather/taipei}
+  answers:
+  - answer: {ok: false, status: 0, error: timed out}
+  reply: {status: 502}
+
+- name: admin needs the key
+  request: {path: /admin, headers: {authorization: Bearer nope}}
+  env: {ADMIN_KEY: s3cret}
+  reply: {status: 401}
+
+- name: admin with the key
+  request: {path: /admin, headers: {authorization: Bearer s3cret}}
+  env: {ADMIN_KEY: s3cret}
+  reply: {status: 200, json: {admin: true}}
+
+- name: CORS preflight
+  request: {method: OPTIONS, path: /echo}
+  reply: {status: 204, headers: {access-control-allow-origin: "*"}}
+
+- name: wrong method
+  request: {method: DELETE, path: /echo}
+  reply: {status: 405, headers: {allow: POST}}
+
+- name: no route
+  request: {path: /nope}
+  reply: {status: 404}
+
+- name: no admin key set means no admin
+  request: {path: /admin}
+  reply: {status: 401}

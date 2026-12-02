@@ -131,7 +131,7 @@ try {
       document.head.append(link);
     }
     link.type = 'image/png';
-    link.href = new URL(`assets/${game.config.icon}.png`, gameUrl).href;
+    link.href = (game.assetUrl(`${game.config.icon}.png`) ?? new URL(`assets/${game.config.icon}.png`, gameUrl)).href;
   }
   fit();
   // ?net=ws://host:7878/room plays online (see docs/multiplayer.md);

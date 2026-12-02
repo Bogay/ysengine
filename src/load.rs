@@ -128,6 +128,17 @@ input_kinds! {
     Token = "token",
     /// The rejoin secrets file a client keeps for a room.
     RejoinSeats = "rejoin-seats",
+
+    // ---- gay-server (crates/gay-server): YS apps that answer HTTP
+    /// An app's `app.yaml`: port, limits, allowed hosts, env names.
+    ServerConfig = "server-config",
+    /// An app's `test/<name>.yaml`: requests, scripted answers, replies.
+    ServerTest = "server-test",
+    /// An HTTP request's target (path and query) and body, as the app sees
+    /// them.
+    ServerRequest = "server-request",
+    /// The certificate and key files of `gay-server --tls` (PEM).
+    TlsPem = "tls-pem",
 }
 
 /// The data-file folders, in the order they appear in env and in edits
@@ -227,6 +238,8 @@ impl Fuzzable for Yaml {
         InputKind::PluginManifest,
         InputKind::PackageLock,
         InputKind::Fs,
+        InputKind::ServerConfig,
+        InputKind::ServerTest,
     ];
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<Yaml, LoadError> {
@@ -365,6 +378,204 @@ impl Fuzzable for HttpAnswer {
     }
 }
 
+/// The most query keys (or form fields) a request may have; more are a 400.
+pub const MAX_QUERY_KEYS: usize = 256;
+
+/// A request as gay-server hands it to an app: `path` (as sent, still
+/// percent-encoded; the router decodes each part), `query` (decoded; a key
+/// given more than once is a list), and the body: `body` is the JSON or
+/// form fields when the content type says so, `text` the body as text
+/// otherwise (or when the JSON is bad, with `body-error` saying why).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerRequest(pub Value);
+
+/// What [`ServerRequest`] is read from.
+pub struct RequestInput<'a> {
+    /// The request target: `/path?query`.
+    pub target: &'a str,
+    pub content_type: Option<&'a str>,
+    pub body: &'a [u8],
+}
+
+impl Fuzzable for ServerRequest {
+    const KINDS: &'static [InputKind] = &[InputKind::ServerRequest];
+    type Input<'a> = RequestInput<'a>;
+    fn parse(RequestInput { target, content_type, body }: RequestInput<'_>) -> Result<ServerRequest, LoadError> {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        if !path.starts_with('/') {
+            return Err(LoadError(format!("a request path starts with /, not {path:?}")));
+        }
+        let mut out = Map::new();
+        out.insert("path".into(), Value::String(path.to_string()));
+        out.insert("query".into(), form_fields(query)?);
+        let ct = content_type.unwrap_or("").to_ascii_lowercase();
+        let ct = ct.split(';').next().unwrap_or("").trim().to_string();
+        let text = || Value::String(String::from_utf8_lossy(body).into_owned());
+        if body.is_empty() {
+            out.insert("body".into(), Value::Null);
+        } else if ct == "application/json" || ct.ends_with("+json") {
+            match serde_json::from_slice::<Value>(body) {
+                Ok(v) => {
+                    out.insert("body".into(), v);
+                }
+                Err(e) => {
+                    out.insert("body".into(), Value::Null);
+                    out.insert("body-error".into(), Value::String(format!("the body is not JSON: {e}")));
+                    out.insert("text".into(), text());
+                }
+            }
+        } else if ct == "application/x-www-form-urlencoded" {
+            let fields = std::str::from_utf8(body).map_err(|_| LoadError("form fields must be UTF-8".into()))?;
+            out.insert("body".into(), form_fields(fields)?);
+        } else {
+            out.insert("body".into(), Value::Null);
+            out.insert("text".into(), text());
+        }
+        Ok(ServerRequest(Value::Object(out)))
+    }
+}
+
+/// PEM text (a TLS certificate chain or key, `gay-server --tls`): each
+/// `-----BEGIN LABEL-----` .. `-----END LABEL-----` block's label and DER
+/// bytes, in order. Text outside blocks is skipped, as OpenSSL does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pem(pub Vec<(String, Vec<u8>)>);
+
+/// Standard base64 with padding, as PEM bodies are. Written here rather than
+/// taken from the base64 crate because every crate that includes this file
+/// (game core, the browser engine, the relay) would need that dependency.
+fn pem_base64(text: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    }
+    let b = text.as_bytes();
+    if !b.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 4 * 3);
+    for (i, q) in b.chunks(4).enumerate() {
+        let last = i + 1 == b.len() / 4;
+        let pad = q.iter().rev().take_while(|&&c| c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for &c in &q[..4 - pad] {
+            n = n << 6 | val(c)?;
+        }
+        n <<= 6 * pad as u32;
+        // Bits past the data must be zero, as a strict decoder requires.
+        if pad == 1 && n & 0xff != 0 || pad == 2 && n & 0xffff != 0 {
+            return None;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
+}
+
+/// The most blocks one PEM file may hold (a long chain is a handful).
+const MAX_PEM_BLOCKS: usize = 64;
+
+impl Fuzzable for Pem {
+    const KINDS: &'static [InputKind] = &[InputKind::TlsPem];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<Pem, LoadError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| LoadError("a PEM file is text".into()))?;
+        let mut out = Vec::new();
+        let mut open: Option<(String, String)> = None;
+        for line in text.lines() {
+            let line = line.trim();
+            match &mut open {
+                None => {
+                    if let Some(label) = line.strip_prefix("-----BEGIN ").and_then(|l| l.strip_suffix("-----")) {
+                        open = Some((label.to_string(), String::new()));
+                    }
+                }
+                Some((label, body)) => {
+                    if let Some(end) = line.strip_prefix("-----END ").and_then(|l| l.strip_suffix("-----")) {
+                        if end != label {
+                            return Err(LoadError(format!("PEM: BEGIN {label} ends with END {end}")));
+                        }
+                        let der = pem_base64(body).ok_or_else(|| LoadError(format!("PEM {label}: bad base64")))?;
+                        if out.len() >= MAX_PEM_BLOCKS {
+                            return Err(LoadError(format!("PEM: more than {MAX_PEM_BLOCKS} blocks")));
+                        }
+                        out.push((std::mem::take(label), der));
+                        open = None;
+                    } else if !line.contains(':') {
+                        // Headers such as Proc-Type: are old-style encryption, which isn't read.
+                        body.push_str(line);
+                    } else {
+                        return Err(LoadError(format!("PEM {label}: encrypted keys aren't read (decrypt it first)")));
+                    }
+                }
+            }
+        }
+        if let Some((label, _)) = open {
+            return Err(LoadError(format!("PEM: BEGIN {label} has no END")));
+        }
+        if out.is_empty() {
+            return Err(LoadError("no PEM blocks (-----BEGIN ...-----)".into()));
+        }
+        Ok(Pem(out))
+    }
+}
+
+/// `a=1&b=x+y&a=2` as `{"a": ["1", "2"], "b": "x y"}`.
+fn form_fields(s: &str) -> Result<Value, LoadError> {
+    let mut out = Map::new();
+    for pair in s.split('&').filter(|p| !p.is_empty()) {
+        if out.len() >= MAX_QUERY_KEYS {
+            return Err(LoadError(format!("more than {MAX_QUERY_KEYS} query keys")));
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let (k, v) = (percent_decode(k, true), Value::String(percent_decode(v, true)));
+        match out.get_mut(&k) {
+            None => {
+                out.insert(k, v);
+            }
+            Some(Value::Array(a)) => a.push(v),
+            Some(old) => *old = Value::Array(vec![old.take(), v]),
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// `%41` as `A` (bad escapes stay as they are; bytes that aren't UTF-8 become
+/// U+FFFD), and `+` as a space when `plus` (query strings and forms).
+pub fn percent_decode(s: &str, plus: bool) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match (hex(b[i + 1]), hex(b[i + 2])) {
+                    (Some(h), Some(l)) => {
+                        out.push((h * 16 + l) as u8);
+                        i += 3;
+                        continue;
+                    }
+                    _ => out.push(b'%'),
+                }
+            }
+            b'+' if plus => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// What an `fs` read hands the game: `{"text": ...}`, `{"data": ...}` for
 /// `as: yaml` or `as: json`, or `{"data": {"size": [w h]}}` for `as: image`
 /// (a PNG's size from its header). `shown` names the file in errors.
@@ -481,6 +692,20 @@ impl Fuzzable for LspMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pem_base64_matches_the_base64_crate() {
+        use base64::Engine;
+        let std = base64::engine::general_purpose::STANDARD;
+        for n in 0..70u8 {
+            let data: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37).wrapping_add(n)).collect();
+            assert_eq!(pem_base64(&std.encode(&data)).as_deref(), Some(&data[..]), "{n} bytes");
+        }
+        for bad in ["A", "AB=C", "A===", "AB==AB==", "AB*=", "AR==", "ABD="] {
+            assert_eq!(pem_base64(bad), None, "{bad}");
+            assert!(std.decode(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn an_lsp_length_too_big_to_hold_is_an_error() {

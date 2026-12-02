@@ -1,5 +1,5 @@
 # The hex package: coordinates, lines, rings, ranges, paths, offset maps and
-# pixels. Runs in any game that has plugins/hex/.
+# pixels. Runs in any game that loads hex (requires: [hex]).
 
 lay =: hex-layout("pointy" 10 [100 50])
 flat =: hex-layout("flat" [10 8])

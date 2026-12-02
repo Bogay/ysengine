@@ -140,7 +140,7 @@ impl Runner {
             self.size = (w, h);
         }
         if self.gpu.is_none() {
-            let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, self.assets.clone()))?;
+            let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, crate::packs::GameAssets(self.assets.clone())))?;
             self.gpu = Some(g);
         }
         // The hosted game shows the scene as it is now: let it finish what

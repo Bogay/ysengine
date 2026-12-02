@@ -1,0 +1,137 @@
+// node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
+// Cloudflare Worker under `wrangler dev`, with the same checks on each:
+// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch), errors,
+// 404/405, HEAD and the body limit.
+//
+// GAY_SERVER (default target/release/gay-server) runs the native one; the
+// Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
+// it. `gay-server build --target workers` builds the Worker into a temp folder
+// (and the wasm module, which needs the wasm32-unknown-unknown target).
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const root = join(here, '../../..');
+const appDir = join(here, 'e2e-app');
+const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
+if (!existsSync(gayServer)) {
+  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  process.exit(0);
+}
+
+function findWrangler() {
+  if (process.env.WRANGLER) return process.env.WRANGLER;
+  try {
+    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+const freePort = () => new Promise((ok) => {
+  const s = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = s.address();
+    s.close(() => ok(port));
+  });
+});
+
+let failed = 0;
+const check = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
+};
+
+async function serve(name, cmd, args, opts, body) {
+  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  const base = opts.base;
+  try {
+    const until = Date.now() + 90_000;
+    for (;;) {
+      try {
+        await fetch(base);
+        break;
+      } catch {
+        if (Date.now() > until || child.exitCode !== null) throw new Error(`${name} didn't start:\n${log}`);
+        await new Promise((ok) => setTimeout(ok, 300));
+      }
+    }
+    console.log(`# ${name}`);
+    await body(base);
+  } finally {
+    child.kill('SIGINT');
+    await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
+    if (failed) console.log(log);
+  }
+}
+
+const getJson = async (base, path, init) => {
+  const r = await fetch(base + path, init);
+  return [r.status, await r.json()];
+};
+
+async function checks(base, where) {
+  check(`${where}: kv`, await getJson(base, '/kv'), [200, {
+    put: { ok: true }, got: { ok: true, value: { n: 1 } }, keys: { ok: true, keys: ['a', 'b'] },
+    deleted: { ok: true, deleted: true }, gone: { ok: true, value: null },
+  }]);
+  check(`${where}: sql batches, one rolled back`, await getJson(base, '/sql'), [200, { added: [1, 1], bad: false, bodies: ['one', 'two'] }]);
+  check(`${where}: changes and last-id; one statement per sql`, await getJson(base, '/sql-meta'), [200, {
+    insert: [1, true], read: [0, null], update: [1, null], two: false,
+  }]);
+  check(`${where}: crypto`, await getJson(base, '/crypto'), [200, [
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    await hmacHex('key', 'text'),
+    true, false, 16,
+  ]]);
+  check(`${where}: sign and verify a token`, await getJson(base, '/jwt'), [200, { ok: true, account: { id: 'u1', name: 'ann' } }]);
+  const slept = await fetch(base + '/sleep');
+  check(`${where}: sleep`, [slept.status, await slept.text()], [200, 'slept']);
+  check(`${where}: a fetch app.yaml doesn't allow`, await getJson(base, '/fetch'), [200, { ok: false, error: 'fetch: evil.example is not in app.yaml fetch' }]);
+  const [bs, boom] = await getJson(base, '/boom');
+  check(`${where}: an error is a 500 with an id`, [bs, boom.error, typeof boom.id], [500, 'internal error', 'string']);
+  check(`${where}: echo`, await getJson(base, '/echo', { method: 'POST', body: '{"a": [1, 2]}', headers: { 'content-type': 'application/json' } }),
+    [200, { body: { a: [1, 2] }, ip: true }]);
+  check(`${where}: too big a body`, (await getJson(base, '/echo', { method: 'POST', body: 'x'.repeat(2000) }))[0], 413);
+  check(`${where}: not found`, await getJson(base, '/nope'), [404, { error: 'no route for GET /nope' }]);
+  const wrong = await fetch(base + '/kv', { method: 'POST' });
+  check(`${where}: wrong method`, [wrong.status, wrong.headers.get('allow')], [405, 'GET, HEAD']);
+  const head = await fetch(base + '/crypto', { method: 'HEAD' });
+  check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
+}
+
+async function hmacHex(key, text) {
+  const { createHmac } = await import('node:crypto');
+  return createHmac('sha256', key).update(text).digest('hex');
+}
+
+const state = mkdtempSync(join(tmpdir(), 'gay-server-e2e-'));
+try {
+  const port = await freePort();
+  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--quiet'],
+    { base: `http://127.0.0.1:${port}` }, (b) => checks(b, 'gay-server'));
+
+  const wrangler = findWrangler();
+  if (!wrangler) {
+    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+  } else {
+    const dist = join(state, 'dist');
+    execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
+    const wport = await freePort();
+    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false'];
+    await serve('Worker (wrangler dev)', wrangler, args,
+      { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
+      (b) => checks(b, 'Worker'));
+  }
+} finally {
+  rmSync(state, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

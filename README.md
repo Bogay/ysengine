@@ -321,8 +321,9 @@ and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
 own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
 <source>` installs a plugin from a git repository, an archive or a folder and pins
-it in `plugins.lock` ([Packages](docs/plugins.md#packages)). See
-[docs/plugins.md](docs/plugins.md).
+it in `plugins.lock` ([Packages](docs/plugins.md#packages)). A plugin's own art, sounds and
+data files are named by address, `pack://<plugin>/<path>` ([Package
+assets](docs/plugins.md#package-assets)). See [docs/plugins.md](docs/plugins.md).
 
 Optional packages ship with the engine in `packages/`, shaped like plugins:
 [hex](docs/packages/hex.md) has hex grid coordinates, lines, rings and paths, and
@@ -391,6 +392,12 @@ without their cargo features); a browser may not:
 
 The renderer itself is the player's choice (`?renderer=` in the browser), never the game's:
 `requires` only refuses to start where the game can't work.
+
+`requires` also names the **built-in packages** a game uses, such as `requires: [hex]`:
+optional modules that ship with the engine (in `packages/`) but load only into games that
+ask for them, so their names don't fill every game's namespace. Write the list on one line
+so the engine sees it before running the game. See
+[docs/plugins.md](docs/plugins.md#built-in-packages).
 
 How the canvas fills the window:
 
@@ -1196,9 +1203,10 @@ players on the same runtime.
 | [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
+| [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Optional packages in `packages/`, which a game copies into its `plugins/`: hex grids, procedural levels |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |

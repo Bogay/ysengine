@@ -28,23 +28,22 @@ for g in games/*/ editor/; do
 print(json.dumps(game_sources(sys.argv[1])))' "$g" > "$out/$g/sources.json"
   python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))))' "$out/$g/sources.json" | while read -r f; do
     [ -n "$f" ] || continue
-    mkdir -p "$(dirname "$out/$g/$f")" && cp "$g/$f" "$out/$g/$f"
+    mkdir -p "$(dirname "$out/$g/$f")" && cp "$(python3 -c 'import sys; sys.path.insert(0, "web"); from sources import source_path; print(source_path(sys.argv[1], sys.argv[2]))' "$g" "$f")" "$out/$g/$f"
   done
   [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
   # data/*.json joined into one data.json, as serve.py does.
   python3 -c 'import json, os, sys; d = os.path.join(sys.argv[1], "data")
 print(json.dumps({f[:-5]: json.load(open(os.path.join(d, f)))
                   for f in sorted(os.listdir(d)) if f.endswith(".json")} if os.path.isdir(d) else {}))' "$g" > "$out/$g/data.json"
-  # scenes/, prefabs/, animations/, tilesets/, particles/, vfx/, lang/ and input.yaml as YAML text in one scenes.json, as serve.py does.
-  python3 -c 'import json, os, sys
-def texts(d): return {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding="utf-8").read()
-                      for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if f.endswith((".yaml", ".yml"))}
-y = {k: texts(os.path.join(sys.argv[1], k)) for k in ("scenes", "prefabs", "animations", "tilesets", "particles", "vfx", "lang")}
-for f in ("input.yaml", "input.yml"):
-    if os.path.isfile(os.path.join(sys.argv[1], f)):
-        y["input"] = open(os.path.join(sys.argv[1], f), encoding="utf-8").read()
-        break
-print(json.dumps({"yaml": y}))' "$g" > "$out/$g/scenes.json"
+  # Each package's assets/ (pack://<name>/<path>), where web/engine.js assetUrl looks.
+  python3 -c 'import sys; sys.path.insert(0, "web"); from sources import game_packs
+for n, d, rel in game_packs(sys.argv[1]): print(d + "\t" + rel)' "$g" | while IFS=$'\t' read -r d rel; do
+    if [ -d "$d/assets" ]; then mkdir -p "$out/$g/$rel" && cp -r "$d/assets" "$out/$g/$rel/"; fi
+  done
+  # scenes/, prefabs/, animations/, tilesets/, particles/, vfx/, lang/ and input.yaml (and the
+  # packages' data files) as YAML text in one scenes.json, as serve.py does.
+  python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_scenes
+print(json.dumps(game_scenes(sys.argv[1])))' "$g" > "$out/$g/scenes.json"
 done
 python3 - "$out/index.html" <<'PY'
 import re, sys

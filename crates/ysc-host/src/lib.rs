@@ -152,6 +152,12 @@ impl Instance {
         }
     }
 
+    /// A global's value, if it is defined (nil for a name declared but
+    /// never given a value).
+    pub fn get(&self, name: &str) -> Option<ysc::value::Value> {
+        self.rt.get(name)
+    }
+
     /// Call a global function with JSON arguments, without compiling any YS.
     pub fn call(&mut self, name: &str, args: &[Json]) -> Result<Json, Error> {
         let args: Vec<_> = args.iter().map(from_json).collect();

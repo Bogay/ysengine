@@ -1,0 +1,40 @@
+[package]
+name = "gay-server"
+version = "0.1.0"
+edition = "2024"
+description = "Runs YS apps that answer HTTP: ysc isolates behind hyper (docs/server.md)"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gay-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+# json-order: JSON objects keep the order YS built them in (as in a browser).
+# Built alone (one package per cargo call), so the engine never sees it.
+ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
+ysc-host = { path = "../ysc-host" }
+ys-server-core = { path = "../ys-server-core" }
+# float_roundtrip, as the engine and ysc: a float reads back as the double it was printed from.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "server-graceful", "http1", "http2"] }
+# --tls: rustls with ring, as ureq already brings it.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+http-body-util = "0.1"
+bytes = "1"
+# The sql and kv asks: one SQLite file per app, built in (no system library).
+rusqlite = { version = "0.43", features = ["bundled"] }
+# The random ask (crypto there is in ys-server-core).
+getrandom = "0.3"
+
+[dev-dependencies]
+# tests/server.rs talks to the server over HTTP.
+ureq = { version = "3", default-features = false, features = ["rustls"] }

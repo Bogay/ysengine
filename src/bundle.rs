@@ -175,6 +175,13 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
         // the author's.
         !["saves", "user"].iter().any(|d| rel == Path::new(d) || rel.starts_with(d))
     })?;
+    // The built-in packages it requires: their code is in the binary, their
+    // assets and data files go beside the game (src/packs.rs looks there).
+    for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
+        if !dir.starts_with(&o.game) {
+            copy_tree(&dir, &format!("game/packages/{name}"), sink, &|rel| !rel.starts_with("tests"))?;
+        }
+    }
     let runtime = match &lib_name {
         Some(lib) => format!(
             "The game runs on libys, in lib/{lib}; keep it, and the file runtime, next to the binary.\n"
@@ -288,18 +295,39 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
     // can't list a folder, so sources.json says which, in load order, and
     // then the plugins' manifests (plugins/<name>/plugin.yaml).
+    // The built-in packages it requires (src/game.rs game_texts) come in
+    // among them as packages/<name>/<file>, their manifests after the
+    // plugins'.
     let mut names = Vec::new();
-    let main = o.game.join("main.ys");
-    let files = crate::game::sources(&crate::platform::Native, &o.game).into_iter().chain(crate::game::plugin_manifests(&crate::platform::Native, &o.game));
-    for p in files.filter(|p| *p != main) {
+    let (texts, packages) = crate::game::game_texts(&crate::platform::Native, &o.game)?;
+    for (name, text) in texts.iter().filter(|(n, _)| n != "main.ys") {
+        sink.file(&format!("game/{name}"), text.as_bytes(), false)?;
+        names.push(name.clone());
+    }
+    for p in crate::game::plugin_manifests(&crate::platform::Native, &o.game) {
         let rel = p.strip_prefix(&o.game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
         names.push(name);
     }
+    for (p, f, t) in crate::game::PACKAGES {
+        if *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
+            let name = format!("packages/{p}/{f}");
+            sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
+            names.push(name);
+        }
+    }
     sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
     if o.game.join("assets").is_dir() {
         copy_tree(&o.game.join("assets"), "game/assets", sink, &|_| true)?;
+    }
+    // Each package's assets/, where the page looks for pack://<name>/<path>
+    // (web/engine.js assetUrl); their data files are in scenes.json.
+    for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
+        let rel = if dir.starts_with(o.game.join("plugins")) { format!("plugins/{name}") } else { format!("packages/{name}") };
+        if dir.join("assets").is_dir() {
+            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true)?;
+        }
     }
     // The browser can't list a folder, so data/*.json goes as one data.json,
     // the way web/serve.py serves it.

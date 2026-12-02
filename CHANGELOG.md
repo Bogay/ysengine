@@ -15,6 +15,43 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   say) install with `gay-engine pkg add --editor <source>` into the editor's folder in your
   data folder, and every `gay-engine edit` loads them. See
   [docs/editor.md](docs/editor.md#packages) and [docs/plugins.md](docs/plugins.md#editor-tools).
+- **Package assets:** a plugin or built-in package can carry `assets/`, `prefabs/`,
+  `scenes/`, clips, `lang/` and the rest, and games use them by address:
+  `sprite: pack://kenney-ui/buttons/blue`, `{"sound" "pack://kenney-ui/click"}`,
+  `env.prefabs["pack://kenney-ui/button"]`, or `pack-asset("kenney-ui" "buttons/blue")` in
+  code. Its string tables go under the game's. It works on the desktop, in the browser, in
+  hosted games and in bundles; an address naming a package the game doesn't have says so.
+  See [docs/plugins.md](docs/plugins.md#package-assets).
+
+- **Built-in packages:** optional modules that ship with the engine in `packages/<name>/`
+  load only into games that name them in config's `requires:` (`requires: [hex]`), so the
+  prelude doesn't have to hold everything. They load like plugins, in the browser and in
+  bundles too, and a game's own `plugins/<name>/` copy wins. See
+  [docs/plugins.md](docs/plugins.md#built-in-packages).
+
+- **HTTP servers in YS (experimental):** `gay-server`, a separate small binary (no window,
+  GPU or sound), runs a folder with a `main.ys` that answers HTTP. Routes are data
+  (`[GET, /users/:id, get-user]`), handlers are plain functions of the request, middleware
+  wraps handlers (`cors` comes with it), and I/O is an ask (`ask(fetch(url) \(json(_.body)))`)
+  instead of async/await. `gay-server dev` reloads on save, and `gay-server test` runs requests
+  with scripted answers, without the network. `backend/hello` is an example. See
+  [docs/server.md](docs/server.md).
+
+- **gay-server storage and crypto:** apps get a SQLite database (`sql`, `sql-batch`,
+  `kv-get`/`kv-put`/..., `migrations/*.sql`) and crypto asks (`sha256`, `hmac-sha256`,
+  `same-secret`, `random-hex`, `verify-jwt`, `sign-jwt`). `gay-server test --db` runs them for
+  real. `backend/server-leaderboard` is the leaderboard on gay-server, every score a row: it
+  passes the Worker's 42 checks and takes a score in ~3 ms at 10,000 rows.
+
+- **gay-server in production:** SIGTERM drains requests in flight before stopping
+  (`limits.drain-ms`), `--tls cert key` serves HTTPS, `--metrics ADDR` serves Prometheus
+  metrics, and `limits.memory-mb` stops a runaway request alone instead of the whole server.
+  `scripts/soak-server.py` checks that memory stays flat under load for an hour.
+
+- **gay-server apps on Cloudflare Workers:** `gay-server build <app> --target workers` makes
+  the same app a Worker (`npx wrangler deploy` from the output folder): the server's core as a
+  wasm module, with D1 for `sql` and `kv`. `backend/server-leaderboard` passes the
+  leaderboard's 42 checks there too. See [docs/server.md](docs/server.md#on-cloudflare-workers).
 
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
@@ -69,7 +106,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
   [docs/aseprite.md](docs/aseprite.md).
 
-- **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
+- **Hex grids:** a new built-in package in `packages/hex/` (`requires: [hex]`;
   not part of the prelude): axial and cube coordinates, offset maps stored as rows
   (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
   `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy
