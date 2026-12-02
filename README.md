@@ -1130,11 +1130,16 @@ its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order a
 size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
 [crates/ysc/README.md](crates/ysc/README.md).
 
-### libys, for one more release
+### libys (deprecated)
 
 libys, the stock YAMLScript shared library, is still there behind `--runtime libys`
 (or `GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys` with ys.wasm), for games
-that depend on something ysc does differently. It will be removed in a later release, once ysc covers what games need from it.
+that depend on something ysc does differently. **It is deprecated: 0.2.0 is the last release
+with it, and 0.3.0 removes it**, along with `bundle --libys`, `bundle --web --wasm` and
+`?runtime=libys`. The engine and the pages print a warning when a game runs on it. What ysc
+does differently, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
+("Semantics, and where they differ from libys"). The parity tools (`scripts/parity.sh`,
+`crates/ys-front/parity`) keep using libys as an optional reference for developers.
 
 ```bash
 scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)

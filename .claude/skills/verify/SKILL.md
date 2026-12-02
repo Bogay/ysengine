@@ -17,7 +17,7 @@ ls lib/libys.* >/dev/null 2>&1 || scripts/get-libys.sh
 ```
 
 Without the two packages the build fails in `alsa-sys` or `libudev-sys`. Without libys
-most tests skip or fail.
+the libys tests skip; `scripts/check.sh` runs them only with `--full` (libys is deprecated).
 
 ## 2. Run the checks
 

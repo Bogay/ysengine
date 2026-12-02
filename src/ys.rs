@@ -32,7 +32,7 @@ unsafe extern "C" {
 /// Which YS runtime runs games: libys (upstream YS, a GraalVM native
 /// library) or ysc (the engine's own, crates/ysc). `--runtime ysc|libys`
 /// on the command line, or `GAY_ENGINE_RUNTIME`, picks it; ysc is the
-/// default; libys stays for one more release, for games that need it.
+/// default. libys is deprecated: it stays in 0.2.0 and is removed in 0.3.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runtime {
     Libys,
@@ -107,6 +107,7 @@ impl Ys {
         Ok(match r {
             #[cfg(not(target_arch = "wasm32"))]
             Runtime::Libys => {
+                warn_libys_deprecated();
                 let l = Libys::open()?;
                 Ys { path: l.path.clone(), backend: Backend::Libys(l) }
             }
@@ -196,6 +197,18 @@ impl Ys {
             Backend::Ysc(y) => y.eval(source),
         }
     }
+}
+
+/// What the engine says (once per process) when a game runs on libys.
+pub const LIBYS_DEPRECATED: &str =
+    "warning: libys (--runtime libys) is deprecated and will be removed in gay-engine 0.3.0; \
+     games run on ysc, the default. See README.md, \"libys (deprecated)\".";
+
+/// Print [`LIBYS_DEPRECATED`] to stderr, once per process.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn warn_libys_deprecated() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| eprintln!("{LIBYS_DEPRECATED}"));
 }
 
 /// The libys shared library, loaded, with one isolate.
@@ -324,6 +337,11 @@ impl Libys {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn find_libys() -> Option<PathBuf> {
+    // scripts/check.sh sets this outside --full, so the libys tests skip
+    // even where ./lib has libys (libys is deprecated).
+    if std::env::var_os("GAY_ENGINE_SKIP_LIBYS").is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
     if let Ok(p) = std::env::var("YS_LIBYS") {
         return Some(PathBuf::from(p));
     }
