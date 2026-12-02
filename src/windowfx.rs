@@ -57,7 +57,7 @@ pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
 
 /// assets/<name>.png as RGBA pixels, width and height.
 pub fn load_png(assets: &Path, name: &str) -> Result<(Vec<u8>, u32, u32), String> {
-    let path = assets.join(format!("{name}.png"));
+    let path = crate::packs::asset_path(assets, &format!("{name}.png"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let img = crate::load::load::<crate::load_media::Png>(&bytes).map_err(|e| format!("{}: {e}", path.display()))?.0;
     let (w, h) = img.dimensions();

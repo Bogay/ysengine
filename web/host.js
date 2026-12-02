@@ -329,6 +329,10 @@ export class Hosts {
       this.games.set(id, h);
       this.dirty = true;
       h.opened = e;
+      if (id === 'pack') {
+        h.error = 'game open: the id "pack" is kept for pack:// addresses; pick another';
+        return;
+      }
       if (!rel || rel.startsWith('/') || /^[a-z]+:/i.test(rel) || rel.split('/').includes('..')) {
         h.error = `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;
         return;
@@ -522,7 +526,8 @@ export class Hosts {
   assetUrl(scoped) {
     const u = unscope(scoped);
     const g = u && this.games.get(u[0])?.game;
-    return g ? new URL(`assets/${u[1]}`, g.gameUrl) : null;
+    // Its own assets, or its packages' for a pack:// name (web/engine.js assetUrl).
+    return g ? (g.assetUrl?.(u[1]) ?? new URL(`assets/${u[1]}`, g.gameUrl)) : null;
   }
 }
 

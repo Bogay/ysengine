@@ -288,7 +288,7 @@ export class Game {
     this.tick = 0;
     this.error = null;
     this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
-    this.audio = new GameAudio({ gameUrl, log });
+    this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
     this.held = {}; this.pressed = {}; this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
     this.pasted = ''; this.clicks = 0; this.moved = false;
@@ -343,6 +343,25 @@ export class Game {
    * `sources`), which load before main.ys in this order. sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
+  /**
+   * The URL of assets/<file>, or for a `pack://<pack>/<path>` address
+   * (src/packs.rs) the file under that package's assets/: the game's
+   * plugins/<pack>/ or the built-in packages/<pack>/ it requires, whichever
+   * sources.json lists. Null for a package the game doesn't have.
+   */
+  assetUrl(file) {
+    const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
+    if (dir === undefined) return new URL(`assets/${file}`, this.gameUrl);
+    return dir && new URL(dir, this.gameUrl);
+  }
+
+  /** Why a pack address has no file (see assetUrl). */
+  packProblem(file) {
+    const m = /^pack:\/\/([^/]+)\//.exec(file);
+    return m ? `${file}: the game has no package ${JSON.stringify(m[1])} (plugins/${m[1]}/, or a built-in one in config's requires:)`
+      : `${JSON.stringify(file)}: a pack address is pack://<package>/<path>`;
+  }
+
   async loadSources() {
     this.sources = [];
     this.pluginManifests = [];
@@ -415,6 +434,19 @@ export class Game {
           throw new Error(this.sceneError.slice(8));
         }
         out.lang[name] = v;
+      }
+      // Packages' string tables go under the game's: the game's keys win
+      // (src/scenes.rs). serve.py sends them as [{locale: text}] per package.
+      for (const tables of got.yaml['pack-lang'] ?? []) {
+        for (const [name, text] of Object.entries(tables)) {
+          let v;
+          try {
+            v = loadYaml(text) ?? {};
+          } catch (e) {
+            throw new Error(`a package's lang/${name}.yaml: ${e.message}`);
+          }
+          if (typeof v === 'object' && !Array.isArray(v)) out.lang[name] = { ...v, ...(out.lang[name] ?? {}) };
+        }
       }
       if (typeof got.yaml.input === 'string') {
         // input.yaml: a map, {} when empty, its format checked like the rest.
@@ -962,7 +994,7 @@ export class Game {
       this.wantLock = false;
       if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     }
-    const css = cursorCss(fx.cursor, (name) => new URL(`assets/${name}.png`, this.gameUrl).href);
+    const css = cursorCss(fx.cursor, (name) => this.assetUrl(`${name}.png`)?.href ?? '');
     if (css) this.canvas.style.cursor = css;
     else this.log(`unknown cursor ${JSON.stringify(fx.cursor)} (use none, lock, ${[...CURSORS].join(' ')}, or {"image" name "hot" [x y]})`);
   }
@@ -1278,12 +1310,22 @@ export class Game {
     for (const { name, text } of [...(this.sources ?? []), ...(this.pluginManifests ?? [])]) files[name] = text;
     if (this.sourceText != null) files['main.ys'] = this.sourceText;
     for (const [name, d] of Object.entries(this.data ?? {})) files[`data/${name}.json`] = toJson(d);
+    // A package's data file (pack://<pack>/<name>) is in its own folder.
+    const names = Object.keys(files);
+    const where = (kind, name) => {
+      const m = /^pack:\/\/([^/]+)\/(.+)$/.exec(name);
+      if (!m) return `${kind}/${name}.yaml`;
+      return packDir(`pack://${m[1]}/x`, names)?.replace(/assets\/x$/, `${kind}/${m[2]}.yaml`) ?? null;
+    };
     for (const kind of SCENE_KINDS) {
       for (const [name, d] of Object.entries(this.scenes[kind] ?? {})) {
-        files[`${kind}/${name}.yaml`] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
+        const file = where(kind, name);
+        if (file) files[file] = this.sceneTexts?.[kind]?.[name] ?? toYaml(d);
       }
     }
     for (const [name, d] of Object.entries(this.scenes.lang ?? {})) {
+      // Tables that only packages have aren't the game's files.
+      if (this.sceneTexts && !(name in (this.sceneTexts.lang ?? {}))) continue;
       files[`lang/${name}.yaml`] = this.sceneTexts?.lang?.[name] ?? toYaml(d);
     }
     if (typeof this.sceneTexts?.input === 'string') files['input.yaml'] = this.sceneTexts.input;
@@ -2303,10 +2345,12 @@ export class Game {
       try {
         let bytes = null;
         for (const ext of ['ttf', 'otf']) {
-          const r = await fetch(new URL(`assets/${name}.${ext}`, this.gameUrl));
+          const url = this.assetUrl(`${name}.${ext}`);
+          if (!url) throw new Error(this.packProblem(name));
+          const r = await fetch(url);
           if (r.ok) { bytes = await r.arrayBuffer(); break; }
         }
-        if (!bytes) throw new Error(`no assets/${name}.ttf`);
+        if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
         // src/fonts.rs's metrics, through the engine's module: the same
         // numbers the desktop hands the prelude. The renderer loads the
         // font itself when text uses it.
@@ -2412,7 +2456,14 @@ export class Game {
       // A hosted game's asset (a scoped name) comes from its own folder. A
       // file fetched before assetsChanged is dropped: it may be the old one.
       const fresh = () => fetching === this.fetching;
-      fetch(this.hosts.assetUrl(file) ?? new URL(`assets/${file}`, this.gameUrl))
+      const url = this.hosts.assetUrl(file) ?? this.assetUrl(file);
+      if (!url) {
+        this.log(`draw: ${this.packProblem(file)}`);
+        renderer.addMissing(file);
+        fetching.delete(file);
+        continue;
+      }
+      fetch(url)
         .then(async (r) => {
           const bytes = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
           if (!fresh()) return;
@@ -2422,6 +2473,20 @@ export class Game {
         .finally(() => { fetching.delete(file); this.render(); });
     }
   }
+}
+
+/**
+ * For a `pack://<pack>/<path>` file name, its path under the game folder
+ * (`plugins/<pack>/assets/<path>`, or `packages/...` for a built-in
+ * package), given the names sources.json listed; null when the game has no
+ * such package or the address is bad; undefined for a plain name.
+ */
+export function packDir(file, names) {
+  if (!file.startsWith('pack://')) return undefined;
+  const m = /^pack:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/(.+)$/.exec(file);
+  if (!m || m[2].includes('\\') || m[2].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
+  const dir = ['plugins', 'packages'].map((d) => `${d}/${m[1]}/`).find((d) => names.some((n) => n.startsWith(d)));
+  return dir ? `${dir}assets/${m[2]}` : null;
 }
 
 const isManifest = (name) => /^(plugins|packages)\/[^/]+\/plugin\.yaml$/.test(name);

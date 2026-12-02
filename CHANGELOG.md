@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Package assets:** a plugin or built-in package can carry `assets/`, `prefabs/`,
+  `scenes/`, clips, `lang/` and the rest, and games use them by address:
+  `sprite: pack://kenney-ui/buttons/blue`, `{"sound" "pack://kenney-ui/click"}`,
+  `env.prefabs["pack://kenney-ui/button"]`, or `pack-asset("kenney-ui" "buttons/blue")` in
+  code. Its string tables go under the game's. It works on the desktop, in the browser, in
+  hosted games and in bundles; an address naming a package the game doesn't have says so.
+  See [docs/plugins.md](docs/plugins.md#package-assets).
+
 - **Built-in packages:** optional modules that ship with the engine in `packages/<name>/`
   load only into games that name them in config's `requires:` (`requires: [hex]`), so the
   prelude doesn't have to hold everything. They load like plugins, in the browser and in

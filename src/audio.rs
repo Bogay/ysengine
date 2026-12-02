@@ -36,9 +36,16 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The file for a sound name: `assets/<name>.wav`, `.ogg` or `.mp3`, or the
-/// name itself when it already has one of those extensions.
-pub fn find_file(assets: &Path, name: &str) -> Option<PathBuf> {
-    file_names(name)?.into_iter().map(|f| assets.join(f)).find(|p| p.is_file())
+/// name itself when it already has one of those extensions. A
+/// `pack://<pack>/<path>` name looks in that package's assets/
+/// (src/packs.rs). Err says why there is none.
+pub fn find_file(assets: &Path, name: &str, what: &str) -> Result<PathBuf, String> {
+    let files = file_names(name).ok_or_else(|| missing_note(what, name))?;
+    let mut paths = Vec::new();
+    for f in files {
+        paths.push(crate::packs::asset_path(assets, &f).map_err(|e| format!("{what} {name:?}: {e}"))?);
+    }
+    paths.into_iter().find(|p| p.is_file()).ok_or_else(|| missing_note(what, name))
 }
 
 pub struct Audio {
@@ -125,9 +132,12 @@ impl Audio {
                         println!("[sound] {name}");
                         continue;
                     };
-                    let Some(path) = find_file(&self.assets, &name) else {
-                        self.warn(&name, missing_note("sound", &name));
-                        continue;
+                    let path = match find_file(&self.assets, &name, "sound") {
+                        Ok(p) => p,
+                        Err(e) => {
+                            self.warn(&name, e);
+                            continue;
+                        }
                     };
                     if let Err(err) = out.play(&path, gain, pitch, pan) {
                         self.warn(&name, format!("sound {name:?}: {err}"));
@@ -141,10 +151,13 @@ impl Audio {
                         continue;
                     };
                     let what = if music { "music" } else { "sound" };
-                    let Some(path) = find_file(&self.assets, &name) else {
-                        self.mixer.ended(key);
-                        self.warn(&name, missing_note(what, &name));
-                        continue;
+                    let path = match find_file(&self.assets, &name, what) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            self.mixer.ended(key);
+                            self.warn(&name, e);
+                            continue;
+                        }
                     };
                     let started = if music {
                         out.start_music(&path, gain, fade)
@@ -634,11 +647,11 @@ mod tests {
         std::fs::write(dir.join("a.ogg"), b"").unwrap();
         std::fs::write(dir.join("a.mp3"), b"").unwrap();
         std::fs::write(dir.join("b.wav"), b"").unwrap();
-        assert_eq!(find_file(&dir, "a"), Some(dir.join("a.ogg")));
-        assert_eq!(find_file(&dir, "a.mp3"), Some(dir.join("a.mp3")));
-        assert_eq!(find_file(&dir, "b"), Some(dir.join("b.wav")));
-        assert_eq!(find_file(&dir, "c"), None);
-        assert_eq!(find_file(&dir, "../a"), None);
+        assert_eq!(find_file(&dir, "a", "sound"), Ok(dir.join("a.ogg")));
+        assert_eq!(find_file(&dir, "a.mp3", "sound"), Ok(dir.join("a.mp3")));
+        assert_eq!(find_file(&dir, "b", "sound"), Ok(dir.join("b.wav")));
+        assert!(find_file(&dir, "c", "sound").is_err());
+        assert!(find_file(&dir, "../a", "sound").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -586,6 +586,7 @@ impl Game {
     fn load_source(&mut self) -> Result<()> {
         self.stamp = stamp(&*self.platform, &watched(&*self.platform, &self.dir));
         let (texts, packages) = game_texts(&*self.platform, &self.dir)?;
+        crate::packs::set_wanted(&self.dir, &packages);
         self.packages = packages;
         // Data files are read with the source, so editing one and then
         // restarting (or hot reloading before init) picks up the change.
@@ -853,8 +854,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Hand the metrics of the fonts in `assets/` to the prelude, for
     /// `text-width` and friends (`engine-fonts` in 75-text.ys).
     fn load_font_metrics(&mut self) {
-        let assets = self.platform.list(&self.dir.join("assets")).unwrap_or_default();
-        let (metrics, problems) = crate::fonts::metrics_of(crate::fonts::font_files(assets), |p| self.platform.read(p));
+        let fonts = game_fonts(&*self.platform, &self.dir);
+        let (metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
         for p in problems {
             eprintln!("{p}");
         }
@@ -2276,6 +2277,17 @@ pub fn add_builtin_texts(files: &mut Vec<(String, String)>) {
             files.push((format!("packages/{p}/{f}"), t.to_string()));
         }
     }
+}
+
+/// The fonts of the game in `dir` by name: those in its assets/, and its
+/// packages' (the top of each one's assets/) as pack://<pack>/<stem>.
+pub fn game_fonts(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut fonts = crate::fonts::font_files(disk.list(&dir.join("assets")).unwrap_or_default());
+    for (pack, d) in crate::packs::all(disk, dir) {
+        let files = crate::fonts::font_files(disk.list(&d.join("assets")).unwrap_or_default());
+        fonts.extend(files.into_iter().map(|(n, p)| (format!("{}{pack}/{n}", crate::packs::SCHEME), p)));
+    }
+    fonts
 }
 
 pub fn builtin_names() -> Vec<&'static str> {

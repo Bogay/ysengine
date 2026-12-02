@@ -79,3 +79,49 @@ def source_path(game_dir, name):
     if name.startswith('packages/'):
         return os.path.join(PACKAGES, name[len('packages/'):])
     return os.path.join(game_dir, name)
+
+
+# The data folders a game (and each package) has, as src/scenes.rs KINDS.
+SCENE_KINDS = ('scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx')
+
+
+def game_packs(game_dir):
+    """The game's packages, for pack:// addresses (src/packs.rs all): each
+    plugins/<name>/ folder, then the built-in packages it requires, as
+    (name, folder, path relative to the game folder as the page asks for it)."""
+    p = os.path.join(game_dir, 'plugins')
+    own = sorted(n for n in (os.listdir(p) if os.path.isdir(p) else []) if os.path.isdir(os.path.join(p, n)))
+    out = [(n, os.path.join(p, n), f'plugins/{n}') for n in own]
+    files = [f for f in game_sources(game_dir) if f.startswith('packages/')]
+    for n in sorted({f.split('/')[1] for f in files}):
+        out.append((n, os.path.join(PACKAGES, n), f'packages/{n}'))
+    return out
+
+
+def yaml_texts(d):
+    """{stem: text} of the .yaml and .yml files in folder d."""
+    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    return {os.path.splitext(f)[0]: open(os.path.join(d, f), encoding='utf-8').read()
+            for f in files if f.endswith(('.yaml', '.yml'))}
+
+
+def game_scenes(game_dir):
+    """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and
+    lang/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
+    text as "input" when there is one: the page parses them with js-yaml
+    (src/scenes.rs reads them natively). A package's data files come in
+    under their pack://<pack>/<name> address, and its string tables as
+    "pack-lang": [{locale: text}], which the page puts under the game's."""
+    out = {kind: yaml_texts(os.path.join(game_dir, kind)) for kind in SCENE_KINDS + ('lang',)}
+    out['pack-lang'] = []
+    for name, d, _ in game_packs(game_dir):
+        for kind in SCENE_KINDS:
+            out[kind].update({f'pack://{name}/{k}': v for k, v in yaml_texts(os.path.join(d, kind)).items()})
+        lang = yaml_texts(os.path.join(d, 'lang'))
+        if lang:
+            out['pack-lang'].append(lang)
+    for f in ('input.yaml', 'input.yml'):
+        if os.path.isfile(os.path.join(game_dir, f)):
+            out['input'] = open(os.path.join(game_dir, f), encoding='utf-8').read()
+            break
+    return {'yaml': out}

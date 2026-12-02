@@ -128,6 +128,13 @@ defn host-viewport(id rect opts={}):
 #   {"sprite" host-asset("edit" "tiles") "region" "wall" "x" 0 "y" 0}
 defn host-asset(id name): str(id ":" name)
 
+# The address of package `pack`'s file `path` (docs/plugins.md, "Package
+# assets"): its sprite, sound, font or mesh under assets/, or its prefab,
+# scene or clip by name. pack-asset("ui" "buttons/blue") is
+# "pack://ui/buttons/blue", which works anywhere an asset name does, and
+# env.prefabs etc. hold the package's data files under the same address.
+defn pack-asset(pack path): str("pack://" pack "/" path)
+
 # Ask the engine about hosted game id's particle system `name` (particles/
 # <name>.yaml): how many particles it has alive at opts "t" (default 0) and
 # at each of opts "times", the most of those, and how long working it out

@@ -321,8 +321,9 @@ and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
 own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
 <source>` installs a plugin from a git repository, an archive or a folder and pins
-it in `plugins.lock` ([Packages](docs/plugins.md#packages)). See
-[docs/plugins.md](docs/plugins.md).
+it in `plugins.lock` ([Packages](docs/plugins.md#packages)). A plugin's own art, sounds and
+data files are named by address, `pack://<plugin>/<path>` ([Package
+assets](docs/plugins.md#package-assets)). See [docs/plugins.md](docs/plugins.md).
 
 ### `config()` (optional)
 

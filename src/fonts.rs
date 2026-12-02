@@ -22,6 +22,7 @@ pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) 
 }
 
 /// Every font in `assets/` by name (file stem), sorted.
+#[cfg(test)]
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
     font_files(std::fs::read_dir(assets).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())))
 }
@@ -113,13 +114,8 @@ fn runs(chars: impl Iterator<Item = (u32, f64)>) -> Vec<(u32, u32, f64)> {
     out
 }
 
-/// Metrics for every font in `assets/`, keyed by name. Fonts that fail to
-/// load are reported and left out.
-pub fn all_metrics(assets: &Path) -> (Value, Vec<String>) {
-    metrics_of(find(assets), |p| std::fs::read(p))
-}
-
-/// `all_metrics` of `fonts` (from [`font_files`]), each read by `read`.
+/// Metrics for each of `fonts` (from [`font_files`]), keyed by name, each
+/// read by `read`. Fonts that fail to load are reported and left out.
 pub fn metrics_of(fonts: Vec<(String, PathBuf)>, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> (Value, Vec<String>) {
     let (mut out, mut problems) = (Map::new(), Vec::new());
     for (name, path) in fonts {
