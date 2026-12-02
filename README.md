@@ -256,6 +256,10 @@ building, no window, no GPU, no sound, and the browser.
   "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
   `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,
   and walking off a room's edge into its LDtk neighbour. See [docs/ldtk.md](docs/ldtk.md).
+- **`games/aseprite-demo`**: a hero drawn as an [Aseprite](https://www.aseprite.org) sprite sheet
+  and imported with the editor's `aseprite-import` tool: a clip per tag (ping-pong idle, run,
+  a reversed moonwalk, a one-shot attack), pivots from a slice at its feet, and a panel and
+  button from 9-patch slices. See [docs/aseprite.md](docs/aseprite.md).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)),
@@ -1033,7 +1037,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [fsm](docs/prelude/fsm.md): state machines as plain data, by hand or with a transition table and timeouts (`fsm-new`, `fsm-go`, `fsm-send`, `fsm-step`, `fsm-entered?`)
 - [input](docs/prelude/input.md): named actions mapped to rebindable keys, mouse and gamepad buttons (`input-actions`, `input-axis`, `bind-key`), the `input.yaml` actions file with saved rebinds (`input-binds`, `input-save-binds`), analog strength and held repeat (`action-strength`), jump buffers and combos (`action-buffered?`, `input-combo?`), labels and a rebinding menu (`key-label`, `ui-rebind-list`), on-screen touch buttons and sticks (`touch-controls-view`, `touch-control-at`), analog sticks (`input-stick`, `input-move`) and typing (`type-into`)
 - [timer](docs/prelude/timer.md): timers and cooldowns kept in the state (`timer-start`, `timers-tick`, `cooldown-try`), and coyote time (`grace-tick`, `grace?`)
-- [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`), parent and child entities (`scene-posed`, `scene-attach`, `scene-to-world`, `scene-remove`) and prefabs with children (`scene-instance`)
+- [scene](docs/prelude/scene.md): route `update` and `view` by the current scene (`scene-go`, `scene-update`, `scene-view`), pause menus over the game (`scene-push`, `scene-pop`) and fades between scenes (`scene-fade-to`), and scene files from `scenes/*.yaml` (`scene-file`, `scene-spawn`, `scene-draw`, `scene-find`, `scene-edited`), parent and child entities (`scene-posed`, `scene-attach`, `scene-to-world`, `scene-remove`) and prefabs with children (`scene-instance`)
 - [particle](docs/prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`, `particle-burst`, `particle-view`)
 - [particle file](docs/prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in stages of blocks (`particle-system`, `particle-stages`, `particle-check`), drawn with `{particles: name, t, seed, x, y}`
 - [vfx](docs/prelude/vfx.md): effect files, `vfx/<name>.yaml`: particles, sprites, sounds, shake, flash, hitstop, slow-mo, rumble and post shaders as one timeline (`vfx-init`, `vfx-play`, `vfx-step`, `vfx-view`, `vfx-move`, `vfx-param`, `vfx-stop`, `particle-play`, `vfx-check`); scene entities wear them as looks (`look: {vfx: torch}`) and timeline clip events play them (`vfx: dust`); the whole workflow is in [docs/vfx.md](docs/vfx.md)
@@ -1183,7 +1187,7 @@ players on the same runtime.
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
-| [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md) | Editor plugins, the LDtk importer |
+| [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
 | [docs/packages/hex.md](docs/packages/hex.md) | Optional packages in `packages/`, which a game copies into its `plugins/`: hex grids |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
