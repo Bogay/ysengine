@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **procgen package:** an optional package in `packages/procgen/` (not in the prelude) with
+  seeded level makers that return plain grids and points: cellular-automata caves
+  (`procgen-caves`, keeping the biggest cave or tunnelling to it), BSP rooms and halls
+  (`procgen-rooms`), random walks (`procgen-walk`), Poisson-disc points (`procgen-poisson`),
+  `procgen-scatter` for spreading things over a level, and `procgen-bands` for noise grids.
+  All randomness goes through `roll` on the state, so a seed always makes the same level.
+  `games/delve` now has 6 levels, the last 3 made by it. `scripts/test-packages.sh` runs
+  package tests. See [docs/packages/procgen.md](docs/packages/procgen.md).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)

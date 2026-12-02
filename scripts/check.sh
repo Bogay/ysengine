@@ -238,6 +238,17 @@ else
   step game-tests-libys game_tests_on libys
 fi
 
+# Built-in packages (packages/<name>/): their tests in a throwaway game, and
+# vendored copies in games/*/plugins/ must match. Quick, so always all of them.
+if ls -d packages/*/ >/dev/null 2>&1; then
+  step package-tests scripts/test-packages.sh
+  if [ $have_libys = 1 ]; then
+    step package-tests-libys env RUNTIME=libys scripts/test-packages.sh
+  else
+    skip package-tests-libys "no libys"
+  fi
+fi
+
 # --- Fuzzing (only with --full) ---------------------------------------------
 # Every kind of outside input (src/load.rs InputKind) for 30 s, a target per
 # core at a time (about 4 minutes on 4 cores, plus the first build). A crash

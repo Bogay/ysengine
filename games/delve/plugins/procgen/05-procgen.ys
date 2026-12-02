@@ -1,0 +1,371 @@
+# ---- procgen: caves, rooms, random walks and spread-out points ----
+# An optional package (docs/packages/procgen.md). Level makers that return
+# plain data: grids like the tilemap and grid modules (rows of tiles, "#"
+# walls and "." floor by default) and points as [x y]. Every one takes the
+# state and returns [value new-state], rolling with state.seed the way
+# roll-int does, so the same seed always makes the same level:
+#   g s =: procgen-caves(s 48 32)                       a cave
+#   d s =: procgen-rooms(s 48 32)                       rooms and halls: d.grid, d.rooms
+#   g s =: procgen-walk(s 48 32 {"ratio" 0.35})         a winding dug-out level
+#   pts s =: procgen-poisson(s [0 0 640 480] 40)        points at least 40 apart
+#   spots s =: procgen-scatter(s floor-cells 6 4)       6 cells at least 4 apart
+# To keep the level apart from other rolls, run one on its own stream:
+#   g s =: roll-on(s "level" procgen-caves 48 32)
+
+#------------------------------------------------------------------- caves
+
+# A cave made by cellular automata: random walls (opts "fill", 0.45 of the
+# cells), then opts "steps" (4) rounds where a wall stays a wall with
+# "survive" (4) or more wall neighbours and a floor turns to wall with
+# "birth" (5) or more (outside the grid counts as wall). The edge is always
+# wall. Then opts "keep": "largest" (default) fills every cave but the
+# biggest, "connect" digs a tunnel from each smaller cave to the biggest,
+# "all" leaves them. opts "wall" and "floor" are the tiles.
+defn procgen-caves:
+  (s cols rows): procgen-caves(s cols rows nil)
+  (s cols rows opts):
+    wall =: get(opts "wall" "#")
+    floor =: get(opts "floor" ".")
+    fill =: get(opts "fill" 0.45)
+    rolls s =: procgen-impl-rolls(s (cols * rows))
+    g0 =: mapv(\(procgen-impl-fill-row(rolls cols rows _ fill wall floor)) range(rows))
+    rule =: vector(wall floor get(opts "birth" 5) get(opts "survive" 4))
+    g =: reduce(\(procgen-impl-step(_1 rule)) g0 range(get(opts "steps" 4)))
+    =>: procgen-impl-keep(s g get(opts "keep" "largest") wall floor)
+
+# n rolls in a row: [rolls state].
+defn procgen-impl-rolls(s n):
+  loop [out vector() st s i 0]:
+    if (i >= n):
+      then: vector(out st)
+      else:
+        r st2 =: roll(st)
+        recur: conj(out r) st2 (i + 1)
+
+defn procgen-impl-edge?(cols rows cx cy):
+  last-x =: cols - 1
+  last-y =: rows - 1
+  =>: (cx == 0) || (cy == 0) || (cx == last-x) || (cy == last-y)
+
+defn procgen-impl-fill-row(rolls cols rows cy fill wall floor):
+  mapv _ range(cols):
+    fn(cx):
+      r =: get(rolls ((cy * cols) + cx))
+      =>: if((procgen-impl-edge?(cols rows cx cy) || (r < fill)) wall floor)
+
+# One round of the cave rule; rule is [wall floor birth survive].
+defn procgen-impl-step(g rule):
+  rows =: count(g)
+  cols =: count(first(g))
+  =>: mapv(\(procgen-impl-step-row(g rule cols rows _)) range(rows))
+
+defn procgen-impl-step-row(g rule cols rows cy):
+  mapv(\(procgen-impl-step-cell(g rule cols rows _ cy)) range(cols))
+
+defn procgen-impl-step-cell(g rule cols rows cx cy):
+  wall floor birth survive =: rule
+  n =: procgen-impl-walls(g wall cx cy)
+  need =: if((get-in(g vector(cy cx)) == wall) survive birth)
+  =>: if((procgen-impl-edge?(cols rows cx cy) || (n >= need)) wall floor)
+
+procgen-impl-dirs8 =:: [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]
+procgen-impl-dirs4 =:: [[0, -1], [1, 0], [0, 1], [-1, 0]]
+
+# Wall neighbours of (cx cy), counting outside the grid as wall.
+defn procgen-impl-walls(g wall cx cy):
+  reduce _ 0 procgen-impl-dirs8:
+    fn(n d):
+      v =: get-in(g vector((cy + get(d 1)) (cx + get(d 0))))
+      =>: if((nil?(v) || (v == wall)) (n + 1) n)
+
+# The biggest group of cells, the first one on ties.
+defn procgen-impl-biggest(groups):
+  reduce(\(if((count(_2) > count(_1)) _2 _1)) groups)
+
+# What procgen-caves does with the caves that aren't the biggest: [g s].
+defn procgen-impl-keep(s g keep wall floor):
+  caves =: grid-regions(g \(_ == floor))
+  main =: if(empty?(caves) vector() procgen-impl-biggest(caves))
+  others =: remove(\(_ == main) caves)
+  cond:
+    (keep == "all"): vector(g s)
+    (keep == "connect"): procgen-impl-connect(s g main others floor)
+    else:
+      kept =: set(main)
+      vector: grid-map(g \(if(((_1 == floor) && not(contains?(kept _2))) wall _1))) s
+
+# Dig a bent tunnel from a random cell of each cave to the nearest cell of
+# main: [g s].
+defn procgen-impl-connect(s g main others floor):
+  reduce _ vector(g s) others:
+    fn(acc cave):
+      g2 st =: acc
+      a st =: roll-pick(st cave)
+      b =: procgen-impl-nearest(main a)
+      tunnel st =: procgen-impl-bend(st a b)
+      vector: procgen-carve(g2 tunnel floor) st
+
+defn procgen-impl-d2(a b):
+  dx =: get(a 0) - get(b 0)
+  dy =: get(a 1) - get(b 1)
+  =>: (dx * dx) + (dy * dy)
+
+# The cell of cells nearest to c, the first one on ties.
+defn procgen-impl-nearest(cells c):
+  reduce(\(if((procgen-impl-d2(_2 c) < procgen-impl-d2(_1 c)) _2 _1)) cells)
+
+#------------------------------------------------------------------- rooms
+
+# Rooms and halls by binary space partition: the grid is cut in two, and
+# each half again, opts "depth" (4) times or until a part is too small to
+# hold two rooms; each part gets one room (opts "min-room" 3 to
+# "max-room" cells a side), and the two halves of every cut are joined by a
+# bent hall between their nearest rooms. Returns
+# [{"grid" g "rooms" [{"x" "y" "w" "h"} ...] "halls" [cells ...]} state],
+# rooms in the order of the cuts (left or top first) and every room
+# reachable from every other. opts "wall" and "floor" are the tiles.
+defn procgen-rooms:
+  (s cols rows): procgen-rooms(s cols rows nil)
+  (s cols rows opts):
+    wall =: get(opts "wall" "#")
+    floor =: get(opts "floor" ".")
+    min-room =: get(opts "min-room" 3)
+    sizes =: vector(min-room get(opts "max-room" (cols + rows)))
+    root =: hash-map("x" 0 "y" 0 "w" cols "h" rows)
+    tree s =: procgen-impl-bsp(s root 0 (min-room + 2) get(opts "depth" 4))
+    tree s =: procgen-impl-place(s tree sizes)
+    halls s =: procgen-impl-halls(s tree)
+    rooms =: procgen-impl-leaves(tree)
+    g =: reduce(\(procgen-carve(_1 procgen-rect-cells(_2) floor)) grid-new(cols rows wall) rooms)
+    g =: reduce(\(procgen-carve(_1 _2 floor)) g halls)
+    =>: vector(hash-map("grid" g "rooms" rooms "halls" halls) s)
+
+# The cut tree: {"part" rect} at the leaves, {"a" tree "b" tree} above.
+defn procgen-impl-bsp(s part depth least max-depth):
+  w =: get(part "w")
+  h =: get(part "h")
+  can-x =: w >= (2 * least)
+  can-y =: h >= (2 * least)
+  stop =: (depth >= max-depth) || not((can-x || can-y))
+  if stop:
+    then: vector(hash-map("part" part) s)
+    else:
+      axis s =: procgen-impl-axis(s w h can-x can-y)
+      size =: if((axis == "x") w h)
+      at s =: roll-int(s least (size - least))
+      halves =: procgen-impl-cut(part axis at)
+      ta s =: procgen-impl-bsp(s get(halves 0) (depth + 1) least max-depth)
+      tb s =: procgen-impl-bsp(s get(halves 1) (depth + 1) least max-depth)
+      vector: hash-map("a" ta "b" tb) s
+
+# Which way to cut: across the longer side, a coin toss for a square.
+defn procgen-impl-axis(s w h can-x can-y):
+  cond:
+    not(can-y): vector("x" s)
+    not(can-x): vector("y" s)
+    (w > h): vector("x" s)
+    (h > w): vector("y" s)
+    else: procgen-impl-coin(s)
+
+defn procgen-impl-coin(s):
+  heads s =: roll-chance?(s 0.5)
+  =>: vector(if(heads "x" "y") s)
+
+defn procgen-impl-cut(part axis at):
+  x =: get(part "x")
+  y =: get(part "y")
+  w =: get(part "w")
+  h =: get(part "h")
+  if (axis == "x"):
+    then: vector(assoc(part "w" at) assoc(part "x" (x + at) "w" (w - at)))
+    else: vector(assoc(part "h" at) assoc(part "y" (y + at) "h" (h - at)))
+
+# A room in every leaf, with a wall all round inside the leaf: [tree s].
+defn procgen-impl-place(s tree sizes):
+  if get(tree "part"):
+    then: procgen-impl-room(s tree sizes)
+    else:
+      a s =: procgen-impl-place(s get(tree "a") sizes)
+      b s =: procgen-impl-place(s get(tree "b") sizes)
+      vector: assoc(tree "a" a "b" b) s
+
+defn procgen-impl-room(s leaf sizes):
+  lo hi =: sizes
+  p =: get(leaf "part")
+  pw =: get(p "w") - 2
+  ph =: get(p "h") - 2
+  w s =: roll-int(s min(lo pw) min(hi pw))
+  h s =: roll-int(s min(lo ph) min(hi ph))
+  x s =: roll-int(s (get(p "x") + 1) (get(p "x") + 1 + (pw - w)))
+  y s =: roll-int(s (get(p "y") + 1) (get(p "y") + 1 + (ph - h)))
+  =>: vector(assoc(leaf "room" hash-map("x" x "y" y "w" w "h" h)) s)
+
+# The rooms of a tree, left or top first.
+defn procgen-impl-leaves(tree):
+  if get(tree "room"):
+    then: vector(get(tree "room"))
+    else: vec(concat(procgen-impl-leaves(get(tree "a")) procgen-impl-leaves(get(tree "b"))))
+
+# The halls of a tree: those of each half, then one joining the halves.
+defn procgen-impl-halls(s tree):
+  if get(tree "room"):
+    then: vector(vector() s)
+    else:
+      ha s =: procgen-impl-halls(s get(tree "a"))
+      hb s =: procgen-impl-halls(s get(tree "b"))
+      pair =: procgen-impl-closest(procgen-impl-leaves(get(tree "a")) procgen-impl-leaves(get(tree "b")))
+      hall s =: procgen-impl-bend(s procgen-rect-center(get(pair 0)) procgen-rect-center(get(pair 1)))
+      vector: conj(vec(concat(ha hb)) hall) s
+
+# The pair [ra rb] of rooms, one from each list, with the nearest centers.
+defn procgen-impl-closest(ra rb):
+  pairs =: mapcat(fn([a] map(\(vector(a _)) rb)) ra)
+  =>: reduce(\(if((procgen-impl-pair-d2(_2) < procgen-impl-pair-d2(_1)) _2 _1)) pairs)
+
+defn procgen-impl-pair-d2(pair):
+  procgen-impl-d2(procgen-rect-center(get(pair 0)) procgen-rect-center(get(pair 1)))
+
+# The cells from a to b along one side then the other, the bend picked by
+# a coin toss: [cells s]. Neighbouring cells always share a side.
+defn procgen-impl-bend(s a b):
+  across s =: roll-chance?(s 0.5)
+  corner =: if(across vector(get(b 0) get(a 1)) vector(get(a 0) get(b 1)))
+  =>: vector(vec(distinct(concat(grid-line(a corner) grid-line(corner b)))) s)
+
+# The middle cell of a room {"x" "y" "w" "h"}.
+defn procgen-rect-center(r):
+  vector: (get(r "x") + quot(get(r "w") 2)) (get(r "y") + quot(get(r "h") 2))
+
+# Every cell of a room {"x" "y" "w" "h"}, in reading order.
+defn procgen-rect-cells(r):
+  x =: get(r "x")
+  y =: get(r "y")
+  =>: vec(mapcat(fn([cy] map(\(vector(_ cy)) range(x (x + get(r "w"))))) range(y (y + get(r "h")))))
+
+# The grid with every cell of cells set to v (cells outside are skipped).
+defn procgen-carve(g cells v):
+  reduce(\(grid-set(_1 _2 v)) g cells)
+
+#------------------------------------------------------------------- walks
+
+# A level dug by a random walk (the "drunkard's walk"): a digger starts at
+# opts "start" (the middle) and steps up, down, left or right at random,
+# digging floor, until opts "ratio" (0.4) of the cells inside the edge are
+# floor or opts "steps" (100 per cell) have been taken. The edge stays
+# wall, and all the floor is connected. opts "wall" and "floor" are the
+# tiles. Returns [grid state].
+defn procgen-walk:
+  (s cols rows): procgen-walk(s cols rows nil)
+  (s cols rows opts):
+    wall =: get(opts "wall" "#")
+    floor =: get(opts "floor" ".")
+    start =: get(opts "start" vector(quot(cols 2) quot(rows 2)))
+    inside =: max(1 ((cols - 2) * (rows - 2)))
+    target =: long(clojure::math/ceil((get(opts "ratio" 0.4) * inside)))
+    most =: get(opts "steps" (100 * cols * rows))
+    box =: vector(cols rows)
+    loop [g grid-set(grid-new(cols rows wall) start floor) st s at start dug 1 i 0]:
+      if ((dug >= target) || (i >= most)):
+        then: vector(g st)
+        else:
+          d st2 =: roll-pick(st procgen-impl-dirs4)
+          to =: procgen-impl-step-in(box at d)
+          fresh =: grid-get(g to) != floor
+          recur: grid-set(g to floor) st2 to (dug + if(fresh 1 0)) (i + 1)
+
+# at moved by d, or at itself when that would reach the edge.
+defn procgen-impl-step-in(box at d):
+  cols rows =: box
+  x =: get(at 0) + get(d 0)
+  y =: get(at 1) + get(d 1)
+  =>: if(procgen-impl-edge?(cols rows x y) at vector(x y))
+
+#------------------------------------------------------------------ points
+
+# Points spread evenly over a rect ({"x" "y" "w" "h"} or [x y w h]), no two
+# closer than r and no gap much wider than 2r: Poisson-disc sampling
+# (Bridson), trying opts "tries" (30) points around each one before giving
+# up on it, and stopping at opts "max" points if given. Returns
+# [[[x y] ...] state], in the order they were found.
+defn procgen-poisson:
+  (s rect r): procgen-poisson(s rect r nil)
+  (s rect r opts):
+    q =: if(map?(rect) vector(get(rect "x") get(rect "y") get(rect "w") get(rect "h")) rect)
+    cell =: r / sqrt(2)
+    most =: get(opts "max" -1)
+    setup =: hash-map("q" q "r" r "cell" cell "tries" get(opts "tries" 30))
+    p0 s =: roll-in-rect(s q)
+    loop [pts vector(p0) active vector(0) bg hash-map(procgen-impl-key(setup p0) 0) st s]:
+      full =: (most >= 0) && (count(pts) >= most)
+      if (empty?(active) || full):
+        then: vector(vec(take(if(full most count(pts)) pts)) st)
+        else:
+          ai st =: roll-int(st 0 (count(active) - 1))
+          found st =: procgen-impl-try(st setup pts bg get(pts get(active ai)))
+          if found:
+            then: recur(conj(pts found) conj(active count(pts)) assoc(bg procgen-impl-key(setup found) count(pts)) st)
+            else: recur(pts pop(assoc(active ai peek(active))) bg st)
+
+# The background grid's cell for point p.
+defn procgen-impl-key(setup p):
+  q =: get(setup "q")
+  cell =: get(setup "cell")
+  =>: vector(int(floor(((get(p 0) - get(q 0)) / cell))) int(floor(((get(p 1) - get(q 1)) / cell))))
+
+# Up to "tries" points between r and 2r from base: the first that fits, or
+# nil. [point s].
+defn procgen-impl-try(s setup pts bg base):
+  r =: get(setup "r")
+  loop [i 0 st s]:
+    if (i >= get(setup "tries")):
+      then: vector(nil st)
+      else:
+        a st =: roll(st)
+        b st =: roll(st)
+        t =: 2 * clojure::math/PI * a
+        d =: r * (1 + b)
+        p =: vector((get(base 0) + (d * det-cos(t))) (get(base 1) + (d * det-sin(t))))
+        if procgen-impl-fits?(setup pts bg p):
+          then: vector(p st)
+          else: recur((i + 1) st)
+
+defn procgen-impl-fits?(setup pts bg p):
+  q =: get(setup "q")
+  r2 =: get(setup "r") * get(setup "r")
+  x =: get(p 0)
+  y =: get(p 1)
+  inside =: (x >= get(q 0)) && (y >= get(q 1)) && (x < (get(q 0) + get(q 2))) && (y < (get(q 1) + get(q 3)))
+  k =: procgen-impl-key(setup p)
+  near =: mapcat(fn([dy] map(\(get(bg vector((get(k 0) + _) (get(k 1) + dy)))) range(-2 3))) range(-2 3))
+  =>: inside && not-any?(\(_ && (procgen-impl-d2(get(pts _) p) < r2)) near)
+
+# Up to n of cells, no two closer than gap (in cells, straight-line), picked
+# at random: [cells state]. n nil takes as many as fit. Use it to spread
+# items, monsters or trees over the floor of a level:
+#   spots s =: procgen-scatter(s grid-where(g \(_ == ".")) 8 3)
+defn procgen-scatter(s cells n gap):
+  order s =: roll-shuffle(s cells)
+  most =: n || count(order)
+  g2 =: gap * gap
+  picked =:
+    reduce _ vector() order:
+      fn(acc c):
+        cond:
+          (count(acc) >= most): reduced(acc)
+          some(\(procgen-impl-d2(_ c) < g2) acc): acc
+          else: conj(acc c)
+  =>: vector(picked s)
+
+#------------------------------------------------------------------- bands
+
+# A grid of numbers (noise-grid gives one) turned into tiles: each value
+# takes the tile of the first [limit tile] band whose limit is above it,
+# and a nil limit takes everything left:
+#   g =: procgen-bands(noise-grid(seed 48 32 0.1 4) [[-0.25 "~"] [0.3 "."] [nil "#"]])
+# Values above every limit get the last band's tile.
+defn procgen-bands(g bands):
+  grid-map(g \(procgen-impl-band(bands _1)))
+
+defn procgen-impl-band(bands v):
+  hit =: some(\(if((nil?(get(_ 0)) || (v < get(_ 0))) _ nil)) bands)
+  =>: get((hit || last(bands)) 1)

@@ -1,0 +1,65 @@
+# Tests for the procgen package: run with scripts/test-packages.sh procgen.
+
+pg-s =:: {"seed": 42}
+pg-floor? =: \(_ == ".")
+
+pg-cave =: procgen-caves(pg-s 40 24).0
+pg-cave2 =: procgen-caves(pg-s 40 24).0
+pg-cave-other =: procgen-caves({"seed" 43} 40 24).0
+pg-cave-all =: procgen-caves({"seed" 43} 40 24 {"keep" "all"}).0
+pg-cave-joined =: procgen-caves({"seed" 43} 40 24 {"keep" "connect"}).0
+pg-edge? =: \(((_ == 0) || (_2 == 0) || (_ == 39) || (_2 == 23)))
+pg-edges =: filter(\(pg-edge?(get(_ 0) get(_ 1))) grid-cells(pg-cave))
+
+pg-dun =: procgen-rooms(pg-s 48 32).0
+pg-dun-grid =: pg-dun.grid
+pg-dun2 =: procgen-rooms(pg-s 48 32).0
+pg-room-ok? =: \(((_.w >= 3) && (_.h >= 3) && (_.x >= 1) && (_.y >= 1) && ((_.x + _.w) <= 47) && ((_.y + _.h) <= 31)))
+
+pg-walk =: procgen-walk(pg-s 30 20 {"ratio" 0.3}).0
+pg-walk-floor =: grid-where(pg-walk pg-floor?)
+
+pg-pts =: procgen-poisson(pg-s [10 20 200 100] 15).0
+pg-close =: filter(\(_ && (procgen-impl-d2(_.0 _.1) < 225)) mapcat(fn([a] map(\(vector(a _)) pg-pts)) pg-pts))
+pg-too-close =: filter(\(get(_ 0) != get(_ 1)) pg-close)
+pg-inside =: every?(\(((_.0 >= 10) && (_.0 < 210) && (_.1 >= 20) && (_.1 < 120))) pg-pts)
+
+pg-spots =: procgen-scatter(pg-s pg-walk-floor 5 4).0
+
+pg-few =: procgen-poisson(pg-s [0 0 100 100] 10 {"max" 7}).0
+pg-spot-d2 =: mapcat(fn([a] map(\(procgen-impl-d2(a _)) remove(\(_ == a) pg-spots))) pg-spots)
+
+=>: check(
+  expect("caves, same seed, same cave" pg-cave pg-cave2)
+  expect("caves, another seed, another cave" (pg-cave == pg-cave-other) false)
+  expect("caves, size" grid-size(pg-cave) [40 24])
+  expect("caves, only wall and floor" set(flatten(pg-cave)) hash-set("#" "."))
+  expect("caves, the edge is wall" every?(\(grid-get(pg-cave _) == "#") pg-edges) true)
+  expect("caves, one cave is kept" count(grid-regions(pg-cave pg-floor?)) 1)
+  expect("caves, keep all leaves more caves" (count(grid-regions(pg-cave-all pg-floor?)) > 1) true)
+  expect("caves, connect joins them" count(grid-regions(pg-cave-joined pg-floor?)) 1)
+  expect("caves, connect keeps every cave's floor" (count(grid-where(pg-cave-joined pg-floor?)) >= count(grid-where(pg-cave-all pg-floor?))) true)
+  expect("caves, other tiles" set(flatten(procgen-caves(pg-s 10 8 {"wall" 1 "floor" 0}).0)) hash-set(0 1))
+  expect("caves, the seed moves on" (procgen-caves(pg-s 10 8).1.seed != 42) true)
+  expect("rooms, same seed, same level" pg-dun pg-dun2)
+  expect("rooms, more than one room" (count(pg-dun.rooms) > 1) true)
+  expect("rooms, rooms fit inside the edge" every?(pg-room-ok? pg-dun.rooms) true)
+  expect("rooms, a hall per cut" count(pg-dun.halls) (count(pg-dun.rooms) - 1))
+  expect("rooms, all connected" count(grid-regions(pg-dun-grid pg-floor?)) 1)
+  expect("rooms, room cells are floor" every?(\(grid-get(pg-dun-grid _) == ".") procgen-rect-cells(first(pg-dun.rooms))) true)
+  expect("rooms, depth 0 is one room" count(procgen-rooms(pg-s 20 12 {"depth" 0}).0.rooms) 1)
+  expect("walk, size" grid-size(pg-walk) [30 20])
+  expect("walk, ratio of the inside dug" count(pg-walk-floor) 152)
+  expect("walk, all connected" count(grid-regions(pg-walk pg-floor?)) 1)
+  expect("walk, same seed, same walk" procgen-walk(pg-s 30 20 {"ratio" 0.3}).0 pg-walk)
+  expect("poisson, some points" (count(pg-pts) > 40) true)
+  expect("poisson, none closer than r" pg-too-close [])
+  expect("poisson, all inside" pg-inside true)
+  expect("poisson, same seed, same points" procgen-poisson(pg-s [10 20 200 100] 15).0 pg-pts)
+  expect("poisson, max" count(pg-few) 7)
+  expect("scatter, n cells" count(pg-spots) 5)
+  expect("scatter, on the given cells" every?(\(contains?(set(pg-walk-floor) _)) pg-spots) true)
+  expect("scatter, spread out" every?(\(_ >= 16) pg-spot-d2) true)
+  expect("bands" procgen-bands([[-0.5 0 0.5 0.9]] [[-0.25 "~"] [0.3 "."] [nil "#"]]) [["~" "." "#" "#"]])
+  expect("bands, past every limit" procgen-bands([[5]] [[1 "a"] [2 "b"]]) [["b"]])
+  expect("carve" procgen-carve(grid-new(3 2 0) [[0 0] [2 1] [5 5]] 1) [[1 0 0] [0 0 1]]))

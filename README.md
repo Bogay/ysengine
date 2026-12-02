@@ -316,6 +316,10 @@ and other plugins it needs (`plugin-info(name)` reads it), and config's
 own plugins (`editor/plugins/`) can add tools to it. See
 [docs/plugins.md](docs/plugins.md).
 
+Optional packages ship with the engine in `packages/`, shaped like plugins:
+[procgen](docs/packages/procgen.md) makes seeded caves, rooms, random walks and
+Poisson-disc points. Copy one into a game's `plugins/` to use it.
+
 ### `config()` (optional)
 
 ```yaml
