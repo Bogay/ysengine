@@ -10,8 +10,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 ## Unreleased
 
 - **Terminal UIs** (`requires: [tui]`), a native plugin built on [ratatui](https://ratatui.rs):
-  a game describes panels, lists and text as plain data (`rows:`/`cols:` layouts, `paragraph`,
-  `list`, `block`, `clear`, popups with `area:`), and `tui(ui opts)` lays it out, draws it into a
+  a game describes panels, lists, tables, tabs, gauges, sparklines, bar charts, charts,
+  canvases and scrollbars as plain data (`rows:`/`cols:` layouts, popups with `area:`), and `tui(ui opts)` lays it out, draws it into a
   grid of cells with no terminal, and turns the grid into draw commands, the same on the desktop
   and in the browser. Box drawing, blocks and braille are drawn as shapes, so borders join at any
   size even with the bitmap font; wide (CJK) characters take two cells and can have their own
