@@ -158,17 +158,22 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tagged: ${{ steps.plan.outputs.tagged }}
     steps:
+      # The whole history, then the ref: actions/checkout's own `ref` takes a branch, a tag
+      # or a full 40-character SHA, but not a short one like bb68809.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Version, tag and CHANGELOG
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
         run: |
-          sha=$(git rev-parse HEAD)
+          # A branch (origin/<name>), then a tag or a commit, short or full.
+          sha=$(git rev-parse -q --verify "origin/$REF^{commit}" || git rev-parse -q --verify "$REF^{commit}") \
+            || { echo "::error::no branch, tag or commit named '$REF'"; exit 1; }
+          git checkout -q --detach "$sha"
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml has no X.Y.Z version (got '$version')"; exit 1; }
           grep -q "^## ${version//./\\.}\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section at $sha: is this a release commit?"; exit 1; }
@@ -199,7 +204,8 @@ jobs:
         include:
           # 22.04's older glibc lets the binary run on more Linux systems.
           - { os: ubuntu-22.04, target: linux-x86_64 }
-          - { os: macos-14, target: macos-aarch64 }
+          # macos-latest: GitHub retires the numbered macOS images (macos-14 is gone).
+          - { os: macos-latest, target: macos-aarch64 }
           - { os: windows-latest, target: windows-x86_64 }
     defaults:
       run:
