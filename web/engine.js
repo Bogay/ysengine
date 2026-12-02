@@ -350,7 +350,22 @@ export class Game {
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
-    file = redirect(this.packOverrides, file);
+    // The game's override first, else the package's rename, which the
+    // game's override of the new address still applies to (src/pack_override.rs redirect).
+    const over = redirect(this.packOverrides, file);
+    let moved = file;
+    if (over === file) {
+      const m = renamedFrom(this.packRenamed, file);
+      if (m) {
+        moved = redirect(this.packOverrides, m.file);
+        if (!(this.renamedWarned ??= new Set()).has(m.old)) {
+          this.renamedWarned.add(m.old);
+          const pack = m.old.match(/^pack:\/\/([^/]+)\//)?.[1];
+          this.log(`warning: ${m.old} was renamed in ${pack}'s plugin.yaml (renamed:): reading ${m.file}; use the new address`);
+        }
+      }
+    } else moved = over;
+    file = moved;
     const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
     if (dir === undefined) return new URL(`assets/${file}`, this.gameUrl);
     return dir && new URL(dir, this.gameUrl);
@@ -752,8 +767,11 @@ export class Game {
       // the data in env follow the map.
       const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
       const packs = [...new Set(names.map((n) => n.match(/^(?:plugins|packages)\/([^/]+)\//)?.[1]).filter(Boolean))];
-      const o = JSON.parse(rules.packOverrides(JSON.stringify(cfg.data ?? null), JSON.stringify(packs)));
+      // Each package's manifest, for its renamed: (plugins/<p>/plugin.yaml or packages/<p>/plugin.yaml).
+      const manifests = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
+      const o = JSON.parse(rules.packOverrides(JSON.stringify(cfg.data ?? null), JSON.stringify(packs), JSON.stringify(manifests)));
       this.packOverrides = o.map;
+      this.packRenamed = o.renamed;
       for (const w of o.warnings) {
         if (!this.overrideWarned?.has(w)) this.log(`warning: config: ${w}`);
         (this.overrideWarned ??= new Set()).add(w);
@@ -818,12 +836,12 @@ export class Game {
       seed: seed % 2147483648, engine: rules.engineVersion(), width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
-      scenes: overrideData(this.packOverrides, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
-      prefabs: overrideData(this.packOverrides, { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs }),
-      animations: overrideData(this.packOverrides, { ...this.scenes.animations, ...this.sceneOverrides?.animations }),
-      tilesets: overrideData(this.packOverrides, { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets }),
-      particles: overrideData(this.packOverrides, { ...this.scenes.particles, ...this.sceneOverrides?.particles }),
-      vfx: overrideData(this.packOverrides, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
+      scenes: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
+      prefabs: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs }),
+      animations: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.animations, ...this.sceneOverrides?.animations }),
+      tilesets: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets }),
+      particles: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.particles, ...this.sceneOverrides?.particles }),
+      vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
@@ -1504,7 +1522,7 @@ export class Game {
       for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
         if (v == null) delete files[k]; else files[k] = v;
       }
-      from[kind] = overrideData(this.packOverrides, files);
+      from[kind] = overrideData(this.packOverrides, this.packRenamed, files);
     }
     const json = JSON.stringify(from);
     if (json === this.particlesFrom) return;
@@ -2512,20 +2530,34 @@ const ENDINGS = ['.png', '.atlas.json', '.wav', '.ogg', '.mp3', '.ttf', '.otf', 
  * replacement with the same ending, or `file` (src/pack_override.rs redirect).
  */
 export function redirect(map, file) {
-  if (!map?.length || !file.startsWith('pack://')) return file;
+  return renamedFrom(map, file)?.file ?? file;
+}
+
+/** The entry of `map` that `file` uses: {old: its address, file: the
+ *  replacement with the same ending}, or undefined (src/pack_override.rs step). */
+export function renamedFrom(map, file) {
+  if (!map?.length || !file.startsWith('pack://')) return undefined;
   for (const [from, to] of map) {
     if (!file.startsWith(from)) continue;
     const rest = file.slice(from.length);
-    if (rest === '' || ENDINGS.includes(rest)) return to + rest;
+    if (rest === '' || ENDINGS.includes(rest)) return { old: from, file: to + rest };
   }
-  return file;
+  return undefined;
 }
 
 /** One kind's data files with the overridden ones replaced, when the kind
- *  has the replacement (src/pack_override.rs data). */
-export function overrideData(map, files) {
+ *  has the replacement, and renamed ones also under their old address
+ *  (src/pack_override.rs data). */
+export function overrideData(map, renamed, files) {
+  const moved = (renamed ?? []).filter(([old, now]) => !(old in files) && now in files);
+  for (const [old, now] of moved) files[old] = files[now];
   for (const [from, to] of map ?? []) {
     if (from in files && to in files) files[from] = files[to];
+  }
+  // As the new address reads after the overrides, unless the game overrides the old one.
+  for (const [old, now] of moved) {
+    const to = (map ?? []).find(([f]) => f === old)?.[1];
+    if (to === undefined || !(to in files)) files[old] = files[now];
   }
   return files;
 }

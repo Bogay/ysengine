@@ -72,6 +72,7 @@ requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
 repository: https://github.com/someone/gay-trail   # optional: where it lives
+renamed: {old/path: new/path}   # optional: files the package moved (below)
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:
@@ -322,6 +323,28 @@ defn config()::
 - An entry that isn't a `pack://` address, a replacement that isn't a plain
   name or an address, and an address of a package the game doesn't have each
   give a warning when the game loads.
+
+### Moving a package's files: `renamed:`
+
+A package's addresses are its public API: a game that names
+`pack://kenney-ui/buttons/blue` breaks when the file moves. Moving or
+deleting one is a breaking change (a new major version), unless the
+package's `plugin.yaml` says where it went:
+
+```yaml
+renamed:
+  buttons/blue: ui/buttons/blue      # old path: new path, as in the addresses
+```
+
+A game that still uses `pack://kenney-ui/buttons/blue` then reads
+`ui/buttons/blue`'s files and gets one warning naming the new address. A
+data file (prefab, scene, ...) moved this way is in `env` under both
+addresses. The game's own override of the old address (above) comes first,
+and its override of the new address applies to the old one too.
+
+Keep earlier moves in the list when a file moves again: `a: b` then `b: c`
+sends `a` straight to `c`. A list that goes in a circle (`a: b, b: a`) stops
+the game with an error, since no file is the latest.
 
 ## Settings
 

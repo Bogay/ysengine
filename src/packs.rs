@@ -84,6 +84,18 @@ pub fn overrides(game_dir: &Path) -> crate::pack_override::Overrides {
     OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == game_dir).map(|(_, o)| o.clone()).unwrap_or_default()
 }
 
+/// Say once that a game uses an address its package renamed.
+fn warn_renamed(old: &str, new_file: &str) {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.iter().any(|s| s == old) {
+        return;
+    }
+    seen.push(old.to_string());
+    let pack = split(old).map(|(p, _)| p).unwrap_or("its package");
+    eprintln!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
+}
+
 /// The built-in packages the game in `game_dir` loads (src/game.rs
 /// `game_texts`), as its last load found them.
 pub fn set_wanted(game_dir: &Path, packages: &[String]) {
@@ -130,6 +142,9 @@ pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
 pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
     let game = assets.parent().unwrap_or(Path::new("."));
     let o = overrides(game);
+    if let Some((old, new)) = o.renamed(file) {
+        warn_renamed(&old, &new);
+    }
     let file = o.redirect(file);
     let file = file.as_ref();
     match split(file) {

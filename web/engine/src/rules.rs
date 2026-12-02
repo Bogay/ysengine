@@ -99,14 +99,26 @@ pub fn plugin_config_warnings(config_json: &str, names_json: &str) -> Result<Str
 }
 
 /// Config `assets: {override: ...}` (the config as JSON) for a game with
-/// the packages `packs_json` (src/pack_override.rs): `{"map": [[address,
-/// replacement]...], "warnings": [...]}`, the longest address first.
+/// the packages `packs_json` and their manifests `manifests_json`
+/// ([{name, text}], for `renamed:`) (src/pack_override.rs): `{"map":
+/// [[address, replacement]...], "renamed": [[old, new]...], "warnings":
+/// [...]}`, the longest address first in each.
 #[wasm_bindgen(js_name = packOverrides)]
-pub fn pack_overrides(config_json: &str, packs_json: &str) -> Result<String, JsError> {
+pub fn pack_overrides(config_json: &str, packs_json: &str, manifests_json: &str) -> Result<String, JsError> {
     let config = parse("config", config_json)?;
     let packs: Vec<String> = serde_json::from_value(parse("packages", packs_json)?).map_err(|e| JsError::new(&format!("packages: {e}")))?;
+    let manifests: Vec<(String, String)> = parse("manifests", manifests_json)?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            (s("name"), s("text"))
+        })
+        .collect();
     let (o, warnings) = pack_override::Overrides::read(&config, &packs);
-    Ok(json!({"map": o.0, "warnings": warnings}).to_string())
+    let o = o.with_renames(&plugin_manifest::renames(&manifests));
+    Ok(json!({"map": o.0, "renamed": o.1, "warnings": warnings}).to_string())
 }
 
 /// The game's files joined into one program, and where each one landed:

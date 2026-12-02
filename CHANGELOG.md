@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Packages can move files:** `renamed: {buttons/blue: ui/buttons/blue}` in a package's
+  `plugin.yaml` keeps the old address `pack://<package>/buttons/blue` working: it reads the new
+  file and warns once with the new address, and a moved data file is in `env` under both. See
+  [docs/plugins.md](docs/plugins.md#moving-a-packages-files-renamed).
+
 - **Override a package's files:** config `assets: {override: {pack://ui/buttons/blue: my-blue}}`
   makes every use of a package's file read the game's own (or another package's) instead,
   including uses from the package's own prefabs: images with their atlas, sounds, fonts,
