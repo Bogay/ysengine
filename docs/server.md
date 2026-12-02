@@ -49,7 +49,8 @@ defn get-user(req):
 
 - **method**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, ... or `ANY`. A `GET` route answers `HEAD`.
 - **path**: parts between slashes. `:name` matches one part and puts it in `req.params`;
-  `*` at the end matches the rest (`req.params["*"]`). Parts are percent-decoded.
+  `*` at the end matches the rest (`req.params["*"]`). Parts are percent-decoded, so a
+  param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
 
 Rows are tried in order and the first match wins, so put `/users/me` before `/users/:id`.
@@ -70,7 +71,7 @@ A handler gets one map:
 | `body` | the JSON for `application/json`, the fields for a form, else nil |
 | `text` | the body as text, when it isn't JSON or a form |
 | `body-error` | why a JSON body didn't parse (then `body` is nil) |
-| `ip` | the client's address (`X-Forwarded-For` with `trust-proxy: true`) |
+| `ip` | the client's address; with `trust-proxy: true`, the last `X-Forwarded-For` address (the one your proxy added) |
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
 | `env` | the environment variables `app.yaml` lists under `env:` |
@@ -143,15 +144,19 @@ isolates: 0           # threads, each with its own runtime; 0: one per core (--i
 main: main.ys
 fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
-trust-proxy: false    # read the client address from X-Forwarded-For
+trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   body-kb: 1024       # larger bodies get a 413
-  deadline-ms: 30000  # a whole request, asks included; then a 504
+  deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
 ```
 
 A key it doesn't know is an error that lists the ones it does.
+
+A client gets 10 seconds to send a request's headers. The server sets `content-length`,
+`transfer-encoding` and `connection` itself, so a reply's own values for them are dropped.
+There is no limit on open connections yet: in production, put it behind a proxy that has one.
 
 ## Isolates
 

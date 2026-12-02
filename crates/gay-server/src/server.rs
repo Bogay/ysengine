@@ -24,7 +24,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming as Body;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use serde_json::{json, Map, Value as Json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -47,6 +47,13 @@ pub struct Options {
     /// Print one line per request.
     pub quiet: bool,
 }
+
+/// How long a client may take to send a request's headers (slowloris).
+const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Reply headers hyper sets from the body itself: an app that set them
+/// could send a length the body doesn't have and break the connection.
+const FRAMING: &[&str] = &["content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer"];
 
 /// A worker thread's stack: ysc recurses deeply (the engine gives it 32 MB).
 const STACK: usize = 64 << 20;
@@ -330,13 +337,22 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let st = state.clone();
     rt.spawn(async move {
         loop {
-            let Ok((stream, peer)) = listener.accept().await else { continue };
+            let (stream, peer) = match listener.accept().await {
+                Ok(c) => c,
+                Err(e) => {
+                    // Out of file descriptors, say: wait rather than spin.
+                    eprintln!("[gay-server] accept: {e}");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
             let st = st.clone();
             tokio::spawn(async move {
                 let svc = service_fn(move |req| handle(req, st.clone(), peer));
-                let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
-                    .serve_connection(TokioIo::new(stream), svc)
-                    .await;
+                let mut b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+                b.http1().timer(TokioTimer::new()).header_read_timeout(HEADER_TIMEOUT);
+                b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
+                let _ = b.serve_connection(TokioIo::new(stream), svc).await;
             });
         }
     });
@@ -430,10 +446,16 @@ async fn watch(st: Arc<State>, dir: PathBuf, rt: tokio::runtime::Handle) {
 
 fn respond(r: Reply, head: bool) -> Response<Full<Bytes>> {
     let mut b = Response::builder().status(r.status);
-    for (k, v) in &r.headers {
+    for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
         b = b.header(k.as_str(), v.as_str());
     }
-    let body = if head { Bytes::new() } else { Bytes::from(r.body) };
+    let body = if head {
+        // What a GET would send, without the bytes.
+        b = b.header("content-length", r.body.len());
+        Bytes::new()
+    } else {
+        Bytes::from(r.body)
+    };
     b.body(Full::new(body)).unwrap_or_else(|e| {
         let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")}));
         Response::builder().status(500).header("content-type", "application/json").body(Full::new(Bytes::from(r.body))).expect("plain reply")
@@ -467,12 +489,21 @@ async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply 
         .iter()
         .map(|(k, v)| (k.as_str().to_ascii_lowercase(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
-    let body = match Limited::new(body, body_kb << 10).collect().await {
-        Ok(b) => b.to_bytes(),
-        Err(_) => return Reply::error(413, json!({"error": format!("the body is more than {body_kb} KB")})),
+    // The deadline covers reading the body too, so a slow sender can't hold
+    // a connection open for ever.
+    let deadline = Instant::now() + Duration::from_millis(deadline_ms);
+    let body = match tokio::time::timeout_at(deadline.into(), Limited::new(body, body_kb << 10).collect()).await {
+        Ok(Ok(b)) => b.to_bytes(),
+        Ok(Err(e)) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => {
+            return Reply::error(413, json!({"error": format!("the body is more than {body_kb} KB")}));
+        }
+        Ok(Err(e)) => return Reply::error(400, json!({"error": format!("reading the body: {e}")})),
+        Err(_) => return Reply::error(408, json!({"error": format!("the body didn't arrive in {deadline_ms} ms (app.yaml limits.deadline-ms)")})),
     };
-    let ip = match headers.iter().find(|(k, _)| k == "x-forwarded-for") {
-        Some((_, v)) if trust_proxy => v.split(',').next().unwrap_or("").trim().to_string(),
+    // The last address is the one the proxy added; the ones before it are
+    // whatever the client sent.
+    let ip = match headers.iter().rfind(|(k, _)| k == "x-forwarded-for") {
+        Some((_, v)) if trust_proxy => v.rsplit(',').next().unwrap_or("").trim().to_string(),
         _ => peer.ip().to_string(),
     };
     let n = st.next_id.fetch_add(1, Ordering::Relaxed);
@@ -487,7 +518,7 @@ async fn answer(req: Request<Body>, st: &Arc<State>, peer: SocketAddr) -> Reply 
     };
     let rx = pool.dispatch(req);
     drop(pool);
-    match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
+    match tokio::time::timeout_at(deadline.into(), rx).await {
         Ok(Ok(r)) => r,
         Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})),
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})),
