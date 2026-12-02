@@ -50,10 +50,10 @@ pub mod load_archive;
 #[allow(dead_code)]
 mod package;
 
-#[path = "../../gay-server/src/config.rs"]
+#[path = "../../ys-server-core/src/config.rs"]
 #[allow(dead_code)]
 mod server_config;
-#[path = "../../gay-server/src/router.rs"]
+#[path = "../../ys-server-core/src/router.rs"]
 #[allow(dead_code)]
 mod router;
 

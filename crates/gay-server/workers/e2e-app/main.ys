@@ -1,0 +1,70 @@
+!ys-0
+
+# Every kind of ask, for crates/gay-server/workers/e2e.mjs: the same
+# requests get the same answers on gay-server and on Cloudflare Workers.
+
+routes =::
+- [GET,  /kv,     kv-steps]
+- [GET,  /sql,    sql-steps]
+- [GET,  /crypto, crypto]
+- [GET,  /jwt,    jwt]
+- [GET,  /sleep,  nap]
+- [GET,  /fetch,  refused]
+- [GET,  /boom,   boom]
+- [POST, /echo,   echo]
+
+defn kv-steps(req):
+  ask kv-put('a' hash-map('n' 1) 60):
+    fn(put):
+      ask kv-put('b' vector(1 2)):
+        fn(_):
+          ask kv-get('a'):
+            fn(got):
+              ask kv-list(''):
+                fn(listed):
+                  ask kv-delete('b'):
+                    fn(deleted):
+                      ask kv-get('b'):
+                        fn(gone):
+                          json(hash-map('put' put 'got' got 'keys' listed 'deleted' deleted 'gone' gone))
+
+INSERT =: 'INSERT INTO notes (body) VALUES (?)'
+GOOD =: vector(vector(INSERT 'one') vector(INSERT 'two'))
+BAD =: vector(vector(INSERT 'three') vector('INSERT INTO nowhere VALUES (1)'))
+
+# A batch, a batch that fails (and leaves nothing), and what is there.
+defn sql-steps(req):
+  ask sql-batch(GOOD):
+    fn(good):
+      ask sql-batch(BAD):
+        fn(bad):
+          ask sql('SELECT body FROM notes ORDER BY id'):
+            fn(rows):
+              json(hash-map('added' mapv(\(get(_ 'changes')) good.results) 'bad' bad.ok 'bodies' mapv(\(get(_ 'body')) rows.rows)))
+
+ASKS =: vector(sha256('abc') hmac-sha256('key' 'text') same-secret('a' 'a') same-secret('a' 'b') random-hex(8))
+
+defn crypto(req):
+  ask-all ASKS:
+    fn(got):
+      json(vector(first(got) second(got) nth(got 2) nth(got 3) count(nth(got 4))))
+
+KEY =: 'hs256:0123456789abcdef0123456789abcdef'
+
+defn jwt(req):
+  claims =: hash-map('sub' 'u1' 'name' 'ann' 'exp' 4102444800)
+  ask sign-jwt(KEY claims):
+    fn(signed):
+      ask verify-jwt(KEY signed.token):
+        fn(checked): json(checked)
+
+defn nap(req):
+  ask sleep(10): \(text('slept'))
+
+defn refused(req):
+  ask fetch('https://evil.example/x'):
+    fn(res): json(hash-map('ok' res.ok 'error' res.error))
+
+defn boom(req): die('boom')
+
+defn echo(req): json(hash-map('body' req.body 'ip' string?(req.ip)))

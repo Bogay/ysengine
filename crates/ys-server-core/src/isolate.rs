@@ -47,10 +47,7 @@ impl App {
     pub fn read(dir: &Path) -> Result<App, String> {
         let cfg_path = dir.join("app.yaml");
         let config = match std::fs::read_to_string(&cfg_path) {
-            Ok(text) => {
-                let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("app.yaml: {e}"))?;
-                check_config(&v)?
-            }
+            Ok(text) => config_from_text(&text)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => AppConfig::default(),
             Err(e) => return Err(format!("{}: {e}", cfg_path.display())),
         };
@@ -58,6 +55,12 @@ impl App {
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
         Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src })
     }
+}
+
+/// app.yaml's text, checked.
+pub fn config_from_text(text: &str) -> Result<AppConfig, String> {
+    let Yaml(v) = load::<Yaml>(text).map_err(|e| format!("app.yaml: {e}"))?;
+    check_config(&v)
 }
 
 /// A finished answer: status, headers, body bytes.

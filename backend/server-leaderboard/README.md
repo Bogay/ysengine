@@ -11,6 +11,14 @@ GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard 
 target/release/gay-server test backend/server-leaderboard --db
 ```
 
+It also builds back into a Cloudflare Worker, with D1 holding the rows, and passes the same
+checks there:
+
+```bash
+target/release/gay-server build backend/server-leaderboard --target workers   # into dist/
+LEADERBOARD_DIR=backend/server-leaderboard/dist node backend/leaderboard/dev.e2e.mjs
+```
+
 Run it with the Worker's settings as environment variables:
 
 ```bash
