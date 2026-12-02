@@ -32,6 +32,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `grace-end` give coyote time. `games/tumble`'s hero jumps with both. See
   [input](docs/prelude/input.md#buffered-presses-and-combos) and [timer](docs/prelude/timer.md#grace-coyote-time).
 
+- **List helpers:** a new `coll` prelude module for the list chores games write by hand:
+  `find-index(s.enemies where("x" 3 "y" 4))`, `find-first`, `count-where`, `remove-at`,
+  `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
+  `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
+  `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
