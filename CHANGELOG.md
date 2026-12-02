@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Built-in packages:** optional modules that ship with the engine in `packages/<name>/`
+  load only into games that name them in config's `requires:` (`requires: [hex]`), so the
+  prelude doesn't have to hold everything. They load like plugins, in the browser and in
+  bundles too, and a game's own `plugins/<name>/` copy wins. See
+  [docs/plugins.md](docs/plugins.md#built-in-packages).
+
 - **HTTP servers in YS (experimental):** `gay-server`, a separate small binary (no window,
   GPU or sound), runs a folder with a `main.ys` that answers HTTP. Routes are data
   (`[GET, /users/:id, get-user]`), handlers are plain functions of the request, middleware
@@ -34,7 +40,68 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   leaderboard's 42 checks there too. See [docs/server.md](docs/server.md#on-cloudflare-workers).
 
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
-  as they did on libys. `json/load` and `json/dump` can be called by those names.
+  as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
+  matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.
+  Script classes such as `\p{Greek}` are still libys-only.
+- **`json/load` and `json/dump`** can be called by those names (ysc only; libys has no short name).
+
+- **procgen package:** an optional package in `packages/procgen/` (not in the prelude) with
+  seeded level makers that return plain grids and points: cellular-automata caves
+  (`procgen-caves`, keeping the biggest cave or tunnelling to it), BSP rooms and halls
+  (`procgen-rooms`), random walks (`procgen-walk`), Poisson-disc points (`procgen-poisson`),
+  `procgen-scatter` for spreading things over a level, and `procgen-bands` for noise grids.
+  All randomness goes through `roll` on the state, so a seed always makes the same level.
+  `games/delve` now has 6 levels, the last 3 made by it. `scripts/test-packages.sh` runs
+  package tests. See [docs/packages/procgen.md](docs/packages/procgen.md).
+
+- **Fix:** on ysc, a `sorted-set` now stays sorted as items are added (`conj`, `into`) and
+  after `empty`, as on libys and in Clojure; before, only the items it was made with were
+  sorted and later ones went at the end. Adding an item that doesn't compare with the others
+  (a string to a set of numbers) is an error, as in Clojure, and `contains?`, `get` and `disj`
+  find an item that compares equal (`1.0` finds `1`).
+
+- **Asset packs and `.gay` files:** `pkg add`, `pkg pack` and `pkg show` refuse a
+  `kind: assets` package that has a `.ys` file. `pkg pack` now writes `.gay/index.yaml` (every file's size and
+  SHA-256, and the package's hash) and the zip comment `gay-package 1`, and stores images and
+  sounds uncompressed; `pkg add` checks a `.gay` against its index and names a file changed
+  after packing. `gay-engine pkg show <source>` lists a package's manifest, licence, hash and
+  files without installing it. See [docs/plugins.md](docs/plugins.md#the-gay-file).
+
+- **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
+  (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
+  `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records
+  where it came from, the exact commit and a hash of its files in `plugins.lock`.
+  `pkg update`, `install` (bring back missing folders), `verify` (did the files change?), `list`
+  and `remove` look after them, and `pkg pack <plugin>` writes a `.gay` file (a zip) to
+  share one. Nothing is fetched while a game runs and no package code runs while installing,
+  so the browser, bundles and replays see plain plugin folders. A manifest's `requires` can
+  now ask for a version: `requires: [{name: geom, version: "1.2"}]`. See
+  [docs/plugins.md](docs/plugins.md#packages).
+
+- **Plugin name clashes are warned about:** when a plugin's file defines a name the prelude
+  has, a name another plugin defines, or one of the game's hooks (`init`, `update`, `view`,
+  `config`, `scene-edited`), the engine prints a warning naming both, once per game. They all
+  share one namespace, so the later definition used to win silently. See
+  [docs/plugins.md](docs/plugins.md#names).
+
+- **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
+  `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
+  slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
+  `animations/`, with frame durations, forward / reverse / ping-pong order and repeat
+  counts. A slice's pivot becomes the frames' pivots, and 9-patch slices become nine-slice
+  regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
+  [docs/aseprite.md](docs/aseprite.md).
+
+- **Hex grids:** a new built-in package in `packages/hex/` (`requires: [hex]`;
+  not part of the prelude): axial and cube coordinates, offset maps stored as rows
+  (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
+  `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy
+  and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
+  it. See [docs/packages/hex.md](docs/packages/hex.md).
+
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
 
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
@@ -53,6 +120,33 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
   `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
   `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
+
+- **Scene stack and fades:** `scene-push(s "pause")` puts a scene over the current one (only
+  the top one updates, every one draws, bottom first) and `scene-pop` goes back;
+  `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
+  and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
+
+- **Smooth motion and steering:** a new `move` prelude module: `smooth-damp` (ease toward a
+  target without overshoot, like Unity's SmoothDamp) and `spring-step` for numbers and
+  points, `v-approach`, `v-limit`, `angle-diff`, `angle-approach` and `angle-to`, and
+  steering behaviours (`steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`,
+  `steer-wander`, `v-steer`). See [docs/prelude/move.md](docs/prelude/move.md).
+
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
+
+- **Grid helpers:** a new `grid` prelude module for puzzle games and roguelikes, on the
+  same grids as tilemaps: `grid-neighbors`, `grid-flood` and `grid-regions` (flood fill,
+  islands), `grid-line` (Bresenham), `grid-fov` (field of view for fog of war),
+  `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
+  `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
+  [docs/prelude/grid.md](docs/prelude/grid.md).
+
+- **Number and time formatting:** a new `fmt` prelude module for HUDs: `fmt-time(83.4)` is
+  `"1:23"`, `fmt-int(12345)` is `"12,345"`, and `fmt-fixed`, `fmt-pad`, `fmt-percent`,
+  `fmt-signed`, `fmt-compact` (`"12.5K"`) and `fmt-ordinal`. See [docs/prelude/fmt.md](docs/prelude/fmt.md).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or

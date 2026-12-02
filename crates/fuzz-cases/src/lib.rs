@@ -44,6 +44,11 @@ mod version;
 #[path = "../../../src/plugin_manifest.rs"]
 #[allow(dead_code)]
 mod plugin_manifest;
+#[path = "../../../src/load_archive.rs"]
+pub mod load_archive;
+#[path = "../../../src/package.rs"]
+#[allow(dead_code)]
+mod package;
 
 #[path = "../../ys-server-core/src/config.rs"]
 #[allow(dead_code)]
@@ -182,6 +187,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::PluginManifest => plugin(data)?,
+        InputKind::PackageLock => package_lock(data)?,
+        InputKind::PackageArchive => package_archive(data)?,
         InputKind::ServerConfig => {
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = server_config::check_config(&d);
@@ -245,6 +252,12 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // throw, and the import command shows that error. So only panics
             // and hangs count here.
             let _ = ys_call("fuzz-ldtk", &[d]);
+        }
+        InputKind::Aseprite => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            // aseprite-convert answers any JSON with files or errors; only
+            // panics and hangs count, as for LDtk.
+            let _ = ys_call("fuzz-aseprite", &[d]);
         }
         InputKind::Fs => {
             // The first byte picks how the game asked for the file.
@@ -354,6 +367,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
+        InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
+        InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
@@ -362,6 +377,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),
         InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
+        InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
@@ -479,6 +495,7 @@ thread_local! {
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 const PROBES: &str = include_str!("probes.ys");
 const LDTK: &str = include_str!("../../../editor/plugins/ldtk-import/20-ldtk-convert.ys");
+const ASEPRITE: &str = include_str!("../../../editor/plugins/aseprite-import/20-aseprite-convert.ys");
 
 /// Run `f` on this thread's ysc with the prelude and the probes loaded
 /// (once per thread: the probes are pure, so inputs don't see each other).
@@ -490,6 +507,7 @@ fn with_ys<R>(f: impl FnOnce(&mut ysc_host::Instance) -> R) -> R {
                 let mut ys = ysc_host::Instance::new();
                 ys.eval(&format!("!ys-0\n{PRELUDE}=>: nil\n")).expect("the prelude loads");
                 ys.eval_file("ldtk-convert.ys", LDTK).expect("ldtk-convert loads");
+                ys.eval_file("aseprite-convert.ys", ASEPRITE).expect("aseprite-convert loads");
                 ys.eval_file("probes.ys", PROBES).expect("the probes load");
                 std::mem::ManuallyDrop::new(ys)
             })
@@ -555,7 +573,13 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
     names.sort();
     names.dedup();
     let ms = [("f".to_string(), v)];
-    let (info, _) = plugin_manifest::check_all(&ms, &names).map_err(|e| Finding(format!("check passed, then check_all with every required plugin failed: {e}")))?;
+    // Only a version that a required plugin (here, one without a manifest)
+    // can't show may fail now.
+    let (info, _) = match plugin_manifest::check_all(&ms, &names) {
+        Ok(r) => r,
+        Err(e) if e.contains("or newer") => return Ok(()),
+        Err(e) => return Err(Finding(format!("check passed, then check_all with every required plugin failed: {e}"))),
+    };
     if !m["requires"].as_array().is_some_and(|r| r.iter().all(|r| r == "f")) && plugin_manifest::check_all(&ms, &["f".into()]).is_ok() {
         return Err(Finding("a manifest that requires another plugin passed without it".into()));
     }
@@ -569,6 +593,41 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
         }
         Ok(())
     })
+}
+
+/// `plugins.lock`: a lock that reads must write back the same.
+fn package_lock(data: &[u8]) -> Result<(), Finding> {
+    let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
+    let Ok(lock) = package::parse_lock(text) else { return Ok(()) };
+    let again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    if again != lock {
+        return Err(Finding(format!("a lock reads back different once written:\n{}", lock.text())));
+    }
+    for e in lock.packages.values() {
+        let _ = package::parse_source(&e.source);
+        let _ = package::parse_source(&e.resolved);
+    }
+    Ok(())
+}
+
+/// A package archive: every path it gives stays inside the package.
+fn package_archive(data: &[u8]) -> Result<(), Finding> {
+    let Ok(load_archive::Files(files)) = load::<load_archive::Files>(data) else { return Ok(()) };
+    if let Some((p, _)) = files.iter().find(|(p, _)| !load_archive::safe_path(p)) {
+        return Err(Finding(format!("the archive gave the path {p:?}, outside the package")));
+    }
+    let files = package::strip_top(files);
+    if let Some((p, _)) = files.iter().find(|(p, _)| !load_archive::safe_path(p)) {
+        return Err(Finding(format!("dropping the top folder gave the path {p:?}")));
+    }
+    let _ = package::tree_hash(&files);
+    // The .gay index is checked against the files, and the zip comment read.
+    let (files, index) = package::split_meta(files);
+    if let Some(i) = index {
+        let _ = package::check_index(&i, &files);
+    }
+    let _ = load_archive::zip_comment(data);
+    Ok(())
 }
 
 fn code(data: &[u8]) {

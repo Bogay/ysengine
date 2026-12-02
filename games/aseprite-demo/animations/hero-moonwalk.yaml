@@ -1,0 +1,6 @@
+# Generated from aseprite/hero.json by aseprite-import. Export the sprite from Aseprite
+# again and import; changes made here are replaced by the next import.
+fps: 10
+frames: [moonwalk-3, moonwalk-2, moonwalk-1, moonwalk-0]
+loop: true
+sheet: hero

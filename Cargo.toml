@@ -67,6 +67,10 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Checking an `http` effect's URL against the allow-list.
 url = "2"
+# `gay-engine pkg` (src/pkg.rs): packages come as .zip (the zip crate above)
+# or .tgz archives, read in src/load_archive.rs.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 
 [build-dependencies]
 # build/notices.rs reads `cargo metadata` output.

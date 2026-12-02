@@ -1166,8 +1166,8 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
 
 /// The game's source files among paths (relative to the game folder), in
 /// the order the engine loads them (src/game.rs `sources`): src/*.ys and
-/// plugins/<name>/*.ys together by file name (src/ first on a tie), then
-/// main.ys.
+/// plugins/<name>/*.ys (and the built-in packages/<name>/*.ys it requires)
+/// together by file name (src/ first on a tie), then main.ys.
 pub fn load_order(paths: &[String]) -> Vec<String> {
     let mut main = Vec::new();
     let mut rest: Vec<(String, u8, String)> = Vec::new();
@@ -1179,7 +1179,7 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
         let parts: Vec<&str> = p.split('/').collect();
         match parts.as_slice() {
             ["src", f] if f.ends_with(".ys") => rest.push((f.to_string(), 0, p.clone())),
-            ["plugins", _, f] if f.ends_with(".ys") => rest.push((f.to_string(), 1, p.clone())),
+            ["plugins" | "packages", _, f] if f.ends_with(".ys") => rest.push((f.to_string(), 1, p.clone())),
             _ => {}
         }
     }
@@ -1318,8 +1318,8 @@ mod tests {
 
     #[test]
     fn load_order_puts_files_by_name_then_main() {
-        let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(load_order(&ps), ["src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
+        let ps: Vec<String> = ["src/20-b.ys", "plugins/p/10-a.ys", "main.ys", "src/10-a.ys", "src/notes.txt", "packages/hex/05-hex.ys"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(load_order(&ps), ["packages/hex/05-hex.ys", "src/10-a.ys", "plugins/p/10-a.ys", "src/20-b.ys", "main.ys"]);
     }
 
     /// A name defined twice resolves to the file that loads last (it

@@ -717,7 +717,9 @@ export class Game {
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
-      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why));
+      // The built-in packages loaded and the game's own plugins (one stands
+      // in for the built-in of its name), as on the desktop.
+      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []));
       if (req) this.error = `config(): ${req}`;
     }
     if (!cfg.error) {
@@ -2423,7 +2425,7 @@ export class Game {
   }
 }
 
-const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);
+const isManifest = (name) => /^(plugins|packages)\/[^/]+\/plugin\.yaml$/.test(name);
 
 /** The game's plugins from its source files and manifests ({name, text}),
  *  checked in Rust (src/plugin_manifest.rs setup, through

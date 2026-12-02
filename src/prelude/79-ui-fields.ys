@@ -523,7 +523,9 @@ defn ui-impl-fields-col-at(line to x):
   xs =: ui-impl-fields-xs(line to)
   count: filter(fn([i] (((nth(xs i) + nth(xs (i + 1))) / 2) <= x)) range(count(line)))
 
-defn ui-impl-fields-word?(c): boolean(re-matches(/\w/ str(c)))
+# Letters and digits of any script: `\w` is ASCII-only (as in Go and libys),
+# which would lump accented and CJK letters in with spaces and punctuation.
+defn ui-impl-fields-word?(c): boolean(re-matches(/[\p{L}\p{N}_]/ str(c)))
 
 # [start end] of the word (or run of other characters) around index i.
 defn ui-impl-fields-word-at(t i):

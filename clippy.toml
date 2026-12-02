@@ -1,4 +1,5 @@
-# Outside input is parsed only in the loader (src/load.rs, src/load_media.rs),
+# Outside input is parsed only in the loader (src/load.rs, src/load_media.rs,
+# src/load_archive.rs),
 # where every kind of input has a fuzz case (crates/fuzz-cases, fuzz/). Calling
 # a parser anywhere else fails `scripts/check.sh --full` (the parse-guard step).
 # JSON the engine wrote itself goes through load::trusted_json. Tests may parse
@@ -41,4 +42,6 @@ disallowed-methods = [
     { path = "rodio::decoder::Decoder::new_mp3", reason = "decode sounds with src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::DecoderBuilder::build", reason = "decode sounds with src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::DecoderBuilder::build_looped", reason = "decode sounds with src/load_media.rs (fuzzed)" },
+    { path = "zip::read::ZipArchive::new", reason = "read package archives with src/load_archive.rs (fuzzed)" },
+    { path = "tar::Archive::new", reason = "read package archives with src/load_archive.rs (fuzzed)" },
 ]
