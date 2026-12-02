@@ -76,7 +76,9 @@ struct FnSig {
 }
 
 struct Checker<'a> {
-    vars: HashMap<String, Ty>,
+    /// Sorted: the program's vars and types come out in this order, and a
+    /// json-order build (gay-server) keeps it, so it must not be random.
+    vars: BTreeMap<String, Ty>,
     /// Where each variable was declared (to report a second declaration).
     declared: HashMap<String, (String, usize)>,
     smart: BTreeMap<String, &'a Expr>,
@@ -482,7 +484,7 @@ fn expr_json(e: &Expr, cases: &HashMap<usize, String>, enums: &BTreeMap<String, 
 pub fn program<'a>(files: &'a [File]) -> Result<J, Vec<Error>> {
     let mut errors = Vec::new();
     let mut c = Checker {
-        vars: HashMap::new(),
+        vars: BTreeMap::new(),
         declared: HashMap::new(),
         smart: BTreeMap::new(),
         defaults: BTreeMap::new(),

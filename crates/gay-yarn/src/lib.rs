@@ -16,7 +16,7 @@
 //! text to data, done at `init` and again when a file changes.
 //!
 //! This is a clean-room implementation from Yarn Spinner's public docs and
-//! its (MIT) test scripts, which `crates/ysc-host/tests/yarn.rs` runs; it
+//! its (MIT) test scripts, which `tests/yarn.rs` and `crates/gay-yarn/tests/scripts.rs` run; it
 //! copies no Yarn Spinner code. See docs/packages/yarn.md for the program's
 //! shape and what is and isn't supported.
 
