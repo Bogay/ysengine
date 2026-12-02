@@ -51,6 +51,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
   and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
 
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
+
 - **Grid helpers:** a new `grid` prelude module for puzzle games and roguelikes, on the
   same grids as tilemaps: `grid-neighbors`, `grid-flood` and `grid-regions` (flood fill,
   islands), `grid-line` (Bresenham), `grid-fov` (field of view for fog of war),
