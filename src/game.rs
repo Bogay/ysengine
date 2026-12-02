@@ -709,7 +709,13 @@ impl Game {
                 // A game's own plugins/<name>/ stands in for the built-in
                 // package of that name, so requires: may name it too.
                 if self.error.is_none()
-                    && let Err(e) = crate::capabilities::check_requires(v.get("requires"), &self.plugins, &builtin_names())
+                    && let Err(e) = crate::capabilities::check_requires(
+                        v.get("requires"),
+                        &self.plugins,
+                        &builtin_names(),
+                        &ysc_host::plugins::names(),
+                        self.ys.runtime() == crate::ys::Runtime::Ysc,
+                    )
                 {
                     self.error = Some(format!("config(): {e}"));
                 }
@@ -3291,6 +3297,37 @@ bx-walk =: \(_ != "#")
             assert!(game.packages.is_empty(), "{:?}", game.packages);
             let _ = std::fs::remove_dir_all(&dir);
         });
+    }
+
+    /// A native plugin (#101): `requires: [spatial]` on ysc, and its
+    /// functions in update; on libys the game stops with why.
+    #[test]
+    fn native_plugin_requires_and_runs() {
+        let dir = std::env::temp_dir().join(format!("gay-native-plugin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.ys"),
+            "!ys-0\ndefn config():: {requires: [spatial]}\ndefn init(env):: {ents: [[0, 0], [5, 5], [90, 90]]}\n\
+             defn update(s in): assoc(s :pairs grid-pairs(spatial-grid(s.ents 16) 10))\ndefn view(s): vector()\n",
+        )
+        .unwrap();
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            game.update(&json!({"dt": 0.0}));
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["pairs"], json!([[0, 1]]));
+        });
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::ys::Ys::open_runtime(crate::ys::Runtime::Libys).is_ok() {
+            crate::ys::with_runtime(crate::ys::Runtime::Libys, || {
+                let game = Game::open(&dir, 1, Saves::default()).unwrap();
+                let e = game.error.clone().unwrap_or_default();
+                assert!(e.contains("spatial (native plugins run only on ysc"), "{e}");
+            });
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// lang/*.yaml reach `tr` through engine-lang: config's default-locale

@@ -1,0 +1,20 @@
+# Swarm with the spatial plugin: run with `gay-engine test games/swarm`.
+
+s0 =: test-init(1)
+s1 =: test-run(s0 [hash-map("dt" (1 / 60) "mouse" hash-map("x" 320 "y" 180))])
+
+defn dist2(a b):
+  dx =: a.x - b.x
+  dy =: a.y - b.y
+  =>: (dx * dx) + (dy * dy)
+
+ents =: s1.ents
+brute =: for([i range(N) j range((i + 1) N) :when (dist2(get(ents i) get(ents j)) <= (R * R))] vector(i j))
+mouse =: hash-map("x" 320 "y" 180)
+
+=>: check(
+  expect("a thousand dots" count(ents) N)
+  expect("the pairs are the ones checking every dot finds" s1.pairs count(brute))
+  expect("the touching dots too" s1.touching vec(sort(distinct(mapcat(identity brute)))))
+  truthy("some dots by the mouse" seq s1.near)
+  expect("the dots by the mouse" s1.near filterv(\(dist2(get(ents _) mouse) <= (REACH * REACH)) range(N))))

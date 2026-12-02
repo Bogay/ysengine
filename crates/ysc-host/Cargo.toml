@@ -13,3 +13,12 @@ ys-front = { path = "../ys-front" }
 # float_roundtrip: every float parses to the double it was printed from (the
 # default is off by one bit for some), so desktop and browser states agree.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# Native plugins (#101, docs/plugins.md "Native plugins"): crates that give
+# YS native functions. Each is a feature, on by default; `plugins` lists them.
+gay-plugin = { path = "../gay-plugin" }
+gay-spatial = { path = "../gay-spatial", optional = true }
+
+[features]
+default = ["spatial"]
+# The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
+spatial = ["dep:gay-spatial"]

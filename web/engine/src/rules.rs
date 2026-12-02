@@ -55,7 +55,21 @@ pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) 
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let why = |name: &str| missing.get(name).and_then(Value::as_str).map(str::to_string);
-    Ok(capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[]).err().map(|e| e.to_string()))
+    let native = ysc_host::plugins::names();
+    Ok(capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[], &native).err().map(|e| e.to_string()))
+}
+
+/// The native plugins in this module (`ysc_host::plugins`), by name: only
+/// ysc runs them, so on `?runtime=libys` the page says why each is missing.
+#[wasm_bindgen(js_name = nativePlugins)]
+pub fn native_plugins() -> Vec<String> {
+    ysc_host::plugins::names().into_iter().map(str::to_string).collect()
+}
+
+/// Why a native plugin is missing on libys, as on the desktop.
+#[wasm_bindgen(js_name = nativeOnLibys)]
+pub fn native_on_libys() -> String {
+    capabilities::native_on_libys()
 }
 
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`

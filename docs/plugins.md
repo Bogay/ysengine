@@ -465,10 +465,67 @@ manifest and settings, which the game uses for the mouse's trail.
 
 ## Native plugins
 
-Plugins can't add native code yet (tracked in
-[#101](https://github.com/Bogay/ysengine/issues/101); if they become
-WebAssembly components, their manifest says `kind: component`, with the
-interface version and the capabilities it asks for as more keys): a new effect, input field, asset type or
-Rust library still goes into the engine itself, once in Rust
-(`src/main.rs`, `src/game.rs`) and once in JavaScript (`web/engine.js`), the
-way physics does with one Rust crate built natively and to wasm.
+A **native plugin** is Rust code built into the engine that YS calls like any
+function, and that answers in the same tick: for work that is too slow in YS
+and needs nothing but its arguments, such as a spatial query. A game names the
+ones it uses in config `requires:`, next to the capabilities and built-in
+packages:
+
+```yaml
+defn config():
+  title: Swarm
+  requires: [spatial]      # spatial-grid, grid-near, grid-pairs
+```
+
+This engine has one:
+
+| Name | Functions | Docs |
+| --- | --- | --- |
+| `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
+
+- They run on **ysc**, the default runtime, on the desktop and in the browser
+  alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops
+  with *this game needs spatial (native plugins run only on ysc, and this game
+  runs on libys)*. A plugin that has a YS reference (the spatial hash's is
+  `crates/gay-spatial/reference.ys`) can be copied into the game's `plugins/`
+  for libys instead.
+- Their functions are there in every game on ysc, but name the plugin in
+  `requires:` anyway: an engine without it then says so before the game starts,
+  instead of failing in the middle of a tick.
+- They are the runtime's own functions, as `map` and `str` are: a game or plugin
+  that defines a function of the same name uses its own, and a hot reload keeps
+  them. The editor completes them like the rest of the core.
+- They keep nothing between calls. What a game keeps goes into its state, so
+  saves, replays, rollback and hot reload work as they do for YS code, and their
+  results are the same on every machine (lockstep and rollback peers agree).
+
+### Writing one
+
+A native plugin is a crate in this repository (plugins from elsewhere are YS
+plugins, above). Make `crates/gay-<name>/` and:
+
+1. Implement `gay_plugin::NativePlugin` (`crates/gay-plugin`): its `name` for
+   `requires:`, a `description`, and `functions`, each a `NativeFunction` with
+   its YS name, its arguments as the docs show them, the fewest it takes, a line
+   of docs and a `fn(&[Value]) -> R<Value>` on ysc's values
+   (`crates/gay-spatial/src/lib.rs` is the example). Prefix the names with the
+   plugin's subject, as for any plugin.
+2. Add it to the workspace (`Cargo.toml`), as an optional dependency and a
+   feature of `crates/ysc-host` (on by default), and to the list in
+   `crates/ysc-host/src/plugins.rs`. The desktop engine and the browser's module
+   (`web/engine`) both get it from there: no JavaScript to write.
+3. Test it in its crate, and against a YS reference if it has one
+   (`crates/ysc-host/tests/spatial.rs`).
+
+Keep each function pure and deterministic: no clocks, files or randomness of
+its own, the same float maths everywhere, lists in a fixed order. A function
+that reads outside input (a file format, say) parses it through `src/load.rs`'s
+`InputKind`s like the engine does (see CLAUDE.md). Effects whose answer comes in
+the next tick's input (a new kind of `http`, `physics`) are still the engine's
+own, in `src/main.rs` and `web/engine.js`.
+
+Plugins are compiled in, not loaded at run time. `NativePlugin::install` is the
+one place a plugin meets the runtime, so a loader for WebAssembly components
+(a plugin.yaml saying `kind: component`, [#101](https://github.com/Bogay/ysengine/issues/101))
+can be added later as another implementation of the trait, if third-party
+native plugins are ever needed.

@@ -1,0 +1,85 @@
+!ys-0
+
+# The spatial hash in YS: the reference the native plugin (src/lib.rs) must
+# match, value for value. crates/ysc-host/tests/spatial.rs runs both on the
+# same entities. A game on libys, which has no native plugins, can copy this
+# file into plugins/spatial/ and call the same functions.
+#
+# Entity i is in cell [floor(x / cell) floor(y / cell)], whose key is
+# cx * 2^32 + cy. A query of radius r looks ceil(r / cell) cells out and keeps
+# dx*dx + dy*dy <= r*r, in floats. The grid is a map of a few flat vectors:
+#   "cell" 16.0, "xs" [x ...], "ys" [y ...] (floats),
+#   "order" [i ...] (by cell key, then index), "keys" [key ...] (of each in
+#   order), "cells" {key slot} (each cell's first slot in order).
+
+defn spatial-impl-pos(e):
+  p =:
+    cond:
+      sequential?(e): e
+      contains?(e "pos"): get(e "pos")
+      else: vector(get(e "x") get(e "y"))
+  =>: vector(double(get(p 0)) double(get(p 1)))
+
+defn spatial-impl-cell(v cell): long(clojure::math/floor(v / cell))
+
+defn spatial-impl-key(cx cy): (cx * 4294967296) + cy
+
+defn spatial-impl-first-slot(cells keys slot):
+  k =: get(keys slot)
+  if contains?(cells k): cells assoc(cells k slot)
+
+# The entities (maps with x and y or pos, or [x y]) in square cells of side cell.
+defn spatial-grid(ents cell):
+  cell =: double(cell)
+  ps =: mapv(spatial-impl-pos vec(ents))
+  xs =: mapv(first ps)
+  ys =: mapv(second ps)
+  ks =: mapv(\(spatial-impl-key(spatial-impl-cell(_1 cell) spatial-impl-cell(_2 cell))) xs ys)
+  order =: vec(sort-by(\(vector(get(ks _) _)) range(count(xs))))
+  keys =: mapv(\(get(ks _)) order)
+  cells =: reduce(\(spatial-impl-first-slot(_1 keys _2)) {} range(count(keys)))
+  =>: hash-map("cell" cell "xs" xs "ys" ys "order" order "keys" keys "cells" cells)
+
+# The indexes in the cell with key k.
+defn spatial-impl-bucket(g k):
+  keys =: get(g "keys")
+  s =: get(get(g "cells") k)
+  if s:
+    map(\(get(get(g "order") _)) take-while(\(get(keys _) == k) range(s count(keys))))
+    vector()
+
+defn spatial-impl-near?(xs ys i x y r):
+  dx =: get(xs i) - x
+  dy =: get(ys i) - y
+  =>: ((dx * dx) + (dy * dy)) <= (r * r)
+
+# The indexes of the grid's entities within r of [x y], lowest first (none
+# for a negative r).
+defn grid-near(g x y r):
+  cell =: get(g "cell")
+  x =: double(x)
+  y =: double(y)
+  r =: double(r)
+  k =: long(clojure::math/ceil(r / cell))
+  cx =: spatial-impl-cell(x cell)
+  cy =: spatial-impl-cell(y cell)
+  xs =: get(g "xs")
+  ys =: get(g "ys")
+  side =: (2 * k) + 1
+  # A radius many cells wide looks at every entity: the same list, sooner.
+  ns =:
+    if (side * side) > count(get(g "cells")):
+      range(count(xs))
+      for([i range((cx - k) (cx + k + 1)) j range((cy - k) (cy + k + 1)) n spatial-impl-bucket(g spatial-impl-key(i j))] n)
+  if (r < 0):
+    vector()
+    vec(sort(filter(\(spatial-impl-near?(xs ys _ x y r)) ns)))
+
+# Every pair [i j] with i < j of the grid's entities within r of each other
+# (r defaults to the cell size), sorted.
+defn grid-pairs:
+  (g): grid-pairs(g get(g "cell"))
+  (g r):
+    xs =: get(g "xs")
+    ys =: get(g "ys")
+    =>: vec(for([i range(count(xs)) j grid-near(g get(xs i) get(ys i) r) :when (j > i)] vector(i j)))

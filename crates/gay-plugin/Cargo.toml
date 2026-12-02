@@ -1,0 +1,12 @@
+[package]
+name = "gay-plugin"
+version = "0.1.0"
+edition = "2024"
+description = "GAY Engine's native plugin interface (#101): a plugin crate registers native functions that YS code calls directly and that return in the same tick. Built into the desktop engine and the browser's module alike."
+license = "MIT"
+publish = false
+
+[dependencies]
+# default-features off, as everywhere ysc is shared with the browser
+# (web/engine): its json-order would change map order for the whole module.
+ysc = { path = "../ysc", default-features = false }

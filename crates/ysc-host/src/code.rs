@@ -126,7 +126,12 @@ struct FileInfo {
 thread_local! {
     /// The runtime whose built-in macros and core names the analysis uses
     /// (never runs game code).
-    static RT: ysc::Runtime = ysc::Runtime::new();
+    /// The native plugins' functions are core names too (`crate::plugins`).
+    static RT: ysc::Runtime = {
+        let mut rt = ysc::Runtime::new();
+        crate::plugins::install(&mut rt);
+        rt
+    };
     static CORE: HashSet<String> = RT.with(|rt| {
         let mut s: HashSet<String> = rt.core_names().into_iter().collect();
         s.extend(SPECIALS.iter().chain(MACROS).map(|x| x.to_string()));
@@ -1301,6 +1306,18 @@ mod tests {
         let r = request(&json!({"op": "complete", "prefix": "assoc-"}), &src, PRE).unwrap();
         assert_eq!(r["items"][0]["name"], "assoc-in");
         assert_eq!(r["items"][0]["kind"], "core");
+    }
+
+    /// Native plugins' functions are core names: completed, and not unknown.
+    #[cfg(feature = "spatial")]
+    #[test]
+    fn knows_native_plugin_functions() {
+        let main = "!ys-0\ndefn update(s in):\n  =>: grid-pairs(spatial-grid(s.ents 16))\n";
+        let src = vec![("main.ys".to_string(), main.to_string())];
+        let r = request(&json!({"op": "complete", "prefix": "grid-p"}), &src, PRE).unwrap();
+        assert_eq!((r["items"][0]["name"].as_str(), r["items"][0]["kind"].as_str()), (Some("grid-pairs"), Some("core")), "{r}");
+        let r = request(&json!({"op": "lint"}), &src, PRE).unwrap();
+        assert_eq!(r["problems"], json!([]), "{r}");
     }
 
     #[test]
