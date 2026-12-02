@@ -8,6 +8,8 @@
 // (every rule of a board), a shared key (SCORE_KEY) and login tokens (JWT_KEY,
 // tokens from `gay-engine token new` when target/release/gay-engine exists).
 // LEADERBOARD_DIR=backend/ys-leaderboard runs the same checks on the YS port.
+// GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard
+// runs them on a gay-server app instead of wrangler (docs/server.md).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -30,8 +32,9 @@ function findWrangler() {
     return null;
   }
 }
-const wrangler = findWrangler();
-if (!wrangler) {
+const gayServer = process.env.GAY_SERVER ? resolve(process.env.GAY_SERVER) : null;
+const wrangler = gayServer ? null : findWrangler();
+if (!wrangler && !gayServer) {
   console.log('skip: no wrangler (WRANGLER=path, or npm i wrangler in backend/leaderboard)');
   process.exit(0);
 }
@@ -54,9 +57,18 @@ const check = (what, got, want) => {
 async function withWorker(vars, body) {
   const port = await freePort();
   const state = mkdtempSync(join(tmpdir(), 'gay-leaderboard-'));
-  const args = ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
-  for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${typeof v === 'string' ? v : JSON.stringify(v)}`);
-  const child = spawn(wrangler, args, { cwd: worker, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  let child;
+  if (gayServer) {
+    // The same settings as environment variables, as the app reads them.
+    const env = { ...process.env };
+    for (const [k, v] of Object.entries(vars)) env[k] = typeof v === 'string' ? v : JSON.stringify(v);
+    const args = ['run', worker, '--port', String(port), '--host', '127.0.0.1', '--db', join(state, 'board.sqlite'), '--quiet'];
+    child = spawn(gayServer, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
+  } else {
+    const args = ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
+    for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${typeof v === 'string' ? v : JSON.stringify(v)}`);
+    child = spawn(wrangler, args, { cwd: worker, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  }
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });
@@ -67,7 +79,7 @@ async function withWorker(vars, body) {
       try {
         if ((await fetch(base)).ok) break;
       } catch {}
-      if (Date.now() > until || child.exitCode != null) throw new Error(`wrangler dev did not start:\n${log}`);
+      if (Date.now() > until || child.exitCode != null) throw new Error(`${gayServer ? 'gay-server' : 'wrangler dev'} did not start:\n${log}`);
       await new Promise((r) => setTimeout(r, 250));
     }
     await body(base);

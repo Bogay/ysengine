@@ -1,0 +1,47 @@
+# gay-server test backend/server-leaderboard --db: each file gets a fresh
+# database, and its tests run in order on it. (dev.e2e.mjs in
+# backend/leaderboard runs the full 42 checks over HTTP: see README.md.)
+- name: an empty board
+  request: {path: /boards/mash}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {status: 200, json: [], headers: {access-control-allow-origin: "*"}}
+
+- name: ann goes first
+  request: {method: POST, path: /boards/mash/scores, body: {name: ann, score: 20}, now: 1000}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {status: 201, json: {rank: 1, of: 1, kept: true}}
+
+- name: cy on top
+  request: {method: POST, path: /boards/mash/scores, body: {name: cy, score: 30}, now: 2000}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {json: {rank: 1, of: 2, kept: true}}
+
+- name: a tie goes after the earlier score
+  request: {method: POST, path: /boards/mash/scores, body: {name: dee, score: 20}, now: 3000}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {json: {rank: 3, of: 3, kept: true}}
+
+- name: best first
+  request: {path: /boards/mash?limit=2}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {json: [{name: cy, score: 30}, {name: ann, score: 20}]}
+
+- name: rules
+  request: {method: POST, path: /boards/mash/scores, body: {name: x, score: 501}}
+  env: {BOARDS: '{"mash": {"max": 500}}'}
+  reply: {status: 422}
+
+- name: a board BOARDS lacks
+  request: {path: /boards/nope}
+  env: {BOARDS: '{"mash": {}}'}
+  reply: {status: 404}
+
+- name: the shared key
+  request: {method: POST, path: /boards/keyed/scores, body: {name: ann, score: 1}, headers: {authorization: Bearer nope}}
+  env: {BOARDS: '{"keyed": {}}', SCORE_KEY: open-sesame}
+  reply: {status: 401}
+
+- name: per_minute 0 takes no scores
+  request: {method: POST, path: /boards/slow/scores, body: {name: a, score: 1}, now: 5000}
+  env: {BOARDS: '{"slow": {"per_minute": 0}}'}
+  reply: {status: 429, headers: {retry-after: "60"}}

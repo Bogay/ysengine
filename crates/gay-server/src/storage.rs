@@ -1,0 +1,356 @@
+//! The `sql` and `kv` asks: one SQLite file per app (app.yaml `db:`,
+//! `.data/app.sqlite` by default), WAL mode, shared by every isolate.
+//!
+//! - `{"sql" {"query" q "args" [..]}}` answers `{"ok" true "rows" [{col v}]
+//!   "changes" n "last-id" id}`.
+//! - `{"sql-batch" [{"query" q "args" [..]} ..]}` runs them in one
+//!   transaction: `{"ok" true "results" [..]}`, or nothing at all with
+//!   `{"ok" false "error" .. "at" i}`.
+//! - `{"kv" {"get" k}}`, `{"kv" {"put" k "value" v "ttl" secs}}`,
+//!   `{"kv" {"delete" k}}`, `{"kv" {"list" prefix "limit" n}}`: values are any
+//!   JSON, kept in the table `_kv`.
+//!
+//! `migrations/*.sql` run in name order when the server starts (and on a
+//! reload), each once: the table `_migrations` remembers them.
+//!
+//! Every call is synchronous; the server runs them on tokio's blocking
+//! threads, `gay-server test --db` directly.
+
+use rusqlite::types::{Value as Sql, ValueRef};
+use rusqlite::{params_from_iter, Connection, OpenFlags};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+/// The most rows one query answers; more is an error (use LIMIT).
+pub const MAX_ROWS: usize = 10_000;
+
+pub struct Store {
+    path: PathBuf,
+    /// Idle connections; a call takes one (or opens one) and puts it back.
+    idle: Mutex<Vec<Connection>>,
+}
+
+fn failed(msg: impl std::fmt::Display) -> Value {
+    json!({"ok": false, "error": msg.to_string()})
+}
+
+impl Store {
+    /// Open (or create) the database at `path` and run `migrations`
+    /// (name, SQL) not run before.
+    pub fn open(path: &Path, migrations: &[(String, String)]) -> Result<Store, String> {
+        if let Some(dir) = path.parent()
+            && !dir.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let store = Store { path: path.to_path_buf(), idle: Mutex::new(Vec::new()) };
+        let mut c = store.connect()?;
+        c.execute_batch(
+            "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER);",
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+        for (name, sql) in migrations {
+            let done: bool = c
+                .query_row("SELECT count(*) FROM _migrations WHERE name = ?1", [name], |r| r.get::<_, i64>(0))
+                .map(|n| n > 0)
+                .map_err(|e| e.to_string())?;
+            if done {
+                continue;
+            }
+            let tx = c.transaction().map_err(|e| e.to_string())?;
+            tx.execute_batch(sql).map_err(|e| format!("migrations/{name}: {e}"))?;
+            tx.execute("INSERT INTO _migrations (name, at) VALUES (?1, strftime('%s','now'))", [name])
+                .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| format!("migrations/{name}: {e}"))?;
+            eprintln!("[gay-server] ran migrations/{name}");
+        }
+        store.idle.lock().unwrap().push(c);
+        Ok(store)
+    }
+
+    fn connect(&self) -> Result<Connection, String> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let c = Connection::open_with_flags(&self.path, flags).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        c.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")
+            .map_err(|e| e.to_string())?;
+        Ok(c)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> Result<T, String> {
+        let taken = self.idle.lock().unwrap().pop();
+        let mut c = match taken {
+            Some(c) => c,
+            None => self.connect()?,
+        };
+        let r = f(&mut c);
+        let mut idle = self.idle.lock().unwrap();
+        if idle.len() < 16 {
+            idle.push(c);
+        }
+        Ok(r)
+    }
+
+    /// Do a `sql`, `sql-batch` or `kv` ask; None for any other kind.
+    pub fn perform(&self, effect: &Value, now_ms: u64) -> Option<Value> {
+        let m = effect.as_object()?;
+        let (kind, body) = m.iter().next()?;
+        let r = match kind.as_str() {
+            "sql" => self.with(|c| one(c, body).unwrap_or_else(failed)),
+            "sql-batch" => self.with(|c| batch(c, body)),
+            "kv" => self.with(|c| kv(c, body, now_ms).unwrap_or_else(failed)),
+            _ => return None,
+        };
+        Some(r.unwrap_or_else(failed))
+    }
+}
+
+/// `{"query" q "args" [..]}`, or the query alone.
+fn statement(v: &Value) -> Result<(String, Vec<Sql>), String> {
+    match v {
+        Value::String(q) => Ok((q.clone(), Vec::new())),
+        Value::Object(m) => {
+            let q = m.get("query").and_then(Value::as_str).ok_or("sql wants {\"query\" text \"args\" [..]}")?;
+            let args = match m.get("args") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(a)) => a.iter().map(to_sql).collect(),
+                Some(other) => vec![to_sql(other)],
+            };
+            Ok((q.to_string(), args))
+        }
+        other => Err(format!("sql wants {{\"query\" text \"args\" [..]}}, not {other}")),
+    }
+}
+
+fn to_sql(v: &Value) -> Sql {
+    match v {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(*b as i64),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Sql::Integer(i),
+            None => Sql::Real(n.as_f64().unwrap_or(0.0)),
+        },
+        Value::String(s) => Sql::Text(s.clone()),
+        other => Sql::Text(other.to_string()),
+    }
+}
+
+fn from_sql(v: ValueRef) -> Value {
+    match v {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) => json!(i),
+        ValueRef::Real(f) => json!(f),
+        ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Blob(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+    }
+}
+
+/// Run one statement: its rows, changes and last insert id.
+fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
+    let mut st = c.prepare(q).map_err(|e| e.to_string())?;
+    let names: Vec<String> = st.column_names().map(|s| s.to_string()).collect();
+    let mut rows = st.query(params_from_iter(args)).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        if out.len() >= MAX_ROWS {
+            return Err(format!("more than {MAX_ROWS} rows (add a LIMIT)"));
+        }
+        let mut m = Map::new();
+        for (i, n) in names.iter().enumerate() {
+            m.insert(n.clone(), from_sql(r.get_ref(i).map_err(|e| e.to_string())?));
+        }
+        out.push(Value::Object(m));
+    }
+    drop(rows);
+    Ok(json!({"ok": true, "rows": out, "changes": c.changes(), "last-id": c.last_insert_rowid()}))
+}
+
+fn one(c: &mut Connection, body: &Value) -> Result<Value, String> {
+    let (q, args) = statement(body)?;
+    run(c, &q, args)
+}
+
+fn batch(c: &mut Connection, body: &Value) -> Value {
+    let Value::Array(list) = body else { return failed("sql-batch wants a list of statements") };
+    let tx = match c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
+        Ok(t) => t,
+        Err(e) => return failed(e),
+    };
+    let mut results = Vec::new();
+    for (i, s) in list.iter().enumerate() {
+        match statement(s).and_then(|(q, args)| run(&tx, &q, args)) {
+            Ok(r) => results.push(r),
+            // Dropping tx rolls it back.
+            Err(e) => return json!({"ok": false, "error": e, "at": i}),
+        }
+    }
+    match tx.commit() {
+        Ok(()) => json!({"ok": true, "results": results}),
+        Err(e) => failed(e),
+    }
+}
+
+fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
+    let m = body.as_object().ok_or("kv wants {\"get\" key}, {\"put\" key \"value\" v}, {\"delete\" key} or {\"list\" prefix}")?;
+    let now = (now_ms / 1000) as i64;
+    let live = "(expires IS NULL OR expires > ?2)";
+    if let Some(k) = m.get("get") {
+        let k = k.as_str().ok_or("kv get wants a text key")?;
+        let mut st = c.prepare(&format!("SELECT value FROM _kv WHERE key = ?1 AND {live}")).map_err(|e| e.to_string())?;
+        let v: Option<String> = st.query_row(rusqlite::params![k, now], |r| r.get(0)).ok();
+        let value = v.map(|t| crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null));
+        return Ok(json!({"ok": true, "value": value}));
+    }
+    if let Some(k) = m.get("put") {
+        let k = k.as_str().ok_or("kv put wants a text key")?;
+        let value = m.get("value").cloned().unwrap_or(Value::Null).to_string();
+        let expires = match m.get("ttl") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(now + t.as_f64().filter(|s| *s > 0.0).ok_or("kv ttl wants seconds")?.ceil() as i64),
+        };
+        c.execute("INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)", rusqlite::params![k, value, expires])
+            .map_err(|e| e.to_string())?;
+        return Ok(json!({"ok": true}));
+    }
+    if let Some(k) = m.get("delete") {
+        let k = k.as_str().ok_or("kv delete wants a text key")?;
+        let n = c.execute("DELETE FROM _kv WHERE key = ?1", [k]).map_err(|e| e.to_string())?;
+        return Ok(json!({"ok": true, "deleted": n > 0}));
+    }
+    if let Some(p) = m.get("list") {
+        let p = p.as_str().unwrap_or("");
+        let limit = m.get("limit").and_then(Value::as_u64).unwrap_or(1000).min(MAX_ROWS as u64) as i64;
+        // Keys from prefix up to (not including) the next prefix.
+        let mut st = c
+            .prepare(&format!("SELECT key FROM _kv WHERE substr(key, 1, length(?1)) = ?1 AND {live} ORDER BY key LIMIT ?3"))
+            .map_err(|e| e.to_string())?;
+        let keys: Vec<Value> = st
+            .query_map(rusqlite::params![p, now, limit], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .map(Value::String)
+            .collect();
+        return Ok(json!({"ok": true, "keys": keys}));
+    }
+    Err("kv wants get, put, delete or list".into())
+}
+
+/// The migrations in `dir/migrations/*.sql`, by name.
+pub fn migrations(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    let mdir = dir.join("migrations");
+    let Ok(rd) = std::fs::read_dir(&mdir) else { return Ok(Vec::new()) };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "sql") {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let sql = std::fs::read_to_string(&p).map_err(|e| format!("migrations/{name}: {e}"))?;
+            out.push((name, sql));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// An app's database, opened on first use (or at once when the app has
+/// migrations, so a bad one stops the start).
+pub struct Slot {
+    path: PathBuf,
+    migrations: Vec<(String, String)>,
+    store: std::sync::OnceLock<Result<Store, String>>,
+}
+
+impl Slot {
+    pub fn new(path: PathBuf, migrations: Vec<(String, String)>) -> Result<Slot, String> {
+        let slot = Slot { path, migrations, store: std::sync::OnceLock::new() };
+        if !slot.migrations.is_empty() {
+            slot.get()?;
+        }
+        Ok(slot)
+    }
+
+    /// For the app in `dir` with its app.yaml `db` (or `over`, from --db).
+    pub fn for_app(dir: &Path, db: &str, over: Option<&Path>) -> Result<Slot, String> {
+        let path = match over {
+            Some(p) => p.to_path_buf(),
+            None => dir.join(db),
+        };
+        Slot::new(path, migrations(dir)?)
+    }
+
+    pub fn get(&self) -> Result<&Store, String> {
+        self.store.get_or_init(|| Store::open(&self.path, &self.migrations)).as_ref().map_err(Clone::clone)
+    }
+
+    /// Do a storage ask, None for another kind.
+    pub fn perform(&self, effect: &Value, now_ms: u64) -> Option<Value> {
+        let kind = effect.as_object()?.keys().next()?;
+        if !matches!(kind.as_str(), "sql" | "sql-batch" | "kv") {
+            return None;
+        }
+        Some(match self.get() {
+            Ok(s) => s.perform(effect, now_ms)?,
+            Err(e) => failed(e),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(name: &str, migs: &[(&str, &str)]) -> Store {
+        let p = std::env::temp_dir().join(format!("gay-store-{name}-{}.sqlite", std::process::id()));
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
+        }
+        let migs: Vec<_> = migs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        Store::open(&p, &migs).unwrap()
+    }
+
+    #[test]
+    fn sql_and_batches() {
+        let s = store("sql", &[("001.sql", "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n REAL);")]);
+        let r = s.perform(&json!({"sql": {"query": "INSERT INTO t (name, n) VALUES (?, ?)", "args": ["a", 1.5]}}), 0).unwrap();
+        assert_eq!((r["changes"].clone(), r["last-id"].clone()), (json!(1), json!(1)));
+        let r = s.perform(&json!({"sql": "SELECT * FROM t"}), 0).unwrap();
+        assert_eq!(r["rows"], json!([{"id": 1, "name": "a", "n": 1.5}]));
+        // A failing statement rolls the whole batch back.
+        let r = s
+            .perform(&json!({"sql-batch": [{"query": "INSERT INTO t (name) VALUES ('b')"}, {"query": "INSERT INTO nope VALUES (1)"}]}), 0)
+            .unwrap();
+        assert_eq!((r["ok"].clone(), r["at"].clone()), (json!(false), json!(1)));
+        assert_eq!(s.perform(&json!({"sql": "SELECT count(*) AS n FROM t"}), 0).unwrap()["rows"][0]["n"], json!(1));
+        let r = s.perform(&json!({"sql": "SELEC"}), 0).unwrap();
+        assert_eq!(r["ok"], json!(false));
+        assert!(s.perform(&json!({"fetch": {}}), 0).is_none());
+    }
+
+    #[test]
+    fn migrations_run_once() {
+        let p = std::env::temp_dir().join(format!("gay-store-mig-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let m = vec![("001.sql".to_string(), "CREATE TABLE a (x);".to_string())];
+        Store::open(&p, &m).unwrap();
+        Store::open(&p, &m).unwrap();
+        let bad = vec![("002.sql".to_string(), "CREATE TABLE".to_string())];
+        assert!(Store::open(&p, &bad).err().unwrap().contains("002.sql"));
+    }
+
+    #[test]
+    fn key_values() {
+        let s = store("kv", &[]);
+        s.perform(&json!({"kv": {"put": "user:1", "value": {"name": "ann"}}}), 0).unwrap();
+        s.perform(&json!({"kv": {"put": "user:2", "value": 2, "ttl": 10}}), 0).unwrap();
+        s.perform(&json!({"kv": {"put": "other", "value": 3}}), 0).unwrap();
+        assert_eq!(s.perform(&json!({"kv": {"get": "user:1"}}), 0).unwrap()["value"], json!({"name": "ann"}));
+        assert_eq!(s.perform(&json!({"kv": {"list": "user:"}}), 0).unwrap()["keys"], json!(["user:1", "user:2"]));
+        // Ten seconds later user:2 is gone.
+        assert_eq!(s.perform(&json!({"kv": {"get": "user:2"}}), 11_000).unwrap()["value"], Value::Null);
+        assert_eq!(s.perform(&json!({"kv": {"delete": "user:1"}}), 0).unwrap()["deleted"], json!(true));
+        assert_eq!(s.perform(&json!({"kv": {"list": ""}}), 20_000).unwrap()["keys"], json!(["other"]));
+    }
+}

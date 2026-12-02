@@ -30,6 +30,8 @@ pub struct AppConfig {
     pub env: Vec<String>,
     /// Read the client's address from `X-Forwarded-For` (behind a proxy).
     pub trust_proxy: bool,
+    /// The SQLite file of the `sql` and `kv` asks, relative to the app.
+    pub db: String,
 }
 
 impl Default for AppConfig {
@@ -46,12 +48,13 @@ impl Default for AppConfig {
             fetch: Vec::new(),
             env: Vec::new(),
             trust_proxy: false,
+            db: ".data/app.sqlite".into(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
@@ -119,6 +122,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                 }
             }
             "env" => c.env = names(v, "env")?,
+            "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "trust-proxy" => c.trust_proxy = v.as_bool().ok_or("app.yaml: trust-proxy wants true or false")?,
             k => return Err(unknown("app.yaml", k, KEYS)),
         }

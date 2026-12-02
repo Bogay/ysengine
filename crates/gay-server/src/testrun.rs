@@ -14,7 +14,9 @@
 //!   reply: {status: 404, json: {error: no such user}}
 //! ```
 
+use crate::asks::local;
 use crate::config::{check_tests, partial, same, TestCase};
+use crate::storage::{migrations, Slot};
 use crate::isolate::{App, Isolate, Reply, Step};
 use crate::load::{load, Yaml};
 use crate::request::{build, Incoming};
@@ -30,8 +32,10 @@ pub struct Outcome {
 }
 
 /// Run the tests whose name contains `filter` (all without one), printing
-/// one line each.
-pub fn run(dir: &Path, filter: Option<&str>) -> Result<Outcome, String> {
+/// one line each. With `db`, storage and crypto asks run for real: each test
+/// file gets a fresh database (migrations run), which its tests share in
+/// order; `answers` then lists only the other asks (fetch, sleep).
+pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String> {
     let app = App::read(dir)?;
     // A load error once, not once per test.
     Isolate::load(&app)?;
@@ -48,12 +52,21 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<Outcome, String> {
         let shown = format!("test/{}", f.file_name().unwrap_or_default().to_string_lossy());
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
+        let slot = if db {
+            let p = std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len()));
+            for ext in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
+            }
+            Some(Slot::new(p, migrations(dir)?).map_err(|e| format!("{shown}: {e}"))?)
+        } else {
+            None
+        };
         for case in check_tests(&shown, &v)? {
             if filter.is_some_and(|n| !case.name.contains(n)) {
                 continue;
             }
             let label = format!("{shown}: {}", case.name);
-            match run_case(&app, &case) {
+            match run_case(&app, &case, slot.as_ref()) {
                 Ok(()) => {
                     println!("ok    {label}");
                     out.passed += 1;
@@ -69,7 +82,7 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<Outcome, String> {
 }
 
 /// One test in a fresh isolate, so tests never see each other's globals.
-pub fn run_case(app: &App, case: &TestCase) -> Result<(), String> {
+pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
     let mut iso = Isolate::load(app)?;
     let incoming = Incoming {
         method: &case.method,
@@ -88,7 +101,18 @@ pub fn run_case(app: &App, case: &TestCase) -> Result<(), String> {
     let reply = loop {
         match step? {
             Step::Reply(r) => break r,
-            Step::Ask { effect, k, .. } => {
+            Step::Ask { effect, k, all } => {
+                if let Some(db) = db {
+                    let real = if all {
+                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, db, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
+                    } else {
+                        local(&effect, db, case.now)
+                    };
+                    if let Some(a) = real {
+                        step = iso.resume(k, &a);
+                        continue;
+                    }
+                }
                 n += 1;
                 let Some((want, answer)) = answers.next() else {
                     return Err(format!("ask {n} has no answer in the test: {effect}"));
