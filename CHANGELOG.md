@@ -24,6 +24,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
   it. See [docs/packages/hex.md](docs/packages/hex.md).
 
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
@@ -46,6 +50,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the top one updates, every one draws, bottom first) and `scene-pop` goes back;
   `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
   and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
+
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
 
 - **Grid helpers:** a new `grid` prelude module for puzzle games and roguelikes, on the
   same grids as tilemaps: `grid-neighbors`, `grid-flood` and `grid-regions` (flood fill,
