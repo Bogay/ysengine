@@ -1,6 +1,6 @@
 // node web/packs.test.mjs: pack://<pack>/<path> addresses in the browser
 // (web/engine.js packDir), the same files src/packs.rs reads on the desktop.
-import { packDir } from './engine.js';
+import { overrideData, packDir, redirect } from './engine.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -17,6 +17,18 @@ check('a package the game lacks', packDir('pack://nope/x.png', names), null);
 for (const bad of ['pack://ui/../x.png', 'pack://ui//x.png', 'pack://ui/', 'pack://../x', 'pack://ui/a\\b.png', 'pack://ui/%2e%2e/%2e%2e/x.png', 'pack://ui/C:x.png', 'pack://ui/a?b.png', 'pack://ui/a#b.png']) {
   check(`refused: ${bad}`, packDir(bad, names), null);
 }
+
+// The override map (src/pack_override.rs), longest address first.
+const map = [['pack://ui/blue/dark', 'dark'], ['pack://ui/click', 'pack://sfx/tick'], ['pack://ui/blue', 'my-blue']];
+check('an overridden image', redirect(map, 'pack://ui/blue.png'), 'my-blue.png');
+check('its atlas', redirect(map, 'pack://ui/blue.atlas.json'), 'my-blue.atlas.json');
+check('to another package', redirect(map, 'pack://ui/click.ogg'), 'pack://sfx/tick.ogg');
+check('the deeper address', redirect(map, 'pack://ui/blue/dark.png'), 'dark.png');
+check('a name that only starts the same', redirect(map, 'pack://ui/blue2.png'), 'pack://ui/blue2.png');
+check('a plain name', redirect(map, 'blue.png'), 'blue.png');
+check('no map', redirect(undefined, 'pack://ui/blue.png'), 'pack://ui/blue.png');
+check('data with the replacement', overrideData(map, { 'pack://ui/blue': 1, 'my-blue': 2, 'pack://ui/click': 3 }),
+  { 'pack://ui/blue': 2, 'my-blue': 2, 'pack://ui/click': 3 });
 
 if (failed) {
   console.log(`${failed} failed`);

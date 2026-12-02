@@ -8,7 +8,7 @@
 //!
 //! Values cross as JSON text, as the runtime's do.
 
-use crate::{capabilities, plugin_manifest, save_slot, sources, version};
+use crate::{capabilities, pack_override, plugin_manifest, save_slot, sources, version};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -96,6 +96,17 @@ pub fn plugin_config_warnings(config_json: &str, names_json: &str) -> Result<Str
     let config = parse("config", config_json)?;
     let names: Vec<String> = serde_json::from_value(parse("plugins", names_json)?).map_err(|e| JsError::new(&format!("plugins: {e}")))?;
     Ok(json!(plugin_manifest::config_warnings(&config, &names)).to_string())
+}
+
+/// Config `assets: {override: ...}` (the config as JSON) for a game with
+/// the packages `packs_json` (src/pack_override.rs): `{"map": [[address,
+/// replacement]...], "warnings": [...]}`, the longest address first.
+#[wasm_bindgen(js_name = packOverrides)]
+pub fn pack_overrides(config_json: &str, packs_json: &str) -> Result<String, JsError> {
+    let config = parse("config", config_json)?;
+    let packs: Vec<String> = serde_json::from_value(parse("packages", packs_json)?).map_err(|e| JsError::new(&format!("packages: {e}")))?;
+    let (o, warnings) = pack_override::Overrides::read(&config, &packs);
+    Ok(json!({"map": o.0, "warnings": warnings}).to_string())
 }
 
 /// The game's files joined into one program, and where each one landed:

@@ -66,6 +66,24 @@ fn builtin_folder(game_dir: &Path, pack: &str) -> Option<PathBuf> {
 /// played every frame doesn't read the sources again. Game::load sets it.
 static WANTED: std::sync::Mutex<Vec<(PathBuf, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
 
+/// Each game's override map (config `assets: {override: ...}`,
+/// src/pack_override.rs), by game folder. Game::load sets it from config().
+static OVERRIDES: std::sync::Mutex<Vec<(PathBuf, crate::pack_override::Overrides)>> = std::sync::Mutex::new(Vec::new());
+
+/// The override map of the game in `game_dir`, from its config.
+pub fn set_overrides(game_dir: &Path, o: crate::pack_override::Overrides) {
+    let mut w = OVERRIDES.lock().unwrap_or_else(|e| e.into_inner());
+    w.retain(|(d, _)| d != game_dir);
+    if !o.is_empty() {
+        w.push((game_dir.to_path_buf(), o));
+    }
+}
+
+/// The override map of the game in `game_dir` (empty before its config ran).
+pub fn overrides(game_dir: &Path) -> crate::pack_override::Overrides {
+    OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == game_dir).map(|(_, o)| o.clone()).unwrap_or_default()
+}
+
 /// The built-in packages the game in `game_dir` loads (src/game.rs
 /// `game_texts`), as its last load found them.
 pub fn set_wanted(game_dir: &Path, packages: &[String]) {
@@ -107,13 +125,17 @@ pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// The file `file` names under a game's `assets/` folder (`assets` is that
 /// folder): `assets/<file>`, or for an address, the file under its pack's
-/// `assets/`.
+/// `assets/`. An address the game's config overrides reads the
+/// replacement's file (src/pack_override.rs).
 pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
+    let game = assets.parent().unwrap_or(Path::new("."));
+    let o = overrides(game);
+    let file = o.redirect(file);
+    let file = file.as_ref();
     match split(file) {
         None if file.starts_with(SCHEME) => Err(format!("{file:?}: a pack address is pack://<package>/<path>")),
         None => Ok(assets.join(file)),
         Some((pack, path)) => {
-            let game = assets.parent().unwrap_or(Path::new("."));
             #[cfg(not(target_arch = "wasm32"))]
             return Ok(folder(&crate::platform::Native, game, pack)?.join("assets").join(path));
             // The browser's game core has no folders: the page fetches a
