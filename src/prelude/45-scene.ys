@@ -472,8 +472,13 @@ defn scene-tilemaps(file):
 # that changed in the file are written into a live entity (so state the
 # game added, like hp, stays). Bodies are added, moved (phys-set pos/rot),
 # rebuilt or removed to match, joints too. An editor can also ask for an
-# effect to play at once (scene-fire). A game can define its own.
-defn scene-edited(s edit):
+# effect to play at once (scene-fire). Changed dialogue/*.yarn files
+# ("dialogue" {name text-or-nil}) go to the yarn package's dlg-edited. A
+# game can define its own.
+defn scene-edited(s0 edit):
+  # dialogue/*.yarn edits go to the yarn package (docs/packages/yarn.md).
+  dlg-edited-var =: and(contains?(edit "dialogue") resolve(symbol("dlg-edited")))
+  s =: if(dlg-edited-var dlg-edited-var(s0 edit) s0)
   sc =: get(edit "scenes" {})
   pc =: get(edit "prefabs" {})
   ac =: get(edit "animations" {})

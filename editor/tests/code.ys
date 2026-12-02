@@ -6,6 +6,7 @@ doc =::
   - {id: a, pos: [10, 20]}
 
 listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+dlg =:: {fs: {code-dlg: {entries: [{name: intro.yarn, dir: false}, {name: notes.txt, dir: false}]}}}
 src =:: {fs: {code-src: {entries: [{name: 20-b.ys, dir: false}, {name: 10-a.ys, dir: false}, {name: notes.txt, dir: false}, {name: old, dir: true}]}}}
 
 texts =::
@@ -20,6 +21,9 @@ s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
 code =: assoc(s2 "tool" "code")
 asks =: fs-of(test-effects(code {}) "list")
 c1 =: test-update(test-step(code {}) src)
+y1 =: test-update(test-step(test-step(code {}) dlg) src)
+y2 =: test-step(y1.0 {"fs" {"code-open" {"text" "x"}}})
+yarn-st =: ed-code-open(get-in(y2 ["tools" "code"]) "dialogue/intro.yarn")
 c2 =: test-step(c1.0 {"fs" {"code-open" {"text" texts.v1}}})
 st2 =: get-in(c2 ["tools" "code"])
 typed =: assoc-in(c2 ["tools" "code" "text"] texts.v2)
@@ -34,7 +38,9 @@ in-code =: assoc-in(c2 ["ui" "focus"] "code:main.ys")
 typed-f =: test-step(test-step(in-code {"pressed" ["f"] "text" "f"}) {"pressed" ["home"]})
 
 =>: check(
-  expect("asks for src/ when the tool opens" map(\(get(_ "path")) asks) ["src"])
+  expect("asks for dialogue/ and src/ when the tool opens" map(\(get(_ "path")) asks) ["dialogue" "src"])
+  expect("dialogue/*.yarn after the code" get-in(y1.0 ["tools" "code"  "files"]) ["main.ys" "src/10-a.ys" "src/20-b.ys" "dialogue/intro.yarn"])
+  expect("opens a .yarn file as text" map(\(get(_ "path")) second(yarn-st)) ["dialogue/intro.yarn"])
   expect("main.ys first, then src/*.ys in load order" get-in(c1.0 ["tools" "code" "files"]) ["main.ys" "src/10-a.ys" "src/20-b.ys"])
   expect("opens main.ys" map(\(get(_ "path")) fs-of(c1.1 "read")) ["main.ys"])
   expect("shows it" get(st2 "file") "main.ys")

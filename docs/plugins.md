@@ -484,6 +484,11 @@ This engine has these:
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
 | `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |
 | `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
+| `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
+
+A native plugin can come with a built-in package of the same name, its YS half:
+`requires: [yarn]` loads both, the Rust parser and `packages/yarn/`'s `dlg-*`
+functions that run what it parses.
 
 - They run on **ysc**, the default runtime, on the desktop and in the browser
   alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops

@@ -33,6 +33,12 @@ for name in "${names[@]}"; do
     fi
   done
   [ -d "$pkg/tests" ] || continue
+  # A package that is the YS half of a native plugin (crates/ysc-host/src/plugins.rs)
+  # needs ysc: on libys the game stops and says so.
+  if [ "$runtime" = libys ] && grep -q "gay_${name//-/_}::" crates/ysc-host/src/plugins.rs; then
+    echo "skip $name ($runtime: native plugin, ysc only)"
+    continue
+  fi
   game=$tmp/$name
   mkdir -p "$game/plugins"
   cp -r "$pkg" "$game/plugins/$name"

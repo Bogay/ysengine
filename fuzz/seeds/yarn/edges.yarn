@@ -1,0 +1,41 @@
+# file-tag
+title: Start
+tags: a b
+---
+<<declare $n = 1>>
+<<enum E>>
+<<case A = 1>>
+<<case B>>
+<<endenum>>
+<<declare $e = .B>>
+<<declare $smart = $n > 2 && $e == E.A>>
+Ana: {$n + 1} \{x\} \# [select value={$n} 1="one" other="% x"/] [b]b[/b] #line:abc #tag
+-> {"s"} <<once if $smart>> #line:o1
+    => in <<if $n < 3>>
+    => also
+-> \<\<not a command\>\>
+<<if dice(6) > 3>>
+    <<jump {"Other"}>>
+<<elseif random_range(1, 2) == 1>>
+<<else>>
+    <<detour Group>>
+<<endif>>
+<<once>>
+<<cmd "quoted arg" {$n} 2.5 true>>
+<<endonce>>
+===
+title: Group
+when: once if visited("Start")
+subtitle: S
+---
+<<return>>
+===
+title: Group
+when: always
+---
+<<stop>>
+===
+title: Other
+---
+x // comment #notatag
+===

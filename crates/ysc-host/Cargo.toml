@@ -19,12 +19,15 @@ gay-plugin = { path = "../gay-plugin" }
 gay-spatial = { path = "../gay-spatial", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
 gay-nav = { path = "../gay-nav", optional = true }
+gay-yarn = { path = "../gay-yarn", optional = true }
 
 [features]
-default = ["spatial", "tui", "nav"]
+default = ["spatial", "tui", "nav", "yarn"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
 tui = ["dep:gay-tui"]
 # Pathfinding: nav-grid, nav-path, nav-flow, nav-step, nav-reach.
 nav = ["dep:gay-nav"]
+# Yarn-compatible dialogue: yarn-compile, yarn-line, yarn-command (#317).
+yarn = ["dep:gay-yarn"]

@@ -32,11 +32,15 @@ defn ed-ci-req(id op m): merge(hash-map("fs" "code" "id" id "op" op) m)
 
 # The shown file's unsaved text, for requests.
 defn ed-ci-files(st):
-  if (ed-code-dirty?(st) && (get(st "file") != ED-CI-PRELUDE)):
+  if (ed-code-dirty?(st) && not(ed-ci-off?(st))):
     then: hash-map(get(st "file") get(st "text"))
     else: hash-map()
 
 defn ed-ci-prelude?(st): (get(st "file") == ED-CI-PRELUDE)
+
+# No problems, completions or definitions: the prelude (read only) and
+# Yarn scripts, which aren't YS.
+defn ed-ci-off?(st): ed-ci-prelude?(st) || ed-code-yarn-file?(st)
 
 defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&-]/ str(c)))
 
@@ -147,7 +151,7 @@ defn ed-ci-lint-ask(st):
   lint =: get(st "lint" {})
   k =: ed-ci-lint-key(st)
   cond:
-    (not(get(st "file")) || ed-ci-prelude?(st) || get(st "opening")): vector(st [])
+    (not(get(st "file")) || ed-ci-off?(st) || get(st "opening")): vector(st [])
     get(lint "asked"): vector(st [])
     (k == get(lint "key")): vector(st [])
     else: vector(assoc(st "lint" assoc(lint "asked" k)) vector(ed-ci-req("code-lint" "lint" {"files" ed-ci-files(st)})))
@@ -278,7 +282,7 @@ defn ed-ci-comp-edits(st ui in):
   i =: clamp(get(c "i" 0) 0 max(0 (count(items) - 1)))
   open =: fn([st] vector(assoc(st "comp" merge(get(st "comp" {}) {"a" a "cur" cur "prefix" prefix "asked" prefix "i" 0})) vector(ed-ci-comp-ask(st prefix cur))))
   cond:
-    (not(ui-focused?(ui id)) || ed-ci-prelude?(st) || not(get(st "file"))): vector(dissoc(st "comp") [])
+    (not(ui-focused?(ui id)) || ed-ci-off?(st) || not(get(st "file"))): vector(dissoc(st "comp") [])
     c:
       cond:
         ed-ci-key?(in "escape"): vector(dissoc(st "comp") [])
@@ -343,7 +347,7 @@ defn ed-ci-hint-name(st cur):
 # Ask about the name the cursor is at, when that changed. Returns [st fx].
 defn ed-ci-hint-ask(st ui):
   cur =: ed-ci-cursor(ui st)
-  name =: when((get(st "file") && not(get(st "opening"))) ed-ci-hint-name(st cur))
+  name =: when((get(st "file") && not(get(st "opening")) && not(ed-code-yarn-file?(st))) ed-ci-hint-name(st cur))
   ln =: first(ed-ci-line-of(get(st "text" "") cur))
   k =: vector(get(st "file") name)
   cond:
@@ -374,7 +378,7 @@ defn ed-ci-def-ask(st ui):
   t =: get(st "text" "")
   w =: ed-ci-word-at(t cur)
   # A number is not a name: nothing to go to.
-  name =: when(((w.1 > w.0) && not(re-find(/^[0-9]/ subs(t w.0 w.1)))) subs(t w.0 w.1))
+  name =: when(((w.1 > w.0) && not(ed-code-yarn-file?(st)) && not(re-find(/^[0-9]/ subs(t w.0 w.1)))) subs(t w.0 w.1))
   if name:
     then: vector(assoc(st "def-from" vector(get(st "file") first(ed-ci-line-of(t cur)))) vector(ed-ci-req("code-def" "def-of" {"name" name "file" get(st "file") "line" first(ed-ci-line-of(t cur)) "files" ed-ci-files(st)})))
     else: vector(st [])

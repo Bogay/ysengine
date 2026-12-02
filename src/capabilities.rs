@@ -70,10 +70,13 @@ pub fn check_requires_with(
         let Some(name) = n.as_str() else {
             bail!("config requires: want capability names like physics, got {n}");
         };
-        if loaded.iter().any(|l| l == name) {
+        // A native plugin's YS half can be a built-in package of the same
+        // name (yarn): loaded, it still needs the natives.
+        let is_loaded = loaded.iter().any(|l| l == name);
+        if is_loaded && !native.contains(&name) {
             continue;
         }
-        if builtin.contains(&name) {
+        if !is_loaded && builtin.contains(&name) {
             bail!(
                 "config requires the built-in package {name}, but it wasn't loaded: write the list on one line \
                  in config(), like requires: [{name}], so the engine sees it before running the game"
