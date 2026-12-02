@@ -324,6 +324,11 @@ own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
 it in `plugins.lock` ([Packages](docs/plugins.md#packages)). See
 [docs/plugins.md](docs/plugins.md).
 
+Optional packages ship with the engine in `packages/`, shaped like plugins:
+[hex](docs/packages/hex.md) has hex grid coordinates, lines, rings and paths, and
+[procgen](docs/packages/procgen.md) makes seeded caves, rooms, random walks and
+Poisson-disc points. Copy one into a game's `plugins/` to use it.
+
 ### `config()` (optional)
 
 ```yaml
@@ -1193,7 +1198,7 @@ players on the same runtime.
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md) | Optional packages in `packages/`, which a game copies into its `plugins/`: hex grids |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Optional packages in `packages/`, which a game copies into its `plugins/`: hex grids, procedural levels |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
