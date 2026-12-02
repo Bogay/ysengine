@@ -170,6 +170,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref }}
         run: |
+          # Only ref-name characters, never a leading '-', so the input can't pass git an option.
+          [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+            || { echo "::error::ref must be a branch, tag or commit, not '$REF'"; exit 1; }
           # A branch (origin/<name>), then a tag or a commit, short or full.
           sha=$(git rev-parse -q --verify "origin/$REF^{commit}" || git rev-parse -q --verify "$REF^{commit}") \
             || { echo "::error::no branch, tag or commit named '$REF'"; exit 1; }
