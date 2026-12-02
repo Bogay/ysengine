@@ -1,6 +1,6 @@
 [package]
 name = "ys-worker"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "ysc (and, with `front`, the YS front end) as a plain wasm module for a Cloudflare Worker: JSON in, JSON out"
 license = "MIT"
