@@ -1,0 +1,26 @@
+# Delve's made levels (4-6, from the procgen package): run with
+# `gay-engine test games/delve levels`.
+
+s0 =: test-init(7)
+deep =: map(\(load-level(s0 _)) range(3 6))
+again =: load-level(s0 4)
+other =: load-level(test-init(8) 4)
+open? =: \(_ != "#")
+reach =: \(set(grid-flood(_.map vector(_.px _.py) open?)))
+defn spots(l): map(\(vector(_.x _.y)) concat(l.enemies l.items))
+defn all-reached?(l): every?(partial(contains? reach(l)) spots(l))
+
+=>: check(
+  expect("the hand-made levels come first" vector(load-level(s0 0).px load-level(s0 0).py count(load-level(s0 0).enemies)) [1 1 3])
+  expect("hand-made levels leave the seed alone" load-level(s0 1).seed s0.seed)
+  expect("made levels leave the seed alone too" map(\(_.seed) deep) [s0.seed s0.seed s0.seed])
+  expect("they roll on the level stream" boolean(get(get(first(deep) "seeds") "level")) true)
+  expect("the same seed makes the same level" again.map get(nth(deep 1) "map"))
+  expect("another seed, another level" (other.map == again.map) false)
+  expect("the map is the screen's size" map(\(grid-size(_.map)) deep) [[16 11] [16 11] [16 11]])
+  expect("one stairs each" map(\(count(tilemap-find(_.map ">"))) deep) [1 1 1])
+  expect("the stairs can be reached" map(\(contains?(reach(_) first(tilemap-find(_.map ">")))) deep) [true true true])
+  expect("level 4 has an ogre and 2 goblins" sort(map(\(_.kind) first(deep).enemies)) ["O" "g" "g"])
+  expect("more monsters deeper" map(\(count(_.enemies)) deep) [3 4 5])
+  expect("every monster and item can be reached" map(all-reached? deep) [true true true])
+  expect("three items each" map(\(count(_.items)) deep) [3 3 3]))

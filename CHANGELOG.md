@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **procgen package:** an optional package in `packages/procgen/` (not in the prelude) with
+  seeded level makers that return plain grids and points: cellular-automata caves
+  (`procgen-caves`, keeping the biggest cave or tunnelling to it), BSP rooms and halls
+  (`procgen-rooms`), random walks (`procgen-walk`), Poisson-disc points (`procgen-poisson`),
+  `procgen-scatter` for spreading things over a level, and `procgen-bands` for noise grids.
+  All randomness goes through `roll` on the state, so a seed always makes the same level.
+  `games/delve` now has 6 levels, the last 3 made by it. `scripts/test-packages.sh` runs
+  package tests. See [docs/packages/procgen.md](docs/packages/procgen.md).
+
 - **Fix:** on ysc, a `sorted-set` now stays sorted as items are added (`conj`, `into`) and
   after `empty`, as on libys and in Clojure; before, only the items it was made with were
   sorted and later ones went at the end. Adding an item that doesn't compare with the others
