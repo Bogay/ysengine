@@ -482,7 +482,7 @@ This engine has these:
 | Name | Functions | Docs |
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
-| `tui` | `tui-buffer(ui opts)`, `tui-text(g)` | [tui.md](tui.md) |
+| `tui` | `tui(ui opts)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
 | `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [packages/yarn.md](packages/yarn.md) |
 
 A native plugin can come with a built-in package of the same name, its YS half:

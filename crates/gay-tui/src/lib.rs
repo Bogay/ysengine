@@ -31,6 +31,7 @@ pub mod grid;
 pub mod opts;
 pub mod read;
 pub mod ui;
+pub mod view;
 
 use backend::{GayBackend, TuiError};
 use gay_plugin::{NativeFunction, NativePlugin};
@@ -53,6 +54,20 @@ static FUNCTIONS: &[NativeFunction] = &[
         f: tui_buffer,
     },
     NativeFunction {
+        name: "tui",
+        args: "ui opts",
+        min_args: 2,
+        doc: "The ui drawn: {view cursor cols rows cell}, view being the draw commands (one group at opts' x y).",
+        f: tui,
+    },
+    NativeFunction {
+        name: "tui-view",
+        args: "g opts?",
+        min_args: 1,
+        doc: "The draw commands for a grid from tui-buffer, drawn with opts' font, colours and place.",
+        f: tui_view,
+    },
+    NativeFunction {
         name: "tui-text",
         args: "g",
         min_args: 1,
@@ -67,7 +82,7 @@ impl NativePlugin for Tui {
     }
 
     fn description(&self) -> &'static str {
-        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells (tui-buffer, tui-text)."
+        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui-buffer, tui-view, tui-text)."
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
@@ -117,6 +132,30 @@ fn tui_buffer(a: &[Value]) -> R<Value> {
     let o = Opts::read(F, &a[1])?;
     let d = draw(F, &a[0], &o)?;
     Ok(grid::value(&d.cells, d.cursor, &o))
+}
+
+fn tui(a: &[Value]) -> R<Value> {
+    const F: &str = "tui";
+    let o = Opts::read(F, &a[1])?;
+    let d = draw(F, &a[0], &o)?;
+    let cells = view::from_cells(&d.cells, &o);
+    let cursor = d.cursor.filter(|p| p.x < o.cols && p.y < o.rows).map(|p| (p.x, p.y));
+    let pos = |c: Option<(u16, u16)>| c.map_or(Value::Nil, |(x, y)| Value::vec(vec![Value::Int(x as i64), Value::Int(y as i64)]));
+    Ok(Value::map(ysc::map::Map::from_distinct(vec![
+        (Value::str("view"), view::view(&cells, cursor, &o)),
+        (Value::str("cursor"), pos(cursor)),
+        (Value::str("cols"), Value::Int(o.cols as i64)),
+        (Value::str("rows"), Value::Int(o.rows as i64)),
+        (Value::str("cell"), Value::vec(vec![Value::Float(o.cell.0), Value::Float(o.cell.1)])),
+    ])))
+}
+
+fn tui_view(a: &[Value]) -> R<Value> {
+    const F: &str = "tui-view";
+    let g = view::from_grid(F, &a[0])?;
+    let empty = Value::map(ysc::map::Map::from_distinct(vec![]));
+    let o = Opts::read_with(F, a.get(1).filter(|v| !matches!(v, Value::Nil)).unwrap_or(&empty), Some((g.cols, g.rows, g.cell)))?;
+    Ok(view::view(&g.cells, g.cursor, &o))
 }
 
 fn tui_text(a: &[Value]) -> R<Value> {
