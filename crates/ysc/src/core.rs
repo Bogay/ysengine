@@ -222,13 +222,10 @@ fn seq_out(v: Vec<Value>) -> Value {
 pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
     match m {
         Value::Map(mm) => mm.get(k).cloned().unwrap_or(d),
-        Value::Set(s) => {
-            if s.contains(k) {
-                k.clone()
-            } else {
-                d
-            }
-        }
+        Value::Set(s) => match set_find(s, k) {
+            Some(i) => s[i].clone(),
+            None => d,
+        },
         Value::Vec(v) => match k {
             Value::Int(i) if *i >= 0 && (*i as usize) < v.len() => v[*i as usize].clone(),
             _ => d,
@@ -248,7 +245,7 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
 fn contains(m: &Value, k: &Value) -> bool {
     match m {
         Value::Map(mm) => mm.contains_key(k),
-        Value::Set(s) => s.contains(k),
+        Value::Set(s) => set_find(s, k).is_some(),
         Value::Vec(v) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < v.len()),
         Value::Str(s) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < s.chars().count()),
         _ => false,
@@ -459,6 +456,28 @@ fn set_insert(s: &mut Set, x: Value) -> R<()> {
     }
     s.shift_insert(lo, x);
     Ok(())
+}
+
+/// Where x is in a set. A sorted set also finds an item that compares equal
+/// (1.0 finds 1), as Clojure's does; an x that doesn't compare with the
+/// items isn't there.
+fn set_find(s: &Set, x: &Value) -> Option<usize> {
+    if let Some(i) = s.get_index_of(x) {
+        return Some(i);
+    }
+    if !s.sorted {
+        return None;
+    }
+    let (mut lo, mut hi) = (0, s.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        match compare(&s[mid], x).ok()? {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Some(mid),
+        }
+    }
+    None
 }
 
 fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
@@ -1496,8 +1515,8 @@ pub fn install() {
                 }
             }
             Value::Set(s) => {
-                if s.contains(k) {
-                    k.clone()
+                if let Some(i) = set_find(s, k) {
+                    s[i].clone()
                 } else if let Value::Sym(n) = k {
                     let st = Value::Str(n.clone());
                     if s.contains(&st) { st } else { Value::Nil }
@@ -1821,10 +1840,12 @@ pub fn install() {
         let Value::Set(s) = &mut out else {
             return err("disj takes a set");
         };
-        if rest.iter().any(|x| s.contains(x)) {
+        if rest.iter().any(|x| set_find(s, x).is_some()) {
             let ss = Rc::make_mut(s);
             for x in rest {
-                ss.shift_remove(x);
+                if let Some(i) = set_find(ss, x) {
+                    ss.shift_remove_index(i);
+                }
             }
         }
         Ok(out)
