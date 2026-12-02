@@ -43,7 +43,10 @@ Everything shares one namespace with the game and the prelude: a plugin's
 `defn trail-push` is a game function like any other, and a game that defines
 the same name replaces it. Prefix a plugin's names with the plugin's name
 (`trail-push`, `trail-impl-step`) and never define `init`, `update`, `view`,
-`config`, or `scene-edited`.
+`config`, or `scene-edited`. The engine warns when a plugin defines one of those,
+a name the prelude has, or a name another plugin defines (`warning:
+plugins/trail/05-trail.ys defines clamp, which the prelude has too: ...`). The editor's Code
+tool lists the same clashes under Problems while you type.
 
 The prelude says which plugins the game has:
 
