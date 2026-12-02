@@ -918,6 +918,12 @@ engine-lang =: lang-impl-load(engine-lang-in)
             "vfx": self.env_scenes("vfx"),
             "input": self.env_input(),
         });
+        // dialogue/*.yarn as text, for the yarn package (docs/packages/yarn.md);
+        // left out when there is none, so older games' env is as it was.
+        let dialogue = self.scenes.get(scenes::DIALOGUE);
+        if !dialogue.is_empty() {
+            env["dialogue"] = Value::Object(dialogue.clone());
+        }
         if !self.net.is_null() {
             env["net"] = self.net.clone();
         }

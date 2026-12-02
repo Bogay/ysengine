@@ -233,9 +233,11 @@ building, no window, no GPU, no sound, and the browser.
 - **`games/typeset`**: TTF text at any size, wrapped to fit a box with `text-wrap` and `text-height`.
 - **`games/polyglot`**: one screen in five languages from `lang/*.yaml` string tables, with a
   language menu (saved), placeholders and plural forms; `--locale fr` starts it in French.
-- **`games/dialogue`**: a dialogue box with [rich text](docs/prelude/rich.md): colours, bold and
-  italic, inline icons, the bound key, wave and shake, the game's own tags and a typewriter,
-  in English and Spanish (L switches).
+- **`games/dialogue`**: a conversation in a [Yarn-compatible](docs/packages/yarn.md) script
+  (`dialogue/intro.yarn`): options that need enough coins, variables, a `<<once>>` option and
+  a `<<shake>>` command, drawn with [rich text](docs/prelude/rich.md): colours, bold and
+  italic, inline icons, the bound key, wave and shake and a typewriter, in English and
+  Spanish (L switches).
 - **`games/inputs`**: every kind of input on one screen: mouse buttons, the wheel, a gamepad's
   stick and buttons, and a text box that uses `type-into`.
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
@@ -336,7 +338,8 @@ assets](docs/plugins.md#package-assets)). See [docs/plugins.md](docs/plugins.md)
 Optional packages ship with the engine in `packages/`, shaped like plugins:
 [hex](docs/packages/hex.md) has hex grid coordinates, lines, rings and paths, and
 [procgen](docs/packages/procgen.md) makes seeded caves, rooms, random walks and
-Poisson-disc points. Copy one into a game's `plugins/` to use it.
+Poisson-disc points, and [yarn](docs/packages/yarn.md) plays branching dialogue written in
+Yarn Spinner's script language from a game's `dialogue/*.yarn` files. Copy one into a game's `plugins/` to use it.
 
 ### `config()` (optional)
 
@@ -1226,7 +1229,7 @@ players on the same runtime.
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
-| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels |
+| [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md), [docs/packages/yarn.md](docs/packages/yarn.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels, Yarn-compatible dialogue |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/pathfinding.md](docs/pathfinding.md) | Pathfinding, a native plugin (`requires: [nav]`): A* paths, flow fields and reachable cells on square and hex grids |
 | [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, drawn with draw commands, a native plugin (`requires: [tui]`) |

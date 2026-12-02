@@ -19,6 +19,11 @@
 //! same way. They are not part of env, edits or the hash: the engine hands
 //! them to the prelude's `engine-lang` instead (src/game.rs `apply_lang`).
 //!
+//! `dialogue/<name>.yarn`, Yarn scripts, are read as text, reach `init` as
+//! `env.dialogue` (only when there are some) and reload like the rest
+//! (`"dialogue": {name: text-or-null}` in an edit, only when one changed);
+//! the yarn native plugin compiles them (crates/gay-yarn).
+//!
 //! While `run` is going, changed files reach the game as `input.scene-edit`
 //! (`{"scenes": {name: data-or-null}, "prefabs": {...}, "animations": {...},
 //! "tilesets": {...}, "particles": {...}, "vfx": {...}}`, only what changed;
@@ -46,6 +51,11 @@ pub const INPUT: &str = "input";
 /// The string tables folder, and its key in scenes.json.
 pub const LANG: &str = "lang";
 
+/// The dialogue folder: `dialogue/<name>.yarn`, Yarn scripts, kept as text
+/// (the yarn native plugin compiles them, crates/gay-yarn). Its key in env,
+/// edits and scenes.json.
+pub const DIALOGUE: &str = "dialogue";
+
 /// `{"scenes": {...}, "prefabs": {...}, "animations": {...}, "tilesets": {...},
 /// "particles": {...}, "input": {...}}` as read from a game folder.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +63,7 @@ pub struct Scenes(pub Value);
 
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}, "input": {}, "lang": {}}))
+        Scenes(json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}, "input": {}, "lang": {}, "dialogue": {}}))
     }
 }
 
@@ -107,6 +117,7 @@ impl Scenes {
             }
         }
         out.insert(LANG.to_string(), lang);
+        out.insert(DIALOGUE.to_string(), read_dialogue(disk, game_dir)?);
         Ok(Scenes(Value::Object(out)))
     }
 
@@ -150,12 +161,20 @@ impl Scenes {
             edit.insert(INPUT.to_string(), new.input());
             any = true;
         }
+        // The same for dialogue/: only the files that changed (null: gone).
+        let (old, new) = (self.get(DIALOGUE), new.get(DIALOGUE));
+        let mut d: Map<String, Value> = new.iter().filter(|(n, v)| old.get(*n) != Some(*v)).map(|(n, v)| (n.clone(), v.clone())).collect();
+        d.extend(old.keys().filter(|n| !new.contains_key(*n)).map(|n| (n.clone(), Value::Null)));
+        if !d.is_empty() {
+            edit.insert(DIALOGUE.to_string(), Value::Object(d));
+            any = true;
+        }
         any.then_some(Value::Object(edit))
     }
 
     /// A short hash of the contents, for recording headers. serde_json keeps
     /// maps sorted, so the same files give the same hash on every machine.
-    /// An empty animations/, tilesets/, particles/ or vfx/ and a missing input.yaml are left out,
+    /// An empty animations/, tilesets/, particles/, vfx/ or dialogue/ and a missing input.yaml are left out,
     /// so games without them hash as they did before those files existed (older recordings still
     /// match).
     pub fn hash(&self) -> String {
@@ -163,7 +182,7 @@ impl Scenes {
         if let Some(m) = v.as_object_mut() {
             // Strings never reach the state, so they don't change a replay.
             m.remove(LANG);
-            for kind in ["animations", "tilesets", "particles", "vfx", INPUT] {
+            for kind in ["animations", "tilesets", "particles", "vfx", INPUT, DIALOGUE] {
                 if m.get(kind).and_then(Value::as_object).is_some_and(Map::is_empty) {
                     m.remove(kind);
                 }
@@ -174,7 +193,7 @@ impl Scenes {
     }
 
     pub fn is_empty(&self) -> bool {
-        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty() && self.get(LANG).is_empty()
+        KINDS.iter().all(|k| self.get(k).is_empty()) && self.get(INPUT).is_empty() && self.get(LANG).is_empty() && self.get(DIALOGUE).is_empty()
     }
 }
 
@@ -214,6 +233,28 @@ fn read_lang(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
     Ok(Value::Object(m))
 }
 
+/// `dialogue/<name>.yarn`: `{name: text}`. The yarn plugin parses them, so
+/// here they are only text.
+fn read_dialogue(disk: &dyn Disk, game_dir: &Path) -> Result<Value> {
+    let mut m = Map::new();
+    for (name, p) in yarn_files(disk, &game_dir.join(DIALOGUE)) {
+        let text = disk.read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+        m.insert(name, Value::String(text));
+    }
+    Ok(Value::Object(m))
+}
+
+/// The `.yarn` files in `dir`, sorted, with their stems.
+fn yarn_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(mut files) = disk.list(dir) else { return Vec::new() };
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| disk.is_file(p) && p.extension().is_some_and(|x| x == "yarn"))
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+        .collect()
+}
+
 fn input_files(disk: &dyn Disk, game_dir: &Path) -> Vec<PathBuf> {
     ["yaml", "yml"].iter().map(|x| game_dir.join(format!("{INPUT}.{x}"))).filter(|p| disk.is_file(p)).collect()
 }
@@ -235,6 +276,14 @@ pub fn merge_edits(older: &mut Value, newer: Value) {
             }
         }
     }
+    if let Some(Value::Object(n)) = newer.get(DIALOGUE) {
+        match old.get_mut(DIALOGUE).and_then(Value::as_object_mut) {
+            Some(o) => o.extend(n.iter().map(|(k, v)| (k.clone(), v.clone()))),
+            None => {
+                old.insert(DIALOGUE.to_string(), Value::Object(n.clone()));
+            }
+        }
+    }
     for key in [INPUT, "fire"] {
         if let Some(v) = newer.get(key) {
             old.insert(key.to_string(), v.clone());
@@ -252,7 +301,7 @@ pub fn stamp(disk: &dyn Disk, game_dir: &Path) -> Vec<(PathBuf, Option<SystemTim
             out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
         }
     }
-    for p in input_files(disk, game_dir) {
+    for p in input_files(disk, game_dir).into_iter().chain(yarn_files(disk, &game_dir.join(DIALOGUE)).into_iter().map(|(_, p)| p)) {
         let meta = disk.meta(&p);
         out.push((p, meta.and_then(|m| m.modified), meta.map_or(0, |m| m.len)));
     }
@@ -292,6 +341,31 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn dialogue_is_text_and_reloads() {
+        let g = tmp("dialogue");
+        fs::create_dir_all(g.join("dialogue")).unwrap();
+        fs::write(g.join("dialogue/intro.yarn"), "title: Start\n---\nHi\n===\n").unwrap();
+        fs::write(g.join("dialogue/notes.txt"), "not a script").unwrap();
+        let a = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(a.0["dialogue"], json!({"intro": "title: Start\n---\nHi\n===\n"}));
+        assert!(!a.is_empty());
+        fs::write(g.join("dialogue/shop.yarn"), "x").unwrap();
+        let b = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(a.diff(&b).unwrap()["dialogue"], json!({"shop": "x"}));
+        assert_ne!(a.hash(), b.hash());
+        fs::remove_file(g.join("dialogue/intro.yarn")).unwrap();
+        let c = Scenes::read(&crate::platform::Native, &g).unwrap();
+        assert_eq!(b.diff(&c).unwrap()["dialogue"], json!({"intro": null}));
+        // Games without dialogue/ get the edits and hash they always did.
+        let none = Scenes::default();
+        assert_eq!(none.hash(), Scenes(json!({"scenes": {}, "prefabs": {}, "input": {}, "lang": {}})).hash());
+        let mut e = json!({"scenes": {}});
+        merge_edits(&mut e, json!({"dialogue": {"a": "1"}}));
+        merge_edits(&mut e, json!({"dialogue": {"b": "2"}}));
+        assert_eq!(e["dialogue"], json!({"a": "1", "b": "2"}));
     }
 
     #[test]

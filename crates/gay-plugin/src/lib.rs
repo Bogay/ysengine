@@ -48,7 +48,8 @@ pub struct NativeFunction {
 pub trait NativePlugin: Sync {
     /// The name `requires:` uses (`requires: [spatial]`). It shares the
     /// names of capabilities and built-in packages, so it must differ from
-    /// all of them.
+    /// them, except for a built-in package that is its own YS half
+    /// (`yarn`), which `requires:` then loads along with it.
     fn name(&self) -> &'static str;
 
     /// One line on what it is.

@@ -81,6 +81,10 @@ input_kinds! {
     InputMap = "input-map",
     /// `lang/<locale>.yaml`: string tables, loaded and looked up by `tr`.
     Lang = "lang",
+    /// `dialogue/<name>.yarn`: Yarn scripts, parsed and type-checked by the
+    /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
+    /// filled in by `yarn-line` and `yarn-command`.
+    Yarn = "yarn",
     /// `data/<name>.json`.
     GameData = "game-data",
     /// `assets/<sheet>.atlas.json`: sprite regions.

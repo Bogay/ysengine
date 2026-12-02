@@ -1,0 +1,12 @@
+[package]
+name = "gay-yarn"
+version = "0.2.0"
+edition = "2024"
+description = "Yarn-compatible dialogue for GAY Engine, a native plugin (#317): .yarn scripts parsed and type-checked into plain data that the yarn package's YS runner plays."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+ysc = { path = "../ysc", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
