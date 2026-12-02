@@ -29,7 +29,8 @@
 #   file name). Durations become fps when every frame is the same whole
 #   fraction of a second, else durations. Forward, reverse, ping-pong and
 #   ping-pong reverse become the frame order; a tag's repeat count plays the
-#   order that many times and holds the last frame (loop false). No tags:
+#   order that many times (each pass of a ping-pong counts, as in Aseprite)
+#   and holds the last frame (loop false). No tags:
 #   one clip animations/<base>.yaml with every frame (none for one frame).
 # - a slice with a 9-patch centre: a region named after the slice, with its
 #   slice [left top right bottom] (and pivot), from its first key's frame.
@@ -93,11 +94,12 @@ defn ase-format(doc):
 defn ase-export?(doc):
   boolean: map?(doc) && map?(get(doc "meta")) && (sequential?(get(doc "frames")) || map?(get(doc "frames")))
 
-# A json-hash's frames in order: by the number in each name ("hero 3.aseprite",
-# TexturePacker's "run_0003.png"), names without one last.
+# A json-hash's frames in order: by the name before the last number, then
+# by that number ("hero 3.aseprite", TexturePacker's "idle_0003.png" before
+# "run_0001.png"), names without one last.
 defn ase-frame-key(name):
-  m =: re-find(/(\d+)\D*$/ str(name))
-  =>: vector(if(m 0 1) if(m parse-long(m.1) 0) str(name))
+  m =: re-find(/^(.*?)(\d+)(\D*)$/ str(name))
+  =>: vector(if(m 0 1) if(m m.1 "") if(m parse-long(m.2) 0) str(name))
 
 defn ase-frame-list(doc):
   fr =: get(doc "frames")
@@ -301,10 +303,19 @@ defn ase-timing(ms):
     then: hash-map("fps" quot(1000 d))
     else: hash-map("durations" mapv(\(ase-round((_ * 1.0) / 1000.0)) ms))
 
-# The frames a tag's clip shows: its order, played repeat times.
+# The frames a tag's clip shows: its order, played repeat times. As in
+# Aseprite, each pass of a ping-pong is one repeat (2: there and back), and
+# a pass after a bounce doesn't show the frame it bounced on again.
 defn ase-steps(t):
   reps =: get(t "repeat")
-  =>: if(reps vec(apply(concat repeat(reps ase-order(t)))) ase-order(t))
+  dir =: get(t "direction")
+  fwd =: vec(range(get(t "from") (get(t "to") + 1)))
+  cond:
+    nil?(reps): ase-order(t)
+    ((dir == "pingpong") || (dir == "pingpong_reverse")):
+      passes =: take(reps cycle(if((dir == "pingpong") vector(fwd reverse(fwd)) vector(reverse(fwd) fwd))))
+      =>: vec(concat(first(passes) mapcat(rest rest(passes))))
+    else: vec(apply(concat repeat(reps ase-order(t))))
 
 defn ase-clip(cx t):
   reps =: get(t "repeat")

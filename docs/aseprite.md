@@ -10,7 +10,8 @@ The game only knows atlases and clips, so it runs everywhere they do (`run`,
 `shot`, `test`, bundles, the browser, the editor's Assets tool).
 
 TexturePacker's "JSON (Hash)" and "JSON (Array)" exports have the same shape
-and import too (without tags or slices, which TexturePacker doesn't write).
+and import too (without tags or slices, which TexturePacker doesn't write; its
+per-frame pivot points aren't read either).
 
 ## The workflow
 
@@ -100,7 +101,7 @@ an import wrote, which is how the next one tells a hand edit; commit it too.
 | A tag | `animations/<sheet>-<tag>.yaml` (`hero-run`), a frame clip with `sheet` set |
 | Frame durations | `fps` when every frame of the clip lasts the same whole fraction of a second (100 ms is `fps: 10`), else `durations` in seconds |
 | Forward / Reverse / Ping-pong / Ping-pong Reverse | The clip's frame order: `run-0 run-1 run-2`, `run-2 run-1 run-0`, `run-0 run-1 run-2 run-1`, `run-2 run-1 run-0 run-1` |
-| A tag's repeat count | The order that many times, then the last frame held (`loop: false`): a one-shot such as an attack. No count loops |
+| A tag's repeat count | The order that many times, then the last frame held (`loop: false`): a one-shot such as an attack. As in Aseprite, each pass of a ping-pong is one repeat: 1 plays `run-0 run-1 run-2`, 2 adds the way back (`run-1 run-0`). No count loops |
 | A slice with a pivot | Each frame's `pivot`, from the slice key that holds at that frame. The first such slice counts |
 | A slice with a 9-patch centre | A region named after the slice with `rect` and `slice: [left top right bottom]` (and its `pivot`), from its first key's frame. If a frame region has that name, it is `<name>-slice` |
 | Other slices (hitboxes) | Left out; `aseprite-info` lists them |
