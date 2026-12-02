@@ -59,7 +59,9 @@ p s =: roll-on(s "sparks" roll-in-circle [x y] 8)
 
 `f` is any function that reads and writes only `"seed"` (`roll` and the `roll-*`
 helpers above; not `bag-draw`). A new stream's first seed comes from `state.seed` and
-the stream's name, so different names give different numbers.
+the stream's name, so different names give different numbers. That first seed depends on
+when the stream is first used; to pin it, put it in the initial state
+(`"seeds" {"fx" 7}`).
 
 The names start with `roll-` so they don't clash with Clojure's `shuffle` or a
 game's own `pick`. The same seed always gives the same results, which keeps
