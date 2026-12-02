@@ -117,6 +117,7 @@ pub const KEYS: &[Key] = &[
     key("memory-limit", Type::Whole, UNRELEASED, "MB the game may use (ysc)"),
     key("default-locale", Type::Text, UNRELEASED, "the language of lang/*.yaml every key has"),
     key("vfx-quality", Type::Number, UNRELEASED, "the share of cosmetic particles drawn, 0 to 1"),
+    key("assets", Type::Map, UNRELEASED, "override: package files replaced by the game's (docs/plugins.md)"),
     key("plugins", Type::Map, UNRELEASED, "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
     // needs_engine: an older engine ignores it and starts a game it can't run.
@@ -265,7 +266,8 @@ mod tests {
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com",
-            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}}});
+            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
+            "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.
         for k in KEYS {

@@ -78,6 +78,8 @@ mod sources;
 mod save_slot;
 #[path = "../../../src/plugin_manifest.rs"]
 mod plugin_manifest;
+#[path = "../../../src/pack_override.rs"]
+mod pack_override;
 
 mod audio;
 mod fs;

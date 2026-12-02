@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Override a package's files:** config `assets: {override: {pack://ui/buttons/blue: my-blue}}`
+  makes every use of a package's file read the game's own (or another package's) instead,
+  including uses from the package's own prefabs: images with their atlas, sounds, fonts,
+  meshes, and data files when the game has one of that kind. The package stays untouched, so
+  `pkg verify` and `pkg update` keep working. See
+  [docs/plugins.md](docs/plugins.md#overriding-a-packages-files).
+
 - **Package assets:** a plugin or built-in package can carry `assets/`, `prefabs/`,
   `scenes/`, clips, `lang/` and the rest, and games use them by address:
   `sprite: pack://kenney-ui/buttons/blue`, `{"sound" "pack://kenney-ui/click"}`,

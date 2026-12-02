@@ -295,6 +295,9 @@ pub struct Game {
     plugins: Vec<String>,
     /// The built-in packages the game loaded (`requires:`), from the last load.
     packages: Vec<String>,
+    /// Config `assets: {override: ...}`: package files the game replaces
+    /// (src/pack_override.rs), from the last config().
+    pack_overrides: crate::pack_override::Overrides,
     /// The game's source files and plugin manifests and their modification
     /// times when last loaded (see `watched`), to notice edits for hot reload.
     stamp: Vec<(PathBuf, Option<SystemTime>)>,
@@ -522,6 +525,7 @@ impl Game {
             cache_code: None,
             plugins: Vec::new(),
             packages: Vec::new(),
+            pack_overrides: Default::default(),
             stamp: Vec::new(),
             good_stamp: Vec::new(),
             config: Config::from_json(&Value::Null),
@@ -687,6 +691,11 @@ impl Game {
                 for w in crate::plugin_manifest::config_warnings(&v, &self.plugins) {
                     eprintln!("warning: {w}");
                 }
+                let packs: Vec<String> = crate::packs::all(&*self.platform, &self.dir).into_iter().map(|(n, _)| n).collect();
+                let (o, w) = crate::pack_override::Overrides::read(&v, &packs);
+                warn.extend(w);
+                crate::packs::set_overrides(&self.dir, o.clone());
+                self.pack_overrides = o;
                 if self.error.is_none()
                     && let Err(e) = crate::capabilities::check_requires(v.get("requires"), &self.packages, &builtin_names())
                 {
@@ -982,6 +991,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
         if let Some(o) = self.scene_overrides.get(kind).and_then(Value::as_object) {
             m.extend(o.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
+        // Package files the game's config replaces with its own.
+        self.pack_overrides.data(&mut m);
         Value::Object(m)
     }
 
@@ -2287,6 +2298,16 @@ pub fn game_fonts(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
         let files = crate::fonts::font_files(disk.list(&d.join("assets")).unwrap_or_default());
         fonts.extend(files.into_iter().map(|(n, p)| (format!("{}{pack}/{n}", crate::packs::SCHEME), p)));
     }
+    // A package font the game's config replaces measures as the replacement.
+    let o = crate::packs::overrides(dir);
+    let found: Vec<(String, PathBuf)> = fonts.clone();
+    for (name, path) in &mut fonts {
+        if let Some(to) = o.get(name)
+            && let Some((_, p)) = found.iter().find(|(n, _)| n == to)
+        {
+            *path = p.clone();
+        }
+    }
     fonts
 }
 
@@ -2468,6 +2489,41 @@ mod tests {
         assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
         // Reset what this test defined, for tests that run after it.
         game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+
+    #[test]
+    fn config_overrides_replace_package_files_on_ysc() {
+        crate::ys::with_runtime(crate::ys::Runtime::Ysc, || {
+            let dir = std::env::temp_dir().join(format!("gay-override-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            for d in ["assets", "prefabs", "plugins/ui/assets", "plugins/ui/prefabs"] {
+                std::fs::create_dir_all(dir.join(d)).unwrap();
+            }
+            std::fs::write(dir.join("plugins/ui/plugin.yaml"), "kind: assets\n").unwrap();
+            std::fs::write(dir.join("plugins/ui/assets/blue.png"), b"pack").unwrap();
+            std::fs::write(dir.join("assets/my-blue.png"), b"mine").unwrap();
+            std::fs::write(dir.join("plugins/ui/prefabs/button.yaml"), "look: pack\n").unwrap();
+            std::fs::write(dir.join("plugins/ui/prefabs/panel.yaml"), "look: panel\n").unwrap();
+            std::fs::write(dir.join("prefabs/my-button.yaml"), "look: mine\n").unwrap();
+            std::fs::write(
+                dir.join("main.ys"),
+                "!ys-0\ndefn config()::\n  assets:\n    override:\n      pack://ui/blue: my-blue\n      pack://ui/button: my-button\n      \
+                 pack://ui/panel: my-panel\n\ndefn init(env)::\n  button:: get(env.prefabs \"pack://ui/button\")\n  \
+                 panel:: get(env.prefabs \"pack://ui/panel\")\ndefn update(s _): s\ndefn view(_):: []\n",
+            )
+            .unwrap();
+            let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+            assert!(game.error.is_none(), "{:?}", game.error);
+            assert_eq!(game.state()["button"]["look"], "mine");
+            // No my-panel prefab: the package's stays.
+            assert_eq!(game.state()["panel"]["look"], "panel");
+            use crate::gpu::Assets;
+            let mut a = crate::packs::GameAssets::of(&dir);
+            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"mine".to_vec()));
+            crate::packs::set_overrides(&dir, Default::default());
+            assert_eq!(a.read("pack://ui/blue.png").unwrap(), Some(b"pack".to_vec()));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     #[test]
