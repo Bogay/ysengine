@@ -18,7 +18,7 @@ The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude lo
 under half a second, ticks take a fraction of a millisecond, and it runs on the page
 with no worker, in any current browser.
 
-ys.wasm (YAMLScript 0.3.7, WASI build) stays for one more release: `scripts/build-web.sh
+ys.wasm (YAMLScript 0.3.7, WASI build) is deprecated (0.2.0 is the last release with it): `scripts/build-web.sh
 --libys` fetches it as web/ys.wasm.gz, and `?runtime=libys` on a page (or `<meta
 name="ysweb-runtime" content="libys">`) runs on it. It needs Chrome or Edge 137+, or a
 page served with COOP/COEP headers, which `serve.py` sends (`--plain` leaves them out).

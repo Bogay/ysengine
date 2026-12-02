@@ -111,7 +111,7 @@ server-workers app="backend/hello":
 server-test app="backend/hello":
     cargo run --release -p gay-server -- test {{app}}
 
-# --- libys (kept one more release) -----------------------------------------------
+# --- libys (deprecated; the parity tools keep it) -----------------------------
 
 # Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s
 libys *args:

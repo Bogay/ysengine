@@ -13,7 +13,9 @@
 #   scripts/check.sh --base REF # compare with REF instead of origin/main
 #
 # Steps that need something missing (libys, node, ys.wasm, Playwright) are
-# reported as "skip", not as a failure. The full run takes about 12 minutes in
+# reported as "skip", not as a failure. libys is deprecated, so its steps
+# (ys-front-parity, the libys game and package tests, the *_on_libys Rust
+# tests) run only with --full. The full run takes about 12 minutes in
 # a cloud container, most of it `cargo test`. Logs go to out/check/.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -59,6 +61,13 @@ skip() {
 
 have_libys=0
 if ls lib/libys.* >/dev/null 2>&1 || [ -n "${YS_LIBYS:-}" ]; then have_libys=1; fi
+# libys is deprecated (removed in 0.3.0): its steps and tests run only with
+# --full. GAY_ENGINE_SKIP_LIBYS makes the Rust tests skip their libys halves.
+if [ $full = 0 ] && [ $have_libys = 1 ]; then
+  have_libys=0
+  export GAY_ENGINE_SKIP_LIBYS=1
+  libys_why="libys is deprecated: only with --full"
+fi
 
 # --- Build -------------------------------------------------------------------
 step build cargo build --release
@@ -67,7 +76,7 @@ if [ ! -x target/release/gay-engine ]; then
 fi
 
 # --- Rust tests ----------------------------------------------------------------
-if [ $have_libys = 0 ]; then
+if [ $have_libys = 0 ] && [ -z "${libys_why:-}" ]; then
   echo "note: no libys in ./lib (scripts/get-libys.sh): libys tests will skip or fail"
 fi
 # With --full, the tests build in the `checked` profile (Cargo.toml): release
@@ -131,7 +140,9 @@ fi
 # The YS front end against libys on every .ys file in the repo: each stage,
 # and the Clojure text it compiles to (about 25 seconds).
 if [ -d crates/ys-front ]; then
-  if [ -f lib/libys.so.0.3.7 ] && command -v python3 >/dev/null; then
+  if [ -n "${libys_why:-}" ]; then
+    skip ys-front-parity "$libys_why"
+  elif [ -f lib/libys.so.0.3.7 ] && command -v python3 >/dev/null; then
     ys_front_parity() { python3 crates/ys-front/parity/parity.py && python3 crates/ys-front/parity/parity.py --compile; }
     step ys-front-parity ys_front_parity
   else
@@ -252,7 +263,7 @@ else
   step game-tests game_tests_on ysc "${suites[@]}"
 fi
 
-# The same suites on libys (`--runtime libys`, kept for one more release),
+# The same suites on libys (`--runtime libys`, deprecated: only with --full),
 # but for games that need a native plugin (`requires: [spatial]`): only ysc
 # has those, and on libys such a game stops at config() by design.
 native_plugins=$(grep -h -A1 'fn name(&self)' crates/gay-*/src/lib.rs | grep -oE '"[a-z0-9-]+"' | tr -d '"')
@@ -265,7 +276,7 @@ for s in "${suites[@]}"; do
   fi
 done
 if [ $have_libys = 0 ]; then
-  skip game-tests-libys "no libys"
+  skip game-tests-libys "${libys_why:-no libys}"
 elif [ ${#libys_suites[@]} = 0 ]; then
   skip game-tests-libys "no changed game has tests libys can run"
 else
@@ -279,7 +290,7 @@ if ls -d packages/*/ >/dev/null 2>&1; then
   if [ $have_libys = 1 ]; then
     step package-tests-libys env RUNTIME=libys scripts/test-packages.sh
   else
-    skip package-tests-libys "no libys"
+    skip package-tests-libys "${libys_why:-no libys}"
   fi
 fi
 
@@ -317,7 +328,7 @@ fi
 # --- ysc vs libys on every game and test file (only with --full) ---------------
 if [ $full = 1 ]; then
   if [ $have_libys = 0 ]; then
-    skip parity "no libys"
+    skip parity "${libys_why:-no libys}"
   else
     parity_args=()
     if command -v wasm-bindgen >/dev/null && rustup target list --installed 2>/dev/null | grep -q wasm32 &&
@@ -363,7 +374,7 @@ if [ $full = 1 ]; then
         --netcode rollback --lag 80 --jitter 30
     fi
   fi
-  # The pages on ys.wasm (?runtime=libys, kept for one more release).
+  # The pages on ys.wasm (?runtime=libys, deprecated, removed in 0.3.0).
   if [ ! -f web/ys.wasm.gz ]; then
     skip web-e2e-libys "no web/ys.wasm.gz (scripts/build-web.sh --libys)"
   elif ! has_playwright; then

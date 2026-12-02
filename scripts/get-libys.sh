@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Download libys, the stock YAMLScript runtime that `--runtime libys` and the
-# parity checks use (`just libys`, kept for one more release):
+# parity checks use (`just libys`). `--runtime libys` is deprecated and leaves
+# the engine in 0.3.0; the parity tools keep using libys as a reference:
 #
 #   scripts/get-libys.sh [VERSION]          # the shared library into ./lib
 #   scripts/get-libys.sh --wasm [VERSION]   # the WASI build into web/ys.wasm.gz, for ?runtime=libys
