@@ -8,9 +8,9 @@
 #              "air":  {"land": "idle"},
 #              "hurt": {"after": [0.4, "idle"]},
 #              "*":    {"hit": "hurt"}}
-#   p =: fsm-step(p.fsm moves in.dt)            # time, and "after" timeouts
-#   p =: if(in.pressed.space fsm-send(p moves "jump") p)
-#   when fsm-entered?(p "air"): ... play the jump sound once ...
+#   m =: fsm-step(p.fsm moves in.dt)            # time, and "after" timeouts
+#   m =: if(in.pressed.space fsm-send(m moves "jump") m)
+#   when fsm-entered?(m "air"): ... play the jump sound once ...
 
 # A new machine in state start: {"state" start "prev" nil "t" 0 "entered" true}.
 defn fsm-new(start):
@@ -58,11 +58,12 @@ defn fsm-tick(m dt): assoc(m "t" (get(m "t" 0) + dt) "entered" false)
 
 # Where event ev leads from the current state in table, or nil. The table
 # maps a state to {event target}; a "*" row applies in every state (its
-# own row wins).
+# own row wins). "after" is not an event (fsm-step follows it), so it gives nil.
 defn fsm-target(m table ev):
   row =: get(table get(m "state"))
-  if contains?(row ev):
-    then: get(row ev)
+  cond:
+    (ev == "after"): nil
+    contains?(row ev): get(row ev)
     else: get(get(table "*") ev)
 
 # Can event ev change the state (is there a transition for it)?
@@ -76,13 +77,17 @@ defn fsm-send(m table ev):
 
 # fsm-tick, then follow the row's "after" [secs state] once the machine has
 # been in its state that long: the usual way to time a state ("hurt" for
-# 0.4 s, then "idle").
+# 0.4 s, then "idle"). An "after" back to the same state starts it over, so
+# {"blink": {"after": [0.5, "blink"]}} enters "blink" every 0.5 s.
 defn fsm-step(m table dt):
   m2 =: fsm-tick(m dt)
   after =: get(get(table get(m2 "state")) "after")
   if (sequential?(after) && (get(m2 "t") >= first(after))):
-    then: fsm-go(m2 second(after))
+    then: fsm-impl-timeout(m2 second(after))
     else: m2
+
+defn fsm-impl-timeout(m to):
+  if (to == get(m "state")): fsm-restart(m) fsm-go(m to)
 
 # Check a transition table: a list of problems (empty when it is fine). A
 # row must be a map, a target must name a row of the table (or be a state
@@ -103,6 +108,7 @@ defn fsm-impl-problem(state ev-kv known):
   ev to =: ev-kv
   cond:
     (ev == ""): str("row " state " should be a map of event to state")
+    ((ev == "after") && (state == "*")): "row *, after only works in a state's own row"
     (ev == "after"):
       if (sequential?(to) && (count(to) == 2) && number?(first(to)) && contains?(known second(to))):
         then: nil

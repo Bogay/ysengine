@@ -68,9 +68,9 @@ the air is simply ignored. `games/snake` keeps its play / over mode this way.
 | `fsm-restart(m)` | Start the current state over (time 0, entered again). |
 | `fsm-tick(m dt)` | Add `dt` to the time and clear the entered flag. Call it once per update, before anything that changes the machine. |
 | `fsm-send(m table ev)` | Follow the table's transition for event `ev`, if there is one. |
-| `fsm-step(m table dt)` | `fsm-tick`, then the row's `"after" [secs state]` once that much time has passed. |
+| `fsm-step(m table dt)` | `fsm-tick`, then the row's `"after" [secs state]` once that much time has passed. An `"after"` back to the same state starts it over (a repeating timer). `"after"` works only in a state's own row, not in `"*"`. |
 | `fsm-target(m table ev)`, `fsm-can?(m table ev)` | Where `ev` would lead from here (or nil), and whether it leads anywhere. |
-| `fsm-check(table)`, `fsm-check(table ends)` | Problems in a table, as a list of messages (empty when it's fine): rows that aren't maps, `"after"` values that aren't `[secs state]`, targets with no row. States without a row of their own go in `ends`. |
+| `fsm-check(table)`, `fsm-check(table ends)` | Problems in a table, as a list of messages (empty when it's fine): rows that aren't maps, `"after"` values that aren't `[secs state]`, an `"after"` in the `"*"` row, targets with no row. States without a row of their own go in `ends`. |
 
 Tips:
 
