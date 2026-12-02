@@ -606,7 +606,7 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     };
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
-    let index = crate::yaml_out::to_yaml(&package::index(&name, version.as_deref(), kind, &files));
+    let index = package::index_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     z.set_comment(package::GAY_COMMENT)?;
     let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();

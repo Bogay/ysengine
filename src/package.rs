@@ -214,6 +214,23 @@ pub fn index(name: &str, version: Option<&str>, kind: Option<&str>, files: &[(St
     Value::Object(m)
 }
 
+/// [`index`] as the YAML `pkg pack` writes: the package's name, format,
+/// hash and so on first, and the (long) file list last, so a person
+/// reading `.gay/index.yaml` sees the hash without scrolling.
+pub fn index_yaml(index: &Value) -> String {
+    use crate::yaml_out::{keys, to_yaml};
+    let Some(m) = index.as_object() else { return to_yaml(index) };
+    let mut out = String::new();
+    for k in keys(m).into_iter().filter(|k| *k != "files") {
+        out.push_str(&format!("{k}: {}", to_yaml(&m[k.as_str()])));
+    }
+    match m.get("files").and_then(Value::as_array) {
+        Some(a) if !a.is_empty() => out.push_str(&to_yaml(&json!({"files": a}))),
+        _ => out.push_str("files: []\n"),
+    }
+    out
+}
+
 /// Check a `.gay` index (`text`) against the files that came with it. The
 /// hash is always worked out again from the files; the index only lets a
 /// damaged or edited archive be caught and named. An error names the first
@@ -240,14 +257,17 @@ pub fn check_index(text: &[u8], files: &[(String, Vec<u8>)]) -> Result<(), Strin
         .flatten()
         .filter_map(|f| Some((f.get("path")?.as_str()?, f.get("sha256")?.as_str()?)))
         .collect();
+    // Maps, so a big (or hostile) index costs one pass, not files x entries.
+    let have: std::collections::HashMap<&str, &[u8]> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
+    let named: std::collections::HashSet<&str> = listed.iter().map(|(p, _)| *p).collect();
     let why = listed
         .iter()
-        .find_map(|(p, h)| match files.iter().find(|(q, _)| q == p) {
+        .find_map(|(p, h)| match have.get(p) {
             None => Some(format!("{p} is missing")),
-            Some((_, b)) if sha256_hex(b) != *h => Some(format!("{p} changed")),
+            Some(b) if sha256_hex(b) != *h => Some(format!("{p} changed")),
             _ => None,
         })
-        .or_else(|| files.iter().find(|(p, _)| !listed.iter().any(|(q, _)| q == p)).map(|(p, _)| format!("{p} is not in the index")))
+        .or_else(|| files.iter().find(|(p, _)| !named.contains(p.as_str())).map(|(p, _)| format!("{p} is not in the index")))
         .unwrap_or_else(|| "the index's hash is wrong".into());
     Err(format!("the archive doesn't match its {INDEX}: {why} (the index says {want}, the files give {got}): it was damaged or edited after packing"))
 }
@@ -416,8 +436,10 @@ mod tests {
         let i = index("t", Some("1.0"), Some("ys"), &files);
         assert_eq!(i["hash"], tree_hash(&files));
         assert_eq!(i["files"][0], json!({"path": "a.ys", "size": 1, "sha256": sha256_hex(b"a")}));
-        let text = serde_json::to_string(&i).unwrap();
+        let text = index_yaml(&i);
+        assert!(text.starts_with("name: t\nformat: 1\nhash: ") && text.contains("\nfiles:\n- "), "{text}");
         check_index(text.as_bytes(), &files).unwrap();
+        check_index(index_yaml(&index("e", None, None, &[])).as_bytes(), &[]).unwrap();
         let mut changed = files.clone();
         changed[0].1 = b"cc".to_vec();
         assert!(check_index(text.as_bytes(), &changed).unwrap_err().contains("b.png changed"));
