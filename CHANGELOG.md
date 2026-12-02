@@ -14,6 +14,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `config`, `scene-edited`), the engine prints a warning naming both, once per game. They all
   share one namespace, so the later definition used to win silently. See
   [docs/plugins.md](docs/plugins.md#names).
+
 - **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
   `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
   slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
