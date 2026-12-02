@@ -17,7 +17,8 @@ games/mygame/
 ```
 
 To share a plugin between games, copy its folder into each game's
-`plugins/`. A plugin is plain YS, so it works everywhere the game does. It can
+`plugins/`, or install it with [`gay-engine pkg`](#packages), which also
+remembers where it came from and can update it. A plugin is plain YS, so it works everywhere the game does. It can
 use the prelude and draw, return effects and read input like any game code,
 but it can't add new native features (see [Native plugins](#native-plugins)).
 
@@ -69,7 +70,13 @@ kind: ys             # ys (the default): YAMLScript files, as described here;
                      # assets: no code at all, only assets and data (below)
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
+license: MIT         # optional, for packages: an SPDX licence id
+repository: https://github.com/someone/gay-trail   # optional: where it lives
 ```
+
+An entry in `requires` can also ask for the oldest version it works with:
+`requires: [{name: math, version: "1.2"}]`. The game stops with an error that
+names both plugins when `plugins/math` is older, or has no version.
 
 The engine reads it everywhere plugins load (desktop, browser, `test`, `shot`,
 `bench`, `bundle`, hot reload, the editor's plugins), and stops the game with an
@@ -93,6 +100,79 @@ plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" 
 ```
 
 A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
+
+## Packages
+
+A package is a plugin you got from somewhere else. `gay-engine pkg` fetches it
+**into** the game's `plugins/` folder and writes down where it came from in
+`plugins.lock`, next to `main.ys`. Commit both: the engine reads only the
+folder, so a game with packages runs the same on the desktop, in the browser,
+in a bundle and in a replay, with no network.
+
+```bash
+gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#v1.2
+gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
+gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
+gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
+gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
+gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
+gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
+gay-engine pkg verify games/mygame    # do the folders still match the lock?
+gay-engine pkg install games/mygame   # fetch the locked version of any missing folder
+gay-engine pkg remove games/mygame trail
+```
+
+Sources:
+
+| source | what it fetches |
+| --- | --- |
+| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
+| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
+| `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
+
+To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
+and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
+folder under `<name>-<version>/`, the same bytes every time for the same files.
+It prints the files' hash, which others can pass to `pkg add --hash`.
+
+`--subdir DIR` takes a package that is one folder of a bigger repository or
+archive. The package's name is the `name` in its `plugin.yaml`, else the last
+part of the source (without `.git`, the archive's extension such as `.gay`,
+or a `-1.2` version); `--name` gives one.
+
+The lock keeps, for each package, the `source` you asked for, what it
+`resolved` to (the exact commit, so `install` gets the same files on another
+machine), the `subdir`, the package's `version` and a `hash` of its files
+(`sha256-...`: SHA-256 over every file's path and bytes in path order, the
+same however the files were fetched):
+
+```yaml
+# plugins.lock
+format: 1
+packages:
+  "trail":
+    source: "git+https://github.com/someone/gay-trail#v1.2"
+    resolved: "git+https://github.com/someone/gay-trail#3f2c9a0e..."
+    version: "1.2"
+    hash: "sha256-evMxv6q9BKSA3GHdDhX2/TzATXXbXEeoqOoDCAStVsE="
+```
+
+Rules worth knowing:
+
+- **Installing runs nothing from the package.** There are no install or build
+  scripts: a package is the files it holds. On the default runtime (ysc), a
+  plugin's code can only do what game code can, through effects; on
+  `--runtime libys` it is not sandboxed, so only add packages you trust there.
+- **Local edits are yours.** You can edit a package's folder; `list` and
+  `verify` show it as changed, and `add` or `update` stop rather than
+  overwrite it unless you give `--force`. A folder that `pkg` didn't install
+  is never replaced without `--force`.
+- **One copy of each.** Every plugin shares one namespace with the game, so a
+  game has one version of a package. `pkg add` warns about plugins a package
+  `requires` that the game doesn't have yet; add them with `pkg add` too.
+- **A package is plain files:** no links, at most 10,000 files and 64 MB.
+- `npm:` and `oci://` sources are reserved for later engines, which will name
+  what they can't fetch.
 
 ### Asset packs: `kind: assets`
 
