@@ -27,6 +27,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
   `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
 
+- **Grid helpers:** a new `grid` prelude module for puzzle games and roguelikes, on the
+  same grids as tilemaps: `grid-neighbors`, `grid-flood` and `grid-regions` (flood fill,
+  islands), `grid-line` (Bresenham), `grid-fov` (field of view for fog of war),
+  `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
+  `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
+  [docs/prelude/grid.md](docs/prelude/grid.md).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
