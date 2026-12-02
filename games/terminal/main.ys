@@ -1,0 +1,104 @@
+!ys-0
+
+# TERMINAL: a terminal-style dashboard drawn with the tui native plugin
+# (`requires: [tui]`, docs/tui.md): ratatui's layouts and widgets, described
+# as plain data, laid out by the plugin and drawn as ordinary draw commands.
+# There is no terminal. Up and down pick a job; enter opens its details.
+#
+# Things to try in the browser REPL:
+#   tui-text(tui-buffer(ui(S) OPTS))     the screen as text
+#   S.sel                                the job picked
+
+W =: 640
+H =: 360
+# The bitmap font at size 1: 8 x 8 glyphs, in 8 x 12 cells (80 x 30).
+OPTS =:: {cols: 80, rows: 30, cell: [8, 12], size: 1, bg: '#101418', fg: '#c8d0d8'}
+
+JOBS =:: [build, test, lint, fuzz, docs, bundle, deploy]
+
+defn config()::
+  title: Terminal
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#101418'
+  requires: [tui]
+
+defn init(env)::
+  sel: 0
+  open: false
+  tick: 0
+
+defn update(s in):
+  n =: count(JOBS)
+  p =: in.pressed
+  merge s::
+    sel:: if(p.down mod(inc(s.sel) n) if(p.up mod((s.sel + n - 1) n) s.sel))
+    open:: if(p.enter not(s.open) if(p.escape false s.open))
+    tick:: inc(s.tick)
+
+# How far along job i is, 0 to 1, as the ticks go by.
+defn progress(s i):
+  min(1 (mod((s.tick + (i * 37)) 300) / 240))
+
+# A text bar of w cells, with the eighths blocks for the last one.
+defn bar(f w):
+  full =: int(f * w)
+  part =: int(((f * w) - full) * 8)
+  tail =: if(((part > 0) && (full < w)) get(["" "▏" "▎" "▍" "▌" "▋" "▊" "▉"] part) "")
+  =>: str(apply(str repeat(full "█")) tail)
+
+defn job-line(s i name):
+  f =: progress(s i)
+  done =: f >= 1
+  name =: vector(format("%-8s" name) {"bold" true})
+  =>: vector(name vector(bar(f 20) {"fg" if(done "light-green" "light-blue")}) vector(format(" %3d%%" int(f * 100)) {"fg" if(done "light-green" "gray")}))
+
+defn log-line(s i):
+  k =: max((s.tick - (i * 17)) 0)
+  job =: get(JOBS mod(k count(JOBS)))
+  note =: if(zero?(mod(k 5)) vector("slow step" {"fg" "yellow"}) vector("ok" {"fg" "green"}))
+  =>: vector(vector(format("%05d " k) {"fg" "dark-gray"}) vector(job {"fg" "cyan"}) " " note)
+
+defn header()::
+  paragraph:
+  - - ['GAY Engine ', {fg: light-magenta, bold: true}]
+    - 'tui plugin: ratatui widgets, drawn with draw commands'
+  align: center
+  block: {borders: all, border-type: double, border-style: {fg: magenta}}
+
+defn middle(s)::
+  cols: ['35%', fill]
+  children:
+  - list:: JOBS
+    selected:: s.sel
+    symbol: '> '
+    highlight: {fg: black, bg: light-yellow, bold: true}
+    block: {borders: all, border-type: rounded, title: ' Jobs ', title-style: {fg: yellow}}
+  - paragraph:: vec(map-indexed(fn([i name] job-line(s i name)) JOBS))
+    block: {borders: all, border-type: rounded, title: ' Progress ', title-align: right}
+
+defn log(s)::
+  paragraph:: mapv(fn([i] log-line(s i)) range(8))
+  block: {borders: [top], title: ' Log ', border-type: thick, border-style: {fg: dark-gray}}
+
+defn status()::
+  paragraph:
+  - - [' up/down ', {fg: black, bg: gray}]
+    - ' pick  '
+    - [' enter ', {fg: black, bg: gray}]
+    - ' details    '
+    - ['─ ═ ━ ┼ ╋ ╬ ░ ▒ ▓ █ ⣿ ⡇ ▖▗▘▝ 漢字', {fg: dark-gray}]
+
+# Drawn over the rest where area says, with its area blanked first.
+defn details(s)::
+  paragraph:: vector(vector(vector("job " {"fg" "gray"}) vector(get(JOBS s.sel) {"fg" "light-yellow" "bold" true})) "" str(int(progress(s s.sel) * 100) "% done") "" vector("escape or enter closes this" {"dim" true}))
+  area: [20, 9, 40, 9]
+  block: {borders: all, border-type: double, title: ' Details ', padding: 1, style: {bg: '#1c2430'}}
+
+defn ui(s)::
+  rows: [3, fill, 9, 1]
+  children:: vector(header() middle(s) log(s) status() if(s.open details(s) nil))
+
+defn view(s):
+  get(tui(ui(s) OPTS) "view")

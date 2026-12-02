@@ -1230,6 +1230,7 @@ dependencies = [
  "ratatui-core",
  "ratatui-widgets",
  "serde_json",
+ "unicode-segmentation",
  "unicode-width",
  "ysc",
 ]
