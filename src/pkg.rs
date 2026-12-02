@@ -1224,8 +1224,8 @@ mod tests {
         let g = game();
         fs::create_dir_all(g.0.join("plugins/ui")).unwrap();
         fs::create_dir_all(g.0.join("prefabs")).unwrap();
-        fs::write(g.0.join("plugins/ui/plugin.yaml"), "kind: assets\nexports: [buttons/**]\n").unwrap();
-        fs::write(g.0.join("prefabs/a.yaml"), "sprite: pack://ui/secret\nicon: pack://ui/buttons/blue\n").unwrap();
+        fs::write(g.0.join("plugins/ui/plugin.yaml"), "kind: assets\nexports: [buttons/**]\nrenamed: {blue: buttons/blue}\n").unwrap();
+        fs::write(g.0.join("prefabs/a.yaml"), "sprite: pack://ui/secret\nicon: pack://ui/buttons/blue\nold: pack://ui/blue\n").unwrap();
         let w = internal_uses(&g.0);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].starts_with("prefabs/a.yaml: pack://ui/secret is internal"), "{w:?}");

@@ -376,6 +376,9 @@ warning: prefabs/door.yaml: pack://kenney-ui/secret is internal to the package k
 Overriding an internal file is allowed, with the same warning: it's the way
 to patch a package without forking it, and the lock pins the version.
 
+An old path in the package's `renamed:` doesn't count as internal: it gets
+the renamed warning instead, which names the new address.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
