@@ -4,7 +4,9 @@
 #
 # Move with the arrow keys or WASD; walk into a monster to attack it.
 # Space waits a turn. Collect gold ($), drink potions (!), and take the
-# stairs (>) down. Reach the bottom of level 3 to win. R restarts.
+# stairs (>) down. Reach the bottom of level 6 to win. R restarts.
+# Levels 1-3 are drawn by hand below; 4-6 are made from the seed by the
+# procgen package (plugins/procgen, docs/packages/procgen.md).
 # M turns the music on and off; V steps the volume down (and back to full).
 # Both are saved, and init sets them again with the volume effect.
 #
@@ -56,6 +58,9 @@ LEVELS =::
   #...g...#..O..>#
   ################
 
+# How deep the dungeon goes: past the hand-made LEVELS, the rest are made.
+DEPTH =: 6
+
 # Sheet indices in assets/tiles.png (40x40 tiles) for each map character.
 TILES =:: {".": 0, "#": 1, ">": 2, "+": 3}
 
@@ -96,7 +101,7 @@ defn new-game(seed settings):
 # The level's grid (see the tilemap prelude module). Monsters, items and
 # the start become floor once they are read out of it.
 defn load-level(s n):
-  grid =: tilemap-parse(LEVELS.nth(n))
+  grid s =: level-grid(s n)
   start =: tilemap-find(grid "@").first()
   enemies =:
     for c tilemap-find(grid \(KINDS.get(_)))::
@@ -116,6 +121,46 @@ defn load-level(s n):
     py:: start.1
     enemies:: vec(enemies)
     items:: vec(items)
+
+# A level's grid: a hand-made one, or past those one made by the procgen
+# package. Made levels roll on their own "level" stream (roll-on), so the
+# fights and loot keep their rolls and the same seed makes the same levels.
+# Returns [grid state].
+defn level-grid(s n):
+  if (n < LEVELS.count()):
+    then: vector(tilemap-parse(LEVELS.nth(n)) s)
+    else: roll-on(s "level" make-level n)
+
+# A made level: rooms and halls, then a cave, then a dug-out maze. The
+# player starts on a random floor cell and the stairs go on the floor cell
+# farthest from it (the last one a flood fill reaches). Monsters and items
+# are scattered away from the start, apart from each other.
+defn make-level(st n):
+  g st =: carve-level(st (n - LEVELS.count()))
+  floor =: grid-where(g \(_ == "."))
+  start st =: roll-pick(st floor)
+  stairs =: last(grid-flood(g start \(_ != "#")))
+  open =: filterv(\((_ != stairs) && (dist2(_ start) >= 16)) floor)
+  foes st =: procgen-scatter(st open n 3)
+  left =: remove(\(contains?(set(foes) _)) open)
+  loot st =: procgen-scatter(st left 3 2)
+  marks =: concat([[start "@"] [stairs ">"]] map-indexed(\(vector(_2 if((_1 == 0) "O" "g"))) foes) map-indexed(\(vector(_2 if((_1 == 0) "!" "$"))) loot))
+  =>: vector(reduce(\(grid-set(_1 _2.0 _2.1)) g marks) st)
+
+defn carve-level(st k):
+  cond:
+    (k == 0): rooms-level(st)
+    (k == 1): procgen-caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
+    else: procgen-walk(st COLS ROWS {"ratio" 0.5})
+
+defn rooms-level(st):
+  d st =: procgen-rooms(st COLS ROWS {"min-room" 3 "depth" 3})
+  =>: vector(d.grid st)
+
+defn dist2(a b):
+  dx =: a.0 - b.0
+  dy =: a.1 - b.1
+  =>: (dx * dx) + (dy * dy)
 
 #---------------------------------------------------------------------- update
 
@@ -216,7 +261,7 @@ defn pick-up(s i):
 
 defn descend(s):
   next =: s.level + 1
-  if next >= LEVELS.count():
+  if next >= DEPTH:
     then: sfx(say(assoc(s "mode" "won") "You escape with $(s.gold) gold!") "win")
     else:
       s2 =: assoc(load-level(s next) "fresh" true)
