@@ -9,7 +9,7 @@ crate is PR 1 of that plan.
 
 Status: the engine's default runtime, on the desktop (src/ysc_backend.rs) and
 in the browser (web/engine), with the Rust YS front end (`crates/ys-front`)
-compiling the YS. `--runtime libys` keeps libys for one more release.
+compiling the YS. `--runtime libys` keeps libys, deprecated, until 0.3.0.
 `scripts/parity.sh` still compiles through libys, so both runtimes run the
 very same Clojure.
 

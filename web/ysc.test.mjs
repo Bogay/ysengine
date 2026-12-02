@@ -36,5 +36,5 @@ check('instances are separate', 'err' in JSON.parse(new m.YsInstance().call('plu
 check('regex script class', ev("=>: re-seq(/\\p{Greek}+/ 'abc αβγ ΔΕ x')\n"), { ok: ['αβγ', 'ΔΕ'] });
 check('regex Go spelling', ev("=>: re-find(/\\p{^Greek}+/ 'αβabc')\n"), { ok: 'abc' });
 check('regex unknown class', 'err' in ev("=>: re-find(/\\p{greek}/ 'a')\n"), true);
-check('version',m.version().startsWith('ysc '), true);
+check('version', m.version().startsWith('ysc '), true);
 process.exit(failed ? 1 : 0);

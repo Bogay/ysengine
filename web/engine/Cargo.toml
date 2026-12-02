@@ -57,6 +57,13 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.png]
 opt-level = "s"
+# The tui plugin's ratatui runs at most a few times a frame (docs/tui.md).
+[profile.release.package.gay-tui]
+opt-level = "s"
+[profile.release.package.ratatui-core]
+opt-level = "s"
+[profile.release.package.ratatui-widgets]
+opt-level = "s"
 # The multiplayer messages' YAML (src/wire.rs): a few small messages a tick.
 [profile.release.package.unsafe-libyaml]
 opt-level = "s"
