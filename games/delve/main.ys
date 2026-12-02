@@ -170,27 +170,18 @@ defn tick(s): assoc(s "turn" (s.turn + 1))
 defn tile(s x y): tile-at(s.map x y)
 defn wall?(s x y): tile-solid?(s.map x y "#")
 
-defn index-where(xs pred):
-  first: filter(\(pred(xs.nth(_))) range(count(xs)))
+defn enemy-at(s x y): find-index(s.enemies where("x" x "y" y))
 
-defn enemy-at(s x y):
-  index-where s.enemies: \((_.x == x) && (_.y == y))
-
-defn item-at(s x y):
-  index-where s.items: \((_.x == x) && (_.y == y))
+defn item-at(s x y): find-index(s.items where("x" x "y" y))
 
 defn free?(s x y):
   not: wall?(s x y) || enemy-at(s x y) || ((x == s.px) && (y == s.py))
 
-defn without(v i): vec(keep-indexed(\(when (_1 != i) _2) v))
-
-defn say(s msg): assoc(s "log" vec(take-last(4 conj(s.log msg))))
+defn say(s msg): assoc(s "log" push-capped(s.log msg 4))
 defn sfx(s name): assoc(s "sfx" conj(s.sfx name))
 
 # Roll an integer in lo..hi using the seed in the state.
-defn dice(s lo hi):
-  r s =: roll(s)
-  vector: (lo + int(r * ((hi - lo) + 1))) s
+defn dice(s lo hi): roll-int(s lo hi)
 
 #----------------------------------------------------------------- the player
 
@@ -203,7 +194,7 @@ defn attack(s i):
     then: sfx(say(assoc-in(s ["enemies" i "hp"] hp) "You hit the $name for $dmg.") "hit")
     else:
       s2 =::
-        enemies:: without(s.enemies i)
+        enemies:: remove-at(s.enemies i)
         kills:: s.kills + 1
       sfx: say(merge(s s2) "You slay the $name!") "kill"
 
@@ -215,7 +206,7 @@ defn arrive(s):
 
 defn pick-up(s i):
   item =: s.items.nth(i)
-  s =: assoc(s "items" without(s.items i))
+  s =: assoc(s "items" remove-at(s.items i))
   if item.kind == "gold":
     then:
       amount s =: dice(s 5 15)
