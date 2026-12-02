@@ -1,0 +1,17 @@
+# The terminal dashboard: run with `gay-engine test games/terminal`.
+
+s0 =: test-init(1)
+down =: hash-map("dt" (1 / 30) "pressed" hash-map("down" true))
+enter =: hash-map("dt" (1 / 30) "pressed" hash-map("enter" true))
+s1 =: test-run(s0 [down down enter])
+screen =: tui-text(tui-buffer(ui(s1) OPTS))
+lines =: clojure::string/split-lines(screen)
+
+=>: check(
+  expect("down twice picks the third job" s1.sel 2)
+  expect("enter opens the details" s1.open true)
+  expect("the screen is 30 rows" count(lines) 30)
+  expect("the header is in a double border" clojure::string/starts-with?(first(lines) "╔") true)
+  expect("the picked job is marked" clojure::string/includes?(screen "> lint") true)
+  expect("the details popup shows the job" clojure::string/includes?(screen "job lint") true)
+  expect("the view is one group" count(view(s1)) 1))

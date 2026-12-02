@@ -86,6 +86,12 @@ fn indexed(i: u8, palette: &[u32; 16]) -> u32 {
 
 impl Opts {
     pub fn read(fname: &str, v: &Value) -> R<Opts> {
+        Opts::read_with(fname, v, None)
+    }
+
+    /// The options, with the grid's size and cell size from `grid` when it
+    /// is given (`tui-view` draws a grid that is already made).
+    pub fn read_with(fname: &str, v: &Value, grid: Option<(u16, u16, (f64, f64))>) -> R<Opts> {
         let path = format!("{fname}: opts");
         let f = Fields::new(v, &path, "opts", &KEYS)?;
         let font = f.get("font").map(|v| font_name(&f.at("font"), v)).transpose()?;
@@ -99,6 +105,7 @@ impl Opts {
             return err(format!("{path}.size must be more than 0, got {size}"));
         }
         let cell = match (f.get("cell"), &font) {
+            _ if grid.is_some() => grid.unwrap().2,
             (Some(c), _) => {
                 let c = read::seq(&f.at("cell"), c)?;
                 let (Some(w), Some(h), 2) = (c.first(), c.get(1), c.len()) else {
@@ -125,7 +132,10 @@ impl Opts {
             };
             Ok(n.floor().clamp(1.0, MAX_SIDE as f64) as u16)
         };
-        let (cols, rows) = (side("cols", "w", cell.0)?, side("rows", "h", cell.1)?);
+        let (cols, rows) = match grid {
+            Some((c, r, _)) => (c, r),
+            None => (side("cols", "w", cell.0)?, side("rows", "h", cell.1)?),
+        };
         if cols as usize * rows as usize > MAX_CELLS {
             return err(format!("{path}: {cols} x {rows} is more than {MAX_CELLS} cells"));
         }
