@@ -483,6 +483,7 @@ This engine has these:
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
 | `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |
+| `tui` | `tui-buffer(ui opts)`, `tui-text(g)` | [tui.md](tui.md) |
 
 - They run on **ysc**, the default runtime, on the desktop and in the browser
   alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops

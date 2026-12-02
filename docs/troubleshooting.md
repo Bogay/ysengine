@@ -216,6 +216,8 @@ out/s.json` writes it to a file.
 
 **The game behaves differently on `--runtime libys`**
 
+libys is deprecated and goes in 0.3.0, so move the game to ysc rather than keep it on libys.
+
 ysc keeps maps in insertion order at every size, so code that relied on libys's order for
 big maps (say, drawing many scene entities) can draw in another order. Sort explicitly
 where the order matters. The other differences are in

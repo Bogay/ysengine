@@ -5,10 +5,11 @@ See README.md for the game API.
 
 ## Setup
 
-- Games run on ysc, the engine's own YS runtime (crates/ysc), by default. libys stays one more release
-  behind `--runtime libys`: `scripts/get-libys.sh` downloads it into `./lib` and checks the wheel against a
-  pinned SHA-256 (`LIBYS_SHA256=<hex>` for an unpinned version). The libys tests, scripts/parity.sh and
-  the ys-front parity check need it; they skip without it.
+- Games run on ysc, the engine's own YS runtime (crates/ysc), by default. libys is deprecated
+  (0.2.0 is the last release with `--runtime libys`; 0.3.0 removes it from the engine): `scripts/get-libys.sh`
+  downloads it into `./lib` and checks the wheel against a pinned SHA-256 (`LIBYS_SHA256=<hex>` for an
+  unpinned version). The libys tests, scripts/parity.sh and the ys-front parity check need it; they skip
+  without it, and scripts/check.sh runs them only with `--full`.
 - In cloud sessions the environment setup script already does this, installs the packages below, and pre-builds.
 
 ## Build and test
