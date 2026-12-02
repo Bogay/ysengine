@@ -225,6 +225,12 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // and hangs count here.
             let _ = ys_call("fuzz-ldtk", &[d]);
         }
+        InputKind::Aseprite => {
+            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
+            // aseprite-convert answers any JSON with files or errors; only
+            // panics and hangs count, as for LDtk.
+            let _ = ys_call("fuzz-aseprite", &[d]);
+        }
         InputKind::Fs => {
             // The first byte picks how the game asked for the file.
             let Some((&k, rest)) = data.split_first() else { return Ok(()) };
@@ -343,6 +349,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),
         InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
+        InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
@@ -427,6 +434,7 @@ thread_local! {
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 const PROBES: &str = include_str!("probes.ys");
 const LDTK: &str = include_str!("../../../editor/plugins/ldtk-import/20-ldtk-convert.ys");
+const ASEPRITE: &str = include_str!("../../../editor/plugins/aseprite-import/20-aseprite-convert.ys");
 
 /// Run `f` on this thread's ysc with the prelude and the probes loaded
 /// (once per thread: the probes are pure, so inputs don't see each other).
@@ -438,6 +446,7 @@ fn with_ys<R>(f: impl FnOnce(&mut ysc_host::Instance) -> R) -> R {
                 let mut ys = ysc_host::Instance::new();
                 ys.eval(&format!("!ys-0\n{PRELUDE}=>: nil\n")).expect("the prelude loads");
                 ys.eval_file("ldtk-convert.ys", LDTK).expect("ldtk-convert loads");
+                ys.eval_file("aseprite-convert.ys", ASEPRITE).expect("aseprite-convert loads");
                 ys.eval_file("probes.ys", PROBES).expect("the probes load");
                 std::mem::ManuallyDrop::new(ys)
             })

@@ -44,7 +44,10 @@ Everything shares one namespace with the game and the prelude: a plugin's
 `defn trail-push` is a game function like any other, and a game that defines
 the same name replaces it. Prefix a plugin's names with the plugin's name
 (`trail-push`, `trail-impl-step`) and never define `init`, `update`, `view`,
-`config`, or `scene-edited`.
+`config`, or `scene-edited`. The engine warns when a plugin defines one of those,
+a name the prelude has, or a name another plugin defines (`warning:
+plugins/trail/05-trail.ys defines clamp, which the prelude has too: ...`). The editor's Code
+tool lists the same clashes under Problems while you type.
 
 The prelude says which plugins the game has:
 
@@ -98,14 +101,6 @@ plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" 
 
 A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
 
-### Asset packs: `kind: assets`
-
-A plugin that only carries assets (images, sounds, fonts, prefabs, scenes and
-other data) says `kind: assets`. Such a plugin can't have code: a `.ys` file in
-its folder stops the game with an error naming the file, so adding an asset
-pack can never run anything. A `kind: ys` plugin may carry assets too; only an
-asset pack promises it has no code.
-
 ## Packages
 
 A package is a plugin you got from somewhere else. `gay-engine pkg` fetches it
@@ -131,8 +126,8 @@ Sources:
 
 | source | what it fetches |
 | --- | --- |
-| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too. Runs your `git`, so private repositories work with your own credentials. |
-| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine. |
+| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
+| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
 
 To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
@@ -206,6 +201,17 @@ Rules worth knowing:
 - `npm:` and `oci://` sources are reserved for later engines, which will name
   what they can't fetch.
 
+### Asset packs: `kind: assets`
+
+A plugin that only carries assets (images, sounds, fonts, prefabs, scenes and
+other data) says `kind: assets`. Such a plugin can't have code: a `.ys` file in
+its folder stops the game with an error naming the file, so adding an asset
+pack can never run anything. A `kind: ys` plugin may carry assets too; only an
+asset pack promises it has no code.
+
+A pack's own files don't load yet (see below): for now `kind: assets` only
+makes that promise, which the engine checks when the game loads.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
@@ -242,7 +248,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
 tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
 is the example (with a manifest): drag in the view to measure a distance in
-game units.
+game units. The importers are bigger ones, each a tool with commands
+for agents: `editor/plugins/ldtk-import/` ([LDtk](ldtk.md)) and
+`editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
 
 ```yaml
 !ys-0

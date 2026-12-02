@@ -202,10 +202,19 @@ impl TempDir {
     fn new() -> Result<TempDir> {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!("gay-pkg-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(&p)?;
-        Ok(TempDir(p))
+        // A new folder of our own: create_dir fails when the name is taken,
+        // so another user can't hand us a folder (or link) they control.
+        let mut last = None;
+        for _ in 0..16 {
+            let mut r = [0u8; 8];
+            let _ = getrandom::fill(&mut r);
+            let p = std::env::temp_dir().join(format!("gay-pkg-{}-{n}-{:016x}", std::process::id(), u64::from_le_bytes(r)));
+            match fs::create_dir(&p) {
+                Ok(()) => return Ok(TempDir(p)),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.map(anyhow::Error::from).unwrap_or_else(|| anyhow!("can't make a temporary folder")))
     }
 }
 
@@ -221,6 +230,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         .arg(dir)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Only the transports a source may name, even after a redirect.
+        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:file")
         .output()
         .map_err(|e| anyhow!("running git (needed for git+ sources): {e}"))?;
     if !out.status.success() {
@@ -231,7 +242,10 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
 
 /// Fetch `rev` (or the default branch) of a git repository: its files and
 /// the exact commit.
-fn fetch_git(url: &str, rev: Option<&str>) -> Result<(Files, String)> {
+fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, String)> {
+    if url.starts_with("http://") {
+        check_https(url)?;
+    }
     let tmp = TempDir::new()?;
     let d = &tmp.0;
     git(d, &["init", "-q"])?;
@@ -249,8 +263,33 @@ fn fetch_git(url: &str, rev: Option<&str>) -> Result<(Files, String)> {
                 .map_err(|_| anyhow!("{url} has no branch, tag or commit {want}"))?
         }
     };
-    git(d, &["-c", "advice.detachedHead=false", "checkout", "-q", &commit])?;
-    Ok((read_tree(d)?, commit))
+    // The files as committed, whatever this machine's line-ending settings,
+    // so the hash is the same on every machine.
+    git(d, &["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "checkout", "-q", &commit])?;
+    Ok((read_sub(d, subdir)?, commit))
+}
+
+/// The files of `subdir` (all of `dir` for "") of a folder: only that
+/// folder is read, so the rest of a big repository doesn't count against
+/// the caps, and a subdir that is a link out of `dir` is refused.
+fn read_sub(dir: &Path, subdir: &str) -> Result<Files> {
+    let sub = subdir.trim_matches('/');
+    if sub.is_empty() {
+        return read_tree(dir);
+    }
+    if !safe_path(sub) {
+        bail!("--subdir {subdir:?} should be a folder inside the source");
+    }
+    let mut at = dir.to_path_buf();
+    for part in sub.split('/') {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => bail!("{sub} is a link; a package holds plain files only"),
+            Ok(m) if m.is_dir() => {}
+            _ => bail!("the source has no folder {sub}/"),
+        }
+    }
+    read_tree(&at)
 }
 
 /// Is `url` allowed: https, or http only to this machine (local mirrors and tests).
@@ -270,6 +309,8 @@ fn fetch_archive(url: &str) -> Result<Files> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(300)))
         .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        // An https download never follows a redirect to plain http.
+        .https_only(url.starts_with("https://"))
         .build()
         .into();
     let mut resp = agent.get(url).call().map_err(|e| anyhow!("downloading {url}: {e}"))?;
@@ -305,13 +346,15 @@ fn source_dir(game: &Path, path: &str) -> PathBuf {
 }
 
 /// Fetch a source: its files (a subdir taken out) and what it resolved to.
+/// A `.gay/` folder is never part of a package: an archive's index is
+/// checked and then left out, a folder's or repository's (maybe stale) is
+/// only left out.
 fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
-    let mut archive = true;
+    let at = |e: anyhow::Error| anyhow!("{}: {e}", src.text());
     let (files, resolved) = match src {
         Source::Git { url, rev } => {
-            archive = false;
-            let (files, commit) = fetch_git(url, rev.as_deref())?;
-            (files, format!("git+{url}#{commit}"))
+            let (files, commit) = fetch_git(url, rev.as_deref(), subdir).map_err(at)?;
+            return Ok((package::split_meta(files).0, format!("git+{url}#{commit}")));
         }
         Source::Archive { url } => (fetch_archive(url)?, url.clone()),
         Source::Path { path } => {
@@ -323,18 +366,17 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
                 }
                 (unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?, src.text())
             } else if d.is_dir() {
-                archive = false;
-                (read_tree(&d)?, src.text())
+                return Ok((package::split_meta(read_sub(&d, subdir).map_err(at)?).0, src.text()));
             } else {
                 bail!("{}: no such folder or archive", d.display());
             }
         }
     };
+    // read_tree (what verify hashes) leaves out .git, so an archive's must go too.
+    let files = files.into_iter().filter(|(p, _)| !p.split('/').any(|c| c == ".git")).collect();
     let files = package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?;
-    // A .gay's index is checked, then left out: it isn't part of the package.
-    // A folder's (or a repository's) `.gay/` is only left out: it may be stale.
     let (files, index) = package::split_meta(files);
-    if let Some(i) = index.filter(|_| archive) {
+    if let Some(i) = index {
         package::check_index(&i, &files).map_err(|e| anyhow!("{}: {e}", src.text()))?;
     }
     Ok((files, resolved))
@@ -419,7 +461,10 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
         }
         src = Source::Path { path: relative(&game_abs, &abs) };
     }
-    let subdir = o.subdir.unwrap_or_default();
+    let subdir = o.subdir.unwrap_or_default().trim_matches('/').to_string();
+    if !subdir.is_empty() && !safe_path(&subdir) {
+        bail!("--subdir {subdir:?} should be a folder inside the source, such as plugins/trail");
+    }
     let (files, resolved) = fetch(game, &src, &subdir)?;
     let (name, m) = manifest(&files, package::name_from_source(&src).as_deref(), o.name.as_deref())?;
     let hash = package::tree_hash(&files);
@@ -604,6 +649,9 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
         Some(v) => format!("{name}-{v}"),
         None => name.clone(),
     };
+    if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
+        bail!("{name}: version {:?} can't be part of a file name: use letters, digits, . - and _", version.unwrap_or_default());
+    }
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
     let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
@@ -834,6 +882,41 @@ mod tests {
         run(args(&["install", gs])).unwrap();
         run(args(&["verify", gs])).unwrap();
         assert!(run(args(&["add", gs, &format!("git+file://{}#nope", r.display())])).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_subdir_is_read_alone_and_may_not_be_a_link() {
+        let g = game();
+        let repo = TempDir::new().unwrap();
+        let r = &repo.0;
+        sh(r, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(r.join("pkgs")).unwrap();
+        pkg_dir(&r.join("pkgs"), "trail", "1.0");
+        // A link elsewhere in the repository doesn't stop --subdir...
+        std::os::unix::fs::symlink("pkgs", r.join("elsewhere")).unwrap();
+        // ...but a subdir that is a link out of it is refused.
+        std::os::unix::fs::symlink("/etc", r.join("out")).unwrap();
+        sh(r, &["add", "."]);
+        sh(r, &["commit", "-q", "-m", "one"]);
+        let gs = g.0.to_str().unwrap();
+        let url = format!("git+file://{}", r.display());
+        run(args(&["add", gs, &url, "--subdir", "pkgs/trail"])).unwrap();
+        run(args(&["verify", gs])).unwrap();
+        let e = run(args(&["add", gs, &url, "--subdir", "out", "--name", "x"])).unwrap_err();
+        assert!(e.to_string().contains("link"), "{e}");
+        let e = run(args(&["add", gs, &url, "--subdir", "../x", "--name", "x"])).unwrap_err();
+        assert!(e.to_string().contains("inside the source"), "{e}");
+        let e = run(args(&["add", gs, "git+http://example.org/r#main"])).unwrap_err();
+        assert!(e.to_string().contains("https"), "{e}");
+    }
+
+    #[test]
+    fn pack_refuses_a_version_that_is_not_a_file_name() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "../../x");
+        let e = run(args(&["pack", d.to_str().unwrap()])).unwrap_err();
+        assert!(e.to_string().contains("file name"), "{e}");
     }
 
     #[test]
