@@ -362,7 +362,7 @@ mod tests {
     }
 
     /// scripts/release.sh finds each unreleased row by a one-line pattern
-    /// (`key("name", Type::X, UNRELEASED`), so keep every row on one line.
+    /// (`key("<name>", Type::<X>, UNRELEASED`), so keep every row on one line.
     #[test]
     fn unreleased_rows_match_release_script() {
         let src = include_str!("config_keys.rs");
