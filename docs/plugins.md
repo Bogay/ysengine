@@ -99,6 +99,9 @@ its folder stops the game with an error naming the file, so adding an asset
 pack can never run anything. A `kind: ys` plugin may carry assets too; only an
 asset pack promises it has no code.
 
+A pack's own files don't load yet (see below): for now `kind: assets` only
+makes that promise, which the engine checks when the game loads.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
