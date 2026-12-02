@@ -111,7 +111,7 @@ opaque, so `#rrggbbaa` is an error.
 | --- | --- |
 | `cols`, `rows` | the grid's size in cells |
 | `w`, `h` | or its size in pixels: `cols` is `w` over the cell width, rounded down |
-| `cell` | a cell's size in pixels, `[w h]`. The default is the bitmap font's glyph, 8 x 8 times `size`. With a TTF `font`, give it: `[text-width("M" font size) text-line-height(font size)]` |
+| `cell` | a cell's size in pixels, `[w h]`. The default is the bitmap font's glyph, 8 x 8 times `size`. With a TTF `font`, give it: `[text-width("M" {"font" font "size" size}) text-line-height({"font" font "size" size})]` |
 | `font`, `size` | the font to draw with (a monospace TTF in `assets/`; default the bitmap font) and its size (multiples of 8 px for the bitmap font, default 2; pixels for a TTF, default 16) |
 | `wide-font` | the font for wide characters (CJK), when `font` lacks them |
 | `fg`, `bg` | the colours `reset` means; default the palette's `gray` and `black` |
