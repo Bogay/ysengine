@@ -644,7 +644,8 @@ an `https://` `.gay`, `.zip` or `.tgz`, or a folder or `.gay` file on this
 machine) and press **Add** to install one. A package you changed isn't
 replaced unless **Replace changed files** is on. It runs what `gay-engine pkg`
 runs, so a fetch holds the window for a moment; the game reloads with the new
-files. It works in the desktop editor only: a page can't fetch from git hosts.
+files. It works in the desktop editor only: a page can't fetch from git hosts,
+and a game under `gay-engine run` can't send these requests.
 
 Your own editor plugins (not the game's) are installed with `gay-engine pkg
 add --editor`: see [Editor tools](plugins.md#editor-tools).

@@ -2111,7 +2111,12 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
     if let Some(d) = &args.editor {
         return Ok(d.clone());
     }
-    let user = pkg::editor_root().map(|r| user_editor_plugins(&r.join("plugins"))).unwrap_or_default();
+    let user = pkg::editor_root()
+        .map(|r| {
+            warn_user_editor_plugins(&r);
+            user_editor_plugins(&r.join("plugins"))
+        })
+        .unwrap_or_default();
     let files: Vec<(String, &[u8])> = EDITOR_FILES.iter().map(|(n, t)| (n.to_string(), *t)).chain(user.iter().map(|(n, t)| (n.clone(), t.as_slice()))).collect();
     let dir = std::env::temp_dir().join(format!("gay-engine-editor-{:016x}", {
         use std::hash::{Hash, Hasher};
@@ -2135,6 +2140,27 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
         std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))?;
     }
     Ok(dir)
+}
+
+/// Say which of the user's editor plugins `gay-engine pkg --editor` didn't
+/// install, or that changed since it did: an editor plugin runs with the
+/// editor's access to every folder it edits, so none loads unnoticed.
+fn warn_user_editor_plugins(root: &Path) {
+    let plugins = root.join("plugins");
+    match pkg::packages_json(root) {
+        Ok(serde_json::Value::Array(ps)) => {
+            for p in ps {
+                let name = p["name"].as_str().unwrap_or_default();
+                match p["state"].as_str() {
+                    Some("changed") => eprintln!("edit: editor plugin {} changed since it was installed (gay-engine pkg verify --editor)", plugins.join(name).display()),
+                    Some("local") => eprintln!("edit: editor plugin {} was not installed with gay-engine pkg; loading it", plugins.join(name).display()),
+                    _ => {}
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("edit: editor plugins in {}: {e:#}", plugins.display()),
+    }
 }
 
 /// The files of the user's editor plugins in `dir` (`<name>/...`), as

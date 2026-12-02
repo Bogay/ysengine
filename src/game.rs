@@ -495,6 +495,7 @@ impl Game {
         let mut game = Game::new(Box::new(crate::platform::Native), dir, seed, saves, Value::Null)?;
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
+        game.files.editing = true;
         game.edit = json!({ "dir": root.to_string_lossy() });
         game.cache_code = Some("editor".into());
         game.load_source().context("loading the editor")?;

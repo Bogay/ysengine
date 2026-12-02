@@ -143,6 +143,8 @@ defn ed-packages-panel(ui s r):
   y =: y + (count(lines) * 17) + if(seq(lines) 8 0)
   list =: get(st "list")
   cond:
+    # The browser answers with an error and no list: the error is all.
+    (nil?(list) && get(st "error")): ui
     nil?(list): pkg-label(ui "Looking at the packages..." x y PKG-DIM)
     empty?(list): pkg-label(ui "No plugins or packages yet. Add one above." x y PKG-DIM)
     else: reduce(partial(pkg-row vector(x y b.2 ((b.1 + b.3) - y)) busy) ui map-indexed(vector list))

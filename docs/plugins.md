@@ -260,6 +260,11 @@ beside it), where `<data>` is `~/.local/share` on Linux (`$XDG_DATA_HOME`),
 like a plugin the editor ships with is left out, with a warning. They load
 into the stock editor only: `--editor DIR` runs DIR's plugins as they are.
 
+An editor plugin can read and write every folder you edit, so install only
+ones you trust. Each `gay-engine edit` says on the terminal which of them
+`pkg` didn't install, or were changed since it did (`gay-engine pkg verify
+--editor` checks them against the lock).
+
 A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
