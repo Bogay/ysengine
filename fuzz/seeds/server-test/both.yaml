@@ -1,0 +1,7 @@
+- request: {path: /}
+  reply: {status: 200}
+- name: x
+  request: {method: post, path: "/a?b=1", body: [1], headers: {x-a: b}, now: 5}
+  env: {K: v}
+  answers: [{answer: 1}, {ask: {sleep: 1}, answer: null}]
+  reply: {json: [1], headers: {a: b}}
