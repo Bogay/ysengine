@@ -1,0 +1,213 @@
+!ys-0
+
+# ---- aseprite-import: the editor commands (docs/aseprite.md) ----
+#   {cmd: aseprite-info, file: aseprite/hero.json}
+#                     frames, tags (each with its clip), slices, what an
+#                     import writes, warnings
+#   {cmd: aseprite-import, file: ..., dry-run: true}
+#                     write the atlas and the clips (dry-run: only list
+#                     new, changed and unchanged files)
+# The editor panel (60-aseprite-import.ys) runs the same steps. The plugin
+# adds the commands through ed-aseprite-import-cmds (90-cmd.ys). Each reads
+# over a few updates: the export and .aseprite-import.yaml (the importer's
+# own record); then the sheet image; then the files an import would
+# replace. ed-aseprite-import-cmd-step collects the answers. The file is
+# numbered 91 to load after the commands it uses.
+#
+# .aseprite-import.yaml (in the game folder) keeps a hash of each file an
+# import wrote, so the next one says which of them were edited by hand since
+# (the import replaces them).
+
+ASE-HEADER =: "Generated from SOURCE by aseprite-import. Export the sprite from Aseprite\nagain and import; changes made here are replaced by the next import."
+
+ASE-STATE =: ".aseprite-import.yaml"
+
+defn ed-aseprite-import-cmds():
+  =>: hash-map("aseprite-info" vector(ase-cmd-begin nil) "aseprite-import" vector(ase-cmd-begin nil))
+
+#---------------------------------------------------------------- hashes
+
+# A text that is the same for the same data, whatever the map order, with
+# whole floats as ints (YAML reads 2.0 back as 2).
+defn ase-canon(x):
+  cond:
+    map?(x):
+      kvs =: sort-by(\(str(key(_))) seq(x))
+      =>: str("{" clojure::string/join(" " map(\(str(pr-str(str(key(_))) " " ase-canon(val(_)))) kvs)) "}")
+    sequential?(x): str("[" clojure::string/join(" " map(ase-canon x)) "]")
+    float?(x): str(ase-num(x))
+    else: pr-str(x)
+
+# 32-bit FNV-1a of the canonical text: the same on the desktop and in the
+# browser.
+defn ase-hash(x):
+  step =: fn([h c] bit-and((bit-xor(h int(c)) * 16777619) 4294967295))
+  =>: reduce(step 2166136261 ase-canon(x))
+
+#---------------------------------------------------------------- the atlas
+
+# The atlas as JSON text, a region per line (in name order, numbers by
+# value), so a re-export shows as a small diff.
+defn ase-json(x):
+  cond:
+    map?(x): str("{" clojure::string/join(", " map(\(str(ase-json(str(key(_))) ":" " " ase-json(val(_)))) sort-by(\(ase-key-order(key(_))) seq(x)))) "}")
+    sequential?(x): str("[" clojure::string/join(", " map(ase-json x)) "]")
+    string?(x): pr-str(x)
+    nil?(x): "null"
+    else: str(x)
+
+# rect before pivot before slice; other keys after, by name.
+defn ase-key-order(k): vector(get({"rect" 0 "pivot" 1 "slice" 2} k 3) str(k))
+
+defn ase-atlas-text(data):
+  regions =: get(data "regions" {})
+  lines =: map(\(str("  " ase-json(_) ":" " " ase-json(get(regions _)))) ed-slice-sorted(keys(regions)))
+  =>: str("{\"regions\"" ":" " {\n" clojure::string/join(",\n" lines) if(seq(lines) "\n" "") "}}\n")
+
+#---------------------------------------------------------------- waiting
+
+# A run of the importer is an agent's command (it waits in s.cmd-wait) or
+# the editor panel's (c has "panel"; it waits in s.ase-wait and its fs ids
+# start with "panel/"), so neither keeps the other waiting and their answers
+# don't mix. ase-ok and ase-fail end a run: a reply to the agent, or the
+# panel's result.
+defn ase-panel?(c): boolean(get(c "panel"))
+defn ase-slot(c): if(ase-panel?(c) "ase-wait" "cmd-wait")
+defn ase-pre(c): if(ase-panel?(c) "panel/" "")
+defn ase-ok(s c m): if(ase-panel?(c) ase-panel-done(s c assoc(m "ok" true)) ed-cmd-ok(s c m))
+defn ase-fail(s c text): if(ase-panel?(c) ase-panel-done(s c hash-map("ok" false "error" text)) ed-cmd-fail(s c text))
+
+defn ase-cmd-wait(s c stage fx data):
+  if empty?(fx):
+    then: ase-cmd-next(s c stage hash-map() data)
+    else:
+      pre =: ase-pre(c)
+      fx =: mapv(\(assoc(_ "id" str(pre get(_ "id")))) fx)
+      w =: hash-map("plugin" "aseprite-import" "cmd" c "stage" stage "pending" mapv(\(get(_ "id")) fx) "got" hash-map() "data" data)
+      =>: vector(assoc(s ase-slot(c) w) fx)
+
+defn ed-aseprite-import-cmd-step(s in): ase-step(s in "cmd-wait")
+
+# Collect the answers of the run waiting in slot (by their ids without the
+# panel's prefix); once they are all in, go on to its next stage.
+defn ase-step(s in slot):
+  w =: get(s slot)
+  if nil?(w):
+    then: vector(s [])
+    else:
+      n =: count(ase-pre(get(w "cmd")))
+      add =: fn([g id] if(fs-answer(in id) assoc(g subs(id n) fs-answer(in id)) g))
+      got =: reduce(add get(w "got") get(w "pending"))
+      left =: remove(\(contains?(got subs(_ n))) get(w "pending"))
+      if seq(left):
+        then: vector(assoc-in(s [slot "got"] got) vector())
+        else: ase-cmd-next(dissoc(s slot) get(w "cmd") get(w "stage") got get(w "data"))
+
+defn ase-cmd-next(s c stage got data):
+  cond:
+    (stage == "start"): ase-cmd-started(s c got)
+    (stage == "image"): ase-cmd-read(s c got data)
+    (stage == "old"): ase-cmd-compared(s c got data)
+    (stage == "write"): ase-cmd-written(s c got data)
+    else: ase-fail(s c str("aseprite-import - unknown step " stage))
+
+# The answers whose id starts with prefix, by the rest of the id.
+defn ase-got(got prefix):
+  n =: count(prefix)
+  =>: into(hash-map() keep(\(when(clojure::string/starts-with?(key(_) prefix) vector(subs(key(_) n) val(_)))) got))
+
+#---------------------------------------------------------------- the steps
+
+defn ase-cmd-begin(s c):
+  file =: get(c "file")
+  cond:
+    not(string?(file)): ase-fail(s c str(get(c "cmd") " needs file, the JSON Aseprite exported (such as aseprite/hero.json)"))
+    not(clojure::string/ends-with?(clojure::string/lower-case(file) ".json")): ase-fail(s c str(file " is not a .json export"))
+    else:
+      fx =: vector(fs-read("ase:doc" file "json") fs-read("ase:state" ASE-STATE "yaml"))
+      =>: ase-cmd-wait(s c "start" fx hash-map())
+
+defn ase-cmd-started(s c got):
+  file =: get(c "file")
+  da =: get(got "ase:doc")
+  sa =: get(got "ase:state")
+  doc =: get(da "data")
+  cond:
+    get(da "error"): ase-fail(s c get(da "error"))
+    not(ase-export?(doc)): ase-fail(s c str(file " is " first(get(aseprite-convert(doc hash-map()) "errors"))))
+    else:
+      state =: if((get(sa "error") || not(map?(get(sa "data")))) hash-map() get(sa "data"))
+      image =: ase-image-path(file doc)
+      fx =: if((image && ase-in-assets?(image)) vector(fs-read("ase:image" image "image")) vector())
+      =>: ase-cmd-wait(s c "image" fx hash-map("doc" doc "state" state "image" image))
+
+defn ase-cmd-read(s c got data):
+  file =: get(c "file")
+  doc =: get(data "doc")
+  image =: get(data "image")
+  ia =: get(got "ase:image")
+  images =: if(image hash-map(image get(get(ia "data") "size")) hash-map())
+  opts =: hash-map("source" file "images" images)
+  if (get(c "cmd") == "aseprite-info"):
+    then: ase-ok(s c merge(ase-describe(doc opts) hash-map("file" file)))
+    else:
+      r =: aseprite-convert(doc opts)
+      if seq(get(r "errors")):
+        then: ase-fail(s c str("not imported - " clojure::string/join("; " get(r "errors"))))
+        else:
+          kind =: \(if(clojure::string/ends-with?(_ ".json") "json" "yaml"))
+          fx =: mapv(\(fs-read(str("ase:old:" _) _ kind(_))) sort(keys(get(r "files"))))
+          =>: ase-cmd-wait(s c "old" fx assoc(data "result" r))
+
+defn ase-status(old files p):
+  a =: get(old p)
+  err =: get(a "error")
+  cond:
+    (err && ed-not-found?(err)): "new"
+    err: "changed"
+    (ase-canon(get(a "data")) == ase-canon(get(files p))): "unchanged"
+    else: "changed"
+
+# The files Watch watches: the export and its sheet image.
+defn ase-sources(file r): vec(distinct(keep(identity vector(file get(r "image")))))
+
+# New, changed and unchanged files, and the ones edited by hand since the
+# last import. Then write (or, for a dry run, only say).
+defn ase-cmd-compared(s c got data):
+  file =: get(c "file")
+  r =: get(data "result")
+  files =: get(r "files")
+  old =: ase-got(got "ase:old:")
+  stored =: get-in(data ["state" "imports" file "files"]) || hash-map()
+  status =: partial(ase-status old files)
+  paths =: sort(keys(files))
+  by =: group-by(status paths)
+  hand =: vec(filter(\(and(contains?(stored _) not(get(get(old _) "error")) (ase-hash(get(get(old _) "data")) != get(stored _)))) paths))
+  stale =: vec(sort(remove(\(contains?(files _)) keys(stored))))
+  warnings =:
+    vec:
+      concat:
+        get(r "warnings")
+        if(seq(hand) vector(str("edited by hand since the last import, and replaced by this one -- " clojure::string/join(", " hand))) [])
+        if(seq(stale) vector(str("imported before but not made any more (delete them if they are not needed) -- " clojure::string/join(", " stale))) [])
+  m =: hash-map("file" file "sheet" get(r "sheet") "clips" get(r "clips") "new" vec(get(by "new" [])) "changed" vec(get(by "changed" [])) "unchanged" vec(get(by "unchanged" [])) "hand-edited" hand "warnings" warnings "sources" ase-sources(file r))
+  if get(c "dry-run"):
+    then: ase-ok(s c assoc(m "dry-run" true))
+    else:
+      header =: clojure::string/replace(ASE-HEADER "SOURCE" file)
+      todo =: vec(sort(concat(get(m "new") get(m "changed"))))
+      write =: \(if(clojure::string/ends-with?(_ ".json") fs-write-text(str("ase:write:" _) _ ase-atlas-text(get(files _))) fs-write-yaml(str("ase:write:" _) _ get(files _) header)))
+      wfx =: mapv(write todo)
+      hashes =: into(hash-map() map(\(vector(_ ase-hash(get(files _)))) paths))
+      state =: assoc-in(get(data "state") ["imports" file] hash-map("files" hashes))
+      sfx =: fs-write-yaml("ase:write:state" ASE-STATE state "What aseprite-import wrote last, so it can tell files edited by hand.")
+      =>: ase-cmd-wait(s c "write" conj(wfx sfx) hash-map("reply" assoc(m "written" todo)))
+
+defn ase-cmd-written(s c got data):
+  errs =: keep(\(get(val(_) "error")) got)
+  m =: get(data "reply")
+  if seq(errs):
+    then: ase-fail(s c clojure::string/join("; " errs))
+    else:
+      r =: ase-ok(s c m)
+      =>: vector(r.0 vec(concat(r.1 ed-reread-fx(r.0 get(m "written")))))
