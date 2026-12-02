@@ -30,20 +30,25 @@ pub enum Wasm {
 /// not inside a CREATE TRIGGER's BEGIN ... END. Comments are dropped.
 pub fn split_sql(text: &str) -> Vec<String> {
     let mut out = Vec::new();
+    // The statement so far, and the same without its quoted parts (for
+    // finding a trigger's END: not one in a string or a name).
     let mut cur = String::new();
+    let mut bare = String::new();
     let mut chars = text.chars().peekable();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
+    let flush = |cur: &mut String, bare: &mut String, out: &mut Vec<String>| {
         let s = cur.trim();
         if !s.is_empty() {
             out.push(s.to_string());
         }
         cur.clear();
+        bare.clear();
     };
     while let Some(c) = chars.next() {
         match c {
             '\'' | '"' | '`' | '[' => {
                 let close = if c == '[' { ']' } else { c };
                 cur.push(c);
+                bare.push(' ');
                 while let Some(d) = chars.next() {
                     cur.push(d);
                     if d == close {
@@ -60,6 +65,7 @@ pub fn split_sql(text: &str) -> Vec<String> {
                 for d in chars.by_ref() {
                     if d == '\n' {
                         cur.push('\n');
+                        bare.push(' ');
                         break;
                     }
                 }
@@ -74,22 +80,28 @@ pub fn split_sql(text: &str) -> Vec<String> {
                     last = d;
                 }
                 cur.push(' ');
+                bare.push(' ');
             }
             ';' => {
-                if in_trigger(&cur) {
+                if in_trigger(&bare) {
                     cur.push(';');
+                    bare.push(';');
                 } else {
-                    flush(&mut cur, &mut out);
+                    flush(&mut cur, &mut bare, &mut out);
                 }
             }
-            c => cur.push(c),
+            c => {
+                cur.push(c);
+                bare.push(c);
+            }
         }
     }
-    flush(&mut cur, &mut out);
+    flush(&mut cur, &mut bare, &mut out);
     out
 }
 
-/// A CREATE TRIGGER whose body hasn't reached its END yet.
+/// A CREATE TRIGGER whose body hasn't reached its END yet: its BEGIN and
+/// each CASE inside it take an END. `stmt` has no quoted parts.
 fn in_trigger(stmt: &str) -> bool {
     let words: Vec<String> = stmt.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_ascii_uppercase).collect();
     let trigger = match words.as_slice() {
@@ -97,7 +109,11 @@ fn in_trigger(stmt: &str) -> bool {
         [a, b, c, ..] if a == "CREATE" && (b == "TEMP" || b == "TEMPORARY") && c == "TRIGGER" => true,
         _ => false,
     };
-    trigger && words.last().map(String::as_str) != Some("END")
+    if !trigger {
+        return false;
+    }
+    let count = |w: &str| words.iter().filter(|x| *x == w).count();
+    count("BEGIN") == 0 || count("END") < count("BEGIN") + count("CASE")
 }
 
 fn wrangler_toml(name: &str, app: &App, has_migrations: bool) -> String {
@@ -215,5 +231,8 @@ mod tests {
             ]
         );
         assert!(split_sql("-- nothing\n;;").is_empty());
+        // An END in a CASE, a string or a name doesn't end the trigger.
+        let t = "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = CASE WHEN 1 THEN 'end' ELSE \"end\" END; DELETE FROM a; END";
+        assert_eq!(split_sql(&format!("{t};SELECT 2;")), vec![t.to_string(), "SELECT 2".to_string()]);
     }
 }

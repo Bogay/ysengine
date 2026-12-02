@@ -146,6 +146,10 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             .unwrap_or_default();
         let env: Map<String, Json> = m.get("env").and_then(Json::as_object).cloned().unwrap_or_default();
         let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
+        // A request the Worker stopped waiting on (its client went away, so
+        // gs_drop never came) is long past its deadline: forget its ask.
+        let stale = st.config.deadline_ms.saturating_mul(2);
+        st.pending.retain(|_, p| p.now.saturating_add(stale) > now);
         let incoming = Incoming {
             method: text(m.get("method")),
             target: text(m.get("target")),
@@ -266,6 +270,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                         "headers": r.headers,
                         "body": r.body,
                         "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
+                        "user-agent": format!("gay-engine/{}", ys_server_core::version::VERSION),
                     }})
                 }
                 Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
