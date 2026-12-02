@@ -430,6 +430,46 @@ impl Fuzzable for ServerRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pem(pub Vec<(String, Vec<u8>)>);
 
+/// Standard base64 with padding, as PEM bodies are. Written here rather than
+/// taken from the base64 crate because every crate that includes this file
+/// (game core, the browser engine, the relay) would need that dependency.
+fn pem_base64(text: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    }
+    let b = text.as_bytes();
+    if !b.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 4 * 3);
+    for (i, q) in b.chunks(4).enumerate() {
+        let last = i + 1 == b.len() / 4;
+        let pad = q.iter().rev().take_while(|&&c| c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for &c in &q[..4 - pad] {
+            n = n << 6 | val(c)?;
+        }
+        n <<= 6 * pad as u32;
+        // Bits past the data must be zero, as a strict decoder requires.
+        if pad == 1 && n & 0xff != 0 || pad == 2 && n & 0xffff != 0 {
+            return None;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
+}
+
 /// The most blocks one PEM file may hold (a long chain is a handful).
 const MAX_PEM_BLOCKS: usize = 64;
 
@@ -437,7 +477,6 @@ impl Fuzzable for Pem {
     const KINDS: &'static [InputKind] = &[InputKind::TlsPem];
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<Pem, LoadError> {
-        use base64::Engine;
         let text = std::str::from_utf8(bytes).map_err(|_| LoadError("a PEM file is text".into()))?;
         let mut out = Vec::new();
         let mut open: Option<(String, String)> = None;
@@ -454,9 +493,7 @@ impl Fuzzable for Pem {
                         if end != label {
                             return Err(LoadError(format!("PEM: BEGIN {label} ends with END {end}")));
                         }
-                        let der = base64::engine::general_purpose::STANDARD
-                            .decode(body.as_bytes())
-                            .map_err(|e| LoadError(format!("PEM {label}: {e}")))?;
+                        let der = pem_base64(body).ok_or_else(|| LoadError(format!("PEM {label}: bad base64")))?;
                         if out.len() >= MAX_PEM_BLOCKS {
                             return Err(LoadError(format!("PEM: more than {MAX_PEM_BLOCKS} blocks")));
                         }
@@ -644,6 +681,20 @@ impl Fuzzable for LspMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pem_base64_matches_the_base64_crate() {
+        use base64::Engine;
+        let std = base64::engine::general_purpose::STANDARD;
+        for n in 0..70u8 {
+            let data: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37).wrapping_add(n)).collect();
+            assert_eq!(pem_base64(&std.encode(&data)).as_deref(), Some(&data[..]), "{n} bytes");
+        }
+        for bad in ["A", "AB=C", "A===", "AB==AB==", "AB*=", "AR==", "ABD="] {
+            assert_eq!(pem_base64(bad), None, "{bad}");
+            assert!(std.decode(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn an_lsp_length_too_big_to_hold_is_an_error() {
