@@ -45,6 +45,13 @@ mod version;
 #[allow(dead_code)]
 mod plugin_manifest;
 
+#[path = "../../gay-server/src/config.rs"]
+#[allow(dead_code)]
+mod server_config;
+#[path = "../../gay-server/src/router.rs"]
+#[allow(dead_code)]
+mod router;
+
 pub use load::InputKind;
 use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
 use serde_json::{json, Value};
@@ -175,6 +182,15 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::PluginManifest => plugin(data)?,
+        InputKind::ServerConfig => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = server_config::check_config(&d);
+        }
+        InputKind::ServerTest => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = server_config::check_tests("t.yaml", &d);
+        }
+        InputKind::ServerRequest => server_request(data)?,
         InputKind::GameData | InputKind::Save => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
@@ -339,6 +355,9 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
+        InputKind::ServerConfig => glob(&["backend/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
+        InputKind::ServerTest => glob(&["backend/*/test"], &["yaml"]),
+        InputKind::ServerRequest => vec![],
     });
     out
 }
@@ -403,6 +422,35 @@ fn game_env(folder: &str, d: Value) -> Value {
         .clone();
     env[folder]["f"] = d;
     env
+}
+
+/// A request to gay-server: the first byte picks the content type, then the
+/// target (path and query) up to a newline, then the body. Read as an app
+/// sees it, and routed through a small table.
+fn server_request(data: &[u8]) -> Result<(), Finding> {
+    use load::{RequestInput, ServerRequest};
+    let Some((&k, rest)) = data.split_first() else { return Ok(()) };
+    let content_type = [Some("application/json"), Some("application/x-www-form-urlencoded"), Some("text/plain"), None][k as usize % 4];
+    let cut = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+    let Ok(target) = std::str::from_utf8(&rest[..cut]) else { return Ok(()) };
+    let body = rest.get(cut + 1..).unwrap_or(&[]);
+    let Ok(ServerRequest(req)) = load::<ServerRequest>(RequestInput { target, content_type, body }) else {
+        return Ok(());
+    };
+    for key in ["path", "query", "body"] {
+        if req.get(key).is_none() {
+            return Err(Finding(format!("a request without {key}: {req}")));
+        }
+    }
+    let table: Vec<router::Route> = [("GET", "/"), ("GET", "/a/:id"), ("POST", "/a/:id/b"), ("ANY", "/f/*")]
+        .iter()
+        .map(|(m, p)| router::Route::new(m, p).expect("a fixed route"))
+        .collect();
+    let path = req["path"].as_str().unwrap_or("/");
+    for m in ["GET", "POST", "HEAD"] {
+        let _ = router::find(&table, m, path);
+    }
+    Ok(())
 }
 
 fn yaml(data: &[u8]) -> Option<Value> {

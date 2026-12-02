@@ -1,0 +1,325 @@
+//! One isolate: a ysc runtime with the server prelude and the app loaded,
+//! and the request protocol on top of it. Single-threaded and synchronous:
+//! the server (src/server.rs) runs one per worker thread and does the asks
+//! with tokio; the test runner (src/testrun.rs) answers them from the test.
+//!
+//! A request goes in as data; what comes out is a [`Step`]: a reply, or an
+//! ask (an effect for the host to do) with the continuation `k` that gets
+//! its answer. The continuation is a closure inside this runtime, so it
+//! never leaves the isolate's thread.
+
+use crate::config::{check_config, AppConfig};
+use crate::load::{load, Yaml};
+use crate::router::{find, Found, Route};
+use serde_json::{json, Map, Value as Json};
+use std::path::{Path, PathBuf};
+use ysc::value::{from_json, to_json, Value};
+use ysc_host::Instance;
+
+/// The server prelude: the engine's batteries that need no engine (core
+/// helpers, collections, math, deterministic math, RNG, events, state
+/// machines; docs/prelude/), then the server's own answers, asks and
+/// middleware.
+pub const PRELUDE: &[(&str, &str)] = &[
+    ("00-core.ys", include_str!("../../../src/prelude/00-core.ys")),
+    ("05-coll.ys", include_str!("../../../src/prelude/05-coll.ys")),
+    ("10-math.ys", include_str!("../../../src/prelude/10-math.ys")),
+    ("12-det.ys", include_str!("../../../src/prelude/12-det.ys")),
+    ("25-rng.ys", include_str!("../../../src/prelude/25-rng.ys")),
+    ("41-events.ys", include_str!("../../../src/prelude/41-events.ys")),
+    ("42-fsm.ys", include_str!("../../../src/prelude/42-fsm.ys")),
+];
+pub const SERVER_PRELUDE: &str = include_str!("prelude.ys");
+
+/// An app as read from its folder: settings and source, ready for any
+/// number of isolates to load.
+#[derive(Debug, Clone)]
+pub struct App {
+    pub dir: PathBuf,
+    pub config: AppConfig,
+    /// main.ys (or app.yaml `main`): its name and text.
+    pub main_name: String,
+    pub main_src: String,
+}
+
+impl App {
+    /// Read `dir/app.yaml` (optional) and the main program.
+    pub fn read(dir: &Path) -> Result<App, String> {
+        let cfg_path = dir.join("app.yaml");
+        let config = match std::fs::read_to_string(&cfg_path) {
+            Ok(text) => {
+                let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("app.yaml: {e}"))?;
+                check_config(&v)?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => AppConfig::default(),
+            Err(e) => return Err(format!("{}: {e}", cfg_path.display())),
+        };
+        let main_path = dir.join(&config.main);
+        let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
+        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src })
+    }
+}
+
+/// A finished answer: status, headers, body bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    /// The reply as YS gave it (for tests): status, headers, json/text/html.
+    pub data: Json,
+}
+
+impl Reply {
+    /// A reply map from YS: `{"status" n "headers" {..} "json"|"text"|"html" ..}`.
+    pub fn from_data(data: Json) -> Result<Reply, String> {
+        let Json::Object(m) = &data else { return Err(format!("a reply is a map, not {data}")) };
+        let status = match m.get("status") {
+            None | Some(Json::Null) => 200,
+            Some(s) => match s.as_f64() {
+                Some(n) if n.fract() == 0.0 && (100.0..=599.0).contains(&n) => n as u16,
+                _ => return Err(format!("a reply's status is a number from 100 to 599, not {s}")),
+            },
+        };
+        let mut headers = Vec::new();
+        match m.get("headers") {
+            None | Some(Json::Null) => {}
+            Some(Json::Object(h)) => {
+                for (k, v) in h {
+                    let v = match v {
+                        Json::String(s) => s.clone(),
+                        Json::Null => continue,
+                        other => other.to_string(),
+                    };
+                    headers.push((k.to_ascii_lowercase(), v));
+                }
+            }
+            Some(other) => return Err(format!("a reply's headers are a map, not {other}")),
+        }
+        let (ct, body) = if let Some(j) = m.get("json") {
+            ("application/json", j.to_string().into_bytes())
+        } else if let Some(t) = m.get("text") {
+            ("text/plain; charset=utf-8", text_of(t).into_bytes())
+        } else if let Some(h) = m.get("html") {
+            ("text/html; charset=utf-8", text_of(h).into_bytes())
+        } else {
+            ("", Vec::new())
+        };
+        if !ct.is_empty() && !headers.iter().any(|(k, _)| k == "content-type") {
+            headers.push(("content-type".into(), ct.into()));
+        }
+        Ok(Reply { status, headers, body, data })
+    }
+
+    /// A JSON error answer, as the server sends it.
+    pub fn error(status: u16, data: Json) -> Reply {
+        let d = json!({"status": status, "json": data});
+        Reply {
+            status,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: data.to_string().into_bytes(),
+            data: d,
+        }
+    }
+}
+
+fn text_of(v: &Json) -> String {
+    match v {
+        Json::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// What a call into the app gave.
+pub enum Step {
+    Reply(Reply),
+    /// An effect (or a list of them, when `all`) for the host to do; then
+    /// `k` gets the answer (a list of answers, when `all`).
+    Ask { effect: Json, all: bool, k: Value },
+}
+
+/// A route of the table, as `gay-server routes` lists it.
+pub struct RouteRow {
+    pub method: String,
+    pub path: String,
+    pub handler: String,
+    pub middleware: Vec<String>,
+}
+
+pub struct Isolate {
+    inst: Instance,
+    routes: Vec<Route>,
+    rows: Vec<RouteRow>,
+    /// Each route's handler wrapped in its middleware and the app's.
+    chains: Vec<Value>,
+    not_found: Value,
+    not_allowed: Value,
+    cpu_ms: f64,
+}
+
+/// A function named in route data: its name (looked up) or the function.
+fn resolve(inst: &Instance, v: &Value, what: &str) -> Result<(Value, String), String> {
+    match v {
+        Value::Str(name) | Value::Sym(name) => match inst.get(name) {
+            Some(f @ (Value::Fn(_) | Value::Var(_))) => Ok((f, name.to_string())),
+            _ => Err(format!("{what} {name:?} is not a function main.ys defines")),
+        },
+        f @ Value::Fn(_) => Ok((f.clone(), "fn".into())),
+        other => Err(format!("{what} wants a function's name, not {}", to_json(other))),
+    }
+}
+
+fn items(v: &Value) -> Option<Vec<Value>> {
+    match v {
+        Value::Vec(v) => Some(v.iter().cloned().collect()),
+        Value::Nil => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+impl Isolate {
+    /// Load the prelude and the app, and build the route table.
+    pub fn load(app: &App) -> Result<Isolate, String> {
+        let mut inst = Instance::new();
+        let mut prelude = String::from("!ys-0\n");
+        for (_, src) in PRELUDE {
+            prelude.push_str(src);
+            prelude.push('\n');
+        }
+        inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
+        inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
+        inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
+        let m = &app.main_name;
+
+        let routes_v = inst.get("routes").filter(|v| !matches!(v, Value::Nil));
+        let Some(routes_v) = routes_v else {
+            return Err(format!("{m} defines no routes: routes =:: [[GET, /, home]]"));
+        };
+        let Some(rows) = items(&routes_v) else {
+            return Err(format!("{m}: routes wants a list of [method path handler middleware] rows"));
+        };
+        let global_mw = match inst.get("middleware") {
+            None | Some(Value::Nil) => Vec::new(),
+            Some(v) => items(&v).ok_or(format!("{m}: middleware wants a list of functions"))?,
+        };
+        let global_mw: Vec<(Value, String)> =
+            global_mw.iter().map(|v| resolve(&inst, v, "middleware")).collect::<Result<_, _>>()?;
+
+        let mut iso = Isolate {
+            inst,
+            routes: Vec::new(),
+            rows: Vec::new(),
+            chains: Vec::new(),
+            not_found: Value::Nil,
+            not_allowed: Value::Nil,
+            cpu_ms: app.config.cpu_ms,
+        };
+        for (i, row) in rows.iter().enumerate() {
+            let at = format!("{m}: route {}", i + 1);
+            let cells = items(row).filter(|c| (3..=4).contains(&c.len())).ok_or(format!(
+                "{at} wants [method path handler] or [method path handler [middleware ..]], not {}",
+                to_json(row)
+            ))?;
+            let (Value::Str(method), Value::Str(path)) = (&cells[0], &cells[1]) else {
+                return Err(format!("{at}: method and path are text"));
+            };
+            let route = Route::new(method, path).map_err(|e| format!("{at}: {e}"))?;
+            let (handler, label) = resolve(&iso.inst, &cells[2], "handler").map_err(|e| format!("{at}: {e}"))?;
+            let own_mw = match cells.get(3) {
+                None => Vec::new(),
+                Some(v) => items(v).ok_or(format!("{at}: middleware wants a list"))?,
+            };
+            let own_mw: Vec<(Value, String)> =
+                own_mw.iter().map(|v| resolve(&iso.inst, v, "middleware")).collect::<Result<_, _>>().map_err(|e| format!("{at}: {e}"))?;
+            let chain = iso.wrap(handler, own_mw.iter().chain(&global_mw)).map_err(|e| format!("{at}: {e}"))?;
+            iso.rows.push(RouteRow {
+                method: route.method.clone().unwrap_or("ANY".into()),
+                path: route.path.clone(),
+                handler: label,
+                middleware: own_mw.iter().chain(&global_mw).map(|(_, n)| n.clone()).collect(),
+            });
+            iso.routes.push(route);
+            iso.chains.push(chain);
+        }
+        for (name, slot) in [("not-found", 0), ("not-allowed", 1)] {
+            let (f, _) = resolve(&iso.inst, &Value::str(name), "the prelude's")?;
+            let f = iso.wrap(f, global_mw.iter())?;
+            if slot == 0 {
+                iso.not_found = f;
+            } else {
+                iso.not_allowed = f;
+            }
+        }
+        Ok(iso)
+    }
+
+    /// `handler` inside middleware `mw` (innermost first in the iterator's
+    /// reverse: the first listed is the outermost).
+    fn wrap<'a>(&mut self, handler: Value, mw: impl DoubleEndedIterator<Item = &'a (Value, String)>) -> Result<Value, String> {
+        let mut h = handler;
+        for (m, name) in mw.rev() {
+            h = self.inst.call_values("call", &[m.clone(), h]).map_err(|e| format!("middleware {name}: {e}"))?;
+            if !matches!(h, Value::Fn(_) | Value::Var(_)) {
+                return Err(format!("middleware {name} gave back {}, not a handler function", to_json(&h)));
+            }
+        }
+        Ok(h)
+    }
+
+    pub fn rows(&self) -> &[RouteRow] {
+        &self.rows
+    }
+
+    /// Start a request: `req` has method, path, query, headers, body, ...;
+    /// this adds `params` (or `allow` for a 405) and calls the handler.
+    pub fn begin(&mut self, mut req: Map<String, Json>) -> Result<Step, String> {
+        let method = req.get("method").and_then(Json::as_str).unwrap_or("GET").to_string();
+        let path = req.get("path").and_then(Json::as_str).unwrap_or("/").to_string();
+        let f = match find(&self.routes, &method, &path) {
+            Found::Route(i, params) => {
+                req.insert("params".into(), Json::Object(params));
+                self.chains[i].clone()
+            }
+            Found::WrongMethod(allow) => {
+                req.insert("params".into(), json!({}));
+                req.insert("allow".into(), json!(allow));
+                self.not_allowed.clone()
+            }
+            Found::NotFound => {
+                req.insert("params".into(), json!({}));
+                self.not_found.clone()
+            }
+        };
+        self.run(f, from_json(&Json::Object(req)))
+    }
+
+    /// Hand an ask's answer to its continuation.
+    pub fn resume(&mut self, k: Value, answer: &Json) -> Result<Step, String> {
+        self.run(k, from_json(answer))
+    }
+
+    fn run(&mut self, f: Value, arg: Value) -> Result<Step, String> {
+        let cpu = self.cpu_ms;
+        let inst = &mut self.inst;
+        let r = ysc::eval::with_time_limit(cpu, || inst.call_values("call", &[f, arg]))
+            .and_then(|v| self.inst.call_values("server-impl-split", &[v]))
+            .map_err(|e| e.to_string())?;
+        let parts = items(&r).unwrap_or_default();
+        match parts.first() {
+            Some(Value::Str(k)) if &**k == "reply" => Reply::from_data(to_json(&parts[1])).map(Step::Reply),
+            Some(Value::Str(k)) if &**k == "ask" => {
+                let k_fn = parts[2].clone();
+                if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {
+                    return Err(format!("an ask's then is a function, not {}", to_json(&k_fn)));
+                }
+                Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn })
+            }
+            _ => Err(format!("server-impl-split gave {}", to_json(&r))),
+        }
+    }
+
+    /// What `say` and friends printed since the last call.
+    pub fn take_log(&mut self) -> Vec<String> {
+        self.inst.take_log()
+    }
+}

@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **HTTP servers in YS (experimental):** `gay-server`, a separate small binary (no window,
+  GPU or sound), runs a folder with a `main.ys` that answers HTTP. Routes are data
+  (`[GET, /users/:id, get-user]`), handlers are plain functions of the request, middleware
+  wraps handlers (`cors` comes with it), and I/O is an ask (`ask(fetch(url) \(json(_.body)))`)
+  instead of async/await. `gay-server dev` reloads on save, and `gay-server test` runs requests
+  with scripted answers, without the network. `backend/hello` is an example. See
+  [docs/server.md](docs/server.md).
+
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `json/load` and `json/dump` can be called by those names.
 

@@ -1,0 +1,8 @@
+port: 9000
+host: 0.0.0.0
+isolates: 2
+main: main.ys
+limits: {cpu-ms: 20, body-kb: 64, deadline-ms: 5000, asks: 8}
+fetch: [api.example.com, "*.example.org", "localhost:8080"]
+env: [KEY]
+trust-proxy: true

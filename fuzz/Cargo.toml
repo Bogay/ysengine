@@ -223,3 +223,24 @@ path = "fuzz_targets/rejoin-seats.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "server-config"
+path = "fuzz_targets/server-config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server-test"
+path = "fuzz_targets/server-test.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server-request"
+path = "fuzz_targets/server-request.rs"
+test = false
+doc = false
+bench = false

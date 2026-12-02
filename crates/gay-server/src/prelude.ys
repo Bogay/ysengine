@@ -1,0 +1,124 @@
+!ys-0
+
+# ---- gay-server prelude: answers, asks and middleware (docs/server.md) ----
+#
+# A handler takes the request and gives back an answer:
+#   json(data)  json(status data)  json(status data headers)
+#   text(..)  html(..)  reply(status)  reply(status headers)  redirect(url)
+# or an ask: something for the server to do (fetch a url, sleep), and a
+# function that gets its answer and gives back the next answer:
+#   ask(fetch(url) \(json(_.body)))
+# Plain data works too: a string is text, nil is 204, anything else JSON.
+#
+# Names here share one namespace with main.ys, which can replace any of
+# them (`not-found`, `not-allowed`). Internal helpers start `server-impl-`.
+
+defn json:
+  (data): json(200 data {})
+  (status data): json(status data {})
+  (status data headers): hash-map("reply" hash-map("status" status "headers" headers "json" data))
+
+defn text:
+  (t): text(200 t {})
+  (status t): text(status t {})
+  (status t headers): hash-map("reply" hash-map("status" status "headers" headers "text" str(t)))
+
+defn html:
+  (h): html(200 h {})
+  (status h): html(status h {})
+  (status h headers): hash-map("reply" hash-map("status" status "headers" headers "html" str(h)))
+
+defn reply:
+  (status): reply(status {})
+  (status headers): hash-map("reply" hash-map("status" status "headers" headers))
+
+defn redirect:
+  (url): redirect(302 url)
+  (status url): reply(status hash-map("location" url))
+
+# ---- asks
+
+# Do `effect`, then call k with its answer.
+defn ask(effect k): hash-map("ask" effect "then" k)
+
+# Do every effect at once, then call k with a vector of their answers.
+defn ask-all(effects k): hash-map("ask" vec(effects) "then" k "all" true)
+
+# A GET, or what opts says: {"method" "post" "body" data "headers" {..}
+# "timeout" seconds}. Answer: {"ok" "status" "body"} (body is the JSON, or
+# nil with "text"), or {"ok" false "status" 0 "error" ..}. Only hosts in
+# app.yaml `fetch:` can be reached.
+defn fetch:
+  (url): fetch(url {})
+  (url opts): hash-map("fetch" merge(dissoc(opts "method") hash-map("http" get(opts "method" "get") "url" url)))
+
+# Wait ms milliseconds (at most the request's deadline). Answer: nil.
+defn sleep(ms): hash-map("sleep" ms)
+
+# ---- changing answers
+
+# f applied to the reply `result` ends with, after any asks it makes.
+defn after(result f):
+  r =: server-impl-normalize(result)
+  if contains?(r "ask"):
+    then:
+      k =: get(r "then")
+      assoc r "then": \(after(k(_) f))
+    else: update(r "reply" f)
+
+# A reply with more headers (a reply as `after` hands it over).
+defn add-headers(r headers):
+  assoc r "headers": merge(get(r "headers") headers)
+
+# ---- reading requests
+
+# A request header by name (any case), or nil.
+defn header(req name): get-in(req ["headers" clojure::string/lower-case(name)])
+
+# The token of `Authorization: Bearer <token>`, or nil.
+defn bearer(req):
+  m =: re-matches(/(?i)^bearer\s+(\S+)\s*$/ str(header(req "authorization")))
+  when m: second(m)
+
+# ---- middleware: functions from a handler to a handler
+
+CORS-HEADERS =::
+  access-control-allow-origin: '*'
+  access-control-allow-methods: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS
+  access-control-allow-headers: content-type, authorization
+  access-control-max-age: '86400'
+
+# Middleware that answers CORS preflights and adds `headers` to every reply.
+defn cors-with(headers):
+  fn(next):
+    fn(req):
+      if req.method == 'OPTIONS':
+        reply(204 headers)
+        after(next(req) \(add-headers(_ headers)))
+
+# cors-with(CORS-HEADERS): any origin may call.
+defn cors(next): cors-with(CORS-HEADERS).call(next)
+
+# ---- answers when no route matches (main.ys may replace them)
+
+defn not-found(req): json(404 hash-map("error" str("no route for " req.method " " req.path)))
+
+defn not-allowed(req):
+  allow =: clojure::string/join(', ' req.allow)
+  json: 405 hash-map("error" str(req.method " is not allowed here")) hash-map("allow" allow)
+
+# ---- for the server
+
+defn server-impl-normalize(x):
+  cond:
+    map?(x) && (contains?(x "reply") || contains?(x "ask")): x
+    string?(x): text(200 x)
+    nil?(x): reply(204)
+    else: json(200 x)
+
+# [kind payload then all?]: ["reply" reply] or ["ask" effect k all?].
+defn server-impl-split(result):
+  r =: server-impl-normalize(result)
+  if contains?(r "ask"):
+    vector('ask' get(r "ask") get(r "then") boolean(get(r "all")))
+    vector('reply' get(r "reply"))
