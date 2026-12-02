@@ -78,7 +78,12 @@ What runs is "all of YS minus a named list" (design doc, section 5).
 - **Splitting** follows Go's `regexp.Split`, as Glojure does: trailing
   empty strings stay.
 - **Regexes** use RE2 syntax, as Go's do, compiled by Rust's `regex`.
-  `\Q...\E` works.
+  `\Q...\E` works. `\d \w \s \b` are ASCII-only, as in Go. `\p{..}` takes
+  Go's names, spelled exactly: `Any`, the general categories (`L`, `Lu`,
+  `C` without unassigned code points, ...) and the scripts (`Greek`, `Han`,
+  ..., the Script property), with `\P` or `\p{^..}` for "not". ysc's tables
+  are Unicode 16, Go's (libys) Unicode 15: a character new in 16, and the
+  seven scripts added then (`Garay`, ...), match only on ysc.
 - **Math**: `sin`, `cos`, `exp` and the other transcendental functions come
   from the `libm` crate on every target. They differ from Go's math in the
   last bit, which shows only in views: games keep these out of the state
