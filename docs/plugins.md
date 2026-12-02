@@ -477,11 +477,12 @@ defn config():
   requires: [spatial]      # spatial-grid, grid-near, grid-pairs
 ```
 
-This engine has one:
+This engine has these:
 
 | Name | Functions | Docs |
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
+| `tui` | `tui-buffer(ui opts)`, `tui-text(g)` | [tui.md](tui.md) |
 
 - They run on **ysc**, the default runtime, on the desktop and in the browser
   alike. A game on `--runtime libys` (or `?runtime=libys`) that asks for one stops

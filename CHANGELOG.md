@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Terminal UIs** (`requires: [tui]`), a native plugin built on [ratatui](https://ratatui.rs):
+  a game describes panels, lists and text as plain data (`rows:`/`cols:` layouts, `paragraph`,
+  `list`, `block`, `clear`, popups with `area:`), and `tui-buffer(ui opts)` lays it out and draws
+  it into a grid of cells, with no terminal, on the desktop and in the browser. `tui-text(g)`
+  gives the grid as text. Drawing the grid on screen comes next. See [docs/tui.md](docs/tui.md).
+
 - **Deprecated: libys.** `--runtime libys` (`GAY_ENGINE_RUNTIME=libys`), `?runtime=libys`
   (ys.wasm), `bundle --libys` and `bundle --web --wasm` still work in 0.2.0 and print a
   warning; 0.3.0 removes them. Games run on ysc, the default; what ysc does differently is in
