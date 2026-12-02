@@ -5,12 +5,16 @@ import { Ysc } from './ysc.js';
 
 const BUF = 16 << 20;
 
+/** What a page says when it runs on libys (ys.wasm), as the desktop does. */
+export const LIBYS_DEPRECATED = 'libys (?runtime=libys, ys.wasm) is deprecated and will be removed in ' +
+  'gay-engine 0.3.0; pages run on ysc, the default.';
+
 /**
  * Which YS runtime a page uses: `?runtime=ysc|libys` in its URL, else its
  * `<meta name="ysweb-runtime">`, else ysc, the engine's own runtime
  * (web/ysc.js). libys is ys.wasm (needs web/ys.wasm.gz: scripts/build-web.sh
- * --libys), kept for one more release; the desktop's `--runtime` is the same
- * choice.
+ * --libys), deprecated: it stays in 0.2.0 and is removed in 0.3.0. The
+ * desktop's `--runtime` is the same choice.
  */
 export function runtimeName(doc = globalThis.document) {
   const q = new URLSearchParams(globalThis.location?.search ?? '').get('runtime');
@@ -34,6 +38,7 @@ export function runtimeMode() {
 export class Ys {
   constructor(wasmUrl = new URL('ys.wasm.gz', import.meta.url).href) {
     this.kind = 'libys';
+    if (!Ys.warned) { Ys.warned = true; console.warn(LIBYS_DEPRECATED); }   // once per page
     this.wasmUrl = wasmUrl;   // a hosted game's runtime (web/host.js) loads the same
     this.mode = runtimeMode();
     if (!this.mode) {

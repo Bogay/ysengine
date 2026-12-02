@@ -40,7 +40,8 @@ scripts/check.sh --full     # also every game and the editor, clippy, the browse
 ```
 
 `check.sh` prints one line per step and exits non-zero if any failed; logs go to
-`out/check/`. Steps that need something missing (libys, node, Playwright) say `skip`. The
+`out/check/`. Steps that need something missing (libys, node, Playwright) say `skip`, and the libys
+steps run only with `--full` (libys is deprecated and leaves the engine in 0.3.0). The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
 Then look at the change working, not only the tests: `gay-engine shot` for pixels without a
@@ -51,7 +52,8 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 ## Tests
 
 - `cargo test` runs the Rust tests and every game's `tests/*.ys`. The `*_on_libys` tests
-  skip without `./lib/libys`.
+  skip without `./lib/libys` (or with `GAY_ENGINE_SKIP_LIBYS=1`, as `scripts/check.sh` sets
+  outside `--full`).
 - `gay-engine test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
   `gay-engine test editor` runs the editor's.
 - Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`

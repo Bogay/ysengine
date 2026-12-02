@@ -1130,11 +1130,17 @@ its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order a
 size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
 [crates/ysc/README.md](crates/ysc/README.md).
 
-### libys, for one more release
+### libys (deprecated)
 
 libys, the stock YAMLScript shared library, is still there behind `--runtime libys`
 (or `GAY_ENGINE_RUNTIME=libys`; in the browser `?runtime=libys` with ys.wasm), for games
-that depend on something ysc does differently. It will be removed in a later release, once ysc covers what games need from it.
+that depend on something ysc does differently. **It is deprecated: 0.2.0 is the last release
+with it, and 0.3.0 removes it**, along with `bundle --libys`, `bundle --web --wasm` and
+`?runtime=libys`. The engine and the pages print a warning when a game runs on it (but not to
+the players of a libys bundle: `bundle` warns whoever makes it). What ysc
+does differently, and what to change, is in [crates/ysc/README.md](crates/ysc/README.md)
+("Semantics, and where they differ from libys"). The parity tools (`scripts/parity.sh`,
+`crates/ys-front/parity`) keep using libys as an optional reference for developers.
 
 ```bash
 scripts/get-libys.sh          # fetches libys into ./lib (from the yamlscript PyPI wheel, SHA-256 checked)
@@ -1217,6 +1223,7 @@ players on the same runtime.
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
 | [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels |
 | [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
+| [docs/tui.md](docs/tui.md) | Terminal-style UIs with ratatui's widgets and layouts, a native plugin (`requires: [tui]`) |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |

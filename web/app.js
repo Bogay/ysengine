@@ -276,7 +276,7 @@ $('game').onchange = (e) => openGame(e.target.value);
 
 ys.ready.then(() => {
   ys.readyMs = performance.now() - t0;
-  print(`${ys.kind === 'ysc' ? `${ys.version} (the engine's own YS runtime)` : 'ys.wasm (YAMLScript 0.3.7, WASI)'} ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
+  print(`${ys.kind === 'ysc' ? `${ys.version} (the engine's own YS runtime)` : 'ys.wasm (YAMLScript 0.3.7, WASI; deprecated, removed in 0.3.0)'} ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
 const first = [location.hash.slice(1), new URLSearchParams(location.search).get('game')]
   .find((g) => g && g in ABOUT) || 'hello';
