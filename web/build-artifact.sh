@@ -28,7 +28,7 @@ for g in games/*/ editor/; do
 print(json.dumps(game_sources(sys.argv[1])))' "$g" > "$out/$g/sources.json"
   python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))))' "$out/$g/sources.json" | while read -r f; do
     [ -n "$f" ] || continue
-    mkdir -p "$(dirname "$out/$g/$f")" && cp "$g/$f" "$out/$g/$f"
+    mkdir -p "$(dirname "$out/$g/$f")" && cp "$(python3 -c 'import sys; sys.path.insert(0, "web"); from sources import source_path; print(source_path(sys.argv[1], sys.argv[2]))' "$g" "$f")" "$out/$g/$f"
   done
   [ -d "$g/assets" ] && cp -r "$g/assets" "$out/$g"
   # data/*.json joined into one data.json, as serve.py does.

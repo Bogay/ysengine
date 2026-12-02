@@ -6,6 +6,7 @@
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
+//!   gay-engine pkg add|update|install|verify|list|remove <game-dir> ...   (packages; src/pkg.rs)
 //!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
@@ -29,6 +30,7 @@ mod capabilities;
 mod licenses;
 mod load;
 mod load_media;
+mod load_archive;
 mod lsp;
 mod clipboard;
 mod codecache;
@@ -55,6 +57,8 @@ mod net;
 mod node;
 #[cfg(test)]
 mod packed;
+mod package;
+mod pkg;
 mod netcode;
 mod particles_gpu;
 mod relay;
@@ -1843,7 +1847,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir> ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
@@ -1936,13 +1940,8 @@ fn dump(args: Args) -> Result<()> {
     if let Some(e) = &game.error {
         bail!("{e}");
     }
-    let mut texts = Vec::new();
-    for p in game::sources(&platform::Native, &args.dir) {
-        let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-        let name = p.strip_prefix(&args.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-        texts.push((name, text));
-    }
-    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str())).map_err(anyhow::Error::msg)?.line;
+    let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
     let (fonts, _) = fonts::all_metrics(&args.dir.join("assets"));
     println!(
@@ -2016,6 +2015,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("bundle") {
         return bundle::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("pkg") {
+        return pkg::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("serve") {
         return net::serve(cli_args().skip(2));

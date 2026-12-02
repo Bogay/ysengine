@@ -17,7 +17,8 @@ games/mygame/
 ```
 
 To share a plugin between games, copy its folder into each game's
-`plugins/`. A plugin is plain YS, so it works everywhere the game does. It can
+`plugins/`, or install it with [`gay-engine pkg`](#packages), which also
+remembers where it came from and can update it. A plugin is plain YS, so it works everywhere the game does. It can
 use the prelude and draw, return effects and read input like any game code,
 but it can't add new native features (see [Native plugins](#native-plugins)).
 
@@ -43,7 +44,10 @@ Everything shares one namespace with the game and the prelude: a plugin's
 `defn trail-push` is a game function like any other, and a game that defines
 the same name replaces it. Prefix a plugin's names with the plugin's name
 (`trail-push`, `trail-impl-step`) and never define `init`, `update`, `view`,
-`config`, or `scene-edited`.
+`config`, or `scene-edited`. The engine warns when a plugin defines one of those,
+a name the prelude has, or a name another plugin defines (`warning:
+plugins/trail/05-trail.ys defines clamp, which the prelude has too: ...`). The editor's Code
+tool lists the same clashes under Problems while you type.
 
 The prelude says which plugins the game has:
 
@@ -62,10 +66,17 @@ optional, and a plugin without the file works as before:
 name: trail          # the folder's name; anything else is an error
 version: "1.0"       # the plugin's own version, as text
 engine: "0.1"        # the GAY Engine it needs, the same rule as config engine:
-kind: ys             # ys (the default): YAMLScript files, as described here
+kind: ys             # ys (the default): YAMLScript files, as described here;
+                     # assets: no code at all, only assets and data (below)
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
+license: MIT         # optional, for packages: an SPDX licence id
+repository: https://github.com/someone/gay-trail   # optional: where it lives
 ```
+
+An entry in `requires` can also ask for the oldest version it works with:
+`requires: [{name: math, version: "1.2"}]`. The game stops with an error that
+names both plugins when `plugins/math` is older, or has no version.
 
 The engine reads it everywhere plugins load (desktop, browser, `test`, `shot`,
 `bench`, `bundle`, hot reload, the editor's plugins), and stops the game with an
@@ -74,7 +85,7 @@ error that names the file when:
 - `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
   or newer, but this is 0.1.0`). One from an older release line warns.
 - a plugin in `requires` is not in the game's `plugins/` folder.
-- `kind` is not `ys`. `kind: component` is kept for WebAssembly component
+- `kind` is not `ys` or `assets`. `kind: component` is kept for WebAssembly component
   plugins ([#101](https://github.com/Bogay/ysengine/issues/101)), which this
   engine can't run yet; any other kind may need a newer engine.
 - `format:` is newer than the engine reads, as for scene files
@@ -89,6 +100,149 @@ plugin-info("trail")   # {"name" "trail" "version" "1.0" "kind" "ys" "requires" 
 ```
 
 A folder that has only a `plugin.yaml` is a plugin too: `plugins()` lists it.
+
+## Packages
+
+A package is a plugin you got from somewhere else. `gay-engine pkg` fetches it
+**into** the game's `plugins/` folder and writes down where it came from in
+`plugins.lock`, next to `main.ys`. Commit both: the engine reads only the
+folder, so a game with packages runs the same on the desktop, in the browser,
+in a bundle and in a replay, with no network.
+
+```bash
+gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#v1.2
+gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
+gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
+gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
+gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
+gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing]
+gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
+gay-engine pkg verify games/mygame    # do the folders still match the lock?
+gay-engine pkg install games/mygame   # fetch the locked version of any missing folder
+gay-engine pkg remove games/mygame trail
+```
+
+Sources:
+
+| source | what it fetches |
+| --- | --- |
+| `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
+| `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
+| `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
+
+To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
+and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
+folder under `<name>-<version>/`, the same bytes every time for the same files.
+It prints the files' hash, which others can pass to `pkg add --hash`.
+
+### The `.gay` file
+
+A `.gay` is a zip, so any zip tool opens it, and it can be renamed `.zip`
+(some mail filters block unknown extensions): `pkg add` tells it by its bytes.
+`pkg pack` writes it the same way every time:
+
+- every file under `<name>-<version>/`, in path order, with fixed timestamps;
+- images, sounds, meshes and archives (`png`, `jpg`, `webp`, `ogg`, `mp3`,
+  `glb`, ...) stored as they are, the rest compressed, so a file can be read
+  straight out of the archive;
+- `.gay/index.yaml`: the format, the package's name, version and kind, its
+  hash, and each file's path, size and SHA-256;
+- the zip comment `gay-package 1`, which tells a `.gay` from a renamed zip.
+
+`pkg add` and `pkg show` check a `.gay` against its index and name the first
+file that was changed or is missing. The index is not trusted for the hash:
+the lock's hash is always worked out from the files, and the `.gay/` folder
+is not installed. A `.gay` from a newer engine (`gay-package 2`) is refused
+with a message that says so.
+
+`gay-engine pkg show <source>` shows what a package holds without installing
+it: its name, version, kind, licence, description, hash and every file with
+its size. It takes anything `pkg add` takes, such as a `.gay` file or URL.
+
+An asset pack (`kind: assets`, above) with a `.ys` file in it is refused by
+`pkg add`, `pkg pack` and `pkg show`, so adding one never brings in code.
+
+`--subdir DIR` takes a package that is one folder of a bigger repository or
+archive. The package's name is the `name` in its `plugin.yaml`, else the last
+part of the source (without `.git`, the archive's extension such as `.gay`,
+or a `-1.2` version); `--name` gives one.
+
+The lock keeps, for each package, the `source` you asked for, what it
+`resolved` to (the exact commit, so `install` gets the same files on another
+machine), the `subdir`, the package's `version` and a `hash` of its files
+(`sha256-...`: SHA-256 over every file's path and bytes in path order, the
+same however the files were fetched):
+
+```yaml
+# plugins.lock
+format: 1
+packages:
+  "trail":
+    source: "git+https://github.com/someone/gay-trail#v1.2"
+    resolved: "git+https://github.com/someone/gay-trail#3f2c9a0e..."
+    version: "1.2"
+    hash: "sha256-evMxv6q9BKSA3GHdDhX2/TzATXXbXEeoqOoDCAStVsE="
+```
+
+Rules worth knowing:
+
+- **Installing runs nothing from the package.** There are no install or build
+  scripts: a package is the files it holds. On the default runtime (ysc), a
+  plugin's code can only do what game code can, through effects; on
+  `--runtime libys` it is not sandboxed, so only add packages you trust there.
+- **Local edits are yours.** You can edit a package's folder; `list` and
+  `verify` show it as changed, and `add` or `update` stop rather than
+  overwrite it unless you give `--force`. A folder that `pkg` didn't install
+  is never replaced without `--force`.
+- **One copy of each.** Every plugin shares one namespace with the game, so a
+  game has one version of a package. `pkg add` warns about plugins a package
+  `requires` that the game doesn't have yet; add them with `pkg add` too.
+- **A package is plain files:** no links, at most 10,000 files and 64 MB.
+- `npm:` and `oci://` sources are reserved for later engines, which will name
+  what they can't fetch.
+
+### Asset packs: `kind: assets`
+
+A plugin that only carries assets (images, sounds, fonts, prefabs, scenes and
+other data) says `kind: assets`. Such a plugin can't have code: a `.ys` file in
+its folder stops the game with an error naming the file, so adding an asset
+pack can never run anything. A `kind: ys` plugin may carry assets too; only an
+asset pack promises it has no code.
+
+A pack's own files don't load yet (see below): for now `kind: assets` only
+makes that promise, which the engine checks when the game loads.
+
+## Built-in packages
+
+Some optional modules ship with the engine as **built-in packages**: plugin
+folders in the repository's `packages/<name>/`, built into the engine (and the
+browser's files), that load only into a game that asks for them in config's
+`requires:`, next to the capabilities:
+
+```yaml
+defn config():
+  title: Hexes
+  requires: [hex]      # loads packages/hex/ before the game's own files
+```
+
+- **Write the list on one line** (`requires: [hex, procgen]`). The engine reads
+  it from the game's source before running any of it, so it can load the
+  package's code first; a `requires:` that config() builds some other way stops
+  the game with an error that says so.
+- A built-in package loads exactly like a plugin in `plugins/<name>/`: its
+  files join the game's by file name, `plugins()` and `plugin-info` list it,
+  and `plugins:` in config holds its settings. The built-in packages it
+  `requires` in its own `plugin.yaml` load too.
+- **The game's own copy wins:** a game with a `plugins/hex/` folder (say, a
+  vendored copy, or one with local changes) uses that and not the built-in.
+- Asking for a name that is neither a capability nor a built-in package is
+  an error, as for any unknown capability: a newer engine may have it.
+- The same works in the browser and in bundles (`bundle` and `bundle --web`).
+
+A built-in package is laid out as any plugin: `plugin.yaml` (name, version,
+description), top-level `NN-name.ys` files, and `tests/` and a README beside
+them (subfolders don't load). Keep its public names prefixed with its name.
+Copied into a game's `plugins/`, it works there too.
 
 ## Settings
 
@@ -126,7 +280,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
 tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
 is the example (with a manifest): drag in the view to measure a distance in
-game units.
+game units. The importers are bigger ones, each a tool with commands
+for agents: `editor/plugins/ldtk-import/` ([LDtk](ldtk.md)) and
+`editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
 
 ```yaml
 !ys-0

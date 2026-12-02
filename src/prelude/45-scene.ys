@@ -3,31 +3,127 @@
 #     scene-update: s input hash-map("title" title-update "play" play-update)
 #   defn view(s):
 #     scene-view: s hash-map("title" title-view "play" play-view)
+# scene-push puts a scene over the current one (a pause menu over the
+# game): only the top one updates, and every one in the stack draws, bottom
+# first. scene-fade-to switches behind a fade to a colour and back.
 
-# Switch to another scene. The old one is kept in "scene-prev".
+# Switch to another scene. The old one is kept in "scene-prev"; pushed
+# scenes under it are dropped.
 defn scene-go(state name):
-  assoc: state "scene" name "scene-prev" get(state "scene")
+  s =: assoc(state "scene" name "scene-prev" get(state "scene"))
+  =>: if(contains?(s "scene-stack") dissoc(s "scene-stack") s)
 
 defn scene-is?(state name):
   (get(state "scene") == name)
 
+# Put scene name over the current one, which waits under it in
+# "scene-stack" (it still draws, under the new one, but doesn't update).
+defn scene-push(state name):
+  stack =: vec(get(state "scene-stack" []))
+  assoc: state "scene-stack" conj(stack get(state "scene")) "scene" name "scene-prev" get(state "scene")
+
+# Go back to the scene under the current one (unchanged when there is none).
+defn scene-pop(state):
+  stack =: vec(get(state "scene-stack" []))
+  if empty?(stack):
+    then: state
+    else:
+      s =: assoc(state "scene" peek(stack) "scene-prev" get(state "scene"))
+      =>: if((count(stack) == 1) dissoc(s "scene-stack") assoc(s "scene-stack" pop(stack)))
+
+# The scenes under the current one, bottom first ([] when none).
+defn scene-stack(state): vec(get(state "scene-stack" []))
+
+# The scene right under the current one, or nil.
+defn scene-under(state): peek(scene-stack(state))
+
 defn scene-impl-pick(table state what):
-  name =: get(state "scene")
+  scene-impl-fn(table get(state "scene") what)
+
+defn scene-impl-fn(table name what):
   f =: get(table name)
   when-not f:
     known =: pr-str(vec(sort(keys(table))))
     throw: ex-info(str("no " what " for scene " pr-str(name) "; scenes are " known) {})
   =>: f
 
-# Call the update function for the current scene: f(state input).
+# Call the update function for the current scene: f(state input). A fade
+# started with scene-fade-to moves on first (by input.dt).
 defn scene-update(state input table):
-  f =: scene-impl-pick(table state "update")
-  f: state input
+  s =: if(contains?(state "scene-fade") scene-impl-fade-step(state get(input "dt" 0)) state)
+  f =: scene-impl-pick(table s "update")
+  f: s input
 
-# Call the view function for the current scene: f(state).
+# Call the view function for the current scene: f(state). With pushed
+# scenes, each one's view draws first, bottom first; a fade draws on top.
 defn scene-view(state table):
-  f =: scene-impl-pick(table state "view")
+  stack =: get(state "scene-stack")
+  fade =: scene-impl-fade-rect(state)
+  if (empty?(stack) && not(fade)):
+    then:
+      f =: scene-impl-pick(table state "view")
+      f: state
+    else:
+      names =: conj(vec(stack) get(state "scene"))
+      cmds =: vec(mapcat(\(scene-impl-draw(table _ state)) names))
+      =>: if(fade conj(cmds fade) cmds)
+
+defn scene-impl-draw(table name state):
+  f =: scene-impl-fn(table name "view")
   f: state
+
+# ---- fades between scenes ----
+# scene-fade-to(s "play" 0.6) fades the screen to black over the first
+# half, switches scene in the middle and fades back in over the second.
+# The fade lives in state "scene-fade" and moves on in scene-update, so it
+# needs real time (input.dt); the scene keeps updating while it runs.
+# opts: "color" (default "#000000") and "how": "go" (scene-go, the
+# default), "push" or "pop".
+
+# Fade out, switch to scene name, fade back in, over secs in all.
+defn scene-fade-to:
+  (state name secs): scene-fade-to(state name secs nil)
+  (state name secs opts):
+    f =: hash-map("to" name "t" 0 "len" max(secs 0.000001) "color" get(opts "color" "#000000") "how" get(opts "how" "go") "switched" false)
+    =>: assoc(state "scene-fade" f)
+
+# Fade to the scene under the current one (scene-pop behind a fade).
+defn scene-fade-pop:
+  (state secs): scene-fade-pop(state secs nil)
+  (state secs opts): scene-fade-to(state nil secs assoc((opts || hash-map()) "how" "pop"))
+
+# Is a fade running?
+defn scene-fading?(state): contains?(state "scene-fade")
+
+# How much the fade covers the screen now, 0..1 (0 with no fade).
+defn scene-fade-alpha(state):
+  f =: get(state "scene-fade")
+  if f:
+    then:
+      half =: get(f "len") / 2
+      t =: get(f "t")
+      =>: clamp(if((t < half) (t / half) ((get(f "len") - t) / half)) 0 1)
+    else: 0
+
+defn scene-impl-fade-step(state dt):
+  f =: get(state "scene-fade")
+  t =: get(f "t") + dt
+  half =: get(f "len") / 2
+  switch =: not(get(f "switched")) && (t >= half)
+  s =: if(switch scene-impl-fade-switch(state f) state)
+  =>: if((t >= get(f "len")) dissoc(s "scene-fade") assoc(s "scene-fade" assoc(f "t" t "switched" (get(f "switched") || switch))))
+
+defn scene-impl-fade-switch(state f):
+  cond:
+    (get(f "how") == "push"): scene-push(state get(f "to"))
+    (get(f "how") == "pop"): scene-pop(state)
+    else: scene-go(state get(f "to"))
+
+# The fade as a rect over the whole screen, or nil.
+defn scene-impl-fade-rect(state):
+  a =: scene-fade-alpha(state)
+  when (a > 0):
+    hash-map("rect" vector(-100000 -100000 200000 200000) "color" color-alpha(get-in(state ["scene-fade" "color"]) a))
 
 # ---- scene files: games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
 # init gets every file raw as env.scenes {name scene}, env.prefabs

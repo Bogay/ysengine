@@ -2,7 +2,8 @@
 //!
 //! Maps keep insertion order at every size (YS's `%` is an ordered map, and
 //! one order everywhere keeps desktop and browser identical); see map.rs.
-//! Sets keep insertion order too (an `IndexSet`).
+//! Sets keep insertion order too (an `IndexSet`), except a `sorted-set`,
+//! which keeps its items in `compare` order as they are added.
 
 use indexmap::IndexSet;
 use std::cell::RefCell;
@@ -13,7 +14,41 @@ use std::rc::Rc;
 use crate::eval::Function;
 
 pub use crate::map::Map;
-pub type Set = IndexSet<Value, BuildFx>;
+/// A set: an `IndexSet` (insertion order), or with `sorted` a sorted set,
+/// whose items stay in `compare` order (see core.rs `set_insert`). Derefs to
+/// the `IndexSet`, so reading it is the same either way.
+#[derive(Clone, Debug, Default)]
+pub struct Set {
+    items: IndexSet<Value, BuildFx>,
+    /// Made by `sorted-set`: `conj`/`into` insert in order, `empty` keeps it.
+    pub sorted: bool,
+}
+
+impl Set {
+    /// An empty set that keeps its items sorted.
+    pub fn new_sorted() -> Set {
+        Set { items: IndexSet::default(), sorted: true }
+    }
+}
+
+impl std::ops::Deref for Set {
+    type Target = IndexSet<Value, BuildFx>;
+    fn deref(&self) -> &Self::Target {
+        &self.items
+    }
+}
+
+impl std::ops::DerefMut for Set {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.items
+    }
+}
+
+impl FromIterator<Value> for Set {
+    fn from_iter<I: IntoIterator<Item = Value>>(it: I) -> Set {
+        Set { items: it.into_iter().collect(), sorted: false }
+    }
+}
 /// What iterating a [`Set`] gives.
 pub type SetIter<'a> = indexmap::set::Iter<'a, Value>;
 pub type BuildFx = std::hash::BuildHasherDefault<FxHasher>;
@@ -121,7 +156,7 @@ pub enum Value {
     Fn(Rc<Function>),
     Atom(Rc<RefCell<Value>>),
     Var(Rc<Var>),
-    Regex(Rc<regex::Regex>),
+    Regex(Rc<crate::core::Re>),
     Lazy(Rc<Lazy>),
     /// A form's position marker, never seen by games.
     Recur,
@@ -398,7 +433,7 @@ impl Hash for Value {
             Fn(f) => h.write_usize(Rc::as_ptr(f) as *const u8 as usize),
             Atom(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
             Var(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
-            Regex(r) => r.as_str().hash(h),
+            Regex(r) => r.source().hash(h),
             Lazy(l) => h.write_usize(Rc::as_ptr(l) as *const u8 as usize),
             Recur => h.write_u8(99),
         }
@@ -500,7 +535,11 @@ pub fn print(v: &Value, readable: bool, out: &mut String) {
             let _ = write!(out, "#'{}", v.name);
         }
         Value::Regex(r) => {
-            let _ = write!(out, "#\"{}\"", r.as_str());
+            if readable {
+                let _ = write!(out, "#\"{}\"", r.source());
+            } else {
+                out.push_str(r.source());
+            }
         }
         Value::Recur => out.push_str("#recur"),
     }
