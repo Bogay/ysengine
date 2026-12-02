@@ -1,0 +1,49 @@
+# Tests for the weighted, normal, dice, point, bag and stream helpers in 25-rng.ys.
+
+rm-s0 =:: {"seed": 42}
+
+defn rm-one(f acc _):
+  r =: f(second(acc))
+  =>: vector(conj(first(acc) first(r)) second(r))
+
+defn rm-many(f n):
+  first: reduce(partial(rm-one f) vector(vector() rm-s0) range(n))
+
+rm-w =: rm-many(\(roll-weighted(_ {"a" 1, "b" 0, "c" 3})) 400)
+rm-wf =: frequencies(rm-w)
+rm-n =: rm-many(\(roll-normal(_ 10 2)) 400)
+rm-mean =: reduce(+ rm-n) / 400
+rm-d =: rm-many(\(roll-dice(_ 2 6)) 300)
+rm-c =: rm-many(\(roll-in-circle(_ [5 5] 3)) 200)
+rm-r =: rm-many(\(roll-in-rect(_ [10 20 4 2])) 200)
+rm-bag =: rm-many(\(bag-draw(_ "p" ["x" "y" "z"])) 9)
+rm-st =: roll-on(rm-s0 "loot" roll-int 1 6)
+rm-st2 =: roll-on(rm-st.1 "loot" roll-int 1 6)
+rm-plain =: roll-int(rm-s0 1 6)
+
+defn rm-in-circle?(p): ((((p.0 - 5) * (p.0 - 5)) + ((p.1 - 5) * (p.1 - 5))) <= 9.000001)
+
+=>: check(
+  expect("weighted never picks weight 0" get(rm-wf "b") nil)
+  truthy("weighted favours the heavy one" \(_ > 2) (get(rm-wf "c") / get(rm-wf "a")))
+  expect("weighted pairs" first(roll-weighted(rm-s0 [["only" 2]])) "only")
+  expect("weighted all zero" first(roll-weighted(rm-s0 {"a" 0})) nil)
+  expect("weighted advances seed" (second(roll-weighted(rm-s0 {"a" 0})).seed == 42) false)
+  truthy("normal mean" \(abs(_ - 10) < 0.4) rm-mean)
+  expect("same seed same normal" roll-normal(rm-s0 0 1) roll-normal(rm-s0 0 1))
+  truthy("dice range" \(every?(\((_ >= 2) && (_ <= 12)) _)) rm-d)
+  truthy("dice both ends seen" \(contains?(set(_) 2) && contains?(set(_) 12)) rm-d)
+  truthy("in circle" \(every?(rm-in-circle? _)) rm-c)
+  truthy("in rect" \(every?(\((_.0 >= 10) && (_.0 < 14) && (_.1 >= 20) && (_.1 < 22)) _)) rm-r)
+  expect("in rect map" count(first(roll-in-rect(rm-s0 {"x" 0 "y" 0 "w" 1 "h" 1}))) 2)
+  expect("bag round 1 has each once" sort(take(3 rm-bag)) ["x" "y" "z"])
+  expect("bag round 2" sort(take(3 drop(3 rm-bag))) ["x" "y" "z"])
+  expect("bag round 3" sort(drop(6 rm-bag)) ["x" "y" "z"])
+  expect("bag left" count(bag-left(second(bag-draw(rm-s0 "p" ["x" "y"])) "p")) 1)
+  expect("bag empty items" first(bag-draw(rm-s0 "p" [])) nil)
+  expect("stream keeps seed" rm-st.1.seed 42)
+  truthy("stream value" \((_ >= 1) && (_ <= 6)) rm-st.0)
+  truthy("stream moves on" \(_ != get(rm-st.1.seeds "loot")) get(rm-st2.1.seeds "loot"))
+  expect("stream repeatable" roll-on(rm-s0 "loot" roll-int 1 6) rm-st)
+  truthy("streams differ by name" \(_ != get(second(roll-on(rm-s0 "fx" roll)) "seeds")) rm-st.1.seeds)
+  expect("main rolls unaffected" roll-int(rm-st2.1 1 6).0 rm-plain.0))
