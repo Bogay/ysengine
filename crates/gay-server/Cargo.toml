@@ -19,26 +19,19 @@ anyhow = "1"
 # Built alone (one package per cargo call), so the engine never sees it.
 ysc = { path = "../ysc", default-features = false, features = ["json-order"] }
 ysc-host = { path = "../ysc-host" }
+ys-server-core = { path = "../ys-server-core" }
 # float_roundtrip, as the engine and ysc: a float reads back as the double it was printed from.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# src/load.rs (included) reads app.yaml and test files.
-serde_yaml_ng = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "server-auto", "http1", "http2"] }
 http-body-util = "0.1"
 bytes = "1"
-# The fetch ask: src/http.rs (included), the engine's http effect client and allow-list.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
-url = "2"
 # The sql and kv asks: one SQLite file per app, built in (no system library).
 rusqlite = { version = "0.43", features = ["bundled"] }
-# Crypto asks (hash, hmac, same, random, jwt): src/auth.rs (included) and its crates, as the engine has them.
-base64 = "0.22"
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
-hmac = "0.12"
-sha2 = "0.10"
+# The random ask (crypto there is in ys-server-core).
 getrandom = "0.3"
-thiserror = "2"
 
 [dev-dependencies]
+# tests/server.rs talks to the server over HTTP.
+ureq = { version = "3", default-features = false, features = ["rustls"] }

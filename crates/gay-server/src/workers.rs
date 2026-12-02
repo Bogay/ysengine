@@ -1,0 +1,126 @@
+//! `gay-server build <app> --target workers`: the app as a Cloudflare Worker.
+//!
+//! The output folder holds:
+//!
+//! - `worker.js`: the Worker (crates/gay-server/workers/worker.js), the same
+//!   for every app: it reads requests and does the asks (fetch, sleep, D1).
+//! - `gay-server.wasm`: crates/gay-server/workers/wasm, ys-server-core as a
+//!   wasm module: routes, YS, crypto, the fetch allow-list.
+//! - `app.js`: the app as data: app.yaml, main.ys, and migrations/*.sql
+//!   split into statements (D1 runs a migration as one batch;
+//!   ys-server-core's [`split_sql`]).
+//! - `wrangler.toml`, written only when the folder has none, so edits stay.
+
+use crate::isolate::{App, Isolate};
+use crate::storage::migrations;
+use ys_server_core::sql::split_sql;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const WORKER_JS: &str = include_str!("../workers/worker.js");
+
+/// Where the wasm module comes from.
+pub enum Wasm {
+    /// Build crates/gay-server/workers/wasm (from a source checkout).
+    Build,
+    /// A module built before.
+    File(PathBuf),
+}
+
+fn wrangler_toml(name: &str, app: &App, has_migrations: bool) -> String {
+    let mut t = format!(
+        "# The Worker for {name} (gay-server build --target workers; docs/server.md).
+# `gay-server build` writes this file only when there is none: edit it freely.
+name = \"{name}\"
+main = \"worker.js\"
+compatibility_date = \"2026-11-01\"
+"
+    );
+    let db = format!(
+        "
+# The app's database (sql and kv asks). Make it once with
+#   npx wrangler d1 create {name}
+# and put the id it prints here. `wrangler dev` uses a local one either way.
+[[d1_databases]]
+binding = \"DB\"
+database_name = \"{name}\"
+database_id = \"00000000-0000-0000-0000-000000000000\"
+"
+    );
+    if has_migrations {
+        t.push_str(&db);
+    } else {
+        t.push_str("\n# For sql and kv asks, bind a D1 database as DB:\n");
+        for line in db.lines().skip(1).filter(|l| l.starts_with('[') || l.contains(" = ")) {
+            t.push_str(&format!("# {line}\n"));
+        }
+    }
+    if !app.config.env.is_empty() {
+        t.push_str("\n# app.yaml env: set each as a variable here, or as a secret\n# (npx wrangler secret put NAME; .dev.vars for wrangler dev).\n[vars]\n");
+        for n in &app.config.env {
+            t.push_str(&format!("# {n} = \"\"\n"));
+        }
+    }
+    t
+}
+
+/// A Worker's name from the app folder's: lower case, letters, digits and dashes.
+fn worker_name(dir: &Path) -> String {
+    let base = std::fs::canonicalize(dir).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+    let mut n: String = base.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    n = n.trim_matches('-').to_string();
+    if n.is_empty() { "gay-server-app".into() } else { n }
+}
+
+fn build_wasm() -> Result<PathBuf, String> {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("workers/wasm");
+    if !crate_dir.join("Cargo.toml").exists() {
+        return Err(format!(
+            "{} isn't here (gay-server was built elsewhere): pass --wasm FILE, a gay-server.wasm built before",
+            crate_dir.display()
+        ));
+    }
+    eprintln!("[gay-server] building the wasm module (crates/gay-server/workers/wasm)");
+    let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["build", "--release", "--quiet", "--target", "wasm32-unknown-unknown"])
+        .current_dir(&crate_dir)
+        .status()
+        .map_err(|e| format!("running cargo: {e}"))?;
+    if !status.success() {
+        return Err("building the wasm module failed (rustup target add wasm32-unknown-unknown?)".into());
+    }
+    Ok(crate_dir.join("target/wasm32-unknown-unknown/release/gay_server_worker.wasm"))
+}
+
+/// Build the Worker for the app in `dir` into `out`.
+pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
+    let app = App::read(dir)?;
+    // Fail here, not on the first request: the app must load.
+    Isolate::load(&app)?;
+    let migs: Vec<_> = migrations(dir)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
+    let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("app.yaml: {e}")),
+    };
+    let wasm_path = match wasm {
+        Wasm::File(p) => p,
+        Wasm::Build => build_wasm()?,
+    };
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
+    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs});
+    write(
+        "app.js",
+        format!("// The app, for worker.js: written by gay-server build from {}.\nexport default {data};\n", dir.display()).as_bytes(),
+    )?;
+    write("worker.js", WORKER_JS.as_bytes())?;
+    let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
+    write("gay-server.wasm", &module)?;
+    if !out.join("wrangler.toml").exists() {
+        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes())?;
+    }
+    eprintln!("[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)", dir.display(), out.display(), module.len() >> 10);
+    Ok(())
+}

@@ -2,9 +2,9 @@
 
 `gay-server` runs a folder of YS that answers HTTP, the way `gay-engine` runs a folder
 that is a game. It is its own small binary: ysc (the engine's YS runtime) behind hyper,
-with no window, GPU, sound or JavaScript. The design and the plan for what comes next
-(storage, crypto, a Cloudflare Workers target) are in the project's
-`ys-server/design.md`.
+with no window, GPU, sound or JavaScript. The same app also builds into a
+[Cloudflare Worker](#on-cloudflare-workers). The design and the plan for what comes next
+are in the project's `ys-server/design.md`.
 
 ```bash
 cargo build --release -p gay-server
@@ -264,7 +264,42 @@ isolates (2026-12-02): about **43,000 requests a second** for `/` and `/hello/:n
 connections: about 2,900 a second, which is all 64 waiting at once: asks don't hold an
 isolate. Loading the app into an isolate takes about 20 ms.
 
+## On Cloudflare Workers
+
+```bash
+target/release/gay-server build my-api --target workers     # into my-api/dist
+cd my-api/dist
+npx wrangler dev                                             # http://localhost:8787
+npx wrangler d1 create my-api                                # once, for sql and kv: put its id in wrangler.toml
+npx wrangler deploy
+```
+
+`build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the
+server's core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js`
+(app.yaml, main.ys and the migrations), and `wrangler.toml`, which it writes only when
+there is none, so your edits stay. `--out DIR` puts them elsewhere. `build` compiles the
+wasm module from crates/gay-server/workers/wasm, which needs a source checkout and
+`rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before.
+
+The app runs unchanged, with these differences:
+
+| | gay-server | Worker |
+|---|---|---|
+| `sql`, `sql-batch`, `kv` | a SQLite file | the D1 database bound as `DB`; migrations run on first use |
+| a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
+| `env` | environment variables | the Worker's variables and secrets (`wrangler secret put`) |
+| `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
+| `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
+| isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
+| the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
+
+Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
+then), and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a
+line per request. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
+gay-server and, with wrangler, on the Worker, and `backend/server-leaderboard` passes the
+leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
+
 ## Not yet
 
-TLS (run it behind a proxy such as Caddy or nginx), streaming bodies, WebSockets,
-one-file builds and a Cloudflare Workers target are later phases of the plan.
+TLS (run it behind a proxy such as Caddy or nginx), streaming bodies, WebSockets and
+one-file builds are later phases of the plan.

@@ -29,6 +29,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   real. `backend/server-leaderboard` is the leaderboard on gay-server, every score a row: it
   passes the Worker's 42 checks and takes a score in ~3 ms at 10,000 rows.
 
+- **gay-server apps on Cloudflare Workers:** `gay-server build <app> --target workers` makes
+  the same app a Worker (`npx wrangler deploy` from the output folder): the server's core as a
+  wasm module, with D1 for `sql` and `kv`. `backend/server-leaderboard` passes the
+  leaderboard's 42 checks there too. See [docs/server.md](docs/server.md#on-cloudflare-workers).
+
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
   matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.

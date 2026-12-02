@@ -4,6 +4,7 @@
 //!   gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
+//!   gay-server build <app> --target workers [--out DIR] [--wasm FILE]
 //!   gay-server --version
 
 use gay_server::isolate::{App, Isolate};
@@ -16,6 +17,7 @@ const USAGE: &str = "usage:
   gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]   production (SIGHUP reloads)
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server routes <app>                                                  print the route table
+  gay-server build <app> --target workers [--out DIR] [--wasm FILE]        a Cloudflare Worker (in <app>/dist)
   gay-server --version";
 
 fn die(msg: impl std::fmt::Display) -> ! {
@@ -77,6 +79,27 @@ fn main() {
                     eprintln!("{e}");
                     exit(1)
                 }
+            }
+        }
+        "build" => {
+            let (mut target, mut out, mut wasm) = (None, dir.join("dist"), gay_server::workers::Wasm::Build);
+            let mut i = 0;
+            while i < rest.len() {
+                let val = || rest.get(i + 1).cloned().unwrap_or_else(|| die(format!("{} wants a value", rest[i])));
+                match rest[i].as_str() {
+                    "--target" => target = Some(val()),
+                    "--out" => out = PathBuf::from(val()),
+                    "--wasm" => wasm = gay_server::workers::Wasm::File(PathBuf::from(val())),
+                    other => die(format!("unknown option {other}\n{USAGE}")),
+                }
+                i += 2;
+            }
+            if target.as_deref() != Some("workers") {
+                die("build wants --target workers (the only target so far)");
+            }
+            if let Err(e) = gay_server::workers::build(&dir, &out, wasm) {
+                eprintln!("{e}");
+                exit(1)
             }
         }
         "routes" => {

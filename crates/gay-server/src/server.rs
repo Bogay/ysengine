@@ -413,7 +413,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
     }
 }
 
-/// Every file of the app folder (not test/, hidden ones or databases),
+/// Every file of the app folder (not test/, dist/, hidden ones or databases),
 /// with size and time.
 fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();
@@ -424,7 +424,7 @@ fn fingerprint(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
             let db_file = [".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".db"].iter().any(|x| name.ends_with(x));
-            if name.starts_with('.') || db_file || (d == dir && name == "test") {
+            if name.starts_with('.') || db_file || (d == dir && (name == "test" || name == "dist")) {
                 continue;
             }
             let Ok(md) = e.metadata() else { continue };
