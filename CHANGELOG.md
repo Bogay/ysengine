@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Terminal UIs** (`requires: [tui]`), a native plugin built on [ratatui](https://ratatui.rs):
+  a game describes panels, lists and text as plain data (`rows:`/`cols:` layouts, `paragraph`,
+  `list`, `block`, `clear`, popups with `area:`), and `tui-buffer(ui opts)` lays it out and draws
+  it into a grid of cells, with no terminal, on the desktop and in the browser. `tui-text(g)`
+  gives the grid as text. Drawing the grid on screen comes next. See [docs/tui.md](docs/tui.md).
+
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the
   desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on
