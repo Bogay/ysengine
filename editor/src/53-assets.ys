@@ -14,10 +14,19 @@
 # change at once; Save writes prefabs/<name>.yaml. "New from selected" makes
 # a prefab from the selected entity, which then uses it.
 #
+# Files can also show a package's files (docs/plugins.md, "Package
+# assets"): the source picker above the grid lists the game's plugins/.
+# A package's files are read-only here, and dragging one in names it by its
+# pack:// address. A package with exports: in its plugin.yaml shows only
+# those, unless "internal" is on.
+#
 # The tool keeps in s.tools.assets: "tab" (0 files, 1 prefabs, 2 clips, 3 text), "files" (the
 # listing of assets/), "atlases" ({sheet regions}), "sel" (selected file
 # items), "prefab" and "draft" (the prefab being edited), "tags-draft",
-# "saving" ([name data] being written).
+# "saving" ([name data] being written); for packages "packs" (the names in
+# plugins/), "pack-info" ({name manifest}), "source" (the package shown, nil
+# for the game's own), "pfiles" ({name files}), "plisting" (listings asked
+# for and not answered) and "internal".
 
 ED-ASSET-CELL =: 64
 
@@ -39,10 +48,71 @@ defn ed-assets-stem(name):
     then: subs(name 0 (count(name) - 11))
     else: clojure::string/replace(name /\.[^.]+$/ "")
 
-# The files of the listing that the browser shows, as {"name" "kind" "stem"}.
+# The files of the listing that the browser shows, as {"name" "kind" "stem"
+# "path"}.
 defn ed-assets-files-of(entries):
   files =: remove(\(get(_ "dir")) (entries || []))
-  =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" get(_ "name") "kind" ed-assets-kind(get(_ "name")) "stem" ed-assets-stem(get(_ "name"))))) files))
+  =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" get(_ "name") "kind" ed-assets-kind(get(_ "name")) "stem" ed-assets-stem(get(_ "name")) "path" str("assets/" get(_ "name"))))) files))
+
+# The files of one folder of package pack's assets/ (sub: "" or "ui/"),
+# named by address: stem pack://<pack>/<sub><stem>.
+defn ed-assets-pack-files-of(pack sub entries):
+  files =: remove(\(get(_ "dir")) (entries || []))
+  =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" str(sub get(_ "name")) "kind" ed-assets-kind(get(_ "name")) "pack" pack "stem" str("pack://" pack "/" sub ed-assets-stem(get(_ "name"))) "path" str("plugins/" pack "/assets/" sub get(_ "name"))))) files))
+
+# ---- package sources
+
+# A glob from exports: as a regex over a path without its extension: * is
+# any part of a name, ** any folders. A pattern for another kind's folder
+# (prefabs/...) matches nothing here; assets/ in front is dropped.
+defn ed-assets-glob-re(pat):
+  pat =: if(clojure::string/starts-with?(pat "assets/") subs(pat 7) pat)
+  kinds =: vector("prefabs/" "scenes/" "animations/" "tilesets/" "particles/" "vfx/")
+  if some(\(clojure::string/starts-with?(pat _)) kinds):
+    then: nil
+    else:
+      q =: clojure::string/replace(pat /[.+?^${}()|\[\]\\]/ \(str("\\" _)))
+      q =: clojure::string/replace(q "**/" "\u0001")
+      q =: clojure::string/replace(q "**" "\u0002")
+      q =: clojure::string/replace(q "*" "[^/]*")
+      q =: clojure::string/replace(q "\u0001" "(?:.*/)?")
+      q =: clojure::string/replace(q "\u0002" ".*")
+      =>: re-pattern(str("^" q "$"))
+
+# Is the file (its path in the package's assets/, without extension) public
+# under exports (nil: no exports:, all are)?
+defn ed-assets-exported?(exports rel):
+  if (nil?(exports) || not(sequential?(exports))):
+    then: true
+    else: boolean(some(\(ed-assets-glob?(_ rel)) exports))
+
+defn ed-assets-glob?(pat rel):
+  re =: ed-assets-glob-re(str(pat))
+  =>: boolean(re && re-matches(re rel))
+
+# The path of a package file item in its assets/, without its extension.
+defn ed-assets-rel(f): subs(get(f "stem") (count(get(f "pack")) + 8))
+
+# The files the grid shows: the game's, or the chosen package's (its
+# exports only, unless "internal").
+defn ed-assets-source-files(st):
+  p =: get(st "source")
+  if p:
+    then:
+      exports =: get(get-in(st ["pack-info" p]) "exports")
+      all =: get-in(st ["pfiles" p] [])
+      =>: if(get(st "internal") all vec(filter(\(ed-assets-exported?(exports ed-assets-rel(_))) all)))
+    else: get(st "files" [])
+
+# What the source picker shows for each package: name, version, licence.
+defn ed-assets-pack-label(st p):
+  m =: get-in(st ["pack-info" p])
+  =>: str(p if(get(m "version") str(" " get(m "version")) ""))
+
+defn ed-assets-pack-line(st p):
+  m =: get-in(st ["pack-info" p])
+  bits =: keep(identity [ed-assets-pack-label(st p) when(get(m "kind") str("kind " get(m "kind"))) when(get(m "license") get(m "license")) "read-only"])
+  =>: clojure::string/join(" - " bits)
 
 # A small picture for a file kind that has no image: a cube for a mesh, a
 # speaker for a sound, "Aa" for a font.
@@ -65,7 +135,7 @@ defn ed-assets-icon(kind stem):
 # The thumbnail items: each image, then its atlas regions, then the rest.
 defn ed-assets-items(st):
   atlases =: get(st "atlases" {})
-  files =: get(st "files" [])
+  files =: ed-assets-source-files(st)
   =>: vec(mapcat(partial(ed-assets-file-items atlases) files))
 
 defn ed-assets-file-items(atlases f):
@@ -75,10 +145,14 @@ defn ed-assets-file-items(atlases f):
   cond:
     (kind == "image"):
       cons:
-        hash-map("id" str("image:" stem) "label" stem "kind" "image" "stem" stem "file" get(f "name") "image" host-asset(GAME stem))
-        map(\(hash-map("id" str("region:" stem ":" _) "label" _ "kind" "region" "stem" stem "region" _ "file" get(f "name") "image" host-asset(GAME stem) "pivot" ed-assets-pivot(get(regions _)))) ed-slice-sorted(keys(regions)))
+        hash-map("id" str("image:" stem) "label" ed-assets-short(stem) "kind" "image" "stem" stem "file" get(f "name") "path" get(f "path") "image" host-asset(GAME stem))
+        map(\(hash-map("id" str("region:" stem ":" _) "label" _ "kind" "region" "stem" stem "region" _ "file" get(f "name") "path" get(f "path") "image" host-asset(GAME stem) "pivot" ed-assets-pivot(get(regions _)))) ed-slice-sorted(keys(regions)))
     (kind == "atlas"): vector()
-    else: vector(hash-map("id" str(kind ":" stem) "label" stem "kind" kind "stem" stem "file" get(f "name") "draw" ed-assets-icon(kind stem) "size" ED-ASSET-CELL))
+    else: vector(hash-map("id" str(kind ":" stem) "label" ed-assets-short(stem) "kind" kind "stem" stem "file" get(f "name") "path" get(f "path") "draw" ed-assets-icon(kind stem) "size" ED-ASSET-CELL))
+
+# A thumbnail's label: a package file's name, not its whole address (the
+# line under the grid shows that).
+defn ed-assets-short(stem): if(clojure::string/starts-with?(str(stem) "pack://") last(clojure::string/split(str(stem) /\//)) stem)
 
 defn ed-assets-pivot(region): if(map?(region) get(region "pivot") nil)
 
@@ -91,9 +165,9 @@ defn ed-assets-entity(item pos):
   kind =: get(item "kind")
   centre =: hash-map("pivot" [0.5 0.5])
   cond:
-    (kind == "image"): hash-map("id" stem "pos" pos "look" merge(centre {"sprite" stem}))
+    (kind == "image"): hash-map("id" ed-assets-short(stem) "pos" pos "look" merge(centre {"sprite" stem}))
     (kind == "region"): hash-map("id" get(item "region") "pos" pos "look" merge(if(get(item "pivot") {} centre) {"sprite" stem "region" get(item "region")}))
-    (kind == "mesh"): hash-map("id" stem "pos" [0 0 0] "look" {"mesh" stem})
+    (kind == "mesh"): hash-map("id" ed-assets-short(stem) "pos" [0 0 0] "look" {"mesh" stem})
     (kind == "font"): hash-map("id" "text" "pos" pos "look" {"text" "Text" "font" stem "size" 24 "color" "#ffffff"})
     else: nil
 
@@ -198,6 +272,11 @@ defn ed-assets-dim(ui text x y):
   ui-label: ui text x y {"color" "dim" "size" 13}
 
 defn ed-assets-files-panel(ui s st r):
+  packs =: get(st "packs" [])
+  p =: get(st "source")
+  top =: if(seq(packs) 62 0)
+  ui =: if(seq(packs) ed-assets-source-row(ui st r) ui)
+  r =: vector(r.0 (r.1 + top) r.2 (r.3 - top))
   items =: ed-assets-items(st)
   grid =: vector(r.0 r.1 r.2 (r.3 - 70))
   y =: (r.1 + r.3) - 64
@@ -205,22 +284,38 @@ defn ed-assets-files-panel(ui s st r):
   item =: when(seq(sel) ed-assets-item(st first(sel)))
   ui =:
     cond:
-      not(contains?(st "files")): ed-assets-dim(ui "Reading assets/ ..." r.0 (r.1 + 6))
+      (p && (not(contains?(get(st "pfiles" {}) p)) || seq(get(st "plisting")))): ed-assets-dim(ui str("Reading plugins/" p "/assets/ ...") r.0 (r.1 + 6))
+      (not(p) && not(contains?(st "files"))): ed-assets-dim(ui "Reading assets/ ..." r.0 (r.1 + 6))
+      (p && empty?(items)): ed-assets-dim(ui str("No images, meshes, fonts or\nsounds in plugins/" p "/assets/" if(get(st "internal") "." " it exports.")) r.0 (r.1 + 6))
       empty?(items): ed-assets-dim(ui "No images, meshes, fonts or\nsounds in assets/." r.0 (r.1 + 6))
       else: ui-thumbs(ui "as-grid" grid items sel {"drag" true "multi" true "cell" ED-ASSET-CELL})
+  where =: when(item if(p get(item "stem") get(item "path")))
   info =:
     cond:
       nil?(item): "Drag a picture into the view to add it."
-      (get(item "kind") == "sound"): str("assets/" get(item "file") "\nA sound, for the game's code to play.")
-      (get(item "kind") == "region"): str("assets/" get(item "file") ", region " get(item "region") "\nDrag it in; ctrl+click more, then Clip.")
-      (get(item "kind") == "image"): str("assets/" get(item "file") "\nDrag it in, Slice it or set up Terrains.")
-      else: str("assets/" get(item "file") "\nDrag it into the view to add it.")
+      p: str(where if(get(item "region") str(", region " get(item "region")) "") "\nRead-only; drag it in to use it.")
+      (get(item "kind") == "sound"): str(where "\nA sound, for the game's code to play.")
+      (get(item "kind") == "region"): str(where ", region " get(item "region") "\nDrag it in; ctrl+click more, then Clip.")
+      (get(item "kind") == "image"): str(where "\nDrag it in, Slice it or set up Terrains.")
+      else: str(where "\nDrag it into the view to add it.")
   ui =: ed-assets-dim(ui info r.0 y)
-  sliceable =: boolean(item && some(\(_ == get(item "kind")) ["image" "region"]))
+  sliceable =: boolean(item && not(p) && some(\(_ == get(item "kind")) ["image" "region"]))
   ui =: ui-button(ui "as-slice" vector(r.0 (y + 34) 64 26) "Slice" {"disabled" not(sliceable)})
   ui =: ui-button(ui "as-terrain" vector((r.0 + 70) (y + 34) 80 26) "Terrains" {"disabled" not(sliceable)})
-  ui =: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" nil?(ed-fc-from-sel(st))})
+  ui =: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" (boolean(p) || nil?(ed-fc-from-sel(st)))})
   =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 74) (y + 34) 74 26) "Refresh")
+
+# The source picker: the game's files or a package's, the package's name,
+# version and licence, and "internal" when it has exports:.
+defn ed-assets-source-row(ui st r):
+  packs =: get(st "packs" [])
+  p =: get(st "source")
+  opts =: vec(cons("Game (assets/)" map(partial(ed-assets-pack-label st) packs)))
+  idx =: if(p inc(count(take-while(\(_ != p) packs))) 0)
+  exports? =: boolean(p && get(get-in(st ["pack-info" p]) "exports"))
+  ui =: ui-dropdown(ui "as-source" vector(r.0 r.1 if(exports? (r.2 - 96) r.2) 28) opts idx)
+  ui =: if(exports? ui-toggle(ui "as-internal" vector(((r.0 + r.2) - 90) r.1 90 28) "internal" boolean(get(st "internal"))) ui)
+  =>: ed-assets-dim(ui if(p ed-assets-pack-line(st p) "The game's own files.") r.0 (r.1 + 34))
 
 defn ed-assets-prefabs-panel(ui s st r):
   names =: get(s "prefab-names" [])
@@ -280,9 +375,11 @@ defn ed-assets-edits(s ui in lay):
   a =: ed-assets-answers(s in)
   s =: a.0
   st =: ed-tool-state(s)
-  st =: if(ui-clicked?(ui "as-refresh") dissoc(st "files" "pending" "atlases") st)
+  st =: if(ui-clicked?(ui "as-refresh") dissoc(st "files" "pending" "atlases" "packs" "pack-info" "pfiles" "plisting") st)
   ask =: not(contains?(st "files")) && not(get(st "pending"))
   st =: if(ask assoc(st "pending" true) st)
+  src =: ed-assets-source-edits(st ui)
+  st =: src.0
   st =: if(ui-changed?(ui "as-tabs") assoc(st "tab" ui-value(ui "as-tabs" 0)) st)
   st =: if(ui-changed?(ui "as-grid") assoc(st "sel" ui-value(ui "as-grid" [])) st)
   s =: ed-tool-set(s st)
@@ -303,7 +400,24 @@ defn ed-assets-edits(s ui in lay):
   name =: get(st "prefab")
   changed =: name && (name == get(st0 "prefab")) && (get(st "draft") != get(st0 "draft"))
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
-  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets")] []) fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
+  =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 sv.1 sl.1 tr.1 show)))
+
+# The source picker and the internal toggle. A package's assets/ is listed
+# the first time it is picked. Returns [st effects].
+defn ed-assets-source-edits(st ui):
+  packs =: get(st "packs" [])
+  st =: if(ui-changed?(ui "as-internal") assoc(st "internal" boolean(ui-value(ui "as-internal" false))) st)
+  if ui-changed?(ui "as-source"):
+    then:
+      i =: ui-value(ui "as-source" 0)
+      p =: when((i > 0) nth(packs (i - 1) nil))
+      st =: merge(st {"source" p "sel" [] "internal" false})
+      if (p && not(contains?(get(st "pfiles" {}) p))):
+        then:
+          id =: str("as-plist/" p "/")
+          =>: vector(merge(st {"pfiles" assoc(get(st "pfiles" {}) p []) "plisting" [id]}) [fs-list(id str("plugins/" p "/assets"))])
+        else: vector(st [])
+    else: vector(st [])
 
 # Slicing (53-assets-slice.ys): Slice opens the selected sheet; then its
 # panel's widgets. Returns [s effects].
@@ -354,11 +468,42 @@ defn ed-assets-answers(s in):
   listed =: fs-answer(in "as-list")
   files =: if(listed ed-assets-files-of(fs-entries(in "as-list")) nil)
   st =: if(listed merge(st {"files" files "pending" false "atlases" {}}) st)
-  reads =: mapv(\(fs-read(str("as-atlas/" get(_ "stem")) str("assets/" get(_ "name")) "json")) filter(\(get(_ "kind") == "atlas") (files || [])))
+  pk =: ed-assets-pack-answers(st in)
+  st =: pk.0
+  reads =: vec(concat(pk.1 mapv(\(fs-read(str("as-atlas/" get(_ "stem")) get(_ "path") "json")) filter(\(get(_ "kind") == "atlas") (files || [])))))
   atl =: filter(\(clojure::string/starts-with?(str(key(_)) "as-atlas/")) get(in "fs" {}))
   st =: reduce(fn([st a] assoc-in(st ["atlases" subs(key(a) 9)] get(val(a) "data"))) st atl)
   s =: ed-tool-set(s st)
   =>: vector(ed-assets-on-saved(ed-assets-on-new(s in) in) reads)
+
+# The answers about packages: plugins/ listed (then each one's plugin.yaml
+# read), a manifest read, a folder of a package's assets/ listed (then its
+# subfolders, and its atlases read). Returns [st effects].
+defn ed-assets-pack-answers(st in):
+  fsa =: get(in "fs" {})
+  plugins =: when(fs-answer(in "as-packs") vec(sort(map(\(get(_ "name")) filter(\(get(_ "dir")) (fs-entries(in "as-packs") || []))))))
+  st =: if(fs-answer(in "as-packs") assoc(st "packs" (plugins || [])) st)
+  fx =: mapv(\(fs-read(str("as-pinfo/" _) str("plugins/" _ "/plugin.yaml") "yaml")) (plugins || []))
+  infos =: filter(\(clojure::string/starts-with?(str(key(_)) "as-pinfo/")) fsa)
+  st =: reduce(fn([st a] assoc-in(st ["pack-info" subs(key(a) 9)] get(val(a) "data" {}))) st infos)
+  lists =: filter(\(clojure::string/starts-with?(str(key(_)) "as-plist/")) fsa)
+  =>: reduce(ed-assets-pack-listed vector(st fx) lists)
+
+# One listing of a package's folder: id as-plist/<pack>/<sub>.
+defn ed-assets-pack-listed(acc a):
+  st =: acc.0
+  id =: key(a)
+  rest =: subs(id 9)
+  pack =: subs(rest 0 clojure::string/index-of(rest "/"))
+  sub =: subs(rest (count(pack) + 1))
+  entries =: get(val(a) "entries" [])
+  files =: ed-assets-pack-files-of(pack sub entries)
+  dirs =: map(\(str(sub get(_ "name") "/")) filter(\(get(_ "dir")) entries))
+  more =: mapv(\(fs-list(str("as-plist/" pack "/" _) str("plugins/" pack "/assets/" subs(_ 0 (count(_) - 1))))) dirs)
+  atl =: mapv(\(fs-read(str("as-atlas/" get(_ "stem")) get(_ "path") "json")) filter(\(get(_ "kind") == "atlas") files))
+  waiting =: vec(concat(remove(\(_ == id) get(st "plisting" [])) map(\(get(_ "id")) more)))
+  st =: merge(st {"pfiles" assoc(get(st "pfiles" {}) pack vec(concat(get-in(st ["pfiles" pack] []) files))) "plisting" waiting})
+  =>: vector(st vec(concat(acc.1 more atl)))
 
 defn ed-assets-on-saved(s in):
   st =: ed-tool-state(s)

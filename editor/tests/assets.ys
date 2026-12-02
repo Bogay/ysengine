@@ -74,9 +74,26 @@ reverted =: ed-assets-field-edits(ed1 with-events(ed1 [{"id" "pf-revert" "type" 
 shown =: ed-assets-show(t2 "stone" {"look" {"color" "#fff"}})
 shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#fff"}})
 
+# Package sources: plugins/ lists ui and fx; ui's plugin.yaml exports buttons/**.
+packs =:: {fs: {as-packs: {entries: [{name: fx, dir: true, size: 0}, {name: ui, dir: true, size: 0}, {name: note.txt, dir: false, size: 3}]}}}
+p1 =: test-step(t2 packs)
+pinfo-fx =: map(\(get(_ "path")) fs-of(test-effects(t2 packs) "read"))
+p2 =: test-step(p1 {"fs" {"as-pinfo/ui" {"data" {"name" "ui" "version" "1.2.0" "kind" "assets" "license" "CC0-1.0" "exports" ["buttons/**"]}}}})
+picked-ui =: ed-assets-edits(p2 assoc(with-events(p2 [{"id" "as-source" "type" "change"}]) "values" {"as-source" 2}) {} lay)
+q1 =: assoc(picked-ui.0 "ui" p2.ui)
+top =:: {fs: {as-plist/ui/: {entries: [{name: secret.png, dir: false, size: 9}, {name: buttons, dir: true, size: 0}]}}}
+q2 =: test-step(q1 top)
+deeper =: map(\(get(_ "path")) fs-of(test-effects(q1 top) "list"))
+sub =:: {fs: {as-plist/ui/buttons/: {entries: [{name: blue.png, dir: false, size: 9}, {name: blue.atlas.json, dir: false, size: 9}, {name: click.ogg, dir: false, size: 9}]}}}
+q3 =: test-step(q2 sub)
+pst =: ed-tool-state(q3)
+pids =: mapv(\(get(_ "id")) ed-assets-items(pst))
+all-ids =: mapv(\(get(_ "id")) ed-assets-items(assoc(pst "internal" true)))
+pdrop =: ed-assets-drop(q3 with-events(q3 [{"id" "as-drop" "type" "drop" "value" {"from" "as-grid" "items" ["image:pack://ui/buttons/blue"] "x" mid.0 "y" mid.1}}]) lay).0
+blue =: ed-entity(pdrop.scene ed-doc(pdrop) "blue")
+
 =>: check(
   expect("the tool is in the Tool menu" some(\(_ == "assets") ED-TOOLS) true)
-  expect("it lists assets/ when it opens" map(\(get(_ "path")) fs-of(asked "list")) ["assets"])
   expect("and only once" count(fs-of(test-effects(t1 {}) "list")) 0)
   expect("then reads the atlases" map(\(get(_ "path")) lists) ["assets/tiles.atlas.json"])
   expect("thumbnails, the image, its regions, mesh, font, sound" ids ["mesh:crate" "sound:hit" "font:outfit" "image:tiles" "region:tiles:hero" "region:tiles:wall"])
@@ -116,4 +133,18 @@ shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#
   expect("edit mode restarts with the prefab" get-in(first(shown) ["prefabs" "stone"]) {"look" {"color" "#fff"}})
   expect("and the scene" contains?(get(first(shown) "scenes") "level") true)
   expect("play mode sends a live edit" get-in(first(shown-play) ["edit" "prefabs" "stone"]) {"look" {"color" "#fff"}})
+  expect("it lists assets/ and plugins/ when it opens" map(\(get(_ "path")) fs-of(asked "list")) ["assets" "plugins"])
+  expect("the packages are its folders" get(ed-tool-state(p1) "packs") ["fx" "ui"])
+  expect("and their manifests are read" pinfo-fx ["plugins/fx/plugin.yaml" "plugins/ui/plugin.yaml"])
+  expect("the picker names them with versions" contains?(texts(p2) "Game (assets/)") true)
+  expect("picking one lists its assets/" map(\(get(_ "path")) fs-of(picked-ui.1 "list")) ["plugins/ui/assets"])
+  expect("then its subfolders" deeper ["plugins/ui/assets/buttons"])
+  expect("the line under it" ed-assets-pack-line(pst "ui") "ui 1.2.0 - kind assets - CC0-1.0 - read-only")
+  expect("only its exports show" pids ["image:pack://ui/buttons/blue" "sound:pack://ui/buttons/click"])
+  expect("internal shows the rest" all-ids ["image:pack://ui/secret" "image:pack://ui/buttons/blue" "sound:pack://ui/buttons/click"])
+  expect("thumbnails come through the game's packages" get(ed-assets-item(pst "image:pack://ui/buttons/blue") "image") host-asset(GAME "pack://ui/buttons/blue"))
+  expect("labels are file names" get(ed-assets-item(pst "image:pack://ui/buttons/blue") "label") "blue")
+  expect("their atlases are read from the package" map(\(get(_ "path")) fs-of(test-effects(q2 sub) "read")) ["plugins/ui/assets/buttons/blue.atlas.json"])
+  expect("a dropped package file uses its address" get(blue "look") {"sprite" "pack://ui/buttons/blue" "pivot" [0.5 0.5]})
+  expect("globs" [ed-assets-exported?(["buttons/**" "click" "assets/b*" "prefabs/x"] "buttons/a/b") ed-assets-exported?(["click"] "click2") ed-assets-exported?(["assets/b*"] "bee") ed-assets-exported?(["prefabs/x"] "x") ed-assets-exported?(nil "any")] [true false true false true])
   )
