@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor:** the Assets tab's Files can show a package's `assets/` (picked above the
+  thumbnails, with its version and licence). They are read-only, a dropped one names its
+  `pack://` address, and a package with `exports:` shows only those unless **internal** is
+  on. See [docs/editor.md](docs/editor.md#assets-and-prefabs).
+
 - **Editor packages:** the editor's new **packages** tool lists the game's plugins with their
   version, source and whether they were changed since they were installed, and adds,
   updates and removes packages as `gay-engine pkg` does. Your own editor plugins (an importer,

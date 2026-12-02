@@ -407,16 +407,18 @@ defn ed-assets-edits(s ui in lay):
 defn ed-assets-source-edits(st ui):
   packs =: get(st "packs" [])
   st =: if(ui-changed?(ui "as-internal") assoc(st "internal" boolean(ui-value(ui "as-internal" false))) st)
-  if ui-changed?(ui "as-source"):
+  st =:
+    if ui-changed?(ui "as-source"):
+      then:
+        i =: ui-value(ui "as-source" 0)
+        =>: merge(st {"source" when((i > 0) nth(packs (i - 1) nil)) "sel" [] "internal" false})
+      else: st
+  p =: get(st "source")
+  # Listed when picked, and again after Refresh dropped the listing.
+  if (p && not(contains?(get(st "pfiles" {}) p))):
     then:
-      i =: ui-value(ui "as-source" 0)
-      p =: when((i > 0) nth(packs (i - 1) nil))
-      st =: merge(st {"source" p "sel" [] "internal" false})
-      if (p && not(contains?(get(st "pfiles" {}) p))):
-        then:
-          id =: str("as-plist/" p "/")
-          =>: vector(merge(st {"pfiles" assoc(get(st "pfiles" {}) p []) "plisting" [id]}) [fs-list(id str("plugins/" p "/assets"))])
-        else: vector(st [])
+      id =: str("as-plist/" p "/")
+      =>: vector(merge(st {"pfiles" assoc(get(st "pfiles" {}) p []) "plisting" [id]}) [fs-list(id str("plugins/" p "/assets"))])
     else: vector(st [])
 
 # Slicing (53-assets-slice.ys): Slice opens the selected sheet; then its
@@ -467,7 +469,8 @@ defn ed-assets-answers(s in):
   st =: ed-tool-state(s)
   listed =: fs-answer(in "as-list")
   files =: if(listed ed-assets-files-of(fs-entries(in "as-list")) nil)
-  st =: if(listed merge(st {"files" files "pending" false "atlases" {}}) st)
+  pack-atlases =: into({} filter(\(clojure::string/starts-with?(key(_) "pack://")) get(st "atlases" {})))
+  st =: if(listed merge(st {"files" files "pending" false "atlases" pack-atlases}) st)
   pk =: ed-assets-pack-answers(st in)
   st =: pk.0
   reads =: vec(concat(pk.1 mapv(\(fs-read(str("as-atlas/" get(_ "stem")) get(_ "path") "json")) filter(\(get(_ "kind") == "atlas") (files || [])))))
@@ -483,6 +486,7 @@ defn ed-assets-pack-answers(st in):
   fsa =: get(in "fs" {})
   plugins =: when(fs-answer(in "as-packs") vec(sort(map(\(get(_ "name")) filter(\(get(_ "dir")) (fs-entries(in "as-packs") || []))))))
   st =: if(fs-answer(in "as-packs") assoc(st "packs" (plugins || [])) st)
+  st =: if((plugins && get(st "source") && not(some(\(_ == get(st "source")) plugins))) dissoc(st "source") st)
   fx =: mapv(\(fs-read(str("as-pinfo/" _) str("plugins/" _ "/plugin.yaml") "yaml")) (plugins || []))
   infos =: filter(\(clojure::string/starts-with?(str(key(_)) "as-pinfo/")) fsa)
   st =: reduce(fn([st a] assoc-in(st ["pack-info" subs(key(a) 9)] get(val(a) "data" {}))) st infos)

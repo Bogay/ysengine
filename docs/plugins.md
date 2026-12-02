@@ -280,6 +280,11 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   as for the game's own.
 - Inside a package, files name each other by full address
   (`sprite: pack://kenney-ui/buttons/blue` in its prefab).
+- **`exports:`** in `plugin.yaml` lists the package's public files as globs
+  over paths without extensions (`buttons/**`, `click`, `prefabs/button`; `*`
+  is part of a name, `**` any folders). Without it every file is public. It
+  isn't enforced when the game runs; the editor's Assets tab shows only
+  exported files unless its **internal** toggle is on.
 - A package is the game's `plugins/<name>/`, or a built-in package the game
   `requires:`. An address naming any other package is an error that says
   which, and how to add it. A built-in package's files are found next to the

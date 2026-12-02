@@ -178,6 +178,11 @@ still selects and moves things):
   own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
   font. Ctrl-click picks several, which land a little apart. Sounds can't be
   dropped. Refresh reads the folder again.
+  When the game has `plugins/`, a picker above the thumbnails switches to a
+  package's `assets/` (shown with its version and licence). Its files are
+  read-only (no Slice, Terrains or Clip) and a dropped one names its
+  [pack address](plugins.md#package-assets), `pack://<package>/<path>`. A
+  package with `exports:` shows only those files unless **internal** is on.
 - **Prefabs**: a thumbnail of every prefab in `prefabs/`. Drag one into the
   view to add an entity that uses it (as Add does). Click one to edit it
   below: rotation, scale, colour and tags, with what else it has listed

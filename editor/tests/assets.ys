@@ -91,6 +91,9 @@ pids =: mapv(\(get(_ "id")) ed-assets-items(pst))
 all-ids =: mapv(\(get(_ "id")) ed-assets-items(assoc(pst "internal" true)))
 pdrop =: ed-assets-drop(q3 with-events(q3 [{"id" "as-drop" "type" "drop" "value" {"from" "as-grid" "items" ["image:pack://ui/buttons/blue"] "x" mid.0 "y" mid.1}}]) lay).0
 blue =: ed-entity(pdrop.scene ed-doc(pdrop) "blue")
+# Refresh keeps the package picked and lists it again; a package gone from plugins/ is unpicked.
+refreshed =: ed-assets-edits(q3 with-events(q3 [{"id" "as-refresh" "type" "click"}]) {} lay)
+gone =: test-step(q3 {"fs" {"as-packs" {"entries" [{"name" "fx" "dir" true "size" 0}]}}})
 
 =>: check(
   expect("the tool is in the Tool menu" some(\(_ == "assets") ED-TOOLS) true)
@@ -146,5 +149,7 @@ blue =: ed-entity(pdrop.scene ed-doc(pdrop) "blue")
   expect("labels are file names" get(ed-assets-item(pst "image:pack://ui/buttons/blue") "label") "blue")
   expect("their atlases are read from the package" map(\(get(_ "path")) fs-of(test-effects(q2 sub) "read")) ["plugins/ui/assets/buttons/blue.atlas.json"])
   expect("a dropped package file uses its address" get(blue "look") {"sprite" "pack://ui/buttons/blue" "pivot" [0.5 0.5]})
+  expect("refresh lists the package again" [get(ed-tool-state(refreshed.0) "source") map(\(get(_ "path")) fs-of(refreshed.1 "list"))] ["ui" ["assets" "plugins" "plugins/ui/assets"]])
+  expect("a package that went away is unpicked" get(ed-tool-state(gone) "source") nil)
   expect("globs" [ed-assets-exported?(["buttons/**" "click" "assets/b*" "prefabs/x"] "buttons/a/b") ed-assets-exported?(["click"] "click2") ed-assets-exported?(["assets/b*"] "bee") ed-assets-exported?(["prefabs/x"] "x") ed-assets-exported?(nil "any")] [true false true false true])
   )
