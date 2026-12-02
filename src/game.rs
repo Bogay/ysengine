@@ -2728,7 +2728,7 @@ mod tests {
         let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
         let helpers = [
             "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
-            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at",
+            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at", "angle-to", "smooth-damp", "spring-step",
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
         let mut seen = Vec::new();

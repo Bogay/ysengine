@@ -1,0 +1,52 @@
+# Tests for 27-move.ys.
+
+defn mv-run(n acc _):
+  r =: smooth-damp(acc.0 10 acc.1 0.3 (1 / 60.0))
+  =>: r
+
+mv-sd =: reduce(partial(mv-run 0) [0 0] range(60))
+mv-sd-half =: reduce(partial(mv-run 0) [0 0] range(18))
+
+defn mv-spring(acc _): spring-step(acc.0 10 acc.1 100 4 (1 / 60.0))
+mv-sp =: reduce(mv-spring [0 0] range(19))
+mv-sp-late =: reduce(mv-spring [0 0] range(600))
+# A slow frame (0.1 s) moves it like six 1/60 s frames, and doesn't blow up.
+defn mv-spring-dt(dt acc _): spring-step(acc.0 10 acc.1 300 10 dt)
+defn mv-spring-at(dt n): reduce(partial(mv-spring-dt dt) [0 0] range(n))
+
+mv-st =: v-steer([10 0] [0 10] 5)
+mv-sep =: steer-separate([0 0] [[1 0] [0 50]] 4 2)
+mv-wa =: steer-wander({"seed" 3} 1 0.2)
+
+=>: check(
+  truthy("smooth-damp gets close in a second" \(abs(_ - 10) < 0.1) mv-sd.0)
+  truthy("smooth-damp is half way after about 0.3 s" \((_ > 3) && (_ < 9)) mv-sd-half.0)
+  truthy("smooth-damp never overshoots" \(_ <= 10) mv-sd.0)
+  expect("smooth-damp dt 0" smooth-damp(1 5 2 0.3 0) [1 2])
+  expect("smooth-damp at target" smooth-damp(5 5 0 0.3 0.016) [5 0])
+  near("v-smooth-damp" first(v-smooth-damp([0 0] [10 0] [0 0] 0.3 1)) [first(smooth-damp(0 10 0 0.3 1)) 0])
+  truthy("spring overshoots" \(_ > 10) mv-sp.0)
+  near("spring settles" mv-sp-late.0 10)
+  truthy("spring at 10 fps matches 60 fps" \(abs(_ - first(mv-spring-at((1 / 60.0) 60))) < 0.01) first(mv-spring-at(0.1 10)))
+  truthy("spring at 10 fps settles" \(abs(_ - 10) < 0.01) first(mv-spring-at(0.1 30)))
+  near("v-spring-step" first(v-spring-step([0 0] [10 20] [0 0] 100 4 0.1)) [first(spring-step(0 10 0 100 4 0.1)) first(spring-step(0 20 0 100 4 0.1))])
+  expect("v-approach" v-approach([0 0] [10 0] 3) [3.0 0.0])
+  expect("v-approach stops" v-approach([0 0] [2 0] 3) [2 0])
+  near("v-limit" v-limit([3 4] 1) [0.6 0.8])
+  expect("v-limit short" v-limit([1 0] 5) [1 0])
+  near("angle-diff" angle-diff(0.1 -0.1) -0.2)
+  near("angle-diff wraps" angle-diff(3 -3) (6.283185307179586 - 6))
+  near("angle-diff pi" angle-diff(0 3.141592653589793) 3.141592653589793)
+  near("angle-approach" angle-approach(0 1 0.25) 0.25)
+  near("angle-approach arrives" angle-approach(0 0.1 0.25) 0.1)
+  near("angle-to" angle-to([0 0] [0 5]) 1.5707963267948966)
+  near("seek" steer-seek([0 0] [3 4] 10) [6 8])
+  near("flee" steer-flee([0 0] [3 4] 5) [-3 -4])
+  near("arrive slows" steer-arrive([0 0] [5 0] 10 10) [5 0])
+  near("arrive far" steer-arrive([0 0] [50 0] 10 10) [10 0])
+  expect("arrive there" steer-arrive([1 1] [1 1] 10 10) [0 0])
+  near("separate pushes away" mv-sep [-1.5 0])
+  expect("separate none" steer-separate([0 0] [[9 9]] 4 2) [0 0])
+  near("steer turns by at most max" v-len(v-sub(mv-st [10 0])) 5)
+  truthy("wander" \(abs(_ - 1) <= 0.2) mv-wa.0)
+  expect("wander advances seed" (mv-wa.1.seed == 3) false))
