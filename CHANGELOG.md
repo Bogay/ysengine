@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor packages:** the editor's new **packages** tool lists the game's plugins with their
+  version, source and whether they were changed since they were installed, and adds,
+  updates and removes packages as `gay-engine pkg` does. Your own editor plugins (an importer,
+  say) install with `gay-engine pkg add --editor <source>` into the editor's folder in your
+  data folder, and every `gay-engine edit` loads them. See
+  [docs/editor.md](docs/editor.md#packages) and [docs/plugins.md](docs/plugins.md#editor-tools).
+
 - **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
   as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
   matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.

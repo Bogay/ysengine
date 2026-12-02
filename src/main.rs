@@ -6,7 +6,7 @@
 //!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay-engine replay <game-dir> <FILE>
 //!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay-engine pkg add|update|install|verify|list|remove <game-dir> ...   (packages; src/pkg.rs)
+//!   gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
 //!   gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
@@ -1847,7 +1847,7 @@ fn parse_args() -> Result<Args> {
 }
 
 fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
-    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir> ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
+    let usage = "usage:\n  gay-engine --version\n  gay-engine run <game-dir> [--profile] [--seed N] [--record FILE] [--replay FILE] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--profile] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web]\n  gay-engine prelude-clj FILE\n  gay-engine dump <game-dir> [--seed N]";
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
     let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, players: 2, delay: None, netcode: None, relay: None, editor: None, cmds: None, profile: false, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default() };
@@ -2105,18 +2105,21 @@ fn main() -> Result<()> {
 
 /// The editor game's folder for `gay-engine edit`: `--editor DIR`, or the
 /// editor built into the binary, written out to a temp folder named by a
-/// hash of its files.
+/// hash of its files, with the user's own editor plugins
+/// (`gay-engine pkg add --editor`, src/pkg.rs `editor_root`) in its plugins/.
 fn editor_dir(args: &Args) -> Result<PathBuf> {
     if let Some(d) = &args.editor {
         return Ok(d.clone());
     }
+    let user = pkg::editor_root().map(|r| user_editor_plugins(&r.join("plugins"))).unwrap_or_default();
+    let files: Vec<(String, &[u8])> = EDITOR_FILES.iter().map(|(n, t)| (n.to_string(), *t)).chain(user.iter().map(|(n, t)| (n.clone(), t.as_slice()))).collect();
     let dir = std::env::temp_dir().join(format!("gay-engine-editor-{:016x}", {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        EDITOR_FILES.hash(&mut h);
+        files.hash(&mut h);
         h.finish()
     }));
-    for (name, text) in EDITOR_FILES {
+    for (name, text) in &files {
         let p = dir.join(name);
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
@@ -2124,7 +2127,7 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
         // Editors started at once (tests run in parallel) share the folder: a
         // file another one is loading is never truncated, only replaced
         // whole, and an unchanged one is left alone.
-        if std::fs::read(&p).is_ok_and(|old| old == *text) {
+        if std::fs::read(&p).is_ok_and(|old| old == **text) {
             continue;
         }
         let tmp = p.with_file_name(format!(".{}.{}.tmp", p.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
@@ -2132,6 +2135,46 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
         std::fs::rename(&tmp, &p).with_context(|| format!("writing {}", p.display()))?;
     }
     Ok(dir)
+}
+
+/// The files of the user's editor plugins in `dir` (`<name>/...`), as
+/// `plugins/<name>/<path>` for the editor's folder. One named like a plugin
+/// the editor ships with is left out, with a warning.
+fn user_editor_plugins(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(d: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let mut es: Vec<_> = rd.flatten().collect();
+        es.sort_by_key(|e| e.file_name());
+        for e in es {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(t) = e.file_type() else { continue };
+            if name.starts_with('.') || t.is_symlink() {
+                continue;
+            }
+            let r = format!("{rel}/{name}");
+            if t.is_dir() {
+                walk(&e.path(), &r, out);
+            } else if let Ok(bytes) = std::fs::read(e.path()) {
+                out.push((r, bytes));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let mut names: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    for name in names {
+        if !package::valid_name(&name) {
+            continue;
+        }
+        let prefix = format!("plugins/{name}/");
+        if EDITOR_FILES.iter().any(|(n, _)| n.starts_with(&prefix)) {
+            eprintln!("edit: {} has the name of a plugin the editor ships with; left out", dir.join(&name).display());
+            continue;
+        }
+        walk(&dir.join(&name), &format!("plugins/{name}"), &mut out);
+    }
+    out
 }
 
 /// The editor game (editor/main.ys, editor/src/*.ys and editor/assets/; see build.rs).

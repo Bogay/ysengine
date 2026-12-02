@@ -1,0 +1,148 @@
+!ys-0
+
+# ---- packages: the editor's Packages tool (docs/plugins.md#packages) ----
+# "packages" in the Tool menu: the game's plugins and packages, each with
+# its version, where it came from and whether it was changed since it was
+# installed, and buttons to update or remove one, update them all, or add
+# one from a source (what `gay-engine pkg add` takes: a git URL, an https
+# .gay, .zip or .tgz, or a folder or .gay file on this machine).
+#
+# Each action is an {"fs" "pkg"} request (src/pkg.rs `answer`), which only
+# the desktop editor answers: the browser can't fetch from git hosts. It
+# runs while the editor waits, so a fetch holds the window for a moment.
+# The game's live reload then picks up the new plugin files.
+#
+# State (s.tools.packages): list (the answer's packages, nil until asked),
+# asking (what the request in flight does, or nil), error (the last
+# request's, or nil), done (what the last one did), source (the Add box's
+# text), force (replace changed files too).
+
+PKG-TEXT =: "#e8ebf5"
+PKG-DIM =: "#7a8197"
+PKG-ERR =: "#ff8a8a"
+PKG-WARN =: "#f5c26b"
+PKG-OK =: "#8fd18f"
+PKG-FONT =:: {font: outfit, size: 13}
+PKG-ID =: "packages-ask"
+PKG-ROW =: 58
+
+defn pkg-st(s): get-in(s ["tools" "packages"] {})
+defn pkg-set(s st): assoc-in(s ["tools" "packages"] st)
+
+# Send a request: op ("list", "add", "update", "install" or "remove") with
+# its other keys, and remember what it does for the panel.
+defn pkg-ask(s op more label):
+  st =: pkg-st(s)
+  req =: merge(more hash-map("fs" "pkg" "id" PKG-ID "op" op "force" boolean(get(st "force"))))
+  =>: vector(pkg-set(s merge(st {"asking" label "error" nil})) vector(req))
+
+# The answer, on whichever tool is on.
+defn ed-packages-update(s in):
+  st =: pkg-st(s)
+  a =: fs-answer(in PKG-ID)
+  if (a && get(st "asking")):
+    then:
+      err =: get(a "error")
+      st =: merge(st {"asking" nil "error" err "done" if(err nil get(st "asking"))})
+      st =: if(err st assoc(st "list" get(a "packages" [])))
+      =>: vector(pkg-set(s st) [])
+    else: vector(s [])
+
+defn pkg-name-of(id prefix):
+  when clojure::string/starts-with?(id prefix): subs(id count(prefix))
+
+# The first row button clicked: [op name], or nil.
+defn pkg-row-op(ui n):
+  cond:
+    ui-clicked?(ui str("pkg-up-" n)): vector("update" n)
+    ui-clicked?(ui str("pkg-rm-" n)): vector("remove" n)
+    else: nil
+
+defn pkg-row-click(ui st):
+  first: keep(partial(pkg-row-op ui) map(\(get(_ "name")) get(st "list" [])))
+
+defn ed-packages-edits(s ui in lay):
+  st =: pkg-st(s)
+  busy =: boolean(get(st "asking"))
+  row =: pkg-row-click(ui st)
+  src =: clojure::string/trim(str(get(st "source" "")))
+  cond:
+    busy: vector(s [])
+    (nil?(get(st "list")) && nil?(get(st "error"))): pkg-ask(s "list" {} "Looked")
+    ui-changed?(ui "pkg-source"): vector(pkg-set(s assoc(st "source" ui-value(ui "pkg-source" ""))) [])
+    ui-changed?(ui "pkg-force"): vector(pkg-set(s assoc(st "force" boolean(ui-value(ui "pkg-force" false)))) [])
+    ui-clicked?(ui "pkg-refresh"): pkg-ask(s "list" {} "Looked")
+    ui-clicked?(ui "pkg-update-all"): pkg-ask(s "update" {} "Updated every package")
+    ui-clicked?(ui "pkg-install"): pkg-ask(s "install" {} "Installed the missing ones")
+    ((ui-clicked?(ui "pkg-add") || ui-submitted?(ui "pkg-source")) && not(empty?(src))):
+      a =: pkg-ask(s "add" {"source" src} str("Added " src))
+      =>: vector(pkg-set(a.0 assoc(pkg-st(a.0) "source" "")) a.1)
+    row:
+      op =: first(row)
+      n =: second(row)
+      =>: pkg-ask(s op {"name" n} str(if((op == "update") "Updated " "Removed ") n))
+    else: vector(s [])
+
+#---------------------------------------------------------------- the panel
+
+defn pkg-label(ui text x y color):
+  ui-label: ui text x y merge(PKG-FONT {"color" color})
+
+defn pkg-state-text(p):
+  st =: get(p "state")
+  cond:
+    (st == "ok"): vector("as installed" PKG-OK)
+    (st == "changed"): vector("changed since it was installed" PKG-WARN)
+    (st == "missing"): vector("missing (Install brings it back)" PKG-ERR)
+    else: vector("a plugin folder (not from pkg)" PKG-DIM)
+
+# One package's rows: name and version, where from, state, and its buttons.
+defn pkg-row(b busy ui ip):
+  i =: first(ip)
+  p =: second(ip)
+  n =: get(p "name")
+  y =: b.1 + (i * PKG-ROW)
+  st =: pkg-state-text(p)
+  from =: get(p "source") || get(p "description") || ""
+  ui =: pkg-label(ui str(n "  " get(p "version" "")) b.0 y PKG-TEXT)
+  # Clear of the buttons, which stand on the right of the first two lines.
+  room =: if(get(p "source") (b.2 - 150) (b.2 - 8))
+  ui =: pkg-label(ui ui-impl-tail(from room PKG-FONT) b.0 (y + 17) PKG-DIM)
+  ui =: pkg-label(ui first(st) b.0 (y + 34) second(st))
+  if get(p "source"):
+    then:
+      bx =: (b.0 + b.2) - 140
+      ui =: ui-button(ui str("pkg-up-" n) vector(bx y 66 24) "Update" {"disabled" busy})
+      ui-button: ui str("pkg-rm-" n) vector((bx + 72) y 68 24) "Remove" {"disabled" busy}
+    else: ui
+
+defn ed-packages-panel(ui s r):
+  st =: pkg-st(s)
+  busy =: boolean(get(st "asking"))
+  ui =: ui-panel(ui "pkg-panel" r "Packages")
+  b =: ui-inset(ui-body(ui "pkg-panel") 8)
+  x =: b.0
+  y =: b.1
+  ui =: ui-text-field(ui "pkg-source" vector(x y (b.2 - 60) 28) get(st "source" "") {"placeholder" "git+https://..., https://...gay, a folder"})
+  ui =: ui-button(ui "pkg-add" vector(((x + b.2) - 54) y 54 28) "Add" {"disabled" (busy || empty?(clojure::string/trim(str(get(st "source" "")))))})
+  y =: y + 34
+  ui =: ui-button(ui "pkg-refresh" vector(x y 72 26) "Refresh" {"disabled" busy})
+  ui =: ui-button(ui "pkg-update-all" vector((x + 78) y 84 26) "Update all" {"disabled" busy})
+  ui =: ui-button(ui "pkg-install" vector((x + 168) y 64 26) "Install" {"disabled" busy})
+  y =: y + 32
+  ui =: ui-toggle(ui "pkg-force" vector(x y 190 24) "Replace changed files" boolean(get(st "force")))
+  y =: y + 30
+  status =:
+    cond:
+      busy: vector(str(get(st "asking") "...") PKG-DIM)
+      get(st "error"): vector(get(st "error") PKG-ERR)
+      (get(st "done") && (get(st "done") != "Looked")): vector(str(get(st "done") ".") PKG-OK)
+      else: nil
+  lines =: if(status clojure::string/split-lines(text-wrap(first(status) b.2 PKG-FONT)) [])
+  ui =: reduce(fn([u il] pkg-label(u second(il) x (y + (first(il) * 17)) second(status))) ui map-indexed(vector lines))
+  y =: y + (count(lines) * 17) + if(seq(lines) 8 0)
+  list =: get(st "list")
+  cond:
+    nil?(list): pkg-label(ui "Looking at the packages..." x y PKG-DIM)
+    empty?(list): pkg-label(ui "No plugins or packages yet. Add one above." x y PKG-DIM)
+    else: reduce(partial(pkg-row vector(x y b.2 ((b.1 + b.3) - y)) busy) ui map-indexed(vector list))

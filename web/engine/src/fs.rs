@@ -40,6 +40,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Mkdir => ("mkdir", json!({})),
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),
         Op::Code => ("code", json!({})),
+        Op::Pkg => ("pkg", json!({})),
     };
     out["op"] = op.into();
     if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {

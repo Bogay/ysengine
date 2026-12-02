@@ -194,6 +194,12 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
+            // pkg fetches with git and HTTP: the desktop's (the browser's
+            // game core has neither).
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::Pkg => return crate::pkg::answer(&self.root, r),
+            #[cfg(target_arch = "wasm32")]
+            Op::Pkg => return Err("pkg: packages change in the desktop editor".into()),
             Op::Watch { paths } => {
                 for p in paths {
                     self.resolve(p)?;
@@ -262,7 +268,7 @@ impl Files {
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
-            Op::Code | Op::Watch { .. } => unreachable!("answered above"),
+            Op::Code | Op::Pkg | Op::Watch { .. } => unreachable!("answered above"),
         }
     }
 }
