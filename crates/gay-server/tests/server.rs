@@ -114,3 +114,41 @@ fn bad_apps_say_why() {
     assert_eq!(status, 500);
     assert!(body.contains("prot"), "{body}");
 }
+
+/// What a raw HTTP/1.1 exchange on one connection gives back (until the
+/// server closes it or `wait` passes).
+fn raw(s: &Running, send: &[u8], wait: Duration) -> String {
+    let mut c = std::net::TcpStream::connect(s.addr).unwrap();
+    c.write_all(send).unwrap();
+    c.set_read_timeout(Some(wait)).unwrap();
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = c.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[test]
+fn framing_stays_the_servers() {
+    let main = "routes =::\n- [GET, /cl, cl]\n- [POST, /in, in]\n\
+                defn cl(req): text(200 'hi' hash-map('content-length' '50' 'connection' 'close'))\n\
+                defn in(req): text('got')\n";
+    let dir = app("framing", main, "limits: {deadline-ms: 300}\n");
+    let s = serve(&dir, 1);
+    // An app's content-length is dropped, so the next request on the same
+    // connection still gets its answer.
+    let two = raw(&s, b"GET /cl HTTP/1.1\r\nhost: x\r\n\r\nGET /cl HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n", Duration::from_secs(3));
+    assert_eq!(two.matches("content-length: 2\r\n").count(), 2, "{two}");
+    // HEAD has the GET's length.
+    let head = raw(&s, b"HEAD /cl HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n", Duration::from_secs(3));
+    assert!(head.contains("content-length: 2\r\n"), "{head}");
+    // A body that never finishes arriving runs into the deadline.
+    let t = Instant::now();
+    let slow = raw(&s, b"POST /in HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\nab", Duration::from_secs(5));
+    assert!(slow.starts_with("HTTP/1.1 408"), "{slow}");
+    assert!(t.elapsed() < Duration::from_secs(2));
+}
