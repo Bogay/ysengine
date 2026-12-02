@@ -1,0 +1,22 @@
+# The hexes demo: run with `gay-engine test games/hexes`.
+
+s0 =: test-init(1)
+click =: hash-map("mouse" hash-map("x" 0 "y" 0 "pressed" true))
+walking =: test-step(s0 click)
+there =: test-idle(walking 60)
+flat =: test-step(s0 hash-map("pressed" ["tab"]))
+lay =: layout(s0)
+over =: hex-to-pixel(lay [3 4])
+hovered =: test-step(s0 hash-map("mouse" hash-map("x" over.0 "y" over.1 "dx" 3 "dy" 0)))
+
+=>: check(
+  expect("the game has the package" plugins() ["hex"])
+  expect("it starts on row 1, column 1" hex-to-offset(s0.player "odd-r") [1 1])
+  expect("a click starts the walk, 12 moves" count(walking.path) 11)
+  expect("one hex at a time" hex-distance(s0.player test-step(walking {}).player) 1)
+  expect("and gets there" there.player s0.target)
+  expect("pointing picks the hex" hovered.target [3 4])
+  expect("Tab turns to flat tops" flat.orient "flat")
+  expect("the player keeps its row and column" hex-to-offset(flat.player "odd-q") [1 1])
+  truthy("every step is on the floor" \(every?(\(floor?(s0 _)) _)) way(s0 s0.target))
+  truthy("it draws a hex per cell" \(_ >= (COLS * ROWS)) count(test-view(s0))))

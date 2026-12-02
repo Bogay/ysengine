@@ -169,6 +169,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "aseprite"
+path = "fuzz_targets/aseprite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "save"
 path = "fuzz_targets/save.rs"
 test = false

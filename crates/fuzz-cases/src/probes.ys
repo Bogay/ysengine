@@ -132,6 +132,11 @@ defn fuzz-rich-escaped(text): rich-plain(rich-escape(text))
 
 # ---- LDtk projects
 
+defn fuzz-aseprite(doc):
+  r =: aseprite-convert(doc hash-map("source" "aseprite/hero.json" "images" hash-map("assets/hero.png" [64 64])))
+  d =: ase-describe(doc hash-map("source" "aseprite/hero.json"))
+  =>: vector(count(get(r "files")) count(get(r "warnings")) count(get(r "errors")) count(get(d "tags" [])))
+
 defn fuzz-ldtk(project):
   r =: ldtk-convert(project hash-map() hash-map("source" "ldtk/world.ldtk"))
   =>: vector(count(get(r "files")) count(get(r "warnings")) count(get(r "errors")))

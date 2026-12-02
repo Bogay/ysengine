@@ -1,0 +1,111 @@
+!ys-0
+
+# ASEPRITE DEMO: a sprite drawn in Aseprite, played by the engine.
+#
+# aseprite/hero.json and aseprite/ui.json are what Aseprite's
+# File > Export Sprite Sheet writes (JSON Data: Array, with Tags and Slices;
+# the sheets assets/hero.png and assets/ui.png beside it). The editor's
+# aseprite-import plugin turned them into the files this game reads:
+#   assets/hero.atlas.json   a region per frame (idle-0, run-2...), each with
+#                            the pivot of the "feet" slice
+#   animations/hero-*.yaml   a clip per tag: idle (ping-pong), run, moonwalk
+#                            (run's frames in reverse), attack (plays once)
+#   assets/ui.atlas.json     the "panel" and "button" slices, nine-sliced
+# Nothing here reads Aseprite's JSON. See docs/aseprite.md for the workflow
+# (export from Aseprite, Import or Watch in the editor, the game reloads).
+#
+# Left/right run, hold shift to moonwalk, space attacks. The hero flips
+# around its feet (the pivot), so it turns on the spot.
+
+W =: 200
+H =: 112
+FLOOR =: 90
+SPEED =: 48       # px/s
+
+defn config()::
+  title: Aseprite demo
+  width:: W
+  height:: H
+  scale: integer
+  zoom: 5
+  tick-rate: 60
+  background: '#14182a'
+
+defn init(env)::
+  animations:: env.animations
+  x: 96
+  facing: 1
+  anim: {name: hero-idle, t: 0}
+
+defn attacking?(s):
+  (s.anim.name == "hero-attack") && not(anim-done?(get(s.animations "hero-attack") s.anim.t))
+
+defn update(s in):
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  back =: in.keys.shift || in.keys.lshift || in.keys.rshift
+  name =:
+    cond:
+      (in.pressed.space || attacking?(s)): "hero-attack"
+      ((dx != 0) && back): "hero-moonwalk"
+      (dx != 0): "hero-run"
+      else: "hero-idle"
+  anim =: if((in.pressed.space && not(attacking?(s))) hash-map("name" "hero-attack" "t" 0) anim-play(s.anim name))
+  moving =: (dx != 0) && (name != "hero-attack")
+  merge s::
+    x:: if(moving clamp((s.x + (dx * SPEED * in.dt)) 12 (W - 12)) s.x)
+    facing:: if((moving && not(back)) dx if((moving && back) (0 - dx) s.facing))
+    anim:: anim-step(anim in.dt)
+
+defn view(s):
+  region =: anim-region(s.animations s.anim)
+  vec:
+    concat:
+      ui-view(s region)
+      vector(hash-map("rect" vector(0 FLOOR W (H - FLOOR)) "color" "#262c48"))
+      vector(hash-map("rect" vector(0 FLOOR W 1) "color" "#3b4470"))
+      hero-view(s region)
+
+defn hero-view(s region)::
+- sprite: hero
+  region:: region
+  x:: s.x
+  y:: FLOOR
+  flip-x:: s.facing < 0
+
+# The panel and the button: one small slice each, stretched to any size with
+# their corners kept (the regions carry the slice).
+defn ui-view(s region)::
+- sprite: ui
+  region: panel
+  x: 8
+  y: 6
+  w:: W - 16
+  h: 34
+- text:: str("clip " s.anim.name)
+  x: 16
+  y: 12
+  size: 1
+  color: '#f0d890'
+- text:: str("frame " region)
+  x: 16
+  y: 24
+  size: 1
+  color: '#b8c0e0'
+- sprite: ui
+  region: button
+  x:: W - 64
+  y: 46
+  w: 56
+  h: 14
+  color:: if(attacking?(s) '#ffffff' '#a0a0a0')
+- text: SPACE
+  x:: W - 36
+  y: 49
+  size: 1
+  align: center
+  color: '#ffffff'
+- text: shift moonwalks
+  x: 8
+  y: 99
+  size: 1
+  color: '#6c7598'

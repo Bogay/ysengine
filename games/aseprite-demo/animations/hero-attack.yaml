@@ -1,0 +1,6 @@
+# Generated from aseprite/hero.json by aseprite-import. Export the sprite from Aseprite
+# again and import; changes made here are replaced by the next import.
+durations: [0.08, 0.08, 0.16]
+frames: [attack-0, attack-1, attack-2]
+loop: false
+sheet: hero
