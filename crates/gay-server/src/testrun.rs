@@ -1,0 +1,135 @@
+//! `gay-server test <app> [NAME]`: the tests in `<app>/test/*.yaml`.
+//!
+//! A test is a request, the answers its asks get (in order), and what the
+//! reply must have. It runs the app's handlers as the server does, but the
+//! asks never leave: nothing goes to the network, and no clock is read (the
+//! request's `now` is the test's).
+//!
+//! ```yaml
+//! - name: unknown user is 404
+//!   request: {method: GET, path: /users/9}
+//!   answers:
+//!   - ask: {fetch: {url: https://api.example.com/users/9}}   # optional check
+//!     answer: {ok: false, status: 404}
+//!   reply: {status: 404, json: {error: no such user}}
+//! ```
+
+use crate::config::{check_tests, partial, same, TestCase};
+use crate::isolate::{App, Isolate, Reply, Step};
+use crate::load::{load, Yaml};
+use crate::request::{build, Incoming};
+use serde_json::Value;
+use std::path::Path;
+
+/// What a test run found.
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub passed: usize,
+    /// (file: name, why).
+    pub failed: Vec<(String, String)>,
+}
+
+/// Run the tests whose name contains `filter` (all without one), printing
+/// one line each.
+pub fn run(dir: &Path, filter: Option<&str>) -> Result<Outcome, String> {
+    let app = App::read(dir)?;
+    // A load error once, not once per test.
+    Isolate::load(&app)?;
+    let tdir = dir.join("test");
+    let mut files: Vec<_> = std::fs::read_dir(&tdir)
+        .map_err(|e| format!("{}: {e} (tests go in test/*.yaml)", tdir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "yaml" || x == "yml"))
+        .collect();
+    files.sort();
+    let mut out = Outcome::default();
+    for f in files {
+        let shown = format!("test/{}", f.file_name().unwrap_or_default().to_string_lossy());
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
+        let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
+        for case in check_tests(&shown, &v)? {
+            if filter.is_some_and(|n| !case.name.contains(n)) {
+                continue;
+            }
+            let label = format!("{shown}: {}", case.name);
+            match run_case(&app, &case) {
+                Ok(()) => {
+                    println!("ok    {label}");
+                    out.passed += 1;
+                }
+                Err(why) => {
+                    println!("FAIL  {label}\n      {}", why.replace('\n', "\n      "));
+                    out.failed.push((label, why));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One test in a fresh isolate, so tests never see each other's globals.
+pub fn run_case(app: &App, case: &TestCase) -> Result<(), String> {
+    let mut iso = Isolate::load(app)?;
+    let incoming = Incoming {
+        method: &case.method,
+        target: &case.target,
+        headers: &case.headers,
+        body: &case.body,
+        ip: "127.0.0.1".into(),
+        id: "test".into(),
+        now: case.now,
+        env: &case.env,
+    };
+    let req = build(&incoming).map_err(|e| format!("the request: {e}"))?;
+    let mut step = iso.begin(req);
+    let mut answers = case.answers.iter();
+    let mut n = 0;
+    let reply = loop {
+        match step? {
+            Step::Reply(r) => break r,
+            Step::Ask { effect, k, .. } => {
+                n += 1;
+                let Some((want, answer)) = answers.next() else {
+                    return Err(format!("ask {n} has no answer in the test: {effect}"));
+                };
+                if let Some(w) = want
+                    && !partial(w, &effect)
+                {
+                    return Err(format!("ask {n} is {effect}\n  the test wants {w}"));
+                }
+                step = iso.resume(k, answer);
+            }
+        }
+    };
+    let left = answers.count();
+    if left > 0 {
+        return Err(format!("{left} answer(s) left over: the app made {n} ask(s)"));
+    }
+    check_reply(&case.reply, &reply)
+}
+
+fn check_reply(want: &serde_json::Map<String, Value>, got: &Reply) -> Result<(), String> {
+    let mut why = Vec::new();
+    for (k, w) in want {
+        let ok = match k.as_str() {
+            "status" => w.as_f64() == Some(got.status as f64),
+            "headers" => w.as_object().is_some_and(|h| {
+                h.iter().all(|(name, v)| {
+                    let name = name.to_ascii_lowercase();
+                    got.headers.iter().any(|(n, x)| *n == name && v.as_str().is_some_and(|v| v == x))
+                })
+            }),
+            _ => got.data.get(k).is_some_and(|g| same(w, g)),
+        };
+        if !ok {
+            let g = match k.as_str() {
+                "status" => Value::from(got.status),
+                "headers" => Value::Object(got.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect()),
+                _ => got.data.get(k).cloned().unwrap_or(Value::Null),
+            };
+            why.push(format!("{k}: want {w}\n  got {g}"));
+        }
+    }
+    if why.is_empty() { Ok(()) } else { Err(why.join("\n")) }
+}

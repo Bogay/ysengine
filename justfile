@@ -95,6 +95,14 @@ leaderboard:
 leaderboard-test:
     node --test backend/leaderboard/rules.test.mjs && node backend/leaderboard/dev.e2e.mjs
 
+# A YS app that answers HTTP, reloading on save (docs/server.md): just server backend/hello
+server app="backend/hello":
+    cargo run --release -p gay-server -- dev {{app}}
+
+# An app's tests (test/*.yaml): no network, no clock
+server-test app="backend/hello":
+    cargo run --release -p gay-server -- test {{app}}
+
 # --- libys (kept one more release) -----------------------------------------------
 
 # Download libys into ./lib (--wasm: web/ys.wasm.gz), checked against pinned SHA-256s

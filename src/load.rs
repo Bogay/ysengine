@@ -128,6 +128,15 @@ input_kinds! {
     Token = "token",
     /// The rejoin secrets file a client keeps for a room.
     RejoinSeats = "rejoin-seats",
+
+    // ---- gay-server (crates/gay-server): YS apps that answer HTTP
+    /// An app's `app.yaml`: port, limits, allowed hosts, env names.
+    ServerConfig = "server-config",
+    /// An app's `test/<name>.yaml`: requests, scripted answers, replies.
+    ServerTest = "server-test",
+    /// An HTTP request's target (path and query) and body, as the app sees
+    /// them.
+    ServerRequest = "server-request",
 }
 
 /// The data-file folders, in the order they appear in env and in edits
@@ -227,6 +236,8 @@ impl Fuzzable for Yaml {
         InputKind::PluginManifest,
         InputKind::PackageLock,
         InputKind::Fs,
+        InputKind::ServerConfig,
+        InputKind::ServerTest,
     ];
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<Yaml, LoadError> {
@@ -363,6 +374,110 @@ impl Fuzzable for HttpAnswer {
         }
         Ok(HttpAnswer(a))
     }
+}
+
+/// The most query keys (or form fields) a request may have; more are a 400.
+pub const MAX_QUERY_KEYS: usize = 256;
+
+/// A request as gay-server hands it to an app: `path` (as sent, still
+/// percent-encoded; the router decodes each part), `query` (decoded; a key
+/// given more than once is a list), and the body: `body` is the JSON or
+/// form fields when the content type says so, `text` the body as text
+/// otherwise (or when the JSON is bad, with `body-error` saying why).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerRequest(pub Value);
+
+/// What [`ServerRequest`] is read from.
+pub struct RequestInput<'a> {
+    /// The request target: `/path?query`.
+    pub target: &'a str,
+    pub content_type: Option<&'a str>,
+    pub body: &'a [u8],
+}
+
+impl Fuzzable for ServerRequest {
+    const KINDS: &'static [InputKind] = &[InputKind::ServerRequest];
+    type Input<'a> = RequestInput<'a>;
+    fn parse(RequestInput { target, content_type, body }: RequestInput<'_>) -> Result<ServerRequest, LoadError> {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        if !path.starts_with('/') {
+            return Err(LoadError(format!("a request path starts with /, not {path:?}")));
+        }
+        let mut out = Map::new();
+        out.insert("path".into(), Value::String(path.to_string()));
+        out.insert("query".into(), form_fields(query)?);
+        let ct = content_type.unwrap_or("").to_ascii_lowercase();
+        let ct = ct.split(';').next().unwrap_or("").trim().to_string();
+        let text = || Value::String(String::from_utf8_lossy(body).into_owned());
+        if body.is_empty() {
+            out.insert("body".into(), Value::Null);
+        } else if ct == "application/json" || ct.ends_with("+json") {
+            match serde_json::from_slice::<Value>(body) {
+                Ok(v) => {
+                    out.insert("body".into(), v);
+                }
+                Err(e) => {
+                    out.insert("body".into(), Value::Null);
+                    out.insert("body-error".into(), Value::String(format!("the body is not JSON: {e}")));
+                    out.insert("text".into(), text());
+                }
+            }
+        } else if ct == "application/x-www-form-urlencoded" {
+            let fields = std::str::from_utf8(body).map_err(|_| LoadError("form fields must be UTF-8".into()))?;
+            out.insert("body".into(), form_fields(fields)?);
+        } else {
+            out.insert("body".into(), Value::Null);
+            out.insert("text".into(), text());
+        }
+        Ok(ServerRequest(Value::Object(out)))
+    }
+}
+
+/// `a=1&b=x+y&a=2` as `{"a": ["1", "2"], "b": "x y"}`.
+fn form_fields(s: &str) -> Result<Value, LoadError> {
+    let mut out = Map::new();
+    for pair in s.split('&').filter(|p| !p.is_empty()) {
+        if out.len() >= MAX_QUERY_KEYS {
+            return Err(LoadError(format!("more than {MAX_QUERY_KEYS} query keys")));
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let (k, v) = (percent_decode(k, true), Value::String(percent_decode(v, true)));
+        match out.get_mut(&k) {
+            None => {
+                out.insert(k, v);
+            }
+            Some(Value::Array(a)) => a.push(v),
+            Some(old) => *old = Value::Array(vec![old.take(), v]),
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// `%41` as `A` (bad escapes stay as they are; bytes that aren't UTF-8 become
+/// U+FFFD), and `+` as a space when `plus` (query strings and forms).
+pub fn percent_decode(s: &str, plus: bool) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match (hex(b[i + 1]), hex(b[i + 2])) {
+                    (Some(h), Some(l)) => {
+                        out.push((h * 16 + l) as u8);
+                        i += 3;
+                        continue;
+                    }
+                    _ => out.push(b'%'),
+                }
+            }
+            b'+' if plus => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// What an `fs` read hands the game: `{"text": ...}`, `{"data": ...}` for
