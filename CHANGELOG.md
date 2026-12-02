@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
+
+- **Asset packs and `.gay` files:** `pkg add`, `pkg pack` and `pkg show` refuse a
+  `kind: assets` package that has a `.ys` file. `pkg pack` now writes `.gay/index.yaml` (every file's size and
+  SHA-256, and the package's hash) and the zip comment `gay-package 1`, and stores images and
+  sounds uncompressed; `pkg add` checks a `.gay` against its index and names a file changed
+  after packing. `gay-engine pkg show <source>` lists a package's manifest, licence, hash and
+  files without installing it. See [docs/plugins.md](docs/plugins.md#the-gay-file).
+
 - **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
   (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
   `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records

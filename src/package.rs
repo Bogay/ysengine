@@ -161,6 +161,97 @@ pub fn tree_hash(files: &[(String, Vec<u8>)]) -> String {
     format!("sha256-{}", base64::engine::general_purpose::STANDARD.encode(h.finalize()))
 }
 
+/// Where a `.gay` keeps what `pkg pack` writes about the package, at the
+/// package's top: the index, and room for more later. Not part of the
+/// package: it is left out when installing and from the hash.
+pub const META_DIR: &str = ".gay";
+/// The `.gay` index (docs/plugins.md, "The .gay file").
+pub const INDEX: &str = ".gay/index.yaml";
+/// The index format this engine writes and reads.
+pub const INDEX_FORMAT: u64 = 1;
+/// The zip comment that tells a `.gay` from a renamed zip.
+pub const GAY_COMMENT: &str = "gay-package 1";
+
+/// The SHA-256 of `b` in hex, as the index lists each file's.
+pub fn sha256_hex(b: &[u8]) -> String {
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Take the `.gay/` files out of a package's: the files, and the index's
+/// bytes if there is one.
+pub fn split_meta(files: Files) -> (Files, Option<Vec<u8>>) {
+    let prefix = format!("{META_DIR}/");
+    let mut index = None;
+    let mut out = Vec::new();
+    for (p, b) in files {
+        if p == INDEX {
+            index = Some(b);
+        } else if !p.starts_with(&prefix) {
+            out.push((p, b));
+        }
+    }
+    (out, index)
+}
+
+/// The index `pkg pack` writes for `files` (without `.gay/`): the format, the
+/// package's name, version and kind, its hash, and each file's path, size
+/// and SHA-256, in path order.
+pub fn index(name: &str, version: Option<&str>, kind: Option<&str>, files: &[(String, Vec<u8>)]) -> Value {
+    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let list: Vec<Value> = sorted.iter().map(|(p, b)| json!({"path": p, "size": b.len(), "sha256": sha256_hex(b)})).collect();
+    let mut m = Map::new();
+    m.insert("format".into(), json!(INDEX_FORMAT));
+    m.insert("name".into(), json!(name));
+    if let Some(v) = version {
+        m.insert("version".into(), json!(v));
+    }
+    if let Some(k) = kind {
+        m.insert("kind".into(), json!(k));
+    }
+    m.insert("hash".into(), json!(tree_hash(files)));
+    m.insert("files".into(), Value::Array(list));
+    Value::Object(m)
+}
+
+/// Check a `.gay` index (`text`) against the files that came with it. The
+/// hash is always worked out again from the files; the index only lets a
+/// damaged or edited archive be caught and named. An error names the first
+/// file that differs.
+pub fn check_index(text: &[u8], files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let text = std::str::from_utf8(text).map_err(|_| format!("{INDEX}: not UTF-8 text"))?;
+    let v = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{INDEX}: {e}"))?.0;
+    match v.get("format").and_then(Value::as_u64) {
+        Some(f) if f > INDEX_FORMAT => {
+            return Err(format!("{INDEX}: format {f} is newer than this engine reads ({INDEX_FORMAT}): a newer GAY Engine made it"));
+        }
+        Some(_) => {}
+        None => return Err(format!("{INDEX}: no format: number")),
+    }
+    let want = v.get("hash").and_then(Value::as_str).ok_or_else(|| format!("{INDEX}: no hash"))?;
+    let got = tree_hash(files);
+    if want == got {
+        return Ok(());
+    }
+    let listed: Vec<(&str, &str)> = v
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| Some((f.get("path")?.as_str()?, f.get("sha256")?.as_str()?)))
+        .collect();
+    let why = listed
+        .iter()
+        .find_map(|(p, h)| match files.iter().find(|(q, _)| q == p) {
+            None => Some(format!("{p} is missing")),
+            Some((_, b)) if sha256_hex(b) != *h => Some(format!("{p} changed")),
+            _ => None,
+        })
+        .or_else(|| files.iter().find(|(p, _)| !listed.iter().any(|(q, _)| q == p)).map(|(p, _)| format!("{p} is not in the index")))
+        .unwrap_or_else(|| "the index's hash is wrong".into());
+    Err(format!("the archive doesn't match its {INDEX}: {why} (the index says {want}, the files give {got}): it was damaged or edited after packing"))
+}
+
 /// Archives often hold one folder (`repo-1.2.0/` from GitHub, `package/`
 /// from npm): when every file is under the same first folder, drop it.
 pub fn strip_top(files: Files) -> Files {
@@ -318,6 +409,26 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_index_lists_the_files_and_catches_changes() {
+        let files: Files = vec![("b.png".into(), b"bb".to_vec()), ("a.ys".into(), b"a".to_vec())];
+        let i = index("t", Some("1.0"), Some("ys"), &files);
+        assert_eq!(i["hash"], tree_hash(&files));
+        assert_eq!(i["files"][0], json!({"path": "a.ys", "size": 1, "sha256": sha256_hex(b"a")}));
+        let text = serde_json::to_string(&i).unwrap();
+        check_index(text.as_bytes(), &files).unwrap();
+        let mut changed = files.clone();
+        changed[0].1 = b"cc".to_vec();
+        assert!(check_index(text.as_bytes(), &changed).unwrap_err().contains("b.png changed"));
+        assert!(check_index(text.as_bytes(), &files[..1]).unwrap_err().contains("a.ys is missing"));
+        let mut more = files.clone();
+        more.push(("c.ys".into(), vec![]));
+        assert!(check_index(text.as_bytes(), &more).unwrap_err().contains("c.ys is not in the index"));
+        assert!(check_index(b"format: 9\nhash: x\n", &files).unwrap_err().contains("newer"));
+        let (rest, idx) = split_meta(vec![(INDEX.into(), b"i".to_vec()), (".gay/other".into(), vec![]), ("a".into(), vec![])]);
+        assert_eq!((rest.len(), idx.as_deref()), (1, Some(&b"i"[..])));
+    }
 
     #[test]
     fn sources_by_scheme() {

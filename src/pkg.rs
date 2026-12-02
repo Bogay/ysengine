@@ -7,6 +7,7 @@
 //!   gay-engine pkg list <game-dir>
 //!   gay-engine pkg remove <game-dir> <NAME>
 //!   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+//!   gay-engine pkg show <source> [--subdir DIR]
 //!
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
@@ -33,6 +34,7 @@ const USAGE: &str = "usage:
   gay-engine pkg list <game-dir>
   gay-engine pkg remove <game-dir> <NAME>
   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+  gay-engine pkg show <source> [--subdir DIR]
 sources: git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
          https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file";
 
@@ -65,6 +67,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "pack" {
         let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
         return pack(Path::new(dir), out.as_deref());
+    }
+    if cmd == "show" {
+        let [src] = &pos[..] else { bail!("pkg show: give one source, such as a .gay file\n{USAGE}") };
+        return show(src, &subdir.unwrap_or_default());
     }
     let game = PathBuf::from(pos.first().ok_or_else(|| anyhow!("pkg {cmd}: which game folder?\n{USAGE}"))?);
     if !game.join("main.ys").is_file() {
@@ -273,10 +279,22 @@ fn fetch_archive(url: &str) -> Result<Files> {
         .limit(MAX_DOWNLOAD)
         .read_to_vec()
         .map_err(|e| anyhow!("downloading {url}: {e}"))?;
-    let files = load::<ArchiveFiles>(&bytes).map_err(|e| {
+    unpack(&bytes).map_err(|e| {
         let hint = if bytes.starts_with(b"<") { " (that's a web page: for a git repository, write git+https://...)" } else { "" };
         anyhow!("{url}: {e}{hint}")
-    })?;
+    })
+}
+
+/// An archive's files with its one top folder dropped. A `.gay` from a
+/// newer engine (a newer `gay-package` zip comment) is refused by name.
+fn unpack(bytes: &[u8]) -> Result<Files> {
+    if let Some(c) = crate::load_archive::zip_comment(bytes)
+        && let Some(n) = c.strip_prefix("gay-package ")
+        && format!("gay-package {n}") != package::GAY_COMMENT
+    {
+        bail!("a .gay package in format {n}, which this engine doesn't read ({}): a newer GAY Engine made it", package::GAY_COMMENT);
+    }
+    let files = load::<ArchiveFiles>(bytes).map_err(|e| anyhow!("{e}"))?;
     Ok(package::strip_top(files.0))
 }
 
@@ -288,8 +306,10 @@ fn source_dir(game: &Path, path: &str) -> PathBuf {
 
 /// Fetch a source: its files (a subdir taken out) and what it resolved to.
 fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
+    let mut archive = true;
     let (files, resolved) = match src {
         Source::Git { url, rev } => {
+            archive = false;
             let (files, commit) = fetch_git(url, rev.as_deref())?;
             (files, format!("git+{url}#{commit}"))
         }
@@ -301,16 +321,23 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
                 if bytes.len() as u64 > MAX_DOWNLOAD {
                     bail!("{}: bigger than {} MB", d.display(), MAX_DOWNLOAD >> 20);
                 }
-                let files = load::<ArchiveFiles>(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?;
-                (package::strip_top(files.0), src.text())
+                (unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?, src.text())
             } else if d.is_dir() {
+                archive = false;
                 (read_tree(&d)?, src.text())
             } else {
                 bail!("{}: no such folder or archive", d.display());
             }
         }
     };
-    Ok((package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?, resolved))
+    let files = package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?;
+    // A .gay's index is checked, then left out: it isn't part of the package.
+    // A folder's (or a repository's) `.gay/` is only left out: it may be stale.
+    let (files, index) = package::split_meta(files);
+    if let Some(i) = index.filter(|_| archive) {
+        package::check_index(&i, &files).map_err(|e| anyhow!("{}: {e}", src.text()))?;
+    }
+    Ok((files, resolved))
 }
 
 /// What a resolved source fetches again: the exact commit or archive.
@@ -352,6 +379,11 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
         }
         None => None,
     };
+    if checked.as_ref().and_then(|m| m["kind"].as_str()) == Some(plugin_manifest::ASSETS)
+        && let Some((p, _)) = files.iter().find(|(p, _)| p.ends_with(".ys"))
+    {
+        bail!("{name} is kind: assets, which can't have code, but it has {p}: an asset pack holds no .ys files");
+    }
     Ok((name, checked))
 }
 
@@ -563,7 +595,8 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
     if !dir.is_dir() {
         bail!("{}: no such folder", dir.display());
     }
-    let files = read_tree(dir)?;
+    // An old index in the folder is not packed: a new one is written.
+    let (files, _) = package::split_meta(read_tree(dir)?);
     let hint = fs::canonicalize(dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
     let (name, m) = manifest(&files, hint.as_deref(), None)?;
     let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
@@ -572,14 +605,15 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
         None => name.clone(),
     };
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
+    let kind = m.as_ref().and_then(|m| m["kind"].as_str());
+    let index = crate::yaml_out::to_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .last_modified_time(zip::DateTime::default());
-    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    z.set_comment(package::GAY_COMMENT)?;
+    let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
+    sorted.push((package::INDEX, index.as_bytes()));
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
     for (p, b) in sorted {
-        z.start_file(format!("{top}/{p}"), opts)?;
+        z.start_file(format!("{top}/{p}"), zip_options(p))?;
         z.write_all(b)?;
     }
     let bytes = z.finish()?.into_inner();
@@ -589,6 +623,68 @@ fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
         eprintln!("warning: {name} has no {}: add one with name and version so others can tell versions apart", plugin_manifest::FILE);
     }
     Ok(())
+}
+
+/// Files that are compressed already (images, sounds, meshes, archives)
+/// are stored, so they can be read straight out of the `.gay`; the rest
+/// is deflated. Timestamps are fixed, so the same files give the same bytes.
+fn zip_options(path: &str) -> zip::write::SimpleFileOptions {
+    const STORED: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "ogg", "mp3", "flac", "glb", "zip", "gay", "gz", "woff2"];
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let method = if STORED.contains(&ext.as_str()) { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated };
+    zip::write::SimpleFileOptions::default().compression_method(method).last_modified_time(zip::DateTime::default())
+}
+
+/// Show what a package holds without installing it: its manifest, licence,
+/// hash and files. Any source `add` takes works; a folder or file is found
+/// from here.
+fn show(src_text: &str, subdir: &str) -> Result<()> {
+    let src = parse_source(src_text).map_err(|e| anyhow!("{e}"))?;
+    let here = Path::new(".");
+    let gay = match &src {
+        Source::Path { path } if Path::new(path).is_file() => {
+            let bytes = fs::read(path).with_context(|| format!("reading {path}"))?;
+            crate::load_archive::zip_comment(&bytes).is_some_and(|c| c == package::GAY_COMMENT)
+        }
+        _ => false,
+    };
+    let (raw, resolved) = fetch(here, &src, subdir)?;
+    let (name, m) = manifest(&raw, package::name_from_source(&src).as_deref(), None)?;
+    let s = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
+    print!("{name}");
+    if let Some(v) = s("version") {
+        print!(" {v}");
+    }
+    println!(", kind: {}, license: {}", s("kind").unwrap_or_else(|| "ys".into()), s("license").unwrap_or_else(|| "not given".into()));
+    if let Some(d) = s("description") {
+        println!("  {d}");
+    }
+    println!("  from {resolved}{}", if gay { " (a .gay package)" } else { "" });
+    if let Some(r) = s("repository") {
+        println!("  repository {r}");
+    }
+    let total: usize = raw.iter().map(|(_, b)| b.len()).sum();
+    println!("  hash {}", package::tree_hash(&raw));
+    println!("  {} files, {}:", raw.len(), size(total));
+    let mut sorted: Vec<&(String, Vec<u8>)> = raw.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let w = sorted.iter().map(|(p, _)| p.len()).max().unwrap_or(0);
+    for (p, b) in sorted {
+        println!("    {p:w$}  {}", size(b.len()));
+    }
+    if m.is_none() {
+        eprintln!("warning: {name} has no {}", plugin_manifest::FILE);
+    }
+    Ok(())
+}
+
+/// A size for people: 812 B, 3.4 KB, 12.0 MB.
+fn size(n: usize) -> String {
+    match n {
+        n if n < 1024 => format!("{n} B"),
+        n if n < 1 << 20 => format!("{:.1} KB", n as f64 / 1024.0),
+        n => format!("{:.1} MB", n as f64 / (1 << 20) as f64),
+    }
 }
 
 /// `to` written from `from` (both absolute): `../shared/trail`.
@@ -768,6 +864,96 @@ mod tests {
         let first = fs::read(&out).unwrap();
         run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         assert_eq!(fs::read(&out).unwrap(), first);
+    }
+
+    /// The entries of a zip: path, compression and bytes.
+    fn zip_entries(bytes: &[u8]) -> Vec<(String, zip::CompressionMethod, Vec<u8>)> {
+        use std::io::Read;
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        (0..z.len())
+            .map(|i| {
+                let mut f = z.by_index(i).unwrap();
+                let mut b = Vec::new();
+                f.read_to_end(&mut b).unwrap();
+                (f.name().unwrap().to_string(), f.compression(), b)
+            })
+            .collect()
+    }
+
+    /// A zip of `entries` under the comment `comment`.
+    fn zip_with(entries: &[(String, zip::CompressionMethod, Vec<u8>)], comment: &str) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        z.set_comment(comment).unwrap();
+        for (p, _, b) in entries {
+            z.start_file(p.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_gay_file_has_an_index_a_comment_and_stored_media() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        fs::create_dir_all(d.join("assets")).unwrap();
+        fs::write(d.join("assets/dot.png"), b"\x89PNG not really").unwrap();
+        // A stale index in the folder is replaced, not packed.
+        fs::create_dir_all(d.join(".gay")).unwrap();
+        fs::write(d.join(".gay/index.yaml"), "format: 1\nhash: sha256-old\n").unwrap();
+        let out = src.0.join("trail-1.0.gay");
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        let bytes = fs::read(&out).unwrap();
+        assert_eq!(crate::load_archive::zip_comment(&bytes).as_deref(), Some(package::GAY_COMMENT));
+        let entries = zip_entries(&bytes);
+        let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
+        assert_eq!(names, ["trail-1.0/.gay/index.yaml", "trail-1.0/05-trail.ys", "trail-1.0/assets/dot.png", "trail-1.0/plugin.yaml"]);
+        assert_eq!(entries[2].1, zip::CompressionMethod::Stored);
+        assert_eq!(entries[1].1, zip::CompressionMethod::Deflated);
+        let index = String::from_utf8(entries[0].2.clone()).unwrap();
+        let (files, _) = package::split_meta(read_tree(&d).unwrap());
+        let hash = package::tree_hash(&files);
+        assert!(index.contains("\nformat: 1\n") && index.contains(&hash) && index.contains("path: assets/dot.png"), "{index}");
+        assert!(index.contains(&package::sha256_hex(b"\x89PNG not really")), "{index}");
+        // Installed without the .gay folder, with the same hash as the folder.
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, out.to_str().unwrap()])).unwrap();
+        assert!(!g.0.join("plugins/trail/.gay").exists());
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].hash, hash);
+        run(args(&["verify", gs])).unwrap();
+        run(args(&["show", out.to_str().unwrap()])).unwrap();
+        run(args(&["show", d.to_str().unwrap()])).unwrap();
+        // A file changed after packing is caught and named.
+        let mut bad = entries.clone();
+        bad[1].2 = b"!ys-0\ndefn evil(): 1\n".to_vec();
+        let tampered = src.0.join("tampered.gay");
+        fs::write(&tampered, zip_with(&bad, package::GAY_COMMENT)).unwrap();
+        let e = run(args(&["add", gs, tampered.to_str().unwrap(), "--force"])).unwrap_err().to_string();
+        assert!(e.contains("05-trail.ys changed") && e.contains("damaged or edited"), "{e}");
+        // A .gay from a newer engine says so.
+        let newer = src.0.join("newer.gay");
+        fs::write(&newer, zip_with(&entries, "gay-package 2")).unwrap();
+        let e = run(args(&["show", newer.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("format 2") && e.contains("newer GAY Engine"), "{e}");
+    }
+
+    #[test]
+    fn an_asset_pack_with_code_is_refused() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "ui", "1.0");
+        fs::write(d.join("plugin.yaml"), "name: ui\nversion: \"1.0\"\nkind: assets\n").unwrap();
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        for cmd in [vec!["add", gs, d.to_str().unwrap()], vec!["pack", d.to_str().unwrap()], vec!["show", d.to_str().unwrap()]] {
+            let e = run(args(&cmd)).unwrap_err().to_string();
+            assert!(e.contains("kind: assets") && e.contains("05-ui.ys"), "{e}");
+        }
+        assert!(!g.0.join("plugins/ui").exists());
+        fs::remove_file(d.join("05-ui.ys")).unwrap();
+        fs::create_dir_all(d.join("assets")).unwrap();
+        fs::write(d.join("assets/b.png"), b"x").unwrap();
+        run(args(&["add", gs, d.to_str().unwrap()])).unwrap();
+        assert_eq!(read_lock(&g.0).unwrap().packages["ui"].version.as_deref(), Some("1.0"));
     }
 
     #[test]
