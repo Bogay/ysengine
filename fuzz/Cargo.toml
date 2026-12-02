@@ -120,6 +120,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "package-lock"
+path = "fuzz_targets/package-lock.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package-archive"
+path = "fuzz_targets/package-archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "game-data"
 path = "fuzz_targets/game-data.rs"
 test = false

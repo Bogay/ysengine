@@ -98,6 +98,12 @@ input_kinds! {
     /// `plugins/<name>/plugin.yaml`: a plugin's manifest
     /// (src/plugin_manifest.rs).
     PluginManifest = "plugin-manifest",
+    /// `plugins.lock`: the packages `gay-engine pkg` installed
+    /// (src/package.rs).
+    PackageLock = "package-lock",
+    /// A package's `.zip` or `.tgz` as `gay-engine pkg` downloads it
+    /// (src/load_archive.rs).
+    PackageArchive = "package-archive",
 
     // ---- What the player and the world hand a running game
     /// Save slots, `saves/<slot>.json` and the player's data folder.
@@ -216,6 +222,7 @@ impl Fuzzable for Yaml {
         InputKind::InputMap,
         InputKind::Lang,
         InputKind::PluginManifest,
+        InputKind::PackageLock,
         InputKind::Fs,
     ];
     type Input<'a> = &'a str;

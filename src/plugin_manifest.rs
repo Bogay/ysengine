@@ -91,22 +91,42 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         ));
     }
     m.insert("kind".into(), json!(kind));
-    let requires = match m.get("requires") {
-        None | Some(Value::Null) => vec![],
-        Some(Value::Array(a)) => {
-            let mut out = Vec::new();
-            for r in a {
-                match r.as_str() {
-                    Some(s) if !s.is_empty() && !s.contains(['/', '\\']) => out.push(json!(s)),
-                    _ => return Err(format!("{file}: requires should list plugin names, like [trail], got {r}")),
-                }
-            }
-            out
-        }
-        Some(other) => return Err(format!("{file}: requires should be a list of plugin names, like [trail], got {other}")),
-    };
+    let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
     Ok((Value::Object(m), warnings))
+}
+
+/// The plugins a manifest's `requires` lists, each with the oldest version
+/// it needs: `requires: [trail, {name: geom, version: "1.2"}]`.
+fn requires_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, Option<String>)>, String> {
+    let ok_name = |s: &str| !s.is_empty() && !s.contains(['/', '\\']);
+    let a = match v {
+        None | Some(Value::Null) => return Ok(vec![]),
+        Some(Value::Array(a)) => a,
+        Some(other) => return Err(format!("{file}: requires should be a list of plugin names, like [trail], got {other}")),
+    };
+    let mut out = Vec::new();
+    for r in a {
+        match r {
+            Value::String(s) if ok_name(s) => out.push((s.clone(), None)),
+            Value::Object(o) => {
+                let name = o.get("name").and_then(Value::as_str).filter(|s| ok_name(s));
+                let version = match o.get("version") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(v)) if crate::version::parse(v).is_some() => Some(v.clone()),
+                    Some(other) => {
+                        return Err(format!("{file}: requires: version should be text like \"1.2\", got {other}"));
+                    }
+                };
+                match name {
+                    Some(n) => out.push((n.to_string(), version)),
+                    None => return Err(format!("{file}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}")),
+                }
+            }
+            _ => return Err(format!("{file}: requires should list plugin names, like [trail], got {r}")),
+        }
+    }
+    Ok(out)
 }
 
 /// Check a game's manifests, each `(folder, parsed manifest)`, against the
@@ -127,6 +147,21 @@ pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(V
             }
         }
         info.insert(name.clone(), m);
+    }
+    // The versions they need, now that every manifest is read.
+    for (name, v) in manifests {
+        for (r, want) in requires_of(&shown(name), v.get("requires"))? {
+            let Some(want) = want else { continue };
+            let have = info.get(&r).and_then(|m| m.get("version")).and_then(Value::as_str);
+            let new_enough = have.and_then(crate::version::parse).is_some_and(|h| Some(h) >= crate::version::parse(&want));
+            if !new_enough {
+                return Err(format!(
+                    "{}: plugin {name} needs {r} {want} or newer, but plugins/{r} is {}: update it (`gay-engine pkg update`)",
+                    shown(name),
+                    have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into())
+                ));
+            }
+        }
     }
     Ok((Value::Object(info), warnings))
 }
@@ -241,6 +276,21 @@ mod tests {
         let ms = [("trail".to_string(), yaml("requires: [math, noise]"))];
         let e = check_all(&ms, &have).unwrap_err();
         assert!(e.contains("needs the plugin noise") && e.contains("plugins/noise"), "{e}");
+    }
+
+    #[test]
+    fn a_required_plugin_can_need_a_version() {
+        let have = ["math".to_string(), "trail".to_string()];
+        let needs = |v: &str| ("trail".to_string(), yaml(&format!("requires: [{{name: math, version: \"{v}\"}}]")));
+        let math = |v: &str| ("math".to_string(), yaml(&format!("version: \"{v}\"")));
+        let (info, _) = check_all(&[needs("1.2"), math("1.3.0")], &have).unwrap();
+        assert_eq!(info["trail"]["requires"], json!(["math"]));
+        let e = check_all(&[needs("1.4"), math("1.3")], &have).unwrap_err();
+        assert!(e.contains("needs math 1.4 or newer") && e.contains("version 1.3"), "{e}");
+        let e = check_all(&[needs("1.0")], &have).unwrap_err();
+        assert!(e.contains("without a version"), "{e}");
+        assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
+        assert!(check("trail", &yaml("requires: [{name: m, version: \"x\"}]")).unwrap_err().contains("version should be"));
     }
 
     #[test]

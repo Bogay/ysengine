@@ -44,6 +44,11 @@ mod version;
 #[path = "../../../src/plugin_manifest.rs"]
 #[allow(dead_code)]
 mod plugin_manifest;
+#[path = "../../../src/load_archive.rs"]
+pub mod load_archive;
+#[path = "../../../src/package.rs"]
+#[allow(dead_code)]
+mod package;
 
 pub use load::InputKind;
 use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, Yaml};
@@ -175,6 +180,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             lang(d);
         }
         InputKind::PluginManifest => plugin(data)?,
+        InputKind::PackageLock => package_lock(data)?,
+        InputKind::PackageArchive => package_archive(data)?,
         InputKind::GameData | InputKind::Save => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             let _ = ys_call("fuzz-save", &[d]);
@@ -326,6 +333,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
         InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
+        InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
+        InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
@@ -494,7 +503,13 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
     names.sort();
     names.dedup();
     let ms = [("f".to_string(), v)];
-    let (info, _) = plugin_manifest::check_all(&ms, &names).map_err(|e| Finding(format!("check passed, then check_all with every required plugin failed: {e}")))?;
+    // Only a version that a required plugin (here, one without a manifest)
+    // can't show may fail now.
+    let (info, _) = match plugin_manifest::check_all(&ms, &names) {
+        Ok(r) => r,
+        Err(e) if e.contains("or newer") => return Ok(()),
+        Err(e) => return Err(Finding(format!("check passed, then check_all with every required plugin failed: {e}"))),
+    };
     if !m["requires"].as_array().is_some_and(|r| r.iter().all(|r| r == "f")) && plugin_manifest::check_all(&ms, &["f".into()]).is_ok() {
         return Err(Finding("a manifest that requires another plugin passed without it".into()));
     }
@@ -508,6 +523,35 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
         }
         Ok(())
     })
+}
+
+/// `plugins.lock`: a lock that reads must write back the same.
+fn package_lock(data: &[u8]) -> Result<(), Finding> {
+    let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
+    let Ok(lock) = package::parse_lock(text) else { return Ok(()) };
+    let again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    if again != lock {
+        return Err(Finding(format!("a lock reads back different once written:\n{}", lock.text())));
+    }
+    for e in lock.packages.values() {
+        let _ = package::parse_source(&e.source);
+        let _ = package::parse_source(&e.resolved);
+    }
+    Ok(())
+}
+
+/// A package archive: every path it gives stays inside the package.
+fn package_archive(data: &[u8]) -> Result<(), Finding> {
+    let Ok(load_archive::Files(files)) = load::<load_archive::Files>(data) else { return Ok(()) };
+    if let Some((p, _)) = files.iter().find(|(p, _)| !load_archive::safe_path(p)) {
+        return Err(Finding(format!("the archive gave the path {p:?}, outside the package")));
+    }
+    let files = package::strip_top(files);
+    if let Some((p, _)) = files.iter().find(|(p, _)| !load_archive::safe_path(p)) {
+        return Err(Finding(format!("dropping the top folder gave the path {p:?}")));
+    }
+    let _ = package::tree_hash(&files);
+    Ok(())
 }
 
 fn code(data: &[u8]) {

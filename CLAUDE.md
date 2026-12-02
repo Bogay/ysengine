@@ -29,8 +29,8 @@ scripts/kani.sh         # just kani: Kani proofs beside the code (`#[cfg(kani)] 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
 working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
-Outside input (files, saves, messages, answers, assets) is parsed only in `src/load.rs` and
-`src/load_media.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
+Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `src/load.rs`,
+`src/load_media.rs` and `src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
 clippy.toml disallows the raw parsers anywhere else (fuzz/README.md, "Adding a kind of input").
 
 ## Running games without a GPU or display (cloud containers)

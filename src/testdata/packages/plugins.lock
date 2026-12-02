@@ -1,0 +1,14 @@
+# Packages installed by `gay-engine pkg` (docs/plugins.md, "Packages").
+# Commit it with the plugins/ folders. Edit it with `gay-engine pkg`.
+format: 1
+packages:
+  "ruler":
+    source: "path:../../editor/plugins/ruler"
+    resolved: "path:../../editor/plugins/ruler"
+    hash: "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+  "trail":
+    source: "git+https://example.org/someone/gay-trail#v1.0"
+    resolved: "git+https://example.org/someone/gay-trail#0123456789abcdef0123456789abcdef01234567"
+    subdir: "plugins/trail"
+    version: "1.0"
+    hash: "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
