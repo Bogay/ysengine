@@ -4,3 +4,5 @@ fetch: [api.example.com]
 env: [ADMIN_KEY]
 limits:
   cpu-ms: 50
+# When to call main.ys's scheduled(event): cron, in UTC.
+cron: ['*/15 * * * *']

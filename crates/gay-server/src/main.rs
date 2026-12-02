@@ -1,6 +1,6 @@
 //! gay-server: run a YS app that answers HTTP (docs/server.md).
 //!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--quiet]
+//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet]
 //!   gay-server run <app> (the same options)
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
@@ -23,6 +23,7 @@ const USAGE: &str = "usage:
       --port N  --host ADDR  --isolates N  --db FILE  --quiet
       --tls CERT KEY                   HTTPS with these PEM files (or app.yaml tls)
       --metrics ADDR                   Prometheus metrics at http://ADDR/metrics (or app.yaml metrics)
+      --test-scheduled                 GET /__scheduled?cron=.. runs scheduled(event) now (always on in dev)
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server routes <app>                                                  print the route table
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
@@ -52,6 +53,11 @@ fn options(dev: bool, rest: &[String]) -> Options {
                 continue;
             }
             "--isolates" => opts.isolates = Some(val().parse().unwrap_or_else(|_| die("--isolates wants a number"))),
+            "--test-scheduled" => {
+                opts.test_scheduled = true;
+                i += 1;
+                continue;
+            }
             "--quiet" => {
                 opts.quiet = true;
                 i += 1;
@@ -77,7 +83,7 @@ fn serve(dir: &Path, label: &str, opts: Options) {
 /// A binary `gay-server build` made, with an app inside: run it.
 fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--quiet]\n\
+        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet]\n\
                   an app built with gay-server {}; its database is app.yaml db, from the working directory",
                  std::env::args().next().unwrap_or_default(), env!("CARGO_PKG_VERSION"));
         return;

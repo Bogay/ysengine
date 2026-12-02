@@ -221,6 +221,7 @@ trust-proxy: false    # read the client address from X-Forwarded-For (only behin
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
+cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -235,6 +236,42 @@ A key it doesn't know is an error that lists the ones it does.
 A client gets 10 seconds to send a request's headers. The server sets `content-length`,
 `transfer-encoding` and `connection` itself, so a reply's own values for them are dropped.
 There is no limit on open connections yet: in production, put it behind a proxy that has one.
+
+## Scheduled runs (cron)
+
+app.yaml `cron` lists schedules, and when one comes due the server calls main.ys's
+`scheduled(event)`:
+
+```yaml
+cron: ['*/15 * * * *', '0 3 * * *']
+```
+
+```yaml
+defn scheduled(event):
+  if event.cron == '0 3 * * *':
+    ask sql('DELETE FROM scores WHERE at < ?' (event.time - (30 * 86400000))): \(nil)
+    ask fetch('https://api.example.com/health'): \(_.ok)
+```
+
+- A schedule is five fields, `minute hour day-of-month month day-of-week`, in **UTC**,
+  as Cloudflare's Cron Triggers read them: `*`, a number, a range `1-5`, a step (`*/15`,
+  `0-30/10`, `5/10`), lists (`1,15`), and names (`jan`, `mon`; Sunday is 0 or 7). With both
+  day fields set (not `*`), a day that matches either runs. `L`, `W`, `#` and `@daily`
+  aren't read.
+- `event` has `cron` (the schedule as app.yaml has it, spaces evened out), `time` (when it
+  was due, ms), `now`, `env` and `id`. It asks as a handler does (storage, fetch, sleep),
+  with the same limits and deadline. What it ends with goes only in the log: `cron
+  "*/15 * * * *" 204 0.4 ms`. An error is logged with the run's id and counted in metrics
+  (`gay_server_scheduled_failures_total`).
+- Each schedule runs once per isolate set, not once per isolate, on whichever isolate is
+  least busy. A run that is still going when the next one comes due doesn't stop it, so
+  two can overlap.
+- With `cron` set, main.ys must define `scheduled`, or the app doesn't load. A reload
+  (save in dev, SIGHUP) picks up a changed `cron`.
+- To run one now: `GET /__scheduled?cron=*/15+*+*+*+*` (without `cron`, app.yaml's first).
+  It answers when the run ends, with `{"cron" .. "ran" {status, json, ..}}`. It is on in
+  `dev`, and in `run` only with `--test-scheduled`, as `wrangler dev --test-scheduled`
+  has it.
 
 ## Isolates
 
@@ -326,6 +363,17 @@ its asks get (in order), and what the reply must have. Nothing goes to the netwo
   reply: {status: 201}
 ```
 
+A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`; its
+`reply` is optional and checks what the run ended with (nil: status 204):
+
+```yaml
+- name: scheduled health check
+  scheduled: {cron: '*/15 * * * *', time: 1796202000000}
+  answers:
+  - answer: {ok: false, status: 503}
+  reply: {json: false}
+```
+
 - `request`: `method` (GET), `path` (with the query), `headers`, `body` (a map or list is
   sent as JSON, a string as text), `now`.
 - `reply`: `status`, `headers` (the ones listed), and `json`, `text` or `html`. A `json`
@@ -374,6 +422,7 @@ The app runs unchanged, with these differences:
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
+| `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
 then), and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a

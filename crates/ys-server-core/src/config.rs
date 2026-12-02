@@ -40,6 +40,8 @@ pub struct AppConfig {
     pub tls: Option<(String, String)>,
     /// Where to serve Prometheus metrics (`127.0.0.1:9090`); none by default.
     pub metrics: Option<String>,
+    /// When to call main.ys's `scheduled(event)`: cron expressions, in UTC.
+    pub cron: Vec<Cron>,
 }
 
 impl Default for AppConfig {
@@ -61,12 +63,13 @@ impl Default for AppConfig {
             drain_ms: 10_000,
             tls: None,
             metrics: None,
+            cron: Vec::new(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "tls", "metrics", "cron"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "deadline-ms", "asks", "memory-mb", "drain-ms"];
 
 fn unknown(what: &str, k: &str, known: &[&str]) -> String {
@@ -152,11 +155,165 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                     _ => return Err(format!("app.yaml: metrics wants an address like 127.0.0.1:9090, not {v}")),
                 }
             }
+            "cron" => {
+                c.cron = names(v, "cron")?.iter().map(|e| Cron::parse(e).map_err(|why| format!("app.yaml: cron {e:?}: {why}"))).collect::<Result<_, _>>()?;
+                if c.cron.len() > MAX_CRONS {
+                    return Err(format!("app.yaml: cron has more than {MAX_CRONS} schedules"));
+                }
+            }
             "trust-proxy" => c.trust_proxy = v.as_bool().ok_or("app.yaml: trust-proxy wants true or false")?,
             k => return Err(unknown("app.yaml", k, KEYS)),
         }
     }
     Ok(c)
+}
+
+/// The most cron schedules one app may have.
+pub const MAX_CRONS: usize = 64;
+
+/// A cron schedule: five fields, `minute hour day-of-month month
+/// day-of-week`, in UTC, as Cloudflare's Cron Triggers read them. A field is
+/// `*`, a number, a range `a-b`, any of those with a step (`*/15`, `0-30/10`,
+/// `5/10` = from 5 on), or a list of them (`1,15,30`). Months and days may be
+/// names (`jan`, `mon`); Sunday is 0 or 7. When both day fields are
+/// restricted, a day matching either one runs (as Vixie cron does).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cron {
+    /// As written in app.yaml (the event's `cron`, and how a run is named).
+    pub expr: String,
+    minutes: u64,
+    hours: u64,
+    days: u64,
+    months: u64,
+    weekdays: u64,
+    /// Day of month and day of week were both restricted: either matches.
+    either_day: bool,
+}
+
+const MONTHS: &[&str] = &["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS: &[&str] = &["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/// One field's values as bits: `lo..=hi`, names counted from `names_from`.
+fn cron_field(f: &str, what: &str, lo: u32, hi: u32, names: &[&str], names_from: u32) -> Result<u64, String> {
+    let num = |t: &str| -> Result<u32, String> {
+        if let Some(i) = names.iter().position(|n| t.eq_ignore_ascii_case(n)) {
+            return Ok(i as u32 + names_from);
+        }
+        match t.parse::<u32>() {
+            Ok(n) if (lo..=hi).contains(&n) => Ok(n),
+            _ => Err(format!("{what} wants {lo} to {hi}{}, not {t:?}", if names.is_empty() { "" } else { " or a name" })),
+        }
+    };
+    let mut bits = 0u64;
+    for item in f.split(',') {
+        let (range, step) = match item.split_once('/') {
+            Some((r, s)) => match s.parse::<u32>() {
+                Ok(s) if s >= 1 && s <= hi => (r, s),
+                _ => return Err(format!("{what}: a step wants a number from 1 to {hi}, not {s:?}")),
+            },
+            None => (item, 1),
+        };
+        let (a, b) = match range {
+            "*" => (lo, hi),
+            r => match r.split_once('-') {
+                Some((a, b)) => (num(a)?, num(b)?),
+                // `5/10`: from 5 on; `5`: just 5.
+                None if step > 1 || item.contains('/') => (num(r)?, hi),
+                None => (num(r)?, num(r)?),
+            },
+        };
+        if a > b {
+            return Err(format!("{what}: the range {range} runs backwards"));
+        }
+        let mut n = a;
+        while n <= b {
+            bits |= 1 << n;
+            n += step;
+        }
+    }
+    Ok(bits)
+}
+
+impl Cron {
+    pub fn parse(expr: &str) -> Result<Cron, String> {
+        let f: Vec<&str> = expr.split_whitespace().collect();
+        if f.len() != 5 {
+            return Err("wants five fields: minute hour day-of-month month day-of-week (like */5 * * * *)".into());
+        }
+        let mut weekdays = cron_field(f[4], "day of week", 0, 7, WEEKDAYS, 0)?;
+        if weekdays & (1 << 7) != 0 {
+            weekdays = (weekdays | 1) & !(1 << 7);
+        }
+        Ok(Cron {
+            expr: f.join(" "),
+            minutes: cron_field(f[0], "minute", 0, 59, &[], 0)?,
+            hours: cron_field(f[1], "hour", 0, 23, &[], 0)?,
+            days: cron_field(f[2], "day of month", 1, 31, &[], 0)?,
+            months: cron_field(f[3], "month", 1, 12, MONTHS, 1)?,
+            weekdays,
+            either_day: !f[2].starts_with('*') && !f[4].starts_with('*'),
+        })
+    }
+
+    /// Does the minute starting at `secs` (Unix time) match?
+    pub fn matches(&self, secs: u64) -> bool {
+        let (minute, hour) = ((secs / 60) % 60, (secs / 3600) % 24);
+        let days = secs / 86400;
+        // 1970-01-01 was a Thursday.
+        let weekday = (days + 4) % 7;
+        let (_, month, day) = civil(days);
+        let bit = |set: u64, n: u64| set & (1 << n) != 0;
+        let day_ok = if self.either_day {
+            bit(self.days, day) || bit(self.weekdays, weekday)
+        } else {
+            bit(self.days, day) && bit(self.weekdays, weekday)
+        };
+        bit(self.minutes, minute) && bit(self.hours, hour) && bit(self.months, month) && day_ok
+    }
+
+    /// The first minute at or after `secs` that matches (None if none
+    /// within about eight years: `0 0 31 2 *` never comes).
+    pub fn next(&self, secs: u64) -> Option<u64> {
+        let mut t = secs.div_ceil(60) * 60;
+        let end = t + 8 * 366 * 86400;
+        while t < end {
+            let days = t / 86400;
+            let (_, month, day) = civil(days);
+            let weekday = (days + 4) % 7;
+            let day_ok = if self.either_day {
+                self.days & (1 << day) != 0 || self.weekdays & (1 << weekday) != 0
+            } else {
+                self.days & (1 << day) != 0 && self.weekdays & (1 << weekday) != 0
+            };
+            if self.months & (1 << month) == 0 || !day_ok {
+                t = (days + 1) * 86400;
+                continue;
+            }
+            if self.hours & (1 << ((t / 3600) % 24)) == 0 {
+                t = (t / 3600 + 1) * 3600;
+                continue;
+            }
+            if self.matches(t) {
+                return Some(t);
+            }
+            t += 60;
+        }
+        None
+    }
+}
+
+/// Days since 1970-01-01 as (year, month 1-12, day 1-31) (Howard Hinnant's
+/// civil_from_days).
+fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + u64::from(month <= 2), month, day)
 }
 
 /// One test of a test file: a request, the answers its asks get, and what
@@ -181,9 +338,13 @@ pub struct TestCase {
     /// What the reply must have: `status`, `headers` (those listed), `json`,
     /// `text` or `html`.
     pub reply: Map<String, Value>,
+    /// A scheduled run instead of a request: its cron expression (`now` is
+    /// its time).
+    pub scheduled: Option<String>,
 }
 
-const TEST_KEYS: &[&str] = &["name", "request", "env", "answers", "reply"];
+const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "answers", "reply"];
+const SCHEDULED_KEYS: &[&str] = &["cron", "time"];
 const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "now"];
 const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html"];
 
@@ -207,9 +368,55 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         Some(other) => return Err(format!("{at}: name wants text, not {other}")),
     };
     let at = format!("{file}: {name}");
-    let Some(Value::Object(req)) = m.get("request") else {
-        return Err(format!("{at}: wants a request: {{method, path, headers, body}}"));
+    let scheduled = match (m.get("request"), m.get("scheduled")) {
+        (None, Some(Value::Object(s))) => {
+            if let Some(k) = s.keys().find(|k| !SCHEDULED_KEYS.contains(&k.as_str())) {
+                return Err(unknown(&format!("{at} scheduled"), k, SCHEDULED_KEYS));
+            }
+            let cron = match s.get("cron") {
+                None => "* * * * *".to_string(),
+                Some(Value::String(e)) => Cron::parse(e).map_err(|why| format!("{at}: scheduled cron {e:?}: {why}"))?.expr,
+                Some(other) => return Err(format!("{at}: scheduled cron wants text like */5 * * * *, not {other}")),
+            };
+            let time = match s.get("time") {
+                None => 0,
+                Some(v) => v.as_u64().ok_or(format!("{at}: scheduled time wants a whole number of ms"))?,
+            };
+            Some((cron, time))
+        }
+        (Some(Value::Object(_)), None) => None,
+        (Some(_), Some(_)) => return Err(format!("{at}: wants a request or scheduled, not both")),
+        _ => return Err(format!("{at}: wants a request: {{method, path, headers, body}}, or scheduled: {{cron, time}}")),
     };
+    if let Some((cron, now)) = scheduled {
+        let env = match m.get("env") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(e)) => e.clone(),
+            Some(other) => return Err(format!("{at}: env wants a map, not {other}")),
+        };
+        let reply = match m.get("reply") {
+            None => Map::new(),
+            Some(Value::Object(r)) => r.clone(),
+            Some(other) => return Err(format!("{at}: reply wants a map, not {other}")),
+        };
+        if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
+            return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
+        }
+        return Ok(TestCase {
+            name,
+            method: String::new(),
+            target: String::new(),
+            headers: Vec::new(),
+            content_type: None,
+            body: Vec::new(),
+            env,
+            now,
+            answers: test_answers(&at, m.get("answers"))?,
+            reply,
+            scheduled: Some(cron),
+        });
+    }
+    let Some(Value::Object(req)) = m.get("request") else { unreachable!("checked above") };
     if let Some(k) = req.keys().find(|k| !REQUEST_KEYS.contains(&k.as_str())) {
         return Err(unknown(&format!("{at} request"), k, REQUEST_KEYS));
     }
@@ -252,8 +459,22 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         Some(Value::Object(e)) => e.clone(),
         Some(other) => return Err(format!("{at}: env wants a map, not {other}")),
     };
+    let answers = test_answers(&at, m.get("answers"))?;
+    let reply = match m.get("reply") {
+        Some(Value::Object(r)) => r.clone(),
+        _ => return Err(format!("{at}: wants a reply: {{status, json, text, headers}}")),
+    };
+    if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
+        return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
+    }
+    Ok(TestCase { name, method, target, headers, content_type, body, env, now, answers, reply, scheduled: None })
+}
+
+type Answers = Vec<(Option<Value>, Value)>;
+
+fn test_answers(at: &str, v: Option<&Value>) -> Result<Answers, String> {
     let mut answers = Vec::new();
-    match m.get("answers") {
+    match v {
         None | Some(Value::Null) => {}
         Some(Value::Array(a)) => {
             for (j, x) in a.iter().enumerate() {
@@ -265,14 +486,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         }
         Some(other) => return Err(format!("{at}: answers wants a list, not {other}")),
     }
-    let reply = match m.get("reply") {
-        Some(Value::Object(r)) => r.clone(),
-        _ => return Err(format!("{at}: wants a reply: {{status, json, text, headers}}")),
-    };
-    if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
-        return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
-    }
-    Ok(TestCase { name, method, target, headers, content_type, body, env, now, answers, reply })
+    Ok(answers)
 }
 
 /// Does `got` have what `want` lists? Maps: each key of `want`, recursively;
@@ -318,6 +532,37 @@ mod tests {
     }
 
     #[test]
+    fn cron_schedules() {
+        // 2026-12-02 (a Wednesday) 09:07 UTC.
+        let wed = 1_796_202_420;
+        assert_eq!(civil(wed / 86400), (2026, 12, 2));
+        let c = |e: &str| Cron::parse(e).unwrap();
+        assert!(c("* * * * *").matches(wed));
+        assert!(c("*/7 9 * * *").matches(wed));
+        assert!(!c("*/5 * * * *").matches(wed));
+        assert!(c("7 9 2 dec wed").matches(wed));
+        assert!(c("0-10/7 9 * * 1-5").matches(wed));
+        assert!(c("7 9 * * mon,wed").matches(wed));
+        assert!(!c("7 9 * * sun").matches(wed));
+        assert!(c("7 9 * * 3").matches(wed));
+        // Both day fields restricted: either one.
+        assert!(c("7 9 15 * wed").matches(wed));
+        assert!(!c("7 9 15 * thu").matches(wed));
+        assert!(c("7 9 * * 7").matches(wed + 4 * 86400), "7 is Sunday");
+        assert_eq!(c("  */5   * * * * ").expr, "*/5 * * * *");
+        assert_eq!(c("*/5 * * * *").next(wed), Some(wed + 3 * 60));
+        assert_eq!(c("*/5 * * * *").next(wed + 3 * 60), Some(wed + 3 * 60));
+        assert_eq!(c("0 0 1 jan *").next(wed), Some(1_798_761_600), "2027-01-01");
+        assert_eq!(c("0 0 29 2 *").next(wed).map(|t| civil(t / 86400)), Some((2028, 2, 29)));
+        assert_eq!(c("0 0 31 2 *").next(wed), None);
+        for bad in ["* * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "5-1 * * * *", "*/0 * * * *", "x * * * *", "@daily"] {
+            assert!(Cron::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(check_config(&json!({"cron": ["*/5 * * * *", "0 3 * * *"]})).unwrap().cron.len(), 2);
+        assert!(check_config(&json!({"cron": "61 * * * *"})).unwrap_err().contains("minute wants 0 to 59"));
+    }
+
+    #[test]
     fn tests_file() {
         let t = check_tests("t.yaml", &json!([{
             "name": "post", "request": {"method": "post", "path": "/u?x=1", "body": {"a": 1}},
@@ -332,6 +577,10 @@ mod tests {
         assert!(check_tests("t.yaml", &json!([{"request": {"path": "x"}, "reply": {}}])).is_err());
         assert!(check_tests("t.yaml", &json!([{"request": {"path": "/"}, "reply": {"stauts": 1}}])).is_err());
         assert!(check_tests("t.yaml", &json!([{"request": {"path": "/"}}])).is_err());
+        let t = check_tests("t.yaml", &json!([{"scheduled": {"cron": "0  3 * * *", "time": 60000}, "answers": [{"answer": 1}]}])).unwrap();
+        assert_eq!((t[0].scheduled.as_deref(), t[0].now, t[0].answers.len(), t[0].reply.len()), (Some("0 3 * * *"), 60000, 1, 0));
+        assert!(check_tests("t.yaml", &json!([{"scheduled": {"cron": "nope"}}])).is_err());
+        assert!(check_tests("t.yaml", &json!([{"scheduled": {}, "request": {"path": "/"}, "reply": {}}])).is_err());
     }
 
     #[test]

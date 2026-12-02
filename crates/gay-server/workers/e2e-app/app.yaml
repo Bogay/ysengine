@@ -3,3 +3,4 @@ fetch: [api.example.com]
 db: .data/e2e.sqlite
 limits:
   body-kb: 1
+cron: ['*/10 * * * *']

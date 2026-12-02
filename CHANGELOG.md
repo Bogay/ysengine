@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server scheduled runs:** app.yaml `cron: ['*/15 * * * *']` calls main.ys's
+  `scheduled(event)` on that schedule (UTC), which can ask as a handler does. On Cloudflare
+  Workers it runs on Cron Triggers, which `build --target workers` writes into
+  `wrangler.toml`. `GET /__scheduled?cron=..` runs one now (in `dev`, or with
+  `--test-scheduled`), and `gay-server test` can test one (`scheduled: {cron, time}`). See
+  [docs/server.md](docs/server.md#scheduled-runs-cron).
 - **Editor:** the Assets tab's Files can show a package's `assets/` (picked above the
   thumbnails, with its version and licence). They are read-only, a dropped one names its
   `pack://` address, and a package with `exports:` shows only those unless **internal** is

@@ -11,6 +11,10 @@
 //   migrations/*.sql applied on first use, as gay-server does at start
 //
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
+//
+// app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
+// same schedules under [triggers] crons in wrangler.toml (gay-server build
+// writes them there when it writes the file).
 
 import wasm from './gay-server.wasm';
 import app from './app.js';
@@ -84,6 +88,10 @@ class Core {
     return this.step((x) => x.gs_begin(...this.put(JSON.stringify(meta)), ...this.put(body)));
   }
 
+  scheduled(event) {
+    return this.step((x) => x.gs_scheduled(...this.put(JSON.stringify(event))));
+  }
+
   resume(k, generation, answers) {
     if (generation !== this.generation) return { error: 'the runtime trapped while this request waited', status: 500, log: [] };
     return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify(answers))));
@@ -128,7 +136,26 @@ export default {
     if (env.GAY_LOG === '1') console.log(`${request.method} ${new URL(request.url).pathname} ${reply.status} ${Date.now() - t0} ms`);
     return reply;
   },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduled(controller, env));
+  },
 };
+
+/** A Cron Trigger: main.ys's scheduled(event), its asks done as a request's. */
+async function runScheduled(controller, env) {
+  const t0 = Date.now();
+  const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
+  const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
+  const out = await settle(core.scheduled(event), env, Date.now() + core.settings['deadline-ms'], id);
+  const status = out.reply ? out.reply.status : out.stream ? out.stream.status : 500;
+  if (out.stream) core.drop(out.k, out.generation);
+  if (out.late) console.error(`[${app.main}] cron ${controller.cron} (${id}): no answer in ${core.settings['deadline-ms']} ms`);
+  else if (!out.reply && !out.stream) console.error(`[${app.main}] cron ${controller.cron} (${id}): ${out.error}`);
+  if (env.GAY_LOG === '1' || status >= 500) console.log(`cron ${controller.cron} ${status} ${Date.now() - t0} ms`);
+  // A failed run throws, so the Workers dashboard counts it as failed.
+  if (status >= 500) throw new Error(`cron ${controller.cron}: ${out.error || 'failed'}`);
+}
 
 async function readBody(request, limit) {
   const len = Number(request.headers.get('content-length') || 0);

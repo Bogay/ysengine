@@ -26,6 +26,9 @@ pub struct Metrics {
     reload_failures: AtomicU64,
     /// Isolates loaded again after a panic in the runtime.
     isolate_restarts: AtomicU64,
+    /// Scheduled runs (app.yaml cron), and the ones that failed (a 5xx).
+    scheduled: AtomicU64,
+    scheduled_failures: AtomicU64,
 }
 
 impl Metrics {
@@ -74,6 +77,14 @@ impl Metrics {
         self.isolate_restarts.fetch_add(1, Relaxed);
     }
 
+    /// A scheduled run ended with this status.
+    pub fn ran_scheduled(&self, status: u16) {
+        self.scheduled.fetch_add(1, Relaxed);
+        if status >= 500 {
+            self.scheduled_failures.fetch_add(1, Relaxed);
+        }
+    }
+
     /// The Prometheus text format.
     pub fn render(&self) -> String {
         let mut o = String::new();
@@ -97,6 +108,8 @@ impl Metrics {
         counter("gay_server_reloads_total", "App reloads (on save in dev, SIGHUP in run).", "counter", &[(String::new(), g(&self.reloads))]);
         counter("gay_server_reload_failures_total", "Reloads that kept the old version.", "counter", &[(String::new(), g(&self.reload_failures))]);
         counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
+        counter("gay_server_scheduled_total", "Scheduled runs (app.yaml cron).", "counter", &[(String::new(), g(&self.scheduled))]);
+        counter("gay_server_scheduled_failures_total", "Scheduled runs that failed.", "counter", &[(String::new(), g(&self.scheduled_failures))]);
         counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), ysc::mem::live().to_string())]);
         o
     }
@@ -125,11 +138,14 @@ mod tests {
         // A request whose client went away before the reply.
         drop(m.started());
         m.asked(&json!([{"sql": {}}, {"fetch": {}}, {"nope": 1}]), true);
+        m.ran_scheduled(204);
+        m.ran_scheduled(500);
         let t = m.render();
         assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
         assert!(t.contains("gay_server_requests_in_flight 1\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"), "{t}");
+        assert!(t.contains("gay_server_scheduled_total 2\n") && t.contains("gay_server_scheduled_failures_total 1\n"), "{t}");
         assert!(t.contains("gay_server_asks_total{kind=\"sql\"} 1\n") && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"), "{t}");
     }
 }

@@ -6,6 +6,7 @@
 //!   gs_alloc(len) -> ptr                   a buffer for the caller to fill
 //!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text}
 //!   gs_begin(meta, body) -> 0 | 1          {"method" "target" "headers" [[k v]] "ip" "id" "now" "env"}, raw body
+//!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env"}: main.ys's scheduled(event)
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
 //!   gs_drop(k)                             forget ask k (its request timed out)
 //!   gs_out_ptr(), gs_out_len()             the last answer; the error's text on 1
@@ -13,7 +14,8 @@
 //! A step's answer is one line of JSON, then (for a reply) a newline and the
 //! body's bytes:
 //!
-//! - `{"reply" {"status" n "headers" [[k v]]} "log" [..]}` `\n` body
+//! - `{"reply" {"status" n "headers" [[k v]]} "log" [..]}` `\n` body (for a
+//!   scheduled run, what it ended with, as a reply)
 //! - `{"jobs" [{"i" 0 "fetch" {..}} {"i" 1 "sleep" ms} {"i" 2 "sql" ..} ..] "k" n "log" [..]}`:
 //!   asks for the Worker, answered with gs_resume(n, ..). Crypto asks and
 //!   bad ones are answered here and never show up as jobs.
@@ -33,7 +35,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use ys_server_core::asks::{failed, reword, sort, Sorted};
 use ys_server_core::config::AppConfig;
-use ys_server_core::isolate::{config_from_text, App, Isolate, Step};
+use ys_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Step};
 use ys_server_core::load::{load, Json as JsonIn};
 use ys_server_core::request::{build, Incoming};
 use ys_server_core::{crypto, http};
@@ -127,6 +129,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             "body-kb": config.body_kb,
             "deadline-ms": config.deadline_ms,
             "trust-proxy": config.trust_proxy,
+            "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
         });
         ST.with(|s| *s.borrow_mut() = Some(State { iso, config, pending: HashMap::new(), next: 0 }));
         Ok(out.to_string().into_bytes())
@@ -172,6 +175,21 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             Err(e) => return Ok(error(400, &e, st)),
         };
         let step = st.iso.begin(req);
+        Ok(next(st, step, 0, now, false))
+    }))
+}
+
+/// A scheduled run (a Cron Trigger): main.ys's `scheduled(event)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_scheduled(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put(with_state(|st| {
+        let m = json_in(&input, "the event")?;
+        let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
+        let env: Map<String, Json> = m.get("env").and_then(Json::as_object).cloned().unwrap_or_default();
+        let time = m.get("time").and_then(Json::as_u64).unwrap_or(now);
+        let event = scheduled_event(text(m.get("cron")), time, now, &env, text(m.get("id")));
+        let step = st.iso.scheduled(event);
         Ok(next(st, step, 0, now, false))
     }))
 }

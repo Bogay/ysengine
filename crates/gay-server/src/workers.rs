@@ -9,7 +9,8 @@
 //! - `app.js`: the app as data: app.yaml, main.ys, and migrations/*.sql
 //!   split into statements (D1 runs a migration as one batch;
 //!   ys-server-core's [`split_sql`]).
-//! - `wrangler.toml`, written only when the folder has none, so edits stay.
+//! - `wrangler.toml`, written only when the folder has none, so edits stay
+//!   (app.yaml `cron` becomes its `[triggers] crons`).
 
 use crate::isolate::{App, Isolate};
 use crate::storage::migrations;
@@ -55,6 +56,13 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
         for line in db.lines().skip(1).filter(|l| l.starts_with('[') || l.contains(" = ")) {
             t.push_str(&format!("# {line}\n"));
         }
+    }
+    if !app.config.cron.is_empty() {
+        let crons: Vec<String> = app.config.cron.iter().map(|c| format!("\"{}\"", c.expr)).collect();
+        t.push_str(&format!(
+            "\n# app.yaml cron: when Cloudflare calls main.ys's scheduled(event) (UTC). Keep\n# the two lists the same; `wrangler dev --test-scheduled` runs one at /__scheduled.\n[triggers]\ncrons = [{}]\n",
+            crons.join(", ")
+        ));
     }
     if !app.config.env.is_empty() {
         t.push_str("\n# app.yaml env: set each as a variable here, or as a secret\n# (npx wrangler secret put NAME; .dev.vars for wrangler dev).\n[vars]\n");
@@ -120,6 +128,11 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
         write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes())?;
+    } else if !app.config.cron.is_empty() {
+        let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
+        if let Some(c) = app.config.cron.iter().find(|c| !t.contains(&format!("\"{}\"", c.expr))) {
+            eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());
+        }
     }
     eprintln!("[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)", dir.display(), out.display(), module.len() >> 10);
     Ok(())

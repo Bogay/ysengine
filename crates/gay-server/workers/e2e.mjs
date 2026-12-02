@@ -1,7 +1,7 @@
 // node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
 // every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch), errors,
-// 404/405, HEAD and the body limit.
+// 404/405, HEAD, the body limit, a streamed reply and a scheduled run.
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
@@ -105,6 +105,16 @@ async function checks(base, where) {
   check(`${where}: wrong method`, [wrong.status, wrong.headers.get('allow')], [405, 'GET, HEAD']);
   const streamed = await fetch(base + '/stream');
   check(`${where}: a streamed reply`, [streamed.status, streamed.headers.get('content-type'), await streamed.text()], [200, 'text/plain', 'part 1\npart 2\nlast']);
+  const ran = await fetch(base + '/__scheduled?cron=*/10+*+*+*+*');
+  check(`${where}: a scheduled run`, ran.status, 200);
+  // wrangler may answer before waitUntil's work is done.
+  let last;
+  for (let i = 0; i < 50; i++) {
+    last = await getJson(base, '/last-cron');
+    if (last[1]) break;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  check(`${where}: scheduled(event) saw its event`, last, [200, { cron: '*/10 * * * *', time: true, id: true }]);
   const head = await fetch(base + '/crypto', { method: 'HEAD' });
   check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
 }
@@ -117,7 +127,7 @@ async function hmacHex(key, text) {
 const state = mkdtempSync(join(tmpdir(), 'gay-server-e2e-'));
 try {
   const port = await freePort();
-  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--quiet'],
+  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--quiet'],
     { base: `http://127.0.0.1:${port}` }, (b) => checks(b, 'gay-server'));
 
   const wrangler = findWrangler();
@@ -127,7 +137,7 @@ try {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false'];
+    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled'];
     await serve('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
       (b) => checks(b, 'Worker'));
