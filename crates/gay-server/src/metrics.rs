@@ -29,13 +29,15 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    pub fn started(&self) {
+    /// A request came in; it counts as in flight until the guard drops,
+    /// so one whose client hung up (hyper drops its future) leaves too.
+    pub fn started(&self) -> InFlight<'_> {
         self.in_flight.fetch_add(1, Relaxed);
+        InFlight(self)
     }
 
     /// A reply went out after `took`.
     pub fn finished(&self, status: u16, took: Duration) {
-        self.in_flight.fetch_sub(1, Relaxed);
         let class = (status / 100).clamp(1, 5) as usize - 1;
         self.statuses[class].fetch_add(1, Relaxed);
         let secs = took.as_secs_f64();
@@ -100,6 +102,15 @@ impl Metrics {
     }
 }
 
+/// A request in flight ([`Metrics::started`]).
+pub struct InFlight<'a>(&'a Metrics);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Relaxed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,9 +119,11 @@ mod tests {
     #[test]
     fn renders() {
         let m = Metrics::default();
-        m.started();
+        drop(m.started());
         m.finished(200, Duration::from_millis(3));
-        m.started();
+        let _waiting = m.started();
+        // A request whose client went away before the reply.
+        drop(m.started());
         m.asked(&json!([{"sql": {}}, {"fetch": {}}, {"nope": 1}]), true);
         let t = m.render();
         assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
