@@ -422,6 +422,7 @@ dependencies = [
  "gay-plugin",
  "ratatui-core",
  "ratatui-widgets",
+ "unicode-segmentation",
  "unicode-width",
  "ysc",
 ]

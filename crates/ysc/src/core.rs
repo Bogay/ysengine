@@ -846,15 +846,16 @@ impl std::ops::Deref for Re {
 ///   `regex`, and `\s` has no `\v`: they become explicit ASCII classes;
 ///   `\b \B` become `regex`'s ASCII word boundaries;
 /// - in a class, `[` (not `[:alpha:]`), `&` and `~` are plain characters in
-///   Go but nesting and set operators in `regex`: they are escaped.
+///   Go but nesting and set operators in `regex`: they are escaped;
+/// - `\p{..}` takes Go's names only (see [`unicode_class`]).
 pub fn compile_regex(src: &str) -> Result<Re, String> {
-    let pat = go_to_rust_regex(src);
+    let pat = go_to_rust_regex(src).map_err(|e| format!("bad regex {src:?}: {e}"))?;
     regex::Regex::new(&pat)
         .map(|re| Re { re, src: src.into() })
         .map_err(|e| format!("bad regex {src:?}: {e}"))
 }
 
-fn go_to_rust_regex(src: &str) -> String {
+fn go_to_rust_regex(src: &str) -> Result<String, String> {
     let cs: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len() + 8);
     let mut i = 0;
@@ -888,6 +889,23 @@ fn go_to_rust_regex(src: &str) -> String {
                 }
                 'b' | 'B' if !in_class => {
                     out.push_str(if d == 'b' { "(?-u:\\b)" } else { "(?-u:\\B)" });
+                }
+                'p' | 'P' => {
+                    // `\pL` or `\p{Name}`, with `^` after `{` negating it as `\P` does.
+                    let (name, len) = match cs.get(i) {
+                        Some('{') => match cs[i..].iter().position(|&c| c == '}') {
+                            Some(end) => (cs[i + 1..i + end].iter().collect::<String>(), end + 1),
+                            None => return Err(format!("unclosed \\{d}{{")),
+                        },
+                        Some(&c) => (c.to_string(), 1),
+                        None => return Err(format!("\\{d} without a class name")),
+                    };
+                    i += len;
+                    let (neg, name) = match name.strip_prefix('^') {
+                        Some(n) => (d == 'p', n),
+                        None => (d == 'P', name.as_str()),
+                    };
+                    out.push_str(&unicode_class(name, neg, in_class)?);
                 }
                 _ => {
                     out.push('\\');
@@ -933,7 +951,53 @@ fn go_to_rust_regex(src: &str) -> String {
         }
         class_start = false;
     }
-    out
+    Ok(out)
+}
+
+/// `\p{name}` (`\P{name}` when `neg`) as `regex` reads it. Go knows only
+/// `Any`, the general categories and the scripts, by their exact names
+/// (`\p{greek}` and `\p{Grek}` are errors there), and its `\p{Greek}` is
+/// the Script property, not `regex`'s Script_Extensions guess for a bare
+/// name: so the name is checked and the property spelled out.
+fn unicode_class(name: &str, neg: bool, in_class: bool) -> Result<String, String> {
+    use crate::unicode_names::{GENERAL_CATEGORIES, SCRIPTS};
+    let p = if neg { 'P' } else { 'p' };
+    // regex has no surrogates (no &str holds one): Go's \p{Cs} matches
+    // nothing in a string, and its C is Cc, Cf and Co, without the
+    // unassigned code points regex's \p{C} has (Cn, which Go doesn't name).
+    let set = match name {
+        "C" => Some("\\p{Cc}\\p{Cf}\\p{Co}"),
+        "Cs" => Some(""),
+        _ => None,
+    };
+    if let Some(set) = set {
+        return Ok(match (neg, set) {
+            (false, "") => "[^\\x00-\\x{10FFFF}]".to_string(),
+            (true, "") => "[\\x00-\\x{10FFFF}]".to_string(),
+            (false, set) if in_class => set.to_string(),
+            (false, set) => format!("[{set}]"),
+            (true, set) => format!("[^{set}]"),
+        });
+    }
+    if name == "Any" || GENERAL_CATEGORIES.contains(&name) {
+        return Ok(format!("\\{p}{{{name}}}"));
+    }
+    if SCRIPTS.contains(&name) {
+        return Ok(format!("\\{p}{{sc={name}}}"));
+    }
+    let loose = |s: &str| s.replace(['_', ' ', '-'], "").to_ascii_lowercase();
+    let like = std::iter::once(&"Any")
+        .chain(GENERAL_CATEGORIES)
+        .chain(SCRIPTS)
+        .find(|n| loose(n) == loose(name));
+    Err(match like {
+        Some(n) => format!(
+            "unknown Unicode class \\{p}{{{name}}}: names are case-sensitive, did you mean \\{p}{{{n}}}?"
+        ),
+        None => format!(
+            "unknown Unicode class \\{p}{{{name}}}: use a general category (L, Lu, N, ...) or a script (Greek, Han, ...)"
+        ),
+    })
 }
 
 /// Go's regexp.Split, which Glojure's clojure.string/split uses: trailing

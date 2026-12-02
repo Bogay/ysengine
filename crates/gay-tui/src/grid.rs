@@ -29,7 +29,7 @@ pub fn width(symbol: &str) -> usize {
 }
 
 /// A cell's character as a line holds it.
-fn printable(symbol: &str) -> &str {
+pub fn printable(symbol: &str) -> &str {
     if symbol.width() == 0 { " " } else { symbol }
 }
 

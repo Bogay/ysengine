@@ -32,5 +32,9 @@ const state = JSON.stringify(JSON.stringify({ seed: 1, n: 2, x: 0.1, v: [1, 2] }
 check('desync hash', ev(`=>: hash(ys::v0::json/load(${state}))\n`), { ok: 626086485 });
 check('errors', 'err' in ev('=>: nope()\n'), true);
 check('instances are separate', 'err' in JSON.parse(new m.YsInstance().call('plus', '[1, 2]')), true);
+// Regex script classes, with their libys meaning (crates/ysc-host/tests/server_gaps.rs).
+check('regex script class', ev("=>: re-seq(/\\p{Greek}+/ 'abc αβγ ΔΕ x')\n"), { ok: ['αβγ', 'ΔΕ'] });
+check('regex Go spelling', ev("=>: re-find(/\\p{^Greek}+/ 'αβabc')\n"), { ok: 'abc' });
+check('regex unknown class', 'err' in ev("=>: re-find(/\\p{greek}/ 'a')\n"), true);
 check('version', m.version().startsWith('ysc '), true);
 process.exit(failed ? 1 : 0);

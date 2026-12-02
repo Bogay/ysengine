@@ -28,6 +28,7 @@ pub mod map;
 pub mod mem;
 pub mod profile;
 pub mod reader;
+mod unicode_names;
 pub mod value;
 #[cfg(feature = "web")]
 pub mod web;
@@ -559,6 +560,18 @@ pub fn sha(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every class name ysc lets through is one `regex` knows, so a newer
+    /// `regex` that renames a script fails here, not in a game.
+    #[test]
+    fn every_unicode_class_name_compiles() {
+        let names = unicode_names::GENERAL_CATEGORIES.iter().chain(unicode_names::SCRIPTS);
+        for n in names.chain(&["Any"]) {
+            for p in [format!("\\p{{{n}}}"), format!("[^\\P{{{n}}}]")] {
+                core::compile_regex(&p).unwrap_or_else(|e| panic!("{e}"));
+            }
+        }
+    }
 
     /// The engine loads small programs again and again (one per call on
     /// libys's model); their call positions are reused, not added each time

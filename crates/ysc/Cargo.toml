@@ -32,9 +32,11 @@ imbl = "5"
 # float_roundtrip: every float parses to the double it was printed from (the
 # default is off by one bit for some), so desktop and browser states agree.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# unicode-case and unicode-gencat: `(?i)` and `\p{L}`-style classes work as they
-# do in libys (Go RE2); servers need them for headers and text checks.
-regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
+# unicode-case, unicode-gencat and unicode-script: `(?i)`, `\p{L}` and
+# `\p{Greek}` work as they do in libys (Go RE2); servers need them for headers
+# and text checks. The script tables add about 7 KB (gzipped) to the browser's
+# wasm.
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat", "unicode-script"] }
 sha2 = "0.10"
 smallvec = "1"
 libm = "0.2"

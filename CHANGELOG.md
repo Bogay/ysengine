@@ -26,15 +26,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **Terminal UIs** (`requires: [tui]`), a native plugin built on [ratatui](https://ratatui.rs):
   a game describes panels, lists and text as plain data (`rows:`/`cols:` layouts, `paragraph`,
-  `list`, `block`, `clear`, popups with `area:`), and `tui-buffer(ui opts)` lays it out and draws
-  it into a grid of cells, with no terminal, on the desktop and in the browser. `tui-text(g)`
-  gives the grid as text. Drawing the grid on screen comes next. See [docs/tui.md](docs/tui.md).
+  `list`, `block`, `clear`, popups with `area:`), and `tui(ui opts)` lays it out, draws it into a
+  grid of cells with no terminal, and turns the grid into draw commands, the same on the desktop
+  and in the browser. Box drawing, blocks and braille are drawn as shapes, so borders join at any
+  size even with the bitmap font; wide (CJK) characters take two cells and can have their own
+  font. `tui-buffer` and `tui-view` do the two halves, `tui-text(g)` gives a grid as text.
+  `games/terminal` is a dashboard made with it. See [docs/tui.md](docs/tui.md).
 
 - **Deprecated: libys.** `--runtime libys` (`GAY_ENGINE_RUNTIME=libys`), `?runtime=libys`
   (ys.wasm), `bundle --libys` and `bundle --web --wasm` still work in 0.2.0 and print a
   warning; 0.3.0 removes them. Games run on ysc, the default; what ysc does differently is in
   [crates/ysc/README.md](crates/ysc/README.md). If your game needs something only libys
   does, say so in an issue before 0.3.0.
+
+- **Regex script classes on ysc:** `\p{Greek}`, `\p{Han}`, `\p{Arabic}` and every other Unicode
+  script now work in YS on ysc, desktop and browser, so no regex works only on libys any more.
+  They mean what they mean on libys (Go): the Script property, `\p{^Greek}` for "not Greek",
+  and Go's `\p{C}`, which leaves out unassigned code points. Scripts new in Unicode 16 (such as
+  `\p{Garay}`) work on ysc only. **Breaking** (ysc only): names in `\p{..}` must be spelled as Go
+  spells them, as on libys; `\p{greek}`, `\p{Letter}` or `\p{Grek}` used to work on ysc and are
+  now an error that names the right spelling (`\p{Greek}`, `\p{L}`).
 
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the

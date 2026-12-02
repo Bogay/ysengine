@@ -94,6 +94,10 @@ impl Walker {
             self.later.push((without_area(v), r, path.to_string()));
             return Ok(());
         }
+        if placed {
+            // A popup covers what is under it.
+            f.render_widget(Clear, slot);
+        }
         if let Some(id) = fields.get("id") {
             self.out.areas.push((id.clone(), slot));
         }
@@ -223,12 +227,28 @@ impl Walker {
             Some(c) => read::seq(&at("children"), c)?,
             None => vec![],
         };
-        if children.len() > constraints.len() {
-            return err(format!("{path}: {} children but {} sizes in {kind}", children.len(), constraints.len()));
+        // Each child takes the next size, but for one placed with area:,
+        // which takes none. A nil child past the sizes is nothing.
+        let placed = |c: &Value| matches!(c, Value::Map(m) if m.iter().any(|(k, v)| read::key_name(k) == Some("area") && !matches!(v, Value::Nil)));
+        let wanted = children.iter().filter(|c| !placed(c)).count();
+        let last = children.iter().rposition(|c| !placed(c) && !matches!(c, Value::Nil)).map_or(0, |i| i + 1);
+        let used = children[..last].iter().filter(|c| !placed(c)).count();
+        if used > constraints.len() {
+            return err(format!("{path}: {wanted} children to place but {} sizes in {kind}", constraints.len()));
         }
         let areas = layout.split(area);
+        let mut slot = 0;
         for (i, child) in children.iter().enumerate() {
-            self.node(f, child, areas[i], &format!("{path}.children[{i}]"), depth + 1, false)?;
+            let at = if placed(child) {
+                area
+            } else {
+                slot += 1;
+                match areas.get(slot - 1) {
+                    Some(a) => *a,
+                    None => continue, // a nil past the sizes
+                }
+            };
+            self.node(f, child, at, &format!("{path}.children[{i}]"), depth + 1, false)?;
         }
         Ok(())
     }
