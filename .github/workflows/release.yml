@@ -1,0 +1,327 @@
+# Make a release from the Actions tab (Actions > Release > Run workflow). It runs only
+# when started by hand: there is no CI on push or pull request in this repo.
+#
+# A release takes two runs (CONTRIBUTING.md, "Making a release"):
+#   1. prepare: runs scripts/release.sh on main (scripts/check.sh --full, CHANGELOG,
+#      version numbers, build), pushes the "Release X.Y.Z" commit to release/vX.Y.Z and
+#      opens a pull request. Read it and merge it.
+#   2. publish: on the merged commit (main by default), builds the engine for Linux,
+#      macOS and Windows and the browser REPL bundle, tags the commit vX.Y.Z (annotated)
+#      and makes a GitHub Release with the builds and the CHANGELOG section as notes.
+#      The version is the one in that commit's Cargo.toml. It can also tag a release
+#      commit that was prepared by hand, such as 0.2.0.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "prepare (release PR) or publish (tag + GitHub Release)"
+        type: choice
+        options: [prepare, publish]
+        default: prepare
+      version:
+        description: "prepare: patch, minor, major or a number like 0.3.0"
+        type: string
+        default: minor
+      ref:
+        description: "publish: the branch, tag or commit to release (its Cargo.toml version is the release's)"
+        type: string
+        default: main
+      skip_checks:
+        description: "prepare: skip scripts/check.sh --full (about an hour on a GitHub runner)"
+        type: boolean
+        default: false
+      dry_run:
+        description: "prepare: show the plan and diffs only. publish: build everything, but no tag or release"
+        type: boolean
+        default: false
+      draft:
+        description: "publish: make the GitHub Release a draft (the tag is still pushed)"
+        type: boolean
+        default: false
+
+# One release at a time; a second run waits instead of racing the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # --- 1. prepare ----------------------------------------------------------------------
+  prepare:
+    if: inputs.step == 'prepare'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    permissions:
+      contents: write        # push release/vX.Y.Z
+      pull-requests: write   # open the release PR
+    steps:
+      - name: Make room on the runner
+        # target/ grows past the runner's free disk with check.sh --full.
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0  # check.sh compares with origin/main; release.sh looks for tags
+          # The write token is handed to the push step only, not left in .git/config
+          # while check.sh and the npm packages it installs run.
+          persist-credentials: false
+
+      - name: Install build and test packages
+        run: |
+          sudo apt-get update
+          # audio (rodio) and gamepad (gilrs) need the first two; the rest let the
+          # headless renderer, Xvfb and xdotool tests in check.sh --full run.
+          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal -c clippy
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - name: Install Playwright (browser tests in check.sh --full)
+        if: ${{ !inputs.skip_checks && !inputs.dry_run }}
+        run: |
+          npm install -g playwright
+          playwright install --with-deps chromium
+
+      - name: scripts/release.sh
+        env:
+          VERSION: ${{ inputs.version }}
+          SKIP_CHECKS: ${{ inputs.skip_checks }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Only a bump name or a number, so the input can't pass release.sh an option.
+          [[ "$VERSION" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
+            || { echo "::error::version must be patch, minor, major or X.Y.Z, not '$VERSION'"; exit 1; }
+          args=("$VERSION")
+          [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
+          [ "$DRY_RUN" = true ] && args+=(--dry-run)
+          scripts/release.sh "${args[@]}"
+
+      - name: Keep check.sh's logs
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs
+          path: out/check/
+          if-no-files-found: ignore
+
+      - name: Push release/vX.Y.Z and open the pull request
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIPPED: ${{ inputs.skip_checks }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          new=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          branch="release/v$new"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/$branch"
+          checks="scripts/check.sh --full passed on the runner."
+          [ "$SKIPPED" = true ] && checks="**scripts/check.sh was skipped** (skip_checks): run it before merging."
+          body=$(cat <<EOF
+          Made by the Release workflow ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)) with \`scripts/release.sh $VERSION\`.
+
+          $checks
+
+          After merging, run **Actions > Release** with \`step: publish\` (ref \`main\`) to tag \`v$new\` and make the GitHub Release.
+          EOF
+          )
+          if url=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $new" -f head="$branch" -f base=main \
+                   -f body="$body" --jq .html_url 2>pr-error.txt); then
+            echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # Off by default: Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+            cat pr-error.txt
+            echo "Pushed \`$branch\`, but could not open the pull request (see the log). Open it here: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # --- 2. publish ----------------------------------------------------------------------
+  plan:
+    if: inputs.step == 'publish'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      tagged: ${{ steps.plan.outputs.tagged }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version, tag and CHANGELOG
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml has no X.Y.Z version (got '$version')"; exit 1; }
+          grep -q "^## ${version//./\\.}\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section at $sha: is this a release commit?"; exit 1; }
+          tagged=false
+          if tag_sha=$(git rev-parse -q --verify "refs/tags/v$version^{commit}"); then
+            if [ "$tag_sha" != "$sha" ]; then
+              echo "::error::v$version already tags $tag_sha, not $sha"; exit 1
+            fi
+            tagged=true  # a rerun after a failed release: keep the tag
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::a GitHub Release for v$version already exists"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::warning::$sha is not on main"
+          fi
+          { echo "sha=$sha"; echo "version=$version"; echo "tagged=$tagged"; } >>"$GITHUB_OUTPUT"
+          echo "Releasing **$version** from \`$sha\`$([ "$tagged" = true ] && echo " (already tagged v$version)")" >>"$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04's older glibc lets the binary run on more Linux systems.
+          - { os: ubuntu-22.04, target: linux-x86_64 }
+          - { os: macos-14, target: macos-aarch64 }
+          - { os: windows-latest, target: windows-x86_64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: cargo build --release --locked
+        run: cargo build --release --locked
+      - name: Check the version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          got=$(target/release/gay-engine --version)
+          echo "$got"
+          [[ "$got" == *"$VERSION"* ]] || { echo "::error::gay-engine --version says '$got', not $VERSION"; exit 1; }
+      - name: Package
+        env:
+          NAME: gay-engine-${{ needs.plan.outputs.version }}-${{ matrix.target }}
+        run: |
+          mkdir -p "dist/$NAME"
+          exe=gay-engine; [ "$RUNNER_OS" = Windows ] && exe=gay-engine.exe
+          cp "target/release/$exe" README.md CHANGELOG.md LICENSE "dist/$NAME/"
+          cp -r licenses games "dist/$NAME/"
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -bd "$NAME.zip" "$NAME" >/dev/null; else tar czf "$NAME.tar.gz" "$NAME"; fi
+          rm -rf "$NAME"
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  web:
+    needs: plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - name: web/build-artifact.sh (the browser REPL bundle)
+        run: web/build-artifact.sh
+      - name: Package
+        env:
+          NAME: gay-engine-${{ needs.plan.outputs.version }}-web
+        run: |
+          mkdir -p dist
+          mv out/artifact "dist/$NAME"
+          tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
+          rm -rf "dist/$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-web
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [plan, build, web]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # push the tag and make the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums and notes
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          # The CHANGELOG section of this version: from its heading to the next one.
+          python3 - "$VERSION" > notes.md <<'PY'
+          import re, sys
+          v = re.escape(sys.argv[1])
+          log = open("CHANGELOG.md").read()
+          m = re.search(rf"^## {v}\b[^\n]*\n(.*?)(?=^## |\Z)", log, re.M | re.S)
+          print(m.group(1).strip())
+          PY
+          cat >>notes.md <<EOF
+
+          ---
+          Downloads: the engine for Linux (x86_64), macOS (Apple silicon) and Windows (x86_64), each with
+          the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
+          must send the COOP/COEP headers that web/serve.py sends). Checksums are in SHA256SUMS.
+          EOF
+      - name: Tag v${{ needs.plan.outputs.version }}
+        if: needs.plan.outputs.tagged != 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "GAY Engine $VERSION" "$SHA"
+          git push origin "refs/tags/v$VERSION"
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          args=()
+          [ "$DRAFT" = true ] && args+=(--draft)
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "GAY Engine $VERSION" --notes-file notes.md "${args[@]}"
+          echo "Released $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION" >>"$GITHUB_STEP_SUMMARY"
