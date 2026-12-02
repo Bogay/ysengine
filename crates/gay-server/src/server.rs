@@ -578,9 +578,14 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
 /// scheduled run for each schedule due then. The schedules are read each
 /// minute, so a reload changes them.
 async fn cron(st: Arc<State>, mut stopping: watch::Receiver<bool>) {
+    // The minute last run: the timer sleeps on the monotonic clock, so a wall
+    // clock a little behind it (NTP) could otherwise wake before the minute
+    // and pick it again.
+    let mut last = 0;
     loop {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        let minute = now.as_secs() / 60 * 60 + 60;
+        let minute = (now.as_secs() / 60 * 60 + 60).max(last + 60);
+        last = minute;
         let wait = Duration::from_secs(minute).saturating_sub(now);
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}

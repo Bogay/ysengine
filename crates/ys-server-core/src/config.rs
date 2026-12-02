@@ -175,7 +175,10 @@ pub const MAX_CRONS: usize = 64;
 /// day-of-week`, in UTC, as Cloudflare's Cron Triggers read them. A field is
 /// `*`, a number, a range `a-b`, any of those with a step (`*/15`, `0-30/10`,
 /// `5/10` = from 5 on), or a list of them (`1,15,30`). Months and days may be
-/// names (`jan`, `mon`); Sunday is 0 or 7. When both day fields are
+/// names (`jan`). Day of week takes names only (`mon`, `sat-sun` is
+/// backwards, `mon-fri`, `*/2`): Cloudflare counts 1 as Sunday where most
+/// crons count it as Monday, so a number would run on different days on
+/// the two. When both day fields are
 /// restricted, a day matching either one runs (as Vixie cron does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cron {
@@ -240,10 +243,16 @@ impl Cron {
         if f.len() != 5 {
             return Err("wants five fields: minute hour day-of-month month day-of-week (like */5 * * * *)".into());
         }
-        let mut weekdays = cron_field(f[4], "day of week", 0, 7, WEEKDAYS, 0)?;
-        if weekdays & (1 << 7) != 0 {
-            weekdays = (weekdays | 1) & !(1 << 7);
+        // Names only (see above); `*` and steps on it are the same on both.
+        for item in f[4].split(',') {
+            let range = item.split_once('/').map_or(item, |(r, _)| r);
+            if range != "*" && range.split('-').any(|t| t.bytes().all(|b| b.is_ascii_digit()) && !t.is_empty()) {
+                return Err(format!(
+                    "day of week wants names like mon or mon-fri, not {item:?} (Cloudflare counts 1 as Sunday, most crons count it as Monday)"
+                ));
+            }
         }
+        let weekdays = cron_field(f[4], "day of week", 0, 6, WEEKDAYS, 0)?;
         Ok(Cron {
             expr: f.join(" "),
             minutes: cron_field(f[0], "minute", 0, 59, &[], 0)?,
@@ -541,21 +550,27 @@ mod tests {
         assert!(c("*/7 9 * * *").matches(wed));
         assert!(!c("*/5 * * * *").matches(wed));
         assert!(c("7 9 2 dec wed").matches(wed));
-        assert!(c("0-10/7 9 * * 1-5").matches(wed));
+        assert!(c("0-10/7 9 * * mon-fri").matches(wed));
         assert!(c("7 9 * * mon,wed").matches(wed));
         assert!(!c("7 9 * * sun").matches(wed));
-        assert!(c("7 9 * * 3").matches(wed));
+        // Weekday numbers mean different days on Cloudflare: names only.
+        for bad in ["7 9 * * 3", "* * * * 0", "* * * * 7", "* * * * 1-5", "* * * * mon,3", "* * * * 1/2"] {
+            assert!(Cron::parse(bad).unwrap_err().contains("names"), "{bad}");
+        }
+        // From mon on with a step ends at sat (as Cloudflare's 2/2: Mon Wed Fri).
+        assert_eq!(c("* * * * mon/2").weekdays, c("* * * * mon,wed,fri").weekdays);
+        assert_eq!(c("* * * * */2").weekdays, c("* * * * sun,tue,thu,sat").weekdays);
         // Both day fields restricted: either one.
         assert!(c("7 9 15 * wed").matches(wed));
         assert!(!c("7 9 15 * thu").matches(wed));
-        assert!(c("7 9 * * 7").matches(wed + 4 * 86400), "7 is Sunday");
+        assert!(c("7 9 * * SUN").matches(wed + 4 * 86400));
         assert_eq!(c("  */5   * * * * ").expr, "*/5 * * * *");
         assert_eq!(c("*/5 * * * *").next(wed), Some(wed + 3 * 60));
         assert_eq!(c("*/5 * * * *").next(wed + 3 * 60), Some(wed + 3 * 60));
         assert_eq!(c("0 0 1 jan *").next(wed), Some(1_798_761_600), "2027-01-01");
         assert_eq!(c("0 0 29 2 *").next(wed).map(|t| civil(t / 86400)), Some((2028, 2, 29)));
         assert_eq!(c("0 0 31 2 *").next(wed), None);
-        for bad in ["* * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "5-1 * * * *", "*/0 * * * *", "x * * * *", "@daily"] {
+        for bad in ["* * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * sat-sun", "5-1 * * * *", "*/0 * * * *", "x * * * *", "@daily"] {
             assert!(Cron::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(check_config(&json!({"cron": ["*/5 * * * *", "0 3 * * *"]})).unwrap().cron.len(), 2);

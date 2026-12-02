@@ -255,9 +255,11 @@ defn scheduled(event):
 
 - A schedule is five fields, `minute hour day-of-month month day-of-week`, in **UTC**,
   as Cloudflare's Cron Triggers read them: `*`, a number, a range `1-5`, a step (`*/15`,
-  `0-30/10`, `5/10`), lists (`1,15`), and names (`jan`, `mon`; Sunday is 0 or 7). With both
-  day fields set (not `*`), a day that matches either runs. `L`, `W`, `#` and `@daily`
-  aren't read.
+  `0-30/10`, `5/10`), lists (`1,15`), and month names (`jan`). Day of week takes names
+  only (`mon`, `mon-fri`, `*/2`): Cloudflare counts 1 as Sunday where most crons count it
+  as Monday, so a number is refused rather than run on different days here and on
+  Workers. With both day fields set (not `*`), a day that matches either runs. `L`, `W`,
+  `#` and `@daily` aren't read.
 - `event` has `cron` (the schedule as app.yaml has it, spaces evened out), `time` (when it
   was due, ms), `now`, `env` and `id`. It asks as a handler does (storage, fetch, sleep),
   with the same limits and deadline. What it ends with goes only in the log: `cron
