@@ -49,9 +49,12 @@ fn pack_of(s: &str) -> Option<&str> {
     (ok_pack && plain_path(path)).then_some(pack)
 }
 
-/// A relative path with no empty, `.` or `..` parts and no backslashes.
+/// A relative path with no empty, `.` or `..` parts and none of
+/// `\ : % ? #` or NUL, as src/packs.rs `split` refuses: in the browser a
+/// replacement becomes a URL under the game's `assets/`, where `%2e%2e`
+/// is a `..` part and would leave the game's folder.
 fn plain_path(p: &str) -> bool {
-    !p.is_empty() && !p.contains(['\\', ':', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+    !p.is_empty() && !p.contains(['\\', ':', '%', '?', '#', '\0']) && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
 }
 
 impl Overrides {
@@ -158,9 +161,10 @@ mod tests {
         assert_eq!(o.get("pack://ui/click"), Some("pack://sfx/tick"));
         let (o, w) = read(json!({
             "blue": "x", "pack://ui/a": 3, "pack://ui/b": "../x", "pack://ui/c": "pack://ui/c",
-            "pack://nope/d": "d", "pack://ui/e": "pack://bad", "pack://ui/f": "f"
+            "pack://nope/d": "d", "pack://ui/e": "pack://bad", "pack://ui/f": "f",
+            "pack://ui/g": "%2e%2e/%2e%2e/secret", "pack://ui/h": "a?b", "pack://ui/i": "/abs", "pack://ui/%2e%2e": "j"
         }));
-        assert_eq!(w.len(), 6, "{w:#?}");
+        assert_eq!(w.len(), 10, "{w:#?}");
         assert!(w.iter().any(|w| w.contains("\"blue\" is not a pack address")), "{w:#?}");
         assert!(w.iter().any(|w| w.contains("pack://ui/c goes to itself")), "{w:#?}");
         assert!(w.iter().any(|w| w.contains("package nope, which this game doesn't have")), "{w:#?}");
