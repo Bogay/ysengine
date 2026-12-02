@@ -2011,6 +2011,7 @@ fn main() -> Result<()> {
         && bundle::bundled_runtime() == Some(ys::Runtime::Libys)
     {
         unsafe { std::env::set_var("GAY_ENGINE_RUNTIME", "libys") };
+        ys::quiet_libys_deprecated();
     }
     if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
         println!("gay-engine {} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);

@@ -15,6 +15,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   it into a grid of cells, with no terminal, on the desktop and in the browser. `tui-text(g)`
   gives the grid as text. Drawing the grid on screen comes next. See [docs/tui.md](docs/tui.md).
 
+- **Deprecated: libys.** `--runtime libys` (`GAY_ENGINE_RUNTIME=libys`), `?runtime=libys`
+  (ys.wasm), `bundle --libys` and `bundle --web --wasm` still work in 0.2.0 and print a
+  warning; 0.3.0 removes them. Games run on ysc, the default; what ysc does differently is in
+  [crates/ysc/README.md](crates/ysc/README.md). If your game needs something only libys
+  does, say so in an issue before 0.3.0.
+
 - **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
   into the engine that give YS functions it calls directly, answering in the same tick, on the
   desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on
