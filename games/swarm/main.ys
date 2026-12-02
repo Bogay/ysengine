@@ -1,0 +1,77 @@
+!ys-0
+
+# SWARM: a thousand dots, and which of them touch, found with the spatial
+# hash native plugin (`requires: [spatial]`, docs/spatial.md). Each tick
+# builds one grid of the dots; grid-pairs gives every touching pair and
+# grid-near the dots around the mouse. Checking every dot against every
+# other would be half a million distance checks a tick.
+#
+# Things to try in the browser REPL:
+#   count(S.ents)                       the dots
+#   take(5 grid-pairs(spatial-grid(S.ents R)))     the first touching pairs
+
+W =: 640
+H =: 360
+N =: 1000
+# Dots closer than this touch; the grid's cells are this size too, which
+# makes the queries cheapest.
+R =: 8
+SPEED =: 30
+REACH =: 48
+
+defn config()::
+  title: Swarm
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#10121a'
+  requires: [spatial]
+
+# Dot k: spread over the screen, each heading its own way.
+defn dot(k)::
+  x:: (k * 7919) % W
+  y:: (k * 104729) % H
+  vx:: SPEED * clojure::math/cos(k * 2.399963)
+  vy:: SPEED * clojure::math/sin(k * 2.399963)
+
+defn init(env)::
+  ents:: mapv(dot range(N))
+  touching: []
+  near: []
+  pairs: 0
+
+# One step of a dot: it moves and bounces off the edges.
+defn step(e dt):
+  x =: e.x + (e.vx * dt)
+  y =: e.y + (e.vy * dt)
+  merge e::
+    x:: clamp(x 0 W)
+    y:: clamp(y 0 H)
+    vx:: if(((x < 0) || (x > W)) (0 - e.vx) e.vx)
+    vy:: if(((y < 0) || (y > H)) (0 - e.vy) e.vy)
+
+defn update(s in):
+  ents =: mapv(\(step(_ in.dt)) s.ents)
+  g =: spatial-grid(ents R)
+  pairs =: grid-pairs(g)
+  merge s::
+    ents:: ents
+    touching:: vec(sort(distinct(mapcat(identity pairs))))
+    near:: if(in.mouse grid-near(g in.mouse.x in.mouse.y REACH) [])
+    pairs:: count(pairs)
+
+# The dots with these indexes, as one batch of circles of radius r.
+defn dots(ents ks r): vec(mapcat(\(list(get(ents _).x get(ents _).y r)) ks))
+
+defn view(s)::
+- circles:: dots(s.ents range(N) 2)
+  color: '#5b6378'
+- circles:: dots(s.ents s.touching 3)
+  color: '#ff8a4c'
+- circles:: dots(s.ents s.near 2.5)
+  color: '#7cc4ff'
+- text:: "$N dots, $(s.pairs) touching pairs"
+  x: 8
+  y: 8
+  size: 1.5
+  color: '#c8cede'

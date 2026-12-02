@@ -8,6 +8,7 @@
 pub mod code;
 pub mod debug;
 pub mod pack;
+pub mod plugins;
 
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -101,8 +102,10 @@ impl Error {
 
 impl Instance {
     pub fn new() -> Instance {
+        let mut rt = ysc::Runtime::new();
+        plugins::install(&mut rt);
         Instance {
-            rt: ysc::Runtime::new(),
+            rt,
             defs: HashMap::new(),
             game_src: None,
             tick_src: None,

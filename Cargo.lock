@@ -1126,6 +1126,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-plugin"
+version = "0.1.0"
+dependencies = [
+ "ysc",
+]
+
+[[package]]
 name = "gay-server"
 version = "0.1.0"
 dependencies = [
@@ -1146,6 +1153,14 @@ dependencies = [
  "ys-server-core",
  "ysc",
  "ysc-host",
+]
+
+[[package]]
+name = "gay-spatial"
+version = "0.1.0"
+dependencies = [
+ "gay-plugin",
+ "ysc",
 ]
 
 [[package]]
@@ -5384,6 +5399,8 @@ dependencies = [
 name = "ysc-host"
 version = "0.1.0"
 dependencies = [
+ "gay-plugin",
+ "gay-spatial",
  "serde_json",
  "thiserror 2.0.21",
  "ys-front",

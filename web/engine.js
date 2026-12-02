@@ -746,6 +746,10 @@ export class Game {
       if (wants('clipboard') && !navigator.clipboard) why.clipboard = 'no clipboard API (it needs https)';
     }
     if (wants('audio') && !globalThis.AudioContext) why.audio = 'no Web Audio';
+    // Native plugins (#101) are part of ysc: the libys runtime has none.
+    if (this.ys.kind === 'libys') {
+      for (const n of rules.nativePlugins()) if (wants(n)) why[n] = rules.nativeOnLibys();
+    }
     return why;
   }
 

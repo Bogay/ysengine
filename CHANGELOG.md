@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Native plugins** ([#101](https://github.com/Bogay/ysengine/issues/101)): Rust crates built
+  into the engine that give YS functions it calls directly, answering in the same tick, on the
+  desktop and in the browser alike. A game names the ones it uses in `requires:`; they run on
+  ysc (on libys the game stops and says so). The first is the **spatial hash**
+  ([#319](https://github.com/Bogay/ysengine/issues/319)): `spatial-grid(ents cell)` once a tick,
+  then `grid-near(g x y r)` for the entities near a point and `grid-pairs(g r)` for every pair
+  near each other, as sorted index lists, identical to its YS reference. `games/swarm` shows it
+  with a thousand dots. See [docs/plugins.md](docs/plugins.md#native-plugins) and
+  [docs/spatial.md](docs/spatial.md).
+
 - **Public and internal package files:** `exports: [buttons/**, click]` in a package's
   `plugin.yaml` names its public files. Loading a game and `gay-engine pkg verify` warn when the
   game's own code or data names one of the others, which the package may move in any update.

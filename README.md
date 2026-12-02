@@ -285,6 +285,9 @@ building, no window, no GPU, no sound, and the browser.
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
 - **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
+- **`games/swarm`**: the [spatial hash](docs/spatial.md) native plugin (`requires: [spatial]`):
+  a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
+  from `grid-near`.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
@@ -399,6 +402,11 @@ optional modules that ship with the engine (in `packages/`) but load only into g
 ask for them, so their names don't fill every game's namespace. Write the list on one line
 so the engine sees it before running the game. See
 [docs/plugins.md](docs/plugins.md#built-in-packages).
+
+It names the **native plugins** a game calls too, such as `requires: [spatial]`: functions
+written in Rust and built into the engine, which YS calls like any other and which answer in
+the same tick ([docs/plugins.md](docs/plugins.md#native-plugins)). They run on ysc, the
+default runtime; on `--runtime libys` the game stops with a message that says so.
 
 How the canvas fills the window:
 
@@ -1208,6 +1216,7 @@ players on the same runtime.
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
 | [docs/packages/hex.md](docs/packages/hex.md), [docs/packages/procgen.md](docs/packages/procgen.md) | Built-in packages in `packages/`, which a game loads with `requires: [name]`: hex grids, procedural levels |
+| [docs/spatial.md](docs/spatial.md) | The spatial hash, a native plugin (`requires: [spatial]`): what is near a point, and which pairs are near each other |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
