@@ -52,14 +52,18 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         let shown = format!("test/{}", f.file_name().unwrap_or_default().to_string_lossy());
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
-        let slot = if db {
-            let p = std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len()));
+        let db_file = db.then(|| std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len())));
+        let remove = |p: &Path| {
             for ext in ["", "-wal", "-shm"] {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
             }
-            Some(Slot::new(p, migrations(dir)?).map_err(|e| format!("{shown}: {e}"))?)
-        } else {
-            None
+        };
+        let slot = match &db_file {
+            Some(p) => {
+                remove(p);
+                Some(Slot::new(p.clone(), migrations(dir)?).map_err(|e| format!("{shown}: {e}"))?)
+            }
+            None => None,
         };
         for case in check_tests(&shown, &v)? {
             if filter.is_some_and(|n| !case.name.contains(n)) {
@@ -76,6 +80,11 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
                     out.failed.push((label, why));
                 }
             }
+        }
+        // Close the database before its files go.
+        drop(slot);
+        if let Some(p) = &db_file {
+            remove(p);
         }
     }
     Ok(out)

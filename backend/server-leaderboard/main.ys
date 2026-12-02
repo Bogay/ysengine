@@ -210,8 +210,9 @@ defn post-score(req):
     # The server compares in time that doesn't depend on where they differ.
     else: ask(same-secret(sent get(env 'SCORE_KEY')) \(got-key(req config _)))
 
+# Only true lets the score in (a failed ask answers a map).
 defn got-key(req config same):
-  if same:
+  if same == true:
     take-body(req config nil)
     answer(401 hash-map('error' MSG.key))
 

@@ -58,7 +58,8 @@ defn sleep(ms): hash-map("sleep" ms)
 # ---- storage: one SQLite file per app (app.yaml db), shared by every isolate
 
 # A query and its arguments. Answer: {"ok" true "rows" [{column value}]
-# "changes" n "last-id" id}, or {"ok" false "error" ..}.
+# "changes" n "last-id" id} (last-id nil when it inserted no row), or
+# {"ok" false "error" ..}. One statement; put values in args, never in query.
 defn sql(query & args): hash-map("sql" hash-map("query" query "args" vec(args)))
 
 # Statements ([query arg ..] each) in one transaction: {"ok" true "results"
