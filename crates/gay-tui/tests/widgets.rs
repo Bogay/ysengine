@@ -76,6 +76,8 @@ fn charts_and_canvases() {
     assert!(error(json!({"chart": [], "x-axis": {"bounds": [1, 1]}})).contains("ui.x-axis.bounds must be [low high] with low below high"));
     assert!(error(json!({"canvas": [{"star": 1}]})).contains("a canvas shape has no key `star`"));
     assert!(error(json!({"canvas": [{"color": "red"}]})).contains("a canvas shape is one of"));
+    assert!(error(json!({"canvas": [{"line": [0, 0, 1, 1], "rect": [0, 0, 1, 1]}]})).contains("not both line and rect"));
+    assert!(error(json!({"canvas": [{"circle": [0, 0, 1], "x": 3}]})).contains("ui.canvas[0].x: only a label takes x and y"));
 }
 
 #[test]
