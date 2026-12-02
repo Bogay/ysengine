@@ -68,7 +68,7 @@ explain how they share space.
 
 | Node | Fields |
 | --- | --- |
-| `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, or `[rows cols]`), `align` (`left center right`), `cursor` (puts the text cursor before character n, a newline counting as one; not with `wrap`) |
+| `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, or `[rows cols]`), `align` (`left center right`), `cursor` (puts the text cursor before character n, a newline counting as one; not with `wrap`; a node placed with `area:` over it hides it) |
 | `list: [text ...]` | `style`, `selected` (an index, or nil), `offset` (the first item shown), `highlight` (the selected item's style), `symbol` (put before the selected item, `'> '`), `direction` (`top-to-bottom` or `bottom-to-top`) |
 | `table: [row ...]` | a row is a vector of cells (text), or `{cells style height}`. `header` and `footer` (rows), `widths` (sizes, as a layout's; default equal), `column-spacing`, `style`, `selected`, `offset`, `highlight` (the selected row's style), `symbol`, `selected-column`, `column-highlight`, `cell-highlight` |
 | `tabs: [title ...]` | `selected`, `style`, `highlight`, `divider` (default `│`), `padding` (`[left right]`, default `[' ' ' ']`) |

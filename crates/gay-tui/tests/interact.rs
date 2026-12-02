@@ -72,11 +72,14 @@ fn areas_and_states() {
     assert_eq!(items["selected"], 5);
     assert_eq!(items["offset"], 2);
     assert_eq!(items["rows"], json!([[2, 1, 4, 8, 2], [3, 1, 6, 8, 1], [4, 1, 7, 8, 1], [5, 1, 8, 8, 1]]));
-    // The table's rows start under its header; the last one is cut.
+    // The table's rows start under its header.
     let jobs = &r["states"]["jobs"];
     assert_eq!(jobs["offset"], 0);
     assert_eq!(jobs["selected"], Json::Null);
     assert_eq!(jobs["rows"], json!([[0, 11, 5, 8, 1], [1, 11, 6, 8, 2], [2, 11, 8, 8, 1]]));
+    // A row past the bottom is cut to what shows.
+    let t = j(&tui(json!({"id": "t", "table": [["a"], {"cells": ["b"], "height": 3}]}), OPTS(2, 3)));
+    assert_eq!(t["states"]["t"]["rows"], json!([[0, 0, 0, 2, 1], [1, 0, 1, 2, 2]]));
 }
 
 #[test]
@@ -130,6 +133,10 @@ fn paragraph_cursor() {
     assert_eq!(cursor(json!({"paragraph": "abcdefghijkl", "cursor": 12, "scroll": [0, 4]})), json!([8, 0]));
     assert_eq!(cursor(json!({"paragraph": "a\nb", "cursor": 0, "scroll": 1})), Json::Null, "scrolled away");
     assert_eq!(cursor(json!({"paragraph": "a"})), Json::Null);
+    // A popup over the cursor hides it; one elsewhere doesn't.
+    let field = |area: Json| json!({"rows": [1, "fill"], "children": [{"paragraph": "ab", "cursor": 1}, {"paragraph": "!", "area": area}]});
+    assert_eq!(cursor(field(json!([0, 0, 4, 2]))), Json::Null);
+    assert_eq!(cursor(field(json!([4, 1, 4, 2]))), json!([1, 0]));
     let e = msg(call("tui", &[from_json(&json!({"paragraph": "a", "cursor": 0, "wrap": true})), from_json(&OPTS(4, 2))]));
     assert!(e.contains("cursor can't go with wrap"), "{e}");
 }
