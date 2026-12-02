@@ -644,6 +644,12 @@ impl Game {
                             defs.insert(name.clone(), info);
                         }
                     }
+                    let has_plugins = defs.keys().any(|f| f.starts_with("plugins/"));
+                    for w in if has_plugins { plugin_clashes(prelude_defs(), &defs) } else { vec![] } {
+                        if self.config_warned.insert(w.clone()) {
+                            eprintln!("warning: {w}");
+                        }
+                    }
                     self.file_defs = defs;
                     self.init_shape = init_shape;
                 }
@@ -2155,6 +2161,48 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 }
 
+/// The names the prelude defines (worked out once, when a game has plugins).
+fn prelude_defs() -> &'static std::collections::HashSet<String> {
+    static DEFS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    DEFS.get_or_init(|| {
+        ysc_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).map(|d| d.defs).unwrap_or_default()
+    })
+}
+
+/// The game's own hooks: a plugin that defines one replaces the game's.
+const HOOKS: &[&str] = &["init", "update", "view", "config", "scene-edited"];
+
+/// Warnings for plugin files (`plugins/<name>/...`, the keys of `defs`) that
+/// define a name the prelude, another plugin or the game's hooks already
+/// use: they share one namespace, so the later definition silently wins
+/// (docs/plugins.md, "Names"). A game's own files may replace prelude names
+/// on purpose, so only plugins are checked.
+pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMap<String, ysc_host::FileDefs>) -> Vec<String> {
+    let plugin_of = |file: &str| file.strip_prefix("plugins/").and_then(|r| r.split_once('/')).map(|(p, _)| p.to_string());
+    let mut files: Vec<(&String, String)> = defs.keys().filter_map(|f| plugin_of(f).map(|p| (f, p))).collect();
+    files.sort();
+    let mut seen: HashMap<&str, (&str, &str)> = HashMap::new();
+    let mut out = Vec::new();
+    for (file, plugin) in &files {
+        let mut names: Vec<&String> = defs[*file].defs.iter().collect();
+        names.sort();
+        for name in names {
+            if HOOKS.contains(&name.as_str()) {
+                out.push(format!("{file} defines {name}, the game's own hook: rename it (prefix it with {plugin}-)"));
+            } else if prelude.contains(name) {
+                out.push(format!("{file} defines {name}, which the prelude has too: it replaces the prelude's for the whole game; prefix it with {plugin}-"));
+            } else if let Some((other_file, other)) = seen.get(name.as_str())
+                && other != plugin
+            {
+                out.push(format!("{file} and {other_file} both define {name}: plugins {other} and {plugin} share one namespace, so one replaces the other"));
+            } else {
+                seen.entry(name.as_str()).or_insert((file.as_str(), plugin.as_str()));
+            }
+        }
+    }
+    out
+}
+
 /// Shift "L<n>" positions in YAML parse errors back to main.ys line numbers.
 pub fn fix_lines(msg: &str, offset: i64) -> String {
     let mut out = String::new();
@@ -2250,6 +2298,25 @@ enum Incremental {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugins_that_reuse_a_name_are_warned_about() {
+        let file = |names: &[&str]| ysc_host::FileDefs { defs: names.iter().map(|n| n.to_string()).collect(), ..Default::default() };
+        let mut defs = HashMap::new();
+        defs.insert("main.ys".to_string(), file(&["update", "clamp"]));
+        defs.insert("src/10-a.ys".to_string(), file(&["trail-push"]));
+        defs.insert("plugins/trail/05-trail.ys".to_string(), file(&["trail-push", "clamp", "view"]));
+        defs.insert("plugins/zap/05-zap.ys".to_string(), file(&["trail-push", "zap-go"]));
+        defs.insert("plugins/zap/06-more.ys".to_string(), file(&["zap-go"]));
+        let prelude: std::collections::HashSet<String> = ["clamp".to_string()].into();
+        let w = plugin_clashes(&prelude, &defs);
+        assert_eq!(w.len(), 3, "{w:#?}");
+        assert!(w[0].contains("plugins/trail/05-trail.ys defines clamp, which the prelude has too"), "{}", w[0]);
+        assert!(w[1].contains("defines view, the game's own hook"), "{}", w[1]);
+        assert!(w[2].contains("plugins/zap/05-zap.ys and plugins/trail/05-trail.ys both define trail-push"), "{}", w[2]);
+        // The real prelude reads.
+        assert!(prelude_defs().contains("clamp"));
+    }
 
     #[test]
     fn particle_warnings_leave_the_registry() {
@@ -2728,7 +2795,7 @@ mod tests {
         let fns = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "log", "pow", "sinh", "cosh", "tanh"];
         let helpers = [
             "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
-            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at",
+            "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at", "angle-to", "smooth-damp", "spring-step",
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prelude");
         let mut seen = Vec::new();
