@@ -122,13 +122,13 @@ if [ $full = 1 ]; then
 fi
 
 # The parse guard: outside input is parsed only in the loader (src/load.rs,
-# src/load_media.rs), where every kind has a fuzz case. clippy.toml lists the
+# src/load_media.rs, src/load_archive.rs), where every kind has a fuzz case. clippy.toml lists the
 # raw parsers as disallowed_methods; this fails on a call anywhere else.
 # An allow attribute would switch the lint off, so only the files below may
 # have one (each says why), and the calls clippy can't see (trait impls) are
 # grepped for.
 parse_guard_allowed=(
-  src/load.rs src/load_media.rs   # the loader
+  src/load.rs src/load_media.rs src/load_archive.rs   # the loader
   crates/ysc/src/core.rs          # ys::json/load; the http fuzz case covers it
   crates/ysc/src/web.rs           # JSON from the engine's own page
   crates/ysc/src/main.rs          # the ysc CLI reading its own parity files
@@ -144,7 +144,7 @@ parse_guard() {
     echo "$hits"; rc=1
   fi
   hits=$(grep -rnE 'parse::<\s*(serde_json::)?Value\s*>|Decoder::try_from' \
-      --include='*.rs' src crates build | grep -v '/tests/' | grep -vE '^src/load(_media)?\.rs:' || true)
+      --include='*.rs' src crates build | grep -v '/tests/' | grep -vE '^src/load(_media|_archive)?\.rs:' || true)
   if [ -n "$hits" ]; then
     echo "parse guard: a raw parser clippy can't see; use src/load.rs:"
     echo "$hits"; rc=1

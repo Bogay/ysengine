@@ -319,7 +319,9 @@ Folders in a game's `plugins/` are plugins: their `*.ys` files load with
 optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
 and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
-own plugins (`editor/plugins/`) can add tools to it. See
+own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
+<source>` installs a plugin from a git repository, an archive or a folder and pins
+it in `plugins.lock` ([Packages](docs/plugins.md#packages)). See
 [docs/plugins.md](docs/plugins.md).
 
 Optional packages ship with the engine in `packages/`, shaped like plugins:
