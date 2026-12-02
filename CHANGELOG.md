@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
+  not part of the prelude): axial and cube coordinates, offset maps stored as rows
+  (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
+  `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy
+  and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
+  it. See [docs/packages/hex.md](docs/packages/hex.md).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)

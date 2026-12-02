@@ -279,6 +279,8 @@ building, no window, no GPU, no sound, and the browser.
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
+- **`games/hexes`**: the optional [hex package](docs/packages/hex.md) on a small walled map:
+  point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`games/picking`**: draw commands with an `id` and the `pick` effect: hover and click shapes,
   text, a spinning group and 3D cubes to see which ids are under the mouse, topmost first.
 - **`games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
@@ -1182,6 +1184,7 @@ players on the same runtime.
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md) | Editor plugins, the LDtk importer |
+| [docs/packages/hex.md](docs/packages/hex.md) | Optional packages in `packages/`, which a game copies into its `plugins/`: hex grids |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |
