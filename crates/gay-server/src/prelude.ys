@@ -55,6 +55,53 @@ defn fetch:
 # Wait ms milliseconds (at most the request's deadline). Answer: nil.
 defn sleep(ms): hash-map("sleep" ms)
 
+# ---- storage: one SQLite file per app (app.yaml db), shared by every isolate
+
+# A query and its arguments. Answer: {"ok" true "rows" [{column value}]
+# "changes" n "last-id" id} (last-id nil when it inserted no row), or
+# {"ok" false "error" ..}. One statement; put values in args, never in query.
+defn sql(query & args): hash-map("sql" hash-map("query" query "args" vec(args)))
+
+# Statements ([query arg ..] each) in one transaction: {"ok" true "results"
+# [..]}, or none of them and {"ok" false "error" .. "at" i}.
+defn sql-batch(statements):
+  hash-map "sql-batch": mapv(\(hash-map("query" first(_) "args" vec(rest(_)))) statements)
+
+# Keys and values (any data). Answers: {"ok" true "value" v} (nil when
+# missing), {"ok" true}, {"ok" true "deleted" bool}, {"ok" true "keys" [..]}.
+defn kv-get(key): hash-map("kv" hash-map("get" key))
+defn kv-put:
+  (key value): hash-map("kv" hash-map("put" key "value" value))
+  (key value ttl): hash-map("kv" hash-map("put" key "value" value "ttl" ttl))
+defn kv-delete(key): hash-map("kv" hash-map("delete" key))
+defn kv-list:
+  (prefix): hash-map("kv" hash-map("list" prefix))
+  (prefix limit): hash-map("kv" hash-map("list" prefix "limit" limit))
+
+# ---- crypto (done by the server; answers are plain values)
+
+# Hex SHA-256 of text, and HMAC-SHA256 of text with key.
+defn sha256(text): hash-map("hash" hash-map("alg" "sha256" "text" text))
+defn hmac-sha256(key text): hash-map("hmac" hash-map("alg" "sha256" "key" key "text" text))
+
+# true when a and b are the same text, compared in time that doesn't
+# depend on where they differ (for keys and secrets).
+defn same-secret(a b): hash-map("same" vector(a b))
+
+# n random bytes as hex.
+defn random-hex(n): hash-map("random" hash-map("bytes" n))
+
+# Check a login token (JWT) against keys (`hs256:<secret>` or
+# `ed25519:<public key>`, as gay-engine token makes them): {"ok" true
+# "account" {"id" "name"}} or {"ok" false "error" ..}. opts: "issuer",
+# "audience", "now" (seconds; the clock when left out).
+defn verify-jwt:
+  (keys token): verify-jwt(keys token {})
+  (keys token opts): hash-map("jwt" merge(opts hash-map("keys" keys "token" token)))
+
+# Sign claims with an hs256 or ed25519-secret key: {"ok" true "token" t}.
+defn sign-jwt(key claims): hash-map("sign-jwt" hash-map("key" key "claims" claims))
+
 # ---- changing answers
 
 # f applied to the reply `result` ends with, after any asks it makes.

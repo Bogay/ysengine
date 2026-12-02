@@ -1,8 +1,8 @@
 //! gay-server: run a YS app that answers HTTP (docs/server.md).
 //!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--quiet]
-//!   gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--quiet]
-//!   gay-server test <app> [NAME]
+//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]
+//!   gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]
+//!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
 //!   gay-server --version
 
@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::process::exit;
 
 const USAGE: &str = "usage:
-  gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--quiet]   reload on save, errors in replies
-  gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--quiet]   production (SIGHUP reloads)
-  gay-server test <app> [NAME]                                             run <app>/test/*.yaml
+  gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]   reload on save, errors in replies
+  gay-server run <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--quiet]   production (SIGHUP reloads)
+  gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server routes <app>                                                  print the route table
   gay-server --version";
 
@@ -45,6 +45,7 @@ fn main() {
                 match rest[i].as_str() {
                     "--port" => opts.port = Some(val().parse().unwrap_or_else(|_| die("--port wants a number"))),
                     "--host" => opts.host = Some(val()),
+                    "--db" => opts.db = Some(PathBuf::from(val())),
                     "--isolates" => opts.isolates = Some(val().parse().unwrap_or_else(|_| die("--isolates wants a number"))),
                     "--quiet" => {
                         opts.quiet = true;
@@ -63,8 +64,9 @@ fn main() {
             running.wait();
         }
         "test" => {
-            let filter = rest.first().map(String::as_str);
-            match gay_server::testrun::run(&dir, filter) {
+            let db = rest.iter().any(|a| a == "--db");
+            let filter = rest.iter().find(|a| !a.starts_with("--")).map(String::as_str);
+            match gay_server::testrun::run(&dir, filter, db) {
                 Ok(o) => {
                     println!("{} passed, {} failed", o.passed, o.failed.len());
                     if !o.failed.is_empty() {

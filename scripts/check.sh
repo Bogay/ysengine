@@ -98,15 +98,21 @@ if ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
 fi
 
-# gay-server apps (docs/server.md): each backend/*/ with a test/ folder.
+# gay-server apps (docs/server.md): each backend/*/ with a test/ folder
+# (storage and crypto asks for real), then the leaderboard's 42 HTTP checks
+# on backend/server-leaderboard.
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
   for t in backend/*/test; do
     [ -d "$t" ] || continue
     echo "== ${t%/test}"
-    target/release/gay-server test "${t%/test}" || rc=1
+    target/release/gay-server test "${t%/test}" --db || rc=1
   done
+  if command -v node >/dev/null; then
+    echo "== backend/server-leaderboard: dev.e2e.mjs"
+    GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/leaderboard/dev.e2e.mjs || rc=1
+  fi
   return $rc
 }
 step server-apps server_apps

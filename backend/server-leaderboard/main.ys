@@ -1,0 +1,314 @@
+!ys-0
+
+# GAY Engine's leaderboard (docs/leaderboard.md) as a gay-server app: the
+# same API and rules as backend/leaderboard (the JavaScript Worker) and
+# backend/ys-leaderboard (YS on Workers), with every score a row in SQLite.
+#
+#   GET  /boards/<board>?limit=N   -> [{"name": n, "score": s}, ...], best first
+#   POST /boards/<board>/scores    {"name": n, "score": s} -> {"rank": r, "of": total, "kept": true}
+#
+# Settings come from the environment, as the Worker's vars: BOARDS (JSON:
+# board name -> rules, "*" for any other board), SCORE_KEY or JWT_KEY (who may
+# send scores), JWT_ISSUER, JWT_AUDIENCE, ALLOW_ORIGIN.
+#
+#   BOARDS='{"mash": {"max": 500}}' gay-server dev backend/server-leaderboard
+
+routes =::
+- [GET,  /,                      home]
+- [GET,  /boards/:board,         top]
+- [POST, /boards/:board/scores,  post-score]
+
+middleware =:: [board-cors]
+
+# ---- rules (backend/leaderboard/src/rules.js)
+
+BOARD-NAME =: /^[A-Za-z0-9_-]{1,40}$/
+MAX-LIMIT =: 100
+MAX-SAFE =: 9007199254740991
+
+# What a board gets for every setting it leaves out.
+DEFAULTS =::
+  min: 0
+  max: 1000000000
+  order: high
+  keep: all
+  name_max: 16
+  rows: 10000
+  per_minute: 10
+
+# Messages with ": " in them (YAML reads those as a key and a value).
+MSG =::
+  send: 'send {"name": text, "score": number}'
+  key: 'wrong or missing key: Authorization: Bearer <key>'
+  token: 'send a login token: Authorization: Bearer <token>'
+  colon: ': '
+  login: 'login token: '
+  root: "GAY Engine leaderboard (gay-server): GET /boards/<board>, POST /boards/<board>/scores\n"
+
+defn fail(status error): hash-map('ok' false 'status' status 'error' error)
+
+defn safe-int?(x): int?(x) && (x >= (- MAX-SAFE)) && (x <= MAX-SAFE)
+
+# A JSON number that is a whole number (JSON's 3.0 is 3, as in JavaScript).
+defn whole(x):
+  cond:
+    safe-int?(x): x
+    float?(x) && (x == floor(x)) && (abs(x) <= MAX-SAFE): long(x)
+    else: nil
+
+# [the value of JSON text], or nil when it isn't JSON.
+defn json-try(text):
+  try:
+    vector: json/load(text)
+    catch e: nil
+
+defn blank?(s): nil?(s) || (s == '')
+
+# The settings of board from BOARDS, or an error answer: 404 for a board
+# BOARDS doesn't allow, 500 for settings that make no sense.
+defn board-config(boards board):
+  all =:
+    if string?(boards):
+      then: json-try(boards)
+      else: vector(boards)
+  all =: first(all)
+  own =:
+    when map?(all):
+      cond:
+        contains?(all board): get(all board)
+        contains?(all '*'): get(all '*')
+        else: nil
+  cond:
+    not(re-matches(BOARD-NAME board)): fail(404 'no such board')
+    string?(boards) && nil?(json-try(boards)): fail(500 'BOARDS is not JSON')
+    not(map?(own)): fail(404 'no such board')
+    else: check-config(board merge(DEFAULTS own))
+
+defn check-config(board c):
+  int =: \(safe-int?(get(c _1)) && (get(c _1) >= _2))
+  cond:
+    not((safe-int?(c.min) && safe-int?(c.max) && (c.min <= c.max))):
+      fail(500 str('board ' board MSG.colon 'min and max must be whole numbers, min <= max'))
+    not(((c.order == 'high') || (c.order == 'low'))):
+      fail(500 str('board ' board MSG.colon 'order is high or low'))
+    not(((c.keep == 'all') || (c.keep == 'best'))):
+      fail(500 str('board ' board MSG.colon 'keep is all or best'))
+    not((int('name_max' 1) && int('rows' 1) && int('per_minute' 0))):
+      fail(500 str('board ' board MSG.colon 'name_max, rows and per_minute are whole numbers'))
+    else: hash-map('ok' true 'config' c)
+
+# ?limit=N: 10 when left out, 1 to MAX-LIMIT, else nil.
+defn parse-limit(text):
+  cond:
+    blank?(text): 10
+    not(string?(text)) || not(re-matches(/^[0-9]{1,4}$/ text)): nil
+    else:
+      n =: parse-long(text)
+      when (n >= 1) && (n <= MAX-LIMIT): n
+
+# Characters a name can't have: control characters, and the invisible and
+# text-direction ones that let one name pose as another (as src/auth.rs).
+HIDDEN =: re-pattern("[\\p{Cc}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{2069}\\x{FEFF}]")
+
+# A name as everyone sees it: hidden characters gone, trimmed, at most max
+# characters (nil: no limit).
+defn clean-name(name max=nil):
+  s =: replace(str(name) HIDDEN '').trim()
+  if max:
+    then: subs(s 0 min(max count(s))).trim()
+    else: s
+
+# A POSTed score checked against the board's settings: {"name" n "score" s}
+# (account, from a login token, names the player instead of "name").
+defn check-entry(body config account):
+  score =: when(map?(body) whole(get(body 'score')))
+  cond:
+    not(map?(body)): fail(400 MSG.send)
+    nil?(score): fail(400 'score must be a whole number')
+    (score < config.min) || (score > config.max):
+      fail(422 str('score must be ' config.min ' to ' config.max))
+    account: account-entry(account score config)
+    not(string?(get(body 'name'))): fail(400 'name must be text')
+    else: name-entry(clean-name(get(body 'name')) score config)
+
+defn account-entry(account score config):
+  name =: clean-name(account.name config.name_max)
+  name =: if(blank?(name) clean-name(account.id config.name_max) name)
+  hash-map 'ok' true 'entry':
+    hash-map('player' str('id:' account.id) 'name' name 'score' score)
+
+defn name-entry(cut score config):
+  cond:
+    blank?(cut): fail(400 'name is empty')
+    count(cut) > config.name_max:
+      fail(422 str('name is longer than ' config.name_max ' characters'))
+    else:
+      hash-map 'ok' true 'entry':
+        hash-map('player' str('name:' cut) 'name' cut 'score' score)
+
+# ---- answers
+
+defn cors-headers(env)::
+  Access-Control-Allow-Origin:: if(blank?(get(env 'ALLOW_ORIGIN')) '*' get(env 'ALLOW_ORIGIN'))
+  Access-Control-Allow-Methods: GET, POST, OPTIONS
+  Access-Control-Allow-Headers: content-type, authorization
+  Access-Control-Max-Age: '86400'
+  Vary: Origin
+
+# CORS on every answer, from this request's ALLOW_ORIGIN.
+defn board-cors(next):
+  fn(req):
+    headers =: cors-headers(req.env)
+    if req.method == 'OPTIONS':
+      reply(204 headers)
+      after(next(req) \(add-headers(_ headers)))
+
+JSON-HEADERS =::
+  Cache-Control: no-store
+
+defn answer:
+  (status data): json(status data JSON-HEADERS)
+  (status data more): json(status data merge(JSON-HEADERS more))
+
+defn refuse(r): answer(r.status hash-map('error' r.error))
+
+# ---- the routes
+
+defn home(req): text(MSG.root)
+
+defn top(req):
+  conf =: board-config(req.env.BOARDS req.params.board)
+  lim =: get(req.query 'limit')
+  limit =: parse-limit(if(sequential?(lim) first(lim) lim))
+  cond:
+    not(conf.ok): refuse(conf)
+    nil?(limit): answer(400 hash-map('error' 'limit is 1 to 100'))
+    else:
+      order =: if((conf.config.order == 'low') 'ASC' 'DESC')
+      q =: str('SELECT name, score FROM scores WHERE board = ? ORDER BY score ' order ', id LIMIT ?')
+      =>: ask(sql(q req.params.board limit) \(got-top(_)))
+
+defn got-top(r):
+  if r.ok:
+    answer(200 r.rows)
+    answer(500 hash-map('error' 'the board failed (see the server log)'))
+
+# Who may send scores: anyone, holders of the shared key, or players with a
+# login token signed by a key in JWT_KEY.
+defn post-score(req):
+  conf =: board-config(req.env.BOARDS req.params.board)
+  env =: req.env
+  sent =: bearer(req)
+  config =: get(conf 'config')
+  cond:
+    not(conf.ok): refuse(conf)
+    not(blank?(get(env 'JWT_KEY'))):
+      opts =: hash-map('issuer' get(env 'JWT_ISSUER') 'audience' get(env 'JWT_AUDIENCE') 'now' quot(req.now 1000))
+      =>: ask(verify-jwt(get(env 'JWT_KEY') sent opts) \(got-token(req config _)))
+    blank?(get(env 'SCORE_KEY')): take-body(req config nil)
+    not(sent): answer(401 hash-map('error' MSG.key))
+    # The server compares in time that doesn't depend on where they differ.
+    else: ask(same-secret(sent get(env 'SCORE_KEY')) \(got-key(req config _)))
+
+# Only true lets the score in (a failed ask answers a map).
+defn got-key(req config same):
+  if same == true:
+    take-body(req config nil)
+    answer(401 hash-map('error' MSG.key))
+
+# The server's answer about the token: {"ok" true "account" {..}}, or why not.
+defn got-token(req config t):
+  cond:
+    get(t 'keys') == false:
+      answer(500 hash-map('error' 'the board cannot check login tokens (see the server log)'))
+    get(t 'token') == false: answer(401 hash-map('error' MSG.token))
+    not(t.ok): answer(401 hash-map('error' str(MSG.login t.error)))
+    else: take-body(req config t.account)
+
+defn take-body(req config account):
+  got =:
+    cond:
+      req.body-error: nil
+      some?(req.body): vector(req.body)
+      req.text: json-try(req.text)
+      else: nil
+  entry =: when(got check-entry(first(got) config account))
+  cond:
+    nil?(got): answer(400 hash-map('error' 'the body is not JSON'))
+    not(entry.ok): refuse(entry)
+    else: count-sent(req config entry.entry)
+
+# ---- a score: the rate limit, then the row
+
+SENT-ROW =: 'INSERT INTO sent (board, ip, start, n) VALUES (?, ?, ?, 0) ON CONFLICT (board, ip) DO NOTHING'
+
+# This minute's count for the sender's address, in one transaction.
+defn count-sent(req config entry):
+  b =: req.params.board
+  ip =: req.ip
+  now =: req.now
+  limit =: config.per_minute
+  steps =:
+    vector:
+      vector('DELETE FROM sent WHERE board = ? AND start <= ?' b (now - 60000))
+      vector(SENT-ROW b ip now)
+      vector('UPDATE sent SET n = n + 1 WHERE board = ? AND ip = ? AND (? < 0 OR n < ?)' b ip limit limit)
+      vector('SELECT start FROM sent WHERE board = ? AND ip = ?' b ip)
+  =>: ask(sql-batch(steps) \(counted(req config entry _)))
+
+defn counted(req config entry r):
+  start =: when(r.ok get(first(get(nth(r.results 3) 'rows')) 'start'))
+  cond:
+    not(r.ok): answer(500 hash-map('error' 'the board failed (see the server log)'))
+    (config.per_minute >= 0) && (get(nth(r.results 2) 'changes') == 0):
+      retry =: quot(((start + 60999) - req.now) 1000)
+      =>: answer(429 hash-map('error' 'too many scores; try again in a minute') hash-map('Retry-After' str(retry)))
+    else: insert(req config entry)
+
+# The statements of a score, by order (better is > or <, dir DESC or ASC).
+INSERT-BEST =: |
+  INSERT INTO scores (board, player, name, score, at) SELECT ?, ?, ?, ?, ?
+  WHERE NOT EXISTS (SELECT 1 FROM scores WHERE board = ? AND player = ?)
+INSERT-ALL =: 'INSERT INTO scores (board, player, name, score, at) VALUES (?, ?, ?, ?, ?)'
+defn drop-beaten(better): str('DELETE FROM scores WHERE board = ? AND player = ? AND ? ' better ' score')
+defn trim-board(dir): str('DELETE FROM scores WHERE id IN (SELECT id FROM scores WHERE board = ? ORDER BY score ' dir ', id LIMIT -1 OFFSET ?)')
+defn rank-of(better):
+  str: |-
+    SELECT s.id AS id, (SELECT count(*) FROM scores t WHERE t.board = s.board AND (t.score $better s.score
+      OR (t.score = s.score AND t.id < s.id))) + 1 AS rank
+    FROM scores s WHERE s.board = ? AND s.player = ? ORDER BY s.id DESC LIMIT 1
+
+# Keep the score (keep best: only when it beats the player's best), trim
+# the board to its rows, and find the rank, in one transaction.
+defn insert(req config entry):
+  b =: req.params.board
+  p =: entry.player
+  s =: entry.score
+  low =: config.order == 'low'
+  better =: if(low '<' '>')
+  best =: config.keep == 'best'
+  steps =:
+    vector:
+      if(best vector(drop-beaten(better) b p s) vector('SELECT 1'))
+      if(best vector(INSERT-BEST b p entry.name s req.now b p) vector(INSERT-ALL b p entry.name s req.now))
+      vector(trim-board(if(low 'ASC' 'DESC')) b config.rows)
+      vector(rank-of(better) b p)
+      vector('SELECT count(*) AS n FROM scores WHERE board = ?' b)
+  =>: ask(sql-batch(steps) \(added(_)))
+
+defn added(r):
+  if r.ok:
+    then:
+      ins =: nth(r.results 1)
+      row =: first(get(nth(r.results 3) 'rows'))
+      of =: get(first(get(nth(r.results 4) 'rows')) 'n')
+      inserted =: ins.changes == 1
+      kept =: inserted && boolean(row) && (row.id == get(ins 'last-id'))
+      rank =:
+        cond:
+          kept: row.rank
+          inserted: 0
+          row: row.rank
+          else: 0
+      =>: answer(201 hash-map('rank' rank 'of' of 'kept' kept))
+    else: answer(500 hash-map('error' 'the board failed (see the server log)'))

@@ -1,0 +1,7 @@
+# The leaderboard on gay-server (docs/server.md, docs/leaderboard.md).
+port: 8787
+# The same settings as the Worker's wrangler.toml [vars] and secrets.
+env: [BOARDS, SCORE_KEY, JWT_KEY, JWT_ISSUER, JWT_AUDIENCE, ALLOW_ORIGIN]
+db: .data/leaderboard.sqlite
+limits:
+  body-kb: 4
