@@ -44,7 +44,10 @@ Everything shares one namespace with the game and the prelude: a plugin's
 `defn trail-push` is a game function like any other, and a game that defines
 the same name replaces it. Prefix a plugin's names with the plugin's name
 (`trail-push`, `trail-impl-step`) and never define `init`, `update`, `view`,
-`config`, or `scene-edited`.
+`config`, or `scene-edited`. The engine warns when a plugin defines one of those,
+a name the prelude has, or a name another plugin defines (`warning:
+plugins/trail/05-trail.ys defines clamp, which the prelude has too: ...`). The editor's Code
+tool lists the same clashes under Problems while you type.
 
 The prelude says which plugins the game has:
 
@@ -63,7 +66,8 @@ optional, and a plugin without the file works as before:
 name: trail          # the folder's name; anything else is an error
 version: "1.0"       # the plugin's own version, as text
 engine: "0.1"        # the GAY Engine it needs, the same rule as config engine:
-kind: ys             # ys (the default): YAMLScript files, as described here
+kind: ys             # ys (the default): YAMLScript files, as described here;
+                     # assets: no code at all, only assets and data (below)
 requires: [math]     # other plugins it needs, by folder name
 description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
@@ -81,7 +85,7 @@ error that names the file when:
 - `engine` is newer than the running engine (`plugin trail needs GAY Engine 0.3
   or newer, but this is 0.1.0`). One from an older release line warns.
 - a plugin in `requires` is not in the game's `plugins/` folder.
-- `kind` is not `ys`. `kind: component` is kept for WebAssembly component
+- `kind` is not `ys` or `assets`. `kind: component` is kept for WebAssembly component
   plugins ([#101](https://github.com/Bogay/ysengine/issues/101)), which this
   engine can't run yet; any other kind may need a newer engine.
 - `format:` is newer than the engine reads, as for scene files
@@ -170,6 +174,17 @@ Rules worth knowing:
 - `npm:` and `oci://` sources are reserved for later engines, which will name
   what they can't fetch.
 
+### Asset packs: `kind: assets`
+
+A plugin that only carries assets (images, sounds, fonts, prefabs, scenes and
+other data) says `kind: assets`. Such a plugin can't have code: a `.ys` file in
+its folder stops the game with an error naming the file, so adding an asset
+pack can never run anything. A `kind: ys` plugin may carry assets too; only an
+asset pack promises it has no code.
+
+A pack's own files don't load yet (see below): for now `kind: assets` only
+makes that promise, which the engine checks when the game loads.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.
@@ -206,7 +221,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
 tool: it shows in the Tool menu after the built-in ones. `editor/plugins/ruler/`
 is the example (with a manifest): drag in the view to measure a distance in
-game units.
+game units. The importers are bigger ones, each a tool with commands
+for agents: `editor/plugins/ldtk-import/` ([LDtk](ldtk.md)) and
+`editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)).
 
 ```yaml
 !ys-0

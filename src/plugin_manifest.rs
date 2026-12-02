@@ -4,9 +4,11 @@
 //! A manifest says what the plugin is: its `name` (the folder's), a
 //! `version`, the GAY Engine it needs (`engine`, the rule config `engine:`
 //! follows), its `kind`, the other plugins it `requires` and a
-//! `description`. Only `kind: ys` (plain YAMLScript, the default) runs
-//! today; `kind: component` is kept for WebAssembly component plugins
-//! (#101) and is refused by name, as is a kind this engine doesn't know.
+//! `description`. `kind: ys` (plain YAMLScript, the default) runs, and
+//! `kind: assets` is a package with no code at all (docs/plugins.md: an
+//! asset pack; [`setup`] refuses one that has .ys files). `kind: component`
+//! is kept for WebAssembly component plugins (#101) and is refused by name,
+//! as is a kind this engine doesn't know.
 //! Other keys are kept and handed to the game as they are, so a newer
 //! manifest still loads here (docs/stability.md rule 4); a component's
 //! `interface` and `capabilities` will be such keys.
@@ -26,8 +28,12 @@ use serde_json::{json, Map, Value};
 /// The manifest's file name in a plugin's folder.
 pub const FILE: &str = "plugin.yaml";
 
-/// The kinds of plugin this engine runs.
-pub const KINDS: &[&str] = &["ys"];
+/// The kinds of plugin this engine runs. `assets` has no code: images,
+/// sounds, fonts and data files only.
+pub const KINDS: &[&str] = &["ys", "assets"];
+
+/// The kind of plugin that may not have code.
+pub const ASSETS: &str = "assets";
 
 /// The manifest file as the errors name it.
 fn shown(name: &str) -> String {
@@ -79,13 +85,13 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     if kind == "component" {
         return Err(format!(
             "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
-             only kind: ys plugins run (see https://github.com/Bogay/ysengine/issues/101)",
+             only kind: ys and kind: assets plugins run (see https://github.com/Bogay/ysengine/issues/101)",
             crate::version::VERSION
         ));
     }
     if !KINDS.contains(&kind.as_str()) {
         return Err(format!(
-            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys): \
+            "{file}: plugin {name} is kind {kind:?}, which GAY Engine {} doesn't know (it runs kind: ys and kind: assets): \
              a newer engine may run it",
             crate::version::VERSION
         ));
@@ -189,7 +195,29 @@ pub fn setup(sources: &[String], manifests: &[(String, String)]) -> Result<Setup
     }
     let names = names(files.iter().map(String::as_str));
     let (info, warnings) = check_all(&parsed, &names)?;
+    no_code_in_assets(sources, &info)?;
     Ok(Setup { line: line(&names, &info), names, warnings })
+}
+
+/// A `kind: assets` plugin has no code, so installing or loading one can't
+/// run anything: a .ys file in one is an error naming the file. `sources`
+/// are paths relative to the game folder; `info` is [`check_all`]'s.
+pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String> {
+    for f in sources {
+        let mut parts = f.split('/');
+        if parts.next() != Some("plugins") {
+            continue;
+        }
+        let Some(name) = parts.next() else { continue };
+        if f.ends_with(".ys") && info.get(name).and_then(|m| m.get("kind")).and_then(Value::as_str) == Some(ASSETS) {
+            return Err(format!(
+                "{f}: plugin {name} is kind: assets, which can't have code: \
+                 move the .ys files to another plugin, or say kind: ys in {}",
+                shown(name)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The plugin folders among a game's files (paths relative to the game
@@ -262,6 +290,7 @@ mod tests {
         assert!(e("engine: 0.1").contains("plugins/trail/plugin.yaml: engine: want"));
         let c = e("kind: component");
         assert!(c.contains("WebAssembly component") && c.contains("kind: ys") && c.contains("/101"), "{c}");
+        assert_eq!(check("trail", &yaml("kind: assets")).unwrap().0["kind"], "assets");
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
         assert!(e("kind: 3").contains("kind should be text"));
@@ -291,6 +320,20 @@ mod tests {
         assert!(e.contains("without a version"), "{e}");
         assert!(check("trail", &yaml("requires: [{version: \"1.0\"}]")).unwrap_err().contains("needs a name"));
         assert!(check("trail", &yaml("requires: [{name: m, version: \"x\"}]")).unwrap_err().contains("version should be"));
+    }
+
+    #[test]
+    fn an_assets_plugin_has_no_code() {
+        let ui = ("ui".to_string(), "kind: assets\nversion: \"1.0\"\n".to_string());
+        // Only a manifest (and the pack's files, which aren't sources): fine.
+        let s = setup(&["main.ys".into()], std::slice::from_ref(&ui)).unwrap();
+        assert_eq!(s.names, ["ui"]);
+        // A .ys file in it is refused, naming the file.
+        let e = setup(&["plugins/ui/skin.ys".into()], std::slice::from_ref(&ui)).err().unwrap();
+        assert!(e.contains("plugins/ui/skin.ys") && e.contains("kind: assets") && e.contains("plugins/ui/plugin.yaml"), "{e}");
+        // Another plugin's code is fine, and a kind: ys plugin may carry assets.
+        let trail = ("trail".to_string(), "kind: ys\n".to_string());
+        assert!(setup(&["plugins/trail/t.ys".into(), "plugins/uix/a.ys".into()], &[ui, trail]).is_ok());
     }
 
     #[test]

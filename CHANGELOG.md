@@ -20,6 +20,31 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   now ask for a version: `requires: [{name: geom, version: "1.2"}]`. See
   [docs/plugins.md](docs/plugins.md#packages).
 
+- **Plugin name clashes are warned about:** when a plugin's file defines a name the prelude
+  has, a name another plugin defines, or one of the game's hooks (`init`, `update`, `view`,
+  `config`, `scene-edited`), the engine prints a warning naming both, once per game. They all
+  share one namespace, so the later definition used to win silently. See
+  [docs/plugins.md](docs/plugins.md#names).
+
+- **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
+  `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
+  slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
+  `animations/`, with frame durations, forward / reverse / ping-pong order and repeat
+  counts. A slice's pivot becomes the frames' pivots, and 9-patch slices become nine-slice
+  regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
+  [docs/aseprite.md](docs/aseprite.md).
+
+- **Hex grids:** a new optional package in `packages/hex/` (copy it into a game's `plugins/`;
+  not part of the prelude): axial and cube coordinates, offset maps stored as rows
+  (`odd-r`, `even-r`, `odd-q`, `even-q`), neighbours, distance, turning, `hex-line`,
+  `hex-ring`, `hex-range`, `hex-reachable` and `hex-path`, and pixel conversion for pointy
+  and flat tops (`hex-from-pixel` for the mouse, `hex-corners` to draw). `games/hexes` shows
+  it. See [docs/packages/hex.md](docs/packages/hex.md).
+
+- **Asset packs:** a plugin whose `plugin.yaml` says `kind: assets` carries only assets and
+  data, never code: a `.ys` file in one stops the game with an error naming it, so adding an
+  asset pack can't run anything. See [docs/plugins.md](docs/plugins.md#asset-packs-kind-assets).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
@@ -37,6 +62,29 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `insert-at`, `update-at` (safe in games that define `update`), `update-where`,
   `remove-where`, `push-capped` (a message log), `index-by`, `sum-by`, `min-by`, `max-by`,
   `nearest` and `within`. `games/delve` uses them. See [docs/prelude/coll.md](docs/prelude/coll.md).
+
+- **Scene stack and fades:** `scene-push(s "pause")` puts a scene over the current one (only
+  the top one updates, every one draws, bottom first) and `scene-pop` goes back;
+  `scene-fade-to(s "play" 0.6)` fades out, switches and fades back in (options `"color"`
+  and `"how"`: go, push or pop); `scene-fade-pop` pops behind a fade. See [docs/prelude/scene.md](docs/prelude/scene.md#pushing-a-scene-over-another).
+
+- **Smooth motion and steering:** a new `move` prelude module: `smooth-damp` (ease toward a
+  target without overshoot, like Unity's SmoothDamp) and `spring-step` for numbers and
+  points, `v-approach`, `v-limit`, `angle-diff`, `angle-approach` and `angle-to`, and
+  steering behaviours (`steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`,
+  `steer-wander`, `v-steer`). See [docs/prelude/move.md](docs/prelude/move.md).
+
+- **Noise:** a new `noise` prelude module: seeded gradient (Perlin-style) noise in 1D, 2D and
+  3D (`noise1`, `noise2`, `noise3`), fractal noise (`noise-fbm`) and whole grids for maps
+  (`noise-grid`). Values are in -1..1 and the same bits on every machine, so a level made
+  from a seed matches online. See [docs/prelude/noise.md](docs/prelude/noise.md).
+
+- **Grid helpers:** a new `grid` prelude module for puzzle games and roguelikes, on the
+  same grids as tilemaps: `grid-neighbors`, `grid-flood` and `grid-regions` (flood fill,
+  islands), `grid-line` (Bresenham), `grid-fov` (field of view for fog of war),
+  `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
+  `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
+  [docs/prelude/grid.md](docs/prelude/grid.md).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
