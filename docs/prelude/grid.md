@@ -30,10 +30,11 @@ seen =: grid-fov(g [1 1] 8 \(_ == "#"))           # what the player at [1 1] see
 |---|---|
 | `grid-flood(g start pred)`, `(g start pred true)` | The cells connected to `start` whose values `pred` is true for, nearest first (diagonal steps too with `true`). Empty when `pred` is false at `start`. Paint bucket, rooms, "is the level connected". |
 | `grid-regions(g pred)`, `(g pred true)` | Every connected group of such cells, as `grid-flood` gives each. Islands, caves, groups of same-coloured pieces (`\(_ == "red")`). |
-| `grid-line(a b)` | The cells on the straight line from `a` to `b`, both included (Bresenham). Aiming, line of sight, drawing walls. |
+| `grid-line(a b)` | The cells on the straight line from `a` to `b`, both included (Bresenham); coordinates are cut to whole numbers. Aiming, line of sight, drawing walls. |
 | `grid-fov(g c r opaque?)` | The cells seen from `c` within radius `r`, where `opaque?` is true for values that block sight (walls, which are seen themselves). Rays go to every cell on the square around `c`. For fog of war in roguelikes. |
 
-`tilemap-line-clear?` in the [path](path.md) module answers "can a see b" for one pair.
+`tilemap-line-clear?` in the [path](tilemap.md#paths-in-world-points) module answers "can a see b" for one pair, and
+`grid-path` there finds the shortest path between two cells.
 
 ## Puzzles
 

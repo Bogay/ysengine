@@ -61,7 +61,7 @@ defn grid-flood:
             then: out
             else:
               next =: filterv(\(not(contains?(seen _)) && pred(grid-get(g _))) grid-neighbors(g get(out i) diag))
-              recur: vec(concat(out next)) into(seen next) (i + 1)
+              recur: into(out next) into(seen next) (i + 1)
       else: vector()
 
 # Every group of connected cells whose values pred is true for, each as
@@ -80,9 +80,11 @@ defn grid-regions:
               vector: conj(regions r) into(seen r)
 
 # The cells on the straight line from a to b, both included (Bresenham).
+# Coordinates are cut to whole numbers first: with a float end the steps
+# would never land on it.
 defn grid-line(a b):
-  x0 y0 =: a
-  x1 y1 =: b
+  x0 y0 =: mapv(int a)
+  x1 y1 =: mapv(int b)
   dx =: abs(x1 - x0)
   dy =: 0 - abs(y1 - y0)
   sx =: if((x0 < x1) 1 -1)
