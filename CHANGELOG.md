@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
+  that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
+  with `fsm-send` and a transition table that can have a `"*"` row for every state and
+  `"after"` timeouts (`fsm-step`); `fsm-entered?` runs something once when a state starts.
+  `games/snake` keeps its mode this way. See [docs/prelude/fsm.md](docs/prelude/fsm.md).
+
 - **Events:** a new `events` prelude module: `emit(s "hit" {"damage" 2})` queues a named
   event in the state, `events-add` queues the events tweens, effects, clips, timers and
   ui widgets return (with a prefix such as `"tween.done"`), and `events-run(s handlers)`

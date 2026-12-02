@@ -1,0 +1,117 @@
+# ---- fsm: state machines kept as plain data ----
+# A machine is a map: the state it is in, the one before, and how long it
+# has been there. Keep one anywhere in the state (a player, an enemy, a
+# menu) and change it with fsm-go, or with fsm-send and a table of
+# transitions (docs/prelude/fsm.md):
+#   moves =:: {"idle": {"jump": "air", "walk": "run"},
+#              "run":  {"stop": "idle", "jump": "air"},
+#              "air":  {"land": "idle"},
+#              "hurt": {"after": [0.4, "idle"]},
+#              "*":    {"hit": "hurt"}}
+#   m =: fsm-step(p.fsm moves in.dt)            # time, and "after" timeouts
+#   m =: if(in.pressed.space fsm-send(m moves "jump") m)
+#   when fsm-entered?(m "air"): ... play the jump sound once ...
+
+# A new machine in state start: {"state" start "prev" nil "t" 0 "entered" true}.
+defn fsm-new(start):
+  hash-map("state" start "prev" nil "t" 0 "entered" true)
+
+# The state the machine is in.
+defn fsm-state(m): get(m "state")
+
+# The state it was in before the last change, or nil.
+defn fsm-prev(m): get(m "prev")
+
+# Time in the current state (the sum of the dts passed to fsm-tick).
+defn fsm-time(m): get(m "t" 0)
+
+# Is the machine in one of these states?
+defn fsm-in?(m & states): boolean(some(\(_ == get(m "state")) states))
+
+# Did the machine change state since the last fsm-tick (or start)? With a
+# state, did it enter that one?
+defn fsm-entered?:
+  (m): boolean(get(m "entered"))
+  (m state): boolean(get(m "entered")) && (get(m "state") == state)
+
+# Did it just leave this state (it changed since the last fsm-tick, and
+# came from state)?
+defn fsm-left?(m state): boolean(get(m "entered")) && (get(m "prev") == state)
+
+# Has it been in the current state for at least secs?
+defn fsm-after?(m secs): (get(m "t" 0) >= secs)
+
+# Switch to state: prev becomes the old state and the time starts at 0.
+# Going to the state it is already in does nothing; fsm-restart starts it over.
+defn fsm-go(m state):
+  if (state == get(m "state")):
+    then: m
+    else: assoc(m "state" state "prev" get(m "state") "t" 0 "entered" true)
+
+# Start the current state over: the time goes back to 0 and it counts as
+# entered again (prev is unchanged).
+defn fsm-restart(m): assoc(m "t" 0 "entered" true)
+
+# Add dt to the time in the state and clear the entered flag. Call it once
+# per update, before anything that changes the machine.
+defn fsm-tick(m dt): assoc(m "t" (get(m "t" 0) + dt) "entered" false)
+
+# Where event ev leads from the current state in table, or nil. The table
+# maps a state to {event target}; a "*" row applies in every state (its
+# own row wins). "after" is not an event (fsm-step follows it), so it gives nil.
+defn fsm-target(m table ev):
+  row =: get(table get(m "state"))
+  cond:
+    (ev == "after"): nil
+    contains?(row ev): get(row ev)
+    else: get(get(table "*") ev)
+
+# Can event ev change the state (is there a transition for it)?
+defn fsm-can?(m table ev): not(nil?(fsm-target(m table ev)))
+
+# Send event ev: switch to the state the table gives for it, or keep m when
+# there is none. The event "after" is reserved for timeouts (fsm-step).
+defn fsm-send(m table ev):
+  to =: fsm-target(m table ev)
+  if nil?(to): m fsm-go(m to)
+
+# fsm-tick, then follow the row's "after" [secs state] once the machine has
+# been in its state that long: the usual way to time a state ("hurt" for
+# 0.4 s, then "idle"). An "after" back to the same state starts it over, so
+# {"blink": {"after": [0.5, "blink"]}} enters "blink" every 0.5 s.
+defn fsm-step(m table dt):
+  m2 =: fsm-tick(m dt)
+  after =: get(get(table get(m2 "state")) "after")
+  if (sequential?(after) && (get(m2 "t") >= first(after))):
+    then: fsm-impl-timeout(m2 second(after))
+    else: m2
+
+defn fsm-impl-timeout(m to):
+  if (to == get(m "state")): fsm-restart(m) fsm-go(m to)
+
+# Check a transition table: a list of problems (empty when it is fine). A
+# row must be a map, a target must name a row of the table (or be a state
+# with no row at all, listed in ends), and "after" must be [secs state].
+defn fsm-check:
+  (table): fsm-check(table [])
+  (table ends):
+    known =: set(concat(keys(table) ends))
+    vec:
+      remove nil?:
+        for [kv sort-by(key table) ev-kv fsm-impl-row-pairs(second(kv))]:
+          fsm-impl-problem(first(kv) ev-kv known)
+
+defn fsm-impl-row-pairs(row):
+  if map?(row): sort-by(key row) vector(vector("" row))
+
+defn fsm-impl-problem(state ev-kv known):
+  ev to =: ev-kv
+  cond:
+    (ev == ""): str("row " state " should be a map of event to state")
+    ((ev == "after") && (state == "*")): "row *, after only works in a state's own row"
+    (ev == "after"):
+      if (sequential?(to) && (count(to) == 2) && number?(first(to)) && contains?(known second(to))):
+        then: nil
+        else: str("row " state ", after should be [secs state], got " pr-str(to))
+    not(contains?(known to)): str("row " state ", event " ev " goes to " pr-str(to) " which has no row")
+    else: nil
