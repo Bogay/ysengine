@@ -14,6 +14,7 @@ ysc = { path = "../ysc", default-features = false }
 ratatui-core = { version = "0.1.2", default-features = false }
 ratatui-widgets = { version = "0.3.2", default-features = false }
 unicode-width = "0.2"
+unicode-segmentation = "1"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

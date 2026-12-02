@@ -109,7 +109,20 @@ fn popups_draw_last_where_area_says() {
     with_popup["children"] = json!([{"paragraph": "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx"}]);
     let ui = json!({"rows": [3, 0], "children": [
         {"paragraph": "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx"},
-        // Placed with area: drawn after the rest, over it.
+        // Placed with area: drawn after the rest, over it, in no slot.
+        {"clear": true, "area": [2, 0, 5, 3], "block": {"borders": "all"}},
+        // nil past the sizes is nothing.
+        null
+    ]});
+    assert_eq!(text(ui, 10, 3), "xx┌───┐xxx\nxx│   │xxx\nxx└───┘xxx");
+    // A placed node blanks its area first.
+    let ui = json!({"rows": [3], "children": [
+        {"paragraph": "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx"},
+        {"paragraph": "hi", "area": [2, 1, 4, 1]}
+    ]});
+    assert_eq!(text(ui, 10, 3), "xxxxxxxxxx\nxxhi  xxxx\nxxxxxxxxxx");
+    let ui = json!({"rows": [3, 0], "children": [
+        {"paragraph": "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx"},
         {"clear": true, "area": [2, 0, 5, 3], "block": {"borders": "all"}}
     ]});
     assert_eq!(text(ui, 10, 3), "xx┌───┐xxx\nxx│   │xxx\nxx└───┘xxx");
@@ -133,7 +146,7 @@ fn errors_say_where() {
     let e = error(json!({"paragraph": "a", "list": []}));
     assert!(e.contains("a node is one thing, but this one has"), "{e}");
     let e = error(json!({"rows": [1], "children": [{}, {}]}));
-    assert!(e.contains("2 children but 1 sizes in rows"), "{e}");
+    assert!(e.contains("2 children to place but 1 sizes in rows"), "{e}");
     let e = error(json!({"cols": ["40 percent"]}));
     assert!(e.contains("ui.cols[0] must be a size"), "{e}");
     let e = error(json!({"paragraph": "a", "block": {"borders": "around"}}));

@@ -3,7 +3,8 @@
 `tui` is a [native plugin](plugins.md#native-plugins) that draws terminal-style UIs (panels,
 lists, text, borders) with [ratatui](https://ratatui.rs)'s widgets and layouts, on the desktop
 and in the browser. There is no terminal: ratatui draws into a grid of cells through the
-engine's own ratatui backend, and the game gets the grid back.
+engine's own ratatui backend, and the plugin turns the grid into ordinary draw commands.
+`games/terminal` is a dashboard made with it.
 
 ```yaml
 defn config():
@@ -19,7 +20,10 @@ defn ui(s)::
     highlight: {fg: black, bg: yellow}
     block: {borders: all, border-type: rounded, title: Bag}
 
-# In the REPL, or a test:
+defn view(s):
+  get(tui(ui(s) {"cols" 14 "rows" 6 "x" 8 "y" 8}) "view")
+
+# In the REPL, or a test, the same as text:
 tui-text(tui-buffer(ui(S) {"cols" 14 "rows" 6}))
 ```
 
@@ -32,12 +36,13 @@ Items: 3
 ╰────────────╯
 ```
 
-> **Work in progress.** This first part builds the grid. Drawing it with draw commands,
-> the rest of ratatui's widgets, and mouse and widget state come next.
+> **Work in progress.** The rest of ratatui's widgets, and mouse and widget state, come next.
 
 | Function | Gives |
 | --- | --- |
-| `tui-buffer(ui opts)` | the ui drawn into a grid of `opts`' size (below) |
+| `tui(ui opts)` | the ui drawn: `{"view" [cmd] "cursor" [col row] "cols" n "rows" n "cell" [w h]}`. `view` is the draw commands, one `group` at `opts`' `x`, `y` |
+| `tui-buffer(ui opts)` | the ui drawn into a grid of cells (below), without drawing it on screen |
+| `tui-view(g opts)` | the draw commands for a grid from `tui-buffer`; its size and cell size come from the grid, the rest from `opts` (optional). `tui` is `tui-buffer` then `tui-view` |
 | `tui-text(g)` | a grid as text: its lines, without trailing spaces, joined by newlines |
 
 ## Describing a ui
@@ -66,7 +71,7 @@ explain how they share space.
 | `paragraph: text` | `style`, `wrap` (`true`, or `trim` to drop leading spaces), `scroll` (rows, or `[rows cols]`), `align` (`left center right`) |
 | `list: [text ...]` | `style`, `selected` (an index, or nil), `offset` (the first item shown), `highlight` (the selected item's style), `symbol` (put before the selected item, `'> '`), `direction` (`top-to-bottom` or `bottom-to-top`) |
 | `block: {...}` | a block alone: a border and titles |
-| `clear: true` | blanks its area, under popups |
+| `clear: true` | blanks its area |
 
 **Every node** also takes:
 
@@ -77,9 +82,10 @@ explain how they share space.
   `heavy-quadruple-dashed`, `quadrant-inside`, `quadrant-outside`), `border-style`, `title`,
   `title-bottom`, `title-align`, `title-style`, `padding` (cells, `[horizontal vertical]` or
   `[left right top bottom]`), `style`.
-- `area: [col row w h]`: put it there instead of in its layout slot, after everything else, so
-  it covers what's under it (a popup: `clear: true` first, or a widget with a `block`). An area
-  past the grid is cut to it.
+- `area: [col row w h]`: put it there, after everything else, over what is under it (whose
+  cells it blanks first): a popup. It takes no size in its parent's layout, so it can be one
+  more child than there are sizes, and a nil child past the sizes is nothing, so
+  `if(s.open popup(s) nil)` fits anywhere. An area past the grid is cut to it.
 - `id`: names it, for the mouse and widget state (next part).
 
 **Text** is a string (a newline starts a new line), a styled span `[string style]`, or a
@@ -107,10 +113,46 @@ opaque, so `#rrggbbaa` is an error.
 | `w`, `h` | or its size in pixels: `cols` is `w` over the cell width, rounded down |
 | `cell` | a cell's size in pixels, `[w h]`. The default is the bitmap font's glyph, 8 x 8 times `size`. With a TTF `font`, give it: `[text-width("M" font size) text-line-height(font size)]` |
 | `font`, `size` | the font to draw with (a monospace TTF in `assets/`; default the bitmap font) and its size (multiples of 8 px for the bitmap font, default 2; pixels for a TTF, default 16) |
+| `wide-font` | the font for wide characters (CJK), when `font` lacks them |
 | `fg`, `bg` | the colours `reset` means; default the palette's `gray` and `black` |
 | `palette` | the 16 named colours, as 16 `#rrggbb` (default: Windows Terminal's Campbell) |
+| `x`, `y` | where the grid's top left goes (default 0 0) |
+| `t` | the time in seconds, for blinking text and cursor: pass `s.t` or so. Without it nothing blinks |
+| `cursor` | how the text cursor looks: `block` (default), `bar`, `underline` or `none` |
+| `snap` | `true` draws each character centred in its own cell, for a font that isn't quite monospace |
 
 A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in all.
+
+## How it is drawn
+
+`tui` and `tui-view` draw the grid with a handful of commands in one `group`:
+
+- **Backgrounds**: one `rect` for the whole grid in `bg`, then one `rects` with a rect for each
+  run of cells on a row with another background.
+- **Lines, blocks and braille as shapes.** Box drawing (`─ │ ┌ ╋ ═ ╔ ╭ ┄ ╱` and the rest of
+  U+2500 to U+257F), block elements (`▀ ▄ █ ▌ ▏ ░ ▒ ▓ ▖ ▟`, U+2580 to U+259F) and braille
+  (`⣿`, U+2800 to U+28FF) are drawn as rects, as kitty, WezTerm and Alacritty do, not as
+  glyphs. Borders join exactly at any cell size, gauges and bars fill their cells, and the
+  bitmap font, which is ASCII only, needs none of them. A line along a row or down a column is
+  one rect, so a border is four. They share one `rects` command with underlines and
+  strike-throughs; rounded corners are a `polyline` each, diagonals a `line`.
+- **Text**: one `text` command for each run of ASCII characters on a row that look the same
+  (colour, bold, italic, dim). That relies on every character being one cell wide, as in a
+  monospace font. Any other character gets its own command, centred on its cell, or on its
+  two cells for a wide (CJK) one, which uses `wide-font` if given. The bitmap font has only
+  ASCII, so it draws the others as a hollow box: use a TTF font for them.
+- **Styles**: `bold` and `italic` are the text command's; `dim` is half alpha; `reversed`
+  swaps the colours; `underline` and `crossed` are thin rects; `hidden` isn't drawn; `blink`
+  is hidden every other half second of `t`.
+- **The cursor** last: a block in the cell's colour with the character over it in the
+  background's, or a bar or underline.
+
+The bitmap font is centred in cells taller than it (`cell: [8, 12]` at size 1 leaves a line
+of space between rows, as `games/terminal` does). A TTF's line starts at the top of its cell.
+
+**Speed**: `games/terminal` (80 x 30 cells, a dozen widgets) takes about 0.3 ms to lay out
+and draw into the grid and 0.3 ms to turn into its ~70 commands on a desktop release build:
+call `tui` once a frame, in `view`.
 
 ## The grid
 
