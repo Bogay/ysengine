@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Jump buffers, coyote time and combos:** `input-actions` with `prev` now keeps the last
+  second of presses in `"recent"`. `action-buffered?(act "jump" 0.12)` is true for a press a
+  little before it is needed, `action-consume` uses it up, and `input-combo?(act ["down"
+  "right" "punch"] 0.3)` matches a sequence. In the timer module, `grace-tick` / `grace?` /
+  `grace-end` give coyote time. `games/tumble`'s hero jumps with both. See
+  [input](docs/prelude/input.md#buffered-presses-and-combos) and [timer](docs/prelude/timer.md#grace-coyote-time).
+
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or
   with `fsm-send` and a transition table that can have a `"*"` row for every state and
