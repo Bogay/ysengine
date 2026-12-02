@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
+  as they did on libys. `json/load` and `json/dump` can be called by those names.
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)

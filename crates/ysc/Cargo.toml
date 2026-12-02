@@ -32,7 +32,9 @@ imbl = "5"
 # float_roundtrip: every float parses to the double it was printed from (the
 # default is off by one bit for some), so desktop and browser states agree.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
+# unicode-case and unicode-gencat: `(?i)` and `\p{L}`-style classes work as they
+# do in libys (Go RE2); servers need them for headers and text checks.
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case", "unicode-gencat"] }
 sha2 = "0.10"
 smallvec = "1"
 libm = "0.2"
