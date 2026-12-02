@@ -294,6 +294,35 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   "pack://kenney-ui/blue")`) and in `bundle` and `bundle --web`, which ship
   the packages' files. `pack` can't be a hosted game's id.
 
+### Overriding a package's files
+
+To change one of a package's files, don't edit the package (`pkg verify`
+would call it changed, and `pkg update` would stop): map its address to the
+game's own file in `config()`, like a JS import map:
+
+```yaml
+defn config()::
+  assets:
+    override:
+      pack://kenney-ui/buttons/blue: blue-recoloured   # the game's assets/blue-recoloured.png
+      pack://kenney-ui/click: pack://other-sfx/tick    # or another package's file
+      pack://kenney-ui/button: my-button               # a data file: the game's prefabs/my-button.yaml
+```
+
+- Every use of the address reads the replacement, also from the package's
+  own files (its prefab's `sprite: pack://kenney-ui/buttons/blue`). An image
+  brings its `.atlas.json` from the replacement too; a sound, font or mesh
+  is found with the usual endings.
+- A data file (scene, prefab, clip, tileset, particle or vfx file) under the
+  address is the replacement's when the game has a file of that kind by that
+  name; otherwise the package's stays. So a sprite and a prefab of the same
+  address can be replaced on their own.
+- One step only: a replacement that is itself overridden isn't looked up
+  again.
+- An entry that isn't a `pack://` address, a replacement that isn't a plain
+  name or an address, and an address of a package the game doesn't have each
+  give a warning when the game loads.
+
 ## Settings
 
 A game sets up its plugins in `config()`, under `plugins:`, one map per plugin.

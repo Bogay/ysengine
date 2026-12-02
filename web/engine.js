@@ -350,6 +350,7 @@ export class Game {
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
+    file = redirect(this.packOverrides, file);
     const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
     if (dir === undefined) return new URL(`assets/${file}`, this.gameUrl);
     return dir && new URL(dir, this.gameUrl);
@@ -746,6 +747,18 @@ export class Game {
       }
     }
     if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
+    if (!cfg.error) {
+      // Package files the game replaces (src/pack_override.rs): assetUrl and
+      // the data in env follow the map.
+      const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
+      const packs = [...new Set(names.map((n) => n.match(/^(?:plugins|packages)\/([^/]+)\//)?.[1]).filter(Boolean))];
+      const o = JSON.parse(rules.packOverrides(JSON.stringify(cfg.data ?? null), JSON.stringify(packs)));
+      this.packOverrides = o.map;
+      for (const w of o.warnings) {
+        if (!this.overrideWarned?.has(w)) this.log(`warning: config: ${w}`);
+        (this.overrideWarned ??= new Set()).add(w);
+      }
+    }
     if (!this.error) {
       const need = cfg.data?.requires ?? null;
       const why = await this.missingCapabilities(need);
@@ -805,12 +818,12 @@ export class Game {
       seed: seed % 2147483648, engine: rules.engineVersion(), width: this.config.width, height: this.config.height,
       // Online, every machine starts with no save slots, so init sees the same env.
       saves: this.net || this.headless ? {} : this.saves(), data: this.data,
-      scenes: { ...this.scenes.scenes, ...this.sceneOverrides?.scenes },
-      prefabs: { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs },
-      animations: { ...this.scenes.animations, ...this.sceneOverrides?.animations },
-      tilesets: { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets },
-      particles: { ...this.scenes.particles, ...this.sceneOverrides?.particles },
-      vfx: { ...this.scenes.vfx, ...this.sceneOverrides?.vfx },
+      scenes: overrideData(this.packOverrides, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
+      prefabs: overrideData(this.packOverrides, { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs }),
+      animations: overrideData(this.packOverrides, { ...this.scenes.animations, ...this.sceneOverrides?.animations }),
+      tilesets: overrideData(this.packOverrides, { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets }),
+      particles: overrideData(this.packOverrides, { ...this.scenes.particles, ...this.sceneOverrides?.particles }),
+      vfx: overrideData(this.packOverrides, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
@@ -1491,7 +1504,7 @@ export class Game {
       for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
         if (v == null) delete files[k]; else files[k] = v;
       }
-      from[kind] = files;
+      from[kind] = overrideData(this.packOverrides, files);
     }
     const json = JSON.stringify(from);
     if (json === this.particlesFrom) return;
@@ -2488,6 +2501,33 @@ export function packDir(file, names) {
   if (!m || /[\\:%?#]/.test(m[2]) || m[2].split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
   const dir = ['plugins', 'packages'].map((d) => `${d}/${m[1]}/`).find((d) => names.some((n) => n.startsWith(d)));
   return dir ? `${dir}assets/${m[2]}` : null;
+}
+
+/** The endings an asset's file name gets (src/pack_override.rs ENDINGS). */
+const ENDINGS = ['.png', '.atlas.json', '.wav', '.ogg', '.mp3', '.ttf', '.otf', '.glb', '.gltf', '.obj'];
+
+/**
+ * The file to fetch for `file` under the override map `map` ([[address,
+ * replacement]], longest address first, from rules.packOverrides): the
+ * replacement with the same ending, or `file` (src/pack_override.rs redirect).
+ */
+export function redirect(map, file) {
+  if (!map?.length || !file.startsWith('pack://')) return file;
+  for (const [from, to] of map) {
+    if (!file.startsWith(from)) continue;
+    const rest = file.slice(from.length);
+    if (rest === '' || ENDINGS.includes(rest)) return to + rest;
+  }
+  return file;
+}
+
+/** One kind's data files with the overridden ones replaced, when the kind
+ *  has the replacement (src/pack_override.rs data). */
+export function overrideData(map, files) {
+  for (const [from, to] of map ?? []) {
+    if (from in files && to in files) files[from] = files[to];
+  }
+  return files;
 }
 
 const isManifest = (name) => /^(plugins|packages)\/[^/]+\/plugin\.yaml$/.test(name);
