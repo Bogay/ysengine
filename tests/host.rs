@@ -13,6 +13,10 @@ fn root() -> &'static Path {
 }
 
 fn have_libys() -> bool {
+    // scripts/check.sh skips libys outside --full (see find_libys in src/ys.rs).
+    if std::env::var_os("GAY_ENGINE_SKIP_LIBYS").is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
     std::env::var("YS_LIBYS").is_ok()
         || std::fs::read_dir(root().join("lib"))
             .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("libys")))

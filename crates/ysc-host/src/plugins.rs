@@ -10,6 +10,8 @@ pub fn all() -> &'static [&'static dyn NativePlugin] {
     &[
         #[cfg(feature = "spatial")]
         &gay_spatial::Spatial,
+        #[cfg(feature = "tui")]
+        &gay_tui::Tui,
         #[cfg(feature = "yarn")]
         &gay_yarn::Yarn,
     ]

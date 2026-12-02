@@ -2,7 +2,7 @@
 //! (tests/ldtk/, trimmed; see its README): `gay-engine edit <dir> --cmd`
 //! imports each one, a second import changes nothing, and a game spawns and
 //! draws every scene it made. Tileset images are made up here (only their
-//! size matters). Skipped without libys (./lib, see scripts/get-libys.sh).
+//! size matters). They run on the default runtime, ysc.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -10,13 +10,6 @@ use std::process::Command;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn have_libys() -> bool {
-    std::env::var("YS_LIBYS").is_ok()
-        || std::fs::read_dir(root().join("lib"))
-            .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("libys")))
-            .unwrap_or(false)
 }
 
 /// A game folder with tests/ldtk/<name>.ldtk (and its level files) in ldtk/,
@@ -107,10 +100,6 @@ fn import(name: &str) -> (Vec<String>, Value) {
 
 #[test]
 fn imports_ldtk_sample_projects() {
-    if !have_libys() {
-        eprintln!("libys not found; skipping");
-        return;
-    }
     // GridVania, auto-layers with flips, stacked and offset tiles, refs.
     let (files, ents) = import("topdown");
     assert_eq!(files, ["scenes/World_Level_0.yaml", "scenes/World_Level_1.yaml", "scenes/World_Level_2.yaml", "tilesets/ldtk-topdown.yaml"]);
@@ -131,10 +120,6 @@ fn imports_ldtk_sample_projects() {
 
 #[test]
 fn info_init_and_a_missing_image() {
-    if !have_libys() {
-        eprintln!("libys not found; skipping");
-        return;
-    }
     let dir = game("topdown", "info");
     std::fs::remove_file(dir.join("assets/TopDown_by_deepnight.png")).unwrap();
     let r = cmds(&dir, "[{cmd: ldtk-info, file: ldtk/topdown.ldtk}, {cmd: ldtk-init, file: ldtk/topdown.ldtk}]");

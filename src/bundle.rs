@@ -155,6 +155,7 @@ fn desktop(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
     sink.file(&exe_name, &fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?, true)?;
 
     let lib_name = if ships_libys(o.libys.is_some()) {
+        crate::ys::warn_libys_deprecated();
         let libys = match &o.libys {
             Some(p) => p.clone(),
             None => crate::ys::find_libys().context(
@@ -232,6 +233,7 @@ fn web(o: &Opts, name: &str, sink: &mut Sink) -> Result<()> {
 
     let libys = ships_libys(o.wasm.is_some());
     if libys {
+        crate::ys::warn_libys_deprecated();
         let wasm = match &o.wasm {
             Some(p) => p.clone(),
             None => find_wasm().context(

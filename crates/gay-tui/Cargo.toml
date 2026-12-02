@@ -1,0 +1,20 @@
+[package]
+name = "gay-tui"
+version = "0.1.0"
+edition = "2024"
+description = "GAY Engine's tui native plugin: ratatui widgets and layouts, described as YS data, drawn into a cell grid through a GAY Engine ratatui backend."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+ysc = { path = "../ysc", default-features = false }
+# ratatui 0.30's split crates, without std, a terminal crate or the layout
+# cache (a global): only the layout solver, the buffer and the widgets.
+ratatui-core = { version = "0.1.2", default-features = false }
+ratatui-widgets = { version = "0.3.2", default-features = false }
+unicode-width = "0.2"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+serde_json = "1"
