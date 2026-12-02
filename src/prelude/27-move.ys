@@ -35,10 +35,18 @@ defn v-smooth-damp(p target vel smooth-time dt):
 # One step of a spring pulling value toward target: stiffness is how hard
 # it pulls, damping how fast the bounce dies down (damping near
 # 2 * sqrt(stiffness) stops without bouncing). Returns [value vel].
+# dt is split into steps of at most 1/120 s (up to 240 of them), so a
+# slow frame or a low tick rate neither blows the spring up nor changes
+# how it moves.
 defn spring-step(value target vel stiffness damping dt):
-  acc =: (stiffness * (target - value)) - (damping * vel)
-  vel2 =: vel + (acc * dt)
-  =>: vector((value + (vel2 * dt)) vel2)
+  n =: max(1 min(240 int(clojure::math/ceil(dt * 120))))
+  h =: dt / n
+  loop [i n x value v vel]:
+    if (i <= 0):
+      then: vector(x v)
+      else:
+        v2 =: v + (((stiffness * (target - x)) - (damping * v)) * h)
+        recur: (i - 1) (x + (v2 * h)) v2
 
 # spring-step for [x y] points. Returns [point vel].
 defn v-spring-step(p target vel stiffness damping dt):

@@ -20,7 +20,7 @@ defn update(s in):
 |---|---|
 | `smooth-damp(value target vel smooth-time dt)` | Move toward `target` like a critically damped spring: quick at first, slowing as it arrives, never past it. `smooth-time` is roughly how long it takes. Keep `vel` in the state (start at 0). Returns `[value vel]`. The same as Unity's `SmoothDamp`. |
 | `v-smooth-damp(p target vel smooth-time dt)` | The same for `[x y]` points (`vel` is an `[x y]`). Returns `[point vel]`. |
-| `spring-step(value target vel stiffness damping dt)` | One step of a spring: `stiffness` is how hard it pulls, `damping` how fast the bounce dies (around `2 * sqrt(stiffness)` it stops without bouncing; less bounces). Returns `[value vel]`. |
+| `spring-step(value target vel stiffness damping dt)` | Move a spring on by `dt`: `stiffness` is how hard it pulls, `damping` how fast the bounce dies (around `2 * sqrt(stiffness)` it stops without bouncing; less bounces). `dt` is split into steps of at most 1/120 s, so a slow frame or a low tick rate moves it the same way instead of blowing it up. Returns `[value vel]`. |
 | `v-spring-step(p target vel stiffness damping dt)` | The same for points. |
 | `v-approach(a b step)` | Point `a` moved toward `b` by at most `step` (the 2D `approach`). |
 | `v-limit(v max)` | `v` shortened to at most `max` long. |
