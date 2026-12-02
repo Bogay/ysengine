@@ -1,6 +1,6 @@
 [package]
 name = "ys-front"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "GAY Engine's YS front end: YAML to the YS AST (a Rust port of YAMLScript 0.3.7's parser, composer and resolver)"
