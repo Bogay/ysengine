@@ -151,7 +151,8 @@ defn hex-impl-any(h): true
 # The shortest way from start to goal through hexes passable? is true for
 # (nil: every hex), both included, or nil when there is none. Options:
 # "cost" (a function of the hex being entered: its cost, or nil to block it;
-# default 1 for every hex) and "max" (give up after looking at that many
+# default 1 for every hex; keep costs at 1 or more, or the way found may
+# not be the shortest) and "max" (give up after looking at that many
 # hexes; default 10000, which also stops a search on an open, endless map).
 # A*, with ties broken the same way every time.
 defn hex-path:

@@ -107,7 +107,7 @@ is none. Options:
 
 | Option | Default | What it does |
 |---|---|---|
-| `"cost"` | 1 for every hex | a function of the hex being entered: its cost, or `nil` to block it (forest 2, road 1) |
+| `"cost"` | 1 for every hex | a function of the hex being entered: its cost, or `nil` to block it (forest 2, road 1); keep costs at 1 or more, or the way found may not be the shortest |
 | `"max"` | 10000 | give up after looking at that many hexes; on an endless map this is what stops a search for a goal that can't be reached |
 
 Ties between equally short ways are broken the same way every time, so both
