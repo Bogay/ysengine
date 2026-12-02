@@ -46,15 +46,24 @@ defn key?(in & ks): boolean(some(\(get(in.keys _1)) ks))
 
 defn press?(in & ks): boolean(some(\(get(in.pressed _1)) ks))
 
-# Gravity by hand for the character; it jumps only from the ground.
+HERO-BINDS =:: {"jump": ["space", "up", "w"]}
+
+# Gravity by hand for the character; it jumps only from the ground. A jump
+# pressed up to 0.12 s before landing still jumps (action-buffered?), and so
+# does one up to 0.1 s after running off a ledge (grace?, coyote time).
 defn hero-move(s in):
   dir =: if(key?(in "right" "d") 1 0) - if(key?(in "left" "a") 1 0)
   ground =: phys-grounded?(s "hero")
+  act =: input-actions(in HERO-BINDS s.act)
+  s =: grace-tick(s "ground" ground in.dt)
+  jump =: action-buffered?(act "jump" 0.12) && grace?(s "ground" 0.1)
+  act =: if(jump action-consume(act "jump") act)
+  s =: if(jump grace-end(s "ground") s)
   vy =: if((ground && (s.vy > 0)) 60 s.vy)
-  vy =: if((ground && press?(in "space" "up" "w")) -430 vy)
+  vy =: if(jump -430 vy)
   vy =: min((vy + (900 * in.dt)) 700)
   step =: vector((dir * 150 * in.dt) (vy * in.dt))
-  =>: vector(assoc(s "vy" vy) phys-move("hero" step {"step" 6 "push" 2}))
+  =>: vector(assoc(s "vy" vy "act" act) phys-move("hero" step {"step" 6 "push" 2}))
 
 # A ray from the hero toward the mouse, answered next update.
 defn aim(s in):
