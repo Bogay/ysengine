@@ -15,6 +15,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (a string to a set of numbers) is an error, as in Clojure, and `contains?`, `get` and `disj`
   find an item that compares equal (`1.0` finds `1`).
 
+- **Packages:** `gay-engine pkg add <game> <source>` copies a plugin from a git repository
+  (`git+https://host/repo#v1.2`, with `--subdir` for one in a folder), an `https://` `.gay`,
+  `.zip` or `.tgz`, or a local folder or `.gay` file into `plugins/<name>/`, and records
+  where it came from, the exact commit and a hash of its files in `plugins.lock`.
+  `pkg update`, `install` (bring back missing folders), `verify` (did the files change?), `list`
+  and `remove` look after them, and `pkg pack <plugin>` writes a `.gay` file (a zip) to
+  share one. Nothing is fetched while a game runs and no package code runs while installing,
+  so the browser, bundles and replays see plain plugin folders. A manifest's `requires` can
+  now ask for a version: `requires: [{name: geom, version: "1.2"}]`. See
+  [docs/plugins.md](docs/plugins.md#packages).
+
 - **Plugin name clashes are warned about:** when a plugin's file defines a name the prelude
   has, a name another plugin defines, or one of the game's hooks (`init`, `update`, `view`,
   `config`, `scene-edited`), the engine prints a warning naming both, once per game. They all
@@ -80,6 +91,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `grid-runs` (match-3), `grid-drop` (let pieces fall), `grid-rotate`, `grid-flip-x`,
   `grid-flip-y` and `grid-transpose`, plus `grid-get` / `grid-set` by cell. See
   [docs/prelude/grid.md](docs/prelude/grid.md).
+
+- **Number and time formatting:** a new `fmt` prelude module for HUDs: `fmt-time(83.4)` is
+  `"1:23"`, `fmt-int(12345)` is `"12,345"`, and `fmt-fixed`, `fmt-pad`, `fmt-percent`,
+  `fmt-signed`, `fmt-compact` (`"12.5K"`) and `fmt-ordinal`. See [docs/prelude/fmt.md](docs/prelude/fmt.md).
 
 - **State machines:** a new `fsm` prelude module. A machine is a plain map (`fsm-new("idle")`)
   that knows its state, the one before and the time spent in it. Switch with `fsm-go`, or

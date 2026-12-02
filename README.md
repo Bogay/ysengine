@@ -319,7 +319,9 @@ Folders in a game's `plugins/` are plugins: their `*.ys` files load with
 optional `plugins/<name>/plugin.yaml` manifest gives its version, the engine
 and other plugins it needs (`plugin-info(name)` reads it), and config's
 `plugins:` holds each plugin's settings (`plugin-config(name)`). The editor's
-own plugins (`editor/plugins/`) can add tools to it. See
+own plugins (`editor/plugins/`) can add tools to it. `gay-engine pkg add <game>
+<source>` installs a plugin from a git repository, an archive or a folder and pins
+it in `plugins.lock` ([Packages](docs/plugins.md#packages)). See
 [docs/plugins.md](docs/plugins.md).
 
 ### `config()` (optional)
@@ -1023,6 +1025,7 @@ modules are put together). Each module has a page in [`docs/prelude/`](docs/prel
 - [coll](docs/prelude/coll.md): list chores: `where`, `find-index`, `find-first`, `remove-at`, `insert-at`, `update-at`, `update-where`, `push-capped`, `index-by`, `sum-by`, `min-by`, `max-by`, `nearest`, `within`
 - [math](docs/prelude/math.md): `lerp`, `approach`, `wrap`, `remap`, `flash`, and `v-*` 2D vectors
 - [det](docs/prelude/det.md): `det-sin`, `det-cos`, `det-atan2`, `det-exp`, `det-log`, `det-pow`: math with the same bits on every machine, for online games
+- [fmt](docs/prelude/fmt.md): numbers and times as text: `fmt-time` (1:23), `fmt-int` (12,345), `fmt-fixed`, `fmt-pad`, `fmt-percent`, `fmt-signed`, `fmt-compact` (12.5K), `fmt-ordinal`
 - [ease](docs/prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](docs/prelude/collide.md): point, rect and circle overlap
 - [geom](docs/prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
