@@ -1,0 +1,27 @@
+[package]
+name = "gay-server-worker"
+version = "0.1.0"
+edition = "2024"
+description = "gay-server's core as a plain wasm module for Cloudflare Workers: requests in, replies and asks out (worker.js does the asks)"
+license = "MIT"
+publish = false
+
+# Its own workspace, like web/engine: a wasm-only module. `gay-server build
+# --target workers` builds it (or takes one built before, with --wasm).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ys-server-core = { path = "../../../ys-server-core" }
+ysc = { path = "../../../ysc", default-features = false, features = ["json-order"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

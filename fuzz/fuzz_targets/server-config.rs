@@ -1,4 +1,4 @@
-//! gay-server: an app's app.yaml, checked (crates/gay-server/src/config.rs).
+//! gay-server: an app's app.yaml, checked (crates/ys-server-core/src/config.rs).
 //! The case itself is gay_fuzz_cases::run (crates/fuzz-cases).
 #![no_main]
 use gay_fuzz_cases::{run, InputKind};

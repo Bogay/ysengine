@@ -5,7 +5,8 @@
 //! - `{"hmac" {"alg" "sha256" "key" k "text" t}}`: hex digest.
 //! - `{"same" [a b]}`: true or false, in time that doesn't depend on where
 //!   they differ.
-//! - `{"random" {"bytes" n}}`: n random bytes as hex (at most 1024).
+//! - `{"random" {"bytes" n}}`: n random bytes as hex (at most 1024). The
+//!   host does this one, with its own source of randomness ([`random`]).
 //! - `{"jwt" {"keys" text "token" t "issuer" i "audience" a "now" secs}}`:
 //!   checks a login token as the relay does (src/auth.rs): `{"ok" true
 //!   "account" {"id" .. "name" ..}}`, or `{"ok" false "error" why}` (with
@@ -43,7 +44,20 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Do a crypto ask; None for any other kind. `now_ms` is the request's.
+/// The random ask, with the host's source of randomness filling the bytes.
+pub fn random(body: &Value, fill: impl FnOnce(&mut [u8]) -> Result<(), String>) -> Value {
+    let n = body.get("bytes").and_then(Value::as_u64).unwrap_or(16);
+    if n == 0 || n > 1024 {
+        return failed("random: 1 to 1024 bytes");
+    }
+    let mut buf = vec![0u8; n as usize];
+    match fill(&mut buf) {
+        Ok(()) => json!(hex(&buf)),
+        Err(e) => failed(format!("random: {e}")),
+    }
+}
+
+/// Do a crypto ask; None for any other kind (random included: see [`random`]). `now_ms` is the request's.
 pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
     let m = effect.as_object()?;
     let (kind, body) = m.iter().next()?;
@@ -67,17 +81,6 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             Some([a, b]) => json!(same(text_of(Some(a)).as_bytes(), text_of(Some(b)).as_bytes())),
             _ => failed("same wants [a b]"),
         },
-        "random" => {
-            let n = body.get("bytes").and_then(Value::as_u64).unwrap_or(16);
-            if n == 0 || n > 1024 {
-                return Some(failed("random: 1 to 1024 bytes"));
-            }
-            let mut buf = vec![0u8; n as usize];
-            match getrandom::fill(&mut buf) {
-                Ok(()) => json!(hex(&buf)),
-                Err(e) => failed(format!("random: {e}")),
-            }
-        }
         "jwt" => {
             let keys = text_of(body.get("keys"));
             let opt = |k: &str| Some(text_of(body.get(k))).filter(|s| !s.trim().is_empty());
@@ -127,7 +130,8 @@ mod tests {
         assert_eq!(perform(&json!({"same": ["abc", "abc"]}), 0).unwrap(), json!(true));
         assert_eq!(perform(&json!({"same": ["abc", "abd"]}), 0).unwrap(), json!(false));
         assert_eq!(perform(&json!({"same": ["abc", "ab"]}), 0).unwrap(), json!(false));
-        assert_eq!(perform(&json!({"random": {"bytes": 8}}), 0).unwrap().as_str().unwrap().len(), 16);
+        assert_eq!(random(&json!({"bytes": 8}), |b| { b.fill(7); Ok(()) }), json!("0707070707070707"));
+        assert!(perform(&json!({"random": {"bytes": 8}}), 0).is_none());
         assert!(perform(&json!({"sql": "x"}), 0).is_none());
     }
 
