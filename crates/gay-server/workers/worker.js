@@ -19,6 +19,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const MAX_ROWS = 10000;
 const MAX_RESPONSE = 1 << 20;
+// Reply headers the runtime sets itself (crates/gay-server/src/server.rs FRAMING).
+const FRAMING = ['content-length', 'transfer-encoding', 'connection', 'keep-alive', 'upgrade', 'te', 'trailer'];
 
 class Core {
   constructor() {
@@ -143,7 +145,8 @@ async function handle(request, env) {
   if (body === null) return jsonReply(413, { error: `the body is more than ${kb} KB` });
   const url = new URL(request.url);
   const forwarded = s['trust-proxy'] && request.headers.get('x-forwarded-for');
-  const ip = request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',')[0].trim() : '') || '127.0.0.1';
+  // As gay-server: the last X-Forwarded-For address is the one the proxy added.
+  const ip = request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',').pop().trim() : '') || '127.0.0.1';
   const id = request.headers.get('cf-ray') || `${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   const meta = {
     method: request.method,
@@ -160,7 +163,9 @@ async function handle(request, env) {
     for (const line of out.log || []) console.log(`[${app.main}] ${line}`);
     if (out.reply) {
       const empty = [101, 204, 205, 304].includes(out.reply.status);
-      return new Response(empty ? null : out.body, { status: out.reply.status, headers: out.reply.headers });
+      // The runtime frames the body itself, as gay-server does: the app's own values go.
+      const headers = out.reply.headers.filter(([k]) => !FRAMING.includes(k));
+      return new Response(empty ? null : out.body, { status: out.reply.status, headers });
     }
     if (out.error !== undefined) {
       if (out.status === 400) return jsonReply(400, { error: out.error });
@@ -272,15 +277,23 @@ function statement(db, s) {
   throw new Error(`sql wants {"query" text "args" [..]}, not ${JSON.stringify(s)}`);
 }
 
-function result(r) {
+const INSERTS = /^\s*(insert|replace)\b/i;
+
+/** As gay-server: changes this statement made (0 for a read), the id it inserted or nil. */
+function result(r, query) {
   const rows = r.results || [];
   if (rows.length > MAX_ROWS) throw new Error(`more than ${MAX_ROWS} rows (add a LIMIT)`);
-  return { ok: true, rows, changes: r.meta.changes, 'last-id': r.meta.last_row_id };
+  const changes = r.meta.changes || 0;
+  const id = r.meta.last_row_id;
+  const lastId = changes > 0 && INSERTS.test(query) && id ? id : null;
+  return { ok: true, rows, changes, 'last-id': lastId };
 }
+
+const queryOf = (s) => (typeof s === 'string' ? s : s.query);
 
 async function sql(db, s) {
   try {
-    return result(await statement(db, s).all());
+    return result(await statement(db, s).all(), queryOf(s));
   } catch (e) {
     return failed(e);
   }
@@ -296,7 +309,7 @@ async function sqlBatch(db, list) {
   }
   try {
     // D1 runs a batch as one transaction; it doesn't say which statement failed.
-    return { ok: true, results: (await db.batch(steps)).map(result) };
+    return { ok: true, results: (await db.batch(steps)).map((r, i) => result(r, queryOf(list[i]))) };
   } catch (e) {
     return { ...failed(e), at: null };
   }

@@ -275,6 +275,11 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
                 }
                 Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
                 Sorted::Store(e) => {
+                    // D1 would run a second statement; SQLite refuses it.
+                    if let Some(a) = ys_server_core::sql::more_than_one(&e) {
+                        answers.push(Some(a));
+                        continue;
+                    }
                     let mut j = e;
                     j["i"] = json!(i);
                     j

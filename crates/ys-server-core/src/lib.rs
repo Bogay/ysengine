@@ -28,3 +28,4 @@ pub mod crypto;
 pub mod isolate;
 pub mod request;
 pub mod router;
+pub mod sql;
