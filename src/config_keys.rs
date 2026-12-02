@@ -262,11 +262,13 @@ mod tests {
     #[test]
     fn a_plain_config_is_fine() {
         assert!(warn(json!(null)).is_empty());
+        // This engine's own release line, so no key is newer than the game says.
+        let line = crate::version::VERSION.rsplit_once('.').unwrap().0;
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "resizable": true,
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "http": "a.example.com",
-            "engine": "0.1", "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
+            "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.
