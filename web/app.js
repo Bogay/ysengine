@@ -95,6 +95,7 @@ const ABOUT = {
   studio: 'Hosted games: Tumble, Sprites and Picking, each in its own worker. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
   'ldtk-demo': 'Levels made in LDtk and imported as scenes: arrows/WASD walk, doors need a key or a button, walk off an edge into the next room. Find the gold.',
+  'aseprite-demo': 'A sprite drawn in Aseprite and imported as an atlas and clips: left/right run, hold shift to moonwalk, space attacks. The panel and button are 9-patch slices.',
   dominoes: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.',
 };
 

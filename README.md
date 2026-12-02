@@ -256,6 +256,10 @@ building, no window, no GPU, no sound, and the browser.
   "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
   `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,
   and walking off a room's edge into its LDtk neighbour. See [docs/ldtk.md](docs/ldtk.md).
+- **`games/aseprite-demo`**: a hero drawn as an [Aseprite](https://www.aseprite.org) sprite sheet
+  and imported with the editor's `aseprite-import` tool: a clip per tag (ping-pong idle, run,
+  a reversed moonwalk, a one-shot attack), pivots from a slice at its feet, and a panel and
+  button from 9-patch slices. See [docs/aseprite.md](docs/aseprite.md).
 - **`games/widgets`**: a title menu and a settings page built from the [ui](docs/prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](docs/prelude/ui-layout.md)),
@@ -1180,7 +1184,7 @@ players on the same runtime.
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/performance.md](docs/performance.md) | Measurements, `--profile`, the regression check, soak tests |
-| [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md) | Editor plugins, the LDtk importer |
+| [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md) | Editor plugins, the LDtk and Aseprite importers |
 | [docs/lsp.md](docs/lsp.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), doc comments |
 | [docs/stability.md](docs/stability.md) | What each version promises, file formats |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Working on the engine: checks, tests, the changelog |

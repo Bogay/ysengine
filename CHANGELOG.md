@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Aseprite import:** the editor's new `aseprite-import` tool (and `aseprite-info` /
+  `aseprite-import` commands) turns Aseprite's sprite-sheet export (JSON, with tags and
+  slices; TexturePacker's JSON too) into `assets/<sheet>.atlas.json` and a clip per tag in
+  `animations/`, with frame durations, forward / reverse / ping-pong order and repeat
+  counts. A slice's pivot becomes the frames' pivots, and 9-patch slices become nine-slice
+  regions. **Watch** imports again on each export. `games/aseprite-demo` shows it; see
+  [docs/aseprite.md](docs/aseprite.md).
+
 - **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
   `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
   every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
