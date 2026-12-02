@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Regexes:** `(?i)` and Unicode classes such as `\p{L}` and `\p{Cc}` now work in YS on ysc,
+  as they did on libys. `\w`, `\d`, `\s` and `\b` are ASCII-only on ysc too, as on libys (they
+  matched any letter, digit or space before); use `\p{L}`, `\p{N}` or `\p{Z}` for every script.
+  Script classes such as `\p{Greek}` are still libys-only.
+- **`json/load` and `json/dump`** can be called by those names (ysc only; libys has no short name).
+
 - **procgen package:** an optional package in `packages/procgen/` (not in the prelude) with
   seeded level makers that return plain grids and points: cellular-automata caves
   (`procgen-caves`, keeping the biggest cave or tunnelling to it), BSP rooms and halls

@@ -156,7 +156,7 @@ pub enum Value {
     Fn(Rc<Function>),
     Atom(Rc<RefCell<Value>>),
     Var(Rc<Var>),
-    Regex(Rc<regex::Regex>),
+    Regex(Rc<crate::core::Re>),
     Lazy(Rc<Lazy>),
     /// A form's position marker, never seen by games.
     Recur,
@@ -433,7 +433,7 @@ impl Hash for Value {
             Fn(f) => h.write_usize(Rc::as_ptr(f) as *const u8 as usize),
             Atom(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
             Var(a) => h.write_usize(Rc::as_ptr(a) as *const u8 as usize),
-            Regex(r) => r.as_str().hash(h),
+            Regex(r) => r.source().hash(h),
             Lazy(l) => h.write_usize(Rc::as_ptr(l) as *const u8 as usize),
             Recur => h.write_u8(99),
         }
@@ -535,7 +535,11 @@ pub fn print(v: &Value, readable: bool, out: &mut String) {
             let _ = write!(out, "#'{}", v.name);
         }
         Value::Regex(r) => {
-            let _ = write!(out, "#\"{}\"", r.as_str());
+            if readable {
+                let _ = write!(out, "#\"{}\"", r.source());
+            } else {
+                out.push_str(r.source());
+            }
         }
         Value::Recur => out.push_str("#recur"),
     }
