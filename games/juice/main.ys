@@ -80,12 +80,13 @@ defn hud-banner(s):
   go =: tween-par(tween-prop(["hud"] "banner-y" -40 0.3 "in-quad") tween-prop(["hud"] "banner-color" "#ffd24a00" 0.3))
   tween-run: s "banner" tween-seq(come tween-call("landed") tween-delay(0.6) go)
 
-defn on-tween-event(s ev):
-  if (get(ev "name") == "landed"): juice-shake(s 8 0.2) s
+defn on-landed(s _): juice-shake(s 8 0.2)
 
 # The big hit's "banner" event drops the banner.
-defn on-vfx-event(s ev):
-  if (get(ev "name") == "banner"): hud-banner(s) s
+defn on-banner(s _): hud-banner(s)
+
+# Handlers for the events the tweens and effects send (docs/prelude/events.md).
+handlers =: hash-map("tween.landed" on-landed "vfx.banner" on-banner)
 
 # Sparks fly off the wall the ball hit: rot is the wall's normal.
 defn on-bounce(s rot):
@@ -97,7 +98,7 @@ defn update(s in):
   s =: juice-tick(s in.dt)
   # HUD tweens run on real time, so hitstop and slow-mo don't stall them.
   tw =: tweens-step(s in.dt)
-  s =: reduce(on-tween-event tw.0 tw.1)
+  s =: events-add(tw.0 tw.1 "tween")
   dt =: juice-dt(s in.dt)
   b =: s.ball
   bx =: bounce(b.x b.vx dt)
@@ -117,8 +118,9 @@ defn update(s in):
   s =: if(in.pressed.space vfx-play(s "big-hit" ball.x ball.y) s)
   s =: if(in.pressed.z vfx-play(s "slowmo" ball.x ball.y {"layer" "screen"}) s)
   r =: vfx-step(s in.dt)
-  s =: reduce(on-vfx-event r.0 r.1)
-  =>: apply(fx s r.2)
+  s =: events-add(r.0 r.1 "vfx")
+  e =: events-run(s handlers)
+  =>: apply(fx e.0 concat(r.2 e.1))
 
 defn grid():
   lines =: for([i range(0 (WORLD + 1) 100)] vector(vector(i 0 i WORLD) vector(0 i WORLD i)))

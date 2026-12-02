@@ -1,0 +1,47 @@
+# Tests for 41-events.ys.
+
+ev-s0 =:: {"seed": 1, "hp": 10, "log": []}
+
+defn ev-log(s ev): assoc(s "log" conj(s.log ev.name))
+defn ev-hit(s ev): assoc(ev-log(s ev) "hp" (s.hp - ev.damage))
+defn ev-boom(s ev): fx(ev-log(s ev) {"sound" "boom"})
+# A handler that emits: the chain runs in the same call.
+defn ev-chain(s ev): emit(ev-log(s ev) "after")
+defn ev-forever(s ev): emit(s "again")
+defn ev-nil(s ev): when(false s)
+
+ev-h =: hash-map("hit" ev-hit "boom" ev-boom "chain" ev-chain "after" ev-log)
+
+ev-a =: emit(emit(ev-s0 "hit" {"damage" 3}) "miss")
+ev-r =: events-run(ev-a ev-h)
+
+ev-b =: emit(emit(emit(ev-s0 "chain") "boom") "hit" {"damage" 1})
+ev-rb =: events-run(ev-b ev-h)
+
+ev-star =: events-run(emit(ev-s0 "odd") hash-map("*" ev-log))
+
+ev-added =: events-add(ev-s0 [{"tween" "pop", "name" "done"}, "spawn", {"id" "b", "type" "click"}] "x")
+ev-plain =: events-add(ev-s0 ["spawn"])
+
+ev-kept =: events-run(emit(ev-s0 "x") hash-map("x" ev-nil))
+
+ev-loop =: events-run(emit(ev-s0 "again") hash-map("again" ev-forever))
+
+=>: check(
+  expect("emit queues a map" events(ev-a) [{"name" "hit" "damage" 3} {"name" "miss"}])
+  expect("event?" event?(ev-a "miss") true)
+  expect("event? no" event?(ev-a "boom") false)
+  expect("events-named" events-named(ev-a "hit") [{"name" "hit" "damage" 3}])
+  expect("handler ran" ev-r.0.hp 7)
+  expect("unhandled dropped, queue empty" ev-r.0.events [])
+  expect("no effects" ev-r.1 [])
+  expect("order, chain runs after queued" ev-rb.0.log ["chain" "boom" "hit" "after"])
+  expect("fx from a handler" ev-rb.1 [{"sound" "boom"}])
+  expect("star handler" ev-star.0.log ["odd"])
+  expect("add with prefix" map(\(get(_ "name")) events(ev-added)) ["x.done" "x.spawn" "x.click"])
+  expect("add keeps fields" get(first(events(ev-added)) "tween") "pop")
+  expect("add string" events(ev-plain) [{"name" "spawn"}])
+  expect("limit leaves the rest queued" count(ev-loop.0.events) 1)
+  expect("a nil handler keeps the state" ev-kept.0.hp 10)
+  expect("clear" events(events-clear(ev-a)) [])
+  expect("events of empty state" events(ev-s0) []))
