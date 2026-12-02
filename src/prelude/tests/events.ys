@@ -8,6 +8,7 @@ defn ev-boom(s ev): fx(ev-log(s ev) {"sound" "boom"})
 # A handler that emits: the chain runs in the same call.
 defn ev-chain(s ev): emit(ev-log(s ev) "after")
 defn ev-forever(s ev): emit(s "again")
+defn ev-nil(s ev): when(false s)
 
 ev-h =: hash-map("hit" ev-hit "boom" ev-boom "chain" ev-chain "after" ev-log)
 
@@ -21,6 +22,8 @@ ev-star =: events-run(emit(ev-s0 "odd") hash-map("*" ev-log))
 
 ev-added =: events-add(ev-s0 [{"tween" "pop", "name" "done"}, "spawn", {"id" "b", "type" "click"}] "x")
 ev-plain =: events-add(ev-s0 ["spawn"])
+
+ev-kept =: events-run(emit(ev-s0 "x") hash-map("x" ev-nil))
 
 ev-loop =: events-run(emit(ev-s0 "again") hash-map("again" ev-forever))
 
@@ -39,5 +42,6 @@ ev-loop =: events-run(emit(ev-s0 "again") hash-map("again" ev-forever))
   expect("add keeps fields" get(first(events(ev-added)) "tween") "pop")
   expect("add string" events(ev-plain) [{"name" "spawn"}])
   expect("limit leaves the rest queued" count(ev-loop.0.events) 1)
+  expect("a nil handler keeps the state" ev-kept.0.hp 10)
   expect("clear" events(events-clear(ev-a)) [])
   expect("events of empty state" events(ev-s0) []))

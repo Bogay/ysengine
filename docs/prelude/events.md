@@ -37,7 +37,8 @@ defn update(s in):
 How `events-run` works:
 
 - A handler gets the state and the event and returns the new state, or `fx(state
-  effect...)` to send effects too. The effects of every handler come back as the second
+  effect...)` to send effects too. A handler that returns `nil` (a `when` that didn't
+  match) leaves the state as it was. The effects of every handler come back as the second
   item of the result, in order.
 - `"*"` in `handlers` catches every name that has no handler of its own. An event with
   no handler at all is dropped.
@@ -47,6 +48,12 @@ How `events-run` works:
   in the queue for the next call.
 - Afterwards the queue is empty. Events emitted after `events-run` in the same update
   wait for the next update's call.
+
+The step helpers don't all return their events in the same place: `tweens-step` and
+`scene-animate` return `[s events]`, `vfx-step` returns `[s events effects]` and
+`tasks-step` returns `[s effects events]`. So for tasks it is
+`r =: tasks-step(s in)`, then `s =: events-add(r.0 r.2 "task")`, and `r.1` goes out
+with the effects.
 
 Call `events-run` once per update, usually near the end, after the step helpers
 (`tweens-step`, `vfx-step`, `scene-animate`, `timers-tick`) have added their events.

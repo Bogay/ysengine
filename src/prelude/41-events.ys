@@ -45,7 +45,7 @@ defn events-clear(s): assoc(s "events" vector())
 # Hand every queued event, oldest first, to handlers: a map of name ->
 # fn(s ev). "*" catches names without their own handler; an event with no
 # handler is dropped. A handler returns the new state, or fx(state
-# effect...) to also send effects. Events a handler emits run in the same
+# effect...) to also send effects; nil keeps the state as it was. Events a handler emits run in the same
 # call, after the ones already queued (at most 1000 events in one call; any
 # left over wait in the queue for the next one). Returns [s effects], with
 # the queue empty unless that limit was hit.
@@ -72,8 +72,9 @@ defn events-impl-step(handlers acc _):
     else:
       ev =: first(todo)
       h =: get(handlers get(ev "name")) || get(handlers "*")
-      out =: if(h h(s ev) s)
+      # A handler that returns nil (a `when` that didn't match) keeps s.
+      out =: if(h (h(s ev) || s) s)
       wrapped =: map?(out) && contains?(out "__state")
       s2 =: if(wrapped get(out "__state") out)
       fx2 =: if(wrapped vec(concat(effects get(out "__fx"))) effects)
-      vector: assoc(s2 "events" vector()) vec(concat(rest(todo) events-impl-queue(s2))) fx2
+      vector: assoc(s2 "events" vector()) into(subvec(todo 1) events-impl-queue(s2)) fx2
