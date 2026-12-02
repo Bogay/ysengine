@@ -80,6 +80,7 @@ const ABOUT = {
   juice: 'Screen shake, flash, hitstop and a camera. Space hits, Z slows time, Q/E zoom.',
   typeset: 'TTF text: up/down change the size, left/right the box width. The paragraph re-wraps with text-wrap.',
   maze: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.',
+  hexes: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.',
   inputs: 'Mouse buttons, the wheel, gamepads and typing. Click, scroll, type, or plug in a pad.',
   glow: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).',
   lantern: '2D lights: arrows move the hero and its lantern through a dark cellar, torches flicker and a searchlight sweeps. Space toggles the daylight.',
@@ -95,6 +96,7 @@ const ABOUT = {
   studio: 'Hosted games: Tumble, Sprites and Picking, each in its own worker. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.',
   tumble: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.',
   'ldtk-demo': 'Levels made in LDtk and imported as scenes: arrows/WASD walk, doors need a key or a button, walk off an edge into the next room. Find the gold.',
+  'aseprite-demo': 'A sprite drawn in Aseprite and imported as an atlas and clips: left/right run, hold shift to moonwalk, space attacks. The panel and button are 9-patch slices.',
   dominoes: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.',
 };
 

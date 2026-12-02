@@ -1,0 +1,26 @@
+!ys-0
+# Aseprite demo tests: run with `gay-engine test games/aseprite-demo`.
+# The clips are the ones aseprite-import wrote from aseprite/hero.json.
+
+s0 =: test-init(1)
+right =: hash-map("keys" {"right" true})
+left =: hash-map("keys" {"left" true})
+back =: hash-map("keys" {"right" true "shift" true})
+hit =: hash-map("pressed" {"space" true})
+defn hero(s): first(filter(\(get(_ "sprite") == "hero") test-view(s)))
+ran =: test-run(s0 repeat(20 right))
+turned =: test-run(ran repeat(5 left))
+moon =: test-run(s0 repeat(20 back))
+swing =: test-run(s0 [hit])
+swung =: test-idle(swing 30)
+
+=>: check(
+  expect("a clip per tag" sort(keys(s0.animations)) ["hero-attack" "hero-idle" "hero-moonwalk" "hero-run"])
+  expect("idle ping-pongs its two frames, each for its own time" select-keys(s0.animations.hero-idle ["frames" "durations" "loop"]) {"frames" ["idle-0" "idle-1"] "durations" [0.3 0.2] "loop" true})
+  expect("moonwalk is run's frames in reverse" s0.animations.hero-moonwalk.frames ["moonwalk-3" "moonwalk-2" "moonwalk-1" "moonwalk-0"])
+  expect("idle first" get(hero(s0) "region") "idle-0")
+  expect("running plays run and moves right" [ran.anim.name (ran.x > s0.x) get(hero(ran) "flip-x")] ["hero-run" true false])
+  expect("turning flips around the feet" get(hero(turned) "flip-x") true)
+  expect("shift moonwalks, facing the other way" [moon.anim.name (moon.x > s0.x) get(hero(moon) "flip-x")] ["hero-moonwalk" true true])
+  expect("space attacks once" [swing.anim.name get(hero(swing) "region")] ["hero-attack" "attack-0"])
+  expect("then back to idle" swung.anim.name "hero-idle"))
