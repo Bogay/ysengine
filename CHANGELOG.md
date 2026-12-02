@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **More random helpers:** `roll-weighted` (loot tables), `roll-normal` (bell curve),
+  `roll-dice(s 2 6)`, `roll-in-circle` and `roll-in-rect`; shuffle bags (`bag-draw`) where
+  every item comes up once per round; and named streams (`roll-on(s "fx" roll-int 1 6)`)
+  so cosmetic rolls don't change the gameplay ones. See [docs/prelude/rng.md](docs/prelude/rng.md).
+
 - **Jump buffers, coyote time and combos:** `input-actions` with `prev` now keeps the last
   second of presses in `"recent"`. `action-buffered?(act "jump" 0.12)` is true for a press a
   little before it is needed, `action-consume` uses it up, and `input-combo?(act ["down"
