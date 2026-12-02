@@ -753,13 +753,13 @@ fn into_mut(mut out: Value, from: &Value) -> R<Value> {
     Ok(out)
 }
 
-fn regex_of(v: &Value) -> R<Rc<regex::Regex>> {
+fn regex_of(v: &Value) -> R<Rc<Re>> {
     match v {
         Value::Regex(r) => Ok(r.clone()),
         Value::Str(s) => {
             // Games split on the same few strings every frame: compile each once.
             thread_local! {
-                static CACHE: RefCell<std::collections::HashMap<Rc<str>, Rc<regex::Regex>>> = RefCell::new(Default::default());
+                static CACHE: RefCell<std::collections::HashMap<Rc<str>, Rc<Re>>> = RefCell::new(Default::default());
             }
             if let Some(r) = CACHE.with(|c| c.borrow().get(&**s).cloned()) {
                 return Ok(r);
@@ -778,28 +778,123 @@ fn regex_of(v: &Value) -> R<Rc<regex::Regex>> {
     }
 }
 
+/// A compiled regex and the RE2 text it was written as, which is what
+/// printing and hashing show (the text `regex` compiles is translated).
+pub struct Re {
+    re: regex::Regex,
+    src: Box<str>,
+}
+
+impl Re {
+    /// The pattern as the program wrote it.
+    pub fn source(&self) -> &str {
+        &self.src
+    }
+}
+
+impl std::ops::Deref for Re {
+    type Target = regex::Regex;
+    fn deref(&self) -> &regex::Regex {
+        &self.re
+    }
+}
+
 /// A regex in RE2 syntax (Go's, which Glojure uses), compiled by Rust's
-/// `regex`. The one RE2 feature `regex` lacks is `\Q...\E` quoting: the
-/// quoted text is escaped here.
-pub fn compile_regex(src: &str) -> Result<regex::Regex, String> {
-    let mut pat = String::with_capacity(src.len());
-    let mut rest = src;
-    while let Some(i) = rest.find("\\Q") {
-        // Only an unescaped \Q starts a quote.
-        let backslashes = rest[..i].chars().rev().take_while(|&c| c == '\\').count();
-        if backslashes % 2 == 1 {
-            pat.push_str(&rest[..i + 2]);
-            rest = &rest[i + 2..];
+/// `regex`. Where the two read the same text differently, the text is
+/// translated so it matches what it matches on libys:
+/// - `\Q...\E` quoting (`regex` lacks it) is escaped;
+/// - `\d \w \s` and their negations are ASCII-only in Go but Unicode in
+///   `regex`, and `\s` has no `\v`: they become explicit ASCII classes;
+///   `\b \B` become `regex`'s ASCII word boundaries;
+/// - in a class, `[` (not `[:alpha:]`), `&` and `~` are plain characters in
+///   Go but nesting and set operators in `regex`: they are escaped.
+pub fn compile_regex(src: &str) -> Result<Re, String> {
+    let pat = go_to_rust_regex(src);
+    regex::Regex::new(&pat)
+        .map(|re| Re { re, src: src.into() })
+        .map_err(|e| format!("bad regex {src:?}: {e}"))
+}
+
+fn go_to_rust_regex(src: &str) -> String {
+    let cs: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len() + 8);
+    let mut i = 0;
+    let mut in_class = false;
+    // Right after `[` or `[^`, where `]` is a plain character.
+    let mut class_start = false;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '\\' && i + 1 < cs.len() {
+            let d = cs[i + 1];
+            i += 2;
+            class_start = false;
+            match d {
+                'Q' => {
+                    let rest: String = cs[i..].iter().collect();
+                    let end = rest.find("\\E").unwrap_or(rest.len());
+                    out.push_str(&regex::escape(&rest[..end]));
+                    i += rest[..end].chars().count() + if end < rest.len() { 2 } else { 0 };
+                }
+                'd' | 'D' | 'w' | 'W' | 's' | 'S' => {
+                    let set = match d.to_ascii_lowercase() {
+                        'd' => "0-9",
+                        'w' => "0-9A-Za-z_",
+                        _ => "\\t\\n\\f\\r\\x20",
+                    };
+                    match (d.is_ascii_uppercase(), in_class) {
+                        (false, true) => out.push_str(set),
+                        (false, false) => out.push_str(&format!("[{set}]")),
+                        (true, _) => out.push_str(&format!("[^{set}]")),
+                    }
+                }
+                'b' | 'B' if !in_class => {
+                    out.push_str(if d == 'b' { "(?-u:\\b)" } else { "(?-u:\\B)" });
+                }
+                _ => {
+                    out.push('\\');
+                    out.push(d);
+                }
+            }
             continue;
         }
-        pat.push_str(&rest[..i]);
-        let quoted = &rest[i + 2..];
-        let end = quoted.find("\\E").unwrap_or(quoted.len());
-        pat.push_str(&regex::escape(&quoted[..end]));
-        rest = quoted.get(end + 2..).unwrap_or("");
+        i += 1;
+        if !in_class {
+            out.push(c);
+            if c == '[' {
+                in_class = true;
+                class_start = true;
+                if cs.get(i) == Some(&'^') {
+                    out.push('^');
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        match c {
+            ']' if !class_start => {
+                in_class = false;
+                out.push(']');
+            }
+            '[' if cs.get(i) == Some(&':') => {
+                // A POSIX class such as [:alpha:], which `regex` reads the same.
+                out.push('[');
+                while i < cs.len() {
+                    out.push(cs[i]);
+                    i += 1;
+                    if cs[i - 1] == ']' {
+                        break;
+                    }
+                }
+            }
+            '[' | '&' | '~' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+        class_start = false;
     }
-    pat.push_str(rest);
-    regex::Regex::new(&pat).map_err(|e| format!("bad regex {src:?}: {e}"))
+    out
 }
 
 /// Go's regexp.Split, which Glojure's clojure.string/split uses: trailing
@@ -2455,8 +2550,9 @@ pub fn install() {
         Ok(Value::vec(v))
     });
     native!("words", |a| {
+        // Go's \s+: ASCII white space only.
         thread_local! {
-            static WS: Rc<regex::Regex> = Rc::new(regex::Regex::new("\\s+").unwrap());
+            static WS: Rc<regex::Regex> = Rc::new(regex::Regex::new("[\\t\\n\\f\\r ]+").unwrap());
         }
         let Value::Str(s) = &a[0] else {
             return err("words takes a string");
