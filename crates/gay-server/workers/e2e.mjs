@@ -83,6 +83,9 @@ async function checks(base, where) {
     deleted: { ok: true, deleted: true }, gone: { ok: true, value: null },
   }]);
   check(`${where}: sql batches, one rolled back`, await getJson(base, '/sql'), [200, { added: [1, 1], bad: false, bodies: ['one', 'two'] }]);
+  check(`${where}: changes and last-id; one statement per sql`, await getJson(base, '/sql-meta'), [200, {
+    insert: [1, true], read: [0, null], update: [1, null], two: false,
+  }]);
   check(`${where}: crypto`, await getJson(base, '/crypto'), [200, [
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     await hmacHex('key', 'text'),

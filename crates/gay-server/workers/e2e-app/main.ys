@@ -6,6 +6,7 @@
 routes =::
 - [GET,  /kv,     kv-steps]
 - [GET,  /sql,    sql-steps]
+- [GET,  /sql-meta, sql-meta]
 - [GET,  /crypto, crypto]
 - [GET,  /jwt,    jwt]
 - [GET,  /sleep,  nap]
@@ -41,6 +42,19 @@ defn sql-steps(req):
           ask sql('SELECT body FROM notes ORDER BY id'):
             fn(rows):
               json(hash-map('added' mapv(\(get(_ 'changes')) good.results) 'bad' bad.ok 'bodies' mapv(\(get(_ 'body')) rows.rows)))
+
+# changes and last-id: an insert, a read, an update; a second statement is refused.
+defn sql-meta(req):
+  ask sql('INSERT INTO notes (body) VALUES (?)' 'meta'):
+    fn(ins):
+      ask sql('SELECT body FROM notes WHERE body = ?' 'meta'):
+        fn(read):
+          ask sql('UPDATE notes SET body = ? WHERE body = ?' 'meta2' 'meta'):
+            fn(upd):
+              ask sql('SELECT 1; DROP TABLE notes'):
+                fn(two):
+                  json(hash-map('insert' vector(ins.changes number?(ins.last-id)) 'read' vector(read.changes read.last-id)
+                                'update' vector(upd.changes upd.last-id) 'two' two.ok))
 
 ASKS =: vector(sha256('abc') hmac-sha256('key' 'text') same-secret('a' 'a') same-secret('a' 'b') random-hex(8))
 
