@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor packages:** the editor's new **packages** tool lists the game's plugins with their
+  version, source and whether they were changed since they were installed, and adds,
+  updates and removes packages as `gay-engine pkg` does. Your own editor plugins (an importer,
+  say) install with `gay-engine pkg add --editor <source>` into the editor's folder in your
+  data folder, and every `gay-engine edit` loads them. See
+  [docs/editor.md](docs/editor.md#packages) and [docs/plugins.md](docs/plugins.md#editor-tools).
 - **Package assets:** a plugin or built-in package can carry `assets/`, `prefabs/`,
   `scenes/`, clips, `lang/` and the rest, and games use them by address:
   `sprite: pack://kenney-ui/buttons/blue`, `{"sound" "pack://kenney-ui/click"}`,

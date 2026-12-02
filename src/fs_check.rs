@@ -120,6 +120,8 @@ pub enum Op {
     Watch { paths: Vec<String> },
     /// The editor's Code tool: the caller answers it.
     Code,
+    /// The editor's Packages tool (src/pkg.rs `answer`): the caller answers it.
+    Pkg,
 }
 
 /// A checked request: what to do, and where.
@@ -147,6 +149,12 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     let root = || Target { user: false, parts: Vec::new() };
     if op == "code" {
         return Ok(Request { op: Op::Code, path: path.into(), at: root(), shown: ".".into() });
+    }
+    if op == "pkg" {
+        if rules.read_only || rules.root_read_only {
+            return Err("pkg: packages can only change in a folder being edited".into());
+        }
+        return Ok(Request { op: Op::Pkg, path: path.into(), at: root(), shown: ".".into() });
     }
     if op == "watch" {
         let paths: Vec<String> = match r.get("paths") {
@@ -204,7 +212,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             writable(path, rules)?;
             Op::Mkdir
         }
-        other => return Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code)")),
+        other => return Err(format!("unknown fs operation {other:?} (list, read, write, rename, delete, mkdir, watch, code, pkg)")),
     };
     Ok(Request { op, path: path.into(), at, shown })
 }
@@ -364,6 +372,14 @@ mod tests {
 
     fn err(r: Value, rules: &Rules) -> String {
         check(&r, rules).unwrap_err()
+    }
+
+    #[test]
+    fn pkg_requests_need_a_folder_being_edited() {
+        assert_eq!(check(&json!({"fs": "pkg", "op": "list"}), &ALL).unwrap().op, Op::Pkg);
+        for rules in [Rules { read_only: true, ..ALL }, Rules { root_read_only: true, ..ALL }] {
+            assert!(check(&json!({"fs": "pkg"}), &rules).unwrap_err().contains("being edited"));
+        }
     }
 
     #[test]

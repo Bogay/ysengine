@@ -9,6 +9,9 @@
 //!   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
 //!   gay-engine pkg show <source> [--subdir DIR]
 //!
+//! `--editor` in place of the game folder works on the editor's own
+//! plugins, which every `gay-engine edit` loads ([`editor_root`]).
+//!
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
 //! Sources are `git+https://host/repo#ref` (git runs, so any host and your
@@ -35,6 +38,7 @@ const USAGE: &str = "usage:
   gay-engine pkg remove <game-dir> <NAME>
   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
   gay-engine pkg show <source> [--subdir DIR]
+--editor in place of <game-dir>: the editor's own plugins, which every gay-engine edit loads
 sources: git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
          https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file";
 
@@ -49,8 +53,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mut hash = None;
     let mut force = false;
     let mut out = None;
+    let mut editor = false;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--editor" => editor = true,
             "--out" => out = Some(PathBuf::from(args.next().ok_or_else(|| anyhow!("--out needs a file"))?)),
             "--name" => name = Some(args.next().ok_or_else(|| anyhow!("--name needs a name"))?),
             "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
@@ -72,11 +78,18 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         let [src] = &pos[..] else { bail!("pkg show: give one source, such as a .gay file\n{USAGE}") };
         return show(src, &subdir.unwrap_or_default());
     }
-    let game = PathBuf::from(pos.first().ok_or_else(|| anyhow!("pkg {cmd}: which game folder?\n{USAGE}"))?);
-    if !game.join("main.ys").is_file() {
-        bail!("{}: not a game folder (no main.ys)", game.display());
-    }
-    let rest = &pos[1..];
+    let (game, rest) = if editor {
+        let root = editor_root().ok_or_else(|| anyhow!("pkg --editor: no user data folder (HOME is not set)"))?;
+        fs::create_dir_all(root.join("plugins")).with_context(|| format!("making {}", root.join("plugins").display()))?;
+        println!("editor plugins: {}", root.join("plugins").display());
+        (root, &pos[..])
+    } else {
+        let game = PathBuf::from(pos.first().ok_or_else(|| anyhow!("pkg {cmd}: which game folder? (or --editor)\n{USAGE}"))?);
+        if !game.join("main.ys").is_file() {
+            bail!("{}: not a game folder (no main.ys)", game.display());
+        }
+        (game, &pos[1..])
+    };
     match cmd.as_str() {
         "add" => {
             let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
@@ -92,6 +105,86 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         }
         other => bail!("pkg: unknown command {other}\n{USAGE}"),
     }
+}
+
+/// The editor's own folder in the user's data folder (`<data>/GAY Engine
+/// editor`, beside its saves): `plugins/` there holds editor plugins that
+/// every `gay-engine edit` loads, with their `plugins.lock`.
+pub fn editor_root() -> Option<PathBuf> {
+    crate::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
+}
+
+/// The name of the editor's data folder (src/main.rs `editor_saves`).
+pub const EDITOR_DATA: &str = "GAY Engine editor";
+
+/// The game's packages and plugins as data, for the editor's Packages tool:
+/// each one's name, version, description, licence, where it came from and
+/// its state: "ok", "changed" (edited since it was installed), "missing"
+/// (in the lock, no folder) or "local" (a folder pkg didn't install).
+pub fn packages_json(game: &Path) -> Result<Value> {
+    let lock = read_lock(game)?;
+    let mut names: Vec<String> = match fs::read_dir(game.join("plugins")) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
+        Err(_) => vec![],
+    };
+    names.extend(lock.packages.keys().filter(|k| !names.contains(k)).cloned().collect::<Vec<_>>());
+    names.sort();
+    let mut out = Vec::new();
+    for name in names {
+        let m = fs::read_to_string(game.join("plugins").join(&name).join(plugin_manifest::FILE))
+            .ok()
+            .and_then(|t| plugin_manifest::parse(&name, &t).ok());
+        let field = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
+        let mut v = serde_json::json!({
+            "name": name,
+            "version": field("version"),
+            "description": field("description"),
+            "license": field("license"),
+        });
+        match lock.packages.get(&name) {
+            None => v["state"] = "local".into(),
+            Some(e) => {
+                v["state"] = match changed(game, &name, e)? {
+                    None => "missing",
+                    Some(true) => "changed",
+                    Some(false) => "ok",
+                }
+                .into();
+                v["source"] = e.source.clone().into();
+                v["resolved"] = e.resolved.clone().into();
+                if v["version"].is_null() {
+                    v["version"] = e.version.clone().into();
+                }
+            }
+        }
+        out.push(v);
+    }
+    Ok(Value::Array(out))
+}
+
+/// An editor request `{"fs": "pkg", "op": ..}` on the folder being edited
+/// (src/files.rs): "list" answers `{"packages": [...]}` (packages_json);
+/// "add" (`source`, and `subdir` / `name` optionally), "update" (`name`, or
+/// every package), "install" and "remove" (`name`) do what `gay-engine pkg`
+/// does and answer with the new list. They run while the editor waits, so a
+/// fetch holds its frame. Nothing is replaced that was edited since it was
+/// installed unless `force` is true.
+pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
+    let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
+    let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let done = match s("op").as_deref().unwrap_or("list") {
+        "list" => Ok(()),
+        "add" => {
+            let src = s("source").ok_or("pkg add: give a source")?;
+            add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force })
+        }
+        "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
+        "install" => install(game),
+        "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install or remove)")),
+    };
+    done.map_err(|e| format!("{e:#}"))?;
+    Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
 }
 
 struct Opts {
@@ -793,6 +886,32 @@ mod tests {
 
     fn args(v: &[&str]) -> impl Iterator<Item = String> {
         v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn the_editor_lists_adds_updates_and_removes_packages() {
+        let g = game();
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.0");
+        fs::create_dir_all(g.0.join("plugins/mine")).unwrap();
+        let list = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "list"})).unwrap();
+        assert_eq!(list["packages"][0]["name"], "mine");
+        assert_eq!(list["packages"][0]["state"], "local");
+        let added = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "add", "source": d.to_str().unwrap()})).unwrap();
+        let trail = &added["packages"][1];
+        assert_eq!((trail["name"].as_str(), trail["version"].as_str(), trail["state"].as_str()), (Some("trail"), Some("1.0"), Some("ok")), "{added}");
+        // An edit shows, and update won't overwrite it without force.
+        fs::write(g.0.join("plugins/trail/05-trail.ys"), "!ys-0\n# mine\n").unwrap();
+        let list = answer(&g.0, &serde_json::json!({"fs": "pkg"})).unwrap();
+        assert_eq!(list["packages"][1]["state"], "changed");
+        pkg_dir(&src.0, "trail", "1.1");
+        let e = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail"})).unwrap_err();
+        assert!(e.contains("--force"), "{e}");
+        let up = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "update", "name": "trail", "force": true})).unwrap();
+        assert_eq!((up["packages"][1]["version"].as_str(), up["packages"][1]["state"].as_str()), (Some("1.1"), Some("ok")));
+        let gone = answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "remove", "name": "trail"})).unwrap();
+        assert_eq!(gone["packages"].as_array().unwrap().len(), 1);
+        assert!(answer(&g.0, &serde_json::json!({"fs": "pkg", "op": "fly"})).unwrap_err().contains("unknown op"));
     }
 
     #[test]

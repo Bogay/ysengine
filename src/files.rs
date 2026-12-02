@@ -60,6 +60,10 @@ pub struct Files {
     /// The root itself takes no writes (a bundle's game folder, which may be
     /// read-only or replaced by an update); `user://` paths still do.
     pub root_read_only: bool,
+    /// This is the editor game's folder (`gay-engine edit`): only there do
+    /// `{"fs" "pkg"}` requests run, since they fetch with git and HTTP and
+    /// write code into plugins/. A game under `run` can't send them.
+    pub editing: bool,
     /// The `watch` requests in force (see `poll_watches`): each watched
     /// file's modification time and size.
     watches: fs_check::Watches<(Option<SystemTime>, u64)>,
@@ -69,7 +73,7 @@ type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, watches: Default::default() }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editing: false, watches: Default::default() }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -194,6 +198,14 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
+            // pkg fetches with git and HTTP: the desktop's (the browser's
+            // game core has neither).
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::Pkg if !self.editing => return Err("pkg: packages change only in the editor (gay-engine edit) or with gay-engine pkg".into()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::Pkg => return crate::pkg::answer(&self.root, r),
+            #[cfg(target_arch = "wasm32")]
+            Op::Pkg => return Err("pkg: packages change in the desktop editor".into()),
             Op::Watch { paths } => {
                 for p in paths {
                     self.resolve(p)?;
@@ -262,7 +274,7 @@ impl Files {
                 std::fs::create_dir_all(&at).map_err(|e| io("mkdir", e))?;
                 Ok(json!({ "ok": true }))
             }
-            Op::Code | Op::Watch { .. } => unreachable!("answered above"),
+            Op::Code | Op::Pkg | Op::Watch { .. } => unreachable!("answered above"),
         }
     }
 }
@@ -470,6 +482,21 @@ mod tests {
         // No temp files left behind.
         let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, vec!["one.yaml"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_the_editor_answers_pkg_requests() {
+        let root = tmp("pkg");
+        std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
+        // A game under `run` writes its folder, but can't fetch packages.
+        let mut game = Files::new(&root, Access::Write);
+        let a = ask(&mut game, json!([{"fs": "pkg", "id": "p", "op": "add", "source": "path:/"}]));
+        assert!(a["p"]["error"].as_str().unwrap().contains("only in the editor"), "{a}");
+        let mut ed = Files::new(&root, Access::Write);
+        ed.editing = true;
+        let a = ask(&mut ed, json!([{"fs": "pkg", "id": "p", "op": "list"}]));
+        assert_eq!(a["p"], json!({"packages": []}));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

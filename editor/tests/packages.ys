@@ -1,0 +1,29 @@
+!ys-0
+# The Packages tool (plugins/packages/): it asks the engine for the game's
+# packages ({"fs" "pkg"}, src/pkg.rs answer) and shows them.
+
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+
+s0 =: test-step(test-init(1) listed)
+i =: first(keep-indexed(fn([i x] when((x == "packages") i)) ed-tools()))
+tool =: ed-pick-tool(s0 i)
+asked =: test-update(tool {})
+pkg-fx =: \(filter(\(get(_ "fs") == "pkg") _))
+list =:: [{name: trail, version: "1.2", state: changed, source: "git+https://example.org/trail#v1.2"}, {name: mine, state: local}]
+shown =: test-step(asked.0 {"fs" {"packages-ask" {"packages" list}}})
+texts =: set(keep(\(get(_ "text")) flatten(test-view(shown))))
+ask-remove =: pkg-ask(shown "remove" {"name" "trail"} "Removed trail")
+failed =: test-step(ask-remove.0 {"fs" {"packages-ask" {"error" "pkg failed"}}})
+
+=>: check(
+  expect("packages is a tool" some(\(_ == "packages") ed-tools()) true)
+  expect("opening it asks for the list" map(\(get(_ "op")) pkg-fx(asked.1)) ["list"])
+  expect("the answer is kept" get-in(shown ["tools" "packages" "list"]) list)
+  expect("nothing is asked again" pkg-fx(test-effects(shown {})) [])
+  expect("a package's name and version show" contains?(texts "trail  1.2") true)
+  expect("its state shows" contains?(texts "changed since it was installed") true)
+  expect("a local plugin says so" contains?(texts "a plugin folder (not from pkg)") true)
+  expect("a request names the op and the package" select-keys(first(ask-remove.1) ["fs" "op" "name" "force"]) {"fs" "pkg" "op" "remove" "name" "trail" "force" false})
+  expect("an error keeps the old list" get-in(failed ["tools" "packages" "list"]) list)
+  expect("and shows" get-in(failed ["tools" "packages" "error"]) "pkg failed")
+  )

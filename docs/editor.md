@@ -632,6 +632,24 @@ applies). The file is written with the engine's YAML writer, so its comments
 are not kept and its keys are sorted. On-screen touch controls (`touch:`) are
 kept as they are; the tool doesn't place them yet.
 
+## Packages
+
+Pick **packages** in the Tool menu to see the game's plugins: each one's
+version, where it came from and whether its files were changed since
+[`gay-engine pkg`](plugins.md#packages) installed it (a folder you made
+yourself says so). **Update** fetches a package's newest version from its
+source, **Remove** takes it out, **Update all** does every one, and
+**Install** brings back any whose folder is missing. Type a source (a git URL,
+an `https://` `.gay`, `.zip` or `.tgz`, or a folder or `.gay` file on this
+machine) and press **Add** to install one. A package you changed isn't
+replaced unless **Replace changed files** is on. It runs what `gay-engine pkg`
+runs, so a fetch holds the window for a moment; the game reloads with the new
+files. It works in the desktop editor only: a page can't fetch from git hosts,
+and a game under `gay-engine run` can't send these requests.
+
+Your own editor plugins (not the game's) are installed with `gay-engine pkg
+add --editor`: see [Editor tools](plugins.md#editor-tools).
+
 ## Commands (for agents and scripts)
 
 ```bash

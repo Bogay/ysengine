@@ -320,6 +320,28 @@ The [editor](editor.md) is a GAY Engine game too, so its plugins are the
 folders in `editor/plugins/`, built into the binary with the rest of the
 editor (or read from `gay-engine edit <dir> --editor DIR`).
 
+**Your own editor plugins** (an importer you got from someone, say) go in the
+editor's folder in your data folder, where every `gay-engine edit` loads them
+too, and an engine update leaves them alone. `pkg` takes `--editor` in place
+of a game folder for that:
+
+```bash
+gay-engine pkg add --editor git+https://github.com/someone/gay-tiled-import#v1
+gay-engine pkg list --editor
+gay-engine pkg update --editor
+```
+
+The folder is `<data>/GAY Engine editor/plugins/` (with its `plugins.lock`
+beside it), where `<data>` is `~/.local/share` on Linux (`$XDG_DATA_HOME`),
+`~/Library/Application Support` on macOS and `%APPDATA%` on Windows. One named
+like a plugin the editor ships with is left out, with a warning. They load
+into the stock editor only: `--editor DIR` runs DIR's plugins as they are.
+
+An editor plugin can read and write every folder you edit, so install only
+ones you trust. Each `gay-engine edit` says on the terminal which of them
+`pkg` didn't install, or were changed since it did (`gay-engine pkg verify
+--editor` checks them against the lock).
+
 A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`) is a
