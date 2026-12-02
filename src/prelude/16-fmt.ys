@@ -50,13 +50,15 @@ defn fmt-pad:
 # Seconds as a clock: "m:ss", or "h:mm:ss" from an hour up. With digits,
 # that many decimals on the seconds: fmt-time(83.456 2) is "1:23.45".
 # Seconds are cut, not rounded, so a clock never shows a time early; for a
-# countdown, pass ceil(t) to show 0:01 until it is really over.
+# countdown, pass ceil(t) to show 0:01 until it is really over. The
+# millionth added before cutting keeps float error from showing 0.29 as
+# 0:00.28.
 defn fmt-time:
   (secs): fmt-time(secs 0)
   (secs digits):
     neg =: secs < 0
     p =: long(apply(* repeat(digits 10)))
-    total =: long(clojure::math/floor((abs(secs) * p)))
+    total =: long(clojure::math/floor(((abs(secs) * p) + 0.000001)))
     whole =: quot(total p)
     h =: quot(whole 3600)
     m =: quot(rem(whole 3600) 60)
@@ -79,19 +81,22 @@ defn fmt-signed:
     up =: (x > 0) && (t != fmt-fixed(0 digits))
     =>: if(up str("+" t) t)
 
-fmt-impl-units =:: [[1000000000000, T], [1000000000, B], [1000000, M], [1000, K]]
+# Unit, the size where it starts (half a step under the unit, where the
+# smaller unit would round up to "1000"), and its letter.
+fmt-impl-units =:: [[1000000000000, 999500000000, T], [1000000000, 999500000, B], [1000000, 999500, M], [1000, 999.5, K]]
 
 # Big numbers short: 950 -> "950", 12500 -> "12.5K", 3400000 -> "3.4M",
-# then "B" and "T"; one decimal below 100 of a unit, none above.
+# then "B" and "T"; one decimal below 100 of a unit, none above. Below
+# 1000 it is a whole number; 999950 is "1M", not "1000K".
 defn fmt-compact(x):
   a =: abs(x)
-  u =: first(filter(\(a >= get(_ 0)) fmt-impl-units))
+  u =: first(filter(\(a >= get(_ 1)) fmt-impl-units))
   if u:
     then:
       v =: x / get(u 0)
       t =: if((abs(v) < 100) fmt-fixed(v 1) fmt-fixed(v 0))
       t =: if(clojure::string/ends-with?(t ".0") subs(t 0 (count(t) - 2)) t)
-      =>: str(t get(u 1))
+      =>: str(t get(u 2))
     else: fmt-int(x "")
 
 # English ordinals: 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st ...
